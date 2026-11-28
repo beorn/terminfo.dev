@@ -7898,21 +7898,21 @@ const extensionDefinitions: ProbeDefinition[] = [
 
   {
     ...probe("extensions.reflow", mainScreenReflow, async (ctx): Promise<ProbeCallbackResult> => {
-      if (ctx.mux === "tmux" || ctx.mux === "screen") {
-        // #33363: the mux arm declined with a sentence that restated its status and named no blocker.
-        // The capability is not missing — an owned-outer mux run carries pixel frames, and its
-        // `resizeWindow` moves the pane's columns (run aedd2f5a recorded 61 -> 107). What is missing is
-        // our own step: this arm returns before it attempts the resize-and-read path on a mux subject,
-        // so the pane's own re-wrap is never read. The row names that unbuilt step, not the subject.
-        const note = `Reflow through ${ctx.mux} is not yet measured: this arm returns before it attempts a resize, so the ${ctx.mux} pane's own re-wrap stays unread`
-        return {
-          pass: false,
-          note,
-          tests: [{ id: "criterion", status: "probe-todo", reason: note }],
-        }
-      }
+      const mux = ctx.mux === "tmux" || ctx.mux === "screen" ? ctx.mux : undefined
       const resizeWindow = ctx.input?.resizeWindow
       const capture = ctx.capture
+      const renewGeometry = ctx.renewCaptureGeometry
+      if (mux && (!resizeWindow || !capture || ctx.captureKind === "text-cells" || !renewGeometry)) {
+        const missing = [
+          !resizeWindow && "owned window resize",
+          (!capture || ctx.captureKind === "text-cells") && "pixel capture",
+          !renewGeometry && "resized pane raster calibration",
+        ].filter(Boolean)
+        return declaredUntestableResult(
+          `${mux} pane re-wrap unread because the collector has no ${missing.join(", ")}`,
+          { mux, missing },
+        )
+      }
       if (!resizeWindow || !capture || ctx.captureKind === "text-cells") {
         const note = "No controlled resize and cell-content readback to measure reflow"
         return {
@@ -7938,7 +7938,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const csi18t = await ctx.queryWithSentinelOutcome("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/, timeoutMs)
         const rows18 = Number(csi18t.match?.[1])
         const cols18 = Number(csi18t.match?.[2])
-        if (Number.isInteger(rows18) && rows18 > 0 && Number.isInteger(cols18) && cols18 > 0) {
+        if (!mux && Number.isInteger(rows18) && rows18 > 0 && Number.isInteger(cols18) && cols18 > 0) {
           return { rows: rows18, cols: cols18, via: "csi18t" }
         }
         ctx.write("\x1b[?7h\x1b[999;999H")
@@ -7989,6 +7989,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       let restored = false
       const frames: ObservationFrame[] = []
       const observed: Record<string, unknown> = {
+        ...(mux ? { mux } : {}),
         initial,
         targetNarrowCols,
         provisionalNarrowWidthPx,
@@ -8004,13 +8005,24 @@ const extensionDefinitions: ProbeDefinition[] = [
           tests: [{ id: "criterion", status: "probe-todo", reason: fullReason }],
         }
       }
+      const verifyRaster = async (label: string, cols: number) => {
+        if (!renewGeometry) return undefined
+        const renewed = await renewGeometry("extensions.reflow")
+        const geometry = renewed?.geometry
+        observed[label] = geometry ?? null
+        return geometry &&
+          geometry.textWidth === cols * geometry.cellWidth &&
+          geometry.textHeight === initial.rows * geometry.cellHeight
+          ? geometry
+          : undefined
+      }
       const restoreWindow = async () => {
         if (!original || restored) return true
         ctx.write("\x1b[?7h\x1b[?25h\x1b[0m\x1b[2J\x1b[3J\x1b[H")
         await resizeWindow(original.width, original.height)
         const afterRestore = await pollSize((reading) => reading.rows === initial.rows && reading.cols === initial.cols)
         observed.afterRestore = afterRestore
-        restored = afterRestore.matched
+        restored = afterRestore.matched && (!mux || (await verifyRaster("restoredRaster", initial.cols)) !== undefined)
         return afterRestore.matched
       }
       const measure = async (): Promise<ProbeCallbackResult> => {
@@ -8035,7 +8047,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         const narrowCols = preShrunk.reading.cols
         const wideCols = initial.cols
-        const growCols = narrowCols + 4
+        const growCols = mux ? wideCols : narrowCols + 4
         const regionRows = 5
         const growCells = { top: 1, left: 1, bottom: regionRows, right: growCols }
         const shrinkCells = { top: 1, left: 1, bottom: regionRows, right: narrowCols }
@@ -8044,6 +8056,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         // compared band spans both, and naming only the arm's own cells left the wide width's tail
         // eligible for a mark the narrow arm would then read as text.
         const comparedBands = [growCells, shrinkCells]
+        let geometry = baseGeometry
         const grab = async (
           role: "control" | "target",
           label: string,
@@ -8053,7 +8066,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             role,
             label,
             cells,
-            pixelGeometry: baseGeometry,
+            pixelGeometry: geometry,
             keepClear: comparedBands,
           })
           const digest = frameDigests(captured).cells
@@ -8072,11 +8085,14 @@ const extensionDefinitions: ProbeDefinition[] = [
         if (growSeedCpr?.row !== 5 || growSeedCpr?.col !== 1) {
           return todoResult("Main-grow seed did not wrap onto the expected rows before resize")
         }
+        if (mux) frames.push(await capture({ role: "control", label: "main-grow seed" }))
         await resizeWindow(original.width, original.height)
-        const grown = await pollSize((reading) => reading.rows === initial.rows && reading.cols === wideCols)
-        observed.grown = grown
-        if (!grown.matched) {
-          return todoResult("Main-grow resize did not settle to the verified original width with unchanged rows")
+        if (!mux) {
+          const grown = await pollSize((reading) => reading.rows === initial.rows && reading.cols === wideCols)
+          observed.grown = grown
+          if (!grown.matched) {
+            return todoResult("Main-grow resize did not settle to the verified original width with unchanged rows")
+          }
         }
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 1000)
@@ -8090,6 +8106,14 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("Main-grow post-resize captures did not stabilize")
         }
         const growAfter = await grab("target", "main-grow after", growCells)
+        if (mux) {
+          if (frameDigests(growAfter).cells !== frameDigests(growSettle2).cells) {
+            return todoResult("Main-grow target differed from the settled frames")
+          }
+          const grownRaster = await verifyRaster("grownRaster", wideCols)
+          if (!grownRaster) return todoResult("Main-grow raster did not verify the original pane width and rows")
+          geometry = grownRaster
+        }
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
@@ -8114,17 +8138,27 @@ const extensionDefinitions: ProbeDefinition[] = [
         const shrinkRow1 = "S1-alpha".padEnd(narrowCols, "y")
         const shrinkRow2 = "S2-Z"
         const shrinkSoft = shrinkRow1 + shrinkRow2
+        if (mux) {
+          await resizeWindow(narrowWidthPx, original.height)
+          const narrowRaster = await verifyRaster("narrowRaster", narrowCols)
+          if (!narrowRaster) return todoResult("Main-shrink raster did not verify the narrow pane width and rows")
+          geometry = narrowRaster
+          await resizeWindow(original.width, original.height)
+        }
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const shrinkSeedCpr = await ctx.queryCursorPosition()
         observed.shrinkSeedCpr = shrinkSeedCpr
         if (shrinkSeedCpr?.row !== 4 || shrinkSeedCpr?.col !== 1) {
           return todoResult("Main-shrink seed did not stay on a single row before resize")
         }
+        if (mux) frames.push(await capture({ role: "control", label: "main-shrink seed" }))
         await resizeWindow(narrowWidthPx, original.height)
-        const shrunk = await pollSize((reading) => reading.rows === initial.rows && reading.cols === narrowCols)
-        observed.shrunk = shrunk
-        if (!shrunk.matched) {
-          return todoResult("Main-shrink resize did not settle to the verified narrow width with unchanged rows")
+        if (!mux) {
+          const shrunk = await pollSize((reading) => reading.rows === initial.rows && reading.cols === narrowCols)
+          observed.shrunk = shrunk
+          if (!shrunk.matched) {
+            return todoResult("Main-shrink resize did not settle to the verified narrow width with unchanged rows")
+          }
         }
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 1000)
@@ -8138,7 +8172,19 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("Main-shrink post-resize captures did not stabilize")
         }
         const shrinkAfter = await grab("target", "main-shrink after", shrinkCells)
-        ctx.write(`\x1b[?7l\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkRow1}\r\n${shrinkRow2}\r\nHARD-a\r\nHARD-b\r\n\x1b[?7h`)
+        if (mux) {
+          if (frameDigests(shrinkAfter).cells !== frameDigests(shrinkSettle2).cells) {
+            return todoResult("Main-shrink target differed from the settled frames")
+          }
+          const shrunkRaster = await verifyRaster("shrunkRaster", narrowCols)
+          if (!shrunkRaster) return todoResult("Main-shrink raster did not verify the narrow pane width and rows")
+          geometry = shrunkRaster
+        }
+        ctx.write(
+          mux
+            ? `\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkSoft}\r\nHARD-a\r\nHARD-b\r\n`
+            : `\x1b[?7l\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkRow1}\r\n${shrinkRow2}\r\nHARD-a\r\nHARD-b\r\n\x1b[?7h`,
+        )
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-shrink ref reflowed")
         }
@@ -8172,6 +8218,17 @@ const extensionDefinitions: ProbeDefinition[] = [
         )
         const growOutcome = growMatches[0]
         const shrinkOutcome = shrinkMatches[0]
+        if (mux) {
+          const uniqueReflowed = (refs: typeof growRefs | typeof shrinkRefs) =>
+            Object.values(refs).filter((frame) => frameDigests(frame).cells === frameDigests(refs.reflowed).cells)
+              .length === 1
+          if (!uniqueReflowed(growRefs) || !uniqueReflowed(shrinkRefs)) {
+            return todoResult(`${mux} pane capture did not distinguish the inner re-emit from another layout`)
+          }
+          if (shrinkOutcome === "reflowed-history") {
+            return todoResult(`${mux} shrink left the first row outside the captured pane`)
+          }
+        }
         if (growMatches.length !== 1 || shrinkMatches.length !== 1 || !growOutcome || !shrinkOutcome) {
           observed.mainGrow = { matches: growMatches, targetCellsDigest: growTargetDigest }
           observed.mainShrink = { matches: shrinkMatches, targetCellsDigest: shrinkTargetDigest }
@@ -8180,6 +8237,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const matchedGrowRef = growRefs[growOutcome]
         const matchedShrinkRef = shrinkRefs[shrinkOutcome]
         observed.mainGrow = {
+          ...(mux ? { innerWrites: [], innerRepaintFrameRef: growReflowed.ref } : {}),
           outcome: growOutcome,
           matches: growMatches,
           targetFrameRef: growAfter.ref,
@@ -8188,6 +8246,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           matchedReferenceDigest: frameDigests(matchedGrowRef).cells,
         }
         observed.mainShrink = {
+          ...(mux ? { innerWrites: [], innerRepaintFrameRef: shrinkReflowed.ref } : {}),
           outcome: shrinkOutcome,
           matches: shrinkMatches,
           targetFrameRef: shrinkAfter.ref,
@@ -8197,9 +8256,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         const supported =
           growOutcome === "reflowed" && (shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history")
-        const reason = supported
-          ? `main-screen reflow measured across shrink (${shrinkOutcome}) and grow (${growOutcome}); retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
-          : `main-screen did not reflow across shrink (${shrinkOutcome}) and grow (${growOutcome}); retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
+        const subject = mux ? `${mux} pane` : "main-screen"
+        const reason = `${subject} ${supported ? "reflow measured" : "did not reflow"} across shrink (${shrinkOutcome}) and grow (${growOutcome})${mux ? " while the inner program stayed silent" : ""}; retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
         const response = JSON.stringify(observed)
         return {
           pass: supported,

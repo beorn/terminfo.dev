@@ -1170,7 +1170,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               : request
           // The row is AFFECTED only if it would have anchored its crop: a read with no sentinel to
           // paint was never going to use one, so the fallback is not its fact and is not charged to it.
-          const wouldAnchor = sentinel !== undefined && source !== undefined && regions.length > 0
+          // Mux reflow compares a pane before and after a resize with the inner program silent.
+          // Its preflight and post-resize raster witnesses bound this crop without painting in it.
+          const listensForMuxReflow =
+            checkpoint.featureId === "extensions.reflow" && (muxSubject?.id === "tmux" || muxSubject?.id === "screen")
+          const wouldAnchor =
+            !listensForMuxReflow && sentinel !== undefined && source !== undefined && regions.length > 0
           if (sentinelUnusable && wouldAnchor) sentinelFallbackRows.add(checkpoint.featureId)
           if (sentinelUnusable || !wouldAnchor) {
             return adapter.capture(served, alternate ? settled : calibrated)
@@ -1432,9 +1437,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 } = probeSource.captureGeometry
                 probeSource.captureGeometry = normal
               }
+              const reflow = row === "extensions.reflow" && (muxSubject?.id === "tmux" || muxSubject?.id === "screen")
               textOrigin = await calibrateCaptureOrigin({
                 ctx: probeSource,
-                pixelGeometry: reportedGeometry,
+                pixelGeometry: reflow ? undefined : reportedGeometry,
                 timeoutMs: DEFAULT_TIMEOUT_MS,
                 ...(chromeBand ? { chromeBand } : {}),
                 collectorLaunched:

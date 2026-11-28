@@ -828,6 +828,7 @@ async function runProbeBatchInRun(
   let capturePrepared = false
   let capturePreparations = 0
   let captureGeometry: TermProbeSource["captureGeometry"]
+  let renewMuxReflowGeometry: TermProbeSource["renewCaptureGeometry"]
   // 34693: the last successful preparation's per-row held-viewport reader factory; a refusal clears it.
   let heldViewportReaderFor: HeldViewportReaderFor | undefined
   let captureGeometryRefusal = options.captureGeometryRefusal
@@ -979,11 +980,28 @@ async function runProbeBatchInRun(
         )
         captureGeometry = preparationSource.captureGeometry
         captureGeometryRefusal = preparationSource.captureGeometryRefusal
+        const renew = preparationSource.renewCaptureGeometry
+        const liveGrid = preparationGrid
+        renewMuxReflowGeometry =
+          renew && ownsTerminal && liveGrid
+            ? async (row) => {
+                const grid = await readGeometry()
+                if (grid.status !== "measured") {
+                  throw new Error(`Mux reflow could not read the resized owned pane grid: ${grid.diagnostic}`)
+                }
+                liveGrid.rows = grid.rows
+                liveGrid.cols = grid.cols
+                const renewed = await renew(row)
+                captureGeometry = renewed
+                return renewed
+              }
+            : undefined
         // The factory, never readers: each row builds its own, bound to its own source (34693).
         heldViewportReaderFor = captureGeometryRefusal ? undefined : (prepared || undefined)?.heldViewportReaderFor
       } catch (error) {
         if (!(error instanceof Error) || error.name !== "CaptureCalibrationRefused") throw error
         captureGeometryRefusal = error.message
+        renewMuxReflowGeometry = undefined
         heldViewportReaderFor = undefined
       } finally {
         // 34261 pre-paint retention: the recorder this preparation handed out keeps appending after it
@@ -1742,6 +1760,9 @@ async function runProbeBatchInRun(
       if (captureGeometry) probeSource.captureGeometry = captureGeometry
       if (captureGeometryRefusal) probeSource.captureGeometryRefusal = captureGeometryRefusal
       if (captureGeometryRefusal) probeSource.capture = undefined
+    }
+    if (probe.id === "extensions.reflow" && (subjectMux === "tmux" || subjectMux === "screen")) {
+      probeSource.renewCaptureGeometry = renewMuxReflowGeometry
     }
     if (rowsOnlyConflict && probeSource.captureGeometry === undefined) {
       const reason = `Rows-only geometry conflict needs this run's complete-raster proof before ${probe.id} may use the grid: ${

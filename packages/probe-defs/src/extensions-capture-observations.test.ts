@@ -1606,6 +1606,28 @@ test.each([
       /main-screen reflow measured across shrink \(reflowed\) and grow \(reflowed\); retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured/,
   },
   {
+    name: "tmux rewraps before the inner repaint",
+    mux: "tmux" as const,
+    growBehavior: "reflowed" as const,
+    shrinkBehavior: "reflowed" as const,
+    expectedStatus: "supported" as const,
+    expectedOutcome: "supported" as const,
+    expectedAssertions: 1,
+    expectedFrames: 14,
+    expectedReason: /tmux pane reflow measured across shrink \(reflowed\) and grow \(reflowed\)/,
+  },
+  {
+    name: "screen preserves or clips before the inner repaint",
+    mux: "screen" as const,
+    growBehavior: "preserved" as const,
+    shrinkBehavior: "clipped" as const,
+    expectedStatus: "unsupported" as const,
+    expectedOutcome: "unsupported" as const,
+    expectedAssertions: 1,
+    expectedFrames: 14,
+    expectedReason: /screen pane did not reflow across shrink \(clipped\) and grow \(preserved\)/,
+  },
+  {
     name: "supported-reflowed-history-on-shrink",
     growBehavior: "reflowed" as const,
     shrinkBehavior: "reflowed-history" as const,
@@ -1705,9 +1727,10 @@ test.each([
     expectedReason: /Linux capture calibration refused: terminal pixel geometry changed after origin calibration/,
   },
 ])(
-  "extensions.reflow App resize+capture round-trips through parseRun for $name",
+  "extensions.reflow resize+capture round-trips through parseRun for $name",
   async ({
     name,
+    mux,
     growBehavior,
     shrinkBehavior,
     disableCsi18t,
@@ -1723,6 +1746,8 @@ test.each([
     const featureId = "extensions.reflow"
     const definition = find(featureId)
     const writes: string[] = []
+    let innerWriteCount = 0
+    const captureReads = new Map<string, { innerWriteCount: number; resizeCount: number; digest: string }>()
     const frames: ObservationFrame[] = []
     const captureRequests: CaptureRequest[] = []
     const resizeCalls: { width: number; height: number }[] = []
@@ -1769,6 +1794,7 @@ test.each([
       }
       const context: TermProbeSource = {
         kind: "live",
+        ...(mux === undefined ? {} : { mux }),
         now: () => Date.now(),
         rows,
         cols: wideCols,
@@ -1782,8 +1808,21 @@ test.each([
           },
           source: "measured by complete raster calibration",
         },
+        ...(mux && {
+          renewCaptureGeometry: async () => {
+            innerWriteCount++
+            const renewed = {
+              geometry: { cellWidth: 10, cellHeight: 20, textWidth: currentCols * 10, textHeight: rows * 20 },
+              source: "measured by complete raster calibration" as const,
+            }
+            context.captureGeometry = renewed
+            gridLines = Array.from({ length: rows }, () => "")
+            return renewed
+          },
+        }),
         write: (bytes) => {
           writes.push(bytes)
+          innerWriteCount++
           if (bytes.includes("G1-alpha") && bytes.includes(growRow2) && currentCols === narrowCols) {
             screenPlane = "seed-grow"
             paintPayload(`${growSoft}\r\nHARD-a\r\nHARD-b\r\n`, true)
@@ -1837,7 +1876,7 @@ test.each([
               currentCols = narrowCols
               if (phaseState === "init") {
                 phaseState = "pre-shrunk"
-              } else {
+              } else if (!mux || screenPlane === "seed-shrink") {
                 phaseState = "shrunk"
                 screenPlane = `shrink:${shrinkBehavior}`
                 if (shrinkBehavior === "reflowed") {
@@ -1912,6 +1951,7 @@ test.each([
             pixelsDigest: digest(`pixels-${regionKey}`),
           }
           frames.push(frame)
+          captureReads.set(label, { innerWriteCount, resizeCount: resizeCalls.length, digest: frame.regionDigest! })
           return frame
         },
       }
@@ -1926,6 +1966,7 @@ test.each([
         return
       }
       const result = await definition.term!(context)
+      expect(result.tests?.[0]?.status).toBe(expectedStatus)
       // 34242: a reflow shot that declares only its own band leaves the other width's tail eligible
       // for calibration's mark, and the arm that reads it then measures the probe's own paint. Every
       // shot that crops cells declares BOTH compared bands (@cto a5f7b29c).
@@ -1933,7 +1974,7 @@ test.each([
       expect(banded.length, "the reflow probe crops cells on every settle and after-shot").toBeGreaterThan(0)
       for (const request of banded) {
         expect(request.keepClear, `reflow shot ${request.label} declares both compared bands`).toEqual([
-          { top: 1, left: 1, bottom: 5, right: 20 },
+          { top: 1, left: 1, bottom: 5, right: mux ? wideCols : 20 },
           { top: 1, left: 1, bottom: 5, right: 16 },
         ])
       }
@@ -1943,7 +1984,20 @@ test.each([
       for (const entry of clearAndPaintWrites) {
         expect(entry).toContain("\x1b[2J\x1b[3J\x1b[H")
       }
-      if (dropRefFence) {
+      if (mux) {
+        expect(currentCols).toBe(wideCols)
+        expect(frames).toHaveLength(expectedFrames)
+        for (const phase of ["main-grow", "main-shrink"]) {
+          const seed = captureReads.get(`${phase} seed`)!
+          const target = captureReads.get(`${phase} after`)!
+          const repaint = captureReads.get(`${phase} ref reflowed`)!
+          expect(target.resizeCount).toBe(seed.resizeCount + 1)
+          expect(target.innerWriteCount).toBe(seed.innerWriteCount)
+          expect(repaint.innerWriteCount).toBeGreaterThan(target.innerWriteCount)
+          if (expectedStatus === "supported") expect(target.digest).toBe(repaint.digest)
+          else expect(target.digest).not.toBe(repaint.digest)
+        }
+      } else if (dropRefFence) {
         expect(frames).toHaveLength(3)
         expect(resizeCalls).toHaveLength(3)
       } else if (growBehavior === "unstable") {
@@ -1979,7 +2033,7 @@ test.each([
         adapterVersion: "3.3.1",
         generatedAt: "2026-11-09T10:00:00.000Z",
         catalogIds: [featureId],
-        probes: { term: [featureId], lib: [], mux: [] },
+        probes: { term: mux ? [] : [featureId], lib: [], mux: mux ? [featureId] : [] },
       }
       const run = {
         schemaVersion: 4,
@@ -1988,10 +2042,10 @@ test.each([
         suiteId: suite,
         probeHash: suite,
         sourceRevision: "4".repeat(40),
-        intendedSubject: { kind: "term", id: "kitty" },
+        intendedSubject: mux ? { kind: "mux", id: mux } : { kind: "term", id: "kitty" },
         subject: {
-          kind: "term",
-          id: "kitty",
+          kind: mux ? "mux" : "term",
+          id: mux ?? "kitty",
           version: "0.49.2",
           os: "linux",
           osVersion: null,
@@ -2042,16 +2096,16 @@ test.each([
 )
 
 test.each(["tmux", "screen"] as const)(
-  "extensions.reflow names the unbuilt mux step behind its %s row (#33363)",
+  "extensions.reflow names the unavailable readback controls for %s",
   async (mux) => {
     const app = captureApp(24, 80)
     app.context.mux = mux
-    const reason = `Reflow through ${mux} is not yet measured: this arm returns before it attempts a resize, so the ${mux} pane's own re-wrap stays unread`
+    const reason = `${mux} pane re-wrap unread because the collector has no owned window resize, resized pane raster calibration`
     const result = await find("extensions.reflow").term!(app.context)
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       pass: false,
       note: reason,
-      tests: [{ id: "criterion", status: "probe-todo", reason }],
+      tests: [{ id: "declared-untestable", status: "untestable", reason }],
     })
     expect(app.writes).toEqual([])
   },
