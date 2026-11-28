@@ -2175,7 +2175,12 @@ export function finalizeVisualResult(
     return recorded
   }
   if (target.kind === "lib") return recorded
-  if (hasScreenshot) return finalizeMuxVisualNegative(recorded, target, encoding)
+  // #34274 (@cto a58ca2b5): an app or mux style row stays decided only when its deciding assertion is a
+  // screenshot from this run's capture. A frame in the run beside a row decided by its parser reply or cell
+  // state does not count: the row is not decided, and the reply stays as a note.
+  if (hasScreenshot && recorded.assertionType === "screenshot") {
+    return finalizeMuxVisualNegative(recorded, target, encoding)
+  }
   // #33165 (@cto f2adcbf3): a paint row is decided by what is painted. A DECRQSS status reply alone never
   // decides it; the reply stays in the record and the cell is not decided.
   const diagnostic =
