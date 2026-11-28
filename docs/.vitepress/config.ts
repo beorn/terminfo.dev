@@ -10,6 +10,8 @@ import { glossaryLinksPlugin } from "./plugins/glossary-links"
 import { loadFeatures, loadTerminals, type FeatureRecord, type TerminalRecord } from "@terminfo/catalog"
 import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
 import { publicFeatures } from "../data/public-features.ts"
+import { comparisonRedirects } from "../data/comparison-routes"
+import { loadProbes } from "../data/load-probes"
 
 function stripHtml(html: string): string {
   return html
@@ -356,6 +358,7 @@ export default defineConfig({
 
   sitemap: {
     hostname: "https://terminfo.dev",
+    transformItems: (items) => items.filter(({ url }) => url !== "compare/"),
   },
 
   transformPageData(pageData) {
@@ -648,6 +651,7 @@ export default defineConfig({
         text: "Terminals",
         items: [
           { text: "All Terminals", link: "/terminals" },
+          { text: "Compare Terminals", link: "/compare" },
           { text: "App Terminals", items: termAppTerminals },
           { text: "Parser Backends", link: "/backends", items: termLibraries },
           { text: "Multiplexers", link: "/multiplexers", items: termMultiplexers },
@@ -700,6 +704,9 @@ export default defineConfig({
     // snapshots; VitePress build owns the ignored deploy artifact.
     const { dataPath } = generateApi(siteConfig.outDir)
     console.log(`[API] Generated ${dataPath}`)
+    const redirectsPath = join(siteConfig.outDir, "_redirects")
+    const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
+    writeFileSync(redirectsPath, [redirects, ...comparisonRedirects(loadProbes())].join("\n") + "\n")
     const whSrc = siteWorkingHistoryPath(join(docsDir, ".."))
     if (existsSync(whSrc)) {
       const whDest = join(siteConfig.outDir, "assets", "working-history.json")

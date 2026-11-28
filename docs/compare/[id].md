@@ -5,11 +5,11 @@ next: false
 ---
 
 <script setup>
-import { currentCoverageSentence, currentSupportedShare, publicResultFor } from '../data/release-scope'
+import { currentCoverageSentence, currentSupportedShare, publicResultFor } from '/data/release-scope'
 import { useData } from 'vitepress'
-import { data } from '../data/probes.data'
-import { displayVersion, displayMeasuredDate, displayOs } from '../.vitepress/theme/display-version.ts'
-import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
+import { data } from '/data/probes.data'
+import { displayVersion, displayMeasuredDate, displayOs } from '/.vitepress/theme/display-version.ts'
+import { featureAnchorId } from '/.vitepress/theme/bar-layout.ts'
 const { params } = useData()
 const p = params.value
 const osColumns = JSON.parse(p.osBackends || '[]').map(name => ({
