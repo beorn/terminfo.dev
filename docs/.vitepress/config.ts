@@ -12,6 +12,7 @@ import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
 import { publicFeatures } from "../data/public-features.ts"
 import { comparisonRedirects } from "../data/comparison-routes"
 import { loadProbes } from "../data/load-probes"
+import { displayOs } from "./theme/display-version"
 
 function stripHtml(html: string): string {
   return html
@@ -481,7 +482,16 @@ export default defineConfig({
     // Dynamic route pages (titles from params)
     const params = pageData.params as Record<string, string> | undefined
     if (params) {
-      if (rel.startsWith("compare/")) {
+      if (rel.startsWith("compare/") && params.appPair === "true") {
+        pageData.title = `${params.pairTitle}: terminal feature differences${params.year ? ` (${params.year})` : ""}`
+        if (params.highlightFeatures) {
+          pageData.description = `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature differences, including ${params.highlightFeatures}.`
+        } else if (params.appSharedOs === "true") {
+          pageData.description = `${params.pairTitle}: compare terminal support on their shared operating system across ${params.jointConclusive} comparable measurements.`
+        } else {
+          pageData.description = `${params.pairTitle}: see the available feature measurements and operating systems for each terminal.`
+        }
+      } else if (rel.startsWith("compare/")) {
         const multipleSystems = (JSON.parse(params.osBackends ?? "[]") as string[]).length > 2
         pageData.title = multipleSystems
           ? `${params.pairTitle} \u2014 Selected Terminal Observations`

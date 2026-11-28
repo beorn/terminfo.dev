@@ -7,6 +7,10 @@ import { currentCoverageSentence, currentSupportedShare, publicResultFor } from 
 import type { AppCellStatus } from "../data/app-cells"
 import { displayVersions } from "../.vitepress/theme/display-version"
 import { comparisonRoute } from "../data/comparison-routes"
+import { appComparisonOmission, defaultAppComparison } from "../data/app-comparison"
+import { loadCurrentResults } from "../data/current-results"
+import { suiteEntryHashes } from "../data/legacy-entry-hashes"
+import type { ProbeResult } from "@terminfo/probe-defs"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -38,10 +42,38 @@ function recordedScope(selected: PublicContextSummary): unknown[] {
   ]
 }
 
-export function comparisonPaths() {
+export function comparisonPaths(library = false) {
   const data = loadProbes()
   const featuresMeta = loadFeatures(contentDir)
   const catalog = loadTerminals(contentDir)
+  const projection = loadCurrentResults(contentDir).projection
+  const hashesForSuite = suiteEntryHashes(contentDir)
+  const originals = new Map(
+    Object.values(projection.history)
+      .flat()
+      .map((run) => [run.runId, run]),
+  )
+  const resultsByRun = new Map<string, Map<string, ProbeResult>>()
+
+  function measurement(cell: PublicContextSummary["featureResults"][string] | undefined, id: string) {
+    if (!cell || cell.declared || cell.derived || cell.origin.resultId !== id) return undefined
+    const run = originals.get(cell.origin.runId)
+    if (!run) throw new Error(`Comparison feature ${id} lacks original run ${cell.origin.runId}`)
+    let rows = resultsByRun.get(run.runId)
+    if (!rows) {
+      rows = new Map(run.results.map((row) => [row.featureId, row]))
+      resultsByRun.set(run.runId, rows)
+    }
+    const row = rows.get(id)
+    if (!row) throw new Error(`Comparison feature ${id} is missing from original run ${run.runId}`)
+    return {
+      subject: run.subject,
+      suiteId: run.probeHash,
+      definitionHash: hashesForSuite(run.probeHash)?.[id],
+      assertionType: row.assertionType,
+      criterionBranch: row.criterionBranch,
+    }
+  }
 
   // Build terminal info from reviewed selected runs.
   const terminals = data.backends.map((b) => {
@@ -113,6 +145,8 @@ export function comparisonPaths() {
 
       const subjectA = a.selected.subject
       const subjectB = b.selected.subject
+      if (library !== (subjectA.kind === "lib" || subjectB.kind === "lib")) continue
+      const appPair = subjectA.kind === "term" && subjectB.kind === "term"
       const comparableScope = Boolean(
         subjectA.os &&
         subjectB.os &&
@@ -120,6 +154,10 @@ export function comparisonPaths() {
         b.selected.complete &&
         JSON.stringify(recordedScope(a.selected)) === JSON.stringify(recordedScope(b.selected)),
       )
+      const omitted: Record<string, number> = {}
+      const configurationsA = new Set<string>()
+      const configurationsB = new Set<string>()
+      let bothDecided = 0
 
       // Build per-feature results for both terminals
       const catResults = categories.map((cat) => ({
@@ -132,19 +170,40 @@ export function comparisonPaths() {
           const stateB = b.states[f.id]
           const resultA = resultFor(stateA)
           const resultB = resultFor(stateB)
-          const comparable = Boolean(
-            comparableScope &&
-            a.selected.featureResults[f.id]?.suiteId === b.selected.featureResults[f.id]?.suiteId &&
-            decided(stateA) &&
-            decided(stateB) &&
-            cellA !== undefined &&
-            cellB !== undefined &&
-            // Evidence is a raw field, not a classification: the same-method check still reads it.
-            cellA.assertionType !== undefined &&
-            cellA.assertionType === cellB.assertionType &&
-            resultA !== "unknown" &&
-            resultB !== "unknown",
-          )
+          const jointlyDecided = decided(stateA) && decided(stateB)
+          if (jointlyDecided) bothDecided++
+          let compatibleApp = false
+          if (appPair) {
+            const readingA = jointlyDecided ? measurement(a.selected.featureResults[f.id], f.id) : undefined
+            const readingB = jointlyDecided ? measurement(b.selected.featureResults[f.id], f.id) : undefined
+            const reason = jointlyDecided
+              ? appComparisonOmission(readingA, readingB)
+              : decided(stateA)
+                ? `Only ${a.appLabel} has a Supported or Unsupported result`
+                : decided(stateB)
+                  ? `Only ${b.appLabel} has a Supported or Unsupported result`
+                  : "Neither side has a Supported or Unsupported result"
+            if (reason) omitted[reason] = (omitted[reason] ?? 0) + 1
+            if (reason === null && readingA && readingB) {
+              configurationsA.add(readingA.subject.config ?? "Configuration unrecorded")
+              configurationsB.add(readingB.subject.config ?? "Configuration unrecorded")
+              compatibleApp = true
+            }
+          }
+          const comparable = appPair
+            ? compatibleApp
+            : Boolean(
+                comparableScope &&
+                a.selected.featureResults[f.id]?.suiteId === b.selected.featureResults[f.id]?.suiteId &&
+                jointlyDecided &&
+                cellA !== undefined &&
+                cellB !== undefined &&
+                // Evidence is a raw field, not a classification: the same-method check still reads it.
+                cellA.assertionType !== undefined &&
+                cellA.assertionType === cellB.assertionType &&
+                resultA !== "unknown" &&
+                resultB !== "unknown",
+              )
           const noteA = (cellA && "reason" in cellA ? cellA.reason : undefined) ?? ""
           const noteB = (cellB && "reason" in cellB ? cellB.reason : undefined) ?? ""
           return {
@@ -187,6 +246,9 @@ export function comparisonPaths() {
         params: {
           id: compareId,
           pairTitle: `${a.appLabel} vs ${b.appLabel}`,
+          appPair: String(appPair),
+          appLabelA: a.appLabel,
+          appLabelB: b.appLabel,
           termAId: a.name,
           termBId: b.name,
           termASlug: a.slug,
@@ -221,13 +283,28 @@ export function comparisonPaths() {
           termBSources: JSON.stringify(Object.values(b.selected.sources)),
           termASuiteComplete: String(a.selected.complete),
           termBSuiteComplete: String(b.selected.complete),
-          comparableScope: String(comparableScope),
+          comparableScope: String(appPair ? jointConclusive > 0 : comparableScope),
           termAReadout: a.readout,
           termBReadout: b.readout,
-          jointConclusive: comparableScope ? String(jointConclusive) : "",
-          supportedA: comparableScope ? String(supportedA) : "",
-          supportedB: comparableScope ? String(supportedB) : "",
-          differ: comparableScope ? String(differ) : "",
+          jointConclusive: appPair || comparableScope ? String(jointConclusive) : "",
+          supportedA: appPair || comparableScope ? String(supportedA) : "",
+          supportedB: appPair || comparableScope ? String(supportedB) : "",
+          differ: appPair || comparableScope ? String(differ) : "",
+          bothDecided: String(bothDecided),
+          omitted: JSON.stringify(omitted),
+          configurationsA: JSON.stringify(configurationsA.size ? [...configurationsA] : [subjectA.config]),
+          configurationsB: JSON.stringify(configurationsB.size ? [...configurationsB] : [subjectB.config]),
+          year:
+            [...Object.values(a.selected.sources), ...Object.values(b.selected.sources)]
+              .map((run) => run.measuredAt)
+              .sort()
+              .at(-1)
+              ?.slice(0, 4) ?? "",
+          highlightFeatures: catResults
+            .flatMap(({ features }) => features.filter((f) => f.comparable && f.resultA !== f.resultB))
+            .slice(0, 3)
+            .map((f) => f.name)
+            .join(", "),
           categories: JSON.stringify(catResults),
         },
       })
@@ -243,28 +320,43 @@ export function comparisonPaths() {
   }
   return [...byRoutePair.values()].map(({ first, pairs: group }) => {
     const names = [...new Set(group.flatMap((pair) => [pair.params.termAId, pair.params.termBId]))]
+    const appPair = first.params.appPair === "true"
+    const appDefault = appPair ? defaultAppComparison(group.map(({ params }) => params)) : undefined
+    const measuredPlatforms = (side: "termAOs" | "termBOs") => [...new Set(group.map(({ params }) => params[side]))]
     return {
       params: {
-        ...first.params,
+        ...(appDefault ?? first.params),
+        appSharedOs: String(appDefault !== undefined),
+        appAlternates: JSON.stringify(
+          appDefault
+            ? group
+                .map(({ params }) => params)
+                .filter((params) => params !== appDefault && defaultAppComparison([params]) !== undefined)
+            : [],
+        ),
+        measuredPlatformsA: JSON.stringify(measuredPlatforms("termAOs")),
+        measuredPlatformsB: JSON.stringify(measuredPlatforms("termBOs")),
         osBackends: JSON.stringify(names),
         comparisonPairs: JSON.stringify(
-          group.map(({ params }) => ({
-            labelA: params.termALabel,
-            labelB: params.termBLabel,
-            comparable: params.comparableScope === "true",
-            conclusive: params.jointConclusive,
-            differ: params.differ,
-            differences: (JSON.parse(params.categories) as typeof categories).flatMap((category) =>
-              category.features.filter(
-                (feature) =>
-                  "comparable" in feature &&
-                  feature.comparable &&
-                  "resultA" in feature &&
-                  "resultB" in feature &&
-                  feature.resultA !== feature.resultB,
-              ),
-            ),
-          })),
+          appPair
+            ? []
+            : group.map(({ params }) => ({
+                labelA: params.termALabel,
+                labelB: params.termBLabel,
+                comparable: params.comparableScope === "true",
+                conclusive: params.jointConclusive,
+                differ: params.differ,
+                differences: (JSON.parse(params.categories) as typeof categories).flatMap((category) =>
+                  category.features.filter(
+                    (feature) =>
+                      "comparable" in feature &&
+                      feature.comparable &&
+                      "resultA" in feature &&
+                      "resultB" in feature &&
+                      feature.resultA !== feature.resultB,
+                  ),
+                ),
+              })),
         ),
       },
     }
@@ -272,5 +364,5 @@ export function comparisonPaths() {
 }
 
 export default {
-  paths: () => comparisonPaths().filter(({ params }) => !params.id.startsWith("lib/")),
+  paths: () => comparisonPaths(),
 }
