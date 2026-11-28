@@ -2736,7 +2736,7 @@
     "url": "https://codeberg.org/dnkl/foot/wiki",
     "tags": ["osc"],
     "body": "OSC 555 briefly flashes the entire terminal window as a visual bell. The sequence is <code>ESC ] 555 BEL</code> and is documented by foot.",
-    "probe": "Capture the window before and after <code>OSC 555 BEL</code>. Supported requires a change in more than half the window's pixels and a return to the pre-probe frame within two seconds. The measured change after a made-up command sets the noise tolerance. With qualified controls, a change at or below that tolerance is Unsupported. A partial change above tolerance or a flash without restoration leaves the probe open.",
+    "probe": "Capture the window before and after <code>OSC 555 BEL</code>. Supported requires a change in more than half the window's pixels and a return to the pre-probe frame within two seconds. The measured change after a made-up command sets the noise tolerance. With qualified controls, a change at or below that tolerance is Unsupported only if the first frame was captured within 50 ms, the duration of <a href=\"https://codegraph.jelmer.uk/foot/1.27.0-1/osc.c#L303\" class=\"hover-link\">foot's flash</a>. Slower captures, partial changes above tolerance and flashes without restoration leave the probe open.",
     "baseline": "rich",
     "sequence": "ESC ] 555 BEL"
   },

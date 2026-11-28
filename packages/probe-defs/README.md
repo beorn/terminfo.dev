@@ -164,7 +164,9 @@ The App OSC 555 probe retains a baseline in the collector with `CaptureRequest.w
 Later captures name that baseline and carry the changed and total pixel counts. The inert command
 sets the noise tolerance. The target must change more than half the pixels and restore the baseline
 within two seconds for Supported. A change at or below tolerance with qualified controls is
-Unsupported. Partial changes above tolerance and missing restoration leave the probe open.
+Unsupported when the first frame was captured within 50 ms of the command, the duration of
+[foot's flash](https://codegraph.jelmer.uk/foot/1.27.0-1/osc.c#L303). Slower unchanged captures,
+partial changes above tolerance and missing restoration leave the probe open.
 
 The App blink callback requests sixteen styled samples at irregular offsets out to 7500 ms, each
 one window shot carrying the plain control region as a second crop of the same image

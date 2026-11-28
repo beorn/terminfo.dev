@@ -1872,6 +1872,8 @@ export const OSC9_PROGRESS_APP_NO_OBSERVER =
 
 const FLASH_WINDOW_MAJORITY = 0.5
 const FLASH_SAMPLE_MS = 2000
+// Foot 1.27's OSC 555 handler calls term_flash(term, 50).
+const FLASH_FIRST_FRAME_DEADLINE_MS = 50
 
 function flashTodo(reason: string, evidence: object): ProbeCallbackResult {
   return {
@@ -1975,9 +1977,10 @@ async function wholeWindowOscAppCapture(
     if (kind === "flash" && (tolerance === undefined || tolerance > FLASH_WINDOW_MAJORITY)) {
       return flashTodo("OSC 555 requires a measured inert whole-window command control", { ...state(), tolerance })
     }
+    const flashStart = kind === "flash" ? sourceNow(ctx) : undefined
     ctx.write(kind === "progress" ? "\x1b]9;4;1;50\x07" : "\x1b]555\x07")
     const targets: (typeof first)[] = []
-    const start = sourceNow(ctx)
+    const start = flashStart ?? sourceNow(ctx)
     // The existing blink recipe's finite capture schedule, without adding a sampler API.
     for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, FLASH_SAMPLE_MS] : [0]) {
       const wait = start + offset - sourceNow(ctx)
@@ -1995,7 +1998,8 @@ async function wholeWindowOscAppCapture(
       const measured = samples.flatMap(({ frame, fraction, ms }) =>
         fraction === undefined ? [] : [{ frame, fraction, ms }],
       )
-      if (measured.length === 0 || measured.length !== samples.length) {
+      const firstSample = measured[0]
+      if (firstSample === undefined || measured.length !== samples.length) {
         return flashTodo("OSC 555 requires comparable whole-window samples within two seconds", {
           ...state(),
           tolerance,
@@ -2007,7 +2011,7 @@ async function wholeWindowOscAppCapture(
       const restoreAfter = changedFraction > FLASH_WINDOW_MAJORITY ? measured.indexOf(peak) : firstChange
       const restoreMs =
         firstChange < 0 ? null : (measured.slice(restoreAfter + 1).find(({ fraction }) => fraction === 0)?.ms ?? null)
-      const evidence = { ...state(), tolerance, changedFraction, restoreMs }
+      const evidence = { ...state(), tolerance, changedFraction, restoreMs, firstSampleMs: firstSample.ms }
       if (firstChange >= 0 && (changedFraction <= FLASH_WINDOW_MAJORITY || restoreMs === null)) {
         return flashTodo(
           "OSC 555 did not show a majority-window change followed by restoration within two seconds",
@@ -2015,6 +2019,9 @@ async function wholeWindowOscAppCapture(
         )
       }
       const supported = firstChange >= 0
+      if (!supported && firstSample.ms > FLASH_FIRST_FRAME_DEADLINE_MS) {
+        return flashTodo(`OSC 555 capture too slow to observe a ${FLASH_FIRST_FRAME_DEADLINE_MS} ms flash`, evidence)
+      }
       return {
         pass: supported,
         response: JSON.stringify(evidence),
