@@ -2321,9 +2321,10 @@ export interface SameRunCapture {
 
 /**
  * Capture each phase of one sample in one run, after a stability pair, each behind its own paint
- * witness and witness roundtrip, all cropped from the same rectangle. The caller decides from
- * `regionDigest` equality between phases only: no tolerance, no similarity. Null when this run has
- * no owned pixel capture, so the caller's existing path stays in force.
+ * witness and witness roundtrip, all cropped from the same rectangle. The caller's `decide` reads
+ * exact `regionDigest` equality between phases and, where the row declares one, its own pixel
+ * predicate over the same frames (#39295). Null when this run has no owned pixel capture, so the
+ * caller's existing path stays in force.
  */
 export async function captureSameRunPhases(
   ctx: TermProbeSource,
@@ -2456,111 +2457,6 @@ export async function captureSameRunPhases(
   } finally {
     endCaptureLifecycle(ctx)
   }
-}
-
-/** The approved same-run SGR attribute kind. Other SGR capture callers and text arms stay on
- * their existing paths. Equality is read only over the measured sample, never the cursor. */
-export async function sgrAttributeCaptureResult(
-  ctx: TermProbeSource,
-  id: string,
-  sequence: string,
-): Promise<ProbeCallbackResult | null> {
-  if (id === "sgr.blink") return null
-  const sample = "AaBb 0123456789 - terminal text"
-  const phases = [
-    { name: "plain", sequence: "", sample },
-    { name: "target", sequence, sample },
-    { name: "made-up", sequence: "\x1b[99m", sample },
-    { name: "handled", sequence: id === "sgr.inverse" ? "\x1b[4m" : "\x1b[7m", sample },
-    ...(id !== "sgr.inverse" ? [{ name: "inverse", sequence: "\x1b[7m", sample }] : []),
-    ...((id.startsWith("sgr.underline.") && id !== "sgr.underline.single") ||
-    id === "sgr.overline" ||
-    id === "sgr.strikethrough"
-      ? [{ name: "single underline", sequence: "\x1b[4m", sample }]
-      : []),
-    // #38772 (card audit review-7, @cpo/term 448f3c70): a parser that splits 4:3 into 4;3 draws a straight underline
-    // under italic text, which differs from both plain and SGR 4 without drawing a curl.
-    ...(id === "sgr.underline.curly" ? [{ name: "italic underline", sequence: "\x1b[4;3m", sample }] : []),
-    ...(id === "sgr.hidden" ? [{ name: "blank", sequence: "", sample: " ".repeat(sample.length) }] : []),
-  ]
-  const finish = (
-    run: SameRunCapture,
-    status: "supported" | "unsupported" | "probe-todo" | "probe-invalid",
-    note: string,
-  ): ProbeCallbackResult => {
-    const target = run.measured.find(({ name }) => name === "target")?.capture.frame
-    const decided = status === "supported" || status === "unsupported"
-    const response = JSON.stringify({
-      region: run.region,
-      pixelGeometry: run.pixelGeometry,
-      geometrySource: run.geometrySource,
-      stability: run.stability,
-      samples: Object.fromEntries(run.measured.map(({ name, capture }) => [name, capture.regionDigest])),
-    })
-    return {
-      pass: status === "supported",
-      note,
-      response,
-      criterionBranch: "sgr-attribute-same-run",
-      tests: [{ id: "attribute", status, ...(decided ? { assertionRefs: [0] } : { reason: note }) }],
-      observation: {
-        outcome: decided ? status : "inconclusive",
-        assertionType: "screenshot",
-        ...(decided ? {} : { reason: "insufficient-evidence" as const }),
-        screenshotRef: target?.ref ?? run.frames.at(-1)?.ref,
-        frames: run.frames,
-        note,
-      },
-      ...(decided
-        ? {
-            assertions: [
-              {
-                assertionType: "screenshot" as const,
-                kind: status === "supported" ? ("positive" as const) : ("negative" as const),
-                expected: `${id}: same-run plain, made-up and handled controls qualify the attribute`,
-                observed: response,
-              },
-            ],
-          }
-        : {}),
-    }
-  }
-  return captureSameRunPhases(
-    ctx,
-    id,
-    sample.length,
-    phases,
-    (run, note) => finish(run, "probe-todo", note),
-    (run, digest) => {
-      const plain = digest("plain")
-      const target = digest("target")
-      // This order is the ruling: bad controls never become a terminal negative.
-      if (digest("made-up") !== plain) {
-        return finish(run, "probe-invalid", `${id}: made-up SGR 99 changed the sample; Test broken`)
-      }
-      if (digest("handled") === plain) {
-        return finish(run, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
-      }
-      if (target === plain) return finish(run, "unsupported", `${id}: drew nothing for this SGR`)
-      if (phases.some(({ name }) => name === "single underline") && target === digest("single underline")) {
-        // A multiplexer negative stays on this branch so the collector's outer command read can
-        // decide it (@cto 429f006d c); finalizeVisualResult keeps it open when that read is absent.
-        return finish(run, "unsupported", `${id}: drawn as single underline`)
-      }
-      if (phases.some(({ name }) => name === "italic underline") && target === digest("italic underline")) {
-        return finish(run, "unsupported", `${id}: drawn as italic text over a single underline (4:3 read as 4;3)`)
-      }
-      if (id !== "sgr.inverse" && target === digest("inverse")) {
-        return finish(run, "unsupported", `${id}: drawn as inverse`)
-      }
-      if (id === "sgr.hidden") {
-        return target === digest("blank")
-          ? finish(run, "supported", `${id}: target equals the same-cell blank reference`)
-          : finish(run, "probe-invalid", `${id}: hidden changed the sample without matching blank; Test broken`)
-      }
-      return finish(run, "supported", `${id}: target differs from plain, made-up does not`)
-    },
-  )
 }
 
 /**

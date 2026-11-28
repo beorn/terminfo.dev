@@ -1,0 +1,291 @@
+/**
+ * @failure A per-feature SGR pixel predicate credits a collapsed style, a moved antialiasing pixel,
+ * or a control it does not carry; the shared differs-from-plain table is what this replaces.
+ * @level l1
+ * @consumer The `attributePixelCapture` argument each `sgrProbe` attribute row now carries.
+ * @testonly none
+ */
+import { describe, expect, test } from "vitest"
+import type { ObservationFrame, PixelObservationFrame } from "./types.ts"
+import {
+  boldPixels,
+  faintPixels,
+  hiddenPixels,
+  inversePixels,
+  italicPixels,
+  overlinePixels,
+  sgrPixelsOf,
+  strikethroughPixels,
+  underlineCurlyPixels,
+  underlineDashedPixels,
+  underlineDottedPixels,
+  underlineDoublePixels,
+  underlineSinglePixels,
+  type SgrPixelPredicate,
+  type SgrPixelReading,
+} from "./sgr-attribute-pixels.ts"
+
+const CELLS = 31
+const CELL_WIDTH = 8
+const CELL_HEIGHT = 16
+const BACKGROUND = 0x000000
+const INK = 0xd0d0d0
+const WIDTH = CELLS * CELL_WIDTH
+
+const hex = (colour: number) => `#${colour.toString(16).padStart(6, "0")}`
+let drawn = 0
+
+type Painter = { ink: (x: number, y: number) => void; line: (y: number, from?: number, to?: number) => void }
+
+/** A glyph-ish raster: four inked columns per cell over nine rows plus a crossbar. It is a shape
+ * stand-in, not a font: the predicates read bands, rows, centroids and run lengths, never glyphs. */
+function glyph(paint: Painter, options: { slant?: number; bold?: boolean } = {}) {
+  for (let cell = 0; cell < CELLS; cell++) {
+    const origin = cell * CELL_WIDTH
+    for (let row = 3; row <= 11; row++) {
+      const shift = options.slant === undefined ? 0 : Math.round((11 - row) * options.slant)
+      const left = origin + 2 + shift
+      for (let x = left; x < left + (options.bold ? 5 : 4); x++) paint.ink(x, row)
+    }
+    for (let x = origin + 1; x <= origin + 6; x++) {
+      paint.ink(x, 5)
+      paint.ink(x, 6)
+    }
+  }
+}
+
+function draw(
+  paint: (tool: Painter) => void,
+  options: { background?: number; ink?: number; role?: ObservationFrame["role"]; label?: string } = {},
+): PixelObservationFrame {
+  const background = options.background ?? BACKGROUND
+  const inkColour = options.ink ?? INK
+  const height = CELL_HEIGHT
+  const rgb = new Uint8Array(WIDTH * height * 3)
+  for (let index = 0; index < WIDTH * height; index++) {
+    rgb[index * 3] = (background >> 16) & 0xff
+    rgb[index * 3 + 1] = (background >> 8) & 0xff
+    rgb[index * 3 + 2] = background & 0xff
+  }
+  const put = (x: number, y: number) => {
+    if (x < 0 || x >= WIDTH || y < 0 || y >= height) return
+    const offset = (y * WIDTH + x) * 3
+    rgb[offset] = (inkColour >> 16) & 0xff
+    rgb[offset + 1] = (inkColour >> 8) & 0xff
+    rgb[offset + 2] = inkColour & 0xff
+  }
+  const tool: Painter = {
+    ink: put,
+    line: (y, from = 0, to = WIDTH) => {
+      for (let x = from; x < to; x++) put(x, y)
+    },
+  }
+  paint(tool)
+  drawn += 1
+  let inkCount = 0
+  for (let index = 0; index < WIDTH * height; index++) {
+    const packed = (rgb[index * 3]! << 16) | (rgb[index * 3 + 1]! << 8) | rgb[index * 3 + 2]!
+    if (packed !== background) inkCount++
+  }
+  const channel = (left: number, right: number) =>
+    Math.max(
+      Math.abs(((left >> 16) & 0xff) - ((right >> 16) & 0xff)),
+      Math.abs(((left >> 8) & 0xff) - ((right >> 8) & 0xff)),
+      Math.abs((left & 0xff) - (right & 0xff)),
+    )
+  return {
+    kind: "pixels",
+    role: options.role ?? "target",
+    label: options.label ?? "sample",
+    capturedAt: 1,
+    ref: `sha256:${options.label ?? "sample"}-${drawn}`,
+    regionDigest: `digest:${options.label ?? "sample"}-${drawn}`,
+    pixelsDigest: "whole",
+    regionRectangle: { x: 0, y: 0, width: WIDTH, height },
+    rendering: {
+      background: hex(background),
+      inkColour: hex(inkCount === 0 ? background : inkColour),
+      inkCount,
+      contrast: inkCount === 0 ? 0 : channel(inkColour, background),
+      rgb,
+    },
+  }
+}
+
+const plain = draw((tool) => glyph(tool), { role: "control" })
+const blank = draw(() => {}, { role: "control", label: "blank" })
+
+function reading(
+  target: PixelObservationFrame,
+  options: {
+    same?: readonly string[]
+    references?: Record<string, PixelObservationFrame>
+    base?: PixelObservationFrame
+  } = {},
+): SgrPixelReading {
+  const base = options.base ?? plain
+  const pixels = (frame: ObservationFrame | undefined) => {
+    const measured = sgrPixelsOf(frame, CELLS)
+    if (!measured) throw new Error("test raster carries no readable pixels")
+    return measured
+  }
+  return {
+    plain: pixels(base),
+    target: pixels(target),
+    unchanged: target.regionDigest === base.regionDigest,
+    sameAs: (name) => (options.same ?? []).includes(name),
+    reference: (name) => {
+      const frame = options.references?.[name]
+      return frame === undefined ? null : pixels(frame)
+    },
+  }
+}
+
+const judge = (predicate: SgrPixelPredicate, target: PixelObservationFrame, options?: Parameters<typeof reading>[1]) =>
+  predicate(reading(target, options))
+
+describe("an SGR attribute row's own pixel predicate", () => {
+  test("bold reads a thicker stroke, and nothing else", () => {
+    const bold = draw((tool) => glyph(tool, { bold: true }))
+    expect(judge(boldPixels, bold)).toMatchObject({ status: "supported" })
+    expect(judge(boldPixels, plain)).toMatchObject({ status: "unsupported", note: "drew nothing for this SGR" })
+    const inverse = draw((tool) => glyph(tool), { background: INK, ink: BACKGROUND, label: "inverse" })
+    expect(judge(boldPixels, inverse, { same: ["inverse"] })).toMatchObject({
+      status: "unsupported",
+      note: "drawn as inverse",
+    })
+    const underlined = draw((tool) => {
+      glyph(tool, { bold: true })
+      tool.line(14)
+    })
+    expect(judge(boldPixels, underlined)).toMatchObject({ status: "probe-todo" })
+  })
+
+  test("faint reads reduced contrast, not a thinner stroke", () => {
+    const faint = draw((tool) => glyph(tool), { ink: 0x5a5a5a })
+    expect(judge(faintPixels, faint)).toMatchObject({ status: "supported" })
+    const brighter = draw((tool) => glyph(tool), { ink: 0xf0f0f0 })
+    expect(judge(faintPixels, brighter)).toMatchObject({ status: "probe-todo" })
+  })
+
+  test("italic reads a slanted first glyph at unchanged ink", () => {
+    const italic = draw((tool) => glyph(tool, { slant: 0.25 }))
+    expect(judge(italicPixels, italic)).toMatchObject({ status: "supported" })
+    const same = draw((tool) => glyph(tool), { ink: 0x5a5a5a })
+    expect(judge(italicPixels, same)).toMatchObject({ status: "probe-todo" })
+  })
+
+  test("underline styles separate one line, two lines, a wave and the two dash patterns", () => {
+    const single = draw((tool) => {
+      glyph(tool)
+      tool.line(14)
+    })
+    const double = draw((tool) => {
+      glyph(tool)
+      tool.line(13, 0, 160)
+      tool.line(12)
+      tool.line(14)
+    })
+    expect(judge(underlineSinglePixels, single)).toMatchObject({ status: "supported" })
+    expect(judge(underlineSinglePixels, double)).toMatchObject({
+      status: "unsupported",
+      note: "drawn as a double underline",
+    })
+    expect(judge(underlineDoublePixels, double)).toMatchObject({ status: "supported" })
+    expect(judge(underlineDoublePixels, single)).toMatchObject({
+      status: "unsupported",
+      note: "drawn as single underline",
+    })
+
+    const wave = draw((tool) => {
+      glyph(tool)
+      // A wave across three rows below the glyphs: partial rows, never a straight full-width line.
+      for (let x = 0; x < WIDTH; x += 8) {
+        tool.ink(x, 13)
+        tool.ink(x + 1, 13)
+        tool.ink(x + 2, 14)
+        tool.ink(x + 3, 14)
+        tool.ink(x + 4, 15)
+        tool.ink(x + 5, 15)
+      }
+    })
+    expect(judge(underlineCurlyPixels, wave)).toMatchObject({ status: "supported" })
+    expect(judge(underlineCurlyPixels, single, { same: ["single underline"] })).toMatchObject({
+      status: "unsupported",
+      note: "drawn as single underline",
+    })
+    expect(judge(underlineCurlyPixels, single, { same: ["italic underline"] })).toMatchObject({
+      status: "unsupported",
+      note: "drawn as italic text over a single underline (4:3 read as 4;3)",
+    })
+
+    const dots = draw((tool) => {
+      glyph(tool)
+      for (let x = 0; x < WIDTH; x += 4) tool.ink(x, 14)
+    })
+    const dashes = draw((tool) => {
+      glyph(tool)
+      for (let x = 0; x < WIDTH; x += 8) {
+        for (let mark = 0; mark < 6; mark++) tool.ink(x + mark, 14)
+      }
+    })
+    expect(judge(underlineDottedPixels, dots)).toMatchObject({ status: "supported" })
+    expect(judge(underlineDottedPixels, dashes)).toMatchObject({ status: "probe-todo" })
+    expect(judge(underlineDottedPixels, dashes).note).toContain("cannot separate from dashed")
+    expect(judge(underlineDashedPixels, dashes)).toMatchObject({ status: "supported" })
+    expect(judge(underlineDashedPixels, dots)).toMatchObject({ status: "probe-todo" })
+    expect(judge(underlineDashedPixels, dots).note).toContain("cannot separate from dotted")
+    expect(judge(underlineDashedPixels, single)).toMatchObject({
+      status: "unsupported",
+      note: "drawn as a solid underline",
+    })
+  })
+
+  test("strikethrough and overline read one line between or above the glyphs, never below them", () => {
+    const strike = draw((tool) => {
+      glyph(tool)
+      tool.line(7)
+    })
+    const over = draw((tool) => {
+      glyph(tool)
+      tool.line(1)
+    })
+    const under = draw((tool) => {
+      glyph(tool)
+      tool.line(14)
+    })
+    expect(judge(strikethroughPixels, strike)).toMatchObject({ status: "supported" })
+    expect(judge(strikethroughPixels, under)).toMatchObject({ status: "unsupported", note: "drawn as underline" })
+    const lineFree = draw((tool) => glyph(tool), { ink: 0xf0f0f0 })
+    expect(judge(strikethroughPixels, lineFree)).toMatchObject({ status: "probe-todo" })
+    expect(judge(overlinePixels, over)).toMatchObject({ status: "supported" })
+    expect(judge(overlinePixels, under)).toMatchObject({ status: "unsupported", note: "drawn as underline" })
+  })
+
+  test("inverse reads a swapped ink and background, not any changed pixels", () => {
+    const inverse = draw((tool) => glyph(tool), { background: INK, ink: BACKGROUND })
+    const tinted = draw((tool) => glyph(tool), { background: 0x102030 })
+    expect(judge(inversePixels, inverse)).toMatchObject({ status: "supported" })
+    expect(judge(inversePixels, tinted)).toMatchObject({ status: "probe-todo" })
+  })
+
+  test("hidden reads a blank target against an inked sample, and names a blank control that is not blank", () => {
+    expect(judge(hiddenPixels, blank, { references: { blank } })).toMatchObject({ status: "supported" })
+    expect(judge(hiddenPixels, plain, { references: { blank } })).toMatchObject({
+      status: "unsupported",
+      note: "the text stayed visible",
+    })
+    const inked = draw((tool) => glyph(tool, { bold: true }))
+    expect(judge(hiddenPixels, inked, { references: { blank } })).toMatchObject({ status: "probe-todo" })
+    const brokenBlank = draw((tool) => tool.line(4, 0, WIDTH / 2), { label: "broken blank" })
+    expect(judge(hiddenPixels, blank, { references: { blank: brokenBlank } })).toMatchObject({
+      status: "probe-todo",
+    })
+  })
+
+  test("a frame without in-process pixels refuses instead of guessing", () => {
+    const { rendering: _rendering, ...withoutPixels } = plain
+    expect(sgrPixelsOf(withoutPixels as ObservationFrame, CELLS)).toBeNull()
+    expect(sgrPixelsOf({ ...plain, kind: "text-cells" } as unknown as ObservationFrame, CELLS)).toBeNull()
+  })
+})

@@ -111,11 +111,24 @@ export interface ExecutionOnlyProbeCallbackResult {
   criterionBranch?: string
 }
 
-/** Execution-owned disposition; historical ObservationOutcome is never a current result. */
-export const PROBE_STATUSES = ["supported", "unsupported", "untestable", "probe-todo", "probe-invalid"] as const
+/**
+ * Execution-owned disposition; historical ObservationOutcome is never a current result.
+ * `probe-conflict` says one run's own evidence contradicts itself — the capture and the parser
+ * reply for the same feature name opposite outcomes (#39295, @cto 151d2fce c) — so neither decides
+ * the row. The feature join uses the same word when two probes disagree.
+ */
+export const PROBE_STATUSES = [
+  "supported",
+  "unsupported",
+  "untestable",
+  "probe-todo",
+  "probe-invalid",
+  "probe-conflict",
+] as const
 export type ProbeStatus = (typeof PROBE_STATUSES)[number]
-/** A feature result can expose a disagreement that no individual probe result can carry. */
-export const FEATURE_RESULT_STATUSES = [...PROBE_STATUSES, "probe-conflict"] as const
+/** The feature join's statuses: exactly the probe statuses, because a conflict inside one run and a
+ * conflict between two probes are one word (@cto 151d2fce c). */
+export const FEATURE_RESULT_STATUSES = PROBE_STATUSES
 export type FeatureResultStatus = (typeof FEATURE_RESULT_STATUSES)[number]
 export type ProbeAttempt =
   | { scope: "none" }

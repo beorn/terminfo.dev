@@ -17,6 +17,7 @@ import type {
   AssertionType,
   CaptureLocated,
   ObservationFrame,
+  ObservationOutcome,
   ProbeDefinition,
   ProbeCallbackResult,
   MeasuredProbeCallbackResult,
@@ -27,7 +28,6 @@ import type {
   UnhandledSequence,
 } from "./types.ts"
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
-import { sgrAttributeCaptureResult } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { sourceNow } from "./source-clock.ts"
@@ -1414,11 +1414,62 @@ export async function sgrReadbackDecision(
       (result.notTested || result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported")
     ) {
       const captured = await captureReadback(reply, "visual")
-      if (captured) return captured
+      if (captured) return sgrCaptureReplyConflict(id, reply, result.observation?.outcome, captured) ?? captured
     }
     return result
   } finally {
     ctx.write("\x1b[0m")
+  }
+}
+
+/** Outcomes that decide a row, as opposed to a reading that leaves it open. */
+const SGR_DECIDED_OUTCOMES = new Set<ObservationOutcome>(["supported", "unsupported"])
+
+/**
+ * #39295 (@cto 151d2fce c): one run of one feature whose capture and whose SGR report name opposite
+ * outcomes is a fact about the PROBE, not a tie to break. The capture is the paint row's deciding
+ * assertion (a58ca2b5) and the report is retained beside it, so neither decides the row and the
+ * result grades PROBE CONFLICT. Agreement, a report that names nothing, or a report that could not
+ * be established leave the capture deciding, exactly as before.
+ */
+function sgrCaptureReplyConflict(
+  id: string,
+  reply: Record<string, string>,
+  replyOutcome: ObservationOutcome | undefined,
+  captured: ProbeCallbackResult,
+): MeasuredProbeCallbackResult | undefined {
+  const observation = captured.observation
+  const captureOutcome = observation?.outcome
+  if (observation === undefined || replyOutcome === undefined || captureOutcome === undefined) return undefined
+  if (!SGR_DECIDED_OUTCOMES.has(replyOutcome) || !SGR_DECIDED_OUTCOMES.has(captureOutcome)) return undefined
+  if (replyOutcome === captureOutcome) return undefined
+  const note = `${id}: the pixels say ${captureOutcome} and the SGR report says ${replyOutcome}; neither decides this row`
+  const replyAssertion = {
+    assertionType: "query_reply" as const,
+    kind: replyOutcome === "supported" ? ("positive" as const) : ("negative" as const),
+    expected: `${id}: the SGR report names the requested style`,
+    observed: JSON.stringify(reply),
+    note,
+  }
+  const capturedRefs = (captured.tests ?? []).flatMap((test) => test.assertionRefs ?? [])
+  return {
+    pass: false,
+    note,
+    response: JSON.stringify({
+      ...reply,
+      capture: captured.response,
+      conflict: { pixels: captureOutcome, reply: replyOutcome },
+    }),
+    tests: [
+      {
+        id: "capture",
+        status: "probe-conflict",
+        reason: note,
+        ...(capturedRefs.length === 0 ? {} : { assertionRefs: capturedRefs }),
+      },
+    ],
+    observation: { ...observation, outcome: "inconclusive", reason: "insufficient-evidence", note },
+    assertions: [...(captured.assertions ?? []), replyAssertion],
   }
 }
 
@@ -1803,8 +1854,6 @@ export function sgrProbe(
         const sample = "AaBb 0123456789 - terminal text"
         try {
           if (capture) return await capture(ctx, { sequence, sample, row: 3, col: 3 })
-          const attribute = await sgrAttributeCaptureResult(ctx, id, sequence)
-          if (attribute) return attribute
           return await sgrCaptureFrames(
             ctx,
             "\x1b[0m\x1b[2J\x1b[3;3H" + sample,
@@ -3745,6 +3794,7 @@ export function finalizeProbeResult(input: Omit<ProbeResult, "status">): ProbeRe
   }
   const tests = input.tests
   const failed = tests.find((test) => test.status === "probe-invalid")
+  const conflicted = tests.find((test) => test.status === "probe-conflict")
   const pending = tests.find((test) => test.status === "probe-todo")
   const impossible = tests.find((test) => test.status === "untestable")
   let status: ProbeResult["status"]
@@ -3752,6 +3802,11 @@ export function finalizeProbeResult(input: Omit<ProbeResult, "status">): ProbeRe
   if (failed) {
     status = "probe-invalid"
     reason ??= failed.reason ?? "Required test failed after its attempt"
+  } else if (conflicted) {
+    // #39295 (@cto 151d2fce c): this run's own evidence contradicts itself, so the probe has no
+    // decidable result. A conflict outranks a pending sibling: the contradiction was observed.
+    status = "probe-conflict"
+    reason = conflicted.reason ?? reason ?? "This run's evidence contradicts itself"
   } else if (pending || tests.length === 0) {
     status = "probe-todo"
     reason ??= pending?.reason ?? "Required feature implementation has not run"

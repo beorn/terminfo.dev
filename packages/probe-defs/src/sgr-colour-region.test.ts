@@ -660,26 +660,34 @@ test("the truecolor umbrella shares the foreground row's entries and never decid
 
 // A protocol reply cannot replace these same-run neutral/sibling pixel controls. Existing cases
 // only exercised silent DECRQSS, so they missed the early return that bypassed the colour oracle.
-test.each(["0", "0;38;2;255;128;0", "0;38;2;255;128;1"])(
-  "DECRQSS %s does not bypass the truecolour pixel oracle",
-  async (reply) => {
-    for (const mode of ["render", "ignore"] as const) {
-      const { ctx } = colourTerminal(mode, PALETTES[0] as Palette)
-      const previous = ctx.queryWithSentinelOutcome
-      ctx.queryWithSentinelOutcome = async (sequence, pattern) => {
-        if (sequence !== "\x1bP$qm\x1b\\") return previous(sequence, pattern)
-        const raw = `\x1bP1$r${reply}m\x1b\\`
-        return { match: [raw, reply], reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64") }
-      }
-      const result = await run("sgr.fg.truecolor", ctx)
-      expect(result.observation?.assertionType, mode).toBe("screenshot")
-      expect(result.observation?.outcome, mode).toBe(mode === "render" ? "supported" : "inconclusive")
-      expect(result.observation?.frames?.length ?? 0, mode).toBeGreaterThanOrEqual(2)
-      expect(result.observation?.note, mode).toContain("DECRQSS")
-      expect(result.observation?.note, mode).toContain(reply)
+// #39295 (c): a reply naming a DIFFERENT colour is decided against the rendered pixels, and a row
+// whose own report and pixels disagree grades PROBE CONFLICT rather than letting either side win.
+test.each([
+  { reply: "0", rendered: "supported", note: "DECRQSS" },
+  { reply: "0;38;2;255;128;0", rendered: "supported", note: "DECRQSS" },
+  { reply: "0;38;2;255;128;1", rendered: "inconclusive", note: "neither decides this row", status: "probe-conflict" },
+] as const)("DECRQSS %s does not bypass the truecolour pixel oracle", async ({ note, rendered, reply, status }) => {
+  for (const mode of ["render", "ignore"] as const) {
+    const { ctx } = colourTerminal(mode, PALETTES[0] as Palette)
+    const previous = ctx.queryWithSentinelOutcome
+    ctx.queryWithSentinelOutcome = async (sequence, pattern) => {
+      if (sequence !== "\x1bP$qm\x1b\\") return previous(sequence, pattern)
+      const raw = `\x1bP1$r${reply}m\x1b\\`
+      return { match: [raw, reply], reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64") }
     }
-  },
-)
+    const result = await run("sgr.fg.truecolor", ctx)
+    expect(result.observation?.assertionType, mode).toBe("screenshot")
+    expect(result.observation?.outcome, mode).toBe(mode === "render" ? rendered : "inconclusive")
+    expect(result.observation?.frames?.length ?? 0, mode).toBeGreaterThanOrEqual(2)
+    // The render arm carries the pixel verdict (or the conflict) in its note; the ignore arm stays
+    // on the oracle's own inconclusive reading, which still names the report it saw.
+    expect(result.observation?.note, mode).toContain(mode === "render" ? note : "DECRQSS")
+    if (mode === "ignore" || rendered === "supported") expect(result.observation?.note, mode).toContain(reply)
+    if (mode === "render" && status !== undefined) {
+      expect(result.tests?.map((test) => test.status)).toContain(status)
+    }
+  }
+})
 
 /**
  * @failure Xterm's equal-reference and witness-timeout captures return inconclusive without
