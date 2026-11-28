@@ -161,8 +161,8 @@ export function comparisonPaths(library = false) {
         JSON.stringify(recordedScope(a.selected)) === JSON.stringify(recordedScope(b.selected)),
       )
       const omitted: Record<string, number> = {}
-      const configurationsA = new Set<string>()
-      const configurationsB = new Set<string>()
+      const configurationsA = new Set<string | null>()
+      const configurationsB = new Set<string | null>()
       let bothDecided = 0
 
       // Build per-feature results for both terminals
@@ -189,8 +189,8 @@ export function comparisonPaths(library = false) {
               : undecidedReason(leftDecided, rightDecided, a.appLabel, b.appLabel)
             if (reason) omitted[reason] = (omitted[reason] ?? 0) + 1
             if (reason === null && readingA && readingB) {
-              configurationsA.add(readingA.subject.config ?? "Configuration unrecorded")
-              configurationsB.add(readingB.subject.config ?? "Configuration unrecorded")
+              configurationsA.add(readingA.subject.config)
+              configurationsB.add(readingB.subject.config)
               compatibleApp = true
             }
           }
@@ -265,14 +265,6 @@ export function comparisonPaths(library = false) {
           termBOs: subjectB.os ?? "Not recorded",
           termAOsVersion: subjectA.osVersion ?? "Not recorded",
           termBOsVersion: subjectB.osVersion ?? "Not recorded",
-          termAOuter: subjectA.outerTerminal ?? "Not recorded",
-          termBOuter: subjectB.outerTerminal ?? "Not recorded",
-          termAMux: subjectA.mux ?? "Not recorded",
-          termBMux: subjectB.mux ?? "Not recorded",
-          termAConfig: subjectA.config ?? "Not recorded",
-          termBConfig: subjectB.config ?? "Not recorded",
-          termAPermissions: subjectA.permissions ?? "Not recorded",
-          termBPermissions: subjectB.permissions ?? "Not recorded",
           termASuite: [...new Set(Object.values(a.selected.sources).map((run) => run.suiteId))].join(", "),
           termBSuite: [...new Set(Object.values(b.selected.sources).map((run) => run.suiteId))].join(", "),
           termASources: JSON.stringify(Object.values(a.selected.sources)),
@@ -288,8 +280,10 @@ export function comparisonPaths(library = false) {
           differ: appPair || comparableScope ? String(differ) : "",
           bothDecided: String(bothDecided),
           omitted: JSON.stringify(omitted),
-          configurationsA: JSON.stringify(configurationsA.size ? [...configurationsA] : [subjectA.config]),
-          configurationsB: JSON.stringify(configurationsB.size ? [...configurationsB] : [subjectB.config]),
+          configurationCountA: String(configurationsA.size - Number(configurationsA.has(null))),
+          configurationCountB: String(configurationsB.size - Number(configurationsB.has(null))),
+          configurationUnrecordedA: String(configurationsA.has(null)),
+          configurationUnrecordedB: String(configurationsB.has(null)),
           year:
             [...Object.values(a.selected.sources), ...Object.values(b.selected.sources)]
               .map((run) => run.measuredAt)

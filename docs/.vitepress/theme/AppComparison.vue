@@ -47,7 +47,8 @@ const sides = computed(() =>
       slug: pair[`term${side}Slug`],
       version: pair[`term${side}Version`],
       selected: data.selectedByBackend[pair[`term${side}Id`]].selected,
-      configurations: JSON.parse(pair[`configurations${side}`]) as (string | null)[],
+      configurationCount: Number(pair[`configurationCount${side}`]),
+      configurationUnrecorded: pair[`configurationUnrecorded${side}`] === "true",
       measuredPlatforms: (JSON.parse(props.comparison[`measuredPlatforms${side}`]) as string[]).map(displayOs),
     }
   }),
@@ -148,15 +149,17 @@ function featureLinks(rows: Row[]) {
           <li v-for="(count, reason) in omissions" :key="reason">{{ reason }} ({{ count }})</li>
         </ul>
       </details>
-      <details>
-        <summary>Recorded {{ current.appLabelA }} and {{ current.appLabelB }} configurations</summary>
+      <details v-if="matched.length">
+        <summary>Configurations used in the comparison</summary>
         <dl>
           <template v-for="side in sides" :key="side.side">
             <dt>
               <a :href="'/terminals/' + side.slug">{{ side.label }}</a>
             </dt>
-            <dd v-for="(config, index) in side.configurations" :key="index">
-              <code>{{ config ?? "Configuration unrecorded" }}</code>
+            <dd>
+              {{ side.configurationCount }} recorded
+              {{ side.configurationCount === 1 ? "configuration" : "configurations" }}
+              <span v-if="side.configurationUnrecorded"> · some measurements have no recorded configuration</span>
             </dd>
           </template>
         </dl>
