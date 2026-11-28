@@ -22,8 +22,9 @@ export function appComparisonOmission(left: Measurement | undefined, right: Meas
   if (left.suiteId !== right.suiteId && (!left.definitionHash || left.definitionHash !== right.definitionHash)) {
     return "Probe definition differs or is unrecorded"
   }
-  if (!left.assertionType || left.assertionType !== right.assertionType)
+  if (!left.assertionType || left.assertionType !== right.assertionType) {
     return "Assertion method differs or is unrecorded"
+  }
   if (left.criterionBranch !== right.criterionBranch) return "Criterion branch differs"
   return null
 }

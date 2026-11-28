@@ -30,6 +30,12 @@ function decided(state: AppCellStatus | undefined): boolean {
   return state === "supported" || state === "unsupported"
 }
 
+function undecidedReason(left: boolean, right: boolean, leftLabel: string, rightLabel: string): string {
+  if (left) return `Only ${leftLabel} has a Supported or Unsupported result`
+  if (right) return `Only ${rightLabel} has a Supported or Unsupported result`
+  return "Neither side has a Supported or Unsupported result"
+}
+
 function recordedScope(selected: PublicContextSummary): unknown[] {
   return [
     selected.subject?.kind,
@@ -170,7 +176,9 @@ export function comparisonPaths(library = false) {
           const stateB = b.states[f.id]
           const resultA = resultFor(stateA)
           const resultB = resultFor(stateB)
-          const jointlyDecided = decided(stateA) && decided(stateB)
+          const leftDecided = decided(stateA)
+          const rightDecided = decided(stateB)
+          const jointlyDecided = leftDecided && rightDecided
           if (jointlyDecided) bothDecided++
           let compatibleApp = false
           if (appPair) {
@@ -178,11 +186,7 @@ export function comparisonPaths(library = false) {
             const readingB = jointlyDecided ? measurement(b.selected.featureResults[f.id], f.id) : undefined
             const reason = jointlyDecided
               ? appComparisonOmission(readingA, readingB)
-              : decided(stateA)
-                ? `Only ${a.appLabel} has a Supported or Unsupported result`
-                : decided(stateB)
-                  ? `Only ${b.appLabel} has a Supported or Unsupported result`
-                  : "Neither side has a Supported or Unsupported result"
+              : undecidedReason(leftDecided, rightDecided, a.appLabel, b.appLabel)
             if (reason) omitted[reason] = (omitted[reason] ?? 0) + 1
             if (reason === null && readingA && readingB) {
               configurationsA.add(readingA.subject.config ?? "Configuration unrecorded")
@@ -222,20 +226,12 @@ export function comparisonPaths(library = false) {
         }),
       }))
 
-      // Count only shared features measured conclusively by the same method.
-      let differ = 0
-      let jointConclusive = 0
-      let supportedA = 0
-      let supportedB = 0
-      for (const cat of catResults) {
-        for (const f of cat.features) {
-          if (!f.comparable) continue
-          jointConclusive++
-          if (f.resultA === "yes") supportedA++
-          if (f.resultB === "yes") supportedB++
-          if ((f.resultA === "yes" && f.resultB === "no") || (f.resultA === "no" && f.resultB === "yes")) differ++
-        }
-      }
+      const comparableRows = catResults.flatMap(({ features }) => features.filter((f) => f.comparable))
+      const differences = comparableRows.filter((f) => f.resultA !== f.resultB)
+      const jointConclusive = comparableRows.length
+      const supportedA = comparableRows.filter((f) => f.resultA === "yes").length
+      const supportedB = comparableRows.filter((f) => f.resultB === "yes").length
+      const differ = differences.length
 
       const { id: compareId } = comparisonRoute(
         { slug: a.slug, kind: subjectA.kind },
@@ -300,8 +296,7 @@ export function comparisonPaths(library = false) {
               .sort()
               .at(-1)
               ?.slice(0, 4) ?? "",
-          highlightFeatures: catResults
-            .flatMap(({ features }) => features.filter((f) => f.comparable && f.resultA !== f.resultB))
+          highlightFeatures: differences
             .slice(0, 3)
             .map((f) => f.name)
             .join(", "),

@@ -14,6 +14,26 @@ import { comparisonRedirects } from "../data/comparison-routes"
 import { loadProbes } from "../data/load-probes"
 import { displayOs } from "./theme/display-version"
 
+function appComparisonMetadata(params: Readonly<Record<string, string>>) {
+  const title = `${params.pairTitle}: terminal feature differences${params.year ? ` (${params.year})` : ""}`
+  if (params.highlightFeatures) {
+    return {
+      title,
+      description: `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature differences, including ${params.highlightFeatures}.`,
+    }
+  }
+  if (params.appSharedOs === "true") {
+    return {
+      title,
+      description: `${params.pairTitle}: compare terminal support on their shared operating system across ${params.jointConclusive} comparable measurements.`,
+    }
+  }
+  return {
+    title,
+    description: `${params.pairTitle}: see the available feature measurements and operating systems for each terminal.`,
+  }
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]*>/g, "")
@@ -483,14 +503,7 @@ export default defineConfig({
     const params = pageData.params as Record<string, string> | undefined
     if (params) {
       if (rel.startsWith("compare/") && params.appPair === "true") {
-        pageData.title = `${params.pairTitle}: terminal feature differences${params.year ? ` (${params.year})` : ""}`
-        if (params.highlightFeatures) {
-          pageData.description = `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature differences, including ${params.highlightFeatures}.`
-        } else if (params.appSharedOs === "true") {
-          pageData.description = `${params.pairTitle}: compare terminal support on their shared operating system across ${params.jointConclusive} comparable measurements.`
-        } else {
-          pageData.description = `${params.pairTitle}: see the available feature measurements and operating systems for each terminal.`
-        }
+        Object.assign(pageData, appComparisonMetadata(params))
       } else if (rel.startsWith("compare/")) {
         const multipleSystems = (JSON.parse(params.osBackends ?? "[]") as string[]).length > 2
         pageData.title = multipleSystems
