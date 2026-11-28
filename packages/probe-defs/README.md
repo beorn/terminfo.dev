@@ -1117,6 +1117,15 @@ Ps 1/3 is Supported. For synchronized output 2026, a retained Ps 2 is PROBE INVA
 the reset reply cannot establish an enabled update, and rendered effect remains unmeasured.
 For the other three modes, a retained Ps 2 is Unsupported with "recognized but DECSET refused (mode kept reset)".
 No reply is PROBE TODO "no DECRPM reply"; an attempted set still restores the reset snapshot.
+Audited subjects whose synchronized-output DECRPM reply is withheld while held (WezTerm Linux builds and
+WezTerm macOS `20240203-110809-5046fc22`, snapshot Ps 2) or absent altogether (GNU Screen Linux `5.0.2`/`5.0.3`,
+snapshot null) opt into the same-run rendered-hold paint pair via `syncOutputRenderedHold` on the collector's
+`TermProbeSource`: a baseline clear check, a no-set control paint and clear, a held paint after `DECSET 2026`
+read only by colour (`locate`, nothing in-band while held), a `DECRST 2026` release matching the control footprint,
+and a verified restore. An observed hold and release grades Supported (`screenshot`); when DECRPM got no reply
+(`snapshot === null`) and the paint pair showed no hold after a clean control and restore, the row returns an
+explained `declaredUntestableResult` naming both the unanswered DECRPM 2026 query and the unheld paint pair
+(never Unsupported on silence alone); every other failure stays PROBE TODO.
 These callbacks require the existing disposable-terminal authority. Their limitation is
 "presentation (tearing, scroll cadence, inverted frame) unmeasured; protocol measured".
 Every other mode keeps the default recognition-only path.
