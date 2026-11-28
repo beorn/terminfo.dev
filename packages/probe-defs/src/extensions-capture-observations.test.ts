@@ -1766,6 +1766,7 @@ test.each([
     const wideCols = 24
     const narrowCols = 16
     let currentCols = wideCols
+    let verifiedCols = wideCols
     let screenPlane = "blank"
     let gridLines: string[] = Array.from({ length: rows }, () => "")
     let phaseState: "init" | "pre-shrunk" | "grown" | "shrunk" = "init"
@@ -1828,7 +1829,7 @@ test.each([
           renewCaptureGeometry: async () => {
             innerWriteCount++
             const renewed = {
-              geometry: { cellWidth: 10, cellHeight: 20, textWidth: currentCols * 10, textHeight: rows * 20 },
+              geometry: { cellWidth: 10, cellHeight: 20, textWidth: verifiedCols * 10, textHeight: rows * 20 },
               source: "measured by complete raster calibration" as const,
             }
             context.captureGeometry = renewed
@@ -1867,6 +1868,7 @@ test.each([
           if (dropRefFence && screenPlane === "ref-paint") return null
           if (screenPlane === "seed-grow" && currentCols === narrowCols) return { row: 5, col: 1 }
           if (screenPlane === "seed-shrink" && currentCols === wideCols) return { row: 4, col: 1 }
+          verifiedCols = currentCols
           return { row: rows, col: currentCols }
         },
         measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }) as const,

@@ -8008,6 +8008,9 @@ const extensionDefinitions: ProbeDefinition[] = [
       }
       const verifyRaster = async (label: string, cols: number) => {
         if (!renewGeometry) return undefined
+        const paneSize = await pollSize((reading) => reading.rows === initial.rows && reading.cols === cols)
+        observed[`${label}PaneSize`] = paneSize
+        if (!paneSize.matched) return undefined
         const renewed = await renewGeometry("extensions.reflow")
         const geometry = renewed?.geometry
         observed[label] = geometry ?? null
@@ -8030,13 +8033,10 @@ const extensionDefinitions: ProbeDefinition[] = [
         ctx.write("\x1b[?7h\x1b[?25l\x1b[0m\x1b[2J\x1b[3J\x1b[H")
         original = await resizeWindow(provisionalNarrowWidthPx, baseGeometry.textHeight)
         const horizontalExtraPx = Math.max(0, original.width - baseGeometry.textWidth)
-        // Leave the resize raster as far inside the window edge as a partial cell permits.
-        const narrowExtraPx = mux ? Math.max(0, baseGeometry.cellWidth - 1 - horizontalExtraPx) : 0
-        narrowWidthPx =
-          Math.max(
-            baseGeometry.cellWidth * 10 + horizontalExtraPx,
-            Math.round(original.width - colsDelta * baseGeometry.cellWidth),
-          ) + narrowExtraPx
+        narrowWidthPx = Math.max(
+          baseGeometry.cellWidth * 10 + horizontalExtraPx,
+          Math.round(original.width - colsDelta * baseGeometry.cellWidth),
+        )
         observed.originalWindow = original
         observed.narrowWidthPx = narrowWidthPx
         if (narrowWidthPx !== provisionalNarrowWidthPx || original.height !== baseGeometry.textHeight) {
@@ -8163,6 +8163,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           if (!narrowRaster) return todoResult("Main-shrink raster did not verify the narrow pane width and rows")
           geometry = narrowRaster
           await resizeWindow(original.width, original.height)
+          const seedSize = await pollSize((reading) => reading.rows === initial.rows && reading.cols === wideCols)
+          observed.shrinkSeedSize = seedSize
+          if (!seedSize.matched) return todoResult("Main-shrink seed width did not settle to the original pane size")
           ctx.write("\x1b[?25l")
         }
         if (resetHistory) observed.shrinkSeedHistory = await resetHistory()
@@ -8233,9 +8236,10 @@ const extensionDefinitions: ProbeDefinition[] = [
 
         const growTargetDigest = frameDigests(growAfter).cells ?? ""
         const shrinkTargetDigest = frameDigests(shrinkAfter).cells ?? ""
-        const growMatches = (Object.keys(growRefs) as (keyof typeof growRefs)[]).filter(
-          (key) => frameDigests(growRefs[key]).cells === growTargetDigest,
-        )
+        const growMatches = (Object.keys(growRefs) as (keyof typeof growRefs)[]).filter((key) => {
+          const frame = growRefs[key]
+          return frame !== undefined && frameDigests(frame).cells === growTargetDigest
+        })
         const shrinkMatches = (Object.keys(shrinkRefs) as (keyof typeof shrinkRefs)[]).filter(
           (key) => frameDigests(shrinkRefs[key]).cells === shrinkTargetDigest,
         )
@@ -8249,12 +8253,18 @@ const extensionDefinitions: ProbeDefinition[] = [
             return todoResult(`${mux} pane capture did not distinguish the inner re-emit from another layout`)
           }
         }
-        if (growMatches.length !== 1 || shrinkMatches.length !== 1 || !growOutcome || !shrinkOutcome) {
+        const matchedGrowRef = growOutcome && growRefs[growOutcome]
+        if (
+          growMatches.length !== 1 ||
+          shrinkMatches.length !== 1 ||
+          !growOutcome ||
+          !matchedGrowRef ||
+          !shrinkOutcome
+        ) {
           observed.mainGrow = { matches: growMatches, targetCellsDigest: growTargetDigest }
           observed.mainShrink = { matches: shrinkMatches, targetCellsDigest: shrinkTargetDigest }
           return todoResult("Main-screen reflow captures did not uniquely match a candidate reference layout")
         }
-        const matchedGrowRef = growRefs[growOutcome]
         const matchedShrinkRef = shrinkRefs[shrinkOutcome]
         observed.mainGrow = {
           ...(mux ? { innerWrites: [], innerRepaintFrameRef: growReflowed.ref } : {}),
