@@ -3103,7 +3103,7 @@ describe("Kitty protocol detection", () => {
         capture: async (request) => {
           captured = true
           expect(request).toEqual({ role: "target", label: "Clipboard query after no response" })
-          return { ...request, capturedAt: 1, ref: `sha256:${"a".repeat(64)}` }
+          return { role: request.role, label: request.label, capturedAt: 1, ref: `sha256:${"a".repeat(64)}` }
         },
       }),
     )
