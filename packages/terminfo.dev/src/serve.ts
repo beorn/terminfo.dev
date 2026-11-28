@@ -541,7 +541,14 @@ export function getTrustedSuiteReceipt(): {
  * Absence is a fact about the run, and a probe that needs a frame must be able to say so: the
  * named error lands as an `ungradedDiagnostic` keyed by that probe's own id. */
 export function frameUnavailableCapture(): ProbeCapture {
-  return () => {
+  return (checkpoint) => {
+    if (checkpoint?.duringSettle !== undefined) {
+      return Promise.reject(
+        new Error(
+          `${checkpoint.label}: duringSettle is not supported by this run: no capture directory is configured, so no route can write the request's bytes during a settle`,
+        ),
+      )
+    }
     const error = new Error("This run has no capture directory, so no frame is available for a probe that needs one")
     error.name = "FrameUnavailable"
     return Promise.reject(error)
@@ -924,6 +931,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         }
       }
       capture = async (checkpoint) => {
+        // #33204 (@cto 14ecc7a0): a text-cells read has no terminal writer inside its own read, so it
+        // refuses the field by name instead of returning a frame that never carried the requested write.
+        if (checkpoint.duringSettle !== undefined) {
+          throw new Error(
+            `${checkpoint.label}: duringSettle is not supported by this text-cells capture route; the read has no writer inside itself, so the field is refused rather than ignored`,
+          )
+        }
         // Preserve the failed selected write; a later empty write would replace it with stream-destroyed.
         if (out.errored) throw out.errored
         if (process.platform === "win32") {
@@ -1047,7 +1061,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
     const installPixelCapture = (
-      adapter: Pick<Awaited<ReturnType<typeof createDarwinCapture>>, "capture" | "captureRaw">,
+      adapter: Pick<
+        Awaited<ReturnType<typeof createDarwinCapture>>,
+        "capture" | "captureRaw" | "writesDuringSettle"
+      >,
       installCensus?: DarwinInstallCensus,
       chromeBand?: CaptureChromeBand,
       /**
@@ -1132,6 +1149,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               throw screenModeUnwitnessed(checkpoint.label, screenMode, altWitness)
             }
             alternate = { mode: screenMode, witness: altWitness }
+          }
+          // #33204 (@cto 14ecc7a0): the request's duringSettle bytes are the adapter's to write inside its
+          // own settle. A route whose adapter cannot is refused here, by name, before any frame is taken -
+          // never silently served a frame that never carried the write the row asked for.
+          if (request.duringSettle !== undefined && !adapter.writesDuringSettle) {
+            throw new Error(
+              `${checkpoint.label}: duringSettle is not supported by this ${platform} capture route; its adapter has no terminal writer inside the capture settle, so the field is refused rather than ignored`,
+            )
           }
           const calibrated = assertCalibratedCaptureGeometry(textOrigin, request, platform)
           if (!calibrated) {

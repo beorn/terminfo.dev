@@ -609,6 +609,56 @@ test.runIf(process.platform === "linux")(
 )
 
 test.runIf(process.platform === "linux")(
+  "a request's duringSettle bytes are written once by the adapter inside its own settle (#33204 B)",
+  async () => {
+    const { directory, release } = fixture()
+    writeFileSync(release, "continue")
+    process.env.TEST_CAPTURE_WIDTH = "800"
+    process.env.TEST_CAPTURE_HEIGHT = "600"
+    const { capture, captureRaw } = await createLinuxCapture(join(directory, "frames"), liveExecutable(), () => {})
+    const hold = "\x1b[?2026h\x1b[1;1H\x1b[0m\x1b8"
+    const stdout = vi.spyOn(process.stdout, "write")
+    try {
+      const result = await capture(
+        { featureId: "modes.synchronized-output", role: "target", label: "held window", duringSettle: hold },
+        { origin: { x: 0, y: 0 }, basis: "collector complete witnessed raster" },
+      )
+      // The adapter is the one writer, and it writes the request's bytes exactly once: a probe-side
+      // timer is the pattern that made the whole capture scope replay as Incomplete.
+      expect(stdout.mock.calls.filter(([chunk]) => chunk === hold)).toHaveLength(1)
+      const trace = result.trace as Record<string, unknown>
+      // The ordered fact lives on the capture result: the write came before the read, on the same
+      // monotonic basis the acquisition buckets use, so a reader can re-check the ordering.
+      const during = trace.duringSettle as { bytes: string; atMs: number }
+      expect(during).toMatchObject({ bytes: hold })
+      const acquisition = trace.acquisition as Record<string, number>
+      expect(during.atMs).toBeLessThanOrEqual(Number(acquisition.settleElapsedMs))
+      expect(Number(acquisition.settleElapsedMs)).toBeLessThanOrEqual(Number(acquisition.totalMs))
+      // A capture that carries no duringSettle records no write: absence is a fact, not a zero.
+      const plain = await capture(
+        { featureId: "sgr.blink", role: "target", label: "no duringSettle" },
+        { origin: { x: 0, y: 0 }, basis: "collector complete witnessed raster" },
+      )
+      expect((plain.trace as Record<string, unknown>).duringSettle).toBeUndefined()
+      // An empty write is not a reading, and a raw calibration frame neither writes nor reads it.
+      await expect(
+        capture(
+          { featureId: "modes.synchronized-output", role: "target", label: "empty", duringSettle: "" },
+          { origin: { x: 0, y: 0 }, basis: "collector complete witnessed raster" },
+        ),
+      ).rejects.toThrow(/empty: duringSettle must be nonempty/)
+      await expect(
+        captureRaw({ featureId: "modes.synchronized-output", role: "control", label: "raw", duringSettle: hold }),
+      ).rejects.toThrow(/raw: captureRaw cannot honour duringSettle/)
+    } finally {
+      stdout.mockRestore()
+      delete process.env.TEST_CAPTURE_WIDTH
+      delete process.env.TEST_CAPTURE_HEIGHT
+    }
+  },
+)
+
+test.runIf(process.platform === "linux")(
   "a recorded focus helper overlapping the owned window refuses the capture with both rectangles",
   async () => {
     const { directory, release } = fixture()

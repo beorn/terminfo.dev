@@ -835,6 +835,14 @@ export interface CaptureRequest {
    * slot. Must be nonempty and must not repaint the measured region or replay the target.
    */
   restoreAfterPaint?: string
+  /**
+   * Bytes the COLLECTOR writes once, from its own terminal writer, while this capture settles and before
+   * it reads the screen (#33204, @cto 14ecc7a0). A probe never writes from a timer: such a call lands while
+   * the capture is in flight, the call log records an interleaved call, and the whole scope is dropped as
+   * Incomplete. The write is therefore part of the capture request, logged as an ordered step inside it.
+   * Supplying bytes a route cannot send is refused BY NAME, never ignored. Must be nonempty.
+   */
+  duringSettle?: string
   /** The region to digest, in cells. `pixelGeometry` is required with it. */
   cells?: CaptureCells
   /**
