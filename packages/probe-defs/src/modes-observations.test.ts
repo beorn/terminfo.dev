@@ -1653,14 +1653,15 @@ test("the rendered hold needs a held frame requested strictly later than the con
 /**
  * @failure A terminal that answers DECRPM 2026 with a reset reply both before and after DECSET can still hold a
  *   synchronized update for less than one capture read: Alacritty 0.17.0 flushes 150 ms after the begin marker
- *   while the Linux adapter's acquisition was measured at 235 ms (#34261), so no fixed wait can land inside the
- *   window and a zero-settle adapter change would not have bought the measurement either (#33204).
+ *   while the Linux adapter's acquisition was measured at 235 ms (#34261). The arm must grade a hold only from a
+ *   read that can start inside the window, and every other outcome must open with the run's own capture floor.
+ *   (#33204 live-run ruling 2026-11-28: a setInterval keep-alive is an interleaved call the probe runtime rejects.)
  * @level l1
  * @consumer modes.synchronized-output App callback on a run whose audited build data declares its flush timeout.
  * @testonly none
  */
-test.each(["holds", "ignores-hold", "never-releases", "control-dead", "restore-fails", "stalled-cadence"] as const)(
-  "the held-window arm reads synchronized output from three captures with keep-alive markers: %s",
+test.each(["holds", "not-held", "slow-floor", "never-releases", "control-dead", "restore-fails"] as const)(
+  "the held-window arm grades the run's capture floor against the declared flush timeout: %s",
   async (mode) => {
     const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
     vi.useFakeTimers()
@@ -1676,7 +1677,7 @@ test.each(["holds", "ignores-hold", "never-releases", "control-dead", "restore-f
       let decrpm = 0
       context.write = (bytes: string) => {
         const painted = bytes.includes("\x1b[45m ") ? true : bytes.includes("\x1b[0m \x1b8") ? false : undefined
-        if (bytes.includes("\x1b[?2026h") && mode !== "ignores-hold" && mode !== "stalled-cadence") held = true
+        if (bytes.includes("\x1b[?2026h")) held = true
         if (painted !== undefined && mode !== "control-dead") {
           if (held) pending = painted
           else shown = painted
@@ -1695,17 +1696,14 @@ test.each(["holds", "ignores-hold", "never-releases", "control-dead", "restore-f
         return pattern.exec(`\x1b[?2026;${ps}$y`)
       }
       let shot = 0
-      const baselines = 0
       context.capture = async (request: CaptureRequest) => {
         expect(request.cells).toBeUndefined()
         expect(request.locate).toEqual({ rgb: [181, 0, 181] })
         shot++
-        // A read costs 120 ms: two keep-alive markers at the 50 ms cadence fit inside it. The stalled variant jumps
-        // the clock far past the declared timeout without advancing the timer, so no marker can land in the gap.
-        if (mode === "stalled-cadence") vi.setSystemTime(Date.now() + 500)
-        else await vi.advanceTimersByTimeAsync(120)
-        // The early-appearance variant has the renderer ignore the hold entirely.
-        const visible = (mode === "ignores-hold" || mode === "stalled-cadence") && held ? true : shown
+        // One acquisition costs 120 ms — inside the declared 150 ms window — except in the slow-floor case, where
+        // 200 ms is past it and a paint that shows cannot be told from a flush.
+        await vi.advanceTimersByTimeAsync(mode === "slow-floor" ? 200 : 120)
+        const visible = mode === "not-held" || mode === "slow-floor" ? held || shown : shown
         const changedPixels = request.windowComparison?.against === undefined ? undefined : visible ? 0 : 4
         return {
           role: request.role,
@@ -1729,48 +1727,50 @@ test.each(["holds", "ignores-hold", "never-releases", "control-dead", "restore-f
       expect(shown).toBe(false)
       const response = JSON.parse(result.response!) as {
         declaredFlushMs: number
-        markerCadenceMs: number
+        captureFloorMs: number | null
         markerWrites: { atMs: number; kind: string }[]
-        reads: { phase: string; located: unknown }[]
+        reads: { phase: string; located: unknown; requestedMs: number; returnedMs: number }[]
         afterRestore?: number
       }
       expect(response.declaredFlushMs).toBe(150)
-      expect(response.markerCadenceMs).toBe(50)
       if (mode === "holds") {
         expect(result.pass).toBe(true)
         expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
         expect(result.note).toContain("declared flush timeout 150 ms")
+        expect(result.note).toContain("capture floor 120 ms")
         expect(result.assertions?.[0]?.observed).toContain(result.observation?.screenshotRef)
-        // Every marker write is timestamped, so the cadence a reader re-checks is in the evidence (@cto 739d3e63).
-        expect(response.markerWrites.length).toBeGreaterThan(2)
+        // Every marker write is timestamped, so what the grade relied on is re-readable (@cto 739d3e63).
+        expect(response.markerWrites.length).toBe(1)
         expect(response.markerWrites.every((m) => Number.isSafeInteger(m.atMs))).toBe(true)
+        expect(response.captureFloorMs).toBe(120)
         const phases = response.reads.map((r) => `${r.phase}:${r.located === null ? "absent" : "present"}`)
         expect(phases[0]).toBe("baseline:absent")
         expect(phases).toContain("control:present")
         expect(phases.filter((p) => p.startsWith("held:")).every((p) => p === "held:absent")).toBe(true)
-        expect(phases.filter((p) => p.startsWith("held:")).length).toBeGreaterThanOrEqual(2)
+        expect(phases.filter((p) => p.startsWith("held:")).length).toBe(2)
         expect(phases).toContain("released:present")
         expect(phases.at(-1)).toBe("restored:absent")
         expect(response.afterRestore).toBe(2)
         return
       }
-      if (mode === "ignores-hold") {
-        // The one negative: the paint appeared while the recorded cadence never reached the 150 ms timeout.
+      if (mode === "not-held") {
+        // The one negative: the floor is inside the declared window, so that read began while the hold was live.
         expect(result.pass).toBe(false)
         expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "screenshot" })
         expect(result.note).toContain("synchronized-output not held")
+        expect(result.note).toContain("capture floor 120 ms")
         expect(result.assertions?.[0]).toMatchObject({ kind: "negative" })
         return
       }
       expect(result.pass).toBe(false)
       expect(result.observation).toBeUndefined()
       const reason = {
+        "slow-floor": /unreadable at this cadence/,
         "never-releases": /released paint did not show/,
         "control-dead": /control paint did not show/,
         "restore-fails": /DECRPM 2026 read 1 after the reset/,
-        "stalled-cadence": /marker cadence|held window/,
       }[mode]
-      expect(result.tests).toEqual([{ id: "criterion", status: "probe-todo", reason: expect.stringMatching(reason) }])
+      expect(result.tests).toEqual([{ id: "criterion", status: "probe-todo", reason: expect.stringMatching(reason!) }])
     } finally {
       vi.useRealTimers()
     }
