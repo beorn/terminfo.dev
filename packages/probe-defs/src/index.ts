@@ -370,7 +370,7 @@ export type {
   RunDraft,
   CurrentRun,
 } from "./types.ts"
-export { initializeRunDraft, finalizeProbeResult } from "./helpers.ts"
+export { initializeRunDraft, finalizeProbeResult, POINTER_NOT_QUALIFIED } from "./helpers.ts"
 
 export {
   recordExecutedProbe,
