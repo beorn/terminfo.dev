@@ -1,3 +1,9 @@
+/**
+ * @failure App pages count measurements from different criteria as differences or route app readers to a library.
+ * @level l0
+ * @consumer Terminfo app comparison pages and their canonical URLs (#38763)
+ * @testonly none
+ */
 import { describe, expect, it } from "vitest"
 import { appComparisonOmission, defaultAppComparison } from "../docs/data/app-comparison"
 import { comparisonRoute } from "../docs/data/comparison-routes"
