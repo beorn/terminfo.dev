@@ -1482,6 +1482,106 @@ test("a reset reply after DECSET 2026 names the capture wait when the run declar
 })
 
 /**
+ * #33204 (@cto 14ecc7a0 item B): where the run's capture adapter writes a request's duringSettle bytes
+ * inside its own settle, the marker and the paint travel with the held READ. The paint's absence then
+ * proves the hold outlasted the run's settle, and a settle at or past the declared flush timeout makes
+ * that a Supported row; a paint that SHOWS cannot be placed inside the window, so the row stays open and
+ * says a negative needs a same-run terminal that holds; a settle shorter than the timeout proves nothing.
+ *
+ * @failure The duringSettle arm grades Supported from a settle shorter than the declared flush timeout, or
+ *   states a negative from one terminal's appearance (no same-run comparison, @cto 14ecc7a0).
+ * @level l1
+ * @consumer modes.synchronized-output held-window arm on a run whose adapter declares captureDuringSettle.
+ * @testonly none
+ */
+test.each([
+  { mode: "holds", settleMs: 150, flushMs: 150, outcome: "supported" },
+  { mode: "seen", settleMs: 150, flushMs: 150, outcome: "open" },
+  { mode: "settle-shorter", settleMs: 100, flushMs: 150, outcome: "open" },
+] as const)(
+  "the adapter's duringSettle write is what the held read relies on: $mode",
+  async ({ mode, settleMs, flushMs, outcome }) => {
+    const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
+    const context = captureSource(24, 80, [], [])
+    context.syncOutputFlushMs = flushMs
+    context.captureSettleMs = settleMs
+    context.captureDuringSettle = true
+    context.captureGeometry = { ...context.captureGeometry!, sentinel: { form: "basic", rgb: [181, 0, 181] } }
+    const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
+    let held = false
+    let shown = false
+    let pending: boolean | undefined
+    const duringSettle: { label: string; bytes: string }[] = []
+    const apply = (bytes: string) => {
+      if (bytes.includes("\x1b[?2026h")) held = mode !== "seen"
+      const painted = bytes.includes("\x1b[45m ") ? true : bytes.includes("\x1b[0m \x1b8") ? false : undefined
+      if (painted !== undefined) {
+        if (held) pending = painted
+        else shown = painted
+      }
+      if (bytes.includes("\x1b[?2026l")) {
+        held = false
+        if (pending !== undefined) shown = pending
+        pending = undefined
+        if (bytes.includes("\x1b[0m \x1b8")) shown = false
+      }
+    }
+    context.write = apply
+    context.queryWithSentinel = async (_sequence, pattern) => pattern.exec("\x1b[?2026;2$y")
+    let clock = 0
+    context.now = () => clock
+    let shot = 0
+    context.capture = async (request: CaptureRequest) => {
+      // The adapter is the one writer: its bytes land at the START of its own settle, before the frame.
+      if (request.duringSettle !== undefined) {
+        duringSettle.push({ label: request.label, bytes: request.duringSettle })
+        apply(request.duringSettle)
+        clock += settleMs
+      } else clock += 5
+      shot++
+      const changedPixels = request.windowComparison?.against === undefined ? undefined : shown ? 0 : 4
+      return {
+        role: request.role,
+        label: request.label,
+        capturedAt: shot,
+        ref: `sha256:${shot.toString(16).padStart(64, "0")}`,
+        kind: "pixels",
+        pixelsDigest: shown ? "sha256:painted" : "sha256:blank",
+        located: shown ? box : null,
+        ...(request.windowComparison?.against !== undefined && {
+          windowComparison: {
+            against: request.windowComparison.against,
+            changedPixels: changedPixels ?? 0,
+            totalPixels: 1000,
+          },
+        }),
+      } satisfies ObservationFrame
+    }
+    const result = await definition.term!(context)
+    // The only request that carries the write is the first held read, and it carries both marker and paint.
+    expect(duringSettle).toHaveLength(1)
+    expect(duringSettle[0]?.label).toBe("synchronized-output held")
+    expect(duringSettle[0]?.bytes).toBe("\x1b[?2026h\x1b7\x1b[1;80H\x1b[0m\x1b[45m \x1b[0m\x1b8")
+    if (outcome === "supported") {
+      expect(result.pass).toBe(true)
+      expect(result.observation).toMatchObject({ outcome: "supported" })
+      expect(result.note).toContain(`adapter wrote the held marker and paint inside its own ${settleMs} ms settle`)
+      expect(result.note).toContain(`declared flush timeout ${flushMs} ms`)
+    } else {
+      expect(result.pass).toBe(false)
+      expect(result.observation).toBeUndefined()
+      expect(result.tests).toHaveLength(1)
+      expect(result.tests?.[0]?.status).toBe("probe-todo")
+      if (mode === "seen") {
+        expect(result.tests?.[0]?.reason).toContain("a negative needs a same-run terminal whose paint stays off screen")
+      } else {
+        expect(result.tests?.[0]?.reason).toContain(`shorter than the declared ${flushMs} ms flush timeout`)
+      }
+    }
+  },
+)
+
+/**
  * @failure WezTerm Linux withholds every in-band reply while mode 2026 is held (its mux buffers parsed actions until
  *   reset), so the reply criterion reads "no DECRPM reply" and the row stays open with no rendered evidence, or a
  *   capture that paints, queries or resets in-band while held reads its own released bytes as the hold (33628,

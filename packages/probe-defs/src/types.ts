@@ -2001,6 +2001,14 @@ export interface TermProbeSource {
    * itself is handed the adapter; absent where the adapter declares none.
    */
   captureSettleMs?: number
+  /**
+   * #33204 (@cto 14ecc7a0 item B): this run's capture adapter writes a request's `duringSettle` bytes once,
+   * from its own terminal writer, inside the same fixed wait `captureSettleMs` names — so a read whose
+   * request carried the write is provably at least that wait after it. True only where the adapter
+   * declares such a writer; absent (or false) means the field is refused by name, and a row that needs
+   * the write must stay open rather than send it.
+   */
+  captureDuringSettle?: true
   /** The terminal's OWN CELLS, on a text arm. Separate from `capture` because only the region
    * readback can decide a row from cells: every other consumer reads pixels, so a text run hands it
    * no adapter and the consumer takes its own named no-capture branch. */

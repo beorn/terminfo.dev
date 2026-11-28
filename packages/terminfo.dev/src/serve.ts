@@ -886,6 +886,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let nativeAppCapture: ProbeCapture | undefined
     /** The installed pixel capture's fixed settle wait, when its adapter declares one. */
     let captureSettleMs: number | undefined
+    /** #33204: the installed pixel adapter writes a request's duringSettle bytes inside its own settle. */
+    let captureDuringSettle: true | undefined
     /** Set when `capture` above reads the terminal's own text rather than pixels. */
     let textCapture = false
     /** #34940: the qualified text adapter, kept when pixels later replace `capture`; claimed rows still read it. */
@@ -1061,10 +1063,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
     const installPixelCapture = (
-      adapter: Pick<
-        Awaited<ReturnType<typeof createDarwinCapture>>,
-        "capture" | "captureRaw" | "writesDuringSettle"
-      >,
+      adapter: Pick<Awaited<ReturnType<typeof createDarwinCapture>>, "capture" | "captureRaw" | "writesDuringSettle">,
       installCensus?: DarwinInstallCensus,
       chromeBand?: CaptureChromeBand,
       /**
@@ -1836,6 +1835,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       const linuxCapture = await createLinuxCapture(captureDirectory, executable, onRetained)
       installPixelCapture(linuxCapture, undefined, undefined, linuxCapture.windowId)
       captureSettleMs = linuxCapture.settleMs
+      captureDuringSettle = linuxCapture.writesDuringSettle ? true : undefined
       input = await createLinuxInput(executable, { onResizeWindow: linuxCapture.declareWindowSize })
     } else if (provenancePath) {
       // A controlled Linux run with no capture directory cannot make a frame, so a probe that needs
@@ -2182,6 +2182,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(capture && { capture }),
                 ...(captureInstallationRefusal && { captureGeometryRefusal: captureInstallationRefusal }),
                 ...(capture && !textCapture && captureSettleMs !== undefined && { captureSettleMs }),
+                ...(capture && !textCapture && captureDuringSettle !== undefined && { captureDuringSettle }),
                 ...(textCapture && { captureKind: "text-cells" as const }),
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
