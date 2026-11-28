@@ -5,6 +5,7 @@
  * @level l2
  * @consumer docs/data/working-runs.ts, read by docs/data/full-project.data.ts (full-273 page) and scripts/generate-api.ts
  * @source-grep these are the first tests of the hourly working-run view; no existing test reads TERMINFO_SITE_WORKING_RUNS_DIR.
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  * @reach fs-walk vendor/terminfo.dev/content/**
  * @reach fs-walk <fixture-only: a temp content root built from the committed corpus>
@@ -1015,27 +1016,31 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // Actual build hit 17.6 GB: 273 feature routes repeated 255 MB of history params.
   // The shared client loader must preserve all statuses/receipts without repeating per-cell provenance.
   // Reads the live store: 8.0 s at load 139 against the 5 s default (2026-11-28); 60 s is hang protection.
-  it("shares complete historical statuses with original capture receipts in the client data", { timeout: 60_000 }, () => {
-    const fixture = collection()
-    vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", fixture.parent)
-    const original = loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds }).runs[0]!
-    const { client, workingHistoryPayload } = loadClientProbesWithHistory()
-    expect(client.hasWorkingHistory).toBe(true)
-    const context = workingHistoryPayload?.workingHistory[0]?.contexts[0]
-    expect(workingHistoryPayload?.workingStates[context?.statesRef ?? -1]).toEqual(
-      sanitizePublicStates(Object.fromEntries(original.results!.map((result) => [result.featureId, result.status]))),
-    )
-    expect(context).not.toHaveProperty("states")
-    expect(context).toMatchObject({
-      runId: original.runId,
-      sha256: original.sha256,
-      measuredAt: original.measuredAt,
-      suiteId: original.probeHash,
-      sourceRevision: original.sourceRevision,
-      identity: original.identity,
-    })
-    expect(context?.cells).toEqual([])
-  })
+  it(
+    "shares complete historical statuses with original capture receipts in the client data",
+    { timeout: 60_000 },
+    () => {
+      const fixture = collection()
+      vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", fixture.parent)
+      const original = loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds }).runs[0]!
+      const { client, workingHistoryPayload } = loadClientProbesWithHistory()
+      expect(client.hasWorkingHistory).toBe(true)
+      const context = workingHistoryPayload?.workingHistory[0]?.contexts[0]
+      expect(workingHistoryPayload?.workingStates[context?.statesRef ?? -1]).toEqual(
+        sanitizePublicStates(Object.fromEntries(original.results!.map((result) => [result.featureId, result.status]))),
+      )
+      expect(context).not.toHaveProperty("states")
+      expect(context).toMatchObject({
+        runId: original.runId,
+        sha256: original.sha256,
+        measuredAt: original.measuredAt,
+        suiteId: original.probeHash,
+        sourceRevision: original.sourceRevision,
+        identity: original.identity,
+      })
+      expect(context?.cells).toEqual([])
+    },
+  )
 
   // Actual retained history includes complete envelopes whose collection file is absent.
   // Newest-only tests never encounter that older input; history must name the gap, never erase it or score zero.

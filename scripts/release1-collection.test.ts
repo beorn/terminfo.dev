@@ -8,6 +8,7 @@
  * @level l2
  * @consumer Private collection census, custody and attempt reporting (scripts/release1-collection.ts)
  * @reach fs-walk vendor/terminfo.dev/content/** vendor/terminfo.dev/.github/workflows/**
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  */
 import { basename, dirname, join, relative } from "node:path"
