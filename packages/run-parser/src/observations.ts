@@ -266,6 +266,7 @@ export function parseObservationFrames(
       "controlRegionDigest",
       "controlRegionRectangle",
       "located",
+      "windowComparison",
     ] as const
     if (kind === "pixels") {
       const stray = textFields.find((field) => entry[field] !== undefined)
@@ -309,6 +310,29 @@ export function parseObservationFrames(
     }
     const controlRegionRectangle = frameRegionRectangle(entry.controlRegionRectangle, path, index, featureId)
     const located = frameLocated(entry.located, path, index, featureId)
+    let windowComparison: ObservationFrame["windowComparison"]
+    const comparison = entry.windowComparison
+    if (comparison !== undefined) {
+      if (
+        !object(comparison) ||
+        !screenshotDigest(comparison.against) ||
+        !screenshotRefs.includes(comparison.against) ||
+        typeof comparison.changedPixels !== "number" ||
+        !Number.isSafeInteger(comparison.changedPixels) ||
+        comparison.changedPixels < 0 ||
+        typeof comparison.totalPixels !== "number" ||
+        !Number.isSafeInteger(comparison.totalPixels) ||
+        comparison.totalPixels <= 0 ||
+        comparison.changedPixels > comparison.totalPixels
+      ) {
+        fail(path, `invalid frame window comparison ${index} for ${featureId}`)
+      }
+      windowComparison = {
+        against: comparison.against,
+        changedPixels: comparison.changedPixels,
+        totalPixels: comparison.totalPixels,
+      }
+    }
     // The same-shot control crop is one measurement in two fields: its digest and rectangle are
     // carried together or not at all, and the control crop can never be the target crop again.
     if ((controlRegionDigest === undefined) !== (entry.controlRegionRectangle === undefined)) {
@@ -347,6 +371,7 @@ export function parseObservationFrames(
       ...(controlRegionDigest && { controlRegionDigest }),
       ...(controlRegionRectangle && { controlRegionRectangle }),
       ...(located !== undefined && { located }),
+      ...(windowComparison !== undefined && { windowComparison }),
     }
   })
   const targets = frames.filter((frame) => frame.role === "target")

@@ -160,6 +160,14 @@ library criterion, cursor-name inference or runtime/publication authority.
 
 A feature result answers one feature on one subject from its current probes. Source never decides it. Supported/Unsupported disagreement between any valid non-source probes is PROBE CONFLICT (`probe-conflict`), naming those probes, regardless of strength. Otherwise the strongest decided probe wins; Untestable alone cannot conflict with a decided answer. With no decided probe, invalid takes precedence over todo, then all-untestable. A conflict counts as open and tier 2 when there is no todo. The [feature-result calculator](../../docs/data/release-scope.ts) replaces the old report-only minimum-method findings.
 
+The App OSC 555 probe retains a baseline in the collector with `CaptureRequest.windowComparison`.
+Later captures name that baseline and carry the changed and total pixel counts. The inert command
+sets the noise tolerance. The target must change more than half the pixels and restore the baseline
+within two seconds for Supported. A change at or below tolerance with qualified controls is
+Unsupported when the first frame was captured within 50 ms of the command, the duration of
+[foot's flash](https://codegraph.jelmer.uk/foot/1.27.0-1/osc.c#L303). Slower unchanged captures,
+partial changes above tolerance and missing restoration leave the probe open.
+
 The App blink callback requests sixteen styled samples at irregular offsets out to 7500 ms, each
 one window shot carrying the plain control region as a second crop of the same image
 (`CaptureRequest.controlCells`, answered as the frame's control region digest beside its target

@@ -813,12 +813,23 @@ export function compareLayoutGuard(
 }
 
 /**
- * Crops kept for one later layout-guard comparison, by frame ref. A comparison consumes its entry; the
- * oldest is dropped past a small bound, so an abandoned guard cannot grow this, and a comparison against
- * a dropped or unknown ref answers that by name.
+ * Regions kept for later comparison. Cell guards consume their entry. A whole-window baseline can
+ * be read repeatedly by the same probe run. Abandoned entries fall out of the bounded cache.
  */
-const layoutGuardCrops = new Map<string, { cells: string; width: number; height: number; rgba: Uint8Array }>()
-const LAYOUT_GUARD_KEPT = 8
+const comparisonRegions = new Map<string, { cells: string; width: number; height: number; rgba: Uint8Array }>()
+const COMPARISON_REGIONS_KEPT = 8
+
+function retainComparisonRegion(
+  key: string,
+  region: { cells: string; width: number; height: number; rgba: Uint8Array },
+) {
+  comparisonRegions.delete(key)
+  comparisonRegions.set(key, region)
+  if (comparisonRegions.size > COMPARISON_REGIONS_KEPT) {
+    const oldest = comparisonRegions.keys().next().value
+    if (oldest !== undefined) comparisonRegions.delete(oldest)
+  }
+}
 
 /** Finish one acquired frame; currency and capture scheduling belong to the caller. */
 export async function finishCapture(input: {
@@ -868,6 +879,24 @@ export async function finishCapture(input: {
   let regionTrace: Record<string, unknown> = {}
   let cellCrop: PixelCellCrop | undefined
   let layoutGuard: CaptureLayoutGuard | undefined
+  let windowComparison: { against: string; changedPixels: number; totalPixels: number } | undefined
+  if (checkpoint.windowComparison !== undefined) {
+    const windowKey = (frameRef: string) => JSON.stringify([directory, featureId, frameRef])
+    const { against } = checkpoint.windowComparison
+    if (against === undefined) {
+      retainComparisonRegion(windowKey(ref), { cells: "whole window", width, height, rgba: decoded.rgba })
+    } else {
+      const earlier = comparisonRegions.get(windowKey(against))
+      if (!earlier) throw new Error(`Capture ${featureId} has no retained whole-window baseline for ${against}`)
+      if (earlier.width !== width || earlier.height !== height) {
+        throw new Error(
+          `Capture ${featureId} cannot compare ${width}x${height} with baseline ${against} at ${earlier.width}x${earlier.height}`,
+        )
+      }
+      const { changedPixels } = compareLayoutGuard(earlier, decoded, undefined)
+      windowComparison = { against, changedPixels, totalPixels: width * height }
+    }
+  }
   const located = locate === undefined ? undefined : locateColour(decoded, locate.rgb)
   if (cells !== undefined && pixelGeometry !== undefined) {
     const placement = typeof origin === "function" ? await origin({ frame: decoded, pixelGeometry }) : origin
@@ -925,16 +954,10 @@ export async function finishCapture(input: {
       }
       const against = checkpoint.layoutGuard.against
       if (against === undefined) {
-        layoutGuardCrops.delete(ref)
-        layoutGuardCrops.set(ref, crop)
-        while (layoutGuardCrops.size > LAYOUT_GUARD_KEPT) {
-          const oldest = layoutGuardCrops.keys().next().value
-          if (oldest === undefined) break
-          layoutGuardCrops.delete(oldest)
-        }
+        retainComparisonRegion(ref, crop)
       } else {
-        const earlier = layoutGuardCrops.get(against)
-        layoutGuardCrops.delete(against)
+        const earlier = comparisonRegions.get(against)
+        comparisonRegions.delete(against)
         layoutGuard =
           earlier === undefined
             ? {
@@ -1029,6 +1052,7 @@ export async function finishCapture(input: {
       pixelsDigest,
       ...(regionDigest !== undefined ? { regionDigest } : {}),
       ...(layoutGuard !== undefined ? { layoutGuardComparison: layoutGuard } : {}),
+      ...(windowComparison !== undefined ? { windowComparison } : {}),
       ...(frameRendering !== undefined ? { rendering: frameRendering } : {}),
       ...(regionRectangle !== undefined ? { regionRectangle } : {}),
       ...(controlRegionDigest !== undefined ? { controlRegionDigest } : {}),

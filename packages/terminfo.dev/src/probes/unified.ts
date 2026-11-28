@@ -235,6 +235,7 @@ export type ProbeCapture = (checkpoint: {
   scroll?: CaptureRequest["scroll"]
   /** A layout guard over `cells`, forwarded verbatim to the collector (#34932). */
   layoutGuard?: CaptureRequest["layoutGuard"]
+  windowComparison?: CaptureRequest["windowComparison"]
   /**
    * The calibration's witnessed background members, added by the served route for a `layoutGuard`
    * request; never set by a probe.

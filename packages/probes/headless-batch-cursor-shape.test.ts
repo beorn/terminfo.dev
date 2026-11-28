@@ -41,7 +41,8 @@ async function captureShape(
       const digest = readings[frames.length]
       if (digest === undefined) throw new Error("Cursor fixture exhausted its capture readings")
       const frame = {
-        ...request,
+        role: request.role,
+        label: request.label,
         ref: `cursor-${events.length}.png`,
         capturedAt: events.length,
         regionDigest: digest,
