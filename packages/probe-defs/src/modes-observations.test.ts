@@ -1805,6 +1805,130 @@ test("a run with no declared flush timeout keeps the reply criterion's reason", 
   ])
 })
 
+/**
+ * @failure A subject that answers no DECRPM 2026 query at all (such as GNU Screen) stays open as "no DECRPM reply"
+ *   without running the same-run rendered-hold paint pair, or grades Unsupported on silence alone when the paint pair
+ *   shows no hold either (#34568).
+ * @level l1
+ * @consumer modes.synchronized-output App/mux callback with the collector's syncOutputRenderedHold flag.
+ * @testonly none
+ */
+test.each([
+  "holds",
+  "ignores-hold",
+  "ignores-hold-mux",
+  "never-releases",
+  "control-dead",
+  "restore-fails-pixels",
+  "restore-fails-decrpm",
+] as const)(
+  "no-DECRPM rendered hold grades Supported on hold, explained Untestable on unheld paint, and open on failure: %s",
+  async (mode) => {
+    const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
+    const context = captureSource(24, 80, [], [])
+    context.syncOutputRenderedHold = true
+    if (mode === "ignores-hold-mux") context.mux = "screen"
+    context.captureGeometry = { ...context.captureGeometry!, sentinel: { form: "basic", rgb: [181, 0, 181] } }
+    const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
+    let held = false
+    let shown = false
+    let pending: boolean | undefined
+    const duringHold: string[] = []
+    let decrpm = 0
+    context.write = (bytes) => {
+      if (held && !bytes.includes("\x1b[?2026l")) duringHold.push(`write ${JSON.stringify(bytes)}`)
+      if (bytes.includes("\x1b[?2026h") && mode !== "ignores-hold" && mode !== "ignores-hold-mux") held = true
+      const painted = bytes.includes("\x1b[45m ") ? true : bytes.includes("\x1b[0m \x1b8") ? false : undefined
+      if (
+        painted !== undefined &&
+        mode !== "control-dead" &&
+        !(mode === "restore-fails-pixels" && bytes.includes("\x1b[?2026l"))
+      ) {
+        if (held) pending = painted
+        else shown = painted
+      }
+      if (bytes.includes("\x1b[?2026l")) {
+        held = false
+        if (pending !== undefined && mode !== "never-releases") shown = pending
+        pending = undefined
+        if (bytes.includes("\x1b[0m \x1b8") && mode !== "control-dead" && mode !== "restore-fails-pixels") {
+          shown = false
+        }
+      }
+    }
+    context.queryWithSentinel = async (sequence, pattern) => {
+      if (held) {
+        duringHold.push(`query ${JSON.stringify(sequence)}`)
+        return null
+      }
+      decrpm++
+      if (decrpm === 2 && mode === "restore-fails-decrpm") return pattern.exec("\x1b[?2026;1$y")
+      return null
+    }
+    let shot = 0
+    context.capture = async (request: CaptureRequest) => {
+      expect(request.cells).toBeUndefined()
+      expect(request.locate).toEqual({ rgb: [181, 0, 181] })
+      shot++
+      return {
+        role: request.role,
+        label: request.label,
+        capturedAt: shot,
+        ref: `sha256:${shot.toString(16).padStart(64, "0")}`,
+        kind: "pixels",
+        pixelsDigest: shown ? "sha256:painted" : "sha256:blank",
+        located: shown ? box : null,
+      } satisfies ObservationFrame
+    }
+    let clock = 0
+    context.now = () => (clock += 5)
+    const result = await definition.term!(context)
+    expect(duringHold).toEqual([])
+    expect(held).toBe(false)
+    if (mode !== "restore-fails-pixels") expect(shown).toBe(false)
+    if (mode === "holds") {
+      expect(result.pass).toBe(true)
+      expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
+      expect(result.note).toContain("no DECRPM 2026 reply; decided by same-run paint pair")
+      expect(result.note).toContain("tearing and scroll cadence unmeasured")
+      expect(result.assertions?.[0]?.observed).toContain(result.observation?.screenshotRef)
+      const response = JSON.parse(result.response!) as { snapshot: null; afterRestore: null }
+      expect(response.snapshot).toBeNull()
+      expect(response.afterRestore).toBeNull()
+      return
+    }
+    if (mode === "ignores-hold" || mode === "ignores-hold-mux") {
+      expect(result.pass).toBe(false)
+      expect(result.observation).toBeUndefined()
+      expect(result.assertions).toBeUndefined()
+      expect(result.notTested?.reason).toBe("no-semantic-observable")
+      expect(result.notTested?.noObservable).toMatch(/^Untestable \(no way to tell\):/)
+      expect(result.notTested?.noObservable).toContain("DECRPM 2026 got no reply")
+      expect(result.notTested?.noObservable).toContain("same-run paint pair showed no hold")
+      expect(result.notTested?.noObservable).toContain("cannot prove synchronized output is unsupported")
+      if (mode === "ignores-hold-mux") {
+        expect(result.notTested?.noObservable).toContain("under screen")
+      } else {
+        expect(result.notTested?.noObservable).not.toContain("under screen")
+      }
+      expect(result.tests).toEqual([
+        { id: "declared-untestable", status: "untestable", reason: result.notTested?.noObservable },
+      ])
+      expect(JSON.parse(result.response!)).toMatchObject({ snapshot: null, afterRestore: null })
+      return
+    }
+    expect(result.pass).toBe(false)
+    expect(result.observation).toBeUndefined()
+    const reason = {
+      "never-releases": /released frame did not show/,
+      "control-dead": /control frame did not show/,
+      "restore-fails-pixels": /restoration unproven: the restored frame did not clear/,
+      "restore-fails-decrpm": /DECRPM 2026 read 1 after the reset/,
+    }[mode]
+    expect(result.tests).toEqual([{ id: "criterion", status: "probe-todo", reason: expect.stringMatching(reason) }])
+  },
+)
+
 // Ask 3: size replies or an owned width frame decide silent/Ps0 DECCOLM.
 // The protocol matrix never exercised either effect or its controls.
 test.each([null, 0] as const)("App DECCOLM reads controlled size replies after DECRPM %s", async (ps) => {

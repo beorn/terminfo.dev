@@ -2054,11 +2054,13 @@ export function syncOutputCaptureTooSlow(settleMs: number, beforeSet: number, af
 export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
 
 /**
- * 33628 (@cto ruling 1957): WezTerm Linux's synchronized-output App row, graded by the rendered hold.
+ * 33628 (@cto ruling 1957), 34568: synchronized-output App/mux row graded by its same-run rendered hold.
  *
- * Why not DECRPM: the pinned mux (mux/src/lib.rs) keeps parsing while mode 2026 is held and buffers the parsed actions
- * until reset. Every in-band reply is withheld together with the paint, so a DECRPM read after DECSET cannot decide
- * the row.
+ * Why not DECRPM:
+ * - WezTerm (snapshot === 2): its mux keeps parsing while mode 2026 is held and buffers parsed actions until reset, so
+ *   every in-band reply is withheld together with the paint and a DECRPM read after DECSET cannot decide the row.
+ * - No-DECRPM subjects such as GNU Screen (snapshot === null): DECRPM 2026 gets no reply at all, so the mode must be
+ *   tested by its rendered hold rather than graded Unsupported on silence alone.
  *
  * What it reads: one cell is painted with calibration's own solid sentinel, and every frame is read by that exact
  * colour alone (`locate`, no cells). Such a read paints nothing in-band, so nothing is written, queried or reset while
@@ -2070,13 +2072,18 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * - the held paint is absent from every frame up to one requested later than the control took to appear, and each of
  *   those frames equals the cleared baseline;
  * - the reset paint appears with the control's footprint;
- * - after the final reset, DECRPM reads Ps 2 and the colour is gone.
+ * - after the final reset, the colour is gone and DECRPM reads Ps 2 (when snapshot === 2) or stays silent/Ps 2
+ *   (when snapshot === null).
  *
- * Anything else stays open with its reason; this arm states no negative. The claim is the observed hold and release in
- * this sequence, not tear-free rendering or scroll cadence in general. The callback runs only on a disposable terminal,
- * and the painted cell is left blank.
+ * When snapshot === null and the control paint worked and cleared, the paint after DECSET 2026 appeared immediately
+ * (showing no hold), and the final restore succeeded, neither DECRPM nor the paint pair can distinguish an unsupported
+ * mode from a hold shorter than capture latency; this arm returns an explained declared Untestable naming both refusals
+ * instead of grading Unsupported on silence alone (34568). Every other failure (including all unresolved snapshot === 2
+ * cases) stays open with its reason; this arm states no negative. The claim is the observed hold and release in this
+ * sequence, not tear-free rendering or scroll cadence in general. The callback runs only on a disposable terminal, and
+ * the painted cell is left blank.
  */
-async function syncOutputRenderedHold(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
     pass: false,
     ...(evidence === undefined ? {} : { response: JSON.stringify(evidence) }),
@@ -2122,8 +2129,12 @@ async function syncOutputRenderedHold(ctx: TermProbeSource): Promise<ProbeCallba
     returnedMs: number
     located: CaptureLocated | null
   }[] = []
-  const evidence = { snapshot: 2, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
+  const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
+  type HoldMeasure =
+    | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
+    | { kind: "not-held"; held: Read; control: Read; controlAt: number; heldAt: number }
+    | { kind: "unresolved"; reason: string }
   const write = (phase: string, bytes: string) => {
     const atMs = elapsed()
     writes.push({ phase, atMs, bytes })
@@ -2154,19 +2165,23 @@ async function syncOutputRenderedHold(ctx: TermProbeSource): Promise<ProbeCallba
     }
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
-  let measured: { held: Read; control: Read; controlAt: number; heldAt: number } | string
+  let measured: HoldMeasure
   try {
-    measured = await (async () => {
+    measured = await (async (): Promise<HoldMeasure> => {
       const baseline = await read("baseline")
-      if (typeof baseline === "string") return baseline
-      if (baseline.located !== null) return "the sentinel colour was already on screen before any paint"
+      if (typeof baseline === "string") return { kind: "unresolved", reason: baseline }
+      if (baseline.located !== null) {
+        return { kind: "unresolved", reason: "the sentinel colour was already on screen before any paint" }
+      }
       const controlAt = write("control", paint)
       const control = await until("control", true, controlAt)
-      if (typeof control === "string") return control
+      if (typeof control === "string") return { kind: "unresolved", reason: control }
       const clearedAt = write("control clear", blank)
       const cleared = await until("control cleared", false, clearedAt)
-      if (typeof cleared === "string") return cleared
-      if (whole(cleared) === undefined) return "the cleared baseline frame carries no whole-frame digest"
+      if (typeof cleared === "string") return { kind: "unresolved", reason: cleared }
+      if (whole(cleared) === undefined) {
+        return { kind: "unresolved", reason: "the cleared baseline frame carries no whole-frame digest" }
+      }
       // The held phase lasts until a frame is requested strictly later after its write than the control took to
       // appear: a frame requested exactly at that latency does not meet the criterion, so the loop takes another
       // (34938, @cto 2026-11-18).
@@ -2176,19 +2191,21 @@ async function syncOutputRenderedHold(ctx: TermProbeSource): Promise<ProbeCallba
       let count = 0
       do {
         const r = await read("held")
-        if (typeof r === "string") return r
+        if (typeof r === "string") return { kind: "unresolved", reason: r }
         held = r
         count++
-        if (held.located !== null) return `the held paint appeared ${held.requestedMs - heldAt} ms after DECSET 2026`
-        if (whole(held) !== whole(cleared)) return "a held frame differs from the cleared baseline"
+        if (held.located !== null) return { kind: "not-held", held, control, controlAt, heldAt }
+        if (whole(held) !== whole(cleared)) {
+          return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
+        }
       } while (count < 2 || held.requestedMs - heldAt <= latency)
       const releasedAt = write("release", "\x1b[?2026l")
       const released = await until("released", true, releasedAt)
-      if (typeof released === "string") return released
+      if (typeof released === "string") return { kind: "unresolved", reason: released }
       if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
-        return "the released paint does not have the control's footprint"
+        return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
       }
-      return { held, control, controlAt, heldAt }
+      return { kind: "held", held, control, controlAt, heldAt }
     })()
   } finally {
     write("restore", `${blank}\x1b[?2026l`)
@@ -2197,19 +2214,40 @@ async function syncOutputRenderedHold(ctx: TermProbeSource): Promise<ProbeCallba
   const afterRestore = await queryDecrpm(ctx, 2026)
   const restored = await until("restored", false, restoredAt)
   const response = { ...evidence, afterRestore }
-  if (typeof measured === "string") {
-    return open(`synchronized-output rendered hold unresolved: ${measured}`, response)
+  if (measured.kind === "unresolved") {
+    return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
-  if (afterRestore !== 2) {
+  if (measured.kind === "not-held" && snapshot === 2) {
+    return open(
+      `synchronized-output rendered hold unresolved: the held paint appeared ${measured.held.requestedMs - measured.heldAt} ms after DECSET 2026`,
+      response,
+    )
+  }
+  const restoreDecrpmOk = snapshot === 2 ? afterRestore === 2 : afterRestore === null || afterRestore === 2
+  if (!restoreDecrpmOk) {
     return open(
       `synchronized-output restoration unproven: DECRPM 2026 read ${String(afterRestore)} after the reset`,
       response,
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
+  if (measured.kind === "not-held") {
+    const controlMs = measured.control.returnedMs - measured.controlAt
+    const heldMs = measured.held.requestedMs - measured.heldAt
+    const muxNote = ctx.mux
+      ? ` (and under ${ctx.mux}, an unheld paint cannot separate mux drop from outer-terminal behaviour)`
+      : ""
+    return declaredUntestableResult(
+      `Untestable (no way to tell): DECRPM 2026 got no reply, and the same-run paint pair showed no hold ` +
+        `(no-set control painted ${controlMs} ms after its write; paint after DECSET 2026 appeared ${heldMs} ms after its write); ` +
+        `silence and an unheld paint cannot prove synchronized output is unsupported${muxNote}`,
+      response,
+    )
+  }
   const { held, control, controlAt, heldAt } = measured
+  const decrpmClause = snapshot === null ? " (no DECRPM 2026 reply; decided by same-run paint pair)" : ""
   const note =
-    `synchronized-output rendered hold observed: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
+    `synchronized-output rendered hold observed${decrpmClause}: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
     `the held paint stayed off screen for ${held.requestedMs - heldAt} ms, and DECRST 2026 released it with the control's footprint; ` +
     "tearing and scroll cadence unmeasured"
   const observed = JSON.stringify(response)
@@ -2552,8 +2590,11 @@ export function decrpmModeProbe(
       const snapshot = await queryDecrpm(ctx, modeNum)
       let ps = snapshot
       let afterRestore: DecrpmPs | null | undefined
-      // 33628: the one subject whose replies are withheld while held is graded by its rendered hold instead.
-      if (snapshot === 2 && modeNum === 2026 && ctx.syncOutputRenderedHold) return syncOutputRenderedHold(ctx)
+      // 33628 / 34568: qualified subjects whose replies are withheld while held (snapshot 2) or absent altogether
+      // (snapshot null) are graded by their same-run rendered hold instead.
+      if ((snapshot === 2 || snapshot === null) && modeNum === 2026 && ctx.syncOutputRenderedHold) {
+        return syncOutputRenderedHold(ctx, snapshot)
+      }
       if (snapshot === 2) {
         try {
           ctx.write(`\x1b[?${modeNum}h`)

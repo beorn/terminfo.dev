@@ -1960,10 +1960,11 @@ export interface TermProbeSource {
    */
   promptMarkBoundaryRendering?: true
   /**
-   * 33628 (@cto ruling 1957): set only on modes.synchronized-output for an owned WezTerm Linux run. Its mux keeps
-   * parsing while mode 2026 is held and withholds replies together with the paint, so the App callback grades the
-   * rendered hold from colour-only frames instead of a DECRPM reply after DECSET. Every other subject keeps the reply
-   * criterion.
+   * 33628 (@cto ruling 1957), 34568: set only on modes.synchronized-output for audited owned subjects whose DECRPM
+   * reply cannot decide DECSET 2026 — WezTerm Linux/macOS (whose mux withholds replies while mode 2026 is held) and
+   * GNU Screen Linux (which answers no DECRPM query at all). The App/mux callback grades the rendered hold from
+   * colour-only frames (or declares Untestable naming both refusals when DECRPM is silent and the paint pair shows
+   * no hold). Every other subject keeps the reply criterion.
    */
   syncOutputRenderedHold?: true
   /**

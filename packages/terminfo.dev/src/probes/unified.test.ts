@@ -32,7 +32,14 @@ import {
   type AppSemanticReading,
   type ProbeDefinition,
 } from "@terminfo/probe-defs"
-import { replyFailure, notTestedResult, declaredUntestableResult } from "../../../probe-defs/src/helpers.ts"
+import {
+  replyFailure,
+  notTestedResult,
+  declaredUntestableResult,
+  isDeclaredUntestable,
+  recordExecutedProbe,
+} from "../../../probe-defs/src/helpers.ts"
+import { finalizeVisualResult } from "../../../probe-defs/src/sgr.ts"
 import { raiseRefusedCapture } from "../../../probe-defs/src/refused-capture.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
@@ -9107,21 +9114,35 @@ describe("the row wall returns a held viewport to the bottom before the next row
   })
 })
 
-// 33628 (@cto 1957), 34961 (@cto cc2dac5d), @cto GO 146524d0: only the qualified WezTerm Linux builds are handed the
-// rendered hold; every other context keeps the reply criterion, so a change here cannot alter an unapproved row.
-it("only qualified WezTerm Linux builds are graded by the rendered hold", () => {
+// 33628 (@cto 1957), 34961 (@cto cc2dac5d), @cto GO 146524d0, 34568: only audited WezTerm Linux/macOS and GNU Screen
+// Linux builds are handed the rendered hold; every other context keeps the reply criterion, so a change here cannot
+// alter an unapproved row.
+it("only audited WezTerm Linux/macOS and GNU Screen Linux builds are graded by the rendered hold", () => {
   const wezterm = { kind: "term", id: "wezterm", os: "linux", version: "0-unstable-2026-10-10" } as const
+  const weztermMac = { kind: "term", id: "wezterm", os: "macos", version: "20240203-110809-5046fc22" } as const
+  const screen = { kind: "mux", id: "screen", os: "linux", version: "5.0.3" } as const
   expect(syncOutputRenderedSubject(wezterm)).toBe(true)
   // 34961: the hourly runs since 2026-11-16 measure 0-unstable-2026-11-08 and fell back to the withheld in-mode reply.
   expect(syncOutputRenderedSubject({ ...wezterm, version: "0-unstable-2026-11-08" })).toBe(true)
   expect(syncOutputRenderedSubject({ ...wezterm, version: "0-unstable-2026-11-20" })).toBe(true)
+  // 34568: WezTerm macOS 20240203-110809-5046fc22 and GNU Screen Linux 5.0.2/5.0.3 join the rendered-hold route.
+  expect(syncOutputRenderedSubject(weztermMac)).toBe(true)
+  expect(syncOutputRenderedSubject(screen)).toBe(true)
+  expect(syncOutputRenderedSubject({ ...screen, version: "5.0.2" })).toBe(true)
   for (const other of [
     { ...wezterm, version: "20240203" },
+    { ...wezterm, version: "20240203-110809-5046fc22" },
     { ...wezterm, version: "0-unstable-2026-11-09" },
     { ...wezterm, version: "0-unstable-2026-11-21" },
     { ...wezterm, version: "0-unstable-2026" },
     { ...wezterm, version: undefined },
     { ...wezterm, os: "macos" },
+    { ...weztermMac, version: "20240203-110809-other" },
+    { ...weztermMac, os: "windows" },
+    { ...screen, version: "5.0.4" },
+    { ...screen, os: "macos" },
+    { ...screen, kind: "term" },
+    { ...screen, id: "tmux", version: "3.8" },
     { ...wezterm, id: "alacritty" },
     { ...wezterm, kind: "lib" },
     undefined,
@@ -9245,6 +9266,82 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     expect(result.tests?.[0]?.status).not.toBe("probe-invalid")
     expect(result.observation).toMatchObject({ outcome: "supported" })
   })
+
+  it.each(["holds", "ignores-hold"] as const)(
+    "34568: no-DECRPM rendered hold replays through viprobe call-log and finalizes cleanly (%s)",
+    async (mode) => {
+      const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
+      source.mux = "screen"
+      source.queryWithSentinel = async () => null
+      if (mode === "ignores-hold") {
+        let shown = false
+        source.write = (bytes) => {
+          if (bytes.includes("\x1b[45m ")) shown = true
+          if (bytes.includes("\x1b[0m \x1b8")) shown = false
+        }
+        let shot = 0
+        source.capture = async (request: CaptureRequest) => {
+          shot++
+          return {
+            role: request.role,
+            label: request.label,
+            capturedAt: shot,
+            ref: `sha256:${shot.toString(16).padStart(64, "0")}`,
+            kind: "pixels",
+            pixelsDigest: shown ? "sha256:painted" : "sha256:blank",
+            located: shown ? box : null,
+          } satisfies ObservationFrame
+        }
+      }
+      const log = createCallLog()
+      const recorded = withCallLog(source, { mode: "record", log })
+      await definition().term!(recorded.context)
+      recorded.finish()
+      const serialized = JSON.stringify(log)
+      const replayed = withCallLog<TermProbeSource>(null, {
+        mode: "replay",
+        log: readCallLog(JSON.parse(serialized)),
+      })
+      const result = await definition().term!(replayed.context)
+      replayed.finish()
+      const attempt = { scope: "probe", startedAt: "2026-11-28T18:00:00.000Z" } as const
+      const domain = recordExecutedProbe({
+        featureId: "modes.synchronized-output",
+        attempt,
+        ...(result.observation
+          ? { observation: { featureId: "modes.synchronized-output", ...result.observation } }
+          : {}),
+        ...(result.notTested
+          ? {
+              coverage: {
+                featureId: "modes.synchronized-output",
+                rawReplyRef: "modes.synchronized-output",
+                ...result.notTested,
+              },
+            }
+          : {}),
+        assertions: (result.assertions ?? []).map((entry) => ({ featureId: "modes.synchronized-output", ...entry })),
+        ...(result.tests ? { tests: result.tests } : {}),
+        ...(result.criterionBranch ? { criterionBranch: result.criterionBranch } : {}),
+      })
+      const finalized = finalizeVisualResult(
+        domain,
+        { kind: "mux", outerTerminal: "kitty" },
+        result.observation?.frames ?? [],
+      )
+      if (mode === "holds") {
+        expect(finalized.status).toBe("supported")
+        expect(finalized.assertionType).toBe("screenshot")
+        expect(finalized.reason).toContain("no DECRPM 2026 reply; decided by same-run paint pair")
+      } else {
+        expect(finalized.status).toBe("untestable")
+        expect(isDeclaredUntestable(finalized)).toBe(true)
+        expect(finalized.reason).toContain("DECRPM 2026 got no reply")
+        expect(finalized.reason).toContain("same-run paint pair showed no hold")
+        expect(finalized.reason).toContain("under screen")
+      }
+    },
+  )
 })
 
 describe("iTerm2 Allow Terminal-Initiated Display modal prompt reason (#37678)", () => {
