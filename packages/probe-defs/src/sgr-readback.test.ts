@@ -674,10 +674,11 @@ test("a paint row's DECRQSS reply alone records PROBE TODO with the paint-row re
   expect(negative.reason).toContain("38;5;67 (semicolon form)")
 })
 
-test("a capture decides a paint row against a contradicting DECRQSS reply, which stays a note", async () => {
+test("a capture decides a paint row whose DECRQSS report names nothing, which stays a note", async () => {
   const frame: ObservationFrame = { role: "target", ref: "frame-target", capturedAt: 1, label: "blinking sample" }
   const { ctx } = sgrReadbackSource("0", true)
-  // DECRQSS reports no SGR 5 active (a negative reading); the pixel series shows the blink.
+  // DECRQSS names no SGR 5 at all: that is absence, not the opposite claim, so the pixels decide (#39295
+  // changes only a POSITIVE contradiction; an absent report was never a disagreement).
   const decided = await sgrReadbackDecision(
     ctx,
     "sgr.blink",
@@ -700,6 +701,130 @@ test("a capture decides a paint row against a contradicting DECRQSS reply, which
   expect(recorded.status).toBe("supported")
   expect(recorded.assertionType).toBe("screenshot")
   expect(recorded.reason).toMatch(/DECRQSS \{"sgr":"0"\}$/)
+})
+
+// #39295 (@cto 151d2fce c): one run whose capture and whose SGR report name OPPOSITE outcomes has no
+// decidable result. Both observations are retained; neither is chosen.
+test.each([
+  // A positive negative: the reply names the requested style AND a forbidden one, which is not absence.
+  ["reply unsupported, pixels supported", { require: [4], forbid: [3] }, "4;3", "supported"],
+  ["reply supported, pixels unsupported", { require: [4], requireTokens: ["4:3"] }, "4:3", "unsupported"],
+] as const)(
+  "a capture that disagrees with a positive DECRQSS reply grades PROBE CONFLICT: %s",
+  async (_name, readback, reply, captureOutcome) => {
+    const frame: ObservationFrame = { role: "target", ref: "frame-target", capturedAt: 1, label: "curly sample" }
+    const { ctx } = sgrReadbackSource(reply, true)
+    const decided = await sgrReadbackDecision(
+      ctx,
+      "sgr.underline.curly",
+      "\x1b[4:3m",
+      readback,
+      undefined,
+      async () => ({
+        pass: captureOutcome === "supported",
+        observation: {
+          outcome: captureOutcome,
+          assertionType: "screenshot",
+          screenshotRef: frame.ref,
+          frames: [frame],
+        },
+        assertions: [
+          {
+            assertionType: "screenshot",
+            kind: captureOutcome === "supported" ? "positive" : "negative",
+            expected: "curly underline pixels",
+            observed: frame.ref,
+          },
+        ],
+      }),
+    )
+    if (!decided) throw new Error("the capture oracle did not decide")
+    expect(decided.observation).toMatchObject({ outcome: "inconclusive", assertionType: "screenshot" })
+    expect(decided.observation?.note).toContain("neither decides this row")
+    expect(decided.tests?.map((test) => test.status)).toEqual(["probe-conflict"])
+    // Both witnesses are retained: the capture's own screenshot assertion and the reply as its own assertion.
+    expect(decided.assertions?.map((assertion) => assertion.assertionType)).toEqual(["screenshot", "query_reply"])
+    expect(decided.assertions?.at(-1)?.observed).toBe(JSON.stringify({ sgr: reply }))
+
+    const recorded = recordTerm("sgr.underline.curly", decided, [frame])
+    expect(recorded.status).toBe("probe-conflict")
+    expect(recorded.reason).toContain("neither decides this row")
+  },
+)
+
+test("a capture that agrees with the DECRQSS reply still decides the row", async () => {
+  const frame: ObservationFrame = { role: "target", ref: "frame-target", capturedAt: 1, label: "curly sample" }
+  const { ctx } = sgrReadbackSource("4:3", true)
+  const decided = await sgrReadbackDecision(
+    ctx,
+    "sgr.underline.curly",
+    "\x1b[4:3m",
+    { require: [4], requireTokens: ["4:3"] },
+    undefined,
+    async () => ({
+      pass: true,
+      observation: { outcome: "supported", assertionType: "screenshot", screenshotRef: frame.ref, frames: [frame] },
+      assertions: [
+        { assertionType: "screenshot", kind: "positive", expected: "curly underline pixels", observed: frame.ref },
+      ],
+    }),
+  )
+  if (!decided) throw new Error("the capture oracle did not decide")
+  expect(decided.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
+  expect(decided.tests ?? []).toEqual([])
+  const recorded = recordTerm("sgr.underline.curly", decided, [frame])
+  expect(recorded.status).toBe("supported")
+})
+
+test("a run's evidence conflict outranks a pending sibling and never folds to Supported", () => {
+  const recorded = recordExecutedProbe({
+    featureId: "sgr.underline.curly",
+    attempt: paintAttempt,
+    observation: {
+      featureId: "sgr.underline.curly",
+      outcome: "inconclusive",
+      assertionType: "screenshot",
+      reason: "insufficient-evidence",
+      note: "pixels and reply disagree",
+    },
+    assertions: [],
+    tests: [
+      { id: "prerequisite", status: "probe-todo", reason: "no owned capture geometry" },
+      {
+        id: "capture",
+        status: "probe-conflict",
+        reason: "the pixels say supported and the SGR report says unsupported; neither decides this row",
+      },
+    ],
+    criterionBranch: "sgr-attribute-same-run",
+    rawReplyRef: "sgr.underline.curly",
+  })
+  expect(recorded.status).toBe("probe-conflict")
+  expect(recorded.reason).toContain("neither decides this row")
+  // A broken test still outranks a conflict: a Test that did not run cannot be contradicted.
+  const broken = recordExecutedProbe({
+    featureId: "sgr.underline.curly",
+    attempt: paintAttempt,
+    observation: {
+      featureId: "sgr.underline.curly",
+      outcome: "inconclusive",
+      assertionType: "screenshot",
+      reason: "insufficient-evidence",
+      note: "x",
+    },
+    assertions: [],
+    tests: [
+      {
+        id: "capture",
+        status: "probe-conflict",
+        reason: "the pixels say supported and the SGR report says unsupported",
+      },
+      { id: "made-up", status: "probe-invalid", reason: "made-up SGR 99 changed the sample; Test broken" },
+    ],
+    criterionBranch: "sgr-attribute-same-run",
+    rawReplyRef: "sgr.underline.curly",
+  })
+  expect(broken.status).toBe("probe-invalid")
 })
 
 test("every sgr term arm that reads DECRQSS declares the capture as its deciding observable", () => {

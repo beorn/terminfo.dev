@@ -99,13 +99,39 @@ describe("feature results", () => {
       strength: null,
       probeId: "output",
     },
+    {
+      // #39295 (@cto 151d2fce c): a probe whose own evidence contradicts itself is a decided
+      // conflict at the feature, never Untestable because no probe "decided".
+      name: "a conflict inside one run reaches the feature",
+      probes: [{ probeId: "visual", method: "visual", status: "probe-conflict" }],
+      status: "probe-conflict",
+      strength: null,
+      probeId: null,
+    },
+    {
+      name: "a conflict inside one run outranks an agreeing sibling",
+      probes: [
+        { probeId: "internal", method: "internal", status: "supported" },
+        { probeId: "visual", method: "visual", status: "probe-conflict" },
+      ],
+      status: "probe-conflict",
+      strength: null,
+      probeId: null,
+    },
   ] as const)("$name", ({ probes, status, strength, probeId }) => {
     const result = computeFeatureResults(
       probes.map((probe) => ({ ...probe, featureId: "sgr.bold" })),
       ["sgr.bold"],
     )["sgr.bold"]
     expect(result).toMatchObject({ featureId: "sgr.bold", status, strength, probeId })
-    expect(result?.conflictingProbes).toEqual(status === "probe-conflict" ? ["internal", "visual"] : [])
+    // Probes that conflict inside themselves come first, then the decided siblings they contradict.
+    const expectedConflictProbes = [
+      ...probes.filter((probe) => probe.status === "probe-conflict").map((probe) => probe.probeId),
+      ...probes
+        .filter((probe) => probe.status === "supported" || probe.status === "unsupported")
+        .map((probe) => probe.probeId),
+    ]
+    expect(result?.conflictingProbes).toEqual(status === "probe-conflict" ? expectedConflictProbes : [])
   })
 
   it("uses the strongest agreeing decided probe and keeps conflicts open at tier 2", () => {

@@ -47,6 +47,21 @@ import {
   underlineColourRgbCaptureResult,
 } from "./sgr-colour-capture.ts"
 import { raiseRefusedCapture, refusedCaptureError } from "./refused-capture.ts"
+import {
+  attributePixelCapture,
+  boldPixels,
+  faintPixels,
+  hiddenPixels,
+  inversePixels,
+  italicPixels,
+  overlinePixels,
+  strikethroughPixels,
+  underlineCurlyPixels,
+  underlineDashedPixels,
+  underlineDottedPixels,
+  underlineDoublePixels,
+  underlineSinglePixels,
+} from "./sgr-attribute-pixels.ts"
 
 const requestedUnderlineColor = { r: 255, g: 0, b: 128 }
 
@@ -1564,10 +1579,32 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
 // elapsed time scaled by its app's per-frame rise (a row can spend time outside its captures). 24 to 32 captures need
 // 45 s, sgr.underline.double needs 60 s (old cmux elapsed 30.0 s scales to 38.0 s, above its 37.1 s of captures),
 // 132 need 195 s. /hh/var/@dev-brain/collector-slow-1117.md.
+
+// #39295: the same-run controls each attribute row's own pixel predicate reads beside its sample.
+// The inverse control names "drawn as inverse" on every row that is not the inverse row itself; the
+// single-underline control names a collapsed underline style; the italic-underline control names the
+// 4:3-read-as-4;3 parser; the blank control is hidden's own no-ink reference.
+const inverseReference = { name: "inverse", sequence: "\x1b[7m" } as const
+const singleUnderlineReference = { name: "single underline", sequence: "\x1b[4m" } as const
+const italicUnderlineReference = { name: "italic underline", sequence: "\x1b[4;3m" } as const
+// An empty sample leaves the whole measured crop at its background: the run's own no-ink control.
+const blankReference = { name: "blank", sequence: "", sample: "" } as const
+
 export const sgrProbes: ProbeDefinition[] = [
   // ── Attributes ──
 
-  { ...sgrProbe("sgr.bold", "\x1b[1m", (cell) => cell.bold === true, undefined, { require: [1] }), wallMs: 45_000 },
+  {
+    ...sgrProbe(
+      "sgr.bold",
+      "\x1b[1m",
+      (cell) => cell.bold === true,
+      undefined,
+      { require: [1] },
+      undefined,
+      attributePixelCapture("sgr.bold", boldPixels, [inverseReference]),
+    ),
+    wallMs: 45_000,
+  },
 
   {
     ...sgrProbe(
@@ -1577,6 +1614,7 @@ export const sgrProbes: ProbeDefinition[] = [
       undefined,
       { require: [2] },
       "Cell readback cannot distinguish unsupported faint styling from an unreported or collapsed attribute",
+      attributePixelCapture("sgr.faint", faintPixels, [inverseReference]),
     ),
     wallMs: 45_000,
   },
@@ -1589,12 +1627,21 @@ export const sgrProbes: ProbeDefinition[] = [
       undefined,
       { require: [3] },
       "Cell readback cannot distinguish unsupported italic styling from an unreported attribute",
+      attributePixelCapture("sgr.italic", italicPixels, [inverseReference]),
     ),
     wallMs: 45_000,
   },
 
   {
-    ...sgrProbe("sgr.underline.single", "\x1b[4m", (cell) => !!cell.underline, undefined, { require: [4] }),
+    ...sgrProbe(
+      "sgr.underline.single",
+      "\x1b[4m",
+      (cell) => !!cell.underline,
+      undefined,
+      { require: [4] },
+      undefined,
+      attributePixelCapture("sgr.underline.single", underlineSinglePixels, [inverseReference]),
+    ),
     wallMs: 45_000,
   },
 
@@ -1606,6 +1653,10 @@ export const sgrProbes: ProbeDefinition[] = [
       undefined,
       { require: [21] },
       "Cell readback cannot distinguish unsupported double underline from a collapsed underline style",
+      attributePixelCapture("sgr.underline.double", underlineDoublePixels, [
+        inverseReference,
+        singleUnderlineReference,
+      ]),
     ),
     // 60, not 45: the old cmux elapsed (30.0 s) scales to 38.0 s on the new image, more than this row's 32 captures
     // x 1.158 s, and 38.0 x 1.20 rounds up past 45.
@@ -1623,6 +1674,11 @@ export const sgrProbes: ProbeDefinition[] = [
         requireTokens: ["4:3"],
       },
       "Cell readback cannot distinguish unsupported curly underline from a collapsed underline style",
+      attributePixelCapture("sgr.underline.curly", underlineCurlyPixels, [
+        inverseReference,
+        singleUnderlineReference,
+        italicUnderlineReference,
+      ]),
     ),
     // 34694 second fold: 32 captures, worst arm 44.7 s (VS Code) = 99 percent of the wall.
     // 44.7 x 1.20 = 53.7 rounds up to 60 s.
@@ -1640,6 +1696,10 @@ export const sgrProbes: ProbeDefinition[] = [
         requireTokens: ["4:4"],
       },
       "Cell readback cannot distinguish unsupported dotted underline from a collapsed underline style",
+      attributePixelCapture("sgr.underline.dotted", underlineDottedPixels, [
+        inverseReference,
+        singleUnderlineReference,
+      ]),
     ),
     // 34694 second fold: 32 captures, worst arm 39.8 s (Cursor); 39.8 x 1.20 = 47.8 rounds up to 60 s.
     wallMs: 60_000,
@@ -1656,6 +1716,10 @@ export const sgrProbes: ProbeDefinition[] = [
         requireTokens: ["4:5"],
       },
       "Cell readback cannot distinguish unsupported dashed underline from a collapsed underline style",
+      attributePixelCapture("sgr.underline.dashed", underlineDashedPixels, [
+        inverseReference,
+        singleUnderlineReference,
+      ]),
     ),
     // 34694 second fold: 32 captures, worst arm 40.8 s (Cursor); 40.8 x 1.20 = 48.9 rounds up to 60 s.
     wallMs: 60_000,
@@ -1672,7 +1736,15 @@ export const sgrProbes: ProbeDefinition[] = [
   ),
 
   {
-    ...sgrProbe("sgr.inverse", "\x1b[7m", (cell) => cell.inverse === true, undefined, { require: [7] }),
+    ...sgrProbe(
+      "sgr.inverse",
+      "\x1b[7m",
+      (cell) => cell.inverse === true,
+      undefined,
+      { require: [7] },
+      undefined,
+      attributePixelCapture("sgr.inverse", inversePixels),
+    ),
     wallMs: 45_000,
   },
 
@@ -1687,6 +1759,7 @@ export const sgrProbes: ProbeDefinition[] = [
           : null,
       { require: [8] },
       "Cell readback cannot distinguish unsupported conceal from a default or unreported hidden flag",
+      attributePixelCapture("sgr.hidden", hiddenPixels, [inverseReference, blankReference]),
     ),
     // 34694 second fold: 32 captures, worst arm 41.0 s (Cursor); 41.0 x 1.20 = 49.2 rounds up to 60 s.
     wallMs: 60_000,
@@ -1700,6 +1773,7 @@ export const sgrProbes: ProbeDefinition[] = [
       undefined,
       { require: [9] },
       "Cell readback cannot distinguish unsupported strikethrough from an unreported attribute",
+      attributePixelCapture("sgr.strikethrough", strikethroughPixels, [inverseReference, singleUnderlineReference]),
     ),
     // 34694 second fold: 32 captures, worst arm 39.5 s (Cursor); 39.5 x 1.20 = 47.4 rounds up to 60 s.
     wallMs: 60_000,
@@ -1715,6 +1789,8 @@ export const sgrProbes: ProbeDefinition[] = [
           ? "Open: our adapter for this library does not read overline from its screen cells yet, so our test cannot see overline."
           : null,
       { require: [53] },
+      undefined,
+      attributePixelCapture("sgr.overline", overlinePixels, [inverseReference, singleUnderlineReference]),
     ),
     // 34694 second fold: 32 captures, worst arm 38.1 s (Cursor); 38.1 x 1.20 = 45.7 rounds up to 60 s.
     wallMs: 60_000,

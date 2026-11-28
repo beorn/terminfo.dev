@@ -1097,10 +1097,12 @@ export function parseProbeResults(
     }
     const status = decodedStatus as ProbeResult["status"]
     const attempt = probeAttempt(item.attempt, `${path}: ${featureId}`, rawReplies)
-    if (["probe-todo", "probe-invalid", "untestable"].includes(status) && !nonempty(item.reason)) {
+    // #39295 (@cto 151d2fce c): a conflict inside one run is a non-decided status like the rest, so it
+    // must say what disagreed and must have tried — a contradiction nobody attempted is not evidence.
+    if (["probe-todo", "probe-invalid", "untestable", "probe-conflict"].includes(status) && !nonempty(item.reason)) {
       fail(path, `${featureId} ${status} requires reason`)
     }
-    if (status === "probe-invalid" && attempt.scope === "none") {
+    if ((status === "probe-invalid" || status === "probe-conflict") && attempt.scope === "none") {
       fail(path, `${featureId} failure requires a retained attempt`)
     }
     const displaced = ["checks", "evidence"]

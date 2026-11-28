@@ -14,11 +14,78 @@ import retainedAlacritty from "./fixtures/alacritty-overline-retained.json"
 import { replayRow } from "./stored-run-shadow.ts"
 import { sgrProbes, finalizeVisualResult } from "../probe-defs/src/sgr.ts"
 import { recordExecutedProbe } from "../probe-defs/src/helpers.ts"
-import type { CaptureRequest, ObservationFrame, TermProbeSource } from "../probe-defs/src/types.ts"
+import type { CaptureRequest, ObservationFrame, ProbeStatus, TermProbeSource } from "../probe-defs/src/types.ts"
 
 const sample = "AaBb 0123456789 - terminal text"
 const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
 const hash = (value: string) => createHash("sha256").update(value).digest("hex")
+const CELL_WIDTH = 8
+const CELL_HEIGHT = 16
+const TEXT = 0xd0d0d0
+const SURFACE = 0x000000
+
+/**
+ * A shape stand-in, not a font: the row's own predicate reads bands, rows, centroids and run
+ * lengths, so the fake arm paints the SHAPES those facts describe (a thicker stroke, a line under
+ * the glyphs, a wave, a dot row, a swapped pair). It never reads back the style string it was told.
+ */
+function raster(state: string, cells: NonNullable<CaptureRequest["cells"]>) {
+  const width = (cells.right - cells.left + 1) * CELL_WIDTH
+  const height = (cells.bottom - cells.top + 1) * CELL_HEIGHT
+  const inverse = state === "style:7"
+  const background = inverse ? TEXT : SURFACE
+  const ink = state === "unknown ink" ? 0xff8800 : inverse ? SURFACE : TEXT
+  const rgb = new Uint8Array(width * height * 3)
+  for (let index = 0; index < width * height; index++) {
+    rgb[index * 3] = (background >> 16) & 0xff
+    rgb[index * 3 + 1] = (background >> 8) & 0xff
+    rgb[index * 3 + 2] = background & 0xff
+  }
+  const put = (x: number, y: number) => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return
+    const offset = (y * width + x) * 3
+    rgb[offset] = (ink >> 16) & 0xff
+    rgb[offset + 1] = (ink >> 8) & 0xff
+    rgb[offset + 2] = ink & 0xff
+  }
+  const line = (y: number) => {
+    for (let x = 0; x < width; x++) put(x, y)
+  }
+  if (state === "blank" || state === "style:8") return { rgb, width, height, background, ink }
+  const bold = state === "style:1"
+  for (let cell = 0; cell < cells.right - cells.left + 1; cell++) {
+    const origin = cell * CELL_WIDTH
+    for (let row = 3; row <= 11; row++) {
+      const left = origin + (state === "style:3" ? 2 + Math.round((11 - row) * 0.25) : 2)
+      for (let x = left; x < left + (bold ? 5 : 4); x++) put(x, row)
+    }
+    for (let x = origin + 1; x <= origin + 6; x++) {
+      put(x, 5)
+      put(x, 6)
+    }
+  }
+  if (state === "style:4" || state === "style:4;3" || state === "style:21") line(14)
+  if (state === "style:21") line(12)
+  if (state === "style:53") line(1)
+  if (state === "style:9") line(7)
+  if (state === "style:4:3") {
+    for (let x = 0; x < width; x += 8) {
+      put(x, 13)
+      put(x + 1, 13)
+      put(x + 2, 14)
+      put(x + 3, 14)
+      put(x + 4, 15)
+      put(x + 5, 15)
+    }
+  }
+  if (state === "style:4:4") {
+    for (let x = 0; x < width; x += 4) put(x, 14)
+  }
+  if (state === "style:4:5") {
+    for (let x = 0; x < width; x += 8) for (let mark = 0; mark < 6; mark++) put(x + mark, 14)
+  }
+  return { rgb, width, height, background, ink }
+}
 let captureClock = 1_700_000_000_000
 type Fault =
   | "none"
@@ -90,6 +157,34 @@ async function measure(id: string, fault: Fault = "none", reply = true, mux?: "t
       count += 1
       const cells = request.cells
       const digest = hash(cells?.top === 1 ? sentinel : painted + (fault === "unstable" ? count : ""))
+      const rasterised = cells === undefined ? undefined : raster(painted, cells)
+      const axes =
+        rasterised === undefined
+          ? undefined
+          : (() => {
+              let inkCount = 0
+              for (let index = 0; index < rasterised.width * rasterised.height; index++) {
+                const packed =
+                  (rasterised.rgb[index * 3]! << 16) |
+                  (rasterised.rgb[index * 3 + 1]! << 8) |
+                  rasterised.rgb[index * 3 + 2]!
+                if (packed !== rasterised.background) inkCount++
+              }
+              const channel = (left: number, right: number) =>
+                Math.max(
+                  Math.abs(((left >> 16) & 0xff) - ((right >> 16) & 0xff)),
+                  Math.abs(((left >> 8) & 0xff) - ((right >> 8) & 0xff)),
+                  Math.abs((left & 0xff) - (right & 0xff)),
+                )
+              const hex = (colour: number) => `#${colour.toString(16).padStart(6, "0")}`
+              return {
+                background: hex(rasterised.background),
+                inkColour: hex(inkCount === 0 ? rasterised.background : rasterised.ink),
+                inkCount,
+                contrast: inkCount === 0 ? 0 : channel(rasterised.ink, rasterised.background),
+                rgb: rasterised.rgb,
+              }
+            })()
       const frame: ObservationFrame = {
         role: request.role,
         label: request.label,
@@ -105,6 +200,7 @@ async function measure(id: string, fault: Fault = "none", reply = true, mux?: "t
             width: (cells.right - cells.left + 1) * 8,
             height: (cells.bottom - cells.top + 1) * 16,
           },
+          ...(axes === undefined ? {} : { rendering: axes }),
         }),
       }
       frames.push(frame)
@@ -129,22 +225,24 @@ async function measure(id: string, fault: Fault = "none", reply = true, mux?: "t
 }
 
 // AC: ordered rules; existing presence-only tests cannot distinguish these pixel outcomes.
-test.each([
-  ["sgr.bold", "none", "supported", "target differs from plain"],
+test.each<readonly [string, Fault, ProbeStatus, string]>([
+  ["sgr.bold", "none", "supported", "no line or band added"],
   ["sgr.bold", "unknown+blind", "probe-invalid", "made-up"],
   ["sgr.bold", "blind+ignored", "probe-todo", "handled"],
-  ["sgr.overline", "ignored", "unsupported", "drew nothing"],
-  ["sgr.underline.curly", "single", "unsupported", "drawn as single underline"],
+  // #39295 (c): the DECRQSS report says the style is set while the same-run pixels say it is not.
+  // The report and the pixels are both decided and they disagree, so the row grades PROBE CONFLICT.
+  ["sgr.overline", "ignored", "probe-conflict", "neither decides this row"],
+  ["sgr.underline.curly", "single", "probe-conflict", "neither decides this row"],
   // #38772 (card audit review-7): GNU Screen reads 4:3 as 4;3 and draws a straight underline under italic text.
-  ["sgr.underline.curly", "italic-underline", "unsupported", "drawn as italic text over a single underline"],
-  ["sgr.bold", "inverse", "unsupported", "drawn as inverse"],
-  ["sgr.hidden", "none", "supported", "blank"],
-  ["sgr.hidden", "hidden", "probe-invalid", "hidden"],
-  ["sgr.hidden", "inverse", "unsupported", "drawn as inverse"],
-  ["sgr.inverse", "none", "supported", "target differs from plain"],
-  ["sgr.underline.single", "none", "supported", "target differs from plain"],
+  ["sgr.underline.curly", "italic-underline", "probe-conflict", "neither decides this row"],
+  ["sgr.bold", "inverse", "probe-conflict", "neither decides this row"],
+  ["sgr.hidden", "none", "supported", "no ink in the target"],
+  ["sgr.hidden", "hidden", "probe-todo", "still carries ink"],
+  ["sgr.hidden", "inverse", "probe-conflict", "neither decides this row"],
+  ["sgr.inverse", "none", "supported", "ink and background"],
+  ["sgr.underline.single", "none", "supported", "one line below the glyphs"],
   ["sgr.bold", "unstable", "probe-todo", "stable"],
-] as const)("%s with %s paint records %s", async (id, fault, status, reason) => {
+])("%s with %s paint records %s", async (id, fault, status, reason) => {
   const { callback, recorded, frames, writes } = await measure(id, fault)
   expect(recorded.status).toBe(status)
   expect([recorded.reason, callback.note, callback.observation?.note].join(" ")).toContain(reason)
@@ -157,15 +255,21 @@ test.each([
   }
 })
 
-// AC: reply says set but pixels absent still reads Unsupported; silence uses the same kind.
-test.each([true, false])("overline absence is measured after DECRQSS reply=%s", async (reply) => {
+// AC: a reply that says set over pixels that drew nothing grades PROBE CONFLICT (#39295 c); with no
+// reply to disagree with, the same-run capture still decides the absence Unsupported.
+test.each([
+  [true, "probe-conflict"],
+  [false, "unsupported"],
+] as const)("overline absence after a DECRQSS reply=%s records %s", async (reply, status) => {
   const { recorded } = await measure("sgr.overline", "ignored", reply)
-  expect(recorded.status).toBe("unsupported")
+  expect(recorded.status).toBe(status)
 })
 
 // AC: only mux negatives stay open, naming the real same-run outer terminal (or missing fact).
 test("mux attribution preserves positives and non-mux negatives", async () => {
-  const negative = await measure("sgr.overline", "ignored")
+  // No reply: a forwarded DECRQSS would say the style is set and the pixels say it is not, which is
+  // a PROBE CONFLICT, not a negative to attribute to the outer terminal (#39295 c).
+  const negative = await measure("sgr.overline", "ignored", false)
   const positive = await measure("sgr.bold")
   for (const outerTerminal of ["kitty", null]) {
     const result = finalizeVisualResult(negative.recorded, { kind: "mux", outerTerminal }, negative.frames)
@@ -183,7 +287,7 @@ test("mux attribution preserves positives and non-mux negatives", async () => {
 // lost "screen did not forward SGR 4:5" and reopened. The negative must reach the collector's outer read
 // on the same-run branch, and still stay open when no outer record exists (@cto 429f006d c).
 test("a multiplexer single-underline negative reaches the outer command read and stays open without it", async () => {
-  const { callback, recorded, frames } = await measure("sgr.underline.curly", "single", true, "screen")
+  const { callback, recorded, frames } = await measure("sgr.underline.curly", "single", false, "screen")
   expect(callback.criterionBranch).toBe("sgr-attribute-same-run")
   expect(callback.tests?.[0]).toMatchObject({ id: "attribute", status: "unsupported" })
   expect(callback.note).toContain("drawn as single underline")

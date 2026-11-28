@@ -627,8 +627,13 @@ export function computeFeatureResults(
   for (const featureId of scoredFeatureIds(catalogIds)) {
     const observed = probes.filter((probe) => probe.featureId === featureId && probe.method !== "source")
     const decided = observed.filter((probe) => probe.status === "supported" || probe.status === "unsupported")
+    // #39295 (@cto 151d2fce c): a probe whose own capture and parser reply disagree grades
+    // probe-conflict on its own, and that conflict must reach the feature as probe-conflict rather
+    // than falling through to Untestable because no probe "decided".
+    const insideRun = observed.filter((probe) => probe.status === "probe-conflict")
     const first = decided[0]
-    const conflict = first !== undefined && decided.some((probe) => probe.status !== first.status)
+    const conflict =
+      insideRun.length > 0 || (first !== undefined && decided.some((probe) => probe.status !== first.status))
     const strongest = decided.reduce<typeof first>(
       (best, probe) =>
         !best ||
@@ -652,7 +657,9 @@ export function computeFeatureResults(
       status,
       strength: !conflict && strongest?.method ? PROBE_METHOD_RANK[strongest.method] : null,
       probeId: conflict ? null : ((strongest ?? observed.find((probe) => probe.status === status))?.probeId ?? null),
-      conflictingProbes: conflict ? decided.map((probe) => probe.probeId) : [],
+      conflictingProbes: conflict
+        ? [...new Set([...insideRun.map((probe) => probe.probeId), ...decided.map((probe) => probe.probeId)])]
+        : [],
     }
   }
   return results
