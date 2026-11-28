@@ -2403,6 +2403,10 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     rgb: sentinel.rgb,
     form: sentinel.form,
     declaredFlushMs: flushMs,
+    // #33204: which arm produced these frames. `duringSettle` means the run's own capture adapter wrote the
+    // held marker and paint inside its settle, so `reads.held.requestedMs` is the closest probe-side fact.
+    arm: ctx.captureDuringSettle === true ? ("adapter-during-settle" as const) : ("probe-write" as const),
+    captureSettleMs: ctx.captureSettleMs ?? null,
     captureFloorMs: null as number | null,
     writes,
     markerWrites,
