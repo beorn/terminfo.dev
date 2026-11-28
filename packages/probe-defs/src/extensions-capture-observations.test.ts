@@ -1613,7 +1613,7 @@ test.each([
     expectedStatus: "supported" as const,
     expectedOutcome: "supported" as const,
     expectedAssertions: 1,
-    expectedFrames: 14,
+    expectedFrames: 15,
     expectedReason: /tmux pane reflow measured across shrink \(reflowed\) and grow \(reflowed\)/,
   },
   {
@@ -1624,8 +1624,19 @@ test.each([
     expectedStatus: "unsupported" as const,
     expectedOutcome: "unsupported" as const,
     expectedAssertions: 1,
-    expectedFrames: 14,
+    expectedFrames: 15,
     expectedReason: /screen pane did not reflow across shrink \(clipped\) and grow \(preserved\)/,
+  },
+  {
+    name: "screen rewraps and keeps the hard line anchored",
+    mux: "screen" as const,
+    growBehavior: "reflowed one row lower" as const,
+    shrinkBehavior: "reflowed" as const,
+    expectedStatus: "supported" as const,
+    expectedOutcome: "supported" as const,
+    expectedAssertions: 1,
+    expectedFrames: 15,
+    expectedReason: /screen pane reflow measured across shrink \(reflowed\) and grow \(reflowed one row lower\)/,
   },
   {
     name: "supported-reflowed-history-on-shrink",
@@ -1911,6 +1922,8 @@ test.each([
                 settleCaptures = 0
                 if (growBehavior === "reflowed") {
                   gridLines = [growSoft, "HARD-a", "HARD-b", "", ""]
+                } else if (growBehavior === "reflowed one row lower") {
+                  gridLines = ["", growSoft, "HARD-a", "HARD-b", ""]
                 } else if (growBehavior === "preserved") {
                   gridLines = [growRow1Full, growRow2, "HARD-a", "HARD-b", ""]
                 } else if (growBehavior === "dropped-continuation") {
@@ -2008,7 +2021,11 @@ test.each([
         for (const phase of ["main-grow", "main-shrink"]) {
           const seed = captureReads.get(`${phase} seed`)!
           const target = captureReads.get(`${phase} after`)!
-          const repaint = captureReads.get(`${phase} ref reflowed`)!
+          const repaintLabel =
+            phase === "main-grow" && growBehavior === "reflowed one row lower"
+              ? "main-grow ref reflowed one row lower"
+              : `${phase} ref reflowed`
+          const repaint = captureReads.get(repaintLabel)!
           expect(target.resizeCount).toBe(seed.resizeCount + 1)
           expect(target.innerWriteCount).toBe(seed.innerWriteCount)
           expect(repaint.innerWriteCount).toBeGreaterThan(target.innerWriteCount)

@@ -8030,10 +8030,13 @@ const extensionDefinitions: ProbeDefinition[] = [
         ctx.write("\x1b[?7h\x1b[?25l\x1b[0m\x1b[2J\x1b[3J\x1b[H")
         original = await resizeWindow(provisionalNarrowWidthPx, baseGeometry.textHeight)
         const horizontalExtraPx = Math.max(0, original.width - baseGeometry.textWidth)
-        narrowWidthPx = Math.max(
-          baseGeometry.cellWidth * 10 + horizontalExtraPx,
-          Math.round(original.width - colsDelta * baseGeometry.cellWidth),
-        )
+        // Leave the resize raster as far inside the window edge as a partial cell permits.
+        const narrowExtraPx = mux ? Math.max(0, baseGeometry.cellWidth - 1 - horizontalExtraPx) : 0
+        narrowWidthPx =
+          Math.max(
+            baseGeometry.cellWidth * 10 + horizontalExtraPx,
+            Math.round(original.width - colsDelta * baseGeometry.cellWidth),
+          ) + narrowExtraPx
         observed.originalWindow = original
         observed.narrowWidthPx = narrowWidthPx
         if (narrowWidthPx !== provisionalNarrowWidthPx || original.height !== baseGeometry.textHeight) {
@@ -8125,6 +8128,15 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
         }
         const growReflowed = await grab("control", "main-grow ref reflowed", growCells)
+        // A mux that keeps the last hard row anchored inserts one blank row above the rejoined line.
+        let growReflowedAnchored: ObservationFrame | undefined
+        if (mux) {
+          ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
+          if (!(await ctx.queryCursorPosition())) {
+            return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
+          }
+          growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
+        }
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growRow1}\r\n${growRow2}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref preserved")
@@ -8137,6 +8149,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growClipped = await grab("control", "main-grow ref clipped", growCells)
         const growRefs = {
           reflowed: growReflowed,
+          ...(growReflowedAnchored && { "reflowed one row lower": growReflowedAnchored }),
           preserved: growPreserved,
           clipped: growClipped,
         }
@@ -8235,9 +8248,6 @@ const extensionDefinitions: ProbeDefinition[] = [
           if (!uniqueReflowed(growRefs) || !uniqueReflowed(shrinkRefs)) {
             return todoResult(`${mux} pane capture did not distinguish the inner re-emit from another layout`)
           }
-          if (shrinkOutcome === "reflowed-history") {
-            return todoResult(`${mux} shrink left the first row outside the captured pane`)
-          }
         }
         if (growMatches.length !== 1 || shrinkMatches.length !== 1 || !growOutcome || !shrinkOutcome) {
           observed.mainGrow = { matches: growMatches, targetCellsDigest: growTargetDigest }
@@ -8265,7 +8275,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           matchedReferenceDigest: frameDigests(matchedShrinkRef).cells,
         }
         const supported =
-          growOutcome === "reflowed" && (shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history")
+          (growOutcome === "reflowed" || growOutcome === "reflowed one row lower") &&
+          (shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history")
         const subject = mux ? `${mux} pane` : "main-screen"
         const reason = `${subject} ${supported ? "reflow measured" : "did not reflow"} across shrink (${shrinkOutcome}) and grow (${growOutcome})${mux ? " while the inner program stayed silent" : ""}; retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
         const response = JSON.stringify(observed)
