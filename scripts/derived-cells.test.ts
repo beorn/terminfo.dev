@@ -211,7 +211,17 @@ describe("unsupported, derived (33019)", () => {
 
   it("a run whose only Unsupported cells are derived decided nothing", () => {
     expect(
-      runDecidedNothing({ supported: 0, unsupported: 2, untestable: 0, "probe-todo": 0, "probe-invalid": 0 }, 2),
+      runDecidedNothing(
+        {
+          supported: 0,
+          unsupported: 2,
+          untestable: 0,
+          "probe-todo": 0,
+          "probe-invalid": 0,
+          "probe-conflict": 0,
+        },
+        2,
+      ),
     ).toBe(true)
   })
 

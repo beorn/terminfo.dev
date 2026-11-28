@@ -14,7 +14,7 @@ import retainedAlacritty from "./fixtures/alacritty-overline-retained.json"
 import { replayRow } from "./stored-run-shadow.ts"
 import { sgrProbes, finalizeVisualResult } from "../probe-defs/src/sgr.ts"
 import { recordExecutedProbe } from "../probe-defs/src/helpers.ts"
-import type { CaptureRequest, ObservationFrame, TermProbeSource } from "../probe-defs/src/types.ts"
+import type { CaptureRequest, ObservationFrame, ProbeStatus, TermProbeSource } from "../probe-defs/src/types.ts"
 
 const sample = "AaBb 0123456789 - terminal text"
 const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
@@ -225,7 +225,7 @@ async function measure(id: string, fault: Fault = "none", reply = true, mux?: "t
 }
 
 // AC: ordered rules; existing presence-only tests cannot distinguish these pixel outcomes.
-test.each([
+test.each<readonly [string, Fault, ProbeStatus, string]>([
   ["sgr.bold", "none", "supported", "no line or band added"],
   ["sgr.bold", "unknown+blind", "probe-invalid", "made-up"],
   ["sgr.bold", "blind+ignored", "probe-todo", "handled"],
@@ -242,7 +242,7 @@ test.each([
   ["sgr.inverse", "none", "supported", "ink and background"],
   ["sgr.underline.single", "none", "supported", "one line below the glyphs"],
   ["sgr.bold", "unstable", "probe-todo", "stable"],
-] as const)("%s with %s paint records %s", async (id, fault, status, reason) => {
+])("%s with %s paint records %s", async (id, fault, status, reason) => {
   const { callback, recorded, frames, writes } = await measure(id, fault)
   expect(recorded.status).toBe(status)
   expect([recorded.reason, callback.note, callback.observation?.note].join(" ")).toContain(reason)

@@ -781,6 +781,7 @@ test("a run's evidence conflict outranks a pending sibling and never folds to Su
     featureId: "sgr.underline.curly",
     attempt: paintAttempt,
     observation: {
+      featureId: "sgr.underline.curly",
       outcome: "inconclusive",
       assertionType: "screenshot",
       reason: "insufficient-evidence",
@@ -804,7 +805,13 @@ test("a run's evidence conflict outranks a pending sibling and never folds to Su
   const broken = recordExecutedProbe({
     featureId: "sgr.underline.curly",
     attempt: paintAttempt,
-    observation: { outcome: "inconclusive", assertionType: "screenshot", reason: "insufficient-evidence", note: "x" },
+    observation: {
+      featureId: "sgr.underline.curly",
+      outcome: "inconclusive",
+      assertionType: "screenshot",
+      reason: "insufficient-evidence",
+      note: "x",
+    },
     assertions: [],
     tests: [
       {

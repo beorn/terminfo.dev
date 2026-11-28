@@ -1589,8 +1589,12 @@ export function completeFramePair(frames: readonly ObservationFrame[]): Observat
 /** The SGR pixel fixture: the attribute's sequence and the text sample it styles at a 1-based row and column. */
 export type SgrCaptureFixture = Readonly<{ sequence: string; sample: string; row: number; col: number }>
 
-/** A probe-owned pixel capture, for an attribute one control/target pair cannot show (sgr.blink, #31812). */
-export type SgrCapture = (ctx: TermProbeSource, fixture: SgrCaptureFixture) => Promise<ProbeCallbackResult>
+/**
+ * A probe-owned pixel capture, for an attribute one control/target pair cannot show (sgr.blink, #31812).
+ * Null says this run has no owned pixel capture, so the caller's existing capture path stays in force
+ * (#39295: the same-run attribute arms fall back to the two-shot frames capture on a text-cells run).
+ */
+export type SgrCapture = (ctx: TermProbeSource, fixture: SgrCaptureFixture) => Promise<ProbeCallbackResult | null>
 
 // These checked public types do not expose the null attribute. A matching engine version binds
 // the audit. The approved hidden/overline no-observable arms declare no way; other entries remain
@@ -1853,7 +1857,10 @@ export function sgrProbe(
         if (!ctx.capture) return null
         const sample = "AaBb 0123456789 - terminal text"
         try {
-          if (capture) return await capture(ctx, { sequence, sample, row: 3, col: 3 })
+          if (capture) {
+            const captured = await capture(ctx, { sequence, sample, row: 3, col: 3 })
+            if (captured) return captured
+          }
           return await sgrCaptureFrames(
             ctx,
             "\x1b[0m\x1b[2J\x1b[3;3H" + sample,

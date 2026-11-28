@@ -520,7 +520,7 @@ export function attributePixelCapture(
   predicate: SgrPixelPredicate,
   references: readonly SgrPixelReference[] = [],
 ): SgrCapture {
-  const capture = async (ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult> => {
+  const capture = async (ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult | null> => {
     const sample = fixture.sample
     const phases = [
       { name: "plain", sequence: "", sample },

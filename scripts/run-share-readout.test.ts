@@ -24,6 +24,7 @@ const counts = (entries: Partial<Record<ProbeStatus, number>>): Record<ProbeStat
   untestable: 0,
   "probe-todo": 0,
   "probe-invalid": 0,
+  "probe-conflict": 0,
   ...entries,
 })
 
