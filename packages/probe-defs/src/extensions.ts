@@ -8040,7 +8040,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           await resizeWindow(narrowWidthPx, original.height)
         }
         const preShrunk = await pollSize(
-          (reading) => reading.rows === initial.rows && reading.cols >= 10 && reading.cols <= initial.cols - 4,
+          (reading) =>
+            reading.rows === initial.rows &&
+            (mux ? reading.cols === targetNarrowCols : reading.cols >= 10 && reading.cols <= initial.cols - 4),
         )
         observed.preShrunk = preShrunk
         if (!preShrunk.matched || !preShrunk.reading) {

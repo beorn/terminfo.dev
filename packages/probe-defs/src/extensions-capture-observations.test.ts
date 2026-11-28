@@ -1758,6 +1758,7 @@ test.each([
     let screenPlane = "blank"
     let gridLines: string[] = Array.from({ length: rows }, () => "")
     let phaseState: "init" | "pre-shrunk" | "grown" | "shrunk" = "init"
+    let intermediateScreenWidth = false
     let settleCaptures = 0
     const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`
     const realSetTimeout = globalThis.setTimeout
@@ -1848,6 +1849,10 @@ test.each([
           }
         },
         queryCursorPosition: async () => {
+          if (intermediateScreenWidth) {
+            intermediateScreenWidth = false
+            return { row: rows, col: 11 }
+          }
           if (dropRefFence && screenPlane === "ref-paint") return null
           if (screenPlane === "seed-grow" && currentCols === narrowCols) return { row: 5, col: 1 }
           if (screenPlane === "seed-shrink" && currentCols === wideCols) return { row: 4, col: 1 }
@@ -1880,6 +1885,7 @@ test.each([
               currentCols = narrowCols
               if (phaseState === "init") {
                 phaseState = "pre-shrunk"
+                intermediateScreenWidth = mux === "screen"
               } else if (!mux || screenPlane === "seed-shrink") {
                 phaseState = "shrunk"
                 screenPlane = `shrink:${shrinkBehavior}`
@@ -1992,6 +1998,7 @@ test.each([
         expect(currentCols).toBe(wideCols)
         expect(frames).toHaveLength(expectedFrames)
         expect(JSON.parse(result.response!)).toMatchObject({
+          preShrunk: { reading: { cols: narrowCols } },
           growSeedHistory: { status: "reset" },
           growReferenceHistory: { status: "reset" },
           shrinkSeedHistory: { status: "reset" },
