@@ -73,6 +73,7 @@ export function comparisonPaths(library = false) {
     const row = rows.get(id)
     if (!row) throw new Error(`Comparison feature ${id} is missing from original run ${run.runId}`)
     return {
+      runId: run.runId,
       subject: run.subject,
       suiteId: run.probeHash,
       definitionHash: hashesForSuite(run.probeHash)?.[id],
@@ -161,8 +162,8 @@ export function comparisonPaths(library = false) {
         JSON.stringify(recordedScope(a.selected)) === JSON.stringify(recordedScope(b.selected)),
       )
       const omitted: Record<string, number> = {}
-      const configurationsA = new Set<string | null>()
-      const configurationsB = new Set<string | null>()
+      const configurationsA = new Map<string | null, string>()
+      const configurationsB = new Map<string | null, string>()
       let bothDecided = 0
 
       // Build per-feature results for both terminals
@@ -189,8 +190,13 @@ export function comparisonPaths(library = false) {
               : undecidedReason(leftDecided, rightDecided, a.appLabel, b.appLabel)
             if (reason) omitted[reason] = (omitted[reason] ?? 0) + 1
             if (reason === null && readingA && readingB) {
-              configurationsA.add(readingA.subject.config)
-              configurationsB.add(readingB.subject.config)
+              // Use one original run to identify each distinct configuration without publishing the fixture command.
+              if (!configurationsA.has(readingA.subject.config)) {
+                configurationsA.set(readingA.subject.config, readingA.runId)
+              }
+              if (!configurationsB.has(readingB.subject.config)) {
+                configurationsB.set(readingB.subject.config, readingB.runId)
+              }
               compatibleApp = true
             }
           }
@@ -267,8 +273,8 @@ export function comparisonPaths(library = false) {
           termBOsVersion: subjectB.osVersion ?? "Not recorded",
           termASuite: [...new Set(Object.values(a.selected.sources).map((run) => run.suiteId))].join(", "),
           termBSuite: [...new Set(Object.values(b.selected.sources).map((run) => run.suiteId))].join(", "),
-          termASources: JSON.stringify(Object.values(a.selected.sources)),
-          termBSources: JSON.stringify(Object.values(b.selected.sources)),
+          termASources: JSON.stringify(appPair ? [] : Object.values(a.selected.sources)),
+          termBSources: JSON.stringify(appPair ? [] : Object.values(b.selected.sources)),
           termASuiteComplete: String(a.selected.complete),
           termBSuiteComplete: String(b.selected.complete),
           comparableScope: String(appPair ? jointConclusive > 0 : comparableScope),
@@ -280,10 +286,12 @@ export function comparisonPaths(library = false) {
           differ: appPair || comparableScope ? String(differ) : "",
           bothDecided: String(bothDecided),
           omitted: JSON.stringify(omitted),
-          configurationCountA: String(configurationsA.size - Number(configurationsA.has(null))),
-          configurationCountB: String(configurationsB.size - Number(configurationsB.has(null))),
-          configurationUnrecordedA: String(configurationsA.has(null)),
-          configurationUnrecordedB: String(configurationsB.has(null)),
+          configurationRunsA: JSON.stringify(
+            [...configurationsA].map(([config, runId]) => (config === null ? null : runId)),
+          ),
+          configurationRunsB: JSON.stringify(
+            [...configurationsB].map(([config, runId]) => (config === null ? null : runId)),
+          ),
           year:
             [...Object.values(a.selected.sources), ...Object.values(b.selected.sources)]
               .map((run) => run.measuredAt)
