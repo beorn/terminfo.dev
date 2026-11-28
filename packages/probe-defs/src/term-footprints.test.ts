@@ -64,14 +64,14 @@ describe("term footprints (#34148)", () => {
     }
   })
 
-  test("the split is 22 window / 4 app-instance / 1 machine = 27", () => {
-    expect(WINDOW.length).toBe(22)
-    expect(APP_INSTANCE.length).toBe(4)
+  test("the split is 23 window / 3 app-instance / 1 machine = 27", () => {
+    expect(WINDOW.length).toBe(23)
+    expect(APP_INSTANCE.length).toBe(3)
     expect(MACHINE.length).toBe(1)
     expect(WINDOW.length + APP_INSTANCE.length + MACHINE.length).toBe(27)
   })
 
-  test("a window basis admits the 22 and refuses the 4 + 1 by name", () => {
+  test("a window basis admits the 23 and refuses the 3 + 1 by name", () => {
     for (const id of WINDOW) expect(basisScopeAdmits("window", id), `${id} is admitted`).toBe(true)
     for (const id of [...APP_INSTANCE, ...MACHINE]) {
       expect(basisScopeAdmits("window", id), `${id} is refused`).toBe(false)
