@@ -191,12 +191,8 @@ export function comparisonPaths(library = false) {
             if (reason) omitted[reason] = (omitted[reason] ?? 0) + 1
             if (reason === null && readingA && readingB) {
               // Use one original run to identify each distinct configuration without publishing the fixture command.
-              if (!configurationsA.has(readingA.subject.config)) {
-                configurationsA.set(readingA.subject.config, readingA.runId)
-              }
-              if (!configurationsB.has(readingB.subject.config)) {
-                configurationsB.set(readingB.subject.config, readingB.runId)
-              }
+              configurationsA.set(readingA.subject.config, readingA.runId)
+              configurationsB.set(readingB.subject.config, readingB.runId)
               compatibleApp = true
             }
           }
