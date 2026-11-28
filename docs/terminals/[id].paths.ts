@@ -5,6 +5,7 @@ import { loadProbes, featureSlug, catLabel, terminalSlug, loadAnalysis } from ".
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { currentCoverageSentence, currentSupportedShare } from "../data/release-scope"
 import { displayVersion } from "../.vitepress/theme/display-version"
+import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -41,6 +42,8 @@ export default {
     const data = loadProbes()
     const allAnalysis = loadAnalysis()
     const terminalsData: Record<string, TerminalRecord> = loadTerminalCatalog(contentDir)
+    const compareOptions = comparisonTerminals(data)
+    const compareByKey = new Map(compareOptions.map((terminal) => [terminal.key, terminal]))
     const routeGroups = new Map<string, { primary: (typeof data.backends)[number]; columns: typeof data.backends }>()
     for (const backend of data.backends) {
       const current = data.selectedByBackend[backend.name]
@@ -136,6 +139,11 @@ export default {
         const readout = bar
           ? `${currentSupportedShare(bar)} · ${currentCoverageSentence(bar, data.releaseCatalogIds)}`
           : ""
+        const compareSide = compareByKey.get(routeKey)
+        if (!compareSide) throw new Error(`Missing comparison terminal for ${routeKey}`)
+        const comparisons = compareOptions
+          .filter((other) => other !== compareSide && other.kind === compareSide.kind)
+          .map((other) => ({ label: other.label, id: comparisonRoute(compareSide, other).id }))
 
         return {
           params: {
@@ -171,6 +179,7 @@ export default {
             no: stats ? String(stats.counts.unsupported) : "",
             partial: "0",
             readout,
+            comparisons: JSON.stringify(comparisons),
             categories: JSON.stringify(categories),
             versions: JSON.stringify(versions),
             otherRuns: JSON.stringify(otherRuns),

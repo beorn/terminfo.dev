@@ -154,6 +154,7 @@ const crossLinks = {
   ],
 }
 const relatedPages = crossLinks[p.id] ?? []
+const comparisons = JSON.parse(p.comparisons ?? '[]')
 
 const breadcrumbParent = (() => {
   const t = p.terminalType
@@ -187,6 +188,11 @@ const breadcrumbParent = (() => {
 <div v-if="relatedPages.length" class="see-also">
   See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
 </div>
+
+<div v-if="comparisons.length" class="see-also">
+  Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
+</div>
+<p v-else><a href="/compare">Compare measured terminals</a></p>
 
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>

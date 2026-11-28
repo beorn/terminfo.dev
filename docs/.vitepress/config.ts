@@ -10,6 +10,29 @@ import { glossaryLinksPlugin } from "./plugins/glossary-links"
 import { loadFeatures, loadTerminals, type FeatureRecord, type TerminalRecord } from "@terminfo/catalog"
 import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
 import { publicFeatures } from "../data/public-features.ts"
+import { comparisonRedirects } from "../data/comparison-routes"
+import { loadProbes } from "../data/load-probes"
+import { displayOs } from "./theme/display-version"
+
+function appComparisonMetadata(params: Readonly<Record<string, string>>) {
+  const title = `${params.pairTitle}: terminal feature differences${params.year ? ` (${params.year})` : ""}`
+  if (params.highlightFeatures) {
+    return {
+      title,
+      description: `${params.pairTitle} on ${displayOs(params.termAOs)}: ${params.differ} observed feature differences, including ${params.highlightFeatures}.`,
+    }
+  }
+  if (params.appSharedOs === "true") {
+    return {
+      title,
+      description: `${params.pairTitle}: compare terminal support on their shared operating system across ${params.jointConclusive} comparable measurements.`,
+    }
+  }
+  return {
+    title,
+    description: `${params.pairTitle}: see the available feature measurements and operating systems for each terminal.`,
+  }
+}
 
 function stripHtml(html: string): string {
   return html
@@ -356,6 +379,7 @@ export default defineConfig({
 
   sitemap: {
     hostname: "https://terminfo.dev",
+    transformItems: (items) => items.filter(({ url }) => url !== "compare"),
   },
 
   transformPageData(pageData) {
@@ -478,7 +502,9 @@ export default defineConfig({
     // Dynamic route pages (titles from params)
     const params = pageData.params as Record<string, string> | undefined
     if (params) {
-      if (rel.startsWith("compare/")) {
+      if (rel.startsWith("compare/") && params.appPair === "true") {
+        Object.assign(pageData, appComparisonMetadata(params))
+      } else if (rel.startsWith("compare/")) {
         const multipleSystems = (JSON.parse(params.osBackends ?? "[]") as string[]).length > 2
         pageData.title = multipleSystems
           ? `${params.pairTitle} \u2014 Selected Terminal Observations`
@@ -648,6 +674,7 @@ export default defineConfig({
         text: "Terminals",
         items: [
           { text: "All Terminals", link: "/terminals" },
+          { text: "Compare Terminals", link: "/compare" },
           { text: "App Terminals", items: termAppTerminals },
           { text: "Parser Backends", link: "/backends", items: termLibraries },
           { text: "Multiplexers", link: "/multiplexers", items: termMultiplexers },
@@ -700,6 +727,9 @@ export default defineConfig({
     // snapshots; VitePress build owns the ignored deploy artifact.
     const { dataPath } = generateApi(siteConfig.outDir)
     console.log(`[API] Generated ${dataPath}`)
+    const redirectsPath = join(siteConfig.outDir, "_redirects")
+    const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
+    writeFileSync(redirectsPath, [redirects, ...comparisonRedirects(loadProbes())].join("\n") + "\n")
     const whSrc = siteWorkingHistoryPath(join(docsDir, ".."))
     if (existsSync(whSrc)) {
       const whDest = join(siteConfig.outDir, "assets", "working-history.json")

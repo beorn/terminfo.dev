@@ -5,11 +5,12 @@ next: false
 ---
 
 <script setup>
-import { currentCoverageSentence, currentSupportedShare, publicResultFor } from '../data/release-scope'
+import { currentCoverageSentence, currentSupportedShare, publicResultFor } from '/data/release-scope'
 import { useData } from 'vitepress'
-import { data } from '../data/probes.data'
-import { displayVersion, displayMeasuredDate, displayOs } from '../.vitepress/theme/display-version.ts'
-import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
+import { data } from '/data/probes.data'
+import { displayVersion, displayMeasuredDate, displayOs } from '/.vitepress/theme/display-version.ts'
+import { featureAnchorId } from '/.vitepress/theme/bar-layout.ts'
+import AppComparison from '/.vitepress/theme/AppComparison.vue'
 const { params } = useData()
 const p = params.value
 const osColumns = JSON.parse(p.osBackends || '[]').map(name => ({
@@ -68,10 +69,12 @@ function differenceRows(pair) {
 }
 </script>
 
-<div class="compare-page">
+<AppComparison v-if="p.appPair === 'true'" :comparison="p" />
+
+<div v-else class="compare-page">
 
 <nav class="breadcrumb">
-  <span>Compare</span>
+  <a href="/compare">Compare</a>
   <span class="sep">›</span>
   <span>{{ multipleSystems ? p.pairTitle : p.termALabel + ' vs ' + p.termBLabel }}</span>
 </nav>
