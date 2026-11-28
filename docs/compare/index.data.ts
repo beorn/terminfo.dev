@@ -15,12 +15,13 @@ function load() {
       ),
     ]),
   )
-  const popular = [
+  const popularPairs = [
     ["app-alacritty", "kitty"],
     ["app-alacritty", "ghostty"],
     ["ghostty", "kitty"],
     ["app-wezterm", "kitty"],
-  ].flatMap(([leftKey, rightKey]) => {
+  ] as const
+  const popular = popularPairs.flatMap(([leftKey, rightKey]) => {
     const left = byKey.get(leftKey)
     const right = byKey.get(rightKey)
     if (!left || !right) return []
