@@ -1447,7 +1447,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   kind === "darwinHosted" ||
                   ((kind === "process" || kind === "ownedApp") && process.platform === "darwin") ||
                   (process.platform === "linux" && kind === "linux"),
-                captureRaw: (label, deadline) => captureRawFrame(featureId, label, deadline),
+                // Linux binds a resized window to the feature that requested the resize.
+                // Keep this witness in the calibration recorder but acquire it under that owner.
+                captureRaw: (label, deadline) => captureRawFrame(reflow ? row : featureId, label, deadline),
               })
               // #34932 item 3: a renewal runs inside the asking row's wall, so it re-measures the normal
               // paint only and leaves the reverse witness explicitly unavailable. The row after a renewing

@@ -2154,6 +2154,27 @@ async function runProbeBatchInRun(
           tests: result.tests.map((test) => ({ ...test, reason })),
         }
       }
+      if (probe.id === "extensions.reflow" && (subjectMux === "tmux" || subjectMux === "screen")) {
+        const outer = options.colourControl?.outer
+        const outerReason =
+          outer === undefined
+            ? "outer terminal reflow record unavailable on this collector"
+            : "missing" in outer
+              ? `outer terminal reflow record unavailable (${outer.missing})`
+              : `outer ${outer.record.id} ${outer.record.version} reflow: ${outer.record.statuses[probe.id] ?? "no result"}${outer.record.recordRunId ? ` in ${outer.record.recordRunId}` : ""}`
+        const configReason =
+          muxProof === undefined
+            ? `${subjectMux} configuration digest unavailable on this collector`
+            : `${subjectMux} configuration SHA-256 ${muxProof.config.sha256}`
+        const evidence = `${outerReason}; ${configReason}`
+        result.note = result.note ? `${result.note}; ${evidence}` : evidence
+        if (result.observation) {
+          result.observation.note = [result.observation.note, evidence].filter(Boolean).join("; ")
+        }
+        for (const test of result.tests ?? []) {
+          test.reason = [test.reason, evidence].filter(Boolean).join("; ")
+        }
+      }
       callbackTests = result.tests
       criterionBranch = result.criterionBranch
       if (result.notTested) {

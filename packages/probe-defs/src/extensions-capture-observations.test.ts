@@ -1809,6 +1809,10 @@ test.each([
           source: "measured by complete raster calibration",
         },
         ...(mux && {
+          resetScrollback: async () => {
+            innerWriteCount++
+            return { status: "reset" as const, capacity: 1000 }
+          },
           renewCaptureGeometry: async () => {
             innerWriteCount++
             const renewed = {
@@ -1987,6 +1991,13 @@ test.each([
       if (mux) {
         expect(currentCols).toBe(wideCols)
         expect(frames).toHaveLength(expectedFrames)
+        expect(JSON.parse(result.response!)).toMatchObject({
+          growSeedHistory: { status: "reset" },
+          growReferenceHistory: { status: "reset" },
+          shrinkSeedHistory: { status: "reset" },
+          shrinkReferenceHistory: { status: "reset" },
+          restoredRaster: { textWidth: wideCols * 10, textHeight: rows * 20 },
+        })
         for (const phase of ["main-grow", "main-shrink"]) {
           const seed = captureReads.get(`${phase} seed`)!
           const target = captureReads.get(`${phase} after`)!

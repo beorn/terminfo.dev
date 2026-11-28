@@ -7996,6 +7996,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         narrowWidthPx,
         retainedHistory: "unmeasured",
       }
+      const resetHistory = mux ? ctx.resetScrollback : undefined
       const todoResult = (reason: string): ProbeCallbackResult => {
         const fullReason = `${reason}; retained history unmeasured`
         return {
@@ -8079,6 +8080,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growRow1 = "G1-alpha".padEnd(narrowCols, "x")
         const growRow2 = "G2-Z"
         const growSoft = growRow1 + growRow2
+        if (resetHistory) observed.growSeedHistory = await resetHistory()
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const growSeedCpr = await ctx.queryCursorPosition()
         observed.growSeedCpr = growSeedCpr
@@ -8115,6 +8117,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           geometry = grownRaster
           ctx.write("\x1b[?25l")
         }
+        if (resetHistory) observed.growReferenceHistory = await resetHistory()
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
@@ -8147,6 +8150,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           await resizeWindow(original.width, original.height)
           ctx.write("\x1b[?25l")
         }
+        if (resetHistory) observed.shrinkSeedHistory = await resetHistory()
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const shrinkSeedCpr = await ctx.queryCursorPosition()
         observed.shrinkSeedCpr = shrinkSeedCpr
@@ -8183,6 +8187,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           geometry = shrunkRaster
           ctx.write("\x1b[?25l")
         }
+        if (resetHistory) observed.shrinkReferenceHistory = await resetHistory()
         ctx.write(
           mux
             ? `\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkSoft}\r\nHARD-a\r\nHARD-b\r\n`
@@ -8301,6 +8306,11 @@ const extensionDefinitions: ProbeDefinition[] = [
           response: JSON.stringify(observed),
           tests: [{ id: "criterion", status: "probe-invalid", reason }],
         }
+      }
+      if (mux) {
+        const response = JSON.stringify(observed)
+        result.response = response
+        for (const assertion of result.assertions ?? []) assertion.observed = response
       }
       return result
     }),
