@@ -1567,6 +1567,8 @@ test.each([
       expect(result.observation).toMatchObject({ outcome: "supported" })
       expect(result.note).toContain(`adapter wrote the held marker and paint inside its own ${settleMs} ms settle`)
       expect(result.note).toContain(`declared flush timeout ${flushMs} ms`)
+      // The hold it claims is a MEASURED span, never the zero a dropped assignment leaves behind.
+      expect(result.note).toMatch(/the paint stayed off screen for [1-9][0-9]* ms across two reads/)
     } else {
       expect(result.pass).toBe(false)
       expect(result.observation).toBeUndefined()

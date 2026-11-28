@@ -2506,6 +2506,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
         held = await read("held", { windowComparison: { against: controlRef } })
       }
       if (typeof held === "string") return held
+      heldMs = held.returnedMs - heldAt
       if (held.located !== null) {
         const seenAfterMs = held.requestedMs - heldAt
         if (adapterWrites) {
