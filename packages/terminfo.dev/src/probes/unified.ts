@@ -507,23 +507,32 @@ function titleAbsenceDecides(subject: { kind: "term" | "lib" | "mux"; id: string
 }
 
 /**
- * The WezTerm Linux builds whose mux holds parsed actions while ?2026 is set, so their synchronized-output App row is
- * graded by its rendered hold. Audited builds live in wezterm-linux-reviewed.ts (#38127). Exact versions only: the
- * run's own rendered-hold controls still decide each result.
+ * Audited builds whose synchronized-output App/mux row is graded by its same-run rendered hold instead of a DECRPM
+ * reply after DECSET 2026:
+ * - WezTerm Linux (wezterm-linux-reviewed.ts, #33628/#34961/#38127) and WezTerm macOS 20240203-110809-5046fc22
+ *   (retained macOS run f30edcc4412e: DECRPM Ps 2 before/after, reply withheld while ?2026h is held; #34568): WezTerm's
+ *   mux buffers parsed actions and replies until DECRST 2026.
+ * - GNU Screen Linux 5.0.2 / 5.0.3 (retained Linux run f86d78ca: DECRPM 2026 unanswered, DA1 sentinel only; #34568):
+ *   no DECRPM reply is sent, so the same-run paint pair decides Supported or explained Untestable.
+ * Exact versions only: the run's own rendered-hold controls still decide each result.
  */
 const SYNC_OUTPUT_RENDERED_WEZTERM_LINUX = WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS
+const SYNC_OUTPUT_RENDERED_WEZTERM_MACOS: ReadonlySet<string> = new Set(["20240203-110809-5046fc22"])
+const SYNC_OUTPUT_RENDERED_SCREEN_LINUX: ReadonlySet<string> = new Set(["5.0.2", "5.0.3"])
 
-/** 33628 (@cto 1957), 34961: the one subject whose synchronized-output App row is graded by its rendered hold. */
+/** 33628 (@cto 1957), 34961, 34568: subjects whose synchronized-output App/mux row is graded by its rendered hold. */
 export function syncOutputRenderedSubject(
   subject: { kind: "term" | "lib" | "mux"; id: string; os: string; version?: string } | undefined,
 ): boolean {
-  return (
-    subject?.kind === "term" &&
-    subject.id === "wezterm" &&
-    subject.os === "linux" &&
-    subject.version !== undefined &&
-    SYNC_OUTPUT_RENDERED_WEZTERM_LINUX.has(subject.version)
-  )
+  if (!subject || subject.version === undefined) return false
+  if (subject.kind === "term" && subject.id === "wezterm") {
+    if (subject.os === "linux") return SYNC_OUTPUT_RENDERED_WEZTERM_LINUX.has(subject.version)
+    if (subject.os === "macos") return SYNC_OUTPUT_RENDERED_WEZTERM_MACOS.has(subject.version)
+  }
+  if (subject.kind === "mux" && subject.id === "screen" && subject.os === "linux") {
+    return SYNC_OUTPUT_RENDERED_SCREEN_LINUX.has(subject.version)
+  }
+  return false
 }
 
 /**
