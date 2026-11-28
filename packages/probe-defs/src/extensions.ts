@@ -8113,6 +8113,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           const grownRaster = await verifyRaster("grownRaster", wideCols)
           if (!grownRaster) return todoResult("Main-grow raster did not verify the original pane width and rows")
           geometry = grownRaster
+          ctx.write("\x1b[?25l")
         }
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
@@ -8144,6 +8145,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           if (!narrowRaster) return todoResult("Main-shrink raster did not verify the narrow pane width and rows")
           geometry = narrowRaster
           await resizeWindow(original.width, original.height)
+          ctx.write("\x1b[?25l")
         }
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${shrinkSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const shrinkSeedCpr = await ctx.queryCursorPosition()
@@ -8179,6 +8181,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           const shrunkRaster = await verifyRaster("shrunkRaster", narrowCols)
           if (!shrunkRaster) return todoResult("Main-shrink raster did not verify the narrow pane width and rows")
           geometry = shrunkRaster
+          ctx.write("\x1b[?25l")
         }
         ctx.write(
           mux
