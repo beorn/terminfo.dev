@@ -34,12 +34,12 @@ const WINDOW = [
   "extensions.osc110-reset-fg",
   "extensions.osc111-reset-bg",
   "extensions.osc112-reset-cursor",
+  "extensions.osc117-reset-highlight-bg",
 ] as const
 
 const APP_INSTANCE = [
   "extensions.osc113-reset-pointer-fg",
   "extensions.osc114-reset-pointer-bg",
-  "extensions.osc117-reset-highlight-bg",
   "extensions.osc119-reset-highlight-fg",
 ] as const
 
