@@ -2,6 +2,7 @@
  * @failure  The editors' SGR 59 underline reset grades as a third frame again, or the band reader grades a glyph row.
  * @level    l1
  * @consumer sgr.underline-color-reset on VS Code and Cursor Mac (#37240 cell 2, @cto 5dd1c2ee / 872c53eb)
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  */
 // #37240 cell 2 (@cto 5dd1c2ee): the underline band reader, graded on the frames the VS Code and Cursor

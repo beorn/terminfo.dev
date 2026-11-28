@@ -7,6 +7,7 @@
  * @source-grep the VitePress pages and the probes.data.ts loader are wired by text, and the browser-bundled release-scope
  *   helper must import no node:fs; only a full site build exercises either at runtime
  * @reach fs-walk vendor/terminfo.dev/docs/** vendor/terminfo.dev/scripts/**
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  */
 import { readFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync, symlinkSync } from "node:fs"

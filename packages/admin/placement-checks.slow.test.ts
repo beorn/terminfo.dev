@@ -11,6 +11,7 @@
  * @level    l3
  * @consumer #37245 placement refusals: the 78-cell Warp downgrade of hosted run 44792556294
  * @reach    fs-walk vendor/terminfo.dev/content/**
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  */
 import { execFileSync } from "node:child_process"
