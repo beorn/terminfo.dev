@@ -1651,6 +1651,161 @@ test("the rendered hold needs a held frame requested strictly later than the con
 })
 
 /**
+ * @failure A terminal that answers DECRPM 2026 with a reset reply both before and after DECSET can still hold a
+ *   synchronized update for less than one capture read: Alacritty 0.17.0 flushes 150 ms after the begin marker
+ *   while the Linux adapter's acquisition was measured at 235 ms (#34261), so no fixed wait can land inside the
+ *   window and a zero-settle adapter change would not have bought the measurement either (#33204).
+ * @level l1
+ * @consumer modes.synchronized-output App callback on a run whose audited build data declares its flush timeout.
+ * @testonly none
+ */
+test.each(["holds", "ignores-hold", "never-releases", "control-dead", "restore-fails", "stalled-cadence"] as const)(
+  "the held-window arm reads synchronized output from three captures with keep-alive markers: %s",
+  async (mode) => {
+    const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
+    vi.useFakeTimers()
+    try {
+      const context = captureSource(24, 80, [], [])
+      context.syncOutputFlushMs = 150
+      context.captureGeometry = { ...context.captureGeometry!, sentinel: { form: "basic", rgb: [181, 0, 181] } }
+      context.now = () => Date.now()
+      const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
+      let held = false
+      let shown = false
+      let pending: boolean | undefined
+      let decrpm = 0
+      context.write = (bytes: string) => {
+        const painted = bytes.includes("\x1b[45m ") ? true : bytes.includes("\x1b[0m \x1b8") ? false : undefined
+        if (bytes.includes("\x1b[?2026h") && mode !== "ignores-hold" && mode !== "stalled-cadence") held = true
+        if (painted !== undefined && mode !== "control-dead") {
+          if (held) pending = painted
+          else shown = painted
+        }
+        if (bytes.includes("\x1b[?2026l")) {
+          held = false
+          if (pending !== undefined && mode !== "never-releases") shown = pending
+          pending = undefined
+          if (bytes.includes("\x1b[0m \x1b8") && mode !== "control-dead") shown = false
+        }
+      }
+      context.queryWithSentinel = async (_sequence, pattern) => {
+        decrpm++
+        // Replies 1-3 are the probe's own snapshot, after-set and restore reads; the arm's restore read is 4.
+        const ps = decrpm <= 3 ? 2 : mode === "restore-fails" ? 1 : 2
+        return pattern.exec(`\x1b[?2026;${ps}$y`)
+      }
+      let shot = 0
+      const baselines = 0
+      context.capture = async (request: CaptureRequest) => {
+        expect(request.cells).toBeUndefined()
+        expect(request.locate).toEqual({ rgb: [181, 0, 181] })
+        shot++
+        // A read costs 120 ms: two keep-alive markers at the 50 ms cadence fit inside it. The stalled variant jumps
+        // the clock far past the declared timeout without advancing the timer, so no marker can land in the gap.
+        if (mode === "stalled-cadence") vi.setSystemTime(Date.now() + 500)
+        else await vi.advanceTimersByTimeAsync(120)
+        // The early-appearance variant has the renderer ignore the hold entirely.
+        const visible = (mode === "ignores-hold" || mode === "stalled-cadence") && held ? true : shown
+        const changedPixels = request.windowComparison?.against === undefined ? undefined : visible ? 0 : 4
+        return {
+          role: request.role,
+          label: request.label,
+          capturedAt: shot,
+          ref: `sha256:${shot.toString(16).padStart(64, "0")}`,
+          kind: "pixels",
+          pixelsDigest: visible ? "sha256:painted" : "sha256:blank",
+          located: visible ? box : null,
+          ...(request.windowComparison?.against !== undefined && {
+            windowComparison: {
+              against: request.windowComparison.against,
+              changedPixels: changedPixels ?? 0,
+              totalPixels: 1000,
+            },
+          }),
+        } satisfies ObservationFrame
+      }
+      const result = await definition.term!(context)
+      expect(held).toBe(false)
+      expect(shown).toBe(false)
+      const response = JSON.parse(result.response!) as {
+        declaredFlushMs: number
+        markerCadenceMs: number
+        markerWrites: { atMs: number; kind: string }[]
+        reads: { phase: string; located: unknown }[]
+        afterRestore?: number
+      }
+      expect(response.declaredFlushMs).toBe(150)
+      expect(response.markerCadenceMs).toBe(50)
+      if (mode === "holds") {
+        expect(result.pass).toBe(true)
+        expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
+        expect(result.note).toContain("declared flush timeout 150 ms")
+        expect(result.assertions?.[0]?.observed).toContain(result.observation?.screenshotRef)
+        // Every marker write is timestamped, so the cadence a reader re-checks is in the evidence (@cto 739d3e63).
+        expect(response.markerWrites.length).toBeGreaterThan(2)
+        expect(response.markerWrites.every((m) => Number.isSafeInteger(m.atMs))).toBe(true)
+        const phases = response.reads.map((r) => `${r.phase}:${r.located === null ? "absent" : "present"}`)
+        expect(phases[0]).toBe("baseline:absent")
+        expect(phases).toContain("control:present")
+        expect(phases.filter((p) => p.startsWith("held:")).every((p) => p === "held:absent")).toBe(true)
+        expect(phases.filter((p) => p.startsWith("held:")).length).toBeGreaterThanOrEqual(2)
+        expect(phases).toContain("released:present")
+        expect(phases.at(-1)).toBe("restored:absent")
+        expect(response.afterRestore).toBe(2)
+        return
+      }
+      if (mode === "ignores-hold") {
+        // The one negative: the paint appeared while the recorded cadence never reached the 150 ms timeout.
+        expect(result.pass).toBe(false)
+        expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "screenshot" })
+        expect(result.note).toContain("synchronized-output not held")
+        expect(result.assertions?.[0]).toMatchObject({ kind: "negative" })
+        return
+      }
+      expect(result.pass).toBe(false)
+      expect(result.observation).toBeUndefined()
+      const reason = {
+        "never-releases": /released paint did not show/,
+        "control-dead": /control paint did not show/,
+        "restore-fails": /DECRPM 2026 read 1 after the reset/,
+        "stalled-cadence": /marker cadence|held window/,
+      }[mode]
+      expect(result.tests).toEqual([{ id: "criterion", status: "probe-todo", reason: expect.stringMatching(reason) }])
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+/**
+ * @failure The held-window arm must not borrow a flush timeout from an unaudited build or another OS: the number
+ *   arrives only from the run subject's audited-build data, and an undeclared build keeps the reply criterion's
+ *   reason byte for byte (#33204, @cto 739d3e63 Q2).
+ * @level l1
+ * @consumer modes.synchronized-output App callback on a run with no declared flush timeout.
+ * @testonly none
+ */
+test("a run with no declared flush timeout keeps the reply criterion's reason", async () => {
+  const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
+  const context = captureSource(24, 80, [], [])
+  const replies = [2, 2]
+  context.write = () => {}
+  context.queryWithSentinel = async (_sequence, pattern) => pattern.exec(`\x1b[?2026;${replies.shift()}$y`)
+  context.queryWithSentinelOutcome = async (sequence, pattern) => {
+    const match = await context.queryWithSentinel(sequence, pattern)
+    return { match, reason: match ? "reply" : "timeout", raw: match?.[0] ?? "", rawBase64: "" }
+  }
+  context.capture = async () => {
+    throw new Error("the reply criterion must not read a capture when no flush timeout is declared")
+  }
+  const result = await definition.term!(context)
+  expect(result.observation).toBeUndefined()
+  expect(result.tests).toEqual([
+    { id: "criterion", status: "probe-invalid", reason: expect.stringContaining("set-state control unobservable") },
+  ])
+})
+
+/**
  * @failure A subject that answers no DECRPM 2026 query at all (such as GNU Screen) stays open as "no DECRPM reply"
  *   without running the same-run rendered-hold paint pair, or grades Unsupported on silence alone when the paint pair
  *   shows no hold either (#34568).

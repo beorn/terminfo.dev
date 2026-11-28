@@ -2269,6 +2269,308 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null):
 }
 
 /**
+ * How often the held-window arm re-asserts DECSET 2026, as a fraction of the declared flush timeout (#33204). One
+ * begin marker restarts Alacritty 0.17.0's flush timer and a capture costs hundreds of ms, so the arm keeps a marker
+ * inside the timeout for as long as a read is in flight. Every marker write is timestamped in the evidence, so the
+ * cadence the grade relies on is re-readable later (@cto 739d3e63 item 2).
+ */
+export const SYNC_OUTPUT_KEEPALIVE_DIVISOR = 3
+
+/**
+ * 33204 (@cto 1bae68f6 / 739d3e63): synchronized output graded by a held-window capture, where the reply criterion
+ * cannot decide because DECSET 2026 is answered with a reset reply both before and after it.
+ *
+ * Why the fixed-wait capture cannot do this: this run's adapter reads the screen `captureSettleMs` plus its own
+ * xwd/convert cost after the request -- hundreds of ms in total -- and Alacritty flushes a held update 150 ms after
+ * the begin marker. What makes the window reachable is the renderer's own rule: vte restarts that timer on every new
+ * begin marker, so a marker written every `flushMs / SYNC_OUTPUT_KEEPALIVE_DIVISOR` holds the paint off screen while
+ * an ordinary capture runs.
+ *
+ * The sequence, all in one run and one window geometry (#38076's `windowComparison` compares the frames):
+ * - baseline: the calibration sentinel colour is absent;
+ * - control: the paint WITHOUT any marker shows on the FIRST read after its write -- the same-run control that the
+ *   capture path can see a paint at all -- and is retained as the whole-window baseline;
+ * - held: DECSET 2026 plus the same paint, with keep-alive markers; every frame reads the colour ABSENT, differs
+ *   from the control baseline and equals the cleared baseline digest;
+ * - released: markers stop and DECRST 2026 shows the paint pixel-identical to the control;
+ * - restored: DECRPM 2026 reads Ps 2 and the colour is gone.
+ *
+ * Supported needs all of it. An early appearance is Unsupported ONLY when the recorded cadence proves the hold was
+ * live at that read (no marker gap reached the declared flush timeout); every other outcome stays open with its
+ * measured reason, and this arm states no negative from timing it did not prove.
+ */
+async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Promise<ProbeCallbackResult> {
+  const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
+    pass: false,
+    ...(evidence === undefined ? {} : { response: JSON.stringify(evidence) }),
+    note: reason,
+    tests: [{ id: "criterion", status: "probe-todo", reason }],
+  })
+  const capture = ctx.capture
+  const sentinel = ctx.captureGeometry?.sentinel
+  const raster = ctx.captureGeometry?.geometry
+  const cols =
+    raster === undefined ||
+    !(Number.isFinite(raster.textWidth) && raster.textWidth > 0) ||
+    !(Number.isFinite(raster.cellWidth) && raster.cellWidth > 0)
+      ? undefined
+      : raster.textWidth / raster.cellWidth
+  const missing = !capture
+    ? "no capture adapter"
+    : ctx.captureKind === "text-cells"
+      ? "only a text-cells capture"
+      : !sentinel
+        ? "no calibration sentinel"
+        : cols === undefined || !Number.isSafeInteger(cols) || cols < 1
+          ? `no measured width (calibrated text width ${String(raster?.textWidth)} px over cell width ${String(raster?.cellWidth)} px)`
+          : undefined
+  if (missing !== undefined || !capture || !sentinel || cols === undefined) {
+    return open(`synchronized-output held window unmeasured: this run offers ${missing}, so the hold cannot be read`)
+  }
+  const cell = { row: 1, col: cols }
+  const at = `\x1b[${cell.row};${cell.col}H`
+  const paint = `\x1b7${at}\x1b[0m${CALIBRATION_SOLID_PAINT[sentinel.form]}\x1b[0m\x1b8`
+  const blank = `\x1b7${at}\x1b[0m \x1b8`
+  const beginMarker = "\x1b[?2026h"
+  const endMarker = "\x1b[?2026l"
+  const cadenceMs = Math.max(10, Math.floor(flushMs / SYNC_OUTPUT_KEEPALIVE_DIVISOR))
+  const start = sourceNow(ctx)
+  const elapsed = () => sourceNow(ctx) - start
+  const frames: ObservationFrame[] = []
+  const writes: { phase: string; atMs: number; bytes: string }[] = []
+  const markerWrites: { atMs: number; kind: "hold-write" | "keep-alive" }[] = []
+  const reads: {
+    phase: string
+    ref: string
+    requestedMs: number
+    returnedMs: number
+    located: CaptureLocated | null
+    whole: string | undefined
+    changedPixels: number | undefined
+  }[] = []
+  const evidence = {
+    snapshot: 2,
+    cell,
+    rgb: sentinel.rgb,
+    form: sentinel.form,
+    declaredFlushMs: flushMs,
+    markerCadenceMs: cadenceMs,
+    writes,
+    markerWrites,
+    reads,
+  }
+  const write = (phase: string, bytes: string) => {
+    const atMs = elapsed()
+    writes.push({ phase, atMs, bytes })
+    ctx.write(bytes)
+    return atMs
+  }
+  interface Read {
+    requestedMs: number
+    returnedMs: number
+    located: CaptureLocated | null
+    whole: string | undefined
+    changedPixels: number | undefined
+    frame: ObservationFrame
+  }
+  const read = async (phase: string, extra?: { windowComparison?: { against?: string } }): Promise<Read | string> => {
+    const requestedMs = elapsed()
+    const frame = await capture({
+      role: phase === "held" ? "target" : "control",
+      label: `synchronized-output ${phase}`,
+      locate: { rgb: sentinel.rgb },
+      ...(extra?.windowComparison === undefined ? {} : { windowComparison: extra.windowComparison }),
+    })
+    const returnedMs = elapsed()
+    if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
+    const whole = frameDigests(frame).whole
+    const changedPixels = frame.windowComparison?.changedPixels
+    frames.push(frame)
+    reads.push({ phase, ref: frame.ref, requestedMs, returnedMs, located: frame.located, whole, changedPixels })
+    return { requestedMs, returnedMs, located: frame.located, whole, changedPixels, frame }
+  }
+  /** The longest stretch with no begin marker between the arming write and `untilMs`, in ms. */
+  const longestGapMs = (armedAtMs: number, untilMs: number): number => {
+    let previous = armedAtMs
+    let longest = 0
+    for (const marker of markerWrites) {
+      if (marker.atMs <= armedAtMs || marker.atMs > untilMs) continue
+      longest = Math.max(longest, marker.atMs - previous)
+      previous = marker.atMs
+    }
+    return Math.max(longest, untilMs - previous)
+  }
+  let keepAlive: ReturnType<typeof setInterval> | undefined
+  let markerFailure: string | undefined
+  const stopKeepAlive = () => {
+    if (keepAlive !== undefined) {
+      clearInterval(keepAlive)
+      keepAlive = undefined
+    }
+  }
+  const startKeepAlive = () => {
+    stopKeepAlive()
+    keepAlive = setInterval(() => {
+      // A write that fails here (the run aborting) must not surface as an uncaught timer exception: stop the arm and
+      // let the recorded cadence show the gap, so the row opens with its measured reason instead of crashing.
+      try {
+        const atMs = elapsed()
+        markerWrites.push({ atMs, kind: "keep-alive" })
+        ctx.write(beginMarker)
+      } catch (error) {
+        markerFailure = error instanceof Error ? error.message : String(error)
+        stopKeepAlive()
+      }
+    }, cadenceMs)
+  }
+  type Measured =
+    | { kind: "held"; control: Read; controlAt: number; heldMs: number }
+    | { kind: "early"; seenAfterMs: number; gapMs: number; ref: string }
+  let measured: Measured | string
+  try {
+    measured = await (async (): Promise<Measured | string> => {
+      const baseline = await read("baseline")
+      if (typeof baseline === "string") return baseline
+      if (baseline.located !== null) return "the sentinel colour was already on screen before any paint"
+      const controlAt = write("control", paint)
+      const control = await read("control")
+      if (typeof control === "string") return control
+      if (control.located === null) {
+        return `the no-set control paint did not show on the first read after its write (${control.returnedMs - controlAt} ms)`
+      }
+      const retained = await read("control retained", { windowComparison: {} })
+      if (typeof retained === "string") return retained
+      if (retained.located === null) return "the retained control baseline found no sentinel colour"
+      if (retained.changedPixels !== undefined) {
+        return "the retained control baseline answered a comparison it must only store"
+      }
+      const controlRef = retained.frame.ref
+      write("control clear", blank)
+      const cleared = await read("control cleared")
+      if (typeof cleared === "string") return cleared
+      if (cleared.located !== null) return "the cleared baseline still shows the sentinel colour"
+      if (cleared.whole === undefined) return "the cleared baseline frame carries no whole-frame digest"
+      const latency = control.returnedMs - controlAt
+      const heldAt = write("held", `${beginMarker}${paint}`)
+      markerWrites.push({ atMs: heldAt, kind: "hold-write" })
+      startKeepAlive()
+      let count = 0
+      let heldMs = 0
+      let lastRequestedMs = 0
+      do {
+        const held = await read("held", { windowComparison: { against: controlRef } })
+        if (typeof held === "string") return held
+        count++
+        lastRequestedMs = held.requestedMs
+        if (held.located !== null) {
+          const seenAfterMs = held.requestedMs - heldAt
+          const gapMs = longestGapMs(heldAt, held.returnedMs)
+          if (gapMs >= flushMs) {
+            return `the held paint appeared ${seenAfterMs} ms after DECSET 2026, but the marker cadence reached ${gapMs} ms against the declared ${flushMs} ms flush timeout, so the read cannot be placed inside the window`
+          }
+          return { kind: "early", seenAfterMs, gapMs, ref: held.frame.ref }
+        }
+        if (held.whole === undefined) return "a held frame carries no whole-frame digest"
+        if (held.whole !== cleared.whole) return "a held frame differs from the cleared baseline"
+        if (held.changedPixels !== undefined && held.changedPixels <= 0) {
+          return "a held frame is pixel-identical to the control baseline, so the paint never reached the screen"
+        }
+        heldMs = held.returnedMs - heldAt
+      } while (count < 2 || lastRequestedMs - heldAt <= latency)
+      stopKeepAlive()
+      const releasedAt = write("release", endMarker)
+      const released = await read("released")
+      if (typeof released === "string") return released
+      if (released.located === null) {
+        return `the released paint did not show on the first read after DECRST 2026 (${released.returnedMs - releasedAt} ms)`
+      }
+      const compared = await read("released against control", { windowComparison: { against: controlRef } })
+      if (typeof compared === "string") return compared
+      if (compared.changedPixels === undefined) return "the released frame answered no whole-window comparison"
+      if (compared.changedPixels !== 0) {
+        return `the released frame is not pixel-identical to the control (${compared.changedPixels} pixels changed)`
+      }
+      if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
+        return "the released paint does not have the control's footprint"
+      }
+      return { kind: "held", control, controlAt, heldMs }
+    })()
+  } finally {
+    stopKeepAlive()
+    write("restore", `${blank}${endMarker}`)
+  }
+  const afterRestore = await queryDecrpm(ctx, 2026)
+  const restored = await read("restored")
+  const response = { ...evidence, ...(markerFailure === undefined ? {} : { markerFailure }), afterRestore }
+  if (typeof measured === "string") return open(`synchronized-output held window unresolved: ${measured}`, response)
+  if (measured.kind === "early") {
+    // Proven inside the window: the recorded cadence never reached the declared flush timeout, so the hold was live
+    // at that read and the paint was not held. This is the arm's one negative, and it is the only one (@cto 739d3e63).
+    const note =
+      `synchronized-output not held: the paint appeared ${measured.seenAfterMs} ms after DECSET 2026 while the hold ` +
+      `was live (longest marker gap ${measured.gapMs} ms against the declared ${flushMs} ms flush timeout)`
+    const observed = JSON.stringify(response)
+    return {
+      pass: false,
+      response: observed,
+      note,
+      observation: { outcome: "unsupported", assertionType: "screenshot", note, frames, screenshotRef: measured.ref },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: "negative",
+          expected:
+            "the paint written after DECSET 2026 stays off screen while begin markers keep the hold inside the declared flush timeout",
+          observed,
+        },
+      ],
+    }
+  }
+  if (afterRestore !== 2) {
+    return open(
+      `synchronized-output restoration unproven: DECRPM 2026 read ${String(afterRestore)} after the reset`,
+      response,
+    )
+  }
+  if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
+  if (restored.located !== null) {
+    return open(
+      "synchronized-output restoration unproven: the sentinel colour is still on screen after the reset",
+      response,
+    )
+  }
+  const { control, controlAt, heldMs } = measured
+  const note =
+    `synchronized-output held window observed: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
+    `the held paint stayed off screen for ${heldMs} ms under keep-alive markers every ${cadenceMs} ms, ` +
+    `and DECRST 2026 showed it pixel-identical to the control; declared flush timeout ${flushMs} ms; ` +
+    "tearing and scroll cadence unmeasured"
+  const observed = JSON.stringify(response)
+  const heldFrames = frames.filter((_frame, index) => reads[index]?.phase === "held")
+  return {
+    pass: true,
+    response: observed,
+    note,
+    observation: {
+      outcome: "supported",
+      assertionType: "screenshot",
+      note,
+      frames: heldFrames.length > 0 ? heldFrames : frames,
+      screenshotRef: control.frame.ref,
+    },
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: "positive",
+        expected:
+          "a no-set paint shows on the first read, the same paint after DECSET 2026 stays absent from every frame while begin markers keep the hold, and DECRST 2026 restores it pixel-identical to the control",
+        observed,
+      },
+    ],
+  }
+}
+
+/**
  * DECRPM mode probe. Responsiveness after enabling a mode does not prove that mode,
  * and blindly disabling it could change a mode the user already had enabled.
  */
@@ -2319,6 +2621,12 @@ export function decrpmModeProbe(
         // A reset reply after DECSET is not a refusal: a terminal may treat synchronized output as a
         // render directive with no stored state. Where this run's capture declares its fixed wait, the
         // reason states from that number why the effect cannot be read here (@cto e9641d54, #33032).
+        // 33204 (@cto 1bae68f6 / 739d3e63): where the run's audited build data declares its own flush timeout and a
+        // rendered capture exists, the effect is read from a held-window capture instead of being left open on the
+        // reply. No subject name, version or OS is read here; the number arrives as the run's declaration.
+        if (ctx.syncOutputFlushMs !== undefined) {
+          return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)
+        }
         const reason =
           ctx.captureSettleMs === undefined
             ? syncOutputResetUnmeasured(snapshot, ps)
