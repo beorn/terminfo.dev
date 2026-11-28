@@ -379,7 +379,7 @@ export default defineConfig({
 
   sitemap: {
     hostname: "https://terminfo.dev",
-    transformItems: (items) => items.filter(({ url }) => url !== "compare/"),
+    transformItems: (items) => items.filter(({ url }) => url !== "compare"),
   },
 
   transformPageData(pageData) {

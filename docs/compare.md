@@ -5,7 +5,7 @@ description: Compare measured feature support for two terminal emulators, librar
 
 <script setup>
 import { computed, ref } from 'vue'
-import { data } from './index.data.ts'
+import { data } from './compare.data.ts'
 
 const first = ref('')
 const second = ref('')

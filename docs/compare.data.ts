@@ -1,5 +1,5 @@
-import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
-import { loadProbes } from "../data/load-probes"
+import { comparisonRoute, comparisonTerminals } from "./data/comparison-routes"
+import { loadProbes } from "./data/load-probes"
 
 declare const data: ReturnType<typeof load>
 export { data }
