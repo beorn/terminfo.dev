@@ -1440,16 +1440,32 @@ The Termless backend registry still owns the optional `rendering` product declar
 `parser-only`, with cited sources beside its values. This finalizer no longer reads those declarations.
 Kitty remains undeclared because its internal Screen bridge has no separate public library contract establishing
 this boundary. The current synchronous library route captures no pixels.
-No new capture API or pixel predicate is supplied here. Historical run bytes and reader interpretation stay unchanged.
+No new capture API is supplied here. Historical run bytes and reader interpretation stay unchanged.
 
 The twelve non-blink SGR attribute App callbacks additionally use the same-run attribute kind in
 [region-readback.ts](src/region-readback.ts) when pixel capture exists, including after a valid DECRQSS
 reply. It reads the measured sample through the existing region reader and stability pair, with
 witnessed plain, target, made-up SGR99 and handled controls. A changed made-up sample is Test broken;
-an unchanged handled control leaves PROBE TODO. A target equal to plain is Unsupported; equality
-with a distinct single-underline or inverse reference names the collapsed effect as Unsupported.
-Hidden requires equality with a same-cell blank reference; another changed hidden sample is Test
-broken. Otherwise the target differs from plain while made-up does not, and reads Supported.
+an unchanged handled control leaves PROBE TODO. Those two controls are the only shared rules: each
+row now grades itself with its OWN pixel predicate in
+[sgr-attribute-pixels.ts](src/sgr-attribute-pixels.ts), passed as its `sgrProbe` capture argument
+(#39295, @cto 151d2fce). The predicate measures a signature from the same-run frame's own in-memory
+`rendering.rgb` — modal background, the ink colour furthest from it, per-row ink counts, full-width
+line rows, the lowest partly inked row's run lengths and the first glyph's per-row centroid — and
+grades only what its own shape evidence supports. Bold needs thicker ink with no line added, faint
+needs lower contrast, italic a slanted first glyph at unchanged ink. Underline styles read the line
+rows below the glyphs: one is single, two are double, three or more partial rows are a wave, and one
+partial row is dotted or dashed by its run lengths — a pattern the reader cannot separate stays
+PROBE TODO with that measurement named. Strikethrough and overline need exactly one full-width line
+through or above the glyphs; a line below them is Unsupported as `drawn as underline`. Inverse needs
+the swapped background and ink. Hidden needs a target with no ink while the plain sample carries
+some, and a blank control that is itself blank. A target equal to plain reads Unsupported as
+`drew nothing for this SGR`; equality with the row's own single-underline, italic-underline or
+inverse control names that collapsed effect as Unsupported. A frame that carries no in-process
+pixels leaves the row PROBE TODO by name: the predicate never guesses from a digest.
+Where a decided same-run attribute capture and a decided SGR report name opposite outcomes, the row
+grades PROBE CONFLICT, keeps both assertions and chooses neither (#39295 c); a report that names
+nothing is coverage, not a contradiction.
 Negative mux rows additionally need the outer command read in the existing
 [App reader](../terminfo.dev/src/app-semantic-state.ts). It retains this callback's appended
 Kitty command reports through four paint-witness roundtrips and joins them to the recorded

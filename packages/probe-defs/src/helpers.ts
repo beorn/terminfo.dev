@@ -28,7 +28,6 @@ import type {
   UnhandledSequence,
 } from "./types.ts"
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
-import { sgrAttributeCaptureResult } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { sourceNow } from "./source-clock.ts"
@@ -1855,8 +1854,6 @@ export function sgrProbe(
         const sample = "AaBb 0123456789 - terminal text"
         try {
           if (capture) return await capture(ctx, { sequence, sample, row: 3, col: 3 })
-          const attribute = await sgrAttributeCaptureResult(ctx, id, sequence)
-          if (attribute) return attribute
           return await sgrCaptureFrames(
             ctx,
             "\x1b[0m\x1b[2J\x1b[3;3H" + sample,
