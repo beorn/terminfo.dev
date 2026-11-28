@@ -46,6 +46,7 @@ import {
   basisScopeRefusal,
 } from "@terminfo/probe-defs"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
+import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 
 import {
   MutationRestoreRefused,
@@ -1404,6 +1405,12 @@ async function runProbeBatchInRun(
     if (captureGeometry) probeSource.captureGeometry = captureGeometry
     if (probe.id === "modes.synchronized-output" && ownsTerminal && syncOutputRenderedSubject(options.subject)) {
       probeSource.syncOutputRenderedHold = true
+    }
+    // 33204: the held-window arm's bar, from the run subject's audited-build data. Data, not a branch: an
+    // unaudited build declares nothing and keeps the reply criterion's open reason.
+    if (probe.id === "modes.synchronized-output" && ownsTerminal) {
+      const declaredFlushMs = declaredAlacrittySyncOutputFlushMs(options.subject)
+      if (declaredFlushMs !== undefined) probeSource.syncOutputFlushMs = declaredFlushMs
     }
     if (ownsTerminal && promptMarkBoundaryRendering(options.subject)) {
       probeSource.promptMarkBoundaryRendering = true

@@ -1968,6 +1968,13 @@ export interface TermProbeSource {
    */
   syncOutputRenderedHold?: true
   /**
+   * 33204 (@cto 1bae68f6 / 739d3e63): the audited flush timeout of this run's own build, in ms, installed only on
+   * modes.synchronized-output from the run subject's audited-build data. The effect arm uses it as the bar for
+   * "the capture landed inside the held window", and records it in the evidence; absent means no audit covers this
+   * build, and the row keeps the reply criterion's open reason instead of borrowing another build's number.
+   */
+  syncOutputFlushMs?: number
+  /**
    * The run's pixel capture waits this many ms before it reads the screen (the collector's own number,
    * #33032). Set for every row of a run whose adapter declares a fixed wait, whether or not the row
    * itself is handed the adapter; absent where the adapter declares none.
