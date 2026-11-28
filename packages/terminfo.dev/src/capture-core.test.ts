@@ -1152,6 +1152,35 @@ test("the finalizer keeps a guard crop, compares a later frame against it once, 
   })
 })
 
+test("whole-window comparisons reuse a baseline and count pixels outside cell crops", async () => {
+  const base = {
+    directory: directory(),
+    onRetained: () => {},
+    source: { bytes: PNG_STUB, format: "png" as const, width: 4, height: 3, capturedAt: 1 },
+    png: PNG_STUB,
+    origin: { origin: { x: 0, y: 0 }, basis: "measured fixture" },
+    trace: {},
+  }
+  const checkpoint = { featureId: "flash-fixture", role: "control" as const, label: "baseline" }
+  const decoded = { width: 4, height: 3, rgba: FRAME_RGBA }
+  const { frame } = await finishCapture({ ...base, decoded, checkpoint: { ...checkpoint, windowComparison: {} } })
+  const changed = new Uint8Array(FRAME_RGBA)
+  changed[0] = (changed[0] ?? 0) ^ 1
+  const compare = (against: string, rgba: Uint8Array) =>
+    finishCapture({
+      ...base,
+      decoded: { ...decoded, rgba },
+      checkpoint: { ...checkpoint, windowComparison: { against } },
+    })
+  expect((await compare(frame.ref, changed)).frame.windowComparison).toEqual({
+    against: frame.ref,
+    changedPixels: 1,
+    totalPixels: 12,
+  })
+  expect((await compare(frame.ref, FRAME_RGBA)).frame.windowComparison?.changedPixels).toBe(0)
+  await expect(compare("missing", FRAME_RGBA)).rejects.toThrow("no retained whole-window baseline for missing")
+})
+
 // @dev/6 peer note on #34932 (7d775ef1): identical crops hold with no background members, so the evidence
 // beside two equal digests never reads "does not hold".
 test("identical layout-guard crops hold without background members", () => {

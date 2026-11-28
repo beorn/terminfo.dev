@@ -4,7 +4,7 @@
  * @consumer App extension callbacks for truecolor, Sixel and iTerm2 images on an owned capture terminal.
  * @testonly none
  */
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { createHash } from "node:crypto"
 import { parseObservationFrames, parseRun } from "@terminfo/run-parser"
 import { extensionsProbes, OSC9_PROGRESS_APP_NO_OBSERVER } from "./extensions.ts"
@@ -784,6 +784,93 @@ test("a progress row's made-up control leaves no notification for the next row's
   expect(writes).toContain("\x1b]99999\x07")
   const after = await context.capture!({ role: "control", label: "next row's calibration baseline" })
   expect(after.pixelsDigest).toBe(before.pixelsDigest)
+})
+
+test.each([
+  { mode: "whole", count: 6, outcome: "supported", restoreMs: 250 },
+  { mode: "inert", count: 0, outcome: "unsupported", restoreMs: null },
+  { mode: "region", count: 2, outcome: undefined, restoreMs: 250 },
+  { mode: "half", count: 5, outcome: undefined, restoreMs: 250 },
+  { mode: "no-restore", count: 6, outcome: undefined, restoreMs: null },
+  { mode: "blind", count: 0, outcome: undefined, restoreMs: null },
+])("OSC 555 grades the measured flash from a $mode terminal", async ({ mode, count, outcome, restoreMs }) => {
+  vi.useFakeTimers()
+  try {
+    const { context, writes } = calibratedIterm2Arm({ effect: "flash", blind: mode === "blind" })
+    const capture = context.capture!
+    const write = context.write
+    let flashAt: number | undefined
+    context.write = (bytes) => {
+      if (bytes === "\x1b]555\x07") flashAt = Date.now()
+      write(bytes)
+    }
+    context.capture = async (request) => {
+      const frame = await capture(request)
+      if (frame.kind === "text-cells") throw new Error("Expected a pixel capture")
+      const { windowComparison } = request
+      const capturedAt = Date.now()
+      const changedPixels =
+        flashAt === undefined
+          ? frame.pixelsDigest?.includes("damage")
+            ? 1
+            : 0
+          : mode === "no-restore" || capturedAt - flashAt < 250
+            ? count
+            : 0
+      return {
+        ...frame,
+        capturedAt,
+        pixelsDigest: `window:${changedPixels}`,
+        ...(windowComparison?.against !== undefined && {
+          windowComparison: { against: windowComparison.against, changedPixels, totalPixels: 10 },
+        }),
+      }
+    }
+    const pending = find("extensions.osc555-flash").term!(context)
+    await vi.runAllTimersAsync()
+    const result = await pending
+    expect(result.observation?.outcome).toBe(outcome)
+    if (mode === "blind") {
+      expect(writes).not.toContain("\x1b]555\x07")
+    } else {
+      expect(writes).toContain("\x1b]555\x07")
+      expect(JSON.parse(result.response!)).toMatchObject({ changedFraction: count / 10, restoreMs })
+    }
+    if (outcome === undefined) {
+      expect(result.tests).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
+    } else {
+      expect(result.observation?.frames?.find(({ ref }) => ref === result.observation?.screenshotRef)?.role).toBe(
+        "target",
+      )
+    }
+    if (mode === "whole") {
+      const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`
+      const frames = result.observation!.frames!.map((frame) => ({
+        ...frame,
+        ref: digest(frame.ref),
+        pixelsDigest: frame.pixelsDigest && digest(frame.pixelsDigest),
+        ...(frame.windowComparison && {
+          windowComparison: { ...frame.windowComparison, against: digest(frame.windowComparison.against) },
+        }),
+      }))
+      const primaryRef = digest(result.observation!.screenshotRef!)
+      const parsed = parseObservationFrames(
+        frames,
+        "osc555.json",
+        "extensions.osc555-flash",
+        frames.map(({ ref }) => ref),
+        [],
+        primaryRef,
+        "screenshot",
+      )
+      expect(parsed?.find(({ ref }) => ref === primaryRef)?.windowComparison).toMatchObject({
+        changedPixels: 6,
+        totalPixels: 10,
+      })
+    }
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test.each([

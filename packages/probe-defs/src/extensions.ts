@@ -8,6 +8,7 @@ import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import { MUX_OUTER_ROWS, muxTitleControlNonce, muxTitleControlWrite, withMuxOuterRows } from "./mux-outer-rows.ts"
 import type {
+  CaptureRequest,
   ProbeDefinition,
   ProbeCallbackResult,
   LibProbeSource,
@@ -1869,6 +1870,31 @@ async function osc22PointerAppCapture(ctx: TermProbeSource): Promise<ProbeCallba
 export const OSC9_PROGRESS_APP_NO_OBSERVER =
   "Untestable (no observer): OSC 9;4 progress is shown outside the text area (title bar, tab bar or taskbar); this run captures only the window and saw no change after clear/set-50/clear, which a made-up OSC command also produced, so it cannot tell ignored from consumed."
 
+const FLASH_WINDOW_MAJORITY = 0.5
+const FLASH_SAMPLE_MS = 2000
+
+function flashTodo(reason: string, evidence: object): ProbeCallbackResult {
+  return {
+    ...notTestedResult(reason, evidence),
+    tests: [{ id: "criterion", status: "probe-todo", reason }],
+  }
+}
+
+function windowChangedFraction(frame: ObservationFrame, against: string): number | undefined {
+  const comparison = frame.windowComparison
+  if (
+    comparison?.against !== against ||
+    !Number.isSafeInteger(comparison.totalPixels) ||
+    comparison.totalPixels <= 0 ||
+    !Number.isSafeInteger(comparison.changedPixels) ||
+    comparison.changedPixels < 0 ||
+    comparison.changedPixels > comparison.totalPixels
+  ) {
+    return undefined
+  }
+  return comparison.changedPixels / comparison.totalPixels
+}
+
 /** Original whole-window recipes: qualify capture sensitivity before progress/flash no-change. */
 async function wholeWindowOscAppCapture(
   ctx: TermProbeSource,
@@ -1884,8 +1910,12 @@ async function wholeWindowOscAppCapture(
   if (!ctx.capture || ctx.captureKind === "text-cells" || ctx.rows < 3 || ctx.cols < 3) return fallback
   const capture = ctx.capture
   const frames: ObservationFrame[] = []
-  const shoot = async (label: string, role: "control" | "target" = "control") => {
-    const frame = await capture({ role, label: `${id}: ${label}` })
+  const shoot = async (
+    label: string,
+    role: "control" | "target" = "control",
+    windowComparison?: CaptureRequest["windowComparison"],
+  ) => {
+    const frame = await capture({ role, label: `${id}: ${label}`, ...(windowComparison && { windowComparison }) })
     const digest = frameDigests(frame).whole
     if (frame.kind === "text-cells" || !digest) {
       throw new Error(`${id}: whole-window pixel capture returned no pixel digest`)
@@ -1902,13 +1932,14 @@ async function wholeWindowOscAppCapture(
     // capture #4 at +1446 ms, one capture short of retry <= 2, #38149 / #38522). Allow up to 5
     // settling captures (~3 s) so a fading chrome element can finish while still requiring two
     // consecutive byte-identical captures before continuing.
-    const first = await shoot("stable first")
+    const keepBaseline = kind === "flash" ? {} : undefined
+    const first = await shoot("stable first", "control", keepBaseline)
     let prev = first
     let pair = await captureStabilityPair(
       id,
       "screenshot",
       () => Promise.resolve(prev),
-      () => shoot("stable second"),
+      () => shoot("stable second", "control", keepBaseline),
     )
     for (let retry = 1; pair.refusal && retry <= 5; retry += 1) {
       prev = pair.second
@@ -1916,11 +1947,13 @@ async function wholeWindowOscAppCapture(
         id,
         "screenshot",
         () => Promise.resolve(prev),
-        () => shoot(`stable settle ${retry}`),
+        () => shoot(`stable settle ${retry}`, "control", keepBaseline),
       )
     }
     if (pair.refusal) return pair.refusal
     const baseline = pair.second.pixelsDigest
+    const baselineRef = pair.second.frame.ref
+    const compare = kind === "flash" ? { against: baselineRef } : undefined
     ctx.write("\x1b[2;2HX")
     const painted = await shoot("plain paint sensitivity")
     ctx.write("\x1b[2;2H \x1b[H")
@@ -1928,22 +1961,78 @@ async function wholeWindowOscAppCapture(
     // A top-level unknown OSC for both kinds (34624, @cto 34624-cmux-ruling-1024): OSC 9;99999 is a text notification,
     // and cmux drew a badge for it that no terminal reset clears, so every later row calibrated against that scene.
     ctx.write("\x1b]99999\x07")
-    const unknown = await shoot("made-up OSC control")
+    const unknown = await shoot("made-up OSC control", "control", compare)
     const state = () => ({ stability: pair.stability, frames })
-    if (painted.pixelsDigest === baseline || restored.pixelsDigest !== baseline || unknown.pixelsDigest !== baseline) {
-      return notTestedResult(
-        `${id}: whole-window paint/restore or made-up OSC controls failed; no unchanged effect was qualified`,
-        state(),
-      )
+    if (
+      painted.pixelsDigest === baseline ||
+      restored.pixelsDigest !== baseline ||
+      (kind === "progress" && unknown.pixelsDigest !== baseline)
+    ) {
+      const reason = `${id}: whole-window paint/restore or made-up OSC controls failed; no effect was qualified`
+      return kind === "flash" ? flashTodo(reason, state()) : notTestedResult(reason, state())
+    }
+    const tolerance = kind === "flash" ? windowChangedFraction(unknown.frame, baselineRef) : undefined
+    if (kind === "flash" && (tolerance === undefined || tolerance > FLASH_WINDOW_MAJORITY)) {
+      return flashTodo("OSC 555 requires a measured inert whole-window command control", { ...state(), tolerance })
     }
     ctx.write(kind === "progress" ? "\x1b]9;4;1;50\x07" : "\x1b]555\x07")
-    const targets: string[] = []
+    const targets: (typeof first)[] = []
     const start = sourceNow(ctx)
     // The existing blink recipe's finite capture schedule, without adding a sampler API.
-    for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000] : [0]) {
+    for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, FLASH_SAMPLE_MS] : [0]) {
       const wait = start + offset - sourceNow(ctx)
       if (wait > 0) await kittyWait(wait)
-      targets.push((await shoot(`effect sample +${offset}ms`, "target")).pixelsDigest)
+      targets.push(await shoot(`effect sample +${offset}ms`, "target", compare))
+    }
+    if (tolerance !== undefined) {
+      const samples = targets
+        .map(({ frame }) => ({
+          frame,
+          fraction: windowChangedFraction(frame, baselineRef),
+          ms: frame.capturedAt - start,
+        }))
+        .filter(({ ms }) => ms >= 0 && ms <= FLASH_SAMPLE_MS)
+      const measured = samples.flatMap(({ frame, fraction, ms }) =>
+        fraction === undefined ? [] : [{ frame, fraction, ms }],
+      )
+      if (measured.length === 0 || measured.length !== samples.length) {
+        return flashTodo("OSC 555 requires comparable whole-window samples within two seconds", {
+          ...state(),
+          tolerance,
+        })
+      }
+      const peak = measured.reduce((highest, sample) => (sample.fraction > highest.fraction ? sample : highest))
+      const changedFraction = peak.fraction
+      const firstChange = measured.findIndex(({ fraction }) => fraction > tolerance)
+      const restoreAfter = changedFraction > FLASH_WINDOW_MAJORITY ? measured.indexOf(peak) : firstChange
+      const restoreMs =
+        firstChange < 0 ? null : (measured.slice(restoreAfter + 1).find(({ fraction }) => fraction === 0)?.ms ?? null)
+      const evidence = { ...state(), tolerance, changedFraction, restoreMs }
+      if (firstChange >= 0 && (changedFraction <= FLASH_WINDOW_MAJORITY || restoreMs === null)) {
+        return flashTodo(
+          "OSC 555 did not show a majority-window change followed by restoration within two seconds",
+          evidence,
+        )
+      }
+      const supported = firstChange >= 0
+      return {
+        pass: supported,
+        response: JSON.stringify(evidence),
+        observation: {
+          outcome: supported ? "supported" : "unsupported",
+          assertionType: "screenshot",
+          frames,
+          screenshotRef: peak.frame.ref,
+        },
+        assertions: [
+          {
+            assertionType: "screenshot",
+            kind: supported ? "positive" : "negative",
+            expected: "OSC 555 changes more than half the window pixels and restores the baseline within two seconds",
+            observed: JSON.stringify(evidence),
+          },
+        ],
+      }
     }
     ctx.write(clear)
     const cleared = await shoot("effect cleared")
@@ -1951,7 +2040,7 @@ async function wholeWindowOscAppCapture(
       kind === "progress" &&
       ctx.mux === undefined &&
       cleared.pixelsDigest === baseline &&
-      targets.some((digest) => digest !== baseline)
+      targets.some((sample) => sample.pixelsDigest !== baseline)
     ) {
       // OSC9 also carries text notifications. A numbered text payload must not explain this image change.
       ctx.write("\x1b]9;terminfo-progress-control-37\x07")
@@ -2011,18 +2100,16 @@ async function wholeWindowOscAppCapture(
         ],
       }
     }
-    if (cleared.pixelsDigest !== baseline || targets.some((digest) => digest !== baseline)) {
+    if (cleared.pixelsDigest !== baseline || targets.some((sample) => sample.pixelsDigest !== baseline)) {
       return notTestedResult(
         `${id}: the whole-window effect changed or did not restore its baseline; this no-change branch does not decide that effect`,
         state(),
       )
     }
     return declaredUntestableResult(
-      kind === "progress"
-        ? ctx.mux === undefined
-          ? OSC9_PROGRESS_APP_NO_OBSERVER
-          : "Untestable (no setup): OSC 9;4 clear/set-50/clear left the whole window unchanged after plain paint/restore and made-up OSC command controls; no progress display was observable in this run."
-        : "Untestable (no way to tell): OSC555 left all nine whole-window samples unchanged after plain paint/restore and made-up OSC controls; finite sampling can miss a flash and cannot prove Unsupported.",
+      ctx.mux === undefined
+        ? OSC9_PROGRESS_APP_NO_OBSERVER
+        : "Untestable (no setup): OSC 9;4 clear/set-50/clear left the whole window unchanged after plain paint/restore and made-up OSC command controls; no progress display was observable in this run.",
       state(),
     )
   } finally {

@@ -2735,8 +2735,8 @@
     "slug": "osc-555-flash",
     "url": "https://codeberg.org/dnkl/foot/wiki",
     "tags": ["osc"],
-    "body": "OSC 555 triggers a visual bell — the terminal briefly flashes its background color, drawing the user's attention without playing an audible bell. The sequence is <code>ESC ] 555 BEL</code> and is foot-specific. Visual bells are commonly bound to shell error events, IRC/chat notifications, or completion of long-running commands. Most terminals expose visual bell behavior through preferences rather than an escape sequence; foot is unusual in giving applications direct control. Other terminals silently consume OSC 555 (no flash) or pass it through unchanged.",
-    "probe": "Send <code>OSC 555 BEL</code>, then ask for the cursor position. No reply is defined for this sequence, so the screen flash is not observable from the cell grid: a still capture cannot distinguish it from an ignored sequence. The attempted cursor query gives no result for screen flash; the cell grid provides no evidence of that external effect.",
+    "body": "OSC 555 briefly flashes the entire terminal window as a visual bell. The sequence is <code>ESC ] 555 BEL</code> and is documented by foot.",
+    "probe": "Capture the window before and after <code>OSC 555 BEL</code>. Supported requires a change in more than half the window's pixels and a return to the pre-probe frame within two seconds. The measured change after a made-up command sets the noise tolerance. With qualified controls, a change at or below that tolerance is Unsupported. A partial change above tolerance or a flash without restoration leaves the probe open.",
     "baseline": "rich",
     "sequence": "ESC ] 555 BEL"
   },

@@ -406,6 +406,8 @@ export interface PixelObservationFrame extends ObservationFrameBase {
   regionDigest?: string
   /** The answer to a request's `layoutGuard` with `against` (#34932): present only on such a frame. */
   layoutGuardComparison?: CaptureLayoutGuard
+  /** Exact pixel changes against a retained whole-window baseline. */
+  windowComparison?: { against: string; changedPixels: number; totalPixels: number }
   /**
    * Raw-pixel digest of the whole captured window, over raw pixel bytes at a fixed depth and
    * colorspace — never the encoded container, whose text chunks differ between identical frames.
@@ -472,6 +474,7 @@ export interface TextCellsObservationFrame extends ObservationFrameBase {
   located?: never
   cellCrop?: never
   layoutGuardComparison?: never
+  windowComparison?: never
   /** Digest over the named cells' characters, and their attributes where the arm reports them. */
   cellDigest: string
   /** Digest over the whole visible rect, so "the screen moved while the cells stood still" is
@@ -862,6 +865,8 @@ export interface CaptureRequest {
    * byte for byte the previous path. A frame whose arm cropped no cells answers nothing.
    */
   layoutGuard?: CaptureLayoutGuardRequest
+  /** Keep this whole frame as a baseline, or compare it to the named baseline. */
+  windowComparison?: { against?: string }
   /**
    * Read this frame under a non-primary screen mode the probe's own write left set (#34932,
    * @cto 34932-reverse-seam-ruling-2325 item 1; #37701, @cto be5f14e5). Selects the background,
