@@ -2226,9 +2226,9 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
   }
 })
 
-// 30723 (@cto 505d8c89): hosted Windows input stays off unless a dispatch opts in, and then only the
-// windows-terminal row gets it. serve.ts installs SendInput only when TERMINFO_WINDOWS_INPUT is exactly "1",
-// so a default dispatch, or an alacritty/wezterm row of an opted-in one, must write something else.
+// 30723 (@cto 505d8c89, 43d2e5ed): hosted Windows input is on by default since its keys-only route qualified (run
+// 46158937517), and only the windows-terminal row gets it; the input stays as the off switch. serve.ts installs SendInput
+// only when TERMINFO_WINDOWS_INPUT is exactly "1", so a switched-off dispatch, or an alacritty/wezterm row, writes "0".
 test.each([
   { input: "false", app: "windows-terminal", expected: "0" },
   { input: "true", app: "windows-terminal", expected: "1" },
@@ -2239,7 +2239,7 @@ test.each([
   const declared = workflow.on.workflow_dispatch.inputs.windows_input
   expect(declared, "windows_input is a dispatch input").toBeDefined()
   expect(declared.type).toBe("boolean")
-  expect(declared.default).toBe(false)
+  expect(declared.default).toBe(true)
   const step = workflow.jobs["measure-windows"].steps.find((s: { id?: string }) => s.id === "collect")
   expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
   const collect = step.run as string

@@ -19,10 +19,10 @@ on:
         required: false
         default: "{}"
       windows_input:
-        description: "Install hosted SendInput on the windows-terminal row only (#30723 qualification; default off)"
+        description: "Hosted SendInput, keys only, on the windows-terminal row only (#30723; qualified run 46158937517). Set false to switch it off"
         type: boolean
         required: false
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -244,7 +244,7 @@ jobs:
             *) echo "Unknown Windows collection app: $APP_ID" >&2; exit 1 ;;
           esac
 
-          # Hosted input stays off unless the dispatch opts in, and only Windows Terminal has a bound route (#30723).
+          # Hosted input is on by default (keys only, #30723); windows_input=false switches it off, and only Windows Terminal has a bound route.
           WINDOWS_INPUT_FLAG=0
           if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then WINDOWS_INPUT_FLAG=1; fi
 

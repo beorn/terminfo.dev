@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 const INPUT_INSTALL_REFUSALS = new Set([
   "collector.inputInstall refused: macOS input requires the built helper: TERMINFO_DARWIN_INPUT_HELPER is unset and no helper path was given",
   "collector.inputInstall refused: the verified terminalApp terminal has no measured app PID",
-  "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input stays off until a declared qualification job turns it on (#30723)",
+  "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
 ])
 
 function stderrWithoutInputInstall(stderr: string): string[] {
@@ -3262,7 +3262,7 @@ describe("private finite daemon startup", () => {
       // hosted Windows, whose SendInput route (#30723, @cto r2 PROCEED) is off without the opt-in and says so.
       if (arm === "windowsHosted") {
         expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual([
-          "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input stays off until a declared qualification job turns it on (#30723)",
+          "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
         ])
       } else if (arm !== "terminalApp") {
         expect(result.stderr).not.toContain("collector.inputInstall")
