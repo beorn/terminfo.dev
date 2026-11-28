@@ -800,6 +800,7 @@ test.each([
   { mode: "half", count: 5, outcome: undefined, restoreMs: 250 },
   { mode: "no-restore", count: 6, outcome: undefined, restoreMs: null },
   { mode: "late-capture", count: 0, outcome: undefined, restoreMs: null },
+  { mode: "outside-window", count: null, outcome: undefined, restoreMs: null },
   { mode: "blind", count: 0, outcome: undefined, restoreMs: null },
 ])("OSC 555 grades the measured flash from a $mode terminal", async ({ mode, count, outcome, restoreMs }) => {
   vi.useFakeTimers()
@@ -807,15 +808,16 @@ test.each([
     const { context, writes } = calibratedIterm2Arm({ effect: "flash", blind: mode === "blind" })
     const capture = context.capture!
     const write = context.write
-    const effectCount = mode === "late-capture" ? 6 : count
+    const captureDelay = mode === "outside-window" ? 2100 : mode === "late-capture" ? 150 : undefined
+    const effectCount = captureDelay === undefined ? (count ?? 0) : 6
     let flashAt: number | undefined
     context.write = (bytes) => {
       if (bytes === "\x1b]555\x07") flashAt = Date.now()
       write(bytes)
     }
     context.capture = async (request) => {
-      if (mode === "late-capture" && request.role === "target") {
-        await new Promise<void>((resolve) => setTimeout(resolve, 150))
+      if (captureDelay !== undefined && request.role === "target") {
+        await new Promise<void>((resolve) => setTimeout(resolve, captureDelay))
       }
       const frame = await capture(request)
       if (frame.kind === "text-cells") throw new Error("Expected a pixel capture")
@@ -846,11 +848,14 @@ test.each([
       expect(writes).not.toContain("\x1b]555\x07")
     } else {
       expect(writes).toContain("\x1b]555\x07")
-      expect(JSON.parse(result.response!)).toMatchObject({ changedFraction: count / 10, restoreMs })
+      expect(JSON.parse(result.response!)).toMatchObject({
+        changedFraction: count === null ? null : count / 10,
+        restoreMs,
+      })
     }
-    if (mode === "late-capture") {
+    if (captureDelay !== undefined) {
       expect(result.note).toContain("capture too slow to observe a 50 ms flash")
-      expect(JSON.parse(result.response!)).toMatchObject({ firstSampleMs: 150 })
+      expect(JSON.parse(result.response!)).toMatchObject({ firstSampleMs: captureDelay })
     }
     if (outcome === undefined) {
       expect(result.tests).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
