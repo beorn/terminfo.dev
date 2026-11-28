@@ -657,7 +657,6 @@ test.each([
 test.each([
   { id: "extensions.osc112-reset-cursor", effect: "cursor" as const, cause: "no setup" },
   { id: "extensions.osc9-progress", effect: "progress" as const, cause: "no observer" },
-  { id: "extensions.osc555-flash", effect: "flash" as const, cause: "no way" },
 ])("$id qualifies its original no-change ending", async ({ id, effect, cause }) => {
   const { context } = calibratedIterm2Arm({ colour: {}, effect })
   const result = await find(id).term!(context)
@@ -671,6 +670,14 @@ test.each([
       "Untestable (no setup): in this run OSC 12 set left the visible steady cursor unchanged, while the shown, hidden, restored and made-up OSC controls passed, so OSC 112 has no changed cursor colour to reset.",
     )
   }
+})
+
+test("OSC 555 stays open when the capture lacks whole-window counts", async () => {
+  const { context, writes } = calibratedIterm2Arm({ effect: "flash" })
+  const result = await find("extensions.osc555-flash").term!(context)
+  expect(result.tests).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
+  expect(result.note).toContain("measured inert whole-window command control")
+  expect(writes).not.toContain("\x1b]555\x07")
 })
 
 // #33171 (@cto e1aa0710): the App arms' observer is missing, so they read "no observer" verbatim; a multiplexer arm
@@ -849,6 +856,7 @@ test.each([
         ...frame,
         ref: digest(frame.ref),
         pixelsDigest: frame.pixelsDigest && digest(frame.pixelsDigest),
+        regionDigest: frame.regionDigest && digest(frame.regionDigest),
         ...(frame.windowComparison && {
           windowComparison: { ...frame.windowComparison, against: digest(frame.windowComparison.against) },
         }),
