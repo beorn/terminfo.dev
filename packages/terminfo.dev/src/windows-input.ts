@@ -30,7 +30,7 @@
  * focus, no second focus ladder, no app-level IPC substitute, no ad-hoc download.
  */
 import { createInjectedInput, type InputButton, type InputMechanism, type OwnedFrame } from "./input-fixture.ts"
-import type { InputFixture } from "@terminfo/probe-defs"
+import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
 export type Win32InputEvent =
@@ -688,9 +688,7 @@ export const WINDOWS_INPUT_ENV = "TERMINFO_WINDOWS_INPUT"
 export function windowsKeysOnly(mechanism: InputMechanism, delivered: () => boolean): InputMechanism {
   const refused = (verb: string): Promise<never> =>
     Promise.reject(
-      new WindowsInputRefused(
-        `Windows ${verb} refused: pointer posts wait for this context's hosted qualification (#30723); a key echo is not pointer proof`,
-      ),
+      new WindowsInputRefused(`Windows ${verb} refused: ${POINTER_NOT_QUALIFIED}; a key echo is not pointer proof`),
     )
   return {
     focus: () => mechanism.focus(),

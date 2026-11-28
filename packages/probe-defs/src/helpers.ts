@@ -2957,6 +2957,11 @@ export const DECLARED_UNTESTABLE_TEST = "declared-untestable"
  */
 export const NO_INPUT_ROUTE = "no installed input route for this context (#30723)"
 
+/** The phrase every keys-only pointer refusal carries (windows-input.ts builds its message from it). A run whose route
+ * is qualified for keys but not yet for the pointer declines pointer posts by design, so the grader reads that refusal
+ * as the named PROBE TODO, never a broken reading (@cto 6f02561b, run 46158937517). */
+export const POINTER_NOT_QUALIFIED = "pointer posts wait for this context's hosted qualification (#30723)"
+
 /**
  * A library or multiplexer result the operator declared Untestable (Nov 4 16:55 PST: no library can show it; D160 on
  * #32762: a multiplexer only emits text cells and shapes no glyphs). The calling probe writes its reason once, in its
@@ -3541,23 +3546,33 @@ export function recordExecutedProbe(input: {
   const assertionRefs = input.assertions.flatMap((entry, index) => (entry.featureId === featureId ? [index] : []))
   // FrameUnavailable is this run's capture failing, not a terminal that has no capture route.
   const missingCapture = diagnostic?.kind === "collector-error" && diagnostic.name === "FrameUnavailable"
-  const unfinishedCalls = diagnostic?.kind === "collector-error" && diagnostic.name === "IncompleteReplay"
+  // Matched by the shared phrase, because the refusal reaches here bare or wrapped by the TTY trace (IncompleteReplay).
+  const unqualifiedPointer =
+    diagnostic?.kind === "collector-error" && (diagnostic.message ?? "").includes(POINTER_NOT_QUALIFIED)
+  const unfinishedCalls =
+    !unqualifiedPointer && diagnostic?.kind === "collector-error" && diagnostic.name === "IncompleteReplay"
   // A harness outcome says the reading is unfinished, never that the terminal failed the feature
   // (`ProbeResult.harnessOutcome`). A callback cut off at its wall has no observation to grade.
   const harnessStopped = !diagnostic && input.harnessOutcome !== undefined
-  const status = missingCapture
-    ? "probe-todo"
-    : diagnostic || observation?.outcome === "error"
-      ? "probe-invalid"
-      : harnessStopped
-        ? "probe-todo"
-        : (fencedStatus ??
-          (observation?.outcome === "supported" || observation?.outcome === "unsupported"
-            ? observation.outcome
-            : coverage
-              ? "probe-todo"
-              : "probe-invalid"))
-  const diagnosticReason = diagnostic?.kind === "collector-error" ? diagnostic.message : diagnostic?.note
+  const status =
+    missingCapture || unqualifiedPointer
+      ? "probe-todo"
+      : diagnostic || observation?.outcome === "error"
+        ? "probe-invalid"
+        : harnessStopped
+          ? "probe-todo"
+          : (fencedStatus ??
+            (observation?.outcome === "supported" || observation?.outcome === "unsupported"
+              ? observation.outcome
+              : coverage
+                ? "probe-todo"
+                : "probe-invalid"))
+  const diagnosticReason =
+    diagnostic?.kind === "collector-error"
+      ? unqualifiedPointer
+        ? `pointer route not yet qualified for this context (#30723): ${diagnostic.message}`
+        : diagnostic.message
+      : diagnostic?.note
   // A reason the writer supplied outranks the writer default, which fires only when nothing else names the cause.
   // The generic observation word names nothing: a recorded test's own sentence reaches the row through
   // finalizeProbeResult instead (@cto 32ad122f; #32058, #32060).

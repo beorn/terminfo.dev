@@ -26,6 +26,7 @@ import {
   recordCollectorAttempt,
   parserStateResult,
   NO_SAME_PATH_CONTROL,
+  POINTER_NOT_QUALIFIED,
 } from "./helpers.ts"
 import { extensionsProbes } from "./extensions.ts"
 import { deviceProbes } from "./device.ts"
@@ -1717,4 +1718,44 @@ it("records an IncompleteReplay diagnostic as unfinished-calls", () => {
     assertions: [],
   })
   expect(result.harnessOutcome).toBe("unfinished-calls")
+})
+
+// #30723 (@cto 6f02561b): a hosted Windows run installs keys only until a pointer witness exists, so its pointer verbs
+// refuse by design. Run 46158937517 graded those 8 cells PROBE INVALID, because the refusal reached the grader as
+// a collector-error (bare, or wrapped by the TTY trace as IncompleteReplay). A deliberate keys-only refusal is the
+// harness declining a route it has not qualified: the named PROBE TODO, never a broken reading.
+it.each([
+  { name: "WindowsInputRefused", wrap: (message: string) => message },
+  {
+    name: "IncompleteReplay",
+    wrap: (message: string) =>
+      `TTY trace could not finish: Incomplete: call log has unfinished asynchronous calls; scope failed: ${message}`,
+  },
+])("a keys-only pointer refusal reaching the grader as $name is the named PROBE TODO", ({ name, wrap }) => {
+  const message = `Windows pointer placement refused: ${POINTER_NOT_QUALIFIED}; a key echo is not pointer proof`
+  const graded = recordExecutedProbe({
+    featureId: "input.xtest-click",
+    attempt: { scope: "probe", startedAt: "2026-11-28T15:19:25.132Z" },
+    assertions: [],
+    diagnostic: { kind: "collector-error", name, message: wrap(message) },
+  })
+  expect(graded.status).toBe("probe-todo")
+  expect(graded.harnessOutcome).toBeUndefined()
+  expect(graded.tests?.every((test) => test.status === "probe-todo")).toBe(true)
+  expect(graded.tests?.[0]?.reason).toContain("pointer route not yet qualified for this context (#30723)")
+  expect(graded.tests?.[0]?.reason).toContain(message)
+})
+
+it("any other Windows refusal or unfinished trace stays PROBE INVALID", () => {
+  const graded = recordExecutedProbe({
+    featureId: "input.xtest-click",
+    attempt: { scope: "probe", startedAt: "2026-11-28T15:19:25.132Z" },
+    assertions: [],
+    diagnostic: {
+      kind: "collector-error",
+      name: "WindowsInputRefused",
+      message: "keyboard focus is not on the run's TermControl (UIA HasKeyboardFocus is false)",
+    },
+  })
+  expect(graded.status).toBe("probe-invalid")
 })
