@@ -1724,8 +1724,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       if (process.env[WINDOWS_INPUT_ENV] !== "1") {
         return record(
-          `not installed: ${WINDOWS_INPUT_ENV} is not 1, so hosted Windows input stays off until a declared ` +
-            "qualification job turns it on (#30723)",
+          `not installed: ${WINDOWS_INPUT_ENV} is not 1, so hosted Windows input is switched off for this run ` +
+            "(windows-measurement windows_input=false, #30723)",
           false,
         )
       }
