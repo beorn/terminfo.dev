@@ -326,6 +326,8 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## Feature Matrix {#matrix}
 
+[Compare two terminals](/compare)
+
 <div class="filters">
   <label>
     Category:
