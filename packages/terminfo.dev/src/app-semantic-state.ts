@@ -1287,9 +1287,16 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
   for (const match of text.matchAll(/([^\n]*)\n/g)) {
     const line = match[0].slice(0, -1)
     const position = /^screen_cursor_position (\d+) (\d+)$/.exec(line)
+    // Screen 5.0.3 reaches the witness cell by relative motion (cursor up, then backspace), never an absolute
+    // position (#33630); a move from an unknown position stays unknown, and the top row stops cursor up.
+    const relative = /^screen_cursor_(up2|forward) (\d+)$/.exec(line)
     if (position) {
       row = Number(position[1])
       column = Number(position[2])
+    } else if (relative) {
+      const count = Number(relative[2])
+      if (relative[1] === "up2") row = row === undefined ? undefined : Math.max(1, row - count)
+      else column = column === undefined ? undefined : column + count
     } else if (line.startsWith("screen_cursor_")) {
       row = undefined
       column = undefined

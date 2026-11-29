@@ -23,6 +23,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import nativeScreen from "./fixtures/screen-sgr-backspace.json"
+import nativeScreenCursorUp from "./fixtures/screen-sgr-cursor-up.json"
 import { extensionsProbes, type AppSemanticReading } from "@terminfo/probe-defs"
 import { replayTermProbeSource } from "../../probe-defs/src/testing/group-harness.ts"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
@@ -1976,6 +1977,17 @@ test.each([
     undefined,
     "sgr.hidden",
     nativeScreen.callLog,
+    "screen",
+  ],
+  // #33630: Screen 5.0.3 reaches the witness cell with cursor-up and backspace rather than an absolute position,
+  // so the scan must follow relative motion or every Screen SGR read ends without phase completion.
+  [
+    "Screen cursor-up before witness",
+    nativeScreenCursorUp.commands,
+    false,
+    undefined,
+    "sgr.hidden",
+    nativeScreenCursorUp.callLog,
     "screen",
   ],
   [
