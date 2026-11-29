@@ -711,6 +711,47 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc22-pointer": [
     { read: "outer-log", command: "The pointer-shape command", control: "the title change sent after it" },
   ],
+  // #33630: rows a multiplexer subject decides from the outer terminal's command record (Screen 5.0.3, @cto 54b531b4,
+  // 04909b3f). Only a record carrying outerCommands takes this read; every other subject keeps its own evidence.
+  "extensions.kitty-graphics": [
+    { read: "outer-log", command: "The Kitty graphics query", control: "the title change sent after it" },
+  ],
+  "extensions.osc701-locale": [
+    { read: "outer-log", command: "The OSC 701 locale query", control: "the title change sent after it" },
+  ],
+  "extensions.osc702-version": [
+    { read: "outer-log", command: "The OSC 702 version query", control: "the title change sent after it" },
+  ],
+  "extensions.osc776-cell-size": [
+    { read: "outer-log", command: "The OSC 776 cell-size query", control: "the title change sent after it" },
+  ],
+  "extensions.osc7770-font-size": [
+    { read: "outer-log", command: "The OSC 7770 font-size query", control: "the title change sent after it" },
+  ],
+  "sgr.underline-color-indexed": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 indexed underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline-color-rgb": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 RGB underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline.color": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 RGB underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline-color-reset": [
+    { read: "outer-log", command: "The SGR 59 underline-colour reset", control: "the title change sent after it" },
+  ],
 }
 
 // ---------------------------------------------------------------------------------------------------------
