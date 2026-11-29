@@ -192,9 +192,9 @@ export function bgraToRgba(bgra: Uint8Array, width: number, height: number): Uin
   }
   const rgba = new Uint8Array(expected)
   for (let i = 0; i < expected; i += 4) {
-    rgba[i] = bgra[i + 2]! // R
-    rgba[i + 1] = bgra[i + 1]! // G
-    rgba[i + 2] = bgra[i]! // B
+    rgba[i] = bgra[i + 2] ?? 0 // R
+    rgba[i + 1] = bgra[i + 1] ?? 0 // G
+    rgba[i + 2] = bgra[i] ?? 0 // B
     rgba[i + 3] = 255 // opaque A
   }
   return rgba
