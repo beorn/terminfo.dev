@@ -10,6 +10,7 @@ import {
   REPLY_AFTER_SENTINEL_NOTE,
   probe,
   replyFailure,
+  readOwnedTitleOrUnavailable,
   notTestedResult,
   declaredUntestableResult,
   NO_SAME_PATH_CONTROL,
@@ -107,6 +108,7 @@ function deviceReplyResult(
     return {
       pass: false,
       response: raw,
+      tests: [{ id: "criterion", status: "probe-todo", reason: refusalNote }],
       observation: {
         outcome: "inconclusive",
         reason: "insufficient-evidence",
@@ -149,13 +151,23 @@ function deviceReplyResult(
     return { ...replyFailure(`${missingReason}; expected ${spec.expected}`), response: raw }
   }
   const da1Frames = spec.da1PrefixReason ? da1OnlyPrefix(raw) : null
+  const detail =
+    da1Frames !== null && spec.da1PrefixReason
+      ? spec.da1PrefixReason(da1Frames)
+      : `${missingReason}; expected ${spec.expected}`
   return {
     pass: false,
     response: raw,
-    ...(da1Frames !== null &&
-      spec.da1PrefixReason && {
-        tests: [{ id: "criterion", status: "probe-invalid" as const, reason: spec.da1PrefixReason(da1Frames) }],
-      }),
+    tests: [
+      {
+        id: "criterion",
+        status:
+          da1Frames !== null || missingReason === "invalid-reply"
+            ? ("probe-invalid" as const)
+            : ("probe-todo" as const),
+        reason: detail,
+      },
+    ],
     observation: { outcome: "inconclusive", reason: missingReason, assertionType: "query_reply" },
   }
 }
@@ -391,7 +403,9 @@ async function titleStackApp(ctx: TermProbeSource): Promise<ProbeCallbackResult>
       ],
     }
   }
-  const before = await read()
+  const initial = await readOwnedTitleOrUnavailable(read)
+  if (!initial.ok) return initial.result
+  const before = initial.title
   const saved = before === "pushed-title" ? "other-pushed-title" : "pushed-title"
   const set = (title: string) => ctx.write(`\x1b]2;${title}\x07`)
   // The fixture sets its own start state instead of depending on probe order: an icon title left by

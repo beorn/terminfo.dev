@@ -14,13 +14,16 @@ import { currentCoverageSentence, currentSupportedShare } from "../../docs/data/
 import { undecidedSplit } from "./undecided-split.ts"
 
 type CurrentColumn = { label: string; contextKey: string; view: SelectedContextSummary }
-type StateToken = "YES" | "NO" | "UNTEST" | "FAIL" | "TODO" | "CONFLICT" | "N/M" | "—"
+type StateToken = "YES" | "NO" | "UNTEST" | "APP-ONLY" | "FAIL" | "TODO" | "CONFLICT" | "N/M" | "—"
 
 const ENVIRONMENT_GROUP_NOTE = "N/M manual by design (catalogue): no automatable probe exists for this feature"
 
 function stateToken(cell: SelectedContextCell | undefined): StateToken {
   if (!cell) {
     return "—"
+  }
+  if (cell.appOnly !== undefined) {
+    return "APP-ONLY"
   }
   // D132 B (#30917): the nine environment positions are recorded PROBE TODO by the catalogue but are
   // manual by design, unscored, and were never measured. They must never read as TODO.
@@ -75,8 +78,9 @@ function CurrentSummary({ column }: { column: CurrentColumn }): React.ReactEleme
       <Text color="$muted">context {column.contextKey}</Text>
       <Text>Contributing runs: {view.contributingRunIds.join(", ") || "none; no emitted evidence"}</Text>
       <Text>
-        {currentSupportedShare(view)} · {currentCoverageSentence(view, view.catalogIds)} · {undecidedSplit(view.counts)}{" "}
-        · {view.complete ? "result coverage complete" : "result coverage incomplete"}
+        {currentSupportedShare(view)} · {currentCoverageSentence(view, view.catalogIds)} · {undecidedSplit(view.counts)}
+        {(view.counts["app-only"] ?? 0) > 0 ? ` · ${view.counts["app-only"]} app only` : ""} ·{" "}
+        {view.complete ? "result coverage complete" : "result coverage incomplete"}
       </Text>
       {view.attempts.map((entry) => (
         <Text key={entry.runId} color="$muted">
@@ -112,7 +116,7 @@ function FeatureMatrix({
       </Text>
       <Text color="$muted">
         YES Supported · NO Unsupported · UNTEST Untestable · TODO PROBE TODO · FAIL PROBE INVALID · CONFLICT PROBE
-        CONFLICT · N/M manual by design (catalogue), NOT MEASURED
+        CONFLICT · N/M manual by design (catalogue), NOT MEASURED · APP-ONLY App only (library excluded)
       </Text>
       {groups.map((group) => (
         <Box key={group[0]?.label} flexDirection="column" marginBottom={1}>
@@ -180,9 +184,11 @@ export function CensusReport({
           const replyFailureNote =
             replyFailure !== undefined ? replyFailureSentence(id, replyFailure, cell?.origin.runId) : undefined
           const note =
-            isEnvironmentGroup(id) && cell?.result.status === "probe-todo"
-              ? ENVIRONMENT_GROUP_NOTE
-              : [conflict, cell?.result.reason, replyFailureNote].filter((value) => value !== undefined).join("; ")
+            cell?.appOnly !== undefined
+              ? `App only: ${cell.appOnly.reason}`
+              : isEnvironmentGroup(id) && cell?.result.status === "probe-todo"
+                ? ENVIRONMENT_GROUP_NOTE
+                : [conflict, cell?.result.reason, replyFailureNote].filter((value) => value !== undefined).join("; ")
           if (!note) {
             return []
           }

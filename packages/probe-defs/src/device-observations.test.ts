@@ -315,9 +315,12 @@ describe("device query observations", () => {
     expect(stored.tests).toMatchObject([{ id: "criterion", status: "probe-invalid", reason: named }])
     expect(JSON.stringify(stored)).not.toContain("callback defect")
 
-    // Bytes that are not all DA1-shaped ahead of the fence keep today's unnamed inconclusive.
+    // #39486: non-DA1 bytes ahead of the fence supply an explicit named test row instead of hitting writer default.
     const mixed = await da3.terminal(terminal("\x1b[12;20R" + terminalApp, "sentinel", { atMs: 2, graceMs: 250 }))
-    expect(mixed.tests).toBeUndefined()
+    expect(mixed.tests).toEqual([
+      { id: "criterion", status: "probe-todo", reason: expect.stringContaining("no-response; expected") },
+    ])
+    expect(JSON.stringify(record(mixed))).not.toContain("callback defect")
 
     const silent = await da3.terminal(terminal(terminalApp, "sentinel", { atMs: 2, graceMs: 250 }))
     expect(silent.observation).toMatchObject({ outcome: "inconclusive", reason: "fenced-silence" })
@@ -1675,3 +1678,59 @@ test.each(geometryReplies)(
     expect(noControl.observation).toBeUndefined()
   },
 )
+
+test("device.ts refusal without notSetReason supplies explicit probe-todo test row and never hits writer default (#39486)", async () => {
+  const xtgettcap = callback("device.xtgettcap")
+  const result = await xtgettcap.terminal(terminal("\x1bP0+r\x1b\\", "reply"))
+  expect(result.observation).toMatchObject({ outcome: "inconclusive", reason: "insufficient-evidence" })
+  expect(result.tests).toEqual([
+    {
+      id: "criterion",
+      status: "probe-todo",
+      reason: expect.stringContaining("Requested setting or name refused"),
+    },
+  ])
+  const stored = recordExecutedProbe({
+    featureId: "device.xtgettcap",
+    attempt: { scope: "probe", startedAt: "2026-11-29T12:00:00.000Z" },
+    rawReplyRef: "device.xtgettcap",
+    ...(result.observation && { observation: { ...result.observation, featureId: "device.xtgettcap" } }),
+    assertions: [],
+    ...(result.tests && { tests: result.tests }),
+  })
+  expect(stored.status).toBe("probe-todo")
+  expect(stored.reason).not.toContain("writer default")
+})
+
+test("titleStackApp grades Hosted Darwin title read absence as probe-todo and OSC 2 control mismatch as probe-invalid (#39486)", async () => {
+  const push = callback("device.xtwinops-22")
+  const unavailable = await push.terminal({
+    write: () => {},
+    readTitle: async () => {
+      throw new Error("Hosted Darwin title read does not use System Events")
+    },
+  } as unknown as TermProbeSource)
+  expect(unavailable.tests).toEqual([
+    { id: "criterion", status: "probe-todo", reason: "Hosted Darwin title read does not use System Events" },
+  ])
+
+  vi.useFakeTimers()
+  let settled = false
+  const running = push
+    .terminal({
+      write: () => {},
+      readTitle: async () => "stuck-title",
+    } as unknown as TermProbeSource)
+    .finally(() => {
+      settled = true
+    })
+  try {
+    while (!settled) await vi.advanceTimersByTimeAsync(50)
+  } finally {
+    vi.useRealTimers()
+  }
+  const inert = await running
+  expect(inert.tests).toEqual([
+    { id: "criterion", status: "probe-invalid", reason: "Owned title reader failed the OSC 2 controls" },
+  ])
+})

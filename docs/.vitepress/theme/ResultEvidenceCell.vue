@@ -12,7 +12,7 @@ import { describeTracePanes, readCellTrace, type LoadedCellTrace } from "../../d
 import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
-import { DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
+import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -121,11 +121,15 @@ const status = computed(() =>
 const blank = computed(() => status.value === NO_RESULT_STATUS)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
+const isAppOnly = computed(
+  () => effectiveStatus.value === APP_ONLY || Boolean(props.cell && "appOnly" in props.cell && props.cell.appOnly),
+)
 
 const STATUS_WORD: Record<string, string> = {
   supported: "Supported",
   unsupported: "Unsupported",
   untestable: "Untestable",
+  [APP_ONLY]: "App only",
   "probe-todo": "To do",
   "probe-invalid": "Invalid",
   "probe-conflict": "Conflicting",
@@ -193,6 +197,7 @@ const showShots = computed(
   () =>
     !blank.value &&
     !isUntestable.value &&
+    !isAppOnly.value &&
     !derived.value &&
     (hasObservedPicture.value || Boolean(expectedIllustration.value)),
 )
@@ -315,6 +320,7 @@ const pillLabel = computed(() => {
 
 const pillIcon = computed(() => {
   if (blank.value) return "◌"
+  if (isAppOnly.value) return status.value.icon
   if (status.value.tone === "no") return "✕"
   if (status.value.tone === "ungraded") return "!"
   return status.value.icon
@@ -393,7 +399,7 @@ async function loadEvidence(): Promise<void> {
   if (evidenceLoading.value || cellTrace.value) return
   const version = sourceRun.value
   const cell = props.cell
-  if (!version || !cell || ("declared" in cell && cell.declared)) return
+  if (!version || !cell || ("declared" in cell && cell.declared) || isAppOnly.value) return
   const traceReceipt = version.trace
   if (!traceReceipt) {
     if (!props.inline) repositionPreview()
@@ -718,7 +724,9 @@ onBeforeUnmount(() => {
       <span v-for="detail in who.details" :key="detail">· {{ detail }}</span>
     </div>
 
-    <p v-if="blank || isUntestable || isDiffers" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
+    <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
+      {{ evidenceError || cardModel.closing }}
+    </p>
     <p v-else-if="derived" class="rc-answer">
       Unsupported because
       <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
@@ -1051,7 +1059,7 @@ onBeforeUnmount(() => {
           <span v-for="detail in who.details" :key="detail">· {{ detail }}</span>
         </div>
 
-        <p v-if="isUntestable || isDiffers" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
+        <p v-if="isUntestable || isDiffers || isAppOnly" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
         <p v-else-if="derived" class="rc-answer">
           Unsupported because
           <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
