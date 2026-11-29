@@ -93,14 +93,20 @@ function createComposedFixture(root: string): { fixture: string; git: (...args: 
   // REPO_ROOT may itself be a detached checkout (a submodule at a shared-main pin): cloning it
   // then prints git's detached-HEAD advice on stderr, which execFileSync inherits and the Vitest
   // output gate rejects. `advice.detachedHead=false` keeps the clone quiet in both states.
-  execFileSync("git", ["-c", "advice.detachedHead=false", "clone", "--shared", "--quiet", REPO_ROOT, fixture], {
-    encoding: "utf8",
-  })
+  execFileSync(
+    "git",
+    ["-c", "advice.detachedHead=false", "clone", "--shared", "--quiet", "--sparse", REPO_ROOT, fixture],
+    {
+      encoding: "utf8",
+    },
+  )
+  const git = (...args: string[]): string =>
+    execFileSync("git", args, { cwd: fixture, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  // The fixture builds the collector from source. The retained capture corpus is unused.
+  git("sparse-checkout", "set", "--no-cone", "/*", "!/content/artifacts/")
   symlinkSync(join(REPO_ROOT, "node_modules"), join(fixture, "node_modules"))
   const pkgNodeModules = join(REPO_ROOT, "packages", "terminfo.dev", "node_modules")
   if (existsSync(pkgNodeModules)) symlinkSync(pkgNodeModules, join(fixture, "packages", "terminfo.dev", "node_modules"))
-  const git = (...args: string[]): string =>
-    execFileSync("git", args, { cwd: fixture, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   git("config", "user.email", "fixture@example.invalid")
   git("config", "user.name", "fixture")
   for (const relativePath of WORKTREE_SYNC_FILES) {
@@ -115,7 +121,6 @@ function createComposedFixture(root: string): { fixture: string; git: (...args: 
   return { fixture, git }
 }
 
-// This case also clones the full content tree; allow the same cold-fixture budget as the composed build below.
 it("refuses dirty collector sources before building a CLI bundle", () => {
   const root = mkdtempSync(join(tmpdir(), "terminfo-dirty-tree-"))
   try {
@@ -134,7 +139,7 @@ it("refuses dirty collector sources before building a CLI bundle", () => {
  * the build derives the suite in memory without writing content/suites/<probeHash>.json, emits a
  * live-identity receipt without manifestSha256 or suiteState, and both launchers accept it and
  * verify the bundle's reported suite hash against the receipt.
- * Allow a cold clone/build of the full content tree and launcher subprocesses on a busy CI worker.
+ * Allow a cold fixture checkout, collector build and launcher subprocesses on a busy CI worker.
  */
 it("stays green on a composed tree and records the live suite identity that the launchers accept", () => {
   const root = mkdtempSync(join(tmpdir(), "terminfo-composed-tree-"))
