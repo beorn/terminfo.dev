@@ -55,11 +55,11 @@ jobs:
         run: |
           set -euo pipefail
           if ! jq -e '
-            if any(.include[]; .id == "vscode" or .id == "tabby") then
-              . == {"include":[{"id":"vscode"}]} or . == {"include":[{"id":"tabby"}]}
+            if any(.include[]; .id == "vscode" or .id == "tabby" or .id == "conemu") then
+              . == {"include":[{"id":"vscode"}]} or . == {"include":[{"id":"tabby"}]} or . == {"include":[{"id":"conemu"}]}
             else true end
           ' <<< "$CONTEXT_MATRIX" >/dev/null; then
-            echo "Application qualification requires exactly one vscode or tabby matrix row" >&2
+            echo "Application qualification requires exactly one vscode, tabby or conemu matrix row" >&2
             exit 1
           fi
           APPARATUS="$RUNNER_TEMP/hosted-apparatus"
@@ -112,32 +112,42 @@ jobs:
             sha256sum "$1" | awk '{sub(/^\\/, "", $1); print tolower($1)}'
           }
           case "$APP_ID" in
-            vscode|tabby)
-              ZIP="$RUNNER_TEMP/$APP_ID.zip"
+            vscode|tabby|conemu)
+              ARCHIVE="$RUNNER_TEMP/$APP_ID.zip"
               APP="$RUNNER_TEMP/$APP_ID"
               if [[ "$APP_ID" == vscode ]]; then
                 VERSION=1.148.0
                 EXPECTED_SHA=56ee0e1f9bd36c55c84bfc435971c9a95802a80197f7cc13c009bf686187abc7
                 URL="https://update.code.visualstudio.com/${VERSION}/win32-x64-archive/stable"
                 EXE=Code.exe
-              else
+              elif [[ "$APP_ID" == tabby ]]; then
                 VERSION=1.0.238
                 EXPECTED_SHA=56de045fbb5a74d586903367d3f7227276d538281b0068d8132de3318cdd5019
                 URL="https://github.com/Eugeny/tabby/releases/download/v${VERSION}/tabby-${VERSION}-portable-x64.zip"
                 EXE=Tabby.exe
+              else
+                VERSION=23.07.24
+                EXPECTED_SHA=2a9b98ebecaede62665ef427b05b3a5ccdac7bd3202414fc0f4c10825b4f4ea2
+                URL="https://github.com/ConEmu/ConEmu/releases/download/v${VERSION}/ConEmuPack.230724.7z"
+                ARCHIVE="$RUNNER_TEMP/conemu.7z"
+                EXE=ConEmu64.exe
               fi
-              curl --fail --silent --show-error --location "$URL" --output "$ZIP"
-              ACTUAL_SHA="$(sha256_file "$ZIP")"
+              curl --fail --silent --show-error --location "$URL" --output "$ARCHIVE"
+              ACTUAL_SHA="$(sha256_file "$ARCHIVE")"
               if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
                 echo "$APP_ID ${VERSION} archive SHA256 was $ACTUAL_SHA; expected $EXPECTED_SHA" >&2
                 exit 1
               fi
-              WIN_ZIP="$(cygpath -w "$ZIP")"
-              WIN_APP="$(cygpath -w "$APP")"
-              powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$WIN_ZIP' -DestinationPath '$WIN_APP'"
+              if [[ "$APP_ID" == conemu ]]; then
+                7z x "$ARCHIVE" -o"$APP" -y > "$RUNNER_TEMP/measurement-artifacts/conemu-extract.log"
+              else
+                WIN_ZIP="$(cygpath -w "$ARCHIVE")"
+                WIN_APP="$(cygpath -w "$APP")"
+                powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$WIN_ZIP' -DestinationPath '$WIN_APP'"
+              fi
               EXE_CANDIDATES="$(find "$APP" -maxdepth 3 -type f -iname "$EXE" -print)"
               if [[ -z "$EXE_CANDIDATES" || "$EXE_CANDIDATES" == *$'\n'* ]]; then
-                echo "Expected exactly one $EXE in the pinned $APP_ID ZIP" >&2
+                echo "Expected exactly one $EXE in the pinned $APP_ID archive" >&2
                 exit 1
               fi
               WIN_EXE="$(cygpath -w "$EXE_CANDIDATES")"
@@ -255,7 +265,7 @@ jobs:
           esac
 
       - name: Launch, emit the receipt, and collect as the last mutating step
-        if: matrix.id != 'vscode' && matrix.id != 'tabby'
+        if: matrix.id != 'vscode' && matrix.id != 'tabby' && matrix.id != 'conemu'
         id: collect
         env:
           APP_ID: ${{ matrix.id }}
@@ -421,7 +431,7 @@ jobs:
           exit 1
 
       - name: Qualify the owned application terminal
-        if: matrix.id == 'vscode' || matrix.id == 'tabby'
+        if: matrix.id == 'vscode' || matrix.id == 'tabby' || matrix.id == 'conemu'
         env:
           APP_ID: ${{ matrix.id }}
         run: |

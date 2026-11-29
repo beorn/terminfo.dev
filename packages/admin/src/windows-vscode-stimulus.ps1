@@ -1,11 +1,22 @@
 $ErrorActionPreference = 'Stop'
 $RunId = $env:TERMINFO_RUN_ID
 $RunDirectory = $env:TERMINFO_EDITOR_RUN_DIRECTORY
+$ConEmu = $env:TERMINFO_QUALIFICATION_APP -ceq 'conemu'
 if ($RunId -cnotmatch '^[a-f0-9]{32}$' -or -not [System.IO.Path]::IsPathRooted($RunDirectory)) {
-    throw 'VS Code PowerShell requires a Terminfo run id and an absolute run directory'
+    throw 'The qualification PowerShell requires a Terminfo run id and an absolute run directory'
 }
 
 function Write-Marker([System.ConsoleColor] $Color) {
+    if ($ConEmu) {
+        $Escape = [char]27
+        $Rgb = if ($Color -eq [System.ConsoleColor]::DarkMagenta) { '163;35;84' } else { '24;136;71' }
+        $Text = "$Escape[2J"
+        foreach ($Row in 1..4) {
+            $Text += "${Escape}[${Row};1H${Escape}[48;2;${Rgb}m" + (' ' * 40) + "$Escape[0m"
+        }
+        [Console]::Write($Text + "$Escape[6;1HTERMINFO $RunId")
+        return
+    }
     [Console]::BackgroundColor = [System.ConsoleColor]::Black
     [Console]::Clear()
     [Console]::SetCursorPosition(0, 0)
@@ -24,8 +35,16 @@ function Write-Receipt([string] $Phase) {
         pid = $PID
         phase = $Phase
         at = [DateTime]::UtcNow.ToString('o')
-    } | ConvertTo-Json -Compress
-    [System.IO.File]::WriteAllText("$file.tmp", $body)
+    }
+    if ($ConEmu) {
+        $body.conemu = @{
+            ansi = $env:ConEmuANSI
+            guiPid = $env:ConEmuPID
+            hwnd = $env:ConEmuHWND
+            serverPid = $env:ConEmuServerPID
+        }
+    }
+    [System.IO.File]::WriteAllText("$file.tmp", ($body | ConvertTo-Json -Compress))
     [System.IO.File]::Move("$file.tmp", $file)
 }
 

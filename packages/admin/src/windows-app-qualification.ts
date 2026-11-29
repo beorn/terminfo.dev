@@ -26,8 +26,13 @@ import { loadWin32InputOs } from "../../terminfo.dev/src/windows-user32.ts"
 
 const colors = { before: [163, 35, 84], after: [24, 136, 71] } as const
 const requiredPixels = 256
-type AppId = "vscode" | "tabby"
-type MarkerReceipt = { runId: string; pid: number; phase: string }
+type AppId = "vscode" | "tabby" | "conemu"
+type MarkerReceipt = {
+  runId: string
+  pid: number
+  phase: string
+  conemu?: { ansi: string; guiPid: string; hwnd: string; serverPid: string }
+}
 type Run = ReturnType<typeof createProbeRun>
 async function readReceipt<T>(path: string, timeout: number, check?: () => void): Promise<T> {
   const deadline = Date.now() + timeout
@@ -92,6 +97,30 @@ function prepareTabby(run: Run, executable: string, powerShell: string) {
   return { args: ["open", run.directory], env: process.env }
 }
 
+function prepareConEmu(run: Run, powerShell: string) {
+  return {
+    args: [
+      "-basic",
+      "-nosingle",
+      "-noupdate",
+      "-run",
+      powerShell,
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      run.scriptPath,
+    ],
+    env: {
+      ...process.env,
+      TERMINFO_RUN_ID: run.id,
+      TERMINFO_EDITOR_RUN_DIRECTORY: run.directory,
+      TERMINFO_QUALIFICATION_APP: "conemu",
+    },
+  }
+}
+
 async function qualify(appId: AppId, executable: string, out: string): Promise<void> {
   if (process.platform !== "win32" || !isAbsolute(executable) || !isAbsolute(out)) {
     throw new Error("Windows application qualification requires absolute executable and artifact paths on Windows")
@@ -108,7 +137,12 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
   copyFileSync(new URL("./windows-vscode-stimulus.ps1", import.meta.url), run.scriptPath)
   const archive = await readReceipt<{ version: string }>(join(out, `${appId}-archive.json`), 1_000)
   if (!/^\d+\.\d+\.\d+$/.test(archive.version)) throw new Error(`Invalid ${appId} archive version`)
-  const prepared = appId === "vscode" ? prepareVsCode(run) : prepareTabby(run, executable, powerShell)
+  const prepared =
+    appId === "vscode"
+      ? prepareVsCode(run)
+      : appId === "tabby"
+        ? prepareTabby(run, executable, powerShell)
+        : prepareConEmu(run, powerShell)
 
   const requiredEnvironment = new Set([
     "APPDATA",
@@ -124,6 +158,8 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
     "USERPROFILE",
     "WINDIR",
     "TERMINFO_RUN_ID",
+    "TERMINFO_EDITOR_RUN_DIRECTORY",
+    "TERMINFO_QUALIFICATION_APP",
     "TERMINFO_TERM_FEATURES_LAUNCH",
   ])
   const environment = Object.fromEntries(
@@ -225,13 +261,13 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
         `The observed integrated shell must descend from the owned ${appId} process: ${JSON.stringify(shellChain)}`,
       )
     }
-    if (appId === "tabby") {
+    if (appId !== "vscode") {
       const ownedShells = processTable.filter(
         (row) => row.comm.toLowerCase() === "powershell.exe" && ownsProcess(row.pid),
       )
-      write("tabby-shell.json", { runId: run.id, shellId, ownedShells })
+      write(`${appId}-shell.json`, { runId: run.id, shellId, ownedShells })
       if (ownedShells.length !== 1 || ownedShells[0]?.pid !== shellId) {
-        throw new Error(`Expected one marker-writing PowerShell under Tabby, found ${JSON.stringify(ownedShells)}`)
+        throw new Error(`Expected one marker-writing PowerShell under ${appId}, found ${JSON.stringify(ownedShells)}`)
       }
     }
     const observedShell = queryWindowsProcessExecutablePath(shellId)
@@ -277,6 +313,20 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
       await sleep(300)
     }
     const { hwnd } = os.foreground()
+    if (appId === "conemu") {
+      const receipt = earlyMarker.conemu
+      write("conemu-ansi.json", receipt ?? null)
+      if (
+        !receipt ||
+        receipt.ansi !== "ON" ||
+        Number(receipt.guiPid) !== editorPid ||
+        !/^0x[0-9a-f]+$/i.test(receipt.hwnd) ||
+        BigInt(receipt.hwnd) !== hwnd ||
+        !shellChain.some(({ pid }) => pid === Number(receipt.serverPid))
+      ) {
+        throw new Error(`ConEmu's shell metadata did not match the owned ANSI surface: ${JSON.stringify(receipt)}`)
+      }
+    }
     const rect = os.clientFrame(hwnd)
     const screen = os.virtualScreen()
     if (
@@ -394,7 +444,7 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
     write(`${appId}-qualification.json`, {
       status: "passed",
       runId: run.id,
-      app: activation?.app ?? { name: "Tabby", version: archive.version },
+      app: activation?.app ?? { name: appId === "conemu" ? "ConEmu" : "Tabby", version: archive.version },
       editorPid,
       shellId,
       hwnd: String(hwnd),
@@ -416,7 +466,7 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
 }
 
 const [appId, executable, out] = process.argv.slice(2)
-if ((appId !== "vscode" && appId !== "tabby") || !executable || !out) {
+if ((appId !== "vscode" && appId !== "tabby" && appId !== "conemu") || !executable || !out) {
   throw new Error("The Windows workflow must supply a supported app, executable and artifact directory")
 }
 try {

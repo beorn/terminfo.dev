@@ -30,6 +30,29 @@ const BUN = process.versions.bun
 
 const root = join(import.meta.dirname, "..")
 
+test("the Windows workflow admits ConEmu only as an isolated qualification", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; if?: string; run?: string }[]
+  const guard = steps[0]?.run?.split('APPARATUS="')[0]
+  expect(guard).toContain("CONTEXT_MATRIX")
+  for (const [ids, status] of [
+    [["conemu"], 0],
+    [["conemu", "mintty"], 1],
+  ] as const) {
+    const context = JSON.stringify({ include: ids.map((id) => ({ id })) })
+    const result = spawnSync("bash", ["-c", guard!], {
+      env: { ...process.env, CONTEXT_MATRIX: context },
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(status)
+  }
+  const collect = steps.find((step) => step.id === "collect")?.if
+  const qualify = steps.find((step) => step.run?.includes("windows-app-qualification.ts"))?.if
+  const context = { matrix: { id: "conemu" } }
+  expect(runInNewContext(collect!, context)).toBe(false)
+  expect(runInNewContext(qualify!, context)).toBe(true)
+})
+
 // #33321: macOS Bash 3.2 failed on unmatched apostrophes in command-substitution JS comments.
 // Paired quotes in ITERM_STARTUP already worked; this checks comment-local imbalance, not all quotes.
 // Local Bash 5 accepts the broken comments, so syntax-only checks here missed the hosted failure.
