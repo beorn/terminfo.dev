@@ -52,42 +52,39 @@ export function attachRetainedPixels(frame: ObservationFrame | undefined): void 
   if (frame === undefined || frame.kind === "text-cells") return
   const rendering = frame.rendering
   const rectangle = frame.regionRectangle
-  if (rendering === undefined || rectangle === undefined || rendering.rgb !== undefined) return
-  if (!Object.isExtensible(rendering)) return
+  if (rendering === undefined || rectangle === undefined || !Object.isExtensible(rendering)) return
+  const needsRgb = !Object.hasOwn(rendering, "rgb")
+  const needsCoverage = !Object.hasOwn(rendering, "coverage")
+  if (!needsRgb && !needsCoverage) return
   const ref = frame.ref
   let settled: RetainedCropPixels | undefined
   let attempted = false
-  Object.defineProperty(rendering, "rgb", {
-    enumerable: false,
-    configurable: true,
-    get() {
-      if (!attempted) {
-        attempted = true
-        try {
-          if (retainedSource === undefined) {
-            throw new RetainedPixelRefusal(
-              "png-missing",
-              `no retained pixel source is installed in this process, so the crop ${ref} names cannot be read`,
-            )
-          }
-          settled = retainedSource.crop(ref, rectangle)
-        } catch (error) {
-          refusals.set(
-            rendering,
-            error instanceof RetainedPixelRefusal
-              ? `${error.code}: ${error.message}`
-              : `crop-refused: ${error instanceof Error ? error.message : String(error)}`,
-          )
-        }
+  // Either array can be the first read. Resolve the crop once and share its result or refusal.
+  const readPixels = (): RetainedCropPixels | undefined => {
+    if (attempted) return settled
+    attempted = true
+    try {
+      if (retainedSource === undefined) {
+        throw new RetainedPixelRefusal(
+          "png-missing",
+          `no retained pixel source is installed in this process, so the crop ${ref} names cannot be read`,
+        )
       }
-      if (settled === undefined) return undefined
-      const pixels = settled
-      // A read that succeeded settles both facts, so the second read is a plain one.
-      Object.defineProperty(rendering, "coverage", { value: pixels.coverage, enumerable: false, configurable: true })
-      Object.defineProperty(rendering, "rgb", { value: pixels.rgb, enumerable: false, configurable: true })
-      return pixels.rgb
-    },
-  })
+      settled = retainedSource.crop(ref, rectangle)
+    } catch (error) {
+      refusals.set(
+        rendering,
+        error instanceof RetainedPixelRefusal
+          ? `${error.code}: ${error.message}`
+          : `crop-refused: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return settled
+  }
+  if (needsRgb) Object.defineProperty(rendering, "rgb", { get: () => readPixels()?.rgb, configurable: true })
+  if (needsCoverage) {
+    Object.defineProperty(rendering, "coverage", { get: () => readPixels()?.coverage, configurable: true })
+  }
 }
 
 /** The named reason this frame's retained crop could not be read, once something tried. */
