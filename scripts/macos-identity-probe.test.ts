@@ -390,7 +390,8 @@ test("iTerm startup records window and transfer consent policies before launch a
   if (!startup) throw new Error("iTerm startup script missing")
   const bundle = "/Applications/iTerm.app"
   const command = "--command=/bin/bash /tmp/space\\ path/collect.command"
-  const run = (overrides: Record<number, object> = {}) => {
+  const runId = "0123456789abcdef0123456789abcdef"
+  const run = (overrides: Record<number, object> = {}, launchRunId: string = runId) => {
     const results = [
       { status: 0, stdout: "com.googlecode.iterm2\n" },
       { status: 0, stdout: "3.6.11\n" },
@@ -402,6 +403,7 @@ test("iTerm startup records window and transfer consent policies before launch a
       { status: 0, stdout: "" },
       { status: 0, stdout: "" },
       { status: 0, stdout: "" },
+      { status: 1, stdout: "" },
       { status: 0, stdout: "" },
     ]
     const spawnSync = vi.fn((_file, _args, _options) => ({
@@ -412,7 +414,7 @@ test("iTerm startup records window and transfer consent policies before launch a
     const stdout = { write: vi.fn() }
     const execute = () =>
       new Function("require", "process", startup)(() => ({ spawnSync }), {
-        argv: ["node", "-", bundle, command],
+        argv: ["node", "-", bundle, command, launchRunId],
         stdout,
         stderr: { write: vi.fn() },
       })
@@ -442,7 +444,21 @@ test("iTerm startup records window and transfer consent policies before launch a
       "/usr/bin/defaults",
       ["write", "com.googlecode.iterm2", "Default Bookmark Guid", "-string", "terminfo-measure-0001"],
     ],
-    ["/usr/bin/open", ["-a", bundle, "--args", command]],
+    // #38933: a running iTerm2 is refused immediately before the open that carries this run's marker.
+    ["/usr/bin/pgrep", ["-x", "iTerm2"]],
+    [
+      "/usr/bin/open",
+      [
+        "-a",
+        bundle,
+        "--env",
+        `TERMINFO_TERM_FEATURES_LAUNCH=${runId}`,
+        "--env",
+        `TERMINFO_RUN_ID=${runId}`,
+        "--args",
+        command,
+      ],
+    ],
   ])
   // The retained launch log must disclose the configured permission state.
   const policies = success.stdout.write.mock.calls.map(([line]) => JSON.parse(line)).slice(6, 10)
@@ -469,7 +485,7 @@ test("iTerm startup records window and transfer consent policies before launch a
     },
   ])
   expect(success.spawnSync.mock.calls.map(([, , options]) => options)).toEqual([
-    ...Array.from({ length: 10 }, () =>
+    ...Array.from({ length: 11 }, () =>
       expect.objectContaining({ timeout: 5000, killSignal: "SIGKILL", maxBuffer: 262144 }),
     ),
     expect.objectContaining({ timeout: 10000, killSignal: "SIGKILL", maxBuffer: 262144 }),
@@ -496,11 +512,17 @@ test("iTerm startup records window and transfer consent policies before launch a
     [8, { status: null, signal: "SIGKILL", error: new Error("timed out") }, "scrollback clear policy"],
     [9, { status: 1 }, "default profile"],
     [9, { status: null, signal: "SIGKILL", error: new Error("timed out") }, "default profile"],
-    [10, { status: 1 }, "open"],
-    [10, { status: null, signal: "SIGKILL", error: new Error("timed out") }, "open"],
+    [10, { status: 0, stdout: "123" }, "running immediately before open"],
+    [10, { status: 2 }, "pgrep before open"],
+    [11, { status: 1 }, "open"],
+    [11, { status: null, signal: "SIGKILL", error: new Error("timed out") }, "open"],
   ] as const) {
     const failure = run({ [index]: result })
     expect(failure.execute).toThrow(diagnostic)
     expect(failure.spawnSync).toHaveBeenCalledTimes(index + 1)
   }
+  // #38933: without a receipt run id there is no marker to carry, so the open is refused, never made plain.
+  const noRunId = run({}, "")
+  expect(noRunId.execute).toThrow("iTerm2 clean-launch marker: no receipt run id")
+  expect(noRunId.spawnSync).toHaveBeenCalledTimes(10)
 })
