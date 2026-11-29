@@ -27,6 +27,17 @@ const requiredPixels = 256
 const captureScreen = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FrameCapture {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+}
+'@
+if ([FrameCapture]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) {
+    throw 'The screen capture process could not select physical desktop coordinates'
+}
 $x, $y, $w, $h = $env:TERMINFO_FRAME_RECT.Split(',') | ForEach-Object { [int]$_ }
 $bitmap = [System.Drawing.Bitmap]::new($w, $h, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
 try {
@@ -51,12 +62,25 @@ async function readReceipt<T>(path: string, timeout: number): Promise<T> {
   throw new Error(`Timed out waiting for ${path}`)
 }
 
-function countColor(pixels: Uint8Array, [r, g, b]: readonly [number, number, number]): number {
+function matchingPixels(
+  pixels: Uint8Array,
+  color: readonly [number, number, number],
+  accepts: (index: number) => boolean = () => true,
+): number {
+  const view = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength)
   let count = 0
-  for (let i = 0; i < pixels.length; i += 4) {
-    if (Math.abs(pixels[i]! - r) <= 2 && Math.abs(pixels[i + 1]! - g) <= 2 && Math.abs(pixels[i + 2]! - b) <= 2) count++
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    if (hasColor(view, i, color) && accepts(i)) count++
   }
   return count
+}
+
+function hasColor(view: DataView, index: number, [r, g, b]: readonly [number, number, number]): boolean {
+  return (
+    Math.abs(view.getUint8(index) - r) <= 2 &&
+    Math.abs(view.getUint8(index + 1) - g) <= 2 &&
+    Math.abs(view.getUint8(index + 2) - b) <= 2
+  )
 }
 
 async function qualify(executable: string, out: string): Promise<void> {
@@ -75,7 +99,10 @@ async function qualify(executable: string, out: string): Promise<void> {
   copyFileSync(new URL("./windows-vscode-stimulus.ps1", import.meta.url), run.scriptPath)
   const prepared = prepareCliLaunch("com.microsoft.VSCode", run)
   const settingsPath = join(prepared.marker.value, "User", "settings.json")
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"))
+  const settings: unknown = JSON.parse(readFileSync(settingsPath, "utf8"))
+  if (typeof settings !== "object" || settings === null || Array.isArray(settings)) {
+    throw new Error("The private VS Code fixture settings must be an object")
+  }
   writeFileSync(
     settingsPath,
     JSON.stringify({
@@ -142,6 +169,12 @@ async function qualify(executable: string, out: string): Promise<void> {
       throw new Error("VS Code activation belongs to a different run")
     }
     write("editor-activation.json", activation)
+    type MarkerReceipt = { runId: string; pid: number; phase: string }
+    // The activation is published before createTerminal. The marker proves shell startup completed.
+    const earlyMarker = await readReceipt<MarkerReceipt>(join(run.directory, "before.json"), 60_000)
+    if (earlyMarker.runId !== run.id || earlyMarker.phase !== "before" || !Number.isSafeInteger(earlyMarker.pid)) {
+      throw new Error("The initial PowerShell marker belongs to a different run")
+    }
     const nonce = randomUUID()
     const requestedAt = Date.now()
     writeFileSync(
@@ -174,9 +207,11 @@ async function qualify(executable: string, out: string): Promise<void> {
       reply.extensionPid !== activation.extensionPid ||
       reply.status !== "observed" ||
       !reply.terminal.processId.present ||
-      !shellId
-    )
+      !shellId ||
+      shellId !== earlyMarker.pid
+    ) {
       throw new Error("The owned editor did not attest exactly one integrated shell process")
+    }
     write("editor-shell.json", reply)
     const processTable = readWindowsProcessTable()
     const shellChain = windowsProcessAncestry(processTable, shellId)
@@ -201,8 +236,30 @@ async function qualify(executable: string, out: string): Promise<void> {
     const os = loadWin32InputOs()
     const focusDeadline = Date.now() + 15_000
     while (os.foreground().pid !== editorPid) {
-      if (Date.now() >= focusDeadline) throw new Error(`VS Code pid ${editorPid} never owned the foreground window`)
-      await sleep(100)
+      const observed = os.foreground()
+      if (Date.now() >= focusDeadline) {
+        write("foreground-refusal.json", { ...observed, hwnd: String(observed.hwnd), desktop: os.desktops() })
+        throw new Error(`VS Code pid ${editorPid} never owned the foreground window`)
+      }
+      const handle = execFileSync(
+        powerShell,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "(Get-Process -Id ([int]$env:TERMINFO_EDITOR_PID) -ErrorAction Stop).MainWindowHandle.ToInt64()",
+        ],
+        {
+          env: { ...environment, TERMINFO_EDITOR_PID: String(editorPid) },
+          encoding: "utf8",
+          windowsHide: true,
+          timeout: 5_000,
+        },
+      ).trim()
+      if (!/^[0-9]+$/.test(handle)) throw new Error(`Invalid owned VS Code window handle: ${handle}`)
+      const ownedHwnd = BigInt(handle)
+      if (ownedHwnd !== 0n && os.rootOf(ownedHwnd) === ownedHwnd) os.setForeground(ownedHwnd)
+      await sleep(300)
     }
     const { hwnd } = os.foreground()
     const rect = os.clientFrame(hwnd)
@@ -216,8 +273,9 @@ async function qualify(executable: string, out: string): Promise<void> {
       rect.y < screen.y ||
       rect.x + rect.width > screen.x + screen.width ||
       rect.y + rect.height > screen.y + screen.height
-    )
+    ) {
       throw new Error(`The owned VS Code client is outside the capture desktop: ${JSON.stringify(rect)}`)
+    }
     const checkWindow = () => {
       const foreground = os.foreground()
       if (
@@ -231,10 +289,7 @@ async function qualify(executable: string, out: string): Promise<void> {
     const frames = []
     const powershellCode = Buffer.from(captureScreen, "utf16le").toString("base64")
     for (const phase of ["before", "after"] as const) {
-      const receipt = await readReceipt<{ runId: string; pid: number; phase: string }>(
-        join(run.directory, `${phase}.json`),
-        20_000,
-      )
+      const receipt = await readReceipt<MarkerReceipt>(join(run.directory, `${phase}.json`), 20_000)
       if (receipt.runId !== run.id || receipt.pid !== shellId || receipt.phase !== phase) {
         throw new Error(`The ${phase} marker was not written by the attested PowerShell process`)
       }
@@ -257,8 +312,8 @@ async function qualify(executable: string, out: string): Promise<void> {
         checkWindow()
         const bytes = readFileSync(file)
         const frame = decodeRetainedPngBytes(bytes, file)
-        const expectedPixels = countColor(frame.rgba, expected)
-        const otherPixels = countColor(frame.rgba, other)
+        const expectedPixels = matchingPixels(frame.rgba, expected)
+        const otherPixels = matchingPixels(frame.rgba, other)
         if (
           frame.width === rect.width &&
           frame.height === rect.height &&
@@ -283,7 +338,16 @@ async function qualify(executable: string, out: string): Promise<void> {
       }
       if (phase === "before") writeFileSync(join(run.directory, "advance"), "", { flag: "wx" })
     }
-    if (frames[0]!.sha256 === frames[1]!.sha256) throw new Error("The two frames contain identical bytes")
+    const [before, after] = frames
+    if (!before || !after) throw new Error("Expected both VS Code frame receipts")
+    if (before.sha256 === after.sha256) throw new Error("The two frames contain identical bytes")
+    const beforePixels = decodeRetainedPngBytes(readFileSync(join(out, "before.png")), "before.png").rgba
+    const afterPixels = decodeRetainedPngBytes(readFileSync(join(out, "after.png")), "after.png").rgba
+    const afterView = new DataView(afterPixels.buffer, afterPixels.byteOffset, afterPixels.byteLength)
+    const changedMarkerPixels = matchingPixels(beforePixels, colors.before, (i) => hasColor(afterView, i, colors.after))
+    if (changedMarkerPixels < requiredPixels) {
+      throw new Error(`The two markers did not occupy the same screen cells: ${changedMarkerPixels} overlapping pixels`)
+    }
     writeFileSync(join(run.directory, "capture-complete"), "", { flag: "wx" })
     write("vscode-qualification.json", {
       status: "passed",
@@ -294,18 +358,24 @@ async function qualify(executable: string, out: string): Promise<void> {
       hwnd: String(hwnd),
       rect,
       frames,
+      changedMarkerPixels,
       source,
       runnerImage,
       runnerImageVersion,
     })
   } finally {
+    for (const name of ["shell-error.txt", "editor-reader-errors.jsonl"]) {
+      const path = join(run.directory, name)
+      if (existsSync(path)) copyFileSync(path, join(out, name))
+    }
     child.kill()
   }
 }
 
 const [executable, out] = process.argv.slice(2)
-if (!executable || !out)
+if (!executable || !out) {
   throw new Error("The Windows workflow must supply the VS Code executable and artifact directory")
+}
 try {
   await qualify(executable, out)
 } catch (error) {

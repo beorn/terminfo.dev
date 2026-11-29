@@ -53,7 +53,8 @@ vi.mock("../placement-checks.ts", () => ({ placeCheckedRun: vi.fn(), stagePlacem
 vi.mock("../../terminfo.dev/src/serve.ts", () => ({ getTrustedSuiteReceipt: () => ({ manifest: {} }) }))
 
 test("the VS Code fixture opens its owned run script in Windows PowerShell", () => {
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")
+  if (!platform) throw new Error("The test runtime does not declare process.platform")
   const previousSystemRoot = process.env.SystemRoot
   const directory = "/private/vscode-run"
   const scriptPath = directory + "/probe.ps1"
@@ -66,7 +67,9 @@ test("the VS Code fixture opens its owned run script in Windows PowerShell", () 
       .mock.calls.find(([path]) => String(path).endsWith("vscode-fixture/extension.cjs"))?.[1]
     expect(extension).toEqual(expect.any(String))
     expect(String(extension)).toContain('"shellPath":"/windows/System32/WindowsPowerShell/v1.0/powershell.exe"')
-    expect(String(extension)).toContain('"shellArgs":["-NoProfile","-NoLogo","-File","/private/vscode-run/probe.ps1"]')
+    expect(String(extension)).toContain(
+      '"shellArgs":["-NoProfile","-NoLogo","-ExecutionPolicy","Bypass","-File","/private/vscode-run/probe.ps1"]',
+    )
   } finally {
     Object.defineProperty(process, "platform", platform)
     if (previousSystemRoot === undefined) delete process.env.SystemRoot

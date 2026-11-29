@@ -47,6 +47,9 @@ try {
     Write-Marker 'DarkGreen'
     Write-Receipt 'after'
     Wait-ForSignal 'capture-complete'
+} catch {
+    [System.IO.File]::WriteAllText((Join-Path $RunDirectory 'shell-error.txt'), $_.ToString())
+    throw
 } finally {
     [Console]::ResetColor()
 }

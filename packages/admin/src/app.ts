@@ -153,7 +153,7 @@ function prepareEditorFixture(run: Run, markerValue: string, prefix: "cursor" | 
     }
     shell = {
       shellPath: join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-      shellArgs: ["-NoProfile", "-NoLogo", "-File", run.scriptPath],
+      shellArgs: ["-NoProfile", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", run.scriptPath],
     }
   }
   const fixture = join(run.directory, `${prefix}-fixture`)
