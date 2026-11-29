@@ -2337,7 +2337,9 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null):
  * capture is in flight is an interleaved call the probe runtime's TTY log rejects as Incomplete):
  * - baseline: the calibration sentinel colour is absent;
  * - control: the paint WITHOUT any marker shows on the FIRST read after its write, and that read's cost from
- *   request to decoded frame is this run's capture floor;
+ *   request to decoded frame is this run's capture floor. Where the adapter honours a per-request wait (#39364,
+ *   @cto 08997476) the SMALLEST wait at which it shows is chosen and recorded (`controlSettleMs`), because a
+ *   read a few ms after a write can show no paint just because the terminal has not drawn yet;
  * - held: DECSET 2026 plus the same paint, read twice; every frame reads the colour ABSENT, differs from the
  *   control baseline and equals the cleared baseline digest;
  * - released: DECRST 2026 shows the paint pixel-identical to the control (pixels changed 0) with the control's
@@ -2345,9 +2347,10 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null):
  * - restored: DECRPM 2026 reads Ps 2 and the colour is gone.
  *
  * Supported needs all of it. A paint that shows while the hold was live — a floor shorter than the declared timeout,
- * so the read began inside the window — is the arm's one negative. A paint that shows when the floor is at or past
- * the declared timeout stays open with both numbers, because that frame cannot tell a flush from a hold. Every
- * marker write is timestamped in the evidence, so what the grade relied on stays re-readable (@cto 739d3e63 item 2).
+ * or the chosen cadence at which the same-run control already shows a plain paint — is the arm's one negative. A
+ * paint that shows when the floor is at or past the declared timeout, and no cadence was chosen, stays open with
+ * both numbers, because that frame cannot tell a flush from a hold. Every marker write is timestamped in the
+ * evidence, so what the grade relied on stays re-readable (@cto 739d3e63 item 2).
  */
 async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
@@ -2396,6 +2399,8 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     located: CaptureLocated | null
     whole: string | undefined
     changedPixels: number | undefined
+    /** #39364: this read's own wait before the frame, absent when it took the run's constant. */
+    settleMs?: number
   }[] = []
   const evidence = {
     snapshot: 2,
@@ -2407,6 +2412,10 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     // held marker and paint inside its settle, so `reads.held.requestedMs` is the closest probe-side fact.
     arm: ctx.captureDuringSettle === true ? ("adapter-during-settle" as const) : ("probe-write" as const),
     captureSettleMs: ctx.captureSettleMs ?? null,
+    // #39364 (@cto 08997476): the wait the no-set control's paint actually showed at, reused by both held
+    // reads. Null when no such wait was chosen (the arm that writes from the probe, or a terminal too slow
+    // to show the paint inside any wait this run can certify).
+    controlSettleMs: null as number | null,
     captureFloorMs: null as number | null,
     writes,
     markerWrites,
@@ -2424,11 +2433,13 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     located: CaptureLocated | null
     whole: string | undefined
     changedPixels: number | undefined
+    /** #39364: the per-request wait this read asked for, absent when it took the adapter's constant. */
+    settleMs: number | undefined
     frame: ObservationFrame
   }
   const read = async (
     phase: string,
-    extra?: { windowComparison?: { against?: string }; duringSettle?: string },
+    extra?: { windowComparison?: { against?: string }; duringSettle?: string; settleMs?: number },
   ): Promise<Read | string> => {
     const requestedMs = elapsed()
     const frame = await capture({
@@ -2439,34 +2450,118 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       // #33204 (@cto 14ecc7a0 item B): the adapter writes these bytes once, inside its own settle, so
       // the read that follows is at least that settle after them. A probe-side write cannot do this.
       ...(extra?.duringSettle === undefined ? {} : { duringSettle: extra.duringSettle }),
+      // #39364 (@cto 08997476): this read's own wait before the frame, legal only on the route that
+      // also writes the bytes above (refused by name everywhere else, never ignored).
+      ...(extra?.settleMs === undefined ? {} : { settleMs: extra.settleMs }),
     })
     const returnedMs = elapsed()
     if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
     const whole = frameDigests(frame).whole
     const changedPixels = frame.windowComparison?.changedPixels
     frames.push(frame)
-    reads.push({ phase, ref: frame.ref, requestedMs, returnedMs, located: frame.located, whole, changedPixels })
-    return { requestedMs, returnedMs, located: frame.located, whole, changedPixels, frame }
+    reads.push({
+      phase,
+      ref: frame.ref,
+      requestedMs,
+      returnedMs,
+      located: frame.located,
+      whole,
+      changedPixels,
+      settleMs: extra?.settleMs,
+    })
+    return { requestedMs, returnedMs, located: frame.located, whole, changedPixels, settleMs: extra?.settleMs, frame }
   }
   type Measured =
-    | { kind: "held"; control: Read; controlAt: number; heldMs: number; floorMs: number }
-    | { kind: "early"; seenAfterMs: number; floorMs: number; ref: string }
+    | {
+        kind: "held"
+        control: Read
+        controlAt: number
+        heldMs: number
+        floorMs: number
+        /** #39364: the wait at which the control's paint showed, reused by both held reads. */
+        controlSettleMs: number | undefined
+      }
+    | {
+        kind: "early"
+        seenAfterMs: number
+        floorMs: number
+        ref: string
+        /** #39364: set when the negative rests on the same-cadence control, not on a floor comparison. */
+        adapterCadenceMs?: number
+      }
   // #33204 (@cto 14ecc7a0 item B): where the run's adapter writes a request's duringSettle bytes, the
   // marker and the paint travel with the READ, and the adapter writes them at the start of its own
   // settle - so the frame is taken at least the settle after the write, by construction. Where it
   // cannot, the probe writes them itself and this run's capture floor decides what an appearance means.
   const adapterWrites = ctx.captureDuringSettle === true
   const settleMs = ctx.captureSettleMs
+  /**
+   * #39364 (@cto 08997476): a read taken a few ms after a write can show no paint simply because the terminal
+   * has not drawn yet, with or without synchronized output. Absence on a held read is therefore only readable
+   * at a cadence where a PLAIN paint is already on screen, so the control's cadence is chosen first and the
+   * held reads reuse exactly it. The margin is the adapter's own preflight (assertOwned, focus identity,
+   * geometry, focus clear, xwd: 12-16 ms on the AC3 run) with room to spare, so the frame at the chosen wait
+   * is provably inside the declared flush window instead of on its boundary.
+   */
+  const FRAME_BUDGET_MS = 40
+  /**
+   * The no-set control read, at the cadence the held reads will reuse. Where the adapter honours a
+   * per-request wait (#39364), the smallest such wait at which a PLAIN paint is already on screen is chosen
+   * and recorded: that is the only cadence at which absence on a held read is about the hold rather than
+   * about the terminal not having drawn yet. Where it cannot, this is the run's own constant read, unchanged.
+   */
+  const readControlAtChosenCadence = async (): Promise<
+    { control: Read; controlAt: number; controlSettleMs: number | undefined } | string
+  > => {
+    if (!adapterWrites) {
+      const controlAt = write("control", paint)
+      const painted = await read("control")
+      if (typeof painted === "string") return painted
+      if (painted.located === null) {
+        return `the no-set control paint did not show on the first read after its write (${painted.returnedMs - controlAt} ms)`
+      }
+      return { control: painted, controlAt, controlSettleMs: undefined }
+    }
+    const candidates =
+      settleMs === undefined
+        ? []
+        : [0, 20, 50, 100].filter((wait) => wait <= settleMs && wait + FRAME_BUDGET_MS <= flushMs)
+    if (candidates.length === 0) {
+      return (
+        `the adapter's own ${String(settleMs)} ms settle leaves no wait at which a frame lands inside the declared ` +
+        `${flushMs} ms flush timeout, so a held read this run can place in the window cannot be taken`
+      )
+    }
+    for (const [index, candidate] of candidates.entries()) {
+      if (index > 0) {
+        // A refused attempt may still be drawing. The clear goes out in write order and is read at the run's
+        // own full wait: a clear that has not drawn is named below rather than assumed away.
+        write("control clear", blank)
+        const clear = await read("control cleared")
+        if (typeof clear === "string") return clear
+        if (clear.located !== null) {
+          return `the cleared baseline before the ${candidate} ms control still shows the sentinel colour`
+        }
+      }
+      const controlAt = write("control", paint)
+      const painted = await read("control", { settleMs: candidate })
+      if (typeof painted === "string") return painted
+      if (painted.located === null) continue
+      return { control: painted, controlAt, controlSettleMs: candidate }
+    }
+    return (
+      `the no-set control paint never showed at any wait from ${candidates[0] ?? 0} to ${String(candidates[candidates.length - 1])} ms, so a read ` +
+      `this run can place inside the declared ${flushMs} ms flush timeout is too early to judge`
+    )
+  }
   const measured = await (async (): Promise<Measured | string> => {
     const baseline = await read("baseline")
     if (typeof baseline === "string") return baseline
     if (baseline.located !== null) return "the sentinel colour was already on screen before any paint"
-    const controlAt = write("control", paint)
-    const control = await read("control")
-    if (typeof control === "string") return control
-    if (control.located === null) {
-      return `the no-set control paint did not show on the first read after its write (${control.returnedMs - controlAt} ms)`
-    }
+    const chosen = await readControlAtChosenCadence()
+    if (typeof chosen === "string") return chosen
+    const { control, controlAt, controlSettleMs } = chosen
+    if (controlSettleMs !== undefined) evidence.controlSettleMs = controlSettleMs
     const retained = await read("control retained", { windowComparison: {} })
     if (typeof retained === "string") return retained
     if (retained.located === null) return "the retained control baseline found no sentinel colour"
@@ -2490,6 +2585,9 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       if (adapterWrites) {
         held = await read("held", {
           windowComparison: { against: controlRef },
+          // #39364: the held read reuses the control's chosen cadence, so its absence is measured against a
+          // paint this same run proved the terminal draws at that cadence.
+          ...(controlSettleMs === undefined ? {} : { settleMs: controlSettleMs }),
           ...(attempt === 1 ? { duringSettle: `${beginMarker}${paint}` } : {}),
         })
         if (attempt === 1) {
@@ -2510,6 +2608,12 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       if (held.located !== null) {
         const seenAfterMs = held.requestedMs - heldAt
         if (adapterWrites) {
+          // #39364 (@cto 08997476): the control showed a plain paint at this SAME wait, so a held paint showing
+          // here is not "the terminal had not drawn yet" - the marker deferred nothing at this cadence, inside a
+          // declared flush window the frame provably lands in.
+          if (controlSettleMs !== undefined) {
+            return { kind: "early", seenAfterMs, floorMs, ref: held.frame.ref, adapterCadenceMs: controlSettleMs }
+          }
           // The paint landed before a read that began no earlier than the settle after the adapter's own
           // write; this frame cannot say when the terminal released it, so the row stays open with its
           // numbers. Stating a negative needs a same-run terminal that HOLDS (@cto 14ecc7a0).
@@ -2550,7 +2654,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
       return "the released paint does not have the control's footprint"
     }
-    return { kind: "held", control, controlAt, heldMs, floorMs }
+    return { kind: "held", control, controlAt, heldMs, floorMs, controlSettleMs }
   })()
   write("restore", `${blank}${endMarker}`)
   const afterRestore = await queryDecrpm(ctx, 2026)
@@ -2558,12 +2662,19 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   const restored = await read("restored")
   if (typeof measured === "string") return open(`synchronized-output held window unresolved: ${measured}`, response)
   if (measured.kind === "early") {
-    // The one negative: this run's floor is inside the declared window, so the read started while the hold was live
-    // and the paint was still on screen. Stating anything stronger would be a claim the frame cannot carry.
+    // The one negative. Where the adapter honours a per-request wait (#39364), it rests on a same-run control
+    // that showed a PLAIN paint at exactly this cadence, so the held paint behaved like an unheld one. Elsewhere
+    // it rests on this run's floor being inside the declared window: the read started while the hold was live and
+    // the paint was still on screen. Stating anything stronger would be a claim the frame cannot carry.
     const note =
-      `synchronized-output not held: the paint appeared ${measured.seenAfterMs} ms after DECSET 2026 on a read whose ` +
-      `own acquisition began inside the declared ${flushMs} ms flush timeout (this run's capture floor ` +
-      `${measured.floorMs} ms)`
+      measured.adapterCadenceMs === undefined
+        ? `synchronized-output not held: the paint appeared ${measured.seenAfterMs} ms after DECSET 2026 on a read whose ` +
+          `own acquisition began inside the declared ${flushMs} ms flush timeout (this run's capture floor ` +
+          `${measured.floorMs} ms)`
+        : `synchronized-output not held: the paint after DECSET 2026 showed on the first held read taken at the same ` +
+          `${String(measured.adapterCadenceMs)} ms capture settle where the no-set control's paint is already on screen ` +
+          `(that control read took ${measured.floorMs} ms), so the marker deferred no paint inside the declared ` +
+          `${flushMs} ms flush timeout`
     const observed = JSON.stringify(response)
     return {
       pass: false,
@@ -2594,24 +2705,24 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       response,
     )
   }
-  // #33204 (@cto 14ecc7a0 item B): with the adapter writing the marker and the paint inside its own
-  // settle, the absence of the paint on both held reads proves the hold lasted at least that settle - but
-  // only a settle at or past the declared timeout proves the terminal held LONGER than it documents.
-  // A run whose settle is shorter than the timeout keeps its numbers and stays open.
-  if (adapterWrites && (settleMs === undefined || settleMs < flushMs)) {
+  // #33204 (@cto 14ecc7a0 item B) with #39364 (@cto 08997476): where the adapter writes inside its own
+  // settle, the absence of the paint on both held reads is read at a cadence the SAME RUN proved a plain
+  // paint already shows at, so the absence is the marker deferring it and not a frame taken too early.
+  // A run that could not certify such a cadence keeps its numbers and stays open.
+  if (adapterWrites && measured.controlSettleMs === undefined) {
     return open(
-      `synchronized-output held window unresolved: the paint stayed off screen across two reads taken no earlier than ` +
-        `the run's ${String(settleMs)} ms capture settle after the adapter wrote it, and that settle is shorter than the ` +
-        `declared ${flushMs} ms flush timeout, so the hold is not proven to outlast the timeout`,
+      `synchronized-output held window unresolved: the paint stayed off screen across two reads, but this run could ` +
+        `not certify a wait at which the no-set control's paint shows, so the hold is not placed inside the declared ` +
+        `${flushMs} ms flush timeout`,
       response,
     )
   }
-  const { control, controlAt, heldMs, floorMs } = measured
+  const { control, controlAt, heldMs, floorMs, controlSettleMs } = measured
   const note =
     `synchronized-output held window observed: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
     (adapterWrites
-      ? `the adapter wrote the held marker and paint inside its own ${String(settleMs)} ms settle and the paint stayed off ` +
-        `screen for ${heldMs} ms across two reads, `
+      ? `the adapter wrote the held marker and paint inside its own ${String(controlSettleMs)} ms settle and the paint ` +
+        `stayed off screen for ${heldMs} ms across two reads taken at that same cadence, `
       : `the held paint stayed off screen for ${heldMs} ms across two reads (this run's capture floor ${floorMs} ms), `) +
     `and DECRST 2026 showed it pixel-identical to the control; declared flush timeout ${flushMs} ms; ` +
     "tearing and scroll cadence unmeasured"
@@ -2633,7 +2744,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
         assertionType: "screenshot",
         kind: "positive",
         expected:
-          "a no-set paint shows on the first read, the same paint after DECSET 2026 stays absent from both held reads with a capture floor inside the declared timeout, and DECRST 2026 restores it pixel-identical to the control",
+          "a no-set paint shows at the chosen cadence, the same paint after DECSET 2026 stays absent from both held reads taken at that cadence inside the declared timeout, and DECRST 2026 restores it pixel-identical to the control",
         observed,
       },
     ],
