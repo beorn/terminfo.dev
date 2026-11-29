@@ -332,12 +332,9 @@ function markPeriod(pattern: string): MarkPeriod | null {
  * A dash pattern: marks long enough to be dashes, in one repeating period, at whatever duty cycle the
  * terminal chose (measured: Alacritty 4 on / 5 off, VSCode 5 on / 2 off, kitty 8 on / 5 off).
  */
-function dashShape(period: MarkPeriod | null): period is MarkPeriod {
+function dashShape(period: MarkPeriod): boolean {
   return (
-    period !== null &&
-    period.markMean >= DASH_MARK_MIN &&
-    period.markSpread <= PERIOD_SPREAD_MAX &&
-    period.gapSpread <= PERIOD_SPREAD_MAX
+    period.markMean >= DASH_MARK_MIN && period.markSpread <= PERIOD_SPREAD_MAX && period.gapSpread <= PERIOD_SPREAD_MAX
   )
 }
 
@@ -346,8 +343,8 @@ function dashShape(period: MarkPeriod | null): period is MarkPeriod {
  * with no real gap. Long marks are never dots, however irregular, so the two readers cannot both claim
  * one row.
  */
-function dotShape(period: MarkPeriod | null): period is MarkPeriod {
-  if (period === null || period.markMean >= DASH_MARK_MIN) return false
+function dotShape(period: MarkPeriod): boolean {
+  if (period.markMean >= DASH_MARK_MIN) return false
   return period.markMean <= DOT_MARK_MAX || period.gapMean <= DOT_GAP_MAX
 }
 
@@ -469,7 +466,7 @@ export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
     return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dot pattern measured` }
   }
   const period = markPeriod(target.pattern)
-  if (dashShape(period)) {
+  if (period !== null && dashShape(period)) {
     return { status: "probe-todo", note: `the pattern is a regular dash period (${describePeriod(period)}), not dots` }
   }
   if (dotShape(period)) {
@@ -500,13 +497,13 @@ export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
     return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dash pattern measured` }
   }
   const period = markPeriod(target.pattern)
-  if (dashShape(period)) {
+  if (period !== null && dashShape(period)) {
     return {
       status: "supported",
       note: `one partial row below the glyphs with a regular dash period (${describePeriod(period)})`,
     }
   }
-  if (dotShape(period)) {
+  if (period !== null && dotShape(period)) {
     return { status: "probe-todo", note: `the pattern is a dot period (${describePeriod(period)}), not dashes` }
   }
   return {
