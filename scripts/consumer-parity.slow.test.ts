@@ -417,6 +417,7 @@ it("keeps the retained corpus consistent across unmocked site, API and analysis 
       import terminalPaths from ${entry("docs/terminals/[id].paths.ts")};
       import { generateApi, storedDocument } from ${entry("scripts/generate-api.ts")};
       import { generateAnalysis } from ${entry("scripts/generate-analysis.ts")};
+      import { readStoredRunText } from ${entry("packages/admin/corpus-placement.ts")};
       import { scoredFeatureIds } from ${entry("packages/probe-defs/src/index.ts")};
       const started = performance.now();
       const content = ${JSON.stringify(join(root, "content"))};
@@ -443,11 +444,11 @@ it("keeps the retained corpus consistent across unmocked site, API and analysis 
       let sealedRunFiles = 0;
       for (const dir of ["probes-apps", "probes-libs", "probes-mux"])
         for (const file of readdirSync(join(content, dir)).filter(name => name.endsWith(".json"))) {
-          const bytes = readFileSync(join(content, dir, file));
+          const bytes = readStoredRunText(join(content, dir, file), content);
           raw.add(digest(bytes));
           // Count the same bytes in this bounded pass; a second uncollected parse of the corpus
           // crossed 3 GiB as the six counted Mac runs arrived (#33804).
-          if ([3,4].includes(JSON.parse(bytes.toString("utf8")).schemaVersion)) sealedRunFiles += 1;
+          if ([3,4].includes(JSON.parse(bytes).schemaVersion)) sealedRunFiles += 1;
           collectEvery();
         }
       assert.deepEqual(keys(site.selected.contexts), keys(projection.contexts));
