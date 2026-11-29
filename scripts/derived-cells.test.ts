@@ -185,6 +185,9 @@ describe("unsupported, derived (33019)", () => {
       `Unsupported, derived: Kitty graphics transmit was refused in run r1 (${EFFECT}); an image must be transmitted before it can be displayed.`,
     )
     expect(published.derivedIds).toEqual([DISPLAY])
+    // D5 re-points the card whose own entry is undecided at its parent's decided entry, so it cites evidence the
+    // public trace holds (#39415: this row is the re-point path's coverage; the public corpus need not keep one).
+    expect(published.featureResults[DISPLAY]!.origin).toEqual({ runId: "r1", resultId: TRANSMIT })
   })
 
   it("counts a derived cell inside Unsupported, says so beside it, and never as a measurement (@cto 448e41b5)", () => {

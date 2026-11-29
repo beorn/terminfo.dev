@@ -147,20 +147,10 @@ describe("every published card cites decided evidence (D5)", () => {
       }
     }
     expect(wrong).toEqual([])
-    // The cards whose own stored entry is undecided: the ones D5 re-points.
-    const ownUndecided = cards.filter((card) => {
-      const [key, id] = [card.slice(0, card.lastIndexOf("/")), card.slice(card.lastIndexOf("/") + 1)]
-      const own = projection.contexts[key]!.cells[id]!
-      return !isPublishedStatus(own.result.status)
-    })
-    // 38702 (@dev/15): the COUNT is a property of the corpus, not of this file. A
-    // placement that legitimately re-decides a derived card moves it (25 on the
-    // 2.7.3 corpus today; 24 when this line was written), and a pinned number reds
-    // on that move alone. What the file must hold is that D5's re-point path is
-    // still exercised on real data — the linkage above already proves every derived
-    // card cites its parent's unsupported entry — so an empty set cannot pass for a
-    // clean one.
-    expect(ownUndecided.length, "the corpus must still exercise D5 re-pointing").toBeGreaterThan(0)
+    // Whether the public corpus still holds a card D5 re-points is a property of its placements, not of this file: a
+    // placement that legitimately decides the last such card leaves none (#39415, Warp f3bbe3c14). The re-point path's
+    // coverage is the synthetic row in derived-cells.test.ts ("derives the child from a parent refused with its own
+    // witness"), which asserts the card's origin; this file holds the linkage above for every derived card on real data.
     // The OSC 52 umbrella is graded from parts wherever its halves are decided, so the real corpus exercises that path.
     expect(parts.length, "the corpus must exercise a card graded from parts").toBeGreaterThan(0)
   })
