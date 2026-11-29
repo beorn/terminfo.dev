@@ -40,6 +40,21 @@ import { assertDeploymentLimits } from "./generate-api.ts"
 import { pinSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { loadFeatures } from "@terminfo/catalog"
 import { probeStatusSummary } from "../docs/data/probe-status.ts"
+import { ramCapReExec } from "./site-ram-cap.ts"
+
+const ramCap = import.meta.main ? ramCapReExec(process.env, process.argv.slice(1)) : null
+if (ramCap !== null) {
+  // The heap limit binds at startup, so the cap cannot be applied in this process; the re-exec is the cap. The marker
+  // in the child's environment stops a second one, and every other environment value is inherited unchanged.
+  const child = Bun.spawnSync({
+    cmd: [process.execPath, ...ramCap.argv],
+    env: ramCap.env,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  process.exit(child.exitCode ?? 1)
+}
 
 const cliArgs = new Set(process.argv.slice(2))
 const withAnalysis = cliArgs.has("--with-analysis")
