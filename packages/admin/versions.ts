@@ -36,6 +36,11 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/terminal-app-window.ts",
   "packages/terminfo.dev/src/witness-window.ts",
   "packages/terminfo.dev/src/probe-output.ts",
+  // #39295: the retained-pixel reader the SGR collectors import — axes, the retained PNG source and the PNG decoder.
+  // They run during capture, so a change to any of them must move the suite id.
+  "packages/terminfo.dev/src/rendering-axes.ts",
+  "packages/terminfo.dev/src/retained-pixel-source.ts",
+  "packages/terminfo.dev/src/retained-png.ts",
   "packages/admin/corpus-placement.ts",
   "packages/admin/suite-retention.ts",
   "packages/terminfo.dev/src/probes/attribute-ledger.ts",
