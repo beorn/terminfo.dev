@@ -24,38 +24,10 @@ import { loadWin32InputOs } from "../../terminfo.dev/src/windows-user32.ts"
 
 const colors = { before: [163, 35, 84], after: [24, 136, 71] } as const
 const requiredPixels = 256
-const captureScreen = `
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class FrameCapture {
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-}
-'@
-if ([FrameCapture]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) {
-    throw 'The screen capture process could not select physical desktop coordinates'
-}
-$x, $y, $w, $h = $env:TERMINFO_FRAME_RECT.Split(',') | ForEach-Object { [int]$_ }
-$bitmap = [System.Drawing.Bitmap]::new($w, $h, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-try {
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    try {
-        $graphics.CopyFromScreen($x, $y, 0, 0, $bitmap.Size)
-        $bitmap.Save($env:TERMINFO_FRAME_PATH, [System.Drawing.Imaging.ImageFormat]::Png)
-    } finally {
-        $graphics.Dispose()
-    }
-} finally {
-    $bitmap.Dispose()
-}
-`
-
-async function readReceipt<T>(path: string, timeout: number): Promise<T> {
+async function readReceipt<T>(path: string, timeout: number, check?: () => void): Promise<T> {
   const deadline = Date.now() + timeout
   do {
+    check?.()
     if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8")) as T
     await sleep(100)
   } while (Date.now() < deadline)
@@ -154,6 +126,7 @@ async function qualify(executable: string, out: string): Promise<void> {
     })
   })
   const write = (name: string, body: unknown) => writeFileSync(join(out, name), JSON.stringify(body, null, 2) + "\n")
+  let captureWorker: ReturnType<typeof spawn> | undefined
   try {
     const observedEditor = queryWindowsProcessExecutablePath(editorPid)
     if (realpathSync(observedEditor).toLowerCase() !== realpathSync(executable).toLowerCase()) {
@@ -286,8 +259,40 @@ async function qualify(executable: string, out: string): Promise<void> {
         throw new Error("The foreground VS Code process, window or physical client bounds changed during capture")
       }
     }
+    const captureLog = openSync(join(out, "capture.log"), "wx")
+    const captureScript = join(run.directory, "capture.ps1")
+    try {
+      copyFileSync(new URL("./windows-vscode-capture.ps1", import.meta.url), captureScript)
+      captureWorker = spawn(
+        powerShell,
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", captureScript],
+        {
+          cwd: run.directory,
+          env: {
+            ...environment,
+            TERMINFO_FRAME_RECT: [rect.x, rect.y, rect.width, rect.height].join(","),
+          },
+          stdio: ["pipe", captureLog, captureLog],
+          windowsHide: true,
+        },
+      )
+    } finally {
+      closeSync(captureLog)
+    }
+    const worker = captureWorker
+    const { stdin } = worker
+    if (stdin === null) throw new Error("The screen capture process has no command pipe")
+    let captureError: Error | undefined
+    worker.on("error", (error) => (captureError = error))
+    stdin.on("error", (error) => (captureError = error))
+    const checkCaptureWorker = () => {
+      if (captureError) throw captureError
+      if (worker.exitCode !== null || worker.signalCode !== null) {
+        throw new Error(`The screen capture process exited (${worker.exitCode ?? worker.signalCode})`)
+      }
+    }
+    await readReceipt(join(run.directory, "capture-ready.json"), 45_000, checkCaptureWorker)
     const frames = []
-    const powershellCode = Buffer.from(captureScreen, "utf16le").toString("base64")
     for (const phase of ["before", "after"] as const) {
       const receipt = await readReceipt<MarkerReceipt>(join(run.directory, `${phase}.json`), 20_000)
       if (receipt.runId !== run.id || receipt.pid !== shellId || receipt.phase !== phase) {
@@ -300,15 +305,10 @@ async function qualify(executable: string, out: string): Promise<void> {
       const deadline = Date.now() + 25_000
       for (;;) {
         checkWindow()
-        execFileSync(powerShell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", powershellCode], {
-          env: {
-            ...environment,
-            TERMINFO_FRAME_RECT: [rect.x, rect.y, rect.width, rect.height].join(","),
-            TERMINFO_FRAME_PATH: file,
-          },
-          windowsHide: true,
-          timeout: 10_000,
-        })
+        checkCaptureWorker()
+        const id = randomUUID()
+        stdin.write(JSON.stringify({ id, file }) + "\n")
+        await readReceipt(join(run.directory, `capture-${id}.json`), 10_000, checkCaptureWorker)
         checkWindow()
         const bytes = readFileSync(file)
         const frame = decodeRetainedPngBytes(bytes, file)
@@ -364,6 +364,7 @@ async function qualify(executable: string, out: string): Promise<void> {
       runnerImageVersion,
     })
   } finally {
+    captureWorker?.kill()
     for (const name of ["shell-error.txt", "editor-reader-errors.jsonl"]) {
       const path = join(run.directory, name)
       if (existsSync(path)) copyFileSync(path, join(out, name))
