@@ -7,7 +7,12 @@ import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { loadFeatures } from "@terminfo/catalog"
 import { parseJsonStrict, type LoadedRun } from "@terminfo/run-parser"
-import { PROBE_STATUSES, readCollectorSelection, readCollectorAttempt } from "@terminfo/probe-defs"
+import {
+  PROBE_STATUSES,
+  readCollectorSelection,
+  readCollectorAttempt,
+  setRetainedPixelSource,
+} from "@terminfo/probe-defs"
 import { loadCurrentResults } from "../../../docs/data/current-results.ts"
 import { originalRunFor, type SelectedAttemptInput } from "../../../docs/data/selected-results.ts"
 import { fullContextCensus } from "../../../docs/data/full-census.ts"
@@ -16,6 +21,7 @@ import { readExplicitSuiteTarget, readSuiteManifestFile } from "../suite-manifes
 import { retainedSuiteManifestPath } from "../suite-retention.ts"
 import { loadRawCapture } from "../raw-capture.ts"
 import { renderReport } from "../report.tsx"
+import { installRetainedPixelSource } from "../../terminfo.dev/src/retained-pixel-source.ts"
 import type { ShadowReport } from "../../probes/stored-run-shadow.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..")
@@ -396,12 +402,15 @@ export async function reassertRuns(paths: readonly string[]): Promise<ReassertDo
         ensureSourceSuiteEnvironment()
         suite = trustedReplaySuite()
       } else throw new Error(`Stored run subject kind ${JSON.stringify(kind)} is not lib, term or mux`)
+      installRetainedPixelSource(join(dirname(input), "artifacts"))
       inputs.push({ input, report: await shadowStoredRun(input, suite) })
     } catch (error) {
       inputs.push({
         input,
         failure: { name: error instanceof Error ? error.name : "Error", message: errorText(error) },
       })
+    } finally {
+      setRetainedPixelSource(undefined)
     }
   }
   return { format: "terminfo-reassert", version: 1, exitCode: reassertExit(inputs), inputs }
