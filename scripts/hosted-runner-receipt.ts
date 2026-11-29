@@ -366,13 +366,30 @@ $dlls = @($dllFiles | ForEach-Object {
     required("ImageOS")
     required("ImageVersion")
     const expectedExecutable = appId === "conhost" ? "conhost.exe" : "mintty.exe"
-    // Multiple conhost.exe processes exist on a hosted Windows runner (including the runner's own);
-    // require APP_LAUNCH_COMMAND so we select the exact launched instance carrying collect.ps1.
     if (appId === "conhost") required("APP_LAUNCH_COMMAND")
-    const commandFilter =
+    const findProcessBlock =
       appId === "conhost"
-        ? ` -and $_.CommandLine -and $_.CommandLine.IndexOf($env:APP_LAUNCH_COMMAND, [System.StringComparison]::OrdinalIgnoreCase) -ge 0`
-        : ""
+        ? `$all = @(Get-CimInstance Win32_Process)
+$byPid = @{}
+foreach ($p in $all) { $byPid[[int]$p.ProcessId] = $p }
+$shells = @($all | Where-Object { $_.Name -ieq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:APP_LAUNCH_COMMAND, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+if ($shells.Count -ne 1) { throw "Expected exactly one launched powershell.exe for $($env:APP_LAUNCH_COMMAND); found $($shells.Count)" }
+$processes = @()
+$chain = @()
+$cur = $shells[0]
+$seen = @{}
+while ($cur -and -not $seen.ContainsKey([int]$cur.ProcessId)) {
+  $seen[[int]$cur.ProcessId] = $true
+  $chain += "$($cur.ProcessId):$($cur.Name)(ppid=$($cur.ParentProcessId))"
+  if ($cur.Name -ieq 'conhost.exe' -and $cur.ExecutablePath -ieq $expected.FullName) { $processes += $cur }
+  $cur = $byPid[[int]$cur.ParentProcessId]
+}
+if ($processes.Count -ne 1) { throw "Expected exactly one launched conhost.exe at $($expected.FullName); found $($processes.Count); shell ancestry: $($chain -join ' <- ')" }`
+        : `$processes = @(Get-CimInstance Win32_Process -Filter "Name='mintty.exe'" | Where-Object { $_.ExecutablePath -ieq $expected.FullName })
+if ($processes.Count -ne 1) {
+  $detail = ($processes | ForEach-Object { "$($_.ProcessId)(ppid=$($_.ParentProcessId)):$($_.CommandLine)" }) -join '; '
+  throw "Expected exactly one launched mintty.exe at $($expected.FullName); found $($processes.Count) [$detail]"
+}`
     const versionBlock =
       appId === "conhost"
         ? `$productVersion = $executable.VersionInfo.ProductVersion
@@ -383,8 +400,7 @@ if ([string]::IsNullOrWhiteSpace($productVersion)) { throw "No measured ProductV
     const script = `$ErrorActionPreference = 'Stop'
 $expected = Get-Item -LiteralPath $env:APP_EXECUTABLE
 if ($expected.PSIsContainer -or $expected.Name -ine '${expectedExecutable}') { throw 'APP_EXECUTABLE must name ${expectedExecutable}' }
-$processes = @(Get-CimInstance Win32_Process -Filter "Name='${expectedExecutable}'" | Where-Object { $_.ExecutablePath -ieq $expected.FullName${commandFilter} })
-if ($processes.Count -ne 1) { throw "Expected exactly one launched ${expectedExecutable} at $($expected.FullName); found $($processes.Count)" }
+${findProcessBlock}
 $executable = Get-Item -LiteralPath $processes[0].ExecutablePath
 $sourceExe = Get-Item -LiteralPath $env:APP_SOURCE_ARTIFACT
 if ($sourceExe.PSIsContainer -or $sourceExe.FullName -ine $executable.FullName -or $executable.Length -eq 0) { throw 'Preinstalled Windows executable must match APP_SOURCE_ARTIFACT and be nonempty' }

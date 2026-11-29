@@ -72,9 +72,9 @@ export const MAC_WARP_STOCK_HEADER_DEVIATION =
 export const ALACRITTY_VERSION_PATTERN =
   /^alacritty\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\b/i
 
-/** Matches `mintty <version> (...)` from `mintty --version` stdout. */
+/** Matches `mintty '3.8.3' ...` or `mintty 3.7.7 (...)` from `mintty --version` stdout. */
 export const MINTTY_VERSION_PATTERN =
-  /^mintty\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\b/i
+  /^mintty\s+'?([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)'?(?:\s|$)/i
 
 /** The Mesa3D files the hosted Windows route places beside the app: a measured renderer is exactly this set. */
 export const WINDOWS_MESA_RENDERER_DLLS: readonly string[] = ["opengl32.dll"]
