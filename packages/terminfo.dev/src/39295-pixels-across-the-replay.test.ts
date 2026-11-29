@@ -71,12 +71,12 @@ const frame = () => ({
   pixelsDigest: "sha256:pixels",
   regionDigest: "sha256:region",
   rendering: renderedAxes({
-    background: 0x000000,
-    inkColour: 0xffffff,
+    background: "#000000",
+    inkColour: "#ffffff",
     inkCount: 1,
     contrast: 255,
     rgb: new Uint8Array(CROP_RGB),
-    coverage: [0, 255],
+    coverage: new Uint8Array([0, 255]),
   }),
   regionRectangle: { x: 0, y: 0, width: 2, height: 1 },
 })

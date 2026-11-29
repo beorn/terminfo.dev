@@ -45,9 +45,9 @@ export function createRetainedPixelSource(directory: string): RetainedPixelSourc
       const cached = crops.get(key)
       if (cached !== undefined) return cached
       const path = join(directory, `${stem}.png`)
-      let frame: { width: number; height: number; rgba: Uint8Array } | undefined
+      let frame: { width: number; height: number; rgba: Uint8Array }
       if (decoded.has(stem)) {
-        frame = decoded.get(stem)
+        frame = decoded.get(stem)!
       } else {
         let bytes: Buffer
         try {
@@ -78,7 +78,7 @@ export function createRetainedPixelSource(directory: string): RetainedPixelSourc
           `frame registers ${String(width)}x${String(height)}+${String(x)}+${String(y)} on a ${String(frame.width)}x${String(frame.height)} PNG`,
         )
       }
-      const cropped = new Uint8Array(width * height * 4)
+      const cropped = Buffer.alloc(width * height * 4)
       for (let row = 0; row < height; row++) {
         const from = ((y + row) * frame.width + x) * 4
         cropped.set(frame.rgba.subarray(from, from + width * 4), row * width * 4)
