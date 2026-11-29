@@ -1399,12 +1399,13 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
   const [query, other] = recordedQueries(exchange)
   const reply = query?.match?.[0]
   if (other || !query?.sequence || !reply) return undefined
-  const commands = splitRawCommands(query.sequence).filter(({ raw }) => !isDa1Fence(raw))
-  if (commands.length !== 1) return undefined
-  const asked = DEC_MODE_QUERY.exec(commands[0]!.raw)
+  const [command, extra] = splitRawCommands(query.sequence).filter(({ raw }) => !isDa1Fence(raw))
+  if (!command || extra) return undefined
+  const asked = DEC_MODE_QUERY.exec(command.raw)
   const reported = DEC_MODE_REPORT.exec(reply)
   if (!asked || !reported || asked[1] !== reported[1] || asked[2] !== reported[2]) return undefined
-  return /^[123]$/.test(reported[3]!) ? asked[2] : undefined
+  const state = reported[3]
+  return state === "1" || state === "2" || state === "3" ? asked[2] : undefined
 }
 
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
