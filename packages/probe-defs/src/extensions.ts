@@ -43,6 +43,7 @@ import {
   replyFrame,
   replyFailure,
   methodUnavailable,
+  readOwnedTitleOrUnavailable,
   cancelReplyFailure,
   cleanupReading,
   callbackReading,
@@ -4059,7 +4060,9 @@ function keyboardFlagsResult(response: string, flagBits: number): ProbeCallbackR
   }
   const flags = Number(match[1])
   const pass = (flags & flagBits) === flagBits
-  const note = `Queried enhancement flags=${flags}; actual key press, repeat and release events were not tested`
+  const note = pass
+    ? `Queried enhancement flags=${flags}; actual key press, repeat and release events were not tested`
+    : `Queried enhancement flags=${flags} (missing required flag mask ${flagBits}); actual key press, repeat and release events were not tested`
   return {
     pass,
     response,
@@ -8411,7 +8414,9 @@ const extensionDefinitions: ProbeDefinition[] = [
       async (ctx) => {
         const read = ctx.readTitle
         if (!read) return unmeasuredStateEffect("OSC 2 window title")
-        const before = await read()
+        const initial = await readOwnedTitleOrUnavailable(read)
+        if (!initial.ok) return initial.result
+        const before = initial.title
         const values = [
           "terminfo-title-control-A",
           "terminfo-title-control-B",
@@ -8643,7 +8648,9 @@ const extensionDefinitions: ProbeDefinition[] = [
       async (ctx) => {
         if (ctx.readTitle) {
           const read = ctx.readTitle
-          const before = await read()
+          const initial = await readOwnedTitleOrUnavailable(read)
+          if (!initial.ok) return initial.result
+          const before = initial.title
           const controls = ["terminfo-osc0-control-A", "terminfo-osc0-control-B"]
           const readings: string[] = []
           const state = { before, controls, readings, title: "", icon: "", restored: "" }
@@ -8840,7 +8847,9 @@ const extensionDefinitions: ProbeDefinition[] = [
       async (ctx) => {
         const read = ctx.readTitle
         if (read) {
-          const before = await read()
+          const initial = await readOwnedTitleOrUnavailable(read)
+          if (!initial.ok) return initial.result
+          const before = initial.title
           const controls = ["terminfo-cwd-title-control-A", "terminfo-cwd-title-control-B"]
           const paths = ["/terminfo-cwd-A", "/terminfo-cwd-B"]
           const controlReadings: string[] = []

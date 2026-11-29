@@ -687,7 +687,7 @@ it.each([
       ],
     }),
   )
-  expect(stored.status).toBe(id === "modes.color-scheme-reporting" ? "probe-todo" : "probe-invalid")
+  expect(stored.status).toBe("probe-todo")
   if (id === "modes.color-scheme-reporting") {
     expect(stored.reason).toBe("no DECRPM reply")
   } else if (ps === 0) {
@@ -1792,3 +1792,72 @@ it("any other Windows refusal or unfinished trace stays PROBE INVALID", () => {
   })
   expect(graded.status).toBe("probe-invalid")
 })
+
+it("reset.ris cursor-setup miss supplies explicit probe-todo test row instead of writer default (#39486)", async () => {
+  const probe = ALL_PROBES.find((entry) => entry.id === "reset.ris")!
+  const calls = [
+    { row: 2, col: 2 },
+    { row: 1, col: 1 },
+  ]
+  const callback = await probe.term!({
+    rows: 24,
+    cols: 80,
+    write: () => {},
+    queryCursorPosition: async () => calls.shift() ?? { row: 1, col: 1 },
+  } as unknown as TermProbeSource)
+  expect(callback.tests).toEqual([{ id: "criterion", status: "probe-todo", reason: expect.stringContaining("2;2") }])
+  const stored = recordExecutedProbe({
+    featureId: "reset.ris",
+    attempt: { scope: "probe", startedAt: "2026-11-29T12:00:00.000Z" },
+    ...(callback.observation && { observation: { ...callback.observation, featureId: "reset.ris" } }),
+    assertions: [],
+    ...(callback.tests && { tests: callback.tests }),
+  })
+  expect(stored.status).toBe("probe-todo")
+  expect(stored.reason).not.toContain("writer default")
+})
+
+it("keyboardFlagsResult names the missing required flag mask on Unsupported results (#39486)", async () => {
+  const probe = ALL_PROBES.find((entry) => entry.id === "extensions.kitty-keyboard.report-events")!
+  const unsupported = await probe.term!({
+    write: () => {},
+    queryWithSentinelOutcome: async () => ({
+      raw: "\x1b[?1u\x1b[?62c",
+      rawBase64: btoa("\x1b[?1u\x1b[?62c"),
+      match: ["\x1b[?1u"],
+      reason: "reply",
+    }),
+  } as unknown as TermProbeSource)
+  expect(unsupported.observation?.outcome).toBe("unsupported")
+  expect(unsupported.note).toContain("flags=1")
+  expect(unsupported.note).toContain("missing required flag mask 2")
+  expect(unsupported.observation?.note).toContain("missing required flag mask 2")
+
+  const supported = await probe.term!({
+    write: () => {},
+    queryWithSentinelOutcome: async () => ({
+      raw: "\x1b[?3u\x1b[?62c",
+      rawBase64: btoa("\x1b[?3u\x1b[?62c"),
+      match: ["\x1b[?3u"],
+      reason: "reply",
+    }),
+  } as unknown as TermProbeSource)
+  expect(supported.observation?.outcome).toBe("supported")
+  expect(supported.note).toContain("flags=3")
+  expect(supported.note).not.toContain("missing required flag mask")
+})
+
+it.each(["extensions.osc2-title", "extensions.osc0-icon-title", "extensions.osc7-cwd"])(
+  "%s grades Hosted Darwin title read unavailability as probe-todo (#39486)",
+  async (id) => {
+    const probe = ALL_PROBES.find((entry) => entry.id === id)!
+    const reason = "Hosted Darwin title read unavailable for Cursor: titleRead none"
+    const callback = await probe.term!({
+      write: () => {},
+      readTitle: async () => {
+        throw new Error(reason)
+      },
+    } as unknown as TermProbeSource)
+    expect(callback.tests).toEqual([{ id: "criterion", status: "probe-todo", reason }])
+  },
+)
