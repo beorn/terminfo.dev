@@ -10,7 +10,13 @@ import { createHash, randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { deflateSync, inflateSync } from "node:zlib"
+import { deflateSync } from "node:zlib"
+import { decodePngBytes, PNG_SIGNATURE, type DecodedPng } from "../../packages/terminfo.dev/src/png-decode.ts"
+
+// #39295: the decoder moved into the package so the retained-frame reader and this cropper share
+// one implementation; the Linux collectors emit indexed-palette PNGs, macOS emits RGBA.
+export { decodePngBytes }
+export type { DecodedPng }
 
 export interface Rect {
   readonly x: number
@@ -25,12 +31,6 @@ export interface CellGridCrop {
   readonly grid: { readonly columns: number; readonly rows: number }
 }
 
-export interface DecodedPng {
-  readonly width: number
-  readonly height: number
-  readonly rgba: Uint8Array
-}
-
 export interface CroppedPng {
   readonly png: Buffer
   readonly width: number
@@ -38,8 +38,6 @@ export interface CroppedPng {
   readonly sha256: string
   readonly rect: Rect
 }
-
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256)
@@ -68,195 +66,6 @@ function pngChunk(type: string, body: Uint8Array): Buffer {
   return Buffer.concat([lenBuf, typeBuf, body, crcBuf])
 }
 
-function paethPredictor(a: number, b: number, c: number): number {
-  const p = a + b - c
-  const pa = Math.abs(p - a)
-  const pb = Math.abs(p - b)
-  const pc = Math.abs(p - c)
-  if (pa <= pb && pa <= pc) return a
-  return pb <= pc ? b : c
-}
-
-/** Decode any standard non-interlaced PNG (color types 0, 2, 3, 4, 6; bit depths 1/2/4/8 for indexed, 8 for others). */
-export function decodePngBytes(png: Uint8Array, label = "png"): DecodedPng {
-  if (png.length < 8 || !Buffer.from(png.subarray(0, 8)).equals(PNG_SIG)) {
-    throw new Error(`${label}: not a valid PNG`)
-  }
-  let offset = 8
-  let width = 0
-  let height = 0
-  let bitDepth = 0
-  let colorType = 0
-  let interlace = 0
-  let plte: Uint8Array | undefined
-  let trns: Uint8Array | undefined
-  const idat: Uint8Array[] = []
-  const view = Buffer.from(png.buffer, png.byteOffset, png.byteLength)
-
-  while (offset + 8 <= png.length) {
-    const length = view.readUInt32BE(offset)
-    const type = view.toString("latin1", offset + 4, offset + 8)
-    const body = png.subarray(offset + 8, offset + 8 + length)
-    if (type === "IHDR") {
-      width = view.readUInt32BE(offset + 8)
-      height = view.readUInt32BE(offset + 12)
-      bitDepth = body[8]!
-      colorType = body[9]!
-      interlace = body[12]!
-    } else if (type === "PLTE") {
-      plte = body
-    } else if (type === "tRNS") {
-      trns = body
-    } else if (type === "IDAT") {
-      idat.push(body)
-    } else if (type === "IEND") {
-      break
-    }
-    offset += 12 + length
-  }
-
-  if (width <= 0 || height <= 0) throw new Error(`${label}: invalid PNG dimensions ${width}x${height}`)
-  if (interlace !== 0) throw new Error(`${label}: interlaced PNGs are not supported`)
-
-  const channelsByType: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
-  const channels = channelsByType[colorType]
-  if (channels === undefined) throw new Error(`${label}: unsupported PNG color type ${colorType}`)
-  if (colorType === 3) {
-    if (![1, 2, 4, 8].includes(bitDepth)) throw new Error(`${label}: unsupported indexed bit depth ${bitDepth}`)
-    if (!plte) throw new Error(`${label}: indexed PNG missing PLTE`)
-  } else if (colorType === 0) {
-    if (![1, 2, 4, 8, 16].includes(bitDepth)) {
-      throw new Error(`${label}: unsupported PNG bit depth ${bitDepth} for color type ${colorType}`)
-    }
-  } else if (bitDepth !== 8 && bitDepth !== 16) {
-    throw new Error(`${label}: unsupported PNG bit depth ${bitDepth} for color type ${colorType}`)
-  }
-
-  const raw = inflateSync(Buffer.concat(idat))
-  const bitsPerPixel = channels * bitDepth
-  const bpp = Math.max(1, Math.ceil(bitsPerPixel / 8))
-  const stride = Math.ceil((width * bitsPerPixel) / 8)
-  const scanlines = new Uint8Array(height * stride)
-
-  for (let y = 0; y < height; y++) {
-    const srcRow = y * (stride + 1)
-    const filter = raw[srcRow]!
-    const dstRow = y * stride
-    if (filter === 0) {
-      scanlines.set(raw.subarray(srcRow + 1, srcRow + 1 + stride), dstRow)
-    } else if (filter === 1) {
-      for (let x = 0; x < bpp; x++) scanlines[dstRow + x] = raw[srcRow + 1 + x]!
-      for (let x = bpp; x < stride; x++) {
-        scanlines[dstRow + x] = (raw[srcRow + 1 + x]! + scanlines[dstRow + x - bpp]!) & 0xff
-      }
-    } else if (filter === 2) {
-      if (y === 0) {
-        scanlines.set(raw.subarray(srcRow + 1, srcRow + 1 + stride), dstRow)
-      } else {
-        const prevRow = dstRow - stride
-        for (let x = 0; x < stride; x++) {
-          scanlines[dstRow + x] = (raw[srcRow + 1 + x]! + scanlines[prevRow + x]!) & 0xff
-        }
-      }
-    } else if (filter === 3) {
-      const prevRow = dstRow - stride
-      for (let x = 0; x < stride; x++) {
-        const a = x >= bpp ? scanlines[dstRow + x - bpp]! : 0
-        const b = y > 0 ? scanlines[prevRow + x]! : 0
-        scanlines[dstRow + x] = (raw[srcRow + 1 + x]! + ((a + b) >> 1)) & 0xff
-      }
-    } else if (filter === 4) {
-      const prevRow = dstRow - stride
-      for (let x = 0; x < stride; x++) {
-        const a = x >= bpp ? scanlines[dstRow + x - bpp]! : 0
-        const b = y > 0 ? scanlines[prevRow + x]! : 0
-        const c = x >= bpp && y > 0 ? scanlines[prevRow + x - bpp]! : 0
-        scanlines[dstRow + x] = (raw[srcRow + 1 + x]! + paethPredictor(a, b, c)) & 0xff
-      }
-    } else {
-      throw new Error(`${label}: unsupported PNG filter ${filter}`)
-    }
-  }
-
-  if (colorType === 6 && bitDepth === 8) {
-    return { width, height, rgba: scanlines }
-  }
-  if (colorType === 2 && bitDepth === 8) {
-    const rgba = new Uint8Array(width * height * 4)
-    const pixels = width * height
-    for (let p = 0, s = 0, d = 0; p < pixels; p++, s += 3, d += 4) {
-      rgba[d] = scanlines[s]!
-      rgba[d + 1] = scanlines[s + 1]!
-      rgba[d + 2] = scanlines[s + 2]!
-      rgba[d + 3] = 255
-    }
-    return { width, height, rgba }
-  }
-
-  const rgba = new Uint8Array(width * height * 4)
-  const sampleShift = bitDepth === 16 ? 2 : 1
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * stride
-    for (let x = 0; x < width; x++) {
-      const dst = (y * width + x) * 4
-      if (colorType === 6) {
-        const src = rowStart + x * 4 * sampleShift
-        rgba[dst] = scanlines[src]!
-        rgba[dst + 1] = scanlines[src + sampleShift]!
-        rgba[dst + 2] = scanlines[src + 2 * sampleShift]!
-        rgba[dst + 3] = scanlines[src + 3 * sampleShift]!
-      } else if (colorType === 2) {
-        const src = rowStart + x * 3 * sampleShift
-        rgba[dst] = scanlines[src]!
-        rgba[dst + 1] = scanlines[src + sampleShift]!
-        rgba[dst + 2] = scanlines[src + 2 * sampleShift]!
-        rgba[dst + 3] = 255
-      } else if (colorType === 0) {
-        let g: number
-        if (bitDepth === 8) {
-          g = scanlines[rowStart + x]!
-        } else if (bitDepth === 16) {
-          g = scanlines[rowStart + x * 2]!
-        } else {
-          const pixelsPerByte = 8 / bitDepth
-          const byte = scanlines[rowStart + Math.floor(x / pixelsPerByte)]!
-          const shift = 8 - bitDepth * ((x % pixelsPerByte) + 1)
-          const rawVal = (byte >>> shift) & ((1 << bitDepth) - 1)
-          g = Math.round((rawVal * 255) / ((1 << bitDepth) - 1))
-        }
-        rgba[dst] = g
-        rgba[dst + 1] = g
-        rgba[dst + 2] = g
-        rgba[dst + 3] = 255
-      } else if (colorType === 4) {
-        const src = rowStart + x * 2 * sampleShift
-        const g = scanlines[src]!
-        rgba[dst] = g
-        rgba[dst + 1] = g
-        rgba[dst + 2] = g
-        rgba[dst + 3] = scanlines[src + sampleShift]!
-      } else {
-        // Indexed palette (colorType === 3)
-        let idx: number
-        if (bitDepth === 8) {
-          idx = scanlines[rowStart + x]!
-        } else {
-          const pixelsPerByte = 8 / bitDepth
-          const byte = scanlines[rowStart + Math.floor(x / pixelsPerByte)]!
-          const shift = 8 - bitDepth * ((x % pixelsPerByte) + 1)
-          idx = (byte >>> shift) & ((1 << bitDepth) - 1)
-        }
-        const p = idx * 3
-        rgba[dst] = plte![p] ?? 0
-        rgba[dst + 1] = plte![p + 1] ?? 0
-        rgba[dst + 2] = plte![p + 2] ?? 0
-        rgba[dst + 3] = trns && idx < trns.length ? trns[idx]! : 255
-      }
-    }
-  }
-  return { width, height, rgba }
-}
-
 /** Encode an 8-bit RGBA image as a non-interlaced PNG with None filtering and fast deflate. */
 export function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): Buffer {
   const ihdr = Buffer.alloc(13)
@@ -278,7 +87,7 @@ export function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): 
   }
   const compressed = deflateSync(raw, { level: 3 })
   return Buffer.concat([
-    PNG_SIG,
+    PNG_SIGNATURE,
     pngChunk("IHDR", ihdr),
     pngChunk("IDAT", compressed),
     pngChunk("IEND", Buffer.alloc(0)),

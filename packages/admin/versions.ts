@@ -41,6 +41,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/rendering-axes.ts",
   "packages/terminfo.dev/src/retained-pixel-source.ts",
   "packages/terminfo.dev/src/retained-png.ts",
+  "packages/terminfo.dev/src/png-decode.ts",
   "packages/admin/corpus-placement.ts",
   "packages/admin/suite-retention.ts",
   "packages/terminfo.dev/src/probes/attribute-ledger.ts",
