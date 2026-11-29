@@ -39,7 +39,13 @@ const props = withDefaults(
       | PublicProbeResult
       | (PublicFeatureResult & {
           joined?: { status: AppCellStatus; from: Array<{ context: string; status: FeatureResultStatus }> }
-          derived?: { parent: string; parentRunId: string; reason?: string } | { parts: readonly unknown[] }
+          derived?:
+            | { parent: string; parentRunId: string; reason?: string }
+            | {
+                parts: readonly { feature: string; name: string; status?: string }[]
+                words: string
+              }
+          outerAbsent?: { terminalId: string; version: string; runId: string; measured: string; reason: string }
         })
     /** compact: the mark alone (matrices); text: mark and word; label: the word alone, for a list whose bullet is the mark (#37761). */
     display?: "compact" | "text" | "label"
@@ -112,6 +118,27 @@ const derivedParentHref = computed(() => {
   const slug = data.featureDescriptions[parentId]?.slug ?? parentId.replaceAll(".", "-")
   return cat ? withBase(`/${cat}/${slug}`) : undefined
 })
+
+const derivedPartsInfo = computed(() =>
+  props.cell && "derived" in props.cell && props.cell.derived && "parts" in props.cell.derived
+    ? props.cell.derived
+    : undefined,
+)
+const isDerivedParts = computed(() => Boolean(derivedPartsInfo.value))
+const isOuterAbsent = computed(() => Boolean(props.cell && "outerAbsent" in props.cell && props.cell.outerAbsent))
+const derivedPartLinks = computed(() =>
+  (derivedPartsInfo.value?.parts ?? []).map((part) => {
+    const cat = part.feature.split(".")[0]
+    const slug = data.featureDescriptions[part.feature]?.slug ?? part.feature.replaceAll(".", "-")
+    const statusWord = part.status ? (STATUS_WORD[part.status] ?? part.status) : undefined
+    return {
+      feature: part.feature,
+      name: part.name,
+      href: cat ? withBase(`/${cat}/${slug}`) : undefined,
+      statusWord,
+    }
+  }),
+)
 
 const joined = computed(() => (props.cell && "joined" in props.cell ? props.cell.joined : undefined))
 const effectiveStatus = computed(() => joined.value?.status ?? currentResult.value?.status)
@@ -225,6 +252,7 @@ const cardModel = computed(() => {
     declaredSequence: featureMeta.value?.sequence,
     expectedSentence: expectedSentence.value,
     derived: derived.value,
+    derivedParts: derivedPartsInfo.value,
     reason,
     untestableCause: cellTrace.value?.cell.untestableCause,
     traceEvidence: cellTrace.value?.cell.evidence,
@@ -400,6 +428,7 @@ async function loadEvidence(): Promise<void> {
   const version = sourceRun.value
   const cell = props.cell
   if (!version || !cell || ("declared" in cell && cell.declared) || isAppOnly.value) return
+  if (isOuterAbsent.value || isDerivedParts.value) return
   const traceReceipt = version.trace
   if (!traceReceipt) {
     if (!props.inline) repositionPreview()
@@ -733,6 +762,16 @@ onBeforeUnmount(() => {
       <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
       is unsupported here.
     </p>
+    <div v-else-if="isDerivedParts" class="rc-answer">
+      <p>{{ cardModel.closing }}</p>
+      <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
+        <li v-for="part in derivedPartLinks" :key="part.feature">
+          <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
+          <span v-else>{{ part.name }}</span
+          ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+        </li>
+      </ul>
+    </div>
 
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
@@ -1066,6 +1105,16 @@ onBeforeUnmount(() => {
           <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
           is unsupported here.
         </p>
+        <div v-else-if="isDerivedParts" class="rc-answer">
+          <p>{{ cardModel.closing }}</p>
+          <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
+            <li v-for="part in derivedPartLinks" :key="part.feature">
+              <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
+              <span v-else>{{ part.name }}</span
+              ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+            </li>
+          </ul>
+        </div>
 
         <template v-else>
           <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>

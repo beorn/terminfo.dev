@@ -33,6 +33,7 @@ import {
   type PartReading,
 } from "./derived-cells.ts"
 import { publicHeldReason } from "./held-negatives.ts"
+import { publicOuterAbsentReason, type OuterAbsentMarker } from "./mux-outer-demotion.ts"
 import {
   type SelectedCell,
   type SelectedContextCell,
@@ -262,6 +263,8 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       derived?: PublishedDerived
       /** Present only when a held negative waits for a Supported reading in its suite (#33034); `reason` says so. */
       held?: SelectedContextCell["held"]
+      /** Present only when a mux input row was demoted because its outer terminal also read Unsupported (#33665, #39484). */
+      outerAbsent?: OuterAbsentMarker
       /** Present only when a reviewed declaration made this open cell untestable (@cto 82a54984); `reason` says so. */
       declared?: SelectedContextCell["declared"]
       /**
@@ -583,7 +586,13 @@ export function publicResults(
                 derived: publishedDerived(cell.derived),
                 reason: publicDerivedReason(cell.derived),
               }),
-              ...(cell.outerAbsent && { outerAbsent: cell.outerAbsent, reason: cell.outerAbsent.reason }),
+              ...(cell.outerAbsent && {
+                outerAbsent: {
+                  ...cell.outerAbsent,
+                  reason: publicOuterAbsentReason(cell.outerAbsent),
+                },
+                reason: publicOuterAbsentReason(cell.outerAbsent),
+              }),
               ...(cell.declared && { declared: cell.declared, reason: publicDeclaredReason(cell.declared) }),
               ...(cell.appOnly && {
                 status: APP_ONLY,
