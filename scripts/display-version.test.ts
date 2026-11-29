@@ -25,7 +25,7 @@ import { versionsForBackend } from "../docs/terminals/[id].paths.ts"
 const corpus = vi.hoisted(() => ({ published: undefined as unknown }))
 vi.mock("../docs/data/current-results.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../docs/data/current-results.ts")>()),
-  loadCurrentResults: () => ({ projection: { table: {} } }),
+  loadCurrentResults: () => ({ projection: { table: {}, history: {} } }),
   compatibilitySubjects: () => new Map(),
   joinedAppCells: () => new Map(),
 }))
