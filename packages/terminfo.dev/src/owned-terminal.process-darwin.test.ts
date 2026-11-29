@@ -319,7 +319,7 @@ function runDarwinArm(scenario: {
           if (scenario.windowOwnership === "refused") {
             return { status: 1, stdout: "", stderr: "owned Terminal window no longer exists uniquely" }
           }
-          return { status: 0, stdout: "0", stderr: "" }
+          return { status: 0, stdout: "owned", stderr: "" }
         }
         return {
           status: 0,

@@ -127,7 +127,7 @@ export function parseKittyIdentity(text: string): KittyIdentity {
   }
 }
 
-function ownedWindowScript(window: TerminalAppWindow, close: boolean): string {
+function closeTerminalAppWindowScript(window: TerminalAppWindow): string {
   if (!Number.isSafeInteger(window.windowId) || window.windowId < 1) throw new Error("Invalid owned Terminal window ID")
   const tabTty = tty(window.tty)
   return `tell application "Terminal"
@@ -136,9 +136,7 @@ function ownedWindowScript(window: TerminalAppWindow, close: boolean): string {
   set w to item 1 of matchingWindows
   if (count of tabs of w) is not 1 then error "owned Terminal window has other tabs"
   if (tty of tab 1 of w) is not ${JSON.stringify(tabTty)} then error "owned Terminal tab TTY changed"
-  ${
-    close
-      ? `-- Wait up to 5s for the owned tab's process to exit after SIGTERM/stop before issuing close,
+  -- Wait up to 5s for the owned tab's process to exit after SIGTERM/stop before issuing close,
   -- so Terminal.app never opens a "terminate running processes?" confirmation sheet (#34080).
   set busyWaited to 0
   repeat while (busy of tab 1 of w) is true and busyWaited < 50
@@ -155,9 +153,7 @@ function ownedWindowScript(window: TerminalAppWindow, close: boolean): string {
     set remaining to count of (every window whose id is ${window.windowId})
     set waited to waited + 1
   end repeat
-  return remaining`
-      : "return true"
-  }
+  return remaining
 end tell`
 }
 
@@ -604,10 +600,26 @@ function requireNoIterm2Windows(window: Iterm2Window): void {
 /** Refresh the owner's window assertion before handing the worker a claim. */
 export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid: number): void {
   switch (window.provider) {
-    case "terminal-app":
+    case "terminal-app": {
       if (!Number.isSafeInteger(daemonPid) || daemonPid < 1) throw new Error("Invalid owned daemon PID")
-      run("osascript", ["-e", ownedWindowScript(window, false)])
+      if (!Number.isSafeInteger(window.windowId) || window.windowId < 1) {
+        throw new Error("Invalid owned Terminal window ID")
+      }
+      const tabTty = tty(window.tty)
+      const { stdout } = run("osascript", [
+        "-l",
+        "JavaScript",
+        "-e",
+        TERMINAL_APP_TAB_TITLE_SCRIPT,
+        tabTty,
+        String(window.windowId),
+      ])
+      const result = stdout.trim()
+      if (result !== "owned") {
+        throw new Error(`Terminal.app ownership preflight for ${tabTty}: ${result || "osascript returned no result"}`)
+      }
       return
+    }
     case "kitty":
       assertOwnedProcess(kittyOwnedProcess(window), daemonPid, "kitty")
       return
@@ -892,7 +904,7 @@ export function countTerminalAppWindows(windowId: number, run: TerminalAppCloseR
 export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | void {
   switch (window.provider) {
     case "terminal-app": {
-      const argv = ["-e", ownedWindowScript(window, true)]
+      const argv = ["-e", closeTerminalAppWindowScript(window)]
       const result = spawnSync("osascript", argv, { encoding: "utf8", timeout: 15_000 })
       const trace: Record<string, unknown> = {
         windowId: window.windowId,
@@ -1188,6 +1200,7 @@ export function readTerminalAppDocument(
  * protocol value -- 28fb8b2e6 removed that read for this app. Terminal's scripting dictionary keeps the tab's own
  * title as `custom title`, separate from the window's composite: the JXA pass below reads exactly that property on
  * the tab whose TTY is the run's -- one owned window, one tab, or a refusal by name.
+ * At launch the same lookup checks the recorded window id without reading a title.
  *
  * Measured on codimac 2026-11-26 (macOS 26.7.3, Terminal 2.15): after `ESC ] 2 ; probe-title-abc BEL`,
  * `custom title of tab 1 of window id N` read back `probe-title-abc`, and a second write changed it to
@@ -1198,7 +1211,11 @@ export function readTerminalAppDocument(
  */
 export const TERMINAL_APP_TAB_TITLE_SCRIPT = `function run(argv) {
   var ttyPath = argv[0];
-  function reply(value) { return JSON.stringify(value) }
+  var expectedWindowId = argv[1];
+  function reply(value) {
+    if (expectedWindowId === undefined) return JSON.stringify(value);
+    return value.message ? value.reason + ": " + value.message : value.reason;
+  }
   function text(value) { return value === null || value === undefined ? null : String(value) }
   function owned(app) {
     var ids = app.windows.id();
@@ -1219,6 +1236,10 @@ export const TERMINAL_APP_TAB_TITLE_SCRIPT = `function run(argv) {
     if (hits.length !== 1) return reply({ status: "refused", phase: "owner", reason: "the owned TTY is the TTY of " + hits.length + " Terminal tabs" });
     var hit = hits[0], windowId = hit.id;
     if (hit.tabCount !== 1) return reply({ status: "refused", phase: "owner", reason: "the owned Terminal window has " + hit.tabCount + " tabs" });
+    if (expectedWindowId !== undefined) {
+      if (windowId !== Number(expectedWindowId)) return reply({ status: "refused", phase: "owner", reason: "the owned TTY belongs to Terminal window " + windowId + ", expected " + expectedWindowId });
+      return "owned";
+    }
     var win = app.windows.byId(windowId);
     var windowTitle = String(win.name());
     if (windowTitle.length === 0) return reply({ status: "refused", phase: "owner", reason: "the owned Terminal window has an empty name" });

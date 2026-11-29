@@ -1,12 +1,14 @@
 /**
  * @failure A kitty run is reported as owned when the recorded pid is stale, reused, another binary, or
- * not an ancestor of the daemon; an unknown provider falls through; or an executable lookup loses its cause.
+ * not an ancestor of the daemon; an unknown provider falls through; an executable lookup loses its cause;
+ * or a Terminal.app launch passes ownership while a second session has the same TTY.
  * @level l1
  * @consumer The one owned-window authority the admin asserts before every app probe.
  * @testonly none
  */
 import { spawnSync } from "node:child_process"
 import { realpathSync } from "node:fs"
+import { runInNewContext } from "node:vm"
 import { describe, expect, test, vi } from "vitest"
 import {
   assertOwnedTerminalWindow,
@@ -24,6 +26,36 @@ import { argvCarriesMarker, descendToOwner, runScopedMarker } from "./owned-proc
 
 vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }))
 vi.mock("node:fs", () => ({ realpathSync: vi.fn() }))
+
+describe("Terminal.app launch ownership", () => {
+  const owner = { provider: "terminal-app", windowId: 41, tty: "/dev/ttys008" } as const
+
+  test.each([
+    { otherTty: "/dev/ttys006", duplicate: false },
+    { otherTty: "/dev/ttys008", duplicate: true },
+  ])("checks the owned TTY across windows with another tab on $otherTty", ({ otherTty, duplicate }) => {
+    const windows = { id: () => [41, 25], tabs: { tty: () => [[owner.tty], [otherTty]] } }
+    vi.mocked(spawnSync).mockImplementationOnce(((_command: string, args: readonly string[]) => {
+      const scriptAt = args.indexOf("-e") + 1
+      const stdout = args.includes("JavaScript")
+        ? String(
+            runInNewContext(`${args[scriptAt]}\nrun(scriptArgs)`, {
+              Application: () => ({ running: () => true, windows }),
+              scriptArgs: args.slice(scriptAt + 1),
+            }),
+          )
+        : "true"
+      return { status: 0, stdout, stderr: "" } as ReturnType<typeof spawnSync>
+    }) as typeof spawnSync)
+
+    const assertOwner = () => assertOwnedTerminalWindow(owner, 141)
+    if (duplicate) {
+      expect(assertOwner).toThrow(/Terminal\.app.*owned TTY.*2 Terminal tabs/)
+    } else {
+      expect(assertOwner).not.toThrow()
+    }
+  })
+})
 
 describe("kitty owner identity", () => {
   test("parses the four fields the serve script records", () => {
