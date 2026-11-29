@@ -213,6 +213,32 @@ export function installRenderPhaseHook(
 }
 
 /**
+ * #39378: collect the bundler's garbage as each Vite bundle closes, and name that point as its own phase.
+ *
+ * Identical builds peaked anywhere from 10.5 to 14.6 GB, set while bundling rather than rendering: what pushed the
+ * peak up was garbage the bundler had left uncollected, not data the pages keep (a forced collection drops the render
+ * start to 9.5 GB; ~1.5 GB analysis cache and ~78 MB of page data are live). A full collection at each bundle close
+ * held the peak at 11.1-11.3 GB, so a placement no longer trips the 16 GB ceiling on garbage. The phase label also
+ * stops calling the bundle peak `rendering pages`, which the guard otherwise only learns after the first page.
+ */
+export function installBundleCloseHook(
+  siteConfig: { vite?: { plugins?: unknown[] } },
+  guard: Pick<PeakGuard, "phase">,
+  collect: () => void = () => Bun.gc(true),
+): void {
+  let closed = 0
+  const vite = (siteConfig.vite ??= {})
+  ;(vite.plugins ??= []).push({
+    name: "terminfo-peak-guard-bundle-close",
+    closeBundle() {
+      closed++
+      collect()
+      guard.phase(`bundles (${closed} closed)`)
+    },
+  })
+}
+
+/**
  * Remove the served build stamp, so no later start can serve the output of a build that breached the ceiling.
  *
  * `landed-serve` calls a dist current when its own `/build.json` names this checkout's revision, and the stamp is

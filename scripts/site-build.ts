@@ -26,6 +26,7 @@ import { lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSy
 import { parseJsonStrict } from "@terminfo/run-parser"
 import { build } from "vitepress"
 import {
+  installBundleCloseHook,
   installRenderPhaseHook,
   invalidateBuildStamp,
   peakBreachMessage,
@@ -151,6 +152,7 @@ try {
     onAfterConfigResolve(siteConfig) {
       if (tempDir !== undefined) siteConfig.tempDir = tempDir
       guard.phase("bundles")
+      installBundleCloseHook(siteConfig as unknown as { vite?: { plugins?: unknown[] } }, guard)
       installRenderPhaseHook(siteConfig, guard)
     },
   })
