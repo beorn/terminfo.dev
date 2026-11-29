@@ -487,11 +487,11 @@ export async function createLinuxCapture(
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
-    if (checkpoint.duringSettle !== undefined) {
-      throw new Error(
-        `${checkpoint.label}: captureRaw cannot honour duringSettle; a raw calibration frame neither writes nor reads the request's bytes`,
-      )
-    }
+    // #33204 (@cto 14ecc7a0 item B): a locate-only read (no cells, no pixelGeometry) is served by this route,
+    // and the write is the adapter's here too - both entry points share acquire(), so `duringSettle` is
+    // written once at the start of the settle that precedes this frame and recorded on the same acquisition
+    // trace. Refusing it here blocked the very arm the field exists for: the 2026-11-29T00:06Z AC3 run
+    // graded probe-invalid because its held read carries a locate and no calibration.
     const acquired = await acquire(checkpoint.featureId, deadline, checkpoint)
     const decoded = acquired.decoded
     const result = await finishCapture({

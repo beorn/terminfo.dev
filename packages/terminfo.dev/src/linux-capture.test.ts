@@ -640,16 +640,32 @@ test.runIf(process.platform === "linux")(
         { origin: { x: 0, y: 0 }, basis: "collector complete witnessed raster" },
       )
       expect((plain.trace as Record<string, unknown>).duringSettle).toBeUndefined()
-      // An empty write is not a reading, and a raw calibration frame neither writes nor reads it.
+      // An empty write is not a reading.
       await expect(
         capture(
           { featureId: "modes.synchronized-output", role: "target", label: "empty", duringSettle: "" },
           { origin: { x: 0, y: 0 }, basis: "collector complete witnessed raster" },
         ),
       ).rejects.toThrow(/empty: duringSettle must be nonempty/)
-      await expect(
-        captureRaw({ featureId: "modes.synchronized-output", role: "control", label: "raw", duringSettle: hold }),
-      ).rejects.toThrow(/raw: captureRaw cannot honour duringSettle/)
+      // #33204: a locate-only read (no cells, no pixelGeometry) is served by captureRaw on this adapter, and
+      // that route honours the field through the same acquire(): once, inside the settle before its frame.
+      // The 2026-11-29T00:06Z AC3 run graded probe-invalid from a refusal here, so this is the arm's own route.
+      stdout.mockClear()
+      // The stub converter paints the top chrome rows RGB 1,1,1; the located frame is what the row reads.
+      process.env.TEST_CAPTURE_CHROME_ROWS = "3"
+      const raw = await captureRaw({
+        featureId: "modes.synchronized-output",
+        role: "control",
+        label: "raw",
+        locate: { rgb: [1, 1, 1] },
+        duringSettle: hold,
+      })
+      expect(stdout.mock.calls.filter(([chunk]) => chunk === hold)).toHaveLength(1)
+      const rawTrace = raw.result.trace as Record<string, unknown>
+      expect(rawTrace.duringSettle).toMatchObject({ bytes: hold })
+      // The frame is still served, and it is still located: the write precedes the read, it does not replace it.
+      expect(raw.result.frame.located).not.toBeNull()
+      delete process.env.TEST_CAPTURE_CHROME_ROWS
     } finally {
       stdout.mockRestore()
       delete process.env.TEST_CAPTURE_WIDTH
