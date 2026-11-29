@@ -466,7 +466,10 @@ export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
     return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dot pattern measured` }
   }
   const period = markPeriod(target.pattern)
-  if (period !== null && dashShape(period)) {
+  if (period === null) {
+    return { status: "probe-todo", note: "the pattern carries too few marks and gaps to read a dot period" }
+  }
+  if (dashShape(period)) {
     return { status: "probe-todo", note: `the pattern is a regular dash period (${describePeriod(period)}), not dots` }
   }
   if (dotShape(period)) {
@@ -475,13 +478,7 @@ export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
       note: `one partial row below the glyphs with a dot pattern (${describePeriod(period)})`,
     }
   }
-  return {
-    status: "probe-todo",
-    note:
-      period === null
-        ? "the pattern carries too few marks and gaps to read as a dot period"
-        : `the pattern is neither dot-length nor packed (${describePeriod(period)})`,
-  }
+  return { status: "probe-todo", note: `the pattern is neither dot-length nor packed (${describePeriod(period)})` }
 }
 
 export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
