@@ -224,6 +224,8 @@ export type ProbeCapture = (checkpoint: {
   restoreAfterPaint?: CaptureRequest["restoreAfterPaint"]
   /** Bytes the collector writes once while its settle runs (#33204, @cto 14ecc7a0); never a probe-side timer. */
   duringSettle?: CaptureRequest["duringSettle"]
+  /** This read's own wait before the frame (#39364, @cto 08997476); only on a `captureDuringSettle` route. */
+  settleMs?: CaptureRequest["settleMs"]
   /** The cell-aligned region to digest; the collector maps it to window pixels itself. */
   cells?: CaptureCells
   /** A second cell-aligned region digested from the same captured image, beside `cells`. */

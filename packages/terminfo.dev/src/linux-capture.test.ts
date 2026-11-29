@@ -675,6 +675,56 @@ test.runIf(process.platform === "linux")(
 )
 
 test.runIf(process.platform === "linux")(
+  "a request's settleMs is the wait before the frame, kept apart as asked and as it landed (#39364)",
+  async () => {
+    const { directory, release } = fixture()
+    writeFileSync(release, "continue")
+    const { captureRaw } = await createLinuxCapture(join(directory, "frames"), liveExecutable(), () => {})
+    const traceOf = (raw: Awaited<ReturnType<typeof captureRaw>>) => raw.result.trace as Record<string, unknown>
+    const acquisitionOf = (raw: Awaited<ReturnType<typeof captureRaw>>) =>
+      traceOf(raw).acquisition as Record<string, number | string>
+    // A read that names a shorter wait takes it: the trace keeps the asked number and the elapsed one apart,
+    // and the elapsed one proves the constant was not what ran.
+    const quick = await captureRaw({ featureId: "sgr.blink", role: "control", label: "quick", settleMs: 0 })
+    expect(traceOf(quick).settleMs).toBe(0)
+    expect(acquisitionOf(quick).settleElapsedMs).toBeLessThan(LINUX_CAPTURE_SETTLE_MS)
+    // The frame's own offset is on the same monotonic basis and cannot precede the settle it waited out.
+    const frameStartMs = Number(acquisitionOf(quick).frameStartMs)
+    expect(frameStartMs).toBeGreaterThanOrEqual(Number(acquisitionOf(quick).settleElapsedMs))
+    // Nothing to measure a write against, so there is no frameAtMs: absence is a fact, not a zero.
+    expect(traceOf(quick).frameAtMs).toBeUndefined()
+    // With a write, frameAtMs is the write-to-frame span the reader needs to place the pixels in the window.
+    const hold = "\x1b[?2026h\x1b[1;1H\x1b[0m\x1b8"
+    const held = await captureRaw({
+      featureId: "modes.synchronized-output",
+      role: "control",
+      label: "held window",
+      duringSettle: hold,
+      settleMs: 0,
+    })
+    const heldTrace = traceOf(held)
+    const during = heldTrace.duringSettle as { bytes: string; atMs: number }
+    expect(heldTrace.settleMs).toBe(0)
+    expect(during).toMatchObject({ bytes: hold })
+    // The write came first, on the same basis, and the frame is placed after it by the recorded span.
+    expect(during.atMs).toBeLessThanOrEqual(Number(acquisitionOf(held).frameStartMs))
+    expect(heldTrace.frameAtMs).toBe(Number(acquisitionOf(held).frameStartMs) - during.atMs)
+    expect(Number(heldTrace.frameAtMs)).toBeGreaterThanOrEqual(0)
+    // A read that names no wait keeps the constant byte for byte.
+    const plain = await captureRaw({ featureId: "sgr.blink", role: "control", label: "plain" })
+    expect(traceOf(plain).settleMs).toBe(LINUX_CAPTURE_SETTLE_MS)
+    expect(acquisitionOf(plain).settleElapsedMs).toBeGreaterThanOrEqual(LINUX_CAPTURE_SETTLE_MS - 10)
+    // A wait that is not a wait is refused by name before any frame: setTimeout would clamp it and the read
+    // would report an early frame as if the request had asked for one.
+    for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        captureRaw({ featureId: "sgr.blink", role: "control", label: "bad settle", settleMs: bad }),
+      ).rejects.toThrow(/bad settle: settleMs must be a non-negative whole number of milliseconds/)
+    }
+  },
+)
+
+test.runIf(process.platform === "linux")(
   "a recorded focus helper overlapping the owned window refuses the capture with both rectangles",
   async () => {
     const { directory, release } = fixture()
