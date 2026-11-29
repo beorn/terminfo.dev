@@ -298,6 +298,107 @@ test("windowsHosted grants ownership to an alacritty.exe ancestor from a portabl
   expect(result.status, result.stderr).toBe(0)
 })
 
+test("windowsHosted accepts inherited TTY stdout without CONOUT$ reopen, and refuses non-TTY non-CONOUT$ stdout (#39551)", () => {
+  const receiptPath = writeHostedReceipt(alacrittyPath)
+  const ttyOk = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+      import { mock } from "bun:test"
+      import assert from "node:assert/strict"
+      Object.defineProperty(process, "platform", { value: "win32" })
+      Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true })
+      const ancestry = await import("./packages/terminfo.dev/src/windows-process-ancestry.ts")
+      const ffi = await import("./packages/terminfo.dev/src/windows-console-ffi.ts")
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      mock.module("./packages/terminfo.dev/src/windows-kernel32.ts", () => ({
+        hasWindowsKernel32Ffi: () => true,
+        loadKernel32: () => ({ symbols: {}, ptr: () => 0 })
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-process-ancestry.ts", () => ({
+        ...ancestry,
+        readWindowsProcessTable: () => [
+          { pid: process.pid, ppid: 8848, comm: "bun.exe" },
+          { pid: 8848, ppid: 4684, comm: "powershell.exe" },
+          { pid: 4684, ppid: 9644, comm: "alacritty.exe" },
+          { pid: 7216, ppid: 4684, comm: "conhost.exe" },
+        ]
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
+        ...ffi,
+        readWindowsConsoleIdentity: () => "hwnd:0x100",
+        readWindowsConsoleGeometry: () => ({ cols: 100, rows: 35 })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+        ...tty,
+        wasCollectorOpenedControllingTTY: () => false
+      }))
+      const { createOwnedTerminal } = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      const owner = await createOwnedTerminal({
+        captureRunId: ${JSON.stringify(ids.captureRunId)},
+        expectedLaunchRunId: ${JSON.stringify(ids.expectedLaunchRunId)},
+        out: process.stdout,
+        windowsHosted: { receiptPath: ${JSON.stringify(receiptPath)} }
+      })
+      assert.equal(owner.hostedAppId, "alacritty")
+      await owner.dispose()
+      `,
+    ],
+    { cwd: packageRoot, encoding: "utf8", timeout: 10_000 },
+  )
+  expect(ttyOk.status, ttyOk.stderr).toBe(0)
+
+  const nonTtyRefused = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+      import { mock } from "bun:test"
+      Object.defineProperty(process, "platform", { value: "win32" })
+      Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true })
+      const ancestry = await import("./packages/terminfo.dev/src/windows-process-ancestry.ts")
+      const ffi = await import("./packages/terminfo.dev/src/windows-console-ffi.ts")
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      mock.module("./packages/terminfo.dev/src/windows-kernel32.ts", () => ({
+        hasWindowsKernel32Ffi: () => true,
+        loadKernel32: () => ({ symbols: {}, ptr: () => 0 })
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-process-ancestry.ts", () => ({
+        ...ancestry,
+        readWindowsProcessTable: () => [
+          { pid: process.pid, ppid: 8848, comm: "bun.exe" },
+          { pid: 8848, ppid: 4684, comm: "powershell.exe" },
+          { pid: 4684, ppid: 9644, comm: "alacritty.exe" },
+          { pid: 7216, ppid: 4684, comm: "conhost.exe" },
+        ]
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
+        ...ffi,
+        readWindowsConsoleIdentity: () => "hwnd:0x100",
+        readWindowsConsoleGeometry: () => ({ cols: 100, rows: 35 })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+        ...tty,
+        wasCollectorOpenedControllingTTY: () => false
+      }))
+      const { createOwnedTerminal } = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      await createOwnedTerminal({
+        captureRunId: ${JSON.stringify(ids.captureRunId)},
+        expectedLaunchRunId: ${JSON.stringify(ids.expectedLaunchRunId)},
+        out: process.stdout,
+        windowsHosted: { receiptPath: ${JSON.stringify(receiptPath)} }
+      })
+      `,
+    ],
+    { cwd: packageRoot, encoding: "utf8", timeout: 10_000 },
+  )
+  expect(nonTtyRefused.status).not.toBe(0)
+  expect(nonTtyRefused.stderr).toMatch(
+    /Owned Windows hosted terminal requires the collector's own CONOUT\$ output stream/,
+  )
+})
+
 // Each refusal is reached through createOwnedTerminal itself: the receipt executable picks the app
 // (owned-terminal.ts hostedWindowsAppFromExecutablePath) and the measured chain must reach that app
 // and no other (requireHostedWindowsAppAncestor), so a lenient call site grants these chains.

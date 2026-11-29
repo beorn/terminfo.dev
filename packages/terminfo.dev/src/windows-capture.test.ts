@@ -10,8 +10,10 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodePngBytes, encodeRgbaPng, PNG_SIGNATURE } from "./png-decode.ts"
+import { ensureWindowsVirtualTerminalOutput } from "./windows-console-ffi.ts"
+import type { Kernel32 } from "./windows-kernel32.ts"
 import {
   BITMAPINFOHEADER_SIZE,
   PRINT_WINDOW_CLIENT_FULL,
@@ -274,5 +276,85 @@ describe("createWindowsCapture (#39551)", () => {
     await expect(adapter.captureRaw({ featureId: "f", role: "target", label: "printwindow-failed" })).rejects.toThrow(
       /PrintWindow\(0x301cc, PW_CLIENTONLY\|PW_RENDERFULLCONTENT\) failed/,
     )
+  })
+
+  it("enables ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING on CONOUT$ and logs mode on install", async () => {
+    const setModes: number[] = []
+    let currentMode = 0x0003 // ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT (missing 0x0004 VT)
+    let setOk = 1
+    let closed = 0
+    const unexpected = (name: string) => () => {
+      throw new Error(`unexpected kernel32 call: ${name}`)
+    }
+    const fakeKernel: Kernel32 = {
+      ptr: (data: Uint8Array) => data,
+      symbols: {
+        CreateFileW: () => 42n,
+        GetConsoleScreenBufferInfo: unexpected("GetConsoleScreenBufferInfo"),
+        ReadConsoleOutputW: unexpected("ReadConsoleOutputW"),
+        GetConsoleMode: (_handle: unknown, out: unknown) => {
+          if (!(out instanceof Uint8Array)) throw new Error("expected Uint8Array mode buffer")
+          new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(0, currentMode, true)
+          return 1
+        },
+        SetConsoleMode: (_handle: unknown, next: unknown) => {
+          if (typeof next !== "number") throw new Error("expected numeric console mode")
+          setModes.push(next)
+          if (setOk) currentMode = next
+          return setOk
+        },
+        WriteConsoleW: unexpected("WriteConsoleW"),
+        GetConsoleWindow: unexpected("GetConsoleWindow"),
+        CreateToolhelp32Snapshot: unexpected("CreateToolhelp32Snapshot"),
+        Process32FirstW: unexpected("Process32FirstW"),
+        Process32NextW: unexpected("Process32NextW"),
+        OpenProcess: unexpected("OpenProcess"),
+        QueryFullProcessImageNameW: unexpected("QueryFullProcessImageNameW"),
+        GetProcessTimes: unexpected("GetProcessTimes"),
+        GetLastError: () => 5,
+        CloseHandle: () => {
+          closed++
+          return 1
+        },
+      },
+    }
+
+    const first = await ensureWindowsVirtualTerminalOutput(fakeKernel)
+    expect(first).toEqual({ before: 0x0003, after: 0x0007, changed: true })
+    expect(setModes).toEqual([0x0007])
+    expect(closed).toBe(1)
+
+    const second = await ensureWindowsVirtualTerminalOutput(fakeKernel)
+    expect(second).toEqual({ before: 0x0007, after: 0x0007, changed: false })
+    expect(setModes).toEqual([0x0007])
+    expect(closed).toBe(2)
+
+    currentMode = 0x0000
+    setOk = 0
+    await expect(ensureWindowsVirtualTerminalOutput(fakeKernel)).rejects.toThrow(
+      /SetConsoleMode could not enable VT output processing \(0x0 -> 0x5\): error 5/,
+    )
+    expect(closed).toBe(3)
+
+    const dir = mkdtempSync(join(tmpdir(), "terminfo-win-cap-vt-"))
+    dirs.push(dir)
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true)
+    try {
+      await createWindowsCapture(dir, {
+        appPid: ALACRITTY_PID,
+        os: {
+          enumerateOwnedWindows: () => [alacrittyWindow()],
+          captureClientBgra: (_hwnd, width, height) => makeGdiBgra(width, height, () => [24, 24, 24]),
+        },
+        ensureVtOutput: async () => ({ before: 0x3, after: 0x7, changed: true }),
+        onRetained: () => {},
+      })
+      const output = stderrSpy.mock.calls.map((call) => String(call[0])).join("")
+      expect(output).toMatch(
+        /Windows capture installed: hwnd=0x301cc client=8x4 dpi=96 stdoutIsTTY=(true|false) conoutMode=0x3->0x7/,
+      )
+    } finally {
+      stderrSpy.mockRestore()
+    }
   })
 })

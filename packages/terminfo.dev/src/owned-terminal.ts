@@ -1509,11 +1509,13 @@ function darwinHostedOutput(out: NodeJS.WriteStream): DarwinBinding {
 }
 
 /** Hosted Windows console bind. There is no fd device to compare on Windows - the collector's own
- * CONOUT$ stream IS the console - so the bind is (a) this is the collector's own controlling output
- * stream and (b) the console window handle the geometry read is checked against. */
+ * CONOUT$ stream or inherited TTY stdout IS the console - so the bind is (a) this is the
+ * collector's own controlling output stream and (b) the console window handle the geometry read
+ * is checked against. */
 function windowsHostedOutput(out: NodeJS.WriteStream, consoleIdentity: string): WindowsBinding {
   if (process.platform !== "win32") throw new Error("Owned Windows hosted terminal requires Windows")
-  if (!wasCollectorOpenedControllingTTY(out)) {
+  const isInheritedConsoleStdout = out === process.stdout && process.stdout.isTTY === true
+  if (!wasCollectorOpenedControllingTTY(out) && !isInheritedConsoleStdout) {
     throw new Error("Owned Windows hosted terminal requires the collector's own CONOUT$ output stream")
   }
   return { platform: "windows", consoleIdentity }

@@ -184,8 +184,35 @@ export async function withConsoleOutputHandle<T>(
 }
 
 /** ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING: with both clear, the host stores
- * each UTF-16 unit as a cell instead of executing it. */
+ * each UTF-16 unit as a cell instead of executing it; with both set, ConPTY/conhost executes VT
+ * sequences written to CONOUT$. */
 const RAW_OUTPUT_CLEARED = 0x0001 | 0x0004
+
+/**
+ * Ensure ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING are set on this process's
+ * CONOUT$ handle (matching the hosted Alacritty Win32 capture spike, run 46296222836) and return
+ * the measured before/after console mode for collector diagnostics (#39551).
+ */
+export async function ensureWindowsVirtualTerminalOutput(
+  kernel?: Kernel32,
+): Promise<{ readonly before: number; readonly after: number; readonly changed: boolean }> {
+  return withConsoleOutputHandle((handle, { symbols, ptr }) => {
+    const mode = Buffer.alloc(4)
+    if (symbols.GetConsoleMode(handle as never, ptr(mode) as never) === 0) {
+      throw new Error(`GetConsoleMode failed with error ${String(symbols.GetLastError())}`)
+    }
+    const before = mode.readUInt32LE(0)
+    const after = (before | RAW_OUTPUT_CLEARED) >>> 0
+    if (after !== before) {
+      if (symbols.SetConsoleMode(handle as never, after as never) === 0) {
+        throw new Error(
+          `SetConsoleMode could not enable VT output processing (0x${before.toString(16)} -> 0x${after.toString(16)}): error ${String(symbols.GetLastError())}`,
+        )
+      }
+    }
+    return { before, after, changed: after !== before }
+  }, kernel)
+}
 
 /**
  * Write `text` into the console host's buffer at its cursor as raw cells: processed output and VT

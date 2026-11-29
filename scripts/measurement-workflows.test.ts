@@ -1752,7 +1752,10 @@ test.each(["null", '["cursor-position","device-attributes"]'])(
       const probeArgs = probeIds === "null" ? "" : ` --probe-ids '${probeIds.replaceAll('"', '\\\"')}'`
       expect(child).toContain(`$env:TERMINFO_CAPTURE_RUN_ID = "${"b".repeat(32)}"`)
       expect(child).toContain("$env:TERMINFO_RUN_ID = $receipt.runId")
-      expect(child).toContain(`& "/stub/bun" "/stub/terminfo.mjs" test --output "/stub/out\\run.json"${probeArgs} *>&1`)
+      expect(child).toContain("$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'")
+      expect(child).toContain(
+        `& "/stub/bun" "/stub/terminfo.mjs" test --output "/stub/out\\run.json"${probeArgs} 2> "/stub/out\\collector.log"`,
+      )
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

@@ -17,6 +17,7 @@ import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginRes
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
 import type { ProbeCapture } from "./probes/unified.ts"
+import { ensureWindowsVirtualTerminalOutput } from "./windows-console-ffi.ts"
 import { DPI_PER_MONITOR_AWARE_V2 } from "./windows-user32.ts"
 
 /** `PrintWindow` flag: capture only the client area of the window (zero titlebar/border chrome). */
@@ -422,10 +423,12 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
 
     captureClientBgra(hwnd: bigint, width: number, height: number): Uint8Array {
       const bmi = encodeBitmapInfoHeader(width, height)
-      const hdcWindow = user32.GetDC(handle(hwnd))
-      if (hdcWindow === 0n) {
+      // Use the desktop screen DC (0n) to build the compatible bitmap, matching spike run 46296222836
+      // so we never hold the target OpenGL/WGL window's own DC across PrintWindow + GetDIBits.
+      const hdcScreen = user32.GetDC(handle(0n))
+      if (hdcScreen === 0n) {
         throw new Error(
-          `Windows capture: GetDC(${formatHwnd(hwnd)}) returned null (GetLastError ${String(kernel32.GetLastError())})`,
+          `Windows capture: GetDC(0x0) returned null for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
         )
       }
       let hdcMem = 0n
@@ -433,13 +436,13 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
       let oldObj = 0n
       let selected = false
       try {
-        hdcMem = gdi32.CreateCompatibleDC(handle(hdcWindow))
+        hdcMem = gdi32.CreateCompatibleDC(handle(hdcScreen))
         if (hdcMem === 0n) {
           throw new Error(
             `Windows capture: CreateCompatibleDC failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
           )
         }
-        hBitmap = gdi32.CreateCompatibleBitmap(handle(hdcWindow), num(width), num(height))
+        hBitmap = gdi32.CreateCompatibleBitmap(handle(hdcScreen), num(width), num(height))
         if (hBitmap === 0n) {
           throw new Error(
             `Windows capture: CreateCompatibleBitmap(${width}x${height}) failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
@@ -484,7 +487,7 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
         if (selected && hdcMem !== 0n && oldObj !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
         if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
         if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
-        user32.ReleaseDC(handle(hwnd), handle(hdcWindow))
+        user32.ReleaseDC(handle(0n), handle(hdcScreen))
       }
     },
   }
@@ -496,6 +499,7 @@ export async function createWindowsCapture(
     appPid,
     os,
     assertTerminalOwned,
+    ensureVtOutput,
     onRetained,
   }: {
     appPid: number
@@ -503,6 +507,8 @@ export async function createWindowsCapture(
     os?: Win32CaptureOs
     /** Re-verifies bound terminal/console ownership before install and every capture. */
     assertTerminalOwned?: () => Promise<void>
+    /** Ensures CONOUT$ has VT output processing enabled; defaults to production FFI when `os` is omitted. */
+    ensureVtOutput?: () => Promise<{ readonly before: number; readonly after: number; readonly changed: boolean }>
     onRetained: Parameters<typeof finishCapture>[0]["onRetained"]
   },
 ) {
@@ -511,9 +517,17 @@ export async function createWindowsCapture(
   }
   const winOs = os ?? loadWin32CaptureOs()
   await assertTerminalOwned?.()
+  const vtMode = await (ensureVtOutput ?? (os ? undefined : ensureWindowsVirtualTerminalOutput))?.()
   const installed = selectWindowsCaptureWindow(winOs.enumerateOwnedWindows(appPid), appPid)
   const target = installed.selected.window
   const windowId = formatHwnd(target.hwnd)
+  if (vtMode !== undefined) {
+    process.stderr.write(
+      `Windows capture installed: hwnd=${windowId} client=${target.client.width}x${target.client.height} ` +
+        `dpi=${target.dpi} stdoutIsTTY=${String(Boolean(process.stdout.isTTY))} ` +
+        `conoutMode=0x${vtMode.before.toString(16)}->0x${vtMode.after.toString(16)}\n`,
+    )
+  }
   mkdirSync(directory, { recursive: true, mode: 0o700 })
 
   const assertOwned = (step: "window census" | "restore confirmation"): Win32WindowCensus => {
