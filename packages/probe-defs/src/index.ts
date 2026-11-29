@@ -340,16 +340,19 @@ export {
   MUX_OUTER_DECRQ_UNREADABLE_BRANCH,
   MUX_OUTER_NO_RECORD,
   MUX_OUTER_ROWS,
+  MUX_OUTER_REVERSE_VIDEO_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_OUTER_ROW_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
   muxOuterNoControlDefault,
   muxOuterRowGrade,
+  muxReverseVideoGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
   withMuxOuterRows,
   withMuxOuterUnreadableRow,
   type MuxOuterRow,
+  type MuxReverseVideoFindings,
 } from "./mux-outer-rows.ts"
 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY, settledTitle } from "./extensions.ts"

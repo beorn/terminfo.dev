@@ -1,5 +1,5 @@
 import { sourceNow } from "./source-clock.ts"
-import { MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
+import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
 import type {
   CaptureCells,
   ObservationFrame,
@@ -2230,6 +2230,8 @@ export function finalizeVisualResult(
   if (
     recorded.featureId === "modes.reverse-video" &&
     target.kind === "mux" &&
+    // #33630 (@cto 7cacdfb5): Screen's outer-record branch is decided by the record and pixels together.
+    recorded.criterionBranch !== MUX_OUTER_REVERSE_VIDEO_ROW.branch &&
     recorded.status === "unsupported" &&
     hasScreenshot
   ) {

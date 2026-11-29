@@ -2059,9 +2059,16 @@ export interface ProbeDefinition {
   wallMs?: number
   /**
    * A multiplexer arm that returns `branch` asks the collector's outer command reader, and `grade`
-   * decides from that reading alone (@cto 1818f9ec). No terminal or multiplexer name enters `grade`.
+   * decides from that reading (@cto 1818f9ec). No terminal or multiplexer name enters `grade`. `callback` is the
+   * arm's own result, for a row whose record must agree with its own pixels (#33630 reverse video, @cto 7cacdfb5).
+   * `callback` may only make a grade invalid (record and pixels disagree); it never chooses or upgrades a route, which
+   * comes from the record alone (@cto c8d99c61). Pinned by the record-pixel disagreement cases, both ways, in
+   * packages/terminfo.dev/src/outer-command-reverse-video.test.ts.
    */
-  outerCommands?: { branch: string; grade: (read: OuterCommandRead) => ProbeCallbackResult }
+  outerCommands?: {
+    branch: string
+    grade: (read: OuterCommandRead, callback?: ProbeCallbackResult) => ProbeCallbackResult
+  }
   /** Only an explicitly reviewed report request may run without a disposable terminal. */
   termWrites?: "query"
   /**

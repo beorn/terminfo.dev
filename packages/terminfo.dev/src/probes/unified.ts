@@ -2109,7 +2109,7 @@ async function runProbeBatchInRun(
                 reason: "Outer command read not attempted: no verified owned mux terminal",
               })
         batch.rawReplies[`${probe.id}.outerCommands`] = JSON.stringify(commands)
-        result = probe.outerCommands.grade(commands)
+        result = probe.outerCommands.grade(commands, result)
       }
       // Screen's query is a candidate reader, not an already qualified title surface (@cto32573).
       // Preserve its failed controls as a named reader gap; never substitute the outer window.

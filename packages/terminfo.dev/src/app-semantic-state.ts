@@ -151,6 +151,15 @@ const declarations: readonly AppSemanticCapability[] = [
       outerCommands: true as const,
     })),
   ),
+  // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
+  {
+    kind: "mux",
+    id: "screen",
+    version: "5.0.3",
+    os: "linux",
+    featureId: "modes.reverse-video",
+    outerCommands: true as const,
+  },
   {
     kind: "mux",
     id: "tmux",
@@ -1372,7 +1381,12 @@ type OuterCommandPlan = {
   /** "deadline": the reader's deadline closes a window the matcher could not close early. */
   window: "matched" | "deadline"
   /** The measured target, or a named failure for an expected line that is missing. */
-  decide(scan: OuterCommandScan<unknown>): { target: string; targetSent: boolean }
+  decide(scan: OuterCommandScan<unknown>): {
+    target: string
+    targetSent: boolean
+    /** A row whose grade needs more than target-sent (reverse video, #33630) reads these from the measured read. */
+    findings?: Readonly<Record<string, boolean>>
+  }
 }
 
 /** A per-probe phase matcher over the outer terminal's command record. */
@@ -1540,6 +1554,113 @@ function controlTargetMatcher(spec: {
 }
 
 /**
+ * #33630 (@cto 7cacdfb5, @cpo/term 2bbd1a0c): Screen's reverse video, read between the row's start, title control A and
+ * title control B. The arm's expected frame writes A, ESC[?5l, B, after the target frame that set ESC[?5h. Before A: is
+ * DEC mode 5 still held at the outer terminal (a set then reset, Screen's flash, is not), and did Screen redraw cells in
+ * SGR 7 (blank cells, or drawn cells only)? From A to B: did a reset reach the outer terminal, or did Screen redraw the
+ * blank cells unreversed? The grade joins this with the row's own pixels (muxReverseVideoGrade).
+ */
+const TITLE_CONTROL_IN_WRITE = /\x1b\]2;tdv-title-([0-9a-f]{24})\x1b\\/g
+const reverseVideoMatcher: OuterCommandMatcher = {
+  label: "DEC mode 5 (reverse video)",
+  artifact: "mux-outer-row",
+  plan(writes) {
+    const nonces = writes.flatMap((value) => [...value.matchAll(TITLE_CONTROL_IN_WRITE)].map((match) => match[1] ?? ""))
+    const [a, b] = nonces
+    if (nonces.length !== 2 || a === undefined || b === undefined) {
+      throw new Error(`Outer reverse-video trace has ${nonces.length} title controls; two (A and B) are required`)
+    }
+    const at = writes.findIndex((value) => value.includes(`tdv-title-${a}`))
+    if (!writes.slice(0, at).some((value) => value.includes("\x1b[?5h"))) {
+      throw new Error("Outer reverse-video trace has no ESC[?5h write before its control A")
+    }
+    const controlA = `set_title ${a}`
+    const controlB = `set_title ${b}`
+    return {
+      nonce: a,
+      window: "deadline",
+      scan(text) {
+        const unknown: string[] = []
+        const seen = {
+          a: undefined as number | undefined,
+          b: undefined as number | undefined,
+          heldAtA: false,
+          blankReversed: false,
+          drawnReversed: false,
+          restored: false,
+        }
+        let held = false
+        let reverse = false
+        for (const match of text.matchAll(/([^\n]*)\n/g)) {
+          const line = match[1] ?? ""
+          if (line === controlA && seen.a === undefined) {
+            seen.a = match.index
+            seen.heldAtA = held
+            continue
+          }
+          if (line === controlB && seen.a !== undefined && seen.b === undefined) {
+            seen.b = match.index
+            continue
+          }
+          unknown.push(line)
+          if (seen.b !== undefined) continue
+          const beforeA = seen.a === undefined
+          if (/^screen_set_mode 5 /.test(line)) {
+            if (beforeA) held = true
+          } else if (/^screen_reset_mode 5 /.test(line)) {
+            if (beforeA) held = false
+            else seen.restored = true
+          } else if (line.startsWith("select_graphic_rendition")) {
+            for (const parameter of line
+              .slice("select_graphic_rendition".length)
+              .trim()
+              .split(/[;\s]+/)) {
+              if (parameter === "" || parameter === "0" || parameter === "27") reverse = false
+              else if (parameter === "7") reverse = true
+            }
+          } else if (line.startsWith("draw ")) {
+            const blank = line.slice("draw ".length).trim() === ""
+            if (beforeA && reverse) {
+              if (blank) seen.blankReversed = true
+              else seen.drawnReversed = true
+            } else if (!beforeA && !reverse && blank) {
+              seen.restored = true
+            }
+          }
+        }
+        return { commands: seen, start: seen.a, unknown: named(unknown) }
+      },
+      decide(scan) {
+        const seen = scan.commands as {
+          a?: number
+          b?: number
+          heldAtA: boolean
+          blankReversed: boolean
+          drawnReversed: boolean
+          restored: boolean
+        }
+        if (seen.a === undefined) {
+          throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlA}`)
+        }
+        if (seen.b === undefined) {
+          throw new Error(`Outer command record has control A but not the restore control B: ${controlB}`)
+        }
+        return {
+          target: "screen_set_mode 5",
+          targetSent: seen.heldAtA,
+          findings: {
+            held: seen.heldAtA,
+            blankReversed: seen.blankReversed,
+            drawnOnly: seen.drawnReversed && !seen.blankReversed,
+            restored: seen.restored,
+          },
+        }
+      },
+    }
+  },
+}
+
+/**
  * #33630 Slice B: an SGR line carrying a 58 group (or 59), in any parameter form. No direct kitty record of an SGR 58
  * write is retained, so the target is a pattern; a generous one can only turn "not forwarded" into "forwarded", which
  * reads To do, never a published result.
@@ -1598,6 +1719,7 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     otherForm: /escape code: 776(?!$)|OSC 776/,
     artifact: "mux-outer-row",
   }),
+  "modes.reverse-video": reverseVideoMatcher,
   "extensions.osc7770-font-size": controlTargetMatcher({
     label: "OSC 7770",
     control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
@@ -1738,7 +1860,7 @@ export function beginMuxSgrCommandRead(input: {
             throw new Error(`Outer ${matcher.label} command read did not observe phase completion`)
           }
           detail.closedBy = reading.complete ? "match" : "deadline"
-          const { target, targetSent } = plan.decide(parsed)
+          const { target, targetSent, findings } = plan.decide(parsed)
           // Custody of the retained window (33630): the digest and size of the bytes this read kept. The row's
           // evidence stays the control and target lines; this only lets a reason name the trace it read.
           const retained = Buffer.from(reading.text)
@@ -1753,7 +1875,15 @@ export function beginMuxSgrCommandRead(input: {
                     .filter((line) => line.length > 0).length,
             window: { offset, endOffset: reading.endOffset },
           }
-          return { status: "measured" as const, target, targetSent, outer, trace, detail }
+          return {
+            status: "measured" as const,
+            target,
+            targetSent,
+            ...(findings === undefined ? {} : { findings }),
+            outer,
+            trace,
+            detail,
+          }
         } catch (error) {
           return {
             status: "unavailable" as const,
