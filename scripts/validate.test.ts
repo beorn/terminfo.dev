@@ -28,6 +28,25 @@ import { expect, test } from "vitest"
 const PER_RUN_HANG_GUARD_MS = 10 * 60_000
 const OUTER_HANG_GUARD_MS = 75 * 60_000
 
+/** The content folders the validator reads that a work environment leaves out of its checkout by default. */
+const SPARSE_CONTENT = ["artifacts"] as const
+
+/**
+ * 39601: `yrd env open` leaves content/artifacts out of a checkout unless asked for it. Without the folder the
+ * validator prints one line per missing artifact (131,282 of them), which overflows the spawn's output buffer, so
+ * the test failed after 47 s on "spawnSync bun ENOBUFS" and never said what was missing. Name it before anything
+ * is built or run.
+ */
+function requireContent(source: string): void {
+  const missing = SPARSE_CONTENT.map((name) => `content/${name}`).filter((path) => !existsSync(join(source, path)))
+  if (missing.length === 0) return
+  throw new Error(
+    `this checkout leaves out ${missing.join(", ")}, which the validator reads. ` +
+      `Add it with: git -C ${source} sparse-checkout add ${missing.join(" ")} ` +
+      `(or open the environment with: yrd env open --full)`,
+  )
+}
+
 /**
  * The validator's content root for a test: links into the live tree, nothing copied. Copying `content` put 7.8 GB
  * into TMPDIR on every run, and TMPDIR is a memory filesystem on the fleet host: that copy was 9 GB of the command
@@ -72,6 +91,21 @@ function realBytes(dir: string): number {
   return bytes
 }
 
+test("a checkout that leaves out content/artifacts is named, and nothing is run (39601)", () => {
+  const source = mkdtempSync(join(tmpdir(), "terminfo-validate-sparse-"))
+  try {
+    mkdirSync(join(source, "content"))
+    expect(() => requireContent(source)).toThrow(
+      `this checkout leaves out content/artifacts, which the validator reads. ` +
+        `Add it with: git -C ${source} sparse-checkout add content/artifacts`,
+    )
+    mkdirSync(join(source, "content", "artifacts"))
+    expect(() => requireContent(source)).not.toThrow()
+  } finally {
+    rmSync(source, { recursive: true, force: true })
+  }
+})
+
 // #39553 (@cto 720be496): a per-run 60 s budget failed at load 60 while the validator's answer was right, so it
 // measured the host, not the validator. The run's only load-independent cost is its input: today's corpus is
 // 52.5 s of CPU (user 38.3 + sys 14.2, measured 2026-11-29 at load 45) against 9.7-10.9 s of wall on the
@@ -87,6 +121,7 @@ function realBytes(dir: string): number {
 // its own, so a message found there would not prove the mutation was what got caught.
 test("validates retained runs through the canonical decoder and names rejected input", { timeout: OUTER_HANG_GUARD_MS }, () => {
   const source = join(import.meta.dirname, "..")
+  requireContent(source)
   const root = mkdtempSync(join(tmpdir(), "terminfo-validate-"))
   try {
     linkContent(join(source, "content"), join(root, "content"), ["probes-apps"])
