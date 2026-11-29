@@ -132,4 +132,7 @@ it("stores no Unsupported row without a reason in any record measured after the 
   expect(files, "records read under content/probes-{apps,libs,mux}").toBeGreaterThan(0)
   expect(undated, "records with no readable measuredAt").toEqual([])
   expect(missing, `${checked} records measured after the writer landed`).toEqual([])
-})
+  // 39491: this reads the whole measured corpus (4.3 GB, 296 records on 2026-11-29) and parses every record
+  // measured after the writer landed, so its time grows with each placement: 5.7 s at host load 48 on main,
+  // past the 5 s default. The bound covers the corpus read, not a wait.
+}, 60_000)
