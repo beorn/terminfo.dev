@@ -201,5 +201,8 @@ export function silentOscProbe(
     termNeedsDisposable: true,
     cellReadback: true,
     textClaim: "characters",
+    // The pixel observer takes 22 captures per report. At the measured slow-host cadence of
+    // 1.936 s per capture, 55 s per report leaves room for the cursor and reply checks too.
+    wallMs: reports.length * 55_000,
   }
 }
