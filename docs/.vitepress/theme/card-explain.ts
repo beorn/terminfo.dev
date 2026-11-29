@@ -1430,7 +1430,34 @@ function untestableNoReadbackWords(featureId: string): string {
   if (featureId === "extensions.osc555-flash") {
     return "A screen flash lasts ~100 ms; our screenshots can’t catch it."
   }
-  return "This sequence has no query reply, and this terminal exposes no public state or log surface to read its effect."
+  return "This terminal exposes no public state, reply, or log surface to verify this feature’s effect automatically."
+}
+
+function modeRecognizedEffectUntestedWords(featureId: string): string {
+  switch (featureId) {
+    case "modes.bracketed-paste":
+      return "The terminal recognized mode 2004 in its DECRPM reply, but verifying bracketed paste requires owned clipboard and paste injection."
+    case "modes.application-cursor":
+      return "The terminal recognized mode 1 in its DECRPM reply, but verifying application cursor keys requires owned key injection."
+    case "modes.mouse-all":
+      return "The terminal recognized mode 1003 in its DECRPM reply, but verifying all-motion mouse tracking requires owned pointer-move injection."
+    case "modes.mouse-sgr":
+      return "The terminal recognized mode 1006 in its DECRPM reply, but verifying SGR mouse reporting requires owned click injection."
+    case "modes.mouse-tracking":
+      return "The terminal recognized mode 1000 in its DECRPM reply, but verifying mouse tracking requires owned click injection."
+    case "extensions.osc5522-clipboard":
+      return "The terminal recognized mode 5522 in its DECRPM reply, but verifying its clipboard effect requires an OSC 5522 write read back through OSC 52."
+    case "modes.alt-screen.enter":
+      return "The terminal recognized the alternate-screen mode in its DECRPM reply, but verifying the screen switch requires owned marker readback."
+    case "modes.insert-replace":
+      return "The terminal recognized insert/replace mode (mode 4) in its DECRPM reply, but verifying character insertion requires owned cell readback."
+    case "cursor.visibility":
+      return "The terminal recognized cursor visibility (mode 25) in its DECRPM reply, but verifying the cursor effect requires a measured cursor screenshot."
+    case "modes.deccolm":
+      return "The terminal recognized 132-column mode in its DECRPM reply, but verifying the width change requires a size reply or owned width capture."
+    default:
+      return "The terminal recognized the mode in its DECRPM reply, but this run lacked the input or screen readback needed to verify its effect."
+  }
 }
 
 function untestableCauseExplanation(featureId: string, subjectKind: string | undefined, cause: string): string {
@@ -1458,6 +1485,27 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "A terminal multiplexer tracks no separate window icon label; the outer terminal owns icon titles."
     case "renderer-ligatures-only":
       return "Font ligature shaping happens in the terminal’s renderer, not in a headless parser or multiplexer."
+    case "font-without-ligatures":
+      return "This capture used a monospace font without programming-ligature glyphs, so ligature shaping could not be observed."
+    case "mode-recognized-effect-untested":
+      return modeRecognizedEffectUntestedWords(featureId)
+    case "needs-screenshot-route":
+      if (featureId === "text.wide.emoji-flags") {
+        return "Checking flag emoji rendering requires a screenshot route; cursor advance alone cannot tell a rendered flag from two narrow letters."
+      }
+      return "Verifying this visual effect requires a screenshot route that this run did not have."
+    case "no-pane-read":
+      return "This terminal exposes no pane or scrollback text-readback API, so scrollback contents could not be inspected."
+    case "missing-run-locale":
+      return "This run did not record a locale, so the expected width for East Asian Ambiguous characters could not be determined."
+    case "non-utf8-locale":
+      return "This run used a non-UTF-8 locale, where wcwidth gives no defined width for East Asian Ambiguous characters."
+    case "cjk-ambiguous-locale":
+      return "This run used a CJK locale, where C libraries disagree on East Asian Ambiguous character widths."
+    case "sync-output-no-reply-or-hold":
+      return "DECRPM mode 2026 got no reply, and the paint-timing control showed no frame hold to distinguish buffered output from immediate drawing."
+    case "no-separate-icon-label":
+      return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
     case "backend-api-only":
       return "reset.method tests a library API call, not an escape sequence; running terminals are tested via RIS instead."
     case "progress-outside-grid":
@@ -1477,16 +1525,22 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "Entering the alternate screen did not work here, so exiting it could not be tested."
     case "prereq-alt-screen-capture":
       return "This capture route did not retain alternate-screen contents, so clearing on exit could not be verified."
+    case "lib-prereq-setup-unhandled":
+      return "The library reported this test’s prerequisite setup sequence as unhandled, so the dependent effect could not be observed."
     case "lib-no-child-env":
       return "A headless library does not launch a shell process, so it exports no environment variables."
     case "lib-no-window-pixels":
       return "A headless library has no window, so it has no pixel dimensions to report."
+    case "lib-no-font-metrics":
+      return "A headless library has no rendered font or physical cell pixel dimensions to report."
     case "lib-delegates-da1":
       return "The library delegates terminal ID (DA1) replies to the host app."
     case "lib-no-pixel-renderer":
       return "A headless library does not render pixels, so image output cannot be verified visually."
     case "lib-mouse-cells-only":
       return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
+    case "lib-no-os-surface":
+      return "OS-level key, click, or wheel input requires a live app window; a headless library has no window surface to receive OS input."
     case "lib-no-input-encoder":
       return "This headless library exposes no input encoder to test how it encodes key, paste, or mouse events."
     case "lib-no-clipboard":
@@ -1497,6 +1551,10 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "This headless library starts with no default theme colors until a host app sets them."
     case "lib-no-viewport":
       return "This headless library has no interactive viewport to hold or scroll."
+    case "lib-delegated-to-app":
+      return "This library delegates handling of this sequence to the host app through a generic callback rather than storing its own state."
+    case "lib-wasm-omits-reply":
+      return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":
       return "This library’s public cell API does not expose that style attribute for readback."
     case "lib-no-icon":
@@ -1509,6 +1567,8 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "Command-finish notifications are disabled in the terminal’s default configuration, leaving no default readback."
     case "outer-terminal-unsupported":
       return "The outer terminal did not support this feature, so the multiplexer’s own handling could not be isolated."
+    case "mux-or-outer-no-change":
+      return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
     case "no-readback-surface":
       return subjectKind === "lib"
         ? "This headless library exposes no public state, reply, or rejection hook for this sequence."

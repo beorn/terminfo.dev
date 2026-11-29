@@ -615,9 +615,23 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("dbus_session_bus_address") || r.includes("session bus")) return "no-dbus-session"
   if (r.includes("no forwarding control reaches the outer record")) return "mux-no-forwarding"
   if (r.includes("multiplexer has no icon name")) return "mux-no-icon"
-  if (r.includes("ligature shaping is done by the host terminal") || r.includes("shapes no glyphs")) {
+  if (
+    r.includes("ligature shaping is done by the host terminal") ||
+    r.includes("shapes no glyphs") ||
+    r.includes("draws no glyphs") ||
+    r.includes("renderer glyph shaping")
+  ) {
     return "renderer-ligatures-only"
   }
+  if (r.includes("without programming-ligature substitutions")) return "font-without-ligatures"
+  if (r.includes("recognized; effect not tested")) return "mode-recognized-effect-untested"
+  if (r.includes("needs a screenshot route")) return "needs-screenshot-route"
+  if (r.includes("no pane read")) return "no-pane-read"
+  if (r.includes("does not name its locale")) return "missing-run-locale"
+  if (r.includes("not a utf-8 locale")) return "non-utf8-locale"
+  if (r.includes("cjk locale") && r.includes("ambiguous width")) return "cjk-ambiguous-locale"
+  if (r.includes("decrpm 2026 got no reply") && r.includes("showed no hold")) return "sync-output-no-reply-or-hold"
+  if (r.includes("keeps no icon label apart from the title")) return "no-separate-icon-label"
   if (r.includes("reset.method") || r.includes("no reset() method")) return "backend-api-only"
   if (r.includes("outside the text area") || r.includes("no progress display was observable")) {
     return "progress-outside-grid"
@@ -645,23 +659,40 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("modes.alt-screen.enter")) return "prereq-alt-screen-absent"
   if (r.includes("decset47") || r.includes("alternate content")) return "prereq-alt-screen-capture"
   if (subjectKind === "lib") {
+    if (r.includes("reported its setup sequence as unhandled")) return "lib-prereq-setup-unhandled"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"
     if (featureId === "device.xtwinops-14" || r.includes("no pixel dimensions")) return "lib-no-window-pixels"
+    if (r.includes("has no font metrics") || r.includes("has no physical cell")) return "lib-no-font-metrics"
     if (featureId === "device.primary-da" || featureId === "extensions.sixel-da1") return "lib-delegates-da1"
     if (
       r.includes("rendered image pixels") ||
       r.includes("rendered pixels") ||
       r.includes("timed animation") ||
-      r.includes("placeholder rendering")
+      r.includes("placeholder rendering") ||
+      r.includes("no raster")
     ) {
       return "lib-no-pixel-renderer"
     }
     if (r.includes("cell positions only") && featureId.includes("pixel-mouse")) return "lib-mouse-cells-only"
     if (
+      r.includes("os-level xtest") ||
+      r.includes("os input reaches only an app window") ||
+      r.includes("only surface acts on a click") ||
+      r.includes("surface, which acts on a click, is not in it") ||
+      r.includes("handles the click in window, which a library run does not have")
+    ) {
+      return "lib-no-os-surface"
+    }
+    if (
       r.includes("mouse encoder") ||
+      r.includes("mouse-event encoder") ||
+      r.includes("mouse-encoding reader") ||
       r.includes("key-event") ||
       r.includes("paste encoder") ||
-      r.includes("keypad input")
+      r.includes("keypad input") ||
+      r.includes("encode_key_for_tty") ||
+      r.includes("keyencoder") ||
+      r.includes("keyencodeoptions")
     ) {
       return "lib-no-input-encoder"
     }
@@ -675,7 +706,17 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     ) {
       return "lib-no-default-color"
     }
-    if (r.includes("application viewport")) return "lib-no-viewport"
+    if (r.includes("application viewport") || r.includes("no user viewport")) return "lib-no-viewport"
+    if (
+      r.includes("untestable (passed to the app)") ||
+      r.includes("hands this command to the app") ||
+      (r.includes("hands the ") && r.includes(" to the app"))
+    ) {
+      return "lib-delegated-to-app"
+    }
+    if (r.includes("ghostty-wasm-api.patch") || r.includes("not supported in wasm context")) {
+      return "lib-wasm-omits-reply"
+    }
     if (featureId.startsWith("sgr.")) return "lib-no-cell-attr"
     if (featureId.includes("icon")) return "lib-no-icon"
     return "lib-no-readback"
@@ -683,6 +724,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("allow_remote_control=no")) return "remote-control-off-by-default"
   if (r.includes("notify-on-command-finish")) return "notify-off-by-default"
   if (r.includes("outer ") && r.includes("reads unsupported")) return "outer-terminal-unsupported"
+  if (r.includes("unchanged effect could have stopped at")) return "mux-or-outer-no-change"
   return "no-readback-surface"
 }
 
