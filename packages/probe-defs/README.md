@@ -261,8 +261,8 @@ per-pixel ink coverage, within 2 of 255, while its ink COLOUR differs is graded 
 named colour mismatch (osc104), and the reason spells out after, expected and seed colours plus
 whether the target paints the seed's own colour (nothing changed) or a third colour. Each compared
 pixel frame records `background`, `inkColour`, `inkCount` and `contrast` from the crop its
-`regionDigest` hashed; the coverage array itself stays in memory, because a full-run record holds
-millions of compared pixels and the retained PNGs already carry them. The branch refuses at a
+`regionDigest` hashed. RGB and coverage stay out of the serialized run. During replay, the first
+read of either array restores both from the frame's retained PNG and crop. The branch refuses at a
 coverage difference of 3 or more, on a background change, on a moved crop, and on ink below
 contrast 40 of 255 or under 16 ink pixels. App OSC 9;4 uses stable whole-window clear/set-50/clear captures, plain
 paint/restore and a made-up OSC command; qualified no-change declares Untestable (no observer), because

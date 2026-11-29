@@ -13,7 +13,7 @@ import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import { describe, expect, test } from "vitest"
-import { retainedPixelsRefusal, sgrPixelsOf, setRetainedPixelSource } from "@terminfo/probe-defs"
+import { attachRetainedPixels, retainedPixelsRefusal, sgrPixelsOf, setRetainedPixelSource } from "@terminfo/probe-defs"
 import { renderedAxes } from "./capture-core.ts"
 import { createRetainedPixelSource } from "./retained-pixel-source.ts"
 
@@ -129,6 +129,20 @@ describe("#39295 — pixel facts across the replay boundary", () => {
     expect(reading?.background).toBe(0x000000)
     expect(reading?.ink).toBe(0xffffff)
     expect(retainedPixelsRefusal(replayed as never)).toBeUndefined()
+  })
+
+  test("a replayed frame recovers coverage when the colour comparison reads it before RGB", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "retained-39295-coverage-"))
+    writeFileSync(join(directory, `${retainedRef.slice("sha256:".length)}.png`), retained)
+    const { replayed } = await replayFrames()
+    const captured = replayed as ReturnType<typeof frame>
+
+    livesIn(directory, () => {
+      attachRetainedPixels(captured as never)
+      expect(captured.rendering.coverage).toEqual(new Uint8Array([0, 255]))
+      expect(captured.rendering.rgb).toEqual(new Uint8Array(CROP_RGB))
+      expect(captured.rendering).toEqual({ background: "#000000", inkColour: "#ffffff", inkCount: 1, contrast: 255 })
+    })
   })
 
   test("a replayed frame whose retained PNG is gone refuses by name and never guesses", async () => {
