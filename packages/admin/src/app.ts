@@ -145,6 +145,17 @@ function ghosttyRunFile(run: Run): string {
 const weztermConfigPath = (run: Run): string => join(run.directory, `wezterm-${run.id}.lua`)
 
 function prepareEditorFixture(run: Run, markerValue: string, prefix: "cursor" | "vscode"): void {
+  let shell = { shellPath: "/bin/bash", shellArgs: ["-p", run.scriptPath] }
+  if (prefix === "vscode" && process.platform === "win32") {
+    const systemRoot = process.env.SystemRoot
+    if (!systemRoot || !isAbsolute(systemRoot)) {
+      throw new Error("The Windows VS Code fixture requires an absolute SystemRoot to locate Windows PowerShell")
+    }
+    shell = {
+      shellPath: join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      shellArgs: ["-NoProfile", "-NoLogo", "-File", run.scriptPath],
+    }
+  }
   const fixture = join(run.directory, `${prefix}-fixture`)
   for (const directory of [markerValue, join(run.directory, `${prefix}-extensions`), fixture]) {
     mkdirSync(directory, { mode: 0o700 })
@@ -162,8 +173,7 @@ function prepareEditorFixture(run: Run, markerValue: string, prefix: "cursor" | 
     { flag: "wx", mode: 0o600 },
   )
   const terminal = {
-    shellPath: "/bin/bash",
-    shellArgs: ["-p", run.scriptPath],
+    ...shell,
     cwd: run.directory,
     env: { TERMINFO_EDITOR_RUN_DIRECTORY: run.directory },
   }

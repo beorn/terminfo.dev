@@ -52,6 +52,28 @@ import * as collectedRun from "./collected-run.ts"
 vi.mock("../placement-checks.ts", () => ({ placeCheckedRun: vi.fn(), stagePlacement: vi.fn() }))
 vi.mock("../../terminfo.dev/src/serve.ts", () => ({ getTrustedSuiteReceipt: () => ({ manifest: {} }) }))
 
+test("the VS Code fixture opens its owned run script in Windows PowerShell", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+  const previousSystemRoot = process.env.SystemRoot
+  const directory = "/private/vscode-run"
+  const scriptPath = directory + "/probe.ps1"
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" })
+  process.env.SystemRoot = "/windows"
+  try {
+    prepareCliLaunch("com.microsoft.VSCode", { id: "private-run", directory, scriptPath })
+    const extension = vi
+      .mocked(writeFileSync)
+      .mock.calls.find(([path]) => String(path).endsWith("vscode-fixture/extension.cjs"))?.[1]
+    expect(extension).toEqual(expect.any(String))
+    expect(String(extension)).toContain('"shellPath":"/windows/System32/WindowsPowerShell/v1.0/powershell.exe"')
+    expect(String(extension)).toContain('"shellArgs":["-NoProfile","-NoLogo","-File","/private/vscode-run/probe.ps1"]')
+  } finally {
+    Object.defineProperty(process, "platform", platform)
+    if (previousSystemRoot === undefined) delete process.env.SystemRoot
+    else process.env.SystemRoot = previousSystemRoot
+  }
+})
+
 vi.mock("node:fs", () => ({
   closeSync: vi.fn(),
   existsSync: vi.fn(() => true),
