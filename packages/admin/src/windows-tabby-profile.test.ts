@@ -1,3 +1,9 @@
+/**
+ * @failure Tabby's isolated Windows qualification opens the wrong shell or loses the marker palette.
+ * @level l1
+ * @consumer The hosted Windows application qualification's private Tabby profile.
+ * @testonly none
+ */
 import { describe, expect, it } from "vitest"
 import { tabbyQualificationProfile } from "./windows-tabby-profile.ts"
 
