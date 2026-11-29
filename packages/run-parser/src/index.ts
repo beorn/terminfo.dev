@@ -54,9 +54,15 @@ export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeat
 // The catalogue loader validates a row's declared silence rule against the recorder's own rule list (#33165).
 export { SILENCE_RULES, KNOWN_OBSERVERS, type SilenceDeclaration, type KnownObserver } from "@terminfo/probe-defs"
 import { KNOWN_OBSERVERS } from "@terminfo/probe-defs"
-import { ALACRITTY_VERSION_PATTERN, PLACEHOLDER, parseAppLaunchReceipt, parseDerivedSourceTree } from "./app-launch.ts"
+import {
+  ALACRITTY_VERSION_PATTERN,
+  MINTTY_VERSION_PATTERN,
+  PLACEHOLDER,
+  parseAppLaunchReceipt,
+  parseDerivedSourceTree,
+} from "./app-launch.ts"
 
-export { ALACRITTY_VERSION_PATTERN, parseAppLaunchReceipt, parseDerivedSourceTree }
+export { ALACRITTY_VERSION_PATTERN, MINTTY_VERSION_PATTERN, parseAppLaunchReceipt, parseDerivedSourceTree }
 
 interface LoadedRunFields {
   path: string

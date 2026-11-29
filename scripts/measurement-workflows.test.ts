@@ -1690,7 +1690,13 @@ test.each(["macos", "windows"])("%s workflow keeps the full matrix in its dispat
   const matrix = JSON.parse(inputs.context_matrix.default) as { include: Array<{ id: string; bundle?: string }> }
   expect(Object.keys(matrix)).toEqual(["include"])
   if (os === "windows") {
-    expect(matrix.include).toEqual([{ id: "windows-terminal" }, { id: "alacritty" }, { id: "wezterm" }])
+    expect(matrix.include).toEqual([
+      { id: "windows-terminal" },
+      { id: "alacritty" },
+      { id: "wezterm" },
+      { id: "conhost" },
+      { id: "mintty" },
+    ])
   } else {
     // The two owned apps must never also dispatch a hosted window.
     expect(matrix.include).toHaveLength(7)

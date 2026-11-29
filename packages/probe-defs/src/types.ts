@@ -1023,7 +1023,9 @@ export type AppLaunchReceipt =
       executablePath: string
       productVersion: string
       executableSha256: string
-      sourceArtifact: { kind: "portable-zip" | "portable-exe"; path: string; sha256: string }
+      sourceArtifact:
+        | { kind: "portable-zip" | "portable-exe"; path: string; sha256: string }
+        | { kind: "preinstalled-exe"; path: string; sha256: string; imageOS: string; imageVersion: string }
       mesaRenderer?: WindowsMesaRendererReceipt
     }
 

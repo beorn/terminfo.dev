@@ -72,6 +72,10 @@ export const MAC_WARP_STOCK_HEADER_DEVIATION =
 export const ALACRITTY_VERSION_PATTERN =
   /^alacritty\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\b/i
 
+/** Matches `mintty <version> (...)` from `mintty --version` stdout. */
+export const MINTTY_VERSION_PATTERN =
+  /^mintty\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\b/i
+
 /** The Mesa3D files the hosted Windows route places beside the app: a measured renderer is exactly this set. */
 export const WINDOWS_MESA_RENDERER_DLLS: readonly string[] = ["opengl32.dll"]
 
@@ -206,10 +210,12 @@ export function parseAppLaunchReceipt(
     const executableSha256 = measuredDigest(value.executableSha256, path, "appLaunch.executableSha256")
     if (!object(value.sourceArtifact)) fail(path, "missing appLaunch.sourceArtifact")
     const sourceKind = value.sourceArtifact.kind
-    if (sourceKind !== "portable-zip" && sourceKind !== "portable-exe") {
-      fail(path, "win32 appLaunch.sourceArtifact must be portable-zip or portable-exe")
+    if (sourceKind !== "portable-zip" && sourceKind !== "portable-exe" && sourceKind !== "preinstalled-exe") {
+      fail(path, "win32 appLaunch.sourceArtifact must be portable-zip, portable-exe, or preinstalled-exe")
     }
-    if (Object.keys(value.sourceArtifact).sort().join(",") !== "kind,path,sha256") {
+    const expectedSourceKeys =
+      sourceKind === "preinstalled-exe" ? "imageOS,imageVersion,kind,path,sha256" : "kind,path,sha256"
+    if (Object.keys(value.sourceArtifact).sort().join(",") !== expectedSourceKeys) {
       fail(path, "invalid win32 appLaunch.sourceArtifact fields")
     }
     const sourcePath = asString(value.sourceArtifact.path, path, "appLaunch.sourceArtifact.path")
@@ -217,11 +223,27 @@ export function parseAppLaunchReceipt(
       fail(path, "win32 appLaunch.sourceArtifact.path must be absolute")
     }
     const sha256 = measuredDigest(value.sourceArtifact.sha256, path, "appLaunch.sourceArtifact.sha256")
-    if (sourceKind === "portable-exe" && executableSha256 !== sha256) {
-      fail(path, "win32 portable-exe appLaunch.executableSha256 must match sourceArtifact.sha256")
+    if ((sourceKind === "portable-exe" || sourceKind === "preinstalled-exe") && executableSha256 !== sha256) {
+      fail(path, `win32 ${sourceKind} appLaunch.executableSha256 must match sourceArtifact.sha256`)
     }
-    if (sourceKind === "portable-zip" && value.mesaRenderer !== undefined) {
-      fail(path, "win32 portable-zip appLaunch cannot carry mesaRenderer")
+    if ((sourceKind === "portable-zip" || sourceKind === "preinstalled-exe") && value.mesaRenderer !== undefined) {
+      fail(path, `win32 ${sourceKind} appLaunch cannot carry mesaRenderer`)
+    }
+    let sourceArtifact:
+      | { kind: "portable-zip" | "portable-exe"; path: string; sha256: string }
+      | { kind: "preinstalled-exe"; path: string; sha256: string; imageOS: string; imageVersion: string }
+    if (sourceKind === "preinstalled-exe") {
+      const imageOS = asString(value.sourceArtifact.imageOS, path, "appLaunch.sourceArtifact.imageOS")
+      if (imageOS !== imageOS.trim() || /[\r\n]/.test(imageOS)) {
+        fail(path, "appLaunch.sourceArtifact.imageOS has surrounding whitespace or a newline")
+      }
+      const imageVersion = asString(value.sourceArtifact.imageVersion, path, "appLaunch.sourceArtifact.imageVersion")
+      if (imageVersion !== imageVersion.trim() || /[\r\n]/.test(imageVersion)) {
+        fail(path, "appLaunch.sourceArtifact.imageVersion has surrounding whitespace or a newline")
+      }
+      sourceArtifact = { kind: "preinstalled-exe", path: sourcePath, sha256, imageOS, imageVersion }
+    } else {
+      sourceArtifact = { kind: sourceKind, path: sourcePath, sha256 }
     }
     let mesaRenderer: WindowsMesaRendererReceipt | undefined
     if (value.mesaRenderer !== undefined) {
@@ -278,7 +300,7 @@ export function parseAppLaunchReceipt(
       executablePath,
       productVersion,
       executableSha256,
-      sourceArtifact: { kind: sourceKind, path: sourcePath, sha256 },
+      sourceArtifact,
       ...(mesaRenderer && { mesaRenderer }),
     }
   }

@@ -210,8 +210,24 @@ describe("a measured Windows launch uses the same parser", () => {
       ],
     },
   }
+  const conhostWindows = {
+    platform: "win32" as const,
+    executablePath: String.raw`C:\Windows\System32\conhost.exe`,
+    productVersion: "10.0.26100.1",
+    executableSha256: "a1".repeat(32),
+    sourceArtifact: {
+      kind: "preinstalled-exe" as const,
+      path: String.raw`C:\Windows\System32\conhost.exe`,
+      sha256: "a1".repeat(32),
+      imageOS: "win25-vs2026",
+      imageVersion: "20261123.321.1",
+    },
+  }
   it("preserves a measured Windows portable-exe launch with pinned Mesa3D renderer receipt", () => {
     expect(parse(alacrittyWindows)).toEqual(alacrittyWindows)
+  })
+  it("preserves a measured Windows preinstalled-exe launch with runner image identity", () => {
+    expect(parse(conhostWindows)).toEqual(conhostWindows)
   })
   it.each([
     [{ ...windows, platform: "darwin" }, /unknown appLaunch.platform/],
@@ -224,7 +240,42 @@ describe("a measured Windows launch uses the same parser", () => {
           codeSignature: { identifier: "org.alacritty", cdHash: "12".repeat(20), strictVerified: true },
         },
       },
-      /must be portable-zip or portable-exe/,
+      /must be portable-zip, portable-exe, or preinstalled-exe/,
+    ],
+    [
+      {
+        ...conhostWindows,
+        sourceArtifact: { kind: "preinstalled-exe", path: conhostWindows.executablePath, sha256: "a1".repeat(32) },
+      },
+      /invalid win32 appLaunch\.sourceArtifact fields/,
+    ],
+    [
+      {
+        ...conhostWindows,
+        sourceArtifact: { ...conhostWindows.sourceArtifact, imageOS: " win25" },
+      },
+      /imageOS has surrounding whitespace/,
+    ],
+    [
+      {
+        ...conhostWindows,
+        sourceArtifact: { ...conhostWindows.sourceArtifact, imageVersion: "20261123\n" },
+      },
+      /imageVersion has surrounding whitespace/,
+    ],
+    [
+      {
+        ...conhostWindows,
+        sourceArtifact: { ...conhostWindows.sourceArtifact, sha256: "b2".repeat(32) },
+      },
+      /preinstalled-exe appLaunch\.executableSha256 must match sourceArtifact\.sha256/,
+    ],
+    [
+      {
+        ...conhostWindows,
+        mesaRenderer: alacrittyWindows.mesaRenderer,
+      },
+      /win32 preinstalled-exe appLaunch cannot carry mesaRenderer/,
     ],
     [{ ...windows, productVersion: "" }, /productVersion/],
     [{ ...windows, productVersion: " " }, /productVersion/],

@@ -1043,7 +1043,7 @@ it.each([
         }
         return
       }
-      expect(pass.contexts).toHaveLength(35)
+      expect(pass.contexts).toHaveLength(37)
 
       if (textCase) {
         const terminal = pass.contexts.find(
@@ -1272,8 +1272,8 @@ it.each([
           (row) =>
             row.context.route === "hosted-workflow" && (inputChange === "blocked-hosted" || row.context.os === "macos"),
         )
-        // Both owned apps left the hosted matrix: 10 hosted rows across both platforms, 7 on macOS.
-        expect(affected).toHaveLength(inputChange === "blocked-hosted" ? 10 : 7)
+        // Both owned apps left the hosted matrix: 12 hosted rows across both platforms (7 macOS + 5 Windows).
+        expect(affected).toHaveLength(inputChange === "blocked-hosted" ? 12 : 7)
         expect(affected.every((row) => row.status === "not-started" && row.error?.includes("EEXIST"))).toBe(true)
         expect(launcher.mock.calls.filter(([, args]) => Array.isArray(args) && args[0] === "workflow")).toHaveLength(
           inputChange === "blocked-hosted" ? 0 : 1,
@@ -1312,7 +1312,7 @@ it.each([
           expect.anything(),
         )
         const hosted = pass.contexts.filter((row) => row.context.route === "hosted-workflow" && row.context.os === os)
-        expect(hosted).toHaveLength(os === "macos" ? 7 : 3)
+        expect(hosted).toHaveLength(os === "macos" ? 7 : 5)
         if (suite === "different") expect(hosted.every((row) => row.error?.includes("source revision"))).toBe(true)
       }
       expect(launcher.mock.calls.filter(([, args]) => Array.isArray(args) && args[0] === "workflow")).toHaveLength(2)
@@ -1368,19 +1368,19 @@ describe("release 1 collection census", () => {
     const all = census()
     // full-census.test.ts owns membership. This boundary owns route coverage and the actual CLI.
     const contexts = all.map((entry) => `${entry.kind}:${entry.id}/${entry.os}`)
-    // herdr and Zellij are Linux-only mux contexts (#38759): 4 mux became 6.
-    expect(new Set(contexts).size).toBe(35)
-    expect(all.filter((entry) => entry.kind === "term")).toHaveLength(18)
+    // herdr and Zellij are Linux-only mux contexts (#38759): 4 mux became 6; conhost and mintty are Windows apps (#39390): 18 app became 20.
+    expect(new Set(contexts).size).toBe(37)
+    expect(all.filter((entry) => entry.kind === "term")).toHaveLength(20)
     expect(all.filter((entry) => entry.kind === "mux")).toHaveLength(6)
     expect(all.filter((entry) => entry.kind === "lib")).toHaveLength(11)
-    expect(all).toHaveLength(35)
+    expect(all).toHaveLength(37)
     // The CLI ledger must name the mux population as well; this is the real stdout boundary.
     const command = spawnSync(process.execPath, ["scripts/release1-collection.ts", "--plan"], {
       cwd: dirname(CONTENT),
       encoding: "utf8",
     })
     expect(command.status, command.stderr).toBe(0)
-    expect(command.stdout.split("\n")[0]).toContain("18 app, 6 mux, 11 headless")
+    expect(command.stdout.split("\n")[0]).toContain("20 app, 6 mux, 11 headless")
   }, 30_000)
 
   it("routes each Linux mux row through the Kitty container's --mux arm and keeps each macOS mux row detached", () => {
@@ -1405,7 +1405,7 @@ describe("release 1 collection census", () => {
     expect(() => census([...ENGINE_BACKENDS.slice(0, -1), "not-in-catalog"])).toThrow(
       /engine membership differs.*not-in-catalog/s,
     )
-    expect(census([...ENGINE_BACKENDS])).toHaveLength(35)
+    expect(census([...ENGINE_BACKENDS])).toHaveLength(37)
   })
 
   it("names every context that has no route instead of dropping it", () => {
@@ -1452,7 +1452,7 @@ describe("release 1 collection census", () => {
     for (const id of ["ghostty", "alacritty", "wezterm", "cursor", "com.microsoft.VSCode", "warp", "cmux"]) {
       expect(census().find((entry) => entry.id === id && entry.os === "macos")?.route).toBe("hosted-workflow")
     }
-    for (const id of ["windows-terminal", "alacritty", "wezterm"]) {
+    for (const id of ["windows-terminal", "alacritty", "wezterm", "conhost", "mintty"]) {
       expect(census().find((entry) => entry.id === id && entry.os === "windows")?.route).toBe("hosted-workflow")
     }
   })

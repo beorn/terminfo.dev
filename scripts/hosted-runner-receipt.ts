@@ -12,6 +12,7 @@ import {
   MAC_GHOSTTY_LAUNCH_DEVIATION,
   MAC_WARP_LAUNCH_DEVIATION,
   MAC_WARP_STOCK_HEADER_DEVIATION,
+  MINTTY_VERSION_PATTERN,
   WINDOWS_MESA_RENDERER_DLLS,
   parseAppLaunchReceipt,
   transformInvocation,
@@ -242,36 +243,36 @@ function warpLaunchDeviation(setupPath: string): string {
   return MAC_WARP_LAUNCH_DEVIATION
 }
 
-/** Measure Alacritty's version on Windows from the launched executable's own `--version` output.
+/** Measure an executable's version on Windows from its own `--version` output (Alacritty, mintty).
  * Refuses loudly on nonzero exit, signal termination, timeout, empty output, or no regex match, and logs raw stdout to stderr. */
-function measureWindowsAlacrittyVersion(executablePath: string): string {
+function measureWindowsCliVersion(label: string, executablePath: string, pattern: RegExp): string {
   const result = spawnSync(executablePath, ["--version"], { encoding: "utf8", timeout: 3_000, windowsHide: true })
   const rawStdout = result.stdout ?? ""
   const rawStderr = result.stderr ?? ""
   process.stderr.write(
-    `alacritty --version stdout (${Buffer.byteLength(rawStdout)} bytes): ${JSON.stringify(rawStdout)}\n`,
+    `${label} --version stdout (${Buffer.byteLength(rawStdout)} bytes): ${JSON.stringify(rawStdout)}\n`,
   )
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
-    throw new Error(`Hosted receipt appLaunch: alacritty --version timed out at ${executablePath}`)
+    throw new Error(`Hosted receipt appLaunch: ${label} --version timed out at ${executablePath}`)
   }
   if (result.signal) {
     throw new Error(
-      `Hosted receipt appLaunch: alacritty --version terminated by signal ${result.signal} (${executablePath})`,
+      `Hosted receipt appLaunch: ${label} --version terminated by signal ${result.signal} (${executablePath})`,
     )
   }
   if (result.error || result.status !== 0) {
     const detail = result.error?.message ?? rawStderr.trim()
     throw new Error(
-      `Hosted receipt appLaunch: alacritty --version failed (${executablePath} exit ${String(result.status)}): ${detail}`,
+      `Hosted receipt appLaunch: ${label} --version failed (${executablePath} exit ${String(result.status)}): ${detail}`,
     )
   }
   if (!rawStdout.trim()) {
-    throw new Error(`Hosted receipt appLaunch: alacritty --version produced empty output (${executablePath})`)
+    throw new Error(`Hosted receipt appLaunch: ${label} --version produced empty output (${executablePath})`)
   }
-  const match = ALACRITTY_VERSION_PATTERN.exec(rawStdout.trim())
+  const match = pattern.exec(rawStdout.trim())
   if (!match?.[1]) {
     throw new Error(
-      `Hosted receipt appLaunch: alacritty --version output did not match version regex (${executablePath}): ${JSON.stringify(rawStdout)}`,
+      `Hosted receipt appLaunch: ${label} --version output did not match version regex (${executablePath}): ${JSON.stringify(rawStdout)}`,
     )
   }
   return match[1]
@@ -355,11 +356,70 @@ $dlls = @($dllFiles | ForEach-Object {
     if (typeof measuredLaunch.executablePath !== "string") {
       throw new Error("Hosted receipt appLaunch: powershell measurement returned no executablePath")
     }
-    const productVersion = measureWindowsAlacrittyVersion(measuredLaunch.executablePath)
+    const productVersion = measureWindowsCliVersion(
+      "alacritty",
+      measuredLaunch.executablePath,
+      ALACRITTY_VERSION_PATTERN,
+    )
     value = { ...measuredLaunch, productVersion }
+  } else if (appId === "conhost" || appId === "mintty") {
+    required("ImageOS")
+    required("ImageVersion")
+    const expectedExecutable = appId === "conhost" ? "conhost.exe" : "mintty.exe"
+    // Multiple conhost.exe processes exist on a hosted Windows runner (including the runner's own);
+    // require APP_LAUNCH_COMMAND so we select the exact launched instance carrying collect.ps1.
+    if (appId === "conhost") required("APP_LAUNCH_COMMAND")
+    const commandFilter =
+      appId === "conhost"
+        ? ` -and $_.CommandLine -and $_.CommandLine.IndexOf($env:APP_LAUNCH_COMMAND, [System.StringComparison]::OrdinalIgnoreCase) -ge 0`
+        : ""
+    const versionBlock =
+      appId === "conhost"
+        ? `$productVersion = $executable.VersionInfo.ProductVersion
+if ([string]::IsNullOrWhiteSpace($productVersion)) { throw "No measured ProductVersion on $($executable.FullName)" }
+`
+        : ""
+    const versionField = appId === "conhost" ? "  productVersion = $productVersion\n" : ""
+    const script = `$ErrorActionPreference = 'Stop'
+$expected = Get-Item -LiteralPath $env:APP_EXECUTABLE
+if ($expected.PSIsContainer -or $expected.Name -ine '${expectedExecutable}') { throw 'APP_EXECUTABLE must name ${expectedExecutable}' }
+$processes = @(Get-CimInstance Win32_Process -Filter "Name='${expectedExecutable}'" | Where-Object { $_.ExecutablePath -ieq $expected.FullName${commandFilter} })
+if ($processes.Count -ne 1) { throw "Expected exactly one launched ${expectedExecutable} at $($expected.FullName); found $($processes.Count)" }
+$executable = Get-Item -LiteralPath $processes[0].ExecutablePath
+$sourceExe = Get-Item -LiteralPath $env:APP_SOURCE_ARTIFACT
+if ($sourceExe.PSIsContainer -or $sourceExe.FullName -ine $executable.FullName -or $executable.Length -eq 0) { throw 'Preinstalled Windows executable must match APP_SOURCE_ARTIFACT and be nonempty' }
+${versionBlock}$exeSha = (Get-FileHash -LiteralPath $executable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+[ordered]@{
+  platform = 'win32'
+  executablePath = $executable.FullName
+${versionField}  executableSha256 = $exeSha
+  sourceArtifact = [ordered]@{
+    kind = 'preinstalled-exe'
+    path = $sourceExe.FullName
+    sha256 = $exeSha
+    imageOS = $env:ImageOS
+    imageVersion = $env:ImageVersion
+  }
+} | ConvertTo-Json -Compress -Depth 4`
+    const measuredLaunch = JSON.parse(
+      measured(`launched preinstalled ${expectedExecutable} bytes and runner image`, "powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        script,
+      ]),
+    ) as Record<string, unknown>
+    if (appId === "mintty") {
+      if (typeof measuredLaunch.executablePath !== "string") {
+        throw new Error("Hosted receipt appLaunch: powershell measurement returned no executablePath")
+      }
+      const productVersion = measureWindowsCliVersion("mintty", measuredLaunch.executablePath, MINTTY_VERSION_PATTERN)
+      value = { ...measuredLaunch, productVersion }
+    } else {
+      value = measuredLaunch
+    }
   } else {
     throw new Error(
-      `Hosted Windows receipt requires APP_ID=windows-terminal, APP_ID=alacritty or APP_ID=wezterm; received ${JSON.stringify(appId)}`,
+      `Hosted Windows receipt requires APP_ID=windows-terminal, alacritty, wezterm, conhost, or mintty; received ${JSON.stringify(appId)}`,
     )
   }
   const receipt = parseAppLaunchReceipt(value, "collector", "term", "Hosted Windows launch measurement")
@@ -644,7 +704,7 @@ async function main(): Promise<void> {
   const direct =
     appId !== undefined &&
     ((os === "macOS" && ["ghostty", "wezterm", "alacritty"].includes(appId)) ||
-      (os === "Windows" && ["windows-terminal", "wezterm", "alacritty"].includes(appId)))
+      (os === "Windows" && ["windows-terminal", "wezterm", "alacritty", "conhost", "mintty"].includes(appId)))
   if (direct) {
     // The workflow has already transformed this exact launch array before its first disk write.
     // Read only this handoff; never reconstruct argv from a process command line or another recipe.
