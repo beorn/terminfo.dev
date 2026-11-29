@@ -6,7 +6,7 @@
  * @testonly none.
  */
 import { afterEach, expect, test, vi } from "vitest"
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createCallLog, withCallLog } from "viprobe"
@@ -31,7 +31,7 @@ const B = "b".repeat(24)
 const SEED = `\x1b[?5l\x1b[0m\x1b[2J\x1b[H${" ".repeat(8)}`
 
 /** The arm's writes in order: the DECRPM set and reset, the seed, the target, then the expected frame with A, ?5l, B. */
-function callLog(): string {
+function callLog(a = A, b = B): string {
   const log = createCallLog()
   const source = { kind: "live", cols: 80, rows: 24, mux: "screen", write: () => {} }
   const session = withCallLog(source as unknown as TermProbeSource, { mode: "record", log })
@@ -40,7 +40,7 @@ function callLog(): string {
     "\x1b[?5l",
     SEED,
     `${SEED}\x1b[?5h`,
-    `${muxTitleControlWrite(A)}\x1b[?5l${muxTitleControlWrite(B)}\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${" ".repeat(8)}\x1b[0m`,
+    `${muxTitleControlWrite(a)}\x1b[?5l${muxTitleControlWrite(b)}\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${" ".repeat(8)}\x1b[0m`,
   ]) {
     session.context.write(text)
   }
@@ -53,7 +53,11 @@ const pixels = (outcome: "supported" | "unsupported"): ProbeCallbackResult => ({
   observation: { outcome, assertionType: "screenshot" },
 })
 
-async function grade(record: string, outcome: "supported" | "unsupported" = "supported") {
+async function grade(
+  record: string,
+  outcome: "supported" | "unsupported" = "supported",
+  nonces: [string, string] = [A, B],
+) {
   const directory = mkdtempSync(join(tmpdir(), "terminfo-reverse-video-"))
   const artifacts = join(directory, "artifacts")
   mkdirSync(artifacts)
@@ -84,7 +88,7 @@ async function grade(record: string, outcome: "supported" | "unsupported" = "sup
     })
     if (reader.status !== "ready") throw new Error(`reader not ready: ${JSON.stringify(reader)}`)
     appendFileSync(join(directory, "daemon.log"), record)
-    const read = await reader.read(callLog())
+    const read = await reader.read(callLog(...nonces))
     return { read, graded: muxReverseVideoGrade(read, pixels(outcome)) }
   } finally {
     rmSync(directory, { recursive: true })
@@ -92,8 +96,9 @@ async function grade(record: string, outcome: "supported" | "unsupported" = "sup
 }
 
 const lines = (...rows: string[]) => `${rows.join("\n")}\n`
-const ctlA = `set_title ${A}`
-const ctlB = `set_title ${B}`
+// kitty logs the whole title the probe wrote (run ea09a78d2294's record: `set_title tdv-title-e681…`).
+const ctlA = `set_title tdv-title-${A}`
+const ctlB = `set_title tdv-title-${B}`
 const reason = (graded: ProbeCallbackResult) => JSON.stringify(graded)
 
 test("a held mode 5 at control A with a reset before B reads Supported, passed to the outer terminal", async () => {
@@ -205,3 +210,32 @@ test("the reverse-video definition reads the outer record only for its Screen br
     "probe-todo",
   )
 })
+
+// #33630: the real record of Screen 5.0.3 under kitty 0.51.1 (run ea09a78d2294, the reverse-video window cut from its
+// daemon log). No mode-5 line and no SGR 7 come before control A; Screen passes set_mode 5 on only after A, then the
+// reset. The pixels were read before A was written, so the screen was not reversed while it was read.
+test("the real Screen record: mode 5 passed on only after control A reads Unsupported, naming the late pass-on", async () => {
+  const record = readFileSync(new URL("./fixtures/screen-reverse-video-outer.txt", import.meta.url), "utf8")
+  const nonces: [string, string] = ["e681f45332534f52bdd3e4ae", "a5d93fd4d9534b8dac49d6ff"]
+  const { read, graded } = await grade(record, "unsupported", nonces)
+  expect(read.status).toBe("measured")
+  expect((read as { findings?: unknown }).findings).toEqual({
+    held: false,
+    blankReversed: false,
+    drawnOnly: false,
+    restored: true,
+    lateSet: true,
+  })
+  expect(graded.pass).toBe(false)
+  expect(graded.observation?.outcome).toBe("unsupported")
+  expect(reason(graded)).toContain("only after the next control")
+  // The pixel outcome is kept in the stored state, so the run replays against its own pixels.
+  expect((JSON.parse(graded.response ?? "{}") as { pixels?: unknown }).pixels).toBe("unsupported")
+}, 30_000)
+
+test("the real Screen record beside reversed pixels disagrees with them: a named invalid, never Supported", async () => {
+  const record = readFileSync(new URL("./fixtures/screen-reverse-video-outer.txt", import.meta.url), "utf8")
+  const { graded } = await grade(record, "supported", ["e681f45332534f52bdd3e4ae", "a5d93fd4d9534b8dac49d6ff"])
+  expect(graded.tests?.[0]?.status).toBe("probe-invalid")
+  expect(reason(graded)).toContain("Record-pixel disagreement")
+}, 30_000)

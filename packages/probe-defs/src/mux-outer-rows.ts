@@ -126,6 +126,8 @@ export type MuxReverseVideoFindings = {
   drawnOnly: boolean
   /** Between A and B: a `reset_mode 5` reached the outer terminal, or Screen redrew the blank cells unreversed. */
   restored: boolean
+  /** Screen passed `set_mode 5` on only between A and B: after the pixels were read, never while they were. */
+  lateSet: boolean
 }
 
 function reverseVideoFindings(
@@ -136,7 +138,8 @@ function reverseVideoFindings(
     typeof found?.held !== "boolean" ||
     typeof found.blankReversed !== "boolean" ||
     typeof found.drawnOnly !== "boolean" ||
-    typeof found.restored !== "boolean"
+    typeof found.restored !== "boolean" ||
+    typeof found.lateSet !== "boolean"
   ) {
     return undefined
   }
@@ -152,7 +155,8 @@ function reverseVideoFindings(
 export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
   const row = MUX_OUTER_REVERSE_VIDEO_ROW
   if (read.status !== "measured") return muxOuterRowGrade(row)(read)
-  const state = { outerCommands: read }
+  // The pixel outcome is stored beside the record, so a stored run replays against its own pixels.
+  const state = { outerCommands: read, pixels: callback?.observation?.outcome ?? null }
   const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
     pass: false,
     response: JSON.stringify(state),
@@ -198,7 +202,9 @@ export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCal
       false,
       found.drawnOnly
         ? "Unsupported: Screen reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
-        : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
+        : found.lateSet
+          ? "Unsupported: Screen passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
+          : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
     )
   }
   if (!found.restored) {
