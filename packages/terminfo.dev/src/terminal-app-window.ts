@@ -606,6 +606,23 @@ export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid
         throw new Error("Invalid owned Terminal window ID")
       }
       const tabTty = tty(window.tty)
+      const preflight = `Terminal.app ownership preflight for ${tabTty}`
+      // The SSH login cannot see the GUI running registry, but it can send Apple events.
+      // Check the current user's process first because an Apple event can launch an absent app.
+      const uid = process.getuid?.()
+      if (uid === undefined) throw new Error(`${preflight}: cannot identify the current user's UID`)
+      const terminal = spawnSync("/usr/bin/pgrep", ["-x", "-U", String(uid), "Terminal"], {
+        encoding: "utf8",
+        timeout: 15_000,
+      })
+      if (terminal.status === 1) {
+        throw new Error(`${preflight}: Terminal is not running for this user. No probes started.`)
+      }
+      if (terminal.error || terminal.status !== 0) {
+        const reason =
+          terminal.error?.message ?? (terminal.stderr?.trim() || terminal.signal || `exit ${terminal.status}`)
+        throw new Error(`${preflight}: pgrep failed: ${reason}`)
+      }
       const { stdout } = run("osascript", [
         "-l",
         "JavaScript",
@@ -616,7 +633,7 @@ export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid
       ])
       const result = stdout.trim()
       if (result !== "owned") {
-        throw new Error(`Terminal.app ownership preflight for ${tabTty}: ${result || "osascript returned no result"}`)
+        throw new Error(`${preflight}: ${result || "osascript returned no result"}`)
       }
       return
     }
@@ -1231,7 +1248,7 @@ export const TERMINAL_APP_TAB_TITLE_SCRIPT = `function run(argv) {
   }
   try {
     var app = Application("Terminal");
-    if (!app.running()) return reply({ status: "refused", phase: "owner", reason: "Terminal is not running" });
+    if (expectedWindowId === undefined && !app.running()) return reply({ status: "refused", phase: "owner", reason: "Terminal is not running" });
     var hits = owned(app);
     if (hits.length !== 1) return reply({ status: "refused", phase: "owner", reason: "the owned TTY is the TTY of " + hits.length + " Terminal tabs" });
     var hit = hits[0], windowId = hit.id;

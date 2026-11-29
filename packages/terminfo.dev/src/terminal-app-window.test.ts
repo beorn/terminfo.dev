@@ -31,29 +31,66 @@ describe("Terminal.app launch ownership", () => {
   const owner = { provider: "terminal-app", windowId: 41, tty: "/dev/ttys008" } as const
 
   test.each([
-    { otherTty: "/dev/ttys006", duplicate: false },
-    { otherTty: "/dev/ttys008", duplicate: true },
-  ])("checks the owned TTY across windows with another tab on $otherTty", ({ otherTty, duplicate }) => {
-    const windows = { id: () => [41, 25], tabs: { tty: () => [[owner.tty], [otherTty]] } }
-    vi.mocked(spawnSync).mockImplementationOnce(((_command: string, args: readonly string[]) => {
-      const scriptAt = args.indexOf("-e") + 1
-      const stdout = args.includes("JavaScript")
-        ? String(
-            runInNewContext(`${args[scriptAt]}\nrun(scriptArgs)`, {
-              Application: () => ({ running: () => true, windows }),
-              scriptArgs: args.slice(scriptAt + 1),
-            }),
-          )
-        : "true"
-      return { status: 0, stdout, stderr: "" } as ReturnType<typeof spawnSync>
-    }) as typeof spawnSync)
+    { case: "the exact owned window", windowId: 41, ttys: [[owner.tty], ["/dev/ttys006"]], refusal: null },
+    { case: "a duplicate TTY", windowId: 41, ttys: [[owner.tty], [owner.tty]], refusal: /owned TTY.*2 Terminal tabs/ },
+    {
+      case: "the wrong window ID",
+      windowId: 25,
+      ttys: [[owner.tty], ["/dev/ttys006"]],
+      refusal: /window 41, expected 25/,
+    },
+    {
+      case: "an absent TTY",
+      windowId: 41,
+      ttys: [["/dev/ttys003"], ["/dev/ttys006"]],
+      refusal: /owned TTY.*0 Terminal tabs/,
+    },
+  ])("checks $case over SSH when JXA cannot see the process", ({ windowId, ttys, refusal }) => {
+    const windows = { id: () => [41, 25], tabs: { tty: () => ttys } }
+    const spawn = vi.mocked(spawnSync).mockClear()
+    spawn.withImplementation(
+      ((command: string, args: readonly string[]) => {
+        if (command === "/usr/bin/pgrep") {
+          return { status: 0, stdout: "76893\n", stderr: "" } as ReturnType<typeof spawnSync>
+        }
+        const scriptAt = args.indexOf("-e") + 1
+        const stdout = String(
+          runInNewContext(`${args[scriptAt]}\nrun(scriptArgs)`, {
+            // From an SSH login, the running registry is empty even though the Apple event succeeds.
+            Application: () => ({ running: () => false, windows }),
+            scriptArgs: args.slice(scriptAt + 1),
+          }),
+        )
+        return { status: 0, stdout, stderr: "" } as ReturnType<typeof spawnSync>
+      }) as typeof spawnSync,
+      () => {
+        const assertOwner = () => assertOwnedTerminalWindow({ ...owner, windowId }, 141)
+        if (refusal === null) expect(assertOwner).not.toThrow()
+        else expect(assertOwner).toThrow(refusal)
+        expect(spawn).toHaveBeenNthCalledWith(
+          1,
+          "/usr/bin/pgrep",
+          ["-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+          expect.anything(),
+        )
+      },
+    )
+  })
 
-    const assertOwner = () => assertOwnedTerminalWindow(owner, 141)
-    if (duplicate) {
-      expect(assertOwner).toThrow(/Terminal\.app.*owned TTY.*2 Terminal tabs/)
-    } else {
-      expect(assertOwner).not.toThrow()
-    }
+  test("refuses an absent Terminal for this user without sending an Apple event", () => {
+    const spawn = vi
+      .mocked(spawnSync)
+      .mockClear()
+      .mockReturnValueOnce({ status: 1, stdout: "", stderr: "" } as ReturnType<typeof spawnSync>)
+    expect(() => assertOwnedTerminalWindow(owner, 141)).toThrow(
+      "Terminal is not running for this user. No probes started.",
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn).toHaveBeenCalledWith(
+      "/usr/bin/pgrep",
+      ["-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+      expect.anything(),
+    )
   })
 })
 
