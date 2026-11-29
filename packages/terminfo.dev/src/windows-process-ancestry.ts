@@ -271,6 +271,21 @@ export function requireHostedWindowsAppAncestor(
       .join(", ")
     throw new Error(`Hosted Windows ancestry never reached ${want}; found ${found}`)
   }
+  // Cygwin/MSYS2 mintty launching a native Win32 child (powershell.exe) keeps its forkpty() child
+  // alive as a second mintty.exe Win32-exec stub whose direct parent is the mintty window process
+  // (measured on windows-latest, runs 46245437199 & 46249710744). Collapse ONLY that exact direct
+  // parent-child pair to the outer window process; unrelated or 3+ mintty.exe processes, and any
+  // duplicate of another terminal, still refuse loud.
+  const [stub, outer] = named
+  if (
+    want === "mintty.exe" &&
+    named.length === 2 &&
+    stub !== undefined &&
+    outer !== undefined &&
+    stub.ppid === outer.pid
+  ) {
+    return outer
+  }
   // Two terminals on the chain means the ancestry does not say which one launched this collector,
   // and a buffer attributed to the wrong one decides nothing.
   if (named.length > 1) {

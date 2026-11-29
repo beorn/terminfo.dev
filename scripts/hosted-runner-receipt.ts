@@ -385,10 +385,13 @@ while ($cur -and -not $seen.ContainsKey([int]$cur.ProcessId)) {
   $cur = $byPid[[int]$cur.ParentProcessId]
 }
 if ($processes.Count -ne 1) { throw "Expected exactly one launched conhost.exe at $($expected.FullName); found $($processes.Count); shell ancestry: $($chain -join ' <- ')" }`
-        : `$processes = @(Get-CimInstance Win32_Process -Filter "Name='mintty.exe'" | Where-Object { $_.ExecutablePath -ieq $expected.FullName })
+        : `$allMintty = @(Get-CimInstance Win32_Process -Filter "Name='mintty.exe'" | Where-Object { $_.ExecutablePath -ieq $expected.FullName })
+$minttyPids = @{}
+foreach ($p in $allMintty) { $minttyPids[[int]$p.ProcessId] = $true }
+$processes = @($allMintty | Where-Object { -not $minttyPids.ContainsKey([int]$_.ParentProcessId) })
 if ($processes.Count -ne 1) {
-  $detail = ($processes | ForEach-Object { "$($_.ProcessId)(ppid=$($_.ParentProcessId)):$($_.CommandLine)" }) -join '; '
-  throw "Expected exactly one launched mintty.exe at $($expected.FullName); found $($processes.Count) [$detail]"
+  $detail = ($allMintty | ForEach-Object { "$($_.ProcessId)(ppid=$($_.ParentProcessId)):$($_.CommandLine)" }) -join '; '
+  throw "Expected exactly one top-level launched mintty.exe at $($expected.FullName); found $($processes.Count) top-level of $($allMintty.Count) total [$detail]"
 }`
     const versionBlock =
       appId === "conhost"
