@@ -329,6 +329,7 @@ function callbackFixture(id: string) {
     kind: "live",
     rows: 24,
     cols: 80,
+    now: () => Date.now(),
     write(sequence) {
       writes.push(sequence)
     },
