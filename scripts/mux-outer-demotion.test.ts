@@ -11,7 +11,11 @@ import { loadFeatures } from "@terminfo/catalog"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { CONTENT_DIR, loadStoredRuns } from "../packages/admin/corpus-placement.ts"
 import { probeHash } from "../packages/admin/versions.ts"
-import { applyOuterAbsent } from "../docs/data/mux-outer-demotion.ts"
+import { applyOuterAbsent, publicOuterAbsentReason } from "../docs/data/mux-outer-demotion.ts"
+import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
+import { publicResults } from "../docs/data/public-results.ts"
+import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { validateUntestableCard } from "./validate-style5-cards.ts"
 import { projectResults, type SelectedContextCell } from "../docs/data/selected-results.ts"
 
 // #33665 recorded this placed pair when all five Kitty rows measured Unsupported.
@@ -118,3 +122,32 @@ test.each([
   },
   30_000,
 )
+
+test("publicResults sanitizes outerAbsent mux reasons — no raw assertion JSON or 32-char run hashes (#39484)", () => {
+  const runs = [placedRun(TMUX_RUN), placedRun(KITTY_UNSUPPORTED_RUN)]
+  const projection = projectResults(runs, catalog, { currentProbeHash: probeHash() }, [])
+  const subjects = compatibilitySubjects(projection, CONTENT_DIR)
+  const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
+  const tmux = Object.values(published.projection.contexts).find((summary) => summary.subject?.id === "tmux")
+  expect(tmux).toBeDefined()
+  for (const id of FIVE) {
+    const cell = tmux!.featureResults[id]
+    expect(cell?.status).toBe("untestable")
+    expect(cell?.outerAbsent).toBeDefined()
+    const expected = publicOuterAbsentReason({ terminalId: "kitty", version: "0.49.2" })
+    expect(cell?.reason).toBe(expected)
+    expect(cell?.outerAbsent?.reason).toBe(expected)
+    expect(cell?.reason).not.toMatch(/\{|"mode":|[0-9a-f]{32}/i)
+    const card = buildCardModel({
+      status: "untestable",
+      featureId: id,
+      featureName: id,
+      subjectKind: "mux",
+      reason: cell?.reason,
+    })
+    expect(card.measured).toBe(false)
+    expect(card.closing).toContain("kitty 0.49.2")
+    expect(card.closing).not.toMatch(/\{|"mode":|[0-9a-f]{32}/i)
+    expect(validateUntestableCard(card, `outerAbsent:${id}`)).toEqual([])
+  }
+}, 30_000)

@@ -1566,3 +1566,56 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
     expect(validateUntestableCard(card, "unknown-no-readback-surface")).toEqual([])
   })
 })
+
+describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39484)", () => {
+  it("builds a composite card naming both OSC 52 write and OSC 52 read on Supported and Unsupported cells", () => {
+    const unsupported = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-clipboard",
+      featureName: "OSC 52 clipboard",
+      subjectKind: "term",
+      reason:
+        "Graded from OSC 52 write and OSC 52 read in this context: copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read.",
+      derivedParts: {
+        parts: [
+          { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
+          { feature: "extensions.osc52-read", name: "OSC 52 read", status: "unsupported" },
+        ],
+        words: "copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read",
+      },
+    })
+    expect(unsupported.measured).toBe(false)
+    expect(unsupported.steps).toEqual([])
+    expect(unsupported.closing).toContain("OSC 52 write")
+    expect(unsupported.closing).toContain("OSC 52 read")
+    expect(unsupported.closing).toContain("copy works")
+
+    const supported = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc52-clipboard",
+      featureName: "OSC 52 clipboard",
+      subjectKind: "term",
+      derivedParts: {
+        parts: [
+          { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
+          { feature: "extensions.osc52-read", name: "OSC 52 read", status: "supported" },
+        ],
+        words: "copy and paste-back both work at default settings (OSC 52 write and OSC 52 read)",
+      },
+    })
+    expect(supported.measured).toBe(false)
+    expect(supported.steps).toEqual([])
+    expect(supported.closing).toContain("OSC 52 write")
+    expect(supported.closing).toContain("OSC 52 read")
+    expect(supported.closing).toContain("copy and paste-back both work")
+  })
+
+  it("wires ResultEvidenceCell.vue to render derived.parts in both inline and popover views and skip conflicting traces", () => {
+    const vue = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toMatch(/const derivedPartsInfo = computed\(/)
+    expect(vue).toMatch(/const isDerivedParts = computed\(/)
+    expect(vue).toMatch(/const isOuterAbsent = computed\(/)
+    expect(vue.match(/v-else-if="isDerivedParts"/g)?.length).toBe(2)
+    expect(vue).toMatch(/if \(isOuterAbsent\.value \|\| isDerivedParts\.value\) return/)
+  })
+})

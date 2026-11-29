@@ -2664,6 +2664,10 @@ export function buildCardModel(input: {
   readonly declaredSequence?: string
   readonly expectedSentence?: string
   readonly derived?: boolean
+  readonly derivedParts?: {
+    readonly parts: ReadonlyArray<{ readonly feature: string; readonly name: string; readonly status?: string }>
+    readonly words: string
+  }
   readonly reason?: string
   readonly untestableCause?: string
   readonly traceEvidence?: readonly string[]
@@ -2686,6 +2690,7 @@ export function buildCardModel(input: {
     declaredSequence,
     expectedSentence,
     derived,
+    derivedParts,
     reason,
     untestableCause,
     traceEvidence,
@@ -2755,6 +2760,20 @@ export function buildCardModel(input: {
       steps: [],
       readouts: [],
       closing: "Unsupported because its required parent feature is unsupported here.",
+      truncated: false,
+    }
+  }
+
+  // Non-measured: Graded from constituent parts (#39484, e.g. extensions.osc52-clipboard from osc52-write + osc52-read)
+  if (derivedParts && derivedParts.parts.length > 0) {
+    const composite =
+      reason?.trim() ||
+      `Graded from ${derivedParts.parts.map((part) => part.name).join(" and ")} in this context: ${derivedParts.words}.`
+    return {
+      measured: false,
+      steps: [],
+      readouts: [],
+      closing: /[.!?]$/.test(composite) ? composite : `${composite}.`,
       truncated: false,
     }
   }
