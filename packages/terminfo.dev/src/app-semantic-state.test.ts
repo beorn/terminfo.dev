@@ -2015,6 +2015,14 @@ test.each([
     /Extended-colour outer SGR/,
     "sgr.overline",
   ],
+  // #33630 Slice B (@cto 04909b3f, required): the underline-colour rows moved to the outer-row arm on Screen, but the
+  // paint scan still refuses an SGR 58 line on every other row.
+  [
+    "underline-colour payload is not curly underline",
+    nativeMuxCommands.replace("select_graphic_rendition 4:3\n", "select_graphic_rendition 58:5:2\n"),
+    undefined,
+    /Extended-colour outer SGR/,
+  ],
   [
     "unreadable",
     nativeMuxCommands.replace("select_graphic_rendition 4:3\n", "select_graphic_rendition unreadable\n"),

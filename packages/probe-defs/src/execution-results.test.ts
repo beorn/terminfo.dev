@@ -33,6 +33,7 @@ import { deviceProbes } from "./device.ts"
 import { modesProbes } from "./modes.ts"
 import { resetProbes } from "./reset.ts"
 import { sgrProbes, finalizeVisualResult, SGR_STATUS_REPLY_ONLY } from "./sgr.ts"
+import { MUX_OUTER_UNDERLINE_COLOUR_ROWS } from "./mux-outer-rows.ts"
 import { unicodeProbes } from "./unicode.ts"
 import { editingProbes } from "./editing.ts"
 import { textProbes } from "./text.ts"
@@ -1791,6 +1792,28 @@ it("any other Windows refusal or unfinished trace stays PROBE INVALID", () => {
     },
   })
   expect(graded.status).toBe("probe-invalid")
+})
+
+// #33630 Slice B (@cto 04909b3f): on Screen the four underline-colour rows are decided by the outer command record,
+// which takes no frame, so the mux paint gate passes their outer-row branch through; the paint branch still demotes.
+it("keeps an underline-colour outer-row result on a mux subject and still demotes its frameless paint result", () => {
+  for (const [featureId, row] of Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS)) {
+    const outer = finalizeProbeResult({
+      featureId,
+      criterionBranch: row.branch,
+      assertionType: "query_reply",
+      attempt,
+      reason: `Unsupported: the multiplexer did not forward ${row.label}`,
+      tests: [{ id: "parser", status: "unsupported", attempt, assertionRefs: [0] }],
+    })
+    const screen = { kind: "mux" as const, id: "screen", outerTerminal: "kitty" }
+    expect(finalizeVisualResult(outer, screen, [])).toEqual(outer)
+    const paint = { ...outer, criterionBranch: "visual-review" }
+    expect(finalizeVisualResult(paint, screen, []).status).toBe("probe-todo")
+    // @cto e6fa5a2c control: the arm is Screen-only, and the same result on tmux still demotes as today.
+    const tmux = { kind: "mux" as const, id: "tmux", outerTerminal: "kitty" }
+    expect(finalizeVisualResult(outer, tmux, []).status).toBe("probe-todo")
+  }
 })
 
 it("reset.ris cursor-setup miss supplies explicit probe-todo test row instead of writer default (#39486)", async () => {

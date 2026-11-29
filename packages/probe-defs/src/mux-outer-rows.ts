@@ -75,6 +75,35 @@ export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
   },
 }
 
+/**
+ * #33630 Slice B (@cto 04909b3f): the four underline-colour rows read the outer record on Screen 5.0.3 only. Screen's
+ * outer kitty record (run 0eede3773e7c) carried no SGR 58 or 59 line anywhere, and only the indexed row has a paint
+ * witness window, so each row takes this arm: its own 58 target (59 for the reset row, after a 58 to reset), then the
+ * shared title control. tmux and every other engine keep the colour capture they had.
+ */
+export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRow>> = {
+  "sgr.underline-color-indexed": {
+    branch: "underline-color-indexed-mux-outer-command",
+    label: "SGR 58 (indexed underline colour)",
+    write: "\u001b[4m\u001b[58:5:2m",
+  },
+  "sgr.underline-color-rgb": {
+    branch: "underline-color-rgb-mux-outer-command",
+    label: "SGR 58 (RGB underline colour)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m",
+  },
+  "sgr.underline.color": {
+    branch: "underline-color-mux-outer-command",
+    label: "SGR 58 (underline colour)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m",
+  },
+  "sgr.underline-color-reset": {
+    branch: "underline-color-reset-mux-outer-command",
+    label: "SGR 59 (underline colour reset)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m\u001b[59m",
+  },
+}
+
 /** The gate's finding for `editing.decrqcra`, in plain words: no line on either channel, so no reader can decide it. */
 export const MUX_OUTER_DECRQ_UNREADABLE_BRANCH = "decrqcra-mux-outer-command-unreadable"
 export const MUX_OUTER_DECRQ_UNREADABLE =
@@ -148,6 +177,8 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
 /** A mux arm for one row: send the target, then the shared title control, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,
+  /** The multiplexers whose subject takes the arm; every other subject keeps the row's own callback. */
+  muxes: readonly string[] = ["tmux", "screen"],
 ): (definition: ProbeDefinition) => ProbeDefinition {
   return (definition) => {
     const row = rows[definition.id]
@@ -156,7 +187,7 @@ export function withMuxOuterRows(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux !== "tmux" && ctx.mux !== "screen") return term(ctx)
+        if (ctx.mux === undefined || ctx.mux === null || !muxes.includes(ctx.mux)) return term(ctx)
         ctx.write(row.write)
         ctx.write(muxTitleControlWrite(muxTitleControlNonce(ctx)))
         return {

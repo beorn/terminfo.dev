@@ -1144,9 +1144,11 @@ test("a walker paints every compared underline-colour frame static", async () =>
  * @consumer sgr.underline-color-indexed on owned multiplexer contexts.
  * @testonly none
  */
+// #33630 Slice B (@cto 04909b3f): on Screen these four rows take the outer-row arm instead of this capture;
+// that arm is covered in packages/terminfo.dev/src/outer-command-underline-colour.test.ts. tmux keeps the capture.
 test("a multiplexer stays inconclusive on the indexed same-run negative and says why", async () => {
   const { ctx } = colourTerminal("ignore-58", PALETTES[0] as Palette)
-  const result = await run("sgr.underline-color-indexed", { ...ctx, mux: "screen" as const })
+  const result = await run("sgr.underline-color-indexed", { ...ctx, mux: "tmux" as const })
   expect(result.observation?.outcome).toBe("inconclusive")
   expect(result.observation?.note ?? "").toContain("cannot separate it from its outer terminal")
   expect(result.tests).toEqual([expect.objectContaining({ id: "review", status: "probe-todo" })])
@@ -1169,7 +1171,9 @@ test.each([
   "sgr.underline-color-indexed",
   "sgr.underline-color-reset",
 ])("a multiplexer stays inconclusive on %s and says why", async (id) => {
-  for (const mux of ["screen", "tmux"] as const) {
+  // #33630 Slice B (@cto 04909b3f): on Screen these four rows take the outer-row arm instead of this capture;
+  // that arm is covered in packages/terminfo.dev/src/outer-command-underline-colour.test.ts. tmux keeps the capture.
+  for (const mux of ["tmux"] as const) {
     const { ctx } = colourTerminal("ignore-58", PALETTES[0] as Palette)
     const result = await run(id, { ...ctx, mux })
     expect(result.tests?.[0]).toMatchObject({ id: "review", status: "probe-todo" })
@@ -1301,7 +1305,9 @@ test("the colour owner keeps a crop-position refusal as a named refusal", () => 
  * @consumer The registered underline-colour reset callback and collected result.
  * @testonly none
  */
-test.each([undefined, "tmux", "screen"] as const)(
+// #33630 Slice B (@cto 04909b3f): on Screen these four rows take the outer-row arm instead of this capture;
+// that arm is covered in packages/terminfo.dev/src/outer-command-underline-colour.test.ts. tmux keeps the capture.
+test.each([undefined, "tmux"] as const)(
   "a qualified reset negative survives callback and collection through %s",
   async (mux) => {
     const featureId = "sgr.underline-color-reset"
