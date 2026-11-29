@@ -1529,16 +1529,29 @@ export function createArtifactReader(
   return (ref: string) => readVerifiedArtifact(contentDir, ref, runPath, kind)
 }
 
-export function loadSelectedResults(
+/** Everything a projection needs from the corpus, read once so several projections can share one parse (#39566). */
+export interface ProjectionInputs {
+  contentDir: string
+  currentProbeHash: string
+  runs: ProjectionRun[]
+  catalog: string[]
+  textSnapshots: Map<string, Uint8Array>
+  reopened: ReturnType<typeof loadReopenedCells>
+  declared: ReturnType<typeof loadDeclaredUntestable>
+  entryHashes: ReturnType<typeof cellEntryHashes>
+  exclusions: ReturnType<typeof loadArchivedExclusions>
+}
+
+/**
+ * Read the corpus and everything a projection derives from it, WITHOUT projecting. A caller that needs the same
+ * evidence under two working-run sets (placement's before/after downgrade comparison, #39566) loads once and calls
+ * projectSelectedResults twice instead of paying two whole-corpus parses for one comparison.
+ */
+export function loadProjectionInputs(
   contentDir: string,
   currentProbeHash: string,
-  options: {
-    artifactDir?: string
-    workingRuns?: readonly LoadedRun[]
-    workingAttempts?: readonly SelectedAttemptInput[]
-    progress?: AnalysisProgressReporter
-  } = {},
-): SelectedProjection {
+  options: { progress?: AnalysisProgressReporter } = {},
+): ProjectionInputs {
   const featuresPath = join(contentDir, "features.json")
   if (!existsSync(featuresPath)) fail(featuresPath, "missing required catalog")
   const features = loadFeatures(contentDir)
@@ -1591,22 +1604,57 @@ export function loadSelectedResults(
     }
     options.progress?.tick(index + 1, runs.length)
   }
-  options.progress?.phase("project-results")
-  return projectResults(
+  return {
+    contentDir,
+    currentProbeHash,
     runs,
     catalog,
+    textSnapshots,
+    reopened: loadReopenedCells(contentDir, features),
+    declared: loadDeclaredUntestable(contentDir),
+    entryHashes: cellEntryHashes(suiteEntryHashes(contentDir), new Map()),
+    exclusions: loadArchivedExclusions(contentDir),
+  }
+}
+
+/** Project inputs already read by loadProjectionInputs; the projection is a pure function of them and the options. */
+export function projectSelectedResults(
+  inputs: ProjectionInputs,
+  options: {
+    workingRuns?: readonly LoadedRun[]
+    workingAttempts?: readonly SelectedAttemptInput[]
+    progress?: AnalysisProgressReporter
+  } = {},
+): SelectedProjection {
+  options.progress?.phase("project-results")
+  return projectResults(
+    inputs.runs,
+    inputs.catalog,
     {
-      currentProbeHash,
-      textSnapshots,
+      currentProbeHash: inputs.currentProbeHash,
+      textSnapshots: inputs.textSnapshots,
       workingRuns: options.workingRuns,
       workingAttempts: options.workingAttempts,
       // Diagnostics go to stderr: callers such as the VitePress config loader print JSON on stdout.
       log: (line) => console.error(line),
-      reopened: loadReopenedCells(contentDir, features),
-      declared: loadDeclaredUntestable(contentDir),
-      entryHashes: cellEntryHashes(suiteEntryHashes(contentDir), new Map()),
+      reopened: inputs.reopened,
+      declared: inputs.declared,
+      entryHashes: inputs.entryHashes,
       onProgress: (completed, total) => options.progress?.tick(completed, total),
     },
-    loadArchivedExclusions(contentDir),
+    inputs.exclusions,
   )
+}
+
+export function loadSelectedResults(
+  contentDir: string,
+  currentProbeHash: string,
+  options: {
+    artifactDir?: string
+    workingRuns?: readonly LoadedRun[]
+    workingAttempts?: readonly SelectedAttemptInput[]
+    progress?: AnalysisProgressReporter
+  } = {},
+): SelectedProjection {
+  return projectSelectedResults(loadProjectionInputs(contentDir, currentProbeHash, options), options)
 }
