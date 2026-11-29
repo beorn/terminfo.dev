@@ -123,6 +123,8 @@ export interface ExchangeInput {
 }
 
 const MAX_CODE_CHARS = 40
+const DEC_MODE_QUERY = /^\x1b\[(\??)(\d+)\$p$/
+const DEC_MODE_REPORT = /^\x1b\[(\??)(\d+);(\d+)\$y$/
 
 /** Truncate long inline escape payloads with "…" so every ESC stays aligned in the byte column. */
 export function truncateCode(code: string, max = MAX_CODE_CHARS): { text: string; truncated: boolean } {
@@ -617,7 +619,7 @@ export function explainSentCommand(
   if (raw === "\r") return { words: "Carriage return", fallback: false }
   if (raw === "\t") return { words: "Tab", fallback: false }
 
-  const decrqm = /^\x1b\[(\??)(\d+)\$p$/.exec(raw)
+  const decrqm = DEC_MODE_QUERY.exec(raw)
   if (decrqm) return { words: `Ask: do you know mode ${decrqm[2]}?`, fallback: false }
 
   const decset = /^\x1b\[\?(\d+)([hl])$/.exec(raw)
@@ -875,7 +877,7 @@ export function explainSentCommand(
 
 /** Decode one reply command into plain words (never empty; falls back to family name). */
 export function explainReplyCommand(raw: string): { words: string; fallback: boolean } {
-  const decrpm = /^\x1b\[(\??)(\d+);(\d+)\$y$/.exec(raw)
+  const decrpm = DEC_MODE_REPORT.exec(raw)
   if (decrpm) {
     const pm = decrpm[3]!
     if (pm === "0") return { words: "“Not recognized”", fallback: false }
@@ -1387,7 +1389,26 @@ function formatShortNonce(nonce: string): string {
   return nonce.length > 24 ? `${nonce.slice(0, 23)}…` : nonce
 }
 
-function untestableNoReadbackWords(featureId: string): string {
+function recordedQueries(exchange?: ExchangeInput): readonly (TraceQuery | TraceEvent)[] {
+  return exchange?.events?.length
+    ? exchange.events.filter((event) => event.kind === "query")
+    : (exchange?.queries ?? [])
+}
+
+function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
+  const [query, other] = recordedQueries(exchange)
+  const reply = query?.match?.[0]
+  if (other || !query?.sequence || !reply) return undefined
+  const [command, extra] = splitRawCommands(query.sequence).filter(({ raw }) => !isDa1Fence(raw))
+  if (!command || extra) return undefined
+  const asked = DEC_MODE_QUERY.exec(command.raw)
+  const reported = DEC_MODE_REPORT.exec(reply)
+  if (!asked || !reported || asked[1] !== reported[1] || asked[2] !== reported[2]) return undefined
+  const state = reported[3]
+  return state === "1" || state === "2" || state === "3" ? asked[2] : undefined
+}
+
+function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
     return "OSC 8 hyperlinks have no query reply, and this terminal exposes no API to read link metadata from cells."
   }
@@ -1430,6 +1451,8 @@ function untestableNoReadbackWords(featureId: string): string {
   if (featureId === "extensions.osc555-flash") {
     return "A screen flash lasts ~100 ms; our screenshots can’t catch it."
   }
+  const mode = recognizedModeFromQuery(exchange)
+  if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
   return "This terminal exposes no public state, reply, or log surface to verify this feature’s effect automatically."
 }
 
@@ -1460,7 +1483,12 @@ function modeRecognizedEffectUntestedWords(featureId: string): string {
   }
 }
 
-function untestableCauseExplanation(featureId: string, subjectKind: string | undefined, cause: string): string {
+function untestableCauseExplanation(
+  featureId: string,
+  subjectKind: string | undefined,
+  cause: string,
+  exchange?: ExchangeInput,
+): string {
   switch (cause) {
     case "permission":
       return "The test needed an OS permission that this run did not have."
@@ -1572,7 +1600,7 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
     case "no-readback-surface":
       return subjectKind === "lib"
         ? "This headless library exposes no public state, reply, or rejection hook for this sequence."
-        : untestableNoReadbackWords(featureId)
+        : untestableNoReadbackWords(featureId, exchange)
     default:
       return ""
   }
@@ -1587,11 +1615,7 @@ function unansweredColorQueryCode(exchange: ExchangeInput | undefined, parserSta
     const asked = /"query":"(?:\\u001b|\x1b)\](4|5|1[0-9])[;?]/.exec(state.body)?.[1]
     if (asked) return asked
   }
-  const queries: Array<{ sequence?: string; match?: string[] | null }> =
-    exchange?.events && exchange.events.length > 0
-      ? exchange.events.filter((e) => e.kind === "query")
-      : [...(exchange?.queries ?? [])]
-  for (const q of queries) {
+  for (const q of recordedQueries(exchange)) {
     const m = /^\x1b\]((?:4|5);\d+|1[0-9]);\?/.exec(q.sequence ?? "")
     if (!m?.[1]) continue
     const answered = typeof q.match?.[0] === "string" && q.match[0].length > 0
@@ -2742,7 +2766,7 @@ export function buildCardModel(input: {
       : unansweredColorQuery
         ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
         : causeSlug
-          ? untestableCauseExplanation(featureId, subjectKind, causeSlug)
+          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange)
           : ""
     return {
       measured: false,
@@ -3318,10 +3342,10 @@ export function buildCardModel(input: {
       }
       sentCommands.push(raw)
       if (isQuery) queryCommands.push(raw)
-      const decrqmMatch = /^\x1b\[\??(\d+)\$p$/.exec(raw)
+      const decrqmMatch = DEC_MODE_QUERY.exec(raw)
       if (decrqmMatch) {
         sawDecrqm = true
-        decrqmMode = decrqmMatch[1]
+        decrqmMode = decrqmMatch[2]
       }
 
       const newLines = (raw.match(/\n/g) ?? []).length
@@ -3372,9 +3396,9 @@ export function buildCardModel(input: {
       const stepFirstReply = replyParts.length
       for (const part of splitRawCommands(step.match[0])) {
         if (!da1Feature && isDa1Reply(part.raw)) continue
-        const decrpmMatch = /^\x1b\[\??(\d+);(\d+)\$y$/.exec(part.raw)
+        const decrpmMatch = DEC_MODE_REPORT.exec(part.raw)
         if (decrpmMatch) {
-          decrqmMode ??= decrpmMatch[1]
+          decrqmMode ??= decrpmMatch[2]
         }
         const rawCode = part.isText ? part.raw : formatControlBytes(part.raw)
         if (!rawCode) continue

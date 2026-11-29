@@ -4,7 +4,7 @@
  * @level l2
  * @consumer docs/data/evidence-messages.ts, read through currentTrace, readCellTrace and describeTracePanes (the
  *   evidence pane of a card)
- * @reach fs-walk vendor/terminfo.dev/content/probes-apps/*.json vendor/terminfo.dev/content/probes-libs/*.json
+ * @reach fs-walk vendor/terminfo.dev/content/probes-apps/*.json vendor/terminfo.dev/content/probes-libs/*.json vendor/terminfo.dev/content/probes-mux/screen-5.0.2-linux-0e8cba22ab70bee4199764afc304b87a.json
  * @testonly none
  *
  * #37341: every served Unsupported card words its evidence in one or two plain sentences built from the
@@ -175,6 +175,13 @@ describe("one real record per evidence kind (#37341)", () => {
       KITTY,
       "extensions.osc2-title",
       'Set the window title 4 times and read it back each time: 4 of 4 readings matched. A made-up command then left it at "terminfo-title-target-B".',
+    ],
+    [
+      "app-state read (multiplexer history)",
+      "probes-mux",
+      "0e8cba22ab70bee4199764afc304b87a",
+      "erase.screen.scrollback",
+      "Counted the multiplexer's lines of history: 1000 before the erase and 1000 after it.",
     ],
     [
       "notification",

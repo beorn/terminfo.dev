@@ -5,8 +5,9 @@
  * @cto 953d6a6c).
  */
 import { createHmac } from "node:crypto"
-import type { AssertionType, LibProbeSource, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
-import { declaredUntestableResult, notTestedResult, probe, replyFailure } from "./helpers.ts"
+import type { ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+import { declaredUntestableResult, notTestedResult, probe } from "./helpers.ts"
+import { silentOscProbe } from "./osc-silence.ts"
 
 export const PROGRAM_RESUME_SPEC = "OSC 7577 spec revision 0.5 (2026-11-25)"
 
@@ -197,131 +198,8 @@ export const OSC88_REPORTS: readonly Report[] = [
   { label: "clear (BEL)", bytes: "\x1b]88;clear\x07" },
 ]
 
-function silentResult(
-  name: string,
-  assertionType: AssertionType,
-  readings: readonly { label: string; shown: string }[],
-  expected: string,
-  control: string,
-  replyBeforeDa1?: string,
-): ProbeCallbackResult {
-  const visible = readings.filter((reading) => reading.shown !== expected)
-  const supported = visible.length === 0 && replyBeforeDa1 === undefined
-  const note =
-    replyBeforeDa1 !== undefined
-      ? `${name}: terminal wrote bytes before the DA1 reply (${JSON.stringify(replyBeforeDa1)})`
-      : supported
-        ? `${name}: every report left the screen unchanged after a printed control moved it`
-        : `${name}: visible output after ${visible.map((reading) => reading.label).join(" and ")}`
-  // A buffer_state assertion observes a JSON state snapshot, and a library arm's must equal its retained response.
-  const response = JSON.stringify({
-    control,
-    readings,
-    ...(replyBeforeDa1 !== undefined && { replyBeforeDa1 }),
-  })
-  return {
-    pass: supported,
-    note,
-    response,
-    observation: { outcome: supported ? "supported" : "unsupported", assertionType, note },
-    assertions: [
-      {
-        assertionType,
-        kind: supported ? "positive" : "negative",
-        expected: `every report leaves ${expected}`,
-        observed: response,
-      },
-    ],
-  }
-}
-
-const DA1_QUERY = "\x1b[c"
-const DA1_REPLY = /\x1b\[\?[0-9;]*c/
-const DA1_AT_START = /^\x1b\[\?[0-9;]*c/
-
-function silentLib(name: string, reports: readonly Report[], checkNoReply = false) {
-  return (ctx: LibProbeSource): ProbeCallbackResult => {
-    const read = (payload: string) => {
-      ctx.feed("\x1b[2J\x1b[H" + payload)
-      const cursor = ctx.getCursor()
-      return `text ${JSON.stringify(ctx.getText().trim())}, cursor row ${cursor.y} col ${cursor.x}`
-    }
-    const control = read("AB")
-    if (control !== 'text "AB", cursor row 0 col 2') {
-      return notTestedResult(`${name}: the screen reader did not show a printed control (${control})`, { control })
-    }
-    const readings = reports.map((report) => ({ label: report.label, shown: read(report.bytes + "X") }))
-    read("")
-    let replyBeforeDa1: string | undefined
-    if (checkNoReply) {
-      const allReports = reports.map((report) => report.bytes).join("")
-      if (ctx.queryWithSentinelOutcome) {
-        const outcome = ctx.queryWithSentinelOutcome(allReports, DA1_REPLY)
-        if (!DA1_AT_START.test(outcome.raw)) replyBeforeDa1 = outcome.raw
-      } else if (typeof ctx.feedCapture === "function" && ctx.runtimeIdentity === undefined) {
-        const raw = ctx.feedCapture(allReports + DA1_QUERY)
-        read("")
-        if (raw !== "" && !DA1_AT_START.test(raw)) replyBeforeDa1 = raw
-      }
-    }
-    return silentResult(name, "buffer_state", readings, 'text "X", cursor row 0 col 1', control, replyBeforeDa1)
-  }
-}
-
-function silentApp(name: string, reports: readonly Report[], checkNoReply = false) {
-  return async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
-    const read = async (payload: string) => {
-      ctx.write("\x1b[1;1H\x1b[2K")
-      ctx.write(payload)
-      const position = await ctx.queryCursorPosition()
-      return position && `cursor row ${position.row} col ${position.col}`
-    }
-    const control = await read("AB")
-    if (control === null) return replyFailure(`${name}: no cursor position reply after a printed control`)
-    if (control !== "cursor row 1 col 3") {
-      ctx.write("\x1b[1;1H\x1b[2K")
-      return notTestedResult(`${name}: the cursor did not follow a printed control (${control})`, { control })
-    }
-    const readings: { label: string; shown: string }[] = []
-    for (const report of reports) {
-      const shown = await read(report.bytes)
-      if (shown === null) return replyFailure(`${name}: no cursor position reply after the ${report.label}`)
-      readings.push({ label: report.label, shown })
-    }
-    ctx.write("\x1b[1;1H\x1b[2K")
-    let replyBeforeDa1: string | undefined
-    if (checkNoReply && typeof ctx.queryOutcome === "function") {
-      for (const report of reports) ctx.write(report.bytes)
-      const da1 = await ctx.queryOutcome(DA1_QUERY, DA1_REPLY)
-      if (da1.reason !== "reply" || !da1.raw) {
-        return replyFailure(`${name}: no DA1 reply after reports`)
-      }
-      if (!DA1_AT_START.test(da1.raw)) {
-        replyBeforeDa1 = da1.raw
-      }
-    }
-    return silentResult(name, "buffer_state", readings, "cursor row 1 col 1", control, replyBeforeDa1)
-  }
-}
-
 export const programResumeProbes: ProbeDefinition[] = [
   probe("extensions.osc7577-token", tokenLibraryReview, tokenAppResult, "process_environment"),
-  {
-    ...probe(
-      "extensions.osc7577-silent",
-      silentLib("OSC 7577", OSC7577_REPORTS, true),
-      silentApp("OSC 7577", OSC7577_REPORTS, true),
-      "buffer_state",
-    ),
-    libAssertionType: "buffer_state",
-  },
-  {
-    ...probe(
-      "extensions.osc88-silent",
-      silentLib("OSC 88", OSC88_REPORTS),
-      silentApp("OSC 88", OSC88_REPORTS),
-      "buffer_state",
-    ),
-    libAssertionType: "buffer_state",
-  },
+  silentOscProbe("extensions.osc7577-silent", "OSC 7577", OSC7577_REPORTS, true),
+  silentOscProbe("extensions.osc88-silent", "OSC 88", OSC88_REPORTS),
 ]

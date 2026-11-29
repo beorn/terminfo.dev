@@ -93,7 +93,12 @@ test.each(["scrollback.total-lines", "erase.screen.scrollback"])("%s declares a 
 // 35128: actual VSCode/Cursor61100ae0 and WezTerm79448f37 cuts retained 15–119 captures
 // at up to1936ms per capture. Existing complete reset paths need132 captures; ordinary region
 // paths22. Require the complete work at that observed cadence plus20%, not the truncated span.
+// 39422: xterm captured 44 frames for two OSC 88 reports, and kept capturing when the four- and
+// six-report OSC probes hit the default wall. Each report needs its own qualified region.
 test.each([
+  ["extensions.osc88-silent", 44],
+  ["extensions.osc7501-silent", 88],
+  ["extensions.osc7577-silent", 132],
   ["reset.sgr", 132],
   ["sgr.reset", 132],
   ["sgr.selective-reset.bold", 132],
