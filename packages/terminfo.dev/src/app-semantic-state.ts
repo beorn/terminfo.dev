@@ -130,22 +130,25 @@ const declarations: readonly AppSemanticCapability[] = [
       outerCommands: true as const,
     })),
   ),
-  // 33630: tmux only. These five rows read the outer terminal's own command record; Screen's rows for the same
-  // features stay out of this slice and keep their existing arm.
+  // 33630: these five rows read the outer terminal's own command record, on tmux and (@cto 54b531b4) Screen 5.0.3.
   ...[
-    "extensions.kitty-graphics",
-    "extensions.osc701-locale",
-    "extensions.osc702-version",
-    "extensions.osc776-cell-size",
-    "extensions.osc7770-font-size",
-  ].map((featureId) => ({
-    kind: "mux",
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId,
-    outerCommands: true as const,
-  })),
+    { id: "tmux", version: "3.8" },
+    { id: "screen", version: "5.0.3" },
+  ].flatMap((mux) =>
+    [
+      "extensions.kitty-graphics",
+      "extensions.osc701-locale",
+      "extensions.osc702-version",
+      "extensions.osc776-cell-size",
+      "extensions.osc7770-font-size",
+    ].map((featureId) => ({
+      kind: "mux",
+      ...mux,
+      os: "linux",
+      featureId,
+      outerCommands: true as const,
+    })),
+  ),
   {
     kind: "mux",
     id: "tmux",

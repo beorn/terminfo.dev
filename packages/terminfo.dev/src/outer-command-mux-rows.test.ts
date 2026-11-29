@@ -108,7 +108,7 @@ async function read(
     const subject = {
       kind: "mux" as const,
       id: mux,
-      version: mux === "tmux" ? "3.8" : "5.0.2",
+      version: mux === "tmux" ? "3.8" : "5.0.3",
       os: "linux",
       outerTerminal: "kitty",
       ...(config === undefined ? {} : { config }),
@@ -148,54 +148,59 @@ test.each(ROWS)(
   },
 )
 
-test.each(ROWS)("%s: the wrapper leaves a Screen callback alone and only swaps tmux", async (id) => {
-  const row = MUX_OUTER_ROWS[id]!
-  const seen: Array<string | undefined> = []
-  const original = async (ctx: TermProbeSource) => {
-    seen.push(ctx.mux)
-    return { pass: false, reason: "the row's own callback" }
-  }
-  const definition = withMuxOuterRows(MUX_OUTER_ROWS)({ id, term: original } as never)
-  const screenWrites: string[] = []
-  const screenResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
-    kind: "live",
-    cols: 80,
-    rows: 24,
-    mux: "screen",
-    write: (text: string) => void screenWrites.push(text),
-    randomUUID,
-  } as unknown as TermProbeSource)
-  expect(seen).toEqual(["screen"])
-  expect(screenWrites).toEqual([])
-  expect(screenResult.criterionBranch).toBeUndefined()
+test.each(ROWS)(
+  "%s: the wrapper swaps tmux and Screen and leaves a direct callback alone (@cto 54b531b4)",
+  async (id) => {
+    const row = MUX_OUTER_ROWS[id]!
+    const seen: Array<string | undefined> = []
+    const original = async (ctx: TermProbeSource) => {
+      seen.push(ctx.mux)
+      return { pass: false, reason: "the row's own callback" }
+    }
+    const definition = withMuxOuterRows(MUX_OUTER_ROWS)({ id, term: original } as never)
+    const screenWrites: string[] = []
+    const screenResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
+      kind: "live",
+      cols: 80,
+      rows: 24,
+      mux: "screen",
+      write: (text: string) => void screenWrites.push(text),
+      randomUUID,
+    } as unknown as TermProbeSource)
+    expect(seen).toEqual([])
+    expect(screenWrites).toHaveLength(2)
+    expect(screenWrites[0]).toBe(row.write)
+    expect(screenWrites[1]).toMatch(CONTROL)
+    expect(screenResult.criterionBranch).toBe(row.branch)
 
-  const directWrites: string[] = []
-  const directResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
-    kind: "live",
-    cols: 80,
-    rows: 24,
-    write: (text: string) => void directWrites.push(text),
-    randomUUID,
-  } as unknown as TermProbeSource)
-  expect(seen).toEqual(["screen", undefined])
-  expect(directWrites).toEqual([])
-  expect(directResult.criterionBranch).toBeUndefined()
+    const directWrites: string[] = []
+    const directResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
+      kind: "live",
+      cols: 80,
+      rows: 24,
+      write: (text: string) => void directWrites.push(text),
+      randomUUID,
+    } as unknown as TermProbeSource)
+    expect(seen).toEqual([undefined])
+    expect(directWrites).toEqual([])
+    expect(directResult.criterionBranch).toBeUndefined()
 
-  const tmuxWrites: string[] = []
-  const tmuxResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
-    kind: "live",
-    cols: 80,
-    rows: 24,
-    mux: "tmux",
-    write: (text: string) => void tmuxWrites.push(text),
-    randomUUID,
-  } as unknown as TermProbeSource)
-  expect(seen).toEqual(["screen", undefined])
-  expect(tmuxWrites).toHaveLength(2)
-  expect(tmuxWrites[0]).toBe(row.write)
-  expect(tmuxWrites[1]).toMatch(CONTROL)
-  expect(tmuxResult.criterionBranch).toBe(row.branch)
-})
+    const tmuxWrites: string[] = []
+    const tmuxResult = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
+      kind: "live",
+      cols: 80,
+      rows: 24,
+      mux: "tmux",
+      write: (text: string) => void tmuxWrites.push(text),
+      randomUUID,
+    } as unknown as TermProbeSource)
+    expect(seen).toEqual([undefined])
+    expect(tmuxWrites).toHaveLength(2)
+    expect(tmuxWrites[0]).toBe(row.write)
+    expect(tmuxWrites[1]).toMatch(CONTROL)
+    expect(tmuxResult.criterionBranch).toBe(row.branch)
+  },
+)
 
 test("editing.decrqcra keeps its bytes, has no reader, and stays open by name on a mux subject", async () => {
   const definition = editingProbes.find((probe) => probe.id === "editing.decrqcra")!
@@ -406,7 +411,7 @@ test("the grade keeps a set-titles read's own failure reason when the control is
   expect(graded.tests?.[0]?.reason).toMatch(/has no forwarding control line/)
 })
 
-test("screen keeps no reader for these rows in this slice", () => {
+test("Screen 5.0.2 keeps no reader for these rows; only the declared 5.0.3 has one", () => {
   const reader = beginMuxSgrCommandRead({
     featureId: "extensions.osc701-locale",
     subject: { kind: "mux", id: "screen", version: "5.0.2", os: "linux", outerTerminal: "kitty" },
@@ -415,17 +420,15 @@ test("screen keeps no reader for these rows in this slice", () => {
   expect((reader as { reason: string }).reason).toMatch(/No qualified outer command reader/)
 })
 
-test.each(ROWS)("%s: on Screen the collector's outer-command grade is never invoked", async (id) => {
+test.each(ROWS)("%s: on Screen 5.0.3 the arm's branch reaches the collector's outer-command grade", async (id) => {
   const row = MUX_OUTER_ROWS[id]!
   const registered = extensionsProbes.find((probe) => probe.id === id)!
-  const subject = { kind: "mux" as const, id: "screen", version: "5.0.2", os: "linux", outerTerminal: "kitty" }
-  // The real wrapper around a sentinel callback, carrying the REGISTERED definition's own grade, so the guard below
-  // runs the same comparison unified.ts runs and a spy can see whether the grade was reached.
+  const subject = { kind: "mux" as const, id: "screen", version: "5.0.3", os: "linux", outerTerminal: "kitty" }
   const grade = vi.fn(registered.outerCommands!.grade)
   const wrapped = withMuxOuterRows(MUX_OUTER_ROWS)({ id, term: async () => ({ pass: false, reason: "own" }) } as never)
   const definition = { ...wrapped, outerCommands: { branch: registered.outerCommands!.branch, grade } }
   const writes: string[] = []
-  let result = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
+  const result = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)({
     kind: "live",
     cols: 80,
     rows: 24,
@@ -433,18 +436,66 @@ test.each(ROWS)("%s: on Screen the collector's outer-command grade is never invo
     write: (text: string) => void writes.push(text),
     randomUUID,
   } as unknown as TermProbeSource)
-  expect(writes).toEqual([])
+  expect(writes).toHaveLength(2)
   if (
     definition.outerCommands &&
     subject.kind === "mux" &&
     result.criterionBranch === definition.outerCommands.branch
   ) {
-    result = grade({ status: "unavailable", reason: "no trace" })
+    grade({ status: "unavailable", reason: "no trace" })
   }
-  expect(grade).not.toHaveBeenCalled()
-  // And the reader refuses Screen by name, so even a reached grade could not invent a trace result.
-  const reader = beginMuxSgrCommandRead({ featureId: id, subject })
-  expect(reader.status).toBe("unavailable")
-  expect((reader as { reason: string }).reason).toMatch(/No qualified outer command reader/)
+  expect(grade).toHaveBeenCalledTimes(1)
   expect(row.branch).not.toBe(MUX_OUTER_DECRQ_UNREADABLE_BRANCH)
 })
+
+// Screen 5.0.3 (@cto 54b531b4): Screen answers DA1 itself and redraws its own screen, so its record around a row's
+// write is redraw lines, then this invocation's title control. These lines are the shapes Screen run 0eede3773e7c
+// (2026-11-29) left in the outer kitty 0.51.1 record; that run found no line for any of the five targets.
+const SCREEN_REDRAW = [
+  "screen_cursor_position 1 1",
+  "select_graphic_rendition 0",
+  "draw AaBb 0123456789 - terminal text",
+  "screen_cursor_up2 1",
+  "screen_backspace",
+  "screen_linefeed",
+  "",
+].join("\n")
+
+test.each(ROWS)(
+  "%s: on Screen 5.0.3 the control after redraw lines and no row line reads the target as not sent",
+  async (id) => {
+    const result = await read(id, "screen", (writes) => withControl(SCREEN_REDRAW, writes), "/out/mux-empty.conf")
+    expect(result).toMatchObject({ status: "measured", targetSent: false, outer: { app: "kitty", version: "0.49.2" } })
+    const graded = muxOuterRowGrade(MUX_OUTER_ROWS[id]!)(result)
+    expect(graded.pass).toBe(false)
+    expect(graded.tests?.[0]?.status).not.toBe("probe-invalid")
+    expect(JSON.stringify(graded)).toMatch(/did not forward/)
+  },
+  20_000,
+)
+
+test.each(ROWS)(
+  "%s: on Screen 5.0.3 the row's own line before the control reads as sent",
+  async (id, name) => {
+    const result = await read(
+      id,
+      "screen",
+      (writes) => withControl(SCREEN_REDRAW + window(name), writes),
+      "/out/mux-empty.conf",
+    )
+    expect(result).toMatchObject({ status: "measured", targetSent: true })
+  },
+  20_000,
+)
+
+test.each(ROWS)(
+  "%s: on Screen 5.0.3 a record with no control is a named invalid, never untestable (Screen forwards titles)",
+  async (id) => {
+    const result = await read(id, "screen", SCREEN_REDRAW, "/out/mux-empty.conf")
+    expect(result).toMatchObject({ status: "unavailable", titlesForwarded: true })
+    const graded = muxOuterRowGrade(MUX_OUTER_ROWS[id]!)(result)
+    expect(isDeclaredUntestable(graded)).toBe(false)
+    expect(graded.tests?.[0]?.status).toBe("probe-invalid")
+  },
+  20_000,
+)
