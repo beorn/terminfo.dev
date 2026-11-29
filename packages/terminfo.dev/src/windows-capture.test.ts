@@ -60,7 +60,11 @@ function winitHelperWindow(overrides: Partial<Win32CaptureWindow> = {}): Win32Ca
 }
 
 /** Build a synthetic GDI 32bpp BGRA buffer where rgbReserved (byte 3) is 0, matching GetDIBits BI_RGB. */
-function makeGdiBgra(width: number, height: number, pixel: (x: number, y: number) => [number, number, number]): Uint8Array {
+function makeGdiBgra(
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => [number, number, number],
+): Uint8Array {
   const bgra = new Uint8Array(width * height * 4)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -132,11 +136,7 @@ describe("Win32 capture FFI layout and pixel codec (#39551)", () => {
 describe("selectWindowsCaptureWindow (#39551)", () => {
   it("filters out winit's 0x0 helper window and selects the one real visible client window", () => {
     const census = selectWindowsCaptureWindow(
-      [
-        winitHelperWindow(),
-        alacrittyWindow(),
-        alacrittyWindow({ hwnd: 0x999n, ownerPid: 9999 }),
-      ],
+      [winitHelperWindow(), alacrittyWindow(), alacrittyWindow({ hwnd: 0x999n, ownerPid: 9999 })],
       ALACRITTY_PID,
     )
     expect(census.selected.window.hwnd).toBe(REAL_HWND)
@@ -154,18 +154,16 @@ describe("selectWindowsCaptureWindow (#39551)", () => {
     expect(() =>
       selectWindowsCaptureWindow([alacrittyWindow(), alacrittyWindow({ hwnd: 0x30200n })], ALACRITTY_PID),
     ).toThrow(/found 2 candidates/)
-    expect(() =>
-      selectWindowsCaptureWindow([alacrittyWindow({ visible: false })], ALACRITTY_PID),
-    ).toThrow(/found 0 candidates/)
-    expect(() =>
-      selectWindowsCaptureWindow([alacrittyWindow({ iconic: true })], ALACRITTY_PID),
-    ).toThrow(/found 0 candidates/)
-    expect(() =>
-      selectWindowsCaptureWindow([alacrittyWindow({ dpi: 0 })], ALACRITTY_PID),
-    ).toThrow(/invalid DPI 0/)
-    expect(() =>
-      selectWindowsCaptureWindow([alacrittyWindow({ iconic: true })], ALACRITTY_PID, REAL_HWND),
-    ).toThrow(/expected owned window 0x301cc is unusable \(iconic\)/)
+    expect(() => selectWindowsCaptureWindow([alacrittyWindow({ visible: false })], ALACRITTY_PID)).toThrow(
+      /found 0 candidates/,
+    )
+    expect(() => selectWindowsCaptureWindow([alacrittyWindow({ iconic: true })], ALACRITTY_PID)).toThrow(
+      /found 0 candidates/,
+    )
+    expect(() => selectWindowsCaptureWindow([alacrittyWindow({ dpi: 0 })], ALACRITTY_PID)).toThrow(/invalid DPI 0/)
+    expect(() => selectWindowsCaptureWindow([alacrittyWindow({ iconic: true })], ALACRITTY_PID, REAL_HWND)).toThrow(
+      /expected owned window 0x301cc is unusable \(iconic\)/,
+    )
     expect(() => selectWindowsCaptureWindow([], ALACRITTY_PID, REAL_HWND)).toThrow(
       /expected owned window 0x301cc for app PID 7160, but it is no longer present/,
     )
@@ -231,7 +229,9 @@ describe("createWindowsCapture (#39551)", () => {
       enumerateOwnedWindows: () => windows,
       captureClientBgra: (hwnd, width, height) => {
         if (failCapture) {
-          throw new Error("Windows capture: PrintWindow(0x301cc, PW_CLIENTONLY|PW_RENDERFULLCONTENT) failed (GetLastError 5)")
+          throw new Error(
+            "Windows capture: PrintWindow(0x301cc, PW_CLIENTONLY|PW_RENDERFULLCONTENT) failed (GetLastError 5)",
+          )
         }
         return makeGdiBgra(width, height, () => [24, 24, 24])
       },
@@ -254,25 +254,25 @@ describe("createWindowsCapture (#39551)", () => {
     ).rejects.toThrow(/settleMs is not supported/)
 
     owned = false
-    await expect(
-      adapter.captureRaw({ featureId: "f", role: "target", label: "owner-lost" }),
-    ).rejects.toThrow(/Owned geometry console changed/)
+    await expect(adapter.captureRaw({ featureId: "f", role: "target", label: "owner-lost" })).rejects.toThrow(
+      /Owned geometry console changed/,
+    )
     owned = true
 
     windows = [alacrittyWindow({ dpi: 144 })]
-    await expect(
-      adapter.captureRaw({ featureId: "f", role: "target", label: "dpi-drift" }),
-    ).rejects.toThrow(/changed during capture: expected 8x4 @ 96 DPI.*got 8x4 @ 144 DPI/)
+    await expect(adapter.captureRaw({ featureId: "f", role: "target", label: "dpi-drift" })).rejects.toThrow(
+      /changed during capture: expected 8x4 @ 96 DPI.*got 8x4 @ 144 DPI/,
+    )
 
     windows = [alacrittyWindow({ client: { width: 10, height: 4 } })]
-    await expect(
-      adapter.captureRaw({ featureId: "f", role: "target", label: "size-drift" }),
-    ).rejects.toThrow(/changed during capture: expected 8x4 @ 96 DPI.*got 10x4 @ 96 DPI/)
+    await expect(adapter.captureRaw({ featureId: "f", role: "target", label: "size-drift" })).rejects.toThrow(
+      /changed during capture: expected 8x4 @ 96 DPI.*got 10x4 @ 96 DPI/,
+    )
 
     windows = [alacrittyWindow()]
     failCapture = true
-    await expect(
-      adapter.captureRaw({ featureId: "f", role: "target", label: "printwindow-failed" }),
-    ).rejects.toThrow(/PrintWindow\(0x301cc, PW_CLIENTONLY\|PW_RENDERFULLCONTENT\) failed/)
+    await expect(adapter.captureRaw({ featureId: "f", role: "target", label: "printwindow-failed" })).rejects.toThrow(
+      /PrintWindow\(0x301cc, PW_CLIENTONLY\|PW_RENDERFULLCONTENT\) failed/,
+    )
   })
 })

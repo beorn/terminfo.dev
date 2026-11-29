@@ -13,12 +13,7 @@
  *   `serve.ts`'s ONE existing `ProbeCapture` + `calibrateRaster` seam through `finishCapture`.
  */
 import { mkdirSync } from "node:fs"
-import {
-  finishCapture,
-  type CapturedFrame,
-  type NamedTextOrigin,
-  type OriginResolver,
-} from "./capture-core.ts"
+import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
 import type { ProbeCapture } from "./probes/unified.ts"
@@ -153,7 +148,10 @@ export function windowsCaptureGdi32Declaration(types: {
     SelectObject: { args: [types.u64, types.u64], returns: types.u64 },
     DeleteObject: { args: [types.u64], returns: types.i32 },
     // hdc, hbm, start, cLines, lpvBits, lpbmi, usage -> scanlines copied (int).
-    GetDIBits: { args: [types.u64, types.u64, types.u32, types.u32, types.ptr, types.ptr, types.u32], returns: types.i32 },
+    GetDIBits: {
+      args: [types.u64, types.u64, types.u32, types.u32, types.ptr, types.ptr, types.u32],
+      returns: types.i32,
+    },
   }
 }
 
@@ -182,7 +180,9 @@ export function encodeBitmapInfoHeader(width: number, height: number): Uint8Arra
  */
 export function bgraToRgba(bgra: Uint8Array, width: number, height: number): Uint8Array {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
-    throw new Error(`Windows capture BGRA conversion requires positive integer dimensions; got ${String(width)}x${String(height)}`)
+    throw new Error(
+      `Windows capture BGRA conversion requires positive integer dimensions; got ${String(width)}x${String(height)}`,
+    )
   }
   const expected = width * height * 4
   if (bgra.byteLength !== expected) {
@@ -302,9 +302,7 @@ export function selectWindowsCaptureWindow(
     throw new Error(`Windows capture selected an invalid HWND for app PID ${appPid}`)
   }
   if (!Number.isSafeInteger(only.dpi) || only.dpi < 1) {
-    throw new Error(
-      `Windows capture selected window ${formatHwnd(only.hwnd)} reported invalid DPI ${String(only.dpi)}`,
-    )
+    throw new Error(`Windows capture selected window ${formatHwnd(only.hwnd)} reported invalid DPI ${String(only.dpi)}`)
   }
   const selected: Win32OwnedWindow = { window: only, disposition: "selected" }
   const ownedWindows: Win32OwnedWindow[] = owned.map((row) =>
