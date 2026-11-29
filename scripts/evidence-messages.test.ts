@@ -775,3 +775,42 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     ])
   })
 })
+
+// #33630: Screen's reverse video words its card from the outer record's findings and the row's own pixel outcome.
+describe("Screen reverse video read from the outer record (#33630)", () => {
+  const record = (findings: Record<string, boolean>, pixels: "supported" | "unsupported"): StoredEvidence => ({
+    runId: "ea09a78d22940000000000000000000a",
+    featureId: "modes.reverse-video",
+    subjectKind: "mux",
+    os: "linux",
+    status: pixels,
+    assertionType: "buffer_state",
+    frameKinds: [],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback: { outerCommands: { status: "measured", targetSent: findings.held, findings }, pixels },
+    assertions: [{ kind: pixels === "supported" ? "positive" : "negative", expected: "reverse video", observed: "{}" }],
+  })
+  const base = { held: false, blankReversed: false, drawnOnly: false, restored: true, lateSet: false }
+  test("a late pass-on with unchanged pixels names it", () => {
+    expect(
+      evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, lateSet: true }, "unsupported"))),
+    ).toEqual([
+      "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+      "Screen passed ESC[?5h on only after the next control, so not while the screen was read; the blank cells read unchanged, and ESC[?5l restored the original colours.",
+    ])
+  })
+  test("a held mode with reversed pixels names the pass-on route", () => {
+    expect(
+      evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, held: true }, "supported")))[1],
+    ).toBe("Screen passed ESC[?5h on to it; the blank cells read reversed, and ESC[?5l restored the original colours.")
+  })
+  test("a record without the pixel outcome fails the build by name", () => {
+    const stored = record(base, "unsupported")
+    stored.callback = { outerCommands: { status: "measured", targetSent: false, findings: base } }
+    expect(() => evidenceFacts(stored)).toThrow(
+      /reverse-video outer read without its findings and the pixel outcome|no declared reading/,
+    )
+  })
+})

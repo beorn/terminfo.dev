@@ -1574,10 +1574,11 @@ const reverseVideoMatcher: OuterCommandMatcher = {
     if (!writes.slice(0, at).some((value) => value.includes("\x1b[?5h"))) {
       throw new Error("Outer reverse-video trace has no ESC[?5h write before its control A")
     }
-    const controlA = `set_title ${a}`
-    const controlB = `set_title ${b}`
+    // kitty logs the whole title, as the other outer rows' control lines are matched (`set_title tdv-title-<hex>`).
+    const controlA = `set_title tdv-title-${a}`
+    const controlB = `set_title tdv-title-${b}`
     return {
-      nonce: a,
+      nonce: `tdv-title-${a}`,
       window: "deadline",
       scan(text) {
         const unknown: string[] = []
@@ -1588,6 +1589,7 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           blankReversed: false,
           drawnReversed: false,
           restored: false,
+          lateSet: false,
         }
         let held = false
         let reverse = false
@@ -1607,6 +1609,7 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           const beforeA = seen.a === undefined
           if (/^screen_set_mode 5 /.test(line)) {
             if (beforeA) held = true
+            else seen.lateSet = true
           } else if (/^screen_reset_mode 5 /.test(line)) {
             if (beforeA) held = false
             else seen.restored = true
@@ -1638,6 +1641,7 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           blankReversed: boolean
           drawnReversed: boolean
           restored: boolean
+          lateSet: boolean
         }
         if (seen.a === undefined) {
           throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlA}`)
@@ -1653,6 +1657,7 @@ const reverseVideoMatcher: OuterCommandMatcher = {
             blankReversed: seen.blankReversed,
             drawnOnly: seen.drawnReversed && !seen.blankReversed,
             restored: seen.restored,
+            lateSet: seen.lateSet,
           },
         }
       },
