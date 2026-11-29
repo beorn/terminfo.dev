@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs"
 import type { CapturedFrame } from "./capture-core.ts"
 import { decodePngBytes } from "./png-decode.ts"
 
@@ -17,7 +16,3 @@ export function decodeRetainedPngBytes(png: Uint8Array, label: string): Captured
   return { width: decoded.width, height: decoded.height, rgba: decoded.rgba }
 }
 
-/** Decode one retained PNG from disk; see {@link decodeRetainedPngBytes}. */
-export function decodeRetainedPng(path: URL | string): CapturedFrame {
-  return decodeRetainedPngBytes(readFileSync(path), String(path))
-}
