@@ -600,11 +600,9 @@ describe("OSC 7577 and OSC 88 rows from a real Ghostty capture (#38699)", () => 
       )
     expect(read("cursor row 1 col 1", "supported")).toEqual([
       `Printed two letters, which moved the cursor to row 1 col 3; then sent each ${command} form, 2 reports in all.`,
-      "None of them moved the cursor, so none was shown on screen.",
+      "Cursor-position replies showed all reports left the cursor in place.",
     ])
-    expect(read("cursor row 1 col 40", "unsupported")[1]).toBe(
-      "Of those, 1 moved the cursor, so the terminal showed it on screen.",
-    )
+    expect(read("cursor row 1 col 40", "unsupported")[1]).toBe("The cursor moved after 1 of 2 reports.")
   })
 
   // The full ghostty run fe267bdd stored each silent row's cursor read as a position report; the site build threw
@@ -690,11 +688,9 @@ describe("OSC 7501 program-status rows (#38743)", () => {
 
     expect(read("cursor row 1 col 1", "supported")).toEqual([
       "Printed two letters, which moved the cursor to row 1 col 3; then sent each OSC 7501 program-status report form, 4 reports in all.",
-      "None of them moved the cursor, so none was shown on screen.",
+      "Cursor-position replies showed all reports left the cursor in place.",
     ])
-    expect(read("cursor row 1 col 40", "unsupported")[1]).toBe(
-      "Of those, 1 moved the cursor, so the terminal showed it on screen.",
-    )
+    expect(read("cursor row 1 col 40", "unsupported")[1]).toBe("The cursor moved after 1 of 4 reports.")
     expect(replyValue(record("extensions.osc7501-silent", { status: "supported" }), "\u001b[1;3R")).toHaveProperty(
       "shown",
     )

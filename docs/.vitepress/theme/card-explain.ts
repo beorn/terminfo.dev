@@ -25,6 +25,7 @@ import {
   type TraceEvent,
   type TraceQuery,
 } from "../../data/evidence-reader.ts"
+import { categoryOf } from "../../data/result-categories.ts"
 
 /** The variable a process_environment card reads, and whether its value is a secret no card may parse or show. */
 function environmentRead(featureId: string): { variable: string; secret: boolean } {
@@ -2642,7 +2643,7 @@ export function buildCardModel(input: {
       measured: false,
       steps: [],
       readouts: [],
-      closing: "Our test could not read a result here yet.",
+      closing: categoryOf(undefined, featureId).meaning,
       truncated: false,
     }
   }

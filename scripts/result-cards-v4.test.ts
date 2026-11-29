@@ -448,10 +448,10 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       declaredSequence: "ESC ] 7501 ; state=… ST",
       traceEvidence: [
         "Printed two letters, which moved the cursor to row 1 col 3; then sent each OSC 7501 program-status report form, 4 reports in all.",
-        "None of them moved the cursor, so none was shown on screen.",
+        "Cursor-position replies showed all reports left the cursor in place.",
       ],
     })
-    expect(osc7501Silent.received?.words).toBe("None of them moved the cursor, so none was shown on screen")
+    expect(osc7501Silent.received?.words).toBe("Cursor-position replies showed all reports left the cursor in place")
     expect(
       validateMeasuredCard(osc7501Silent, "osc7501-silent", {
         featureId: "extensions.osc7501-silent",

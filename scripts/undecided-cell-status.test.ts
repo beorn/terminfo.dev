@@ -12,6 +12,8 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as statusModule from "../docs/.vitepress/theme/evidence-status.ts"
 import { evidenceStatus, NO_RESULT_STATUS } from "../docs/.vitepress/theme/evidence-status.ts"
+import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { categoryOf } from "../docs/data/result-categories.ts"
 
 const root = join(import.meta.dirname, "..")
 const source = (path: string) => readFileSync(join(root, path), "utf8")
@@ -40,6 +42,14 @@ describe("an undecided cell is published as a blank (Q1)", () => {
       if (typeof value === "object") expect(JSON.stringify(value)).not.toMatch(LABELS)
     }
     expect(source("docs/.vitepress/theme/evidence-status.ts")).not.toMatch(/MANUAL_BY_DESIGN|NOT MEASURED/)
+  })
+
+  it("describes the empty result in this view without claiming the probe failed to read it", () => {
+    // Ghostty measured OSC 7501 silence in the hourly run, with no reviewed result for the same feature.
+    const featureId = "extensions.osc7501-silent"
+    const caption = "This view has no result for this feature yet."
+    expect(categoryOf(undefined, featureId).meaning).toBe(caption)
+    expect(buildCardModel({ status: undefined, featureId, featureName: "OSC 7501 silence" }).closing).toBe(caption)
   })
 })
 

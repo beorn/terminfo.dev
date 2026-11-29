@@ -1512,8 +1512,8 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         `Printed two letters, which moved the cursor to ${facts.control}; then sent each ${facts.command} form, ${plural(facts.reports, "report")} in all.`,
         facts.unchanged === facts.reports
-          ? "None of them moved the cursor, so none was shown on screen."
-          : `Of those, ${facts.reports - facts.unchanged} moved the cursor, so the terminal showed it on screen.`,
+          ? "Cursor-position replies showed all reports left the cursor in place."
+          : `The cursor moved after ${facts.reports - facts.unchanged} of ${facts.reports} reports.`,
       ]
     }
     if (facts.read === "state") {
