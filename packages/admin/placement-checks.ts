@@ -19,9 +19,12 @@ import type { ProbeSuiteManifest } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "../../docs/data/app-cells.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../../docs/data/current-results.ts"
+import { loadProjectionInputs, projectSelectedResults } from "../../docs/data/selected-results.ts"
+import { probeHash } from "./versions.ts"
 import {
   CONTENT_DIR,
   citedArtifacts,
+  collectGarbage,
   prepareCollectedRun,
   writePreparedRun,
   type PreparedRun,
@@ -89,8 +92,15 @@ export function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT
   // An explicit empty working set is never served from loadCurrentResults' per-process cache: a process that places
   // more than one run (terminfo-remeasure's default, then its supplements; #37256) reads the corpus as the previous
   // placement left it, not as the first read found it.
-  const before = served(loadCurrentResults(contentDir, { workingRuns: [] }), contentDir, run)
-  const after = served(loadCurrentResults(contentDir, { workingRuns: [run] }), contentDir, run)
+  //
+  // #39566: the two projections share ONE corpus read. Explicit working evidence bypasses the per-process cache, so
+  // the old pair parsed the whole corpus twice per placement (180 s and two full parses measured 2026-11-29); the
+  // projection itself is a pure function of the parsed runs, so the parse is paid once and the before projection is
+  // dropped and collected before the after projection is built.
+  const inputs = loadProjectionInputs(contentDir, probeHash())
+  const before = served({ projection: projectSelectedResults(inputs, { workingRuns: [] }) }, contentDir, run)
+  collectGarbage()
+  const after = served({ projection: projectSelectedResults(inputs, { workingRuns: [run] }) }, contentDir, run)
   const reasons = new Map((run.results ?? []).map((row) => [row.featureId, row.reason]))
   return {
     subject: `${run.subject.kind}:${run.subject.id}@${run.subject.os ?? "unknown"}`,
