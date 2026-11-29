@@ -669,6 +669,23 @@ export interface PreparedRun {
   artifacts: Array<{ destination: string; bytes: Buffer }>
 }
 
+/**
+ * The largest run file placement writes (#39385). GitHub refuses any pushed file over 100 MiB, and before this check
+ * a 103 MiB tmux run passed place, the dry run and check:merge and failed only at the component push. The margin
+ * leaves room for the corpus copy to match the source byte for byte.
+ */
+export const RUN_FILE_MAX_BYTES = 95 * 1024 * 1024
+
+/** Refuse a run file the corpus could not push, naming the file and its size. */
+export function assertRunFitsPush(source: string, byteLength: number): void {
+  if (byteLength <= RUN_FILE_MAX_BYTES) return
+  const mib = (n: number) => (n / 1024 / 1024).toFixed(2)
+  throw new Error(
+    `${source}: run file is ${byteLength} bytes (${mib(byteLength)} MiB), over placement's ${mib(RUN_FILE_MAX_BYTES)} MiB ` +
+      `limit (GitHub refuses pushed files over 100 MiB); shrink the run before placing it (#39385)`,
+  )
+}
+
 /** What a placement wrote, absolute paths: the run, the suite manifest and every cited artifact. */
 export interface WrittenRun {
   destination: string
@@ -686,6 +703,7 @@ export function prepareCollectedRun(
   contentDir: string = CONTENT_DIR,
 ): PreparedRun {
   const bytes = readFileSync(source)
+  assertRunFitsPush(source, bytes.byteLength)
   const text = decodeExactUtf8(bytes, source)
   const parsed: unknown = parseJsonStrict(source, text)
   if (!isRecord(parsed) || parsed.schemaVersion !== 4) {
