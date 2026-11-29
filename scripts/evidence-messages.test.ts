@@ -730,3 +730,48 @@ describe("a library colour-reset card keeps its readback (#38799)", () => {
     expect(cell.parserState).toEqual({ changed: "rgb:aaaa/bbbb/cccc", restored: "rgb:ffff/ffff/ffff" })
   })
 })
+
+// #33630: Screen 5.0.3 decides these nine rows from the outer terminal's command record. A decided row with no
+// declared reading failed the site build ("no declared reading for this feature", run 2501efdaa246).
+describe("rows decided from the outer terminal's command record (#33630)", () => {
+  const record = (featureId: string): StoredEvidence => ({
+    runId: "2501efdaa24609bc3eef3fef2a33a847",
+    featureId,
+    subjectKind: "mux",
+    os: "linux",
+    status: "unsupported",
+    assertionType: "buffer_state",
+    frameKinds: [],
+    writes: ["\x1b]2;tdv-title-0123456789abcdef01234567\x1b\\"],
+    queries: [],
+    exchangeExtra: {},
+    callback: {
+      outerCommands: {
+        status: "measured",
+        targetSent: false,
+        detail: {
+          nonce: "0123456789abcdef01234567",
+          commands: { control: 120 },
+          unknown: { count: 1, lines: ["screen_linefeed"] },
+        },
+      },
+    },
+    assertions: [{ kind: "negative", expected: "forwarded", observed: "{}" }],
+  })
+  test.each([
+    ["extensions.kitty-graphics", "The Kitty graphics query"],
+    ["extensions.osc701-locale", "The OSC 701 locale query"],
+    ["extensions.osc702-version", "The OSC 702 version query"],
+    ["extensions.osc776-cell-size", "The OSC 776 cell-size query"],
+    ["extensions.osc7770-font-size", "The OSC 7770 font-size query"],
+    ["sgr.underline-color-indexed", "The SGR 58 indexed underline-colour command"],
+    ["sgr.underline-color-rgb", "The SGR 58 RGB underline-colour command"],
+    ["sgr.underline.color", "The SGR 58 RGB underline-colour command"],
+    ["sgr.underline-color-reset", "The SGR 59 underline-colour reset"],
+  ])("%s words the outer log: the command did not reach it, the title change did", (featureId, command) => {
+    expect(evidenceSentences(featureId, evidenceFacts(record(featureId)))).toEqual([
+      "Read the outer terminal's own log of the commands it got.",
+      `${command} did not reach it, but the title change sent after it did.`,
+    ])
+  })
+})
