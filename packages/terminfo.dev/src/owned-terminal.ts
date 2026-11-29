@@ -3387,7 +3387,6 @@ export async function createOwnedTerminal(options: {
         }
         return readBoundGeometry(readCurrentOutputBinding(), windowsKernel)
       },
-      ...(hostedWindowsApp?.id === "alacritty" && { readCells: readConsoleHostCells }),
       ...(wezTermExecutable !== undefined && {
         textRecipe: "wezterm-windows-text-cells-v1" as const,
         async readCells(): Promise<TerminalTextRead> {

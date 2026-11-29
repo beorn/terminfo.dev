@@ -37,7 +37,7 @@ export type CalibratedGeometrySource =
 export function assertCalibratedCaptureGeometry<T extends CalibratedGeometrySource>(
   calibrated: T | undefined,
   request: Pick<CaptureRequest, "cells" | "pixelGeometry">,
-  platform: "Linux" | "Darwin" = "Linux",
+  platform: "Linux" | "Darwin" | "Windows" = "Linux",
 ): T | null {
   if (!request.cells && !request.pixelGeometry) return null
   if (!calibrated) {
