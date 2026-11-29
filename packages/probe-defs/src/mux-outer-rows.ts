@@ -323,9 +323,11 @@ export function withMuxOuterRows(
 }
 
 /**
- * `editing.decrqcra` on a tmux subject: the same bytes as every other run, and the gate's finding as the row's reason.
- * No outer command read is registered for it, because the qualified run showed the record cannot carry it. Every other
- * subject, Screen included, keeps the callback it had.
+ * `editing.decrqcra` on a tmux or Screen subject: the same bytes as every other run, and the gate's finding as the row's
+ * reason. No outer command read is registered for it, because the qualified run showed the record cannot carry it.
+ * Screen answers DA1 itself, so its old "DA1 answered, no reply" silence proved nothing about Screen's DECRQCRA; the
+ * outer trace decides, and it cannot separate dropped from forwarded (#33630, @cpo/term 72d33911). Every other subject
+ * keeps the callback it had.
  */
 export function withMuxOuterUnreadableRow(
   featureId: string,
@@ -337,7 +339,7 @@ export function withMuxOuterUnreadableRow(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux !== "tmux") return term(ctx)
+        if (ctx.mux !== "tmux" && ctx.mux !== "screen") return term(ctx)
         ctx.write(write)
         ctx.write(MUX_OUTER_ROW_CONTROL_WRITE)
         return {

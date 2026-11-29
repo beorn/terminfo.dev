@@ -238,7 +238,9 @@ test("editing.decrqcra: the lib callback is untouched there too", () => {
   expect(wrapped.lib).toBe(lib)
 })
 
-test("editing.decrqcra keeps its own callback on Screen", async () => {
+// #33630 (@cpo/term 72d33911): Screen answers DA1 itself, and the outer kitty record carries no DECRQCRA line or error
+// (direct kitty 0.49.2, 55a7c25f; Screen run ea09a78d2294's record likewise), so Screen follows tmux's rule.
+test("editing.decrqcra stays open by name on Screen too, with the same bytes as tmux", async () => {
   const seen: Array<string | undefined> = []
   const definition = withMuxOuterUnreadableRow(
     "editing.decrqcra",
@@ -259,9 +261,9 @@ test("editing.decrqcra keeps its own callback on Screen", async () => {
     write: (text: string) => void writes.push(text),
     randomUUID,
   } as unknown as TermProbeSource)
-  expect(seen).toEqual(["screen"])
-  expect(writes).toEqual([])
-  expect(result.criterionBranch).toBeUndefined()
+  expect(seen).toEqual([])
+  expect(writes).toEqual(["\u001b[1;1;1;1;1;5*y", "\u001b[c"])
+  expect(result.criterionBranch).toBe(MUX_OUTER_DECRQ_UNREADABLE_BRANCH)
 })
 
 test.each(ROWS)(
