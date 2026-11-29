@@ -23,6 +23,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 
+// Hang guards only: derived from no timing, 10 min per run is ~20x the slowest wall measured under load (~30 s per
+// run at load 74, 212 s for the seven) so they can never judge speed. A wedged validator must fail loudly, not hang the suite silently.
+const PER_RUN_HANG_GUARD_MS = 10 * 60_000
+const OUTER_HANG_GUARD_MS = 75 * 60_000
+
 /**
  * The validator's content root for a test: links into the live tree, nothing copied. Copying `content` put 7.8 GB
  * into TMPDIR on every run, and TMPDIR is a memory filesystem on the fleet host: that copy was 9 GB of the command
@@ -67,13 +72,20 @@ function realBytes(dir: string): number {
   return bytes
 }
 
-// Linking the live content tree plus THREE validator runs is past the 5s default, and both budgets have
-// to clear that cost: ~11 s per full run measured 2026-11-17 on an idle host, ~20 s at load 17 on
-// 32 cores. The 60 s outer budget this test used to carry was already under the work: the whole body
-// measured 72 s at load 17 (#34896), so it could only pass when the host was idle. Each spawn gets
-// 60 s and the outer timeout 240 s, twice the slowest measured body: the budget guards a hang, and the
-// assertions below are what actually judge the run.
-test("validates retained runs through the canonical decoder and names rejected input", { timeout: 240_000 }, () => {
+// #39553 (@cto 720be496): a per-run 60 s budget failed at load 60 while the validator's answer was right, so it
+// measured the host, not the validator. The run's only load-independent cost is its input: today's corpus is
+// 52.5 s of CPU (user 38.3 + sys 14.2, measured 2026-11-29 at load 45) against 9.7-10.9 s of wall on the
+// 2026-11-17 corpus — the cost follows corpus size, and at load 75 the same work took 53.7-60.3 s of wall with
+// the same answer. So there is no time limit here at all: every run's OUTCOME is what this test judges, and a
+// hang is caught by the two constants above, which are hang guards and never a performance budget.
+//
+// Seven whole-corpus runs are a choice, not an accident: validate.ts validates the whole tree and takes no scope
+// argument, so each refusal path — the clean baseline, one missing catalog row, one listed artifact not on disk,
+// one invented stored grade, and three retired schemaVersions — can only be shown by running the validator again
+// on the mutated corpus. Only the baseline needs the corpus to be CLEAN; the other six need it to be the same
+// corpus the baseline just passed on. A cut-down corpus is no substitute: a one-run tree reports 1480 errors of
+// its own, so a message found there would not prove the mutation was what got caught.
+test("validates retained runs through the canonical decoder and names rejected input", { timeout: OUTER_HANG_GUARD_MS }, () => {
   const source = join(import.meta.dirname, "..")
   const root = mkdtempSync(join(tmpdir(), "terminfo-validate-"))
   try {
@@ -91,11 +103,21 @@ test("validates retained runs through the canonical decoder and names rejected i
     const script = join(root, "scripts", "validate.ts")
     // bun, as the scripts run (package.json, CI): a Node-launched vitest would hand validate.ts to Node, whose
     // strip-only TypeScript refuses corpus-placement.ts's parameter property (33336).
-    // Measured 2026-11-17 on an idle host: the script alone takes 9.7-10.9 s over three runs at two
-    // commits, i.e. straight through the old 10 s budget, so this assert failed on host load rather than
-    // on a hang. Keep the budget equal to the test timeout above: it guards a hang, and the assertions
-    // below are what actually judge the run.
-    const run = () => spawnSync("bun", [script], { encoding: "utf8", timeout: 60_000 })
+    // The answer, not the clock, decides (#39553): the only timeout is the hang guard, and when it fires the failure
+    // names the run and its stderr tail instead of looking like a slow host.
+    const stderrTail = (text: string | null): string => (text ?? "").split("\n").slice(-20).join("\n")
+    let spawned = 0
+    const run = () => {
+      const attempt = ++spawned
+      const result = spawnSync("bun", [script], { encoding: "utf8", timeout: PER_RUN_HANG_GUARD_MS })
+      if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+        throw new Error(
+          `validate run ${attempt} hung past the 10-minute hang guard (not a performance budget)\n` +
+            `stderr tail:\n${stderrTail(result.stderr)}`,
+        )
+      }
+      return result
+    }
     const baseline = run()
     expect(baseline.error).toBeUndefined()
     expect(baseline.status, baseline.stdout + baseline.stderr).toBe(0)
