@@ -210,6 +210,7 @@ function terminal(behaviour: Behaviour = {}) {
       if (behaviour.witnessError) throw new Error("processed-output query failed")
       return behaviour.witnessReply === false ? null : { row: ROWS, col: 1 }
     },
+    randomUUID: () => globalThis.crypto.randomUUID(),
   } as unknown as TermProbeSource
   return { ctx, events, view: () => ({ offset, history: history.length }) }
 }

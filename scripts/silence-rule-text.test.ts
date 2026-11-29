@@ -178,6 +178,8 @@ async function armSilences(probe: ProbeDefinition): Promise<ArmSilence[]> {
           clipboard = text
         },
       }),
+    randomUUID: () => globalThis.crypto.randomUUID(),
+    now: () => Date.now(),
   } as unknown as TermProbeSource
   // A library capture that ends with the DA1 request (Kitty keyboard detection) answers with DA1 alone.
   const library: LibProbeSource = {

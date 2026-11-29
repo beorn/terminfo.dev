@@ -26,7 +26,14 @@ const definition = extensionsProbes.find((probe) => probe.id === "extensions.osc
 /** Runs the real multiplexer arm through the collector's recorder and returns its writes and call log. */
 async function muxArm(mux: "tmux" | "screen") {
   const writes: string[] = []
-  const source = { kind: "live", cols: 80, rows: 24, mux, write: (text: string) => void writes.push(text) }
+  const source = {
+    kind: "live",
+    cols: 80,
+    rows: 24,
+    mux,
+    write: (text: string) => void writes.push(text),
+    randomUUID: () => globalThis.crypto.randomUUID(),
+  }
   const log = createCallLog()
   const session = withCallLog(source as unknown as TermProbeSource, { mode: "record", log })
   const result = await definition.term!(session.context)
