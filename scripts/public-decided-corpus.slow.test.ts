@@ -182,9 +182,7 @@ describe("every published card cites decided evidence (D5)", () => {
     // is against the rows, never a pinned cell; scripts/declared-untestable.test.ts keeps the path covered.
     const rows = loadDeclaredUntestable(contentDir)
     const reaches = (row: (typeof rows)[number], card: string) =>
-      card.startsWith(`${row.kind}:${row.id}@`) &&
-      card.includes(`"${row.os}"`) &&
-      card.endsWith(`/${row.featureId}`)
+      card.startsWith(`${row.kind}:${row.id}@`) && card.includes(`"${row.os}"`) && card.endsWith(`/${row.featureId}`)
     expect(rows.filter((row) => !declared.some((card) => reaches(row, card)))).toEqual([])
     expect(declared.filter((card) => !rows.some((row) => reaches(row, card)))).toEqual([])
   })

@@ -789,7 +789,12 @@ describe("in-run pixel probe results", () => {
         try {
           // #39385: a stored run may keep large raw replies as text-snapshot artifacts; the placement
           // reader puts them back byte for byte, which is the text parseRun has always judged.
-          parseRun(`${dir}/${name}`, readStoredRunText(join(ROOT, "content", dir, name), join(ROOT, "content")), ids, trusted)
+          parseRun(
+            `${dir}/${name}`,
+            readStoredRunText(join(ROOT, "content", dir, name), join(ROOT, "content")),
+            ids,
+            trusted,
+          )
           parsed++
         } catch (cause) {
           refused.push(`${dir}/${name}: ${(cause as Error).message}`)
