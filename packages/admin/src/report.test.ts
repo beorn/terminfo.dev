@@ -47,7 +47,12 @@ import { expect, test } from "vitest"
 import { probeSuiteSnapshot } from "../versions.ts"
 import { loadCurrentResults } from "../../../docs/data/current-results.ts"
 import { parseSuiteManifest, parseRun } from "@terminfo/run-parser"
-import { ENVIRONMENT_GROUP_IDS, initializeRunDraft, recordCollectorSelection } from "@terminfo/probe-defs"
+import {
+  ENVIRONMENT_GROUP_IDS,
+  HEADLESS_OBSERVABLE_REVIEW,
+  initializeRunDraft,
+  recordCollectorSelection,
+} from "@terminfo/probe-defs"
 import { projectResults } from "../../../docs/data/selected-results.ts"
 import { aggregateCurrentResults, computeFeatureResults } from "../../../docs/data/release-scope.ts"
 import { CensusReport, renderReport } from "../report.tsx"
@@ -1098,4 +1103,136 @@ test("a long report keeps every row and its last section on a pipe", () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+// #39483: library app-only cells must print an explicit APP-ONLY token, summary count, and App only note,
+// never their underlying raw status (YES/UNTEST/TODO).
+test("report renders library app-only cells as APP-ONLY with summary count and note (#39483)", async () => {
+  const appOnlyReason = "OS input reaches only an app window"
+  const catalogIds = ["sgr.bold", "input.xtest-key", "input.xtest-click", "input.xtest-wheel"]
+  const manifest = {
+    schemaVersion: 4 as const,
+    probeHash: "report-app-only",
+    sourceRevision: "3".repeat(40),
+    adapterVersion: "4",
+    catalogIds,
+    probes: { term: [], lib: catalogIds, mux: [] },
+  }
+  const draft = initializeRunDraft({
+    runId: "lib-app-only-run",
+    sourceRevision: manifest.sourceRevision,
+    manifest,
+    source: { kind: "live" },
+    intendedSubject: { kind: "lib", id: "xtermjs" },
+  })
+  const startedAt = "2026-11-29T12:00:00.000Z"
+  const attempt = { scope: "probe", startedAt }
+  const rawStatuses: Record<string, "supported" | "untestable" | "probe-todo"> = {
+    "sgr.bold": "supported",
+    "input.xtest-key": "supported",
+    "input.xtest-click": "untestable",
+    "input.xtest-wheel": "probe-todo",
+  }
+  const bytes = JSON.stringify({
+    ...draft,
+    subject: {
+      kind: "lib",
+      id: "xtermjs",
+      version: "5.5.0",
+      os: "linux",
+      osVersion: null,
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+    },
+    identity: "verified",
+    runtimeIdentity: {
+      kind: "js",
+      runtimeFormat: "js",
+      engineVersion: "5.5.0",
+      resolvedPath: "node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+      adapterVersion: "0.11.0",
+      termlessRevision: "3".repeat(40),
+      integrity: { kind: "registry", lockIntegrity: "sha512-test" },
+    },
+    measuredAt: startedAt,
+    origin: { kind: "collector" },
+    rawReplies: {
+      "sgr.bold": "OK",
+      "input.xtest-key": "OK",
+      "collector.selection": JSON.stringify({ ids: catalogIds }),
+      "collector.collectionAttempt": JSON.stringify({ ids: catalogIds, startedAt, result: "completed" }),
+    },
+    assertions: [
+      {
+        featureId: "sgr.bold",
+        kind: "positive",
+        assertionType: "query_reply",
+        rawReplyRef: "sgr.bold",
+        expected: "OK",
+        observed: "OK",
+      },
+      {
+        featureId: "input.xtest-key",
+        kind: "positive",
+        assertionType: "query_reply",
+        rawReplyRef: "input.xtest-key",
+        expected: "OK",
+        observed: "OK",
+      },
+    ],
+    results: draft.results.map((result) => {
+      const status = rawStatuses[result.featureId] ?? "probe-todo"
+      return {
+        featureId: result.featureId,
+        status,
+        ...(status === "untestable" && {
+          reason: "raw untestable reason",
+          criterionBranch: HEADLESS_OBSERVABLE_REVIEW,
+        }),
+        ...(status === "probe-todo" && { reason: "not collected" }),
+        ...(status === "supported" && { assertionType: "query_reply", rawReplyRef: result.featureId }),
+        attempt,
+        tests: [
+          {
+            id: status === "untestable" ? "declared-untestable" : "criterion",
+            status,
+            attempt,
+            ...(status === "untestable" && { reason: "raw untestable reason" }),
+            ...(status === "supported" && {
+              assertionRefs: [result.featureId === "sgr.bold" ? 0 : 1],
+              rawReplyRef: result.featureId,
+            }),
+          },
+        ],
+      }
+    }),
+  })
+  const parsed = parseRun(
+    "content/probes-libs/xtermjs.json",
+    bytes,
+    catalogIds,
+    new Map([[manifest.probeHash, manifest]]),
+  )
+  const appOnly = new Map([
+    ["input.xtest-key", { reason: appOnlyReason }],
+    ["input.xtest-click", { reason: appOnlyReason }],
+    ["input.xtest-wheel", { reason: appOnlyReason }],
+  ])
+  const projection = projectResults([parsed], catalogIds, { currentProbeHash: manifest.probeHash, appOnly }, [])
+  const plain = (await renderReport(projection, catalogIds)).replace(/\x1b\[[0-9;]*m/g, "")
+  const matrix = plain.split("Feature comparison")[1]?.split("Observation reasons and notes")[0] ?? ""
+  const tokenFor = (id: string) => {
+    const line = matrix.split("\n").find((row) => row.trimStart().startsWith(id))
+    return line?.slice(id.length).trim()
+  }
+  expect(tokenFor("sgr.bold")).toBe("YES")
+  expect(tokenFor("input.xtest-key")).toBe("APP-ONLY")
+  expect(tokenFor("input.xtest-click")).toBe("APP-ONLY")
+  expect(tokenFor("input.xtest-wheel")).toBe("APP-ONLY")
+  expect(plain).toContain("APP-ONLY App only")
+  expect(plain).toContain("3 app only")
+  expect(plain).toContain(`C1 input.xtest-key: App only: ${appOnlyReason}`)
+  expect(plain).not.toContain("raw untestable reason")
 })

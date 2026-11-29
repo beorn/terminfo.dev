@@ -90,3 +90,35 @@ describe("the evidence cell reads the one status rule (Q1, D3)", () => {
     expect(history).toContain("statusWords(cell[0], cell[1])")
   })
 })
+
+describe("app-only cells render their explanation, use the square icon, and skip trace fetches (#39483)", () => {
+  const cell = source("docs/.vitepress/theme/ResultEvidenceCell.vue")
+
+  it("renders cardModel.closing in both inline and popover branches for app-only cells", () => {
+    expect(cell).toMatch(/const isAppOnly = computed\(/)
+    expect(cell).toMatch(/v-if="blank \|\| isUntestable \|\| isDiffers \|\| isAppOnly"/)
+    expect(cell).toMatch(/v-if="isUntestable \|\| isDiffers \|\| isAppOnly"/)
+  })
+
+  it("uses the app-only category icon (□) in the pill instead of the untestable exclamation mark (!)", () => {
+    expect(evidenceStatus("input.xtest-key", "app-only")).toEqual({
+      text: "App only",
+      icon: "□",
+      tone: "ungraded",
+    })
+    expect(cell).toMatch(/if \(isAppOnly\.value\) return status\.value\.icon/)
+  })
+
+  it("short-circuits loadEvidence() on app-only cells before any trace fetch", () => {
+    expect(cell).toMatch(/if \([^\n]*\|\|\s*isAppOnly\.value\)\s*return/)
+    const card = buildCardModel({
+      status: "app-only",
+      featureId: "input.xtest-key",
+      featureName: "OS key injection",
+      reason: "App only: a library receives no OS window events.",
+    })
+    expect(card.measured).toBe(false)
+    expect(card.steps).toEqual([])
+    expect(card.closing).toBe("App only: a library receives no OS window events.")
+  })
+})
