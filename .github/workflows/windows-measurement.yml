@@ -54,7 +54,7 @@ jobs:
         id: start
         run: |
           set -euo pipefail
-          if ! jq -e 'if any(.include[]; .id == "vscode") then .include == [{"id":"vscode"}] else true end' <<< "$CONTEXT_MATRIX" >/dev/null; then
+          if ! jq -e 'if any(.include[]; .id == "vscode") then . == {"include":[{"id":"vscode"}]} else true end' <<< "$CONTEXT_MATRIX" >/dev/null; then
             echo "VS Code qualification requires the single vscode matrix row" >&2
             exit 1
           fi
@@ -89,14 +89,9 @@ jobs:
           bun-version: 1.4.3
 
       - name: Build and retain the current collector
-        env:
-          APP_ID: ${{ matrix.id }}
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
-          if [ "$APP_ID" = vscode ]; then
-            exit 0
-          fi
           bun scripts/build-cli.ts
           bun packages/terminfo.dev/bin/terminfo.mjs --version
           OUT="$RUNNER_TEMP/measurement-artifacts"
