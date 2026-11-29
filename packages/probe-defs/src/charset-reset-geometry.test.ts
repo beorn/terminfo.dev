@@ -99,7 +99,10 @@ test("fixed charset and reset fixtures require valid measured room before any by
       const valid = await definition.term(app(minRows, minCols, events, [], "silent"))
       expect(valid.observation, id).toBeUndefined()
       expect(valid.tests, id).toMatchObject([
-        expect.objectContaining({ status: "probe-invalid", reason: expect.any(String) }),
+        expect.objectContaining({
+          status: id === "reset.soft" ? "probe-todo" : "probe-invalid",
+          reason: expect.any(String),
+        }),
       ])
       expect(events.at(-1), id).toBe(id === "reset.soft" ? "mode" : "CPR")
     }

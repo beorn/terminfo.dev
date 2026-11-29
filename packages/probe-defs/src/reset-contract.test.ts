@@ -92,7 +92,7 @@ test.each([null, 0] as const)("App soft reset reads its controlled input effect 
     expect(surface.getMode("applicationCursor")).toBe(false)
   }
   const missing = await definition.term(replayTermProbeSource(stored))
-  expect(missing.tests).toEqual(expect.arrayContaining([expect.objectContaining({ status: "probe-invalid" })]))
+  expect(missing.tests).toEqual(expect.arrayContaining([expect.objectContaining({ status: "probe-todo" })]))
   expect(definition.termNeedsDisposable).toBe(true)
 })
 
