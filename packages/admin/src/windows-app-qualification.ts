@@ -4,15 +4,17 @@ import {
   closeSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
   renameSync,
   writeFileSync,
 } from "node:fs"
-import { isAbsolute, join } from "node:path"
+import { dirname, isAbsolute, join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { prepareCliLaunch } from "./app.ts"
+import { tabbyQualificationProfile } from "./windows-tabby-profile.ts"
 import { createProbeRun } from "../../terminfo.dev/src/daemon-client.ts"
 import { decodeRetainedPngBytes } from "../../terminfo.dev/src/retained-png.ts"
 import {
@@ -24,6 +26,9 @@ import { loadWin32InputOs } from "../../terminfo.dev/src/windows-user32.ts"
 
 const colors = { before: [163, 35, 84], after: [24, 136, 71] } as const
 const requiredPixels = 256
+type AppId = "vscode" | "tabby"
+type MarkerReceipt = { runId: string; pid: number; phase: string }
+type Run = ReturnType<typeof createProbeRun>
 async function readReceipt<T>(path: string, timeout: number, check?: () => void): Promise<T> {
   const deadline = Date.now() + timeout
   do {
@@ -55,20 +60,7 @@ function hasColor(view: DataView, index: number, [r, g, b]: readonly [number, nu
   )
 }
 
-async function qualify(executable: string, out: string): Promise<void> {
-  if (process.platform !== "win32" || !isAbsolute(executable) || !isAbsolute(out)) {
-    throw new Error("Windows VS Code qualification requires absolute executable and artifact paths on Windows")
-  }
-  const windows = process.env.SystemRoot
-  if (!windows || !isAbsolute(windows)) throw new Error("Windows runner has no absolute SystemRoot")
-  const { GITHUB_SHA: source, ImageOS: runnerImage, ImageVersion: runnerImageVersion } = process.env
-  if (!source || !/^[a-f0-9]{40}$/.test(source) || !runnerImage || !runnerImageVersion) {
-    throw new Error("The VS Code qualification requires the hosted commit, runner image and image version")
-  }
-  const powerShell = join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-  const run = createProbeRun()
-  run.scriptPath = join(run.directory, "terminal-marker.ps1")
-  copyFileSync(new URL("./windows-vscode-stimulus.ps1", import.meta.url), run.scriptPath)
+function prepareVsCode(run: Run) {
   const prepared = prepareCliLaunch("com.microsoft.VSCode", run)
   const settingsPath = join(prepared.marker.value, "User", "settings.json")
   const settings: unknown = JSON.parse(readFileSync(settingsPath, "utf8"))
@@ -87,6 +79,36 @@ async function qualify(executable: string, out: string): Promise<void> {
       },
     }),
   )
+  return prepared
+}
+
+function prepareTabby(run: Run, executable: string, powerShell: string) {
+  // The portable release selects this adjacent directory for its private Electron data.
+  const directory = join(dirname(executable), "data")
+  mkdirSync(directory)
+  const config = tabbyQualificationProfile(run, powerShell)
+  // Tabby reads YAML. A JSON document is valid YAML and preserves Windows paths verbatim.
+  writeFileSync(join(directory, "config.yaml"), JSON.stringify(config, null, 2), { flag: "wx" })
+  return { args: ["open", run.directory], env: process.env }
+}
+
+async function qualify(appId: AppId, executable: string, out: string): Promise<void> {
+  if (process.platform !== "win32" || !isAbsolute(executable) || !isAbsolute(out)) {
+    throw new Error("Windows application qualification requires absolute executable and artifact paths on Windows")
+  }
+  const windows = process.env.SystemRoot
+  if (!windows || !isAbsolute(windows)) throw new Error("Windows runner has no absolute SystemRoot")
+  const { GITHUB_SHA: source, ImageOS: runnerImage, ImageVersion: runnerImageVersion } = process.env
+  if (!source || !/^[a-f0-9]{40}$/.test(source) || !runnerImage || !runnerImageVersion) {
+    throw new Error("Application qualification requires the hosted commit, runner image and image version")
+  }
+  const powerShell = join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  const run = createProbeRun()
+  run.scriptPath = join(run.directory, "terminal-marker.ps1")
+  copyFileSync(new URL("./windows-vscode-stimulus.ps1", import.meta.url), run.scriptPath)
+  const archive = await readReceipt<{ version: string }>(join(out, `${appId}-archive.json`), 1_000)
+  if (!/^\d+\.\d+\.\d+$/.test(archive.version)) throw new Error(`Invalid ${appId} archive version`)
+  const prepared = appId === "vscode" ? prepareVsCode(run) : prepareTabby(run, executable, powerShell)
 
   const requiredEnvironment = new Set([
     "APPDATA",
@@ -107,7 +129,7 @@ async function qualify(executable: string, out: string): Promise<void> {
   const environment = Object.fromEntries(
     Object.entries(prepared.env).filter(([key]) => requiredEnvironment.has(key.toUpperCase())),
   )
-  const launchLog = openSync(join(out, "vscode-launch.log"), "wx")
+  const launchLog = openSync(join(out, `${appId}-launch.log`), "wx")
   let child: ReturnType<typeof spawn>
   try {
     child = spawn(executable, prepared.args, {
@@ -121,7 +143,7 @@ async function qualify(executable: string, out: string): Promise<void> {
   const editorPid = await new Promise<number>((resolve, reject) => {
     child.once("error", reject)
     child.once("spawn", () => {
-      if (child.pid === undefined) reject(new Error("VS Code launched without a process id"))
+      if (child.pid === undefined) reject(new Error(`${appId} launched without a process id`))
       else resolve(child.pid)
     })
   })
@@ -130,67 +152,87 @@ async function qualify(executable: string, out: string): Promise<void> {
   try {
     const observedEditor = queryWindowsProcessExecutablePath(editorPid)
     if (realpathSync(observedEditor).toLowerCase() !== realpathSync(executable).toLowerCase()) {
-      throw new Error(`Owned VS Code pid ${editorPid} resolved to ${observedEditor}`)
+      throw new Error(`Owned ${appId} pid ${editorPid} resolved to ${observedEditor}`)
     }
-    const activation = await readReceipt<{
-      runId: string
-      activationNonce: string
-      extensionPid: number
-      app: { name: string; version: string }
-    }>(join(run.directory, "editor-activation.json"), 60_000)
-    if (activation.runId !== run.id || !/^[a-f0-9-]{36}$/.test(activation.activationNonce)) {
-      throw new Error("VS Code activation belongs to a different run")
+    const activation =
+      appId === "vscode"
+        ? await readReceipt<{
+            runId: string
+            activationNonce: string
+            extensionPid: number
+            app: { name: string; version: string }
+          }>(join(run.directory, "editor-activation.json"), 60_000)
+        : null
+    if (activation) {
+      if (activation.runId !== run.id || !/^[a-f0-9-]{36}$/.test(activation.activationNonce)) {
+        throw new Error("VS Code activation belongs to a different run")
+      }
+      write("editor-activation.json", activation)
     }
-    write("editor-activation.json", activation)
-    type MarkerReceipt = { runId: string; pid: number; phase: string }
     // The activation is published before createTerminal. The marker proves shell startup completed.
     const earlyMarker = await readReceipt<MarkerReceipt>(join(run.directory, "before.json"), 60_000)
     if (earlyMarker.runId !== run.id || earlyMarker.phase !== "before" || !Number.isSafeInteger(earlyMarker.pid)) {
       throw new Error("The initial PowerShell marker belongs to a different run")
     }
-    const nonce = randomUUID()
-    const requestedAt = Date.now()
-    writeFileSync(
-      join(run.directory, "request.tmp"),
-      JSON.stringify({
-        runId: run.id,
-        activationNonce: activation.activationNonce,
-        featureId: "windows-vscode-qualification",
-        phase: "bind-shell",
-        nonce,
-        requestedAt,
-        deadline: requestedAt + 30_000,
-      }),
-    )
-    // The fixture watches this name. Publish a complete request in one move.
-    renameSync(join(run.directory, "request.tmp"), join(run.directory, "editor-request.json"))
-    const reply = await readReceipt<{
-      runId: string
-      nonce: string
-      activationNonce: string
-      extensionPid: number
-      status: string
-      terminal: { processId: { present: boolean; value?: number } }
-    }>(join(run.directory, `editor-replies-${activation.activationNonce}`, `${nonce}.json`), 30_000)
-    const shellId = reply.terminal.processId.value
-    if (
-      reply.runId !== run.id ||
-      reply.nonce !== nonce ||
-      reply.activationNonce !== activation.activationNonce ||
-      reply.extensionPid !== activation.extensionPid ||
-      reply.status !== "observed" ||
-      !reply.terminal.processId.present ||
-      !shellId ||
-      shellId !== earlyMarker.pid
-    ) {
-      throw new Error("The owned editor did not attest exactly one integrated shell process")
+    const shellId = earlyMarker.pid
+    if (activation) {
+      const nonce = randomUUID()
+      const requestedAt = Date.now()
+      writeFileSync(
+        join(run.directory, "request.tmp"),
+        JSON.stringify({
+          runId: run.id,
+          activationNonce: activation.activationNonce,
+          featureId: "windows-vscode-qualification",
+          phase: "bind-shell",
+          nonce,
+          requestedAt,
+          deadline: requestedAt + 30_000,
+        }),
+      )
+      // The fixture watches this name. Publish a complete request in one move.
+      renameSync(join(run.directory, "request.tmp"), join(run.directory, "editor-request.json"))
+      const reply = await readReceipt<{
+        runId: string
+        nonce: string
+        activationNonce: string
+        extensionPid: number
+        status: string
+        terminal: { processId: { present: boolean; value?: number } }
+      }>(join(run.directory, `editor-replies-${activation.activationNonce}`, `${nonce}.json`), 30_000)
+      if (
+        reply.runId !== run.id ||
+        reply.nonce !== nonce ||
+        reply.activationNonce !== activation.activationNonce ||
+        reply.extensionPid !== activation.extensionPid ||
+        reply.status !== "observed" ||
+        !reply.terminal.processId.present ||
+        reply.terminal.processId.value !== shellId
+      ) {
+        throw new Error("The owned editor did not attest exactly one integrated shell process")
+      }
+      write("editor-shell.json", reply)
     }
-    write("editor-shell.json", reply)
     const processTable = readWindowsProcessTable()
     const shellChain = windowsProcessAncestry(processTable, shellId)
-    const extensionChain = windowsProcessAncestry(processTable, activation.extensionPid)
-    if (![shellChain, extensionChain].every((chain) => chain.some(({ pid }) => pid === editorPid))) {
-      throw new Error("The observed integrated shell and extension must both descend from the owned editor")
+    const ownsProcess = (pid: number) => windowsProcessAncestry(processTable, pid).some((row) => row.pid === editorPid)
+    const extensionChain = activation ? windowsProcessAncestry(processTable, activation.extensionPid) : null
+    if (
+      !shellChain.some(({ pid }) => pid === editorPid) ||
+      (extensionChain && !extensionChain.some(({ pid }) => pid === editorPid))
+    ) {
+      throw new Error(
+        `The observed integrated shell must descend from the owned ${appId} process: ${JSON.stringify(shellChain)}`,
+      )
+    }
+    if (appId === "tabby") {
+      const ownedShells = processTable.filter(
+        (row) => row.comm.toLowerCase() === "powershell.exe" && ownsProcess(row.pid),
+      )
+      write("tabby-shell.json", { runId: run.id, shellId, ownedShells })
+      if (ownedShells.length !== 1 || ownedShells[0]?.pid !== shellId) {
+        throw new Error(`Expected one marker-writing PowerShell under Tabby, found ${JSON.stringify(ownedShells)}`)
+      }
     }
     const observedShell = queryWindowsProcessExecutablePath(shellId)
     if (realpathSync(observedShell).toLowerCase() !== realpathSync(powerShell).toLowerCase()) {
@@ -212,7 +254,7 @@ async function qualify(executable: string, out: string): Promise<void> {
       const observed = os.foreground()
       if (Date.now() >= focusDeadline) {
         write("foreground-refusal.json", { ...observed, hwnd: String(observed.hwnd), desktop: os.desktops() })
-        throw new Error(`VS Code pid ${editorPid} never owned the foreground window`)
+        throw new Error(`${appId} pid ${editorPid} never owned the foreground window`)
       }
       const handle = execFileSync(
         powerShell,
@@ -229,7 +271,7 @@ async function qualify(executable: string, out: string): Promise<void> {
           timeout: 5_000,
         },
       ).trim()
-      if (!/^[0-9]+$/.test(handle)) throw new Error(`Invalid owned VS Code window handle: ${handle}`)
+      if (!/^[0-9]+$/.test(handle)) throw new Error(`Invalid owned ${appId} window handle: ${handle}`)
       const ownedHwnd = BigInt(handle)
       if (ownedHwnd !== 0n && os.rootOf(ownedHwnd) === ownedHwnd) os.setForeground(ownedHwnd)
       await sleep(300)
@@ -247,7 +289,7 @@ async function qualify(executable: string, out: string): Promise<void> {
       rect.x + rect.width > screen.x + screen.width ||
       rect.y + rect.height > screen.y + screen.height
     ) {
-      throw new Error(`The owned VS Code client is outside the capture desktop: ${JSON.stringify(rect)}`)
+      throw new Error(`The owned ${appId} client is outside the capture desktop: ${JSON.stringify(rect)}`)
     }
     const checkWindow = () => {
       const foreground = os.foreground()
@@ -256,7 +298,7 @@ async function qualify(executable: string, out: string): Promise<void> {
         foreground.hwnd !== hwnd ||
         JSON.stringify(os.clientFrame(hwnd)) !== JSON.stringify(rect)
       ) {
-        throw new Error("The foreground VS Code process, window or physical client bounds changed during capture")
+        throw new Error(`The foreground ${appId} process, window or physical client bounds changed during capture`)
       }
     }
     const captureLog = openSync(join(out, "capture.log"), "wx")
@@ -339,7 +381,7 @@ async function qualify(executable: string, out: string): Promise<void> {
       if (phase === "before") writeFileSync(join(run.directory, "advance"), "", { flag: "wx" })
     }
     const [before, after] = frames
-    if (!before || !after) throw new Error("Expected both VS Code frame receipts")
+    if (!before || !after) throw new Error(`Expected both ${appId} frame receipts`)
     if (before.sha256 === after.sha256) throw new Error("The two frames contain identical bytes")
     const beforePixels = decodeRetainedPngBytes(readFileSync(join(out, "before.png")), "before.png").rgba
     const afterPixels = decodeRetainedPngBytes(readFileSync(join(out, "after.png")), "after.png").rgba
@@ -349,10 +391,10 @@ async function qualify(executable: string, out: string): Promise<void> {
       throw new Error(`The two markers did not occupy the same screen cells: ${changedMarkerPixels} overlapping pixels`)
     }
     writeFileSync(join(run.directory, "capture-complete"), "", { flag: "wx" })
-    write("vscode-qualification.json", {
+    write(`${appId}-qualification.json`, {
       status: "passed",
       runId: run.id,
-      app: activation.app,
+      app: activation?.app ?? { name: "Tabby", version: archive.version },
       editorPid,
       shellId,
       hwnd: String(hwnd),
@@ -373,14 +415,14 @@ async function qualify(executable: string, out: string): Promise<void> {
   }
 }
 
-const [executable, out] = process.argv.slice(2)
-if (!executable || !out) {
-  throw new Error("The Windows workflow must supply the VS Code executable and artifact directory")
+const [appId, executable, out] = process.argv.slice(2)
+if ((appId !== "vscode" && appId !== "tabby") || !executable || !out) {
+  throw new Error("The Windows workflow must supply a supported app, executable and artifact directory")
 }
 try {
-  await qualify(executable, out)
+  await qualify(appId, executable, out)
 } catch (error) {
   const reason = error instanceof Error ? error.message : String(error)
-  writeFileSync(join(out, "vscode-qualification.json"), JSON.stringify({ status: "refused", reason }) + "\n")
+  writeFileSync(join(out, `${appId}-qualification.json`), JSON.stringify({ status: "refused", reason }) + "\n")
   throw error
 }
