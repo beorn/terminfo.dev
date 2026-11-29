@@ -131,7 +131,7 @@ async function appSilence(
       readings,
     })
   }
-  const screen: MeasuredProbeCallbackResult[] = []
+  const screen: Array<{ observation: MeasuredProbeCallbackResult["observation"]; response: string | undefined }> = []
   for (const { label, bytes } of reports) {
     const verdict = await captureRegionCallbackResult(
       ctx,
@@ -152,8 +152,9 @@ async function appSilence(
     if (!verdict) {
       return notTestedResult(`${name}: no qualified screen reading for ${label}`, { control, readings })
     }
-    if (verdict.observation?.outcome !== "supported") return verdict
-    screen.push(verdict)
+    const observation = verdict.observation
+    if (observation?.outcome !== "supported") return verdict
+    screen.push({ observation, response: verdict.response })
   }
   const first = screen[0]
   if (!first) throw new Error(`${id}: no OSC report was selected for the screen check`)
