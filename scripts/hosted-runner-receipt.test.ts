@@ -1076,7 +1076,9 @@ test("the hosted producer supports preinstalled Windows conhost and mintty with 
     const minttyPath = String.raw`C:\Program Files\Git\usr\bin\mintty.exe`
     const conhostSha = createHash("sha256").update("conhost bytes").digest("hex")
     const minttySha = createHash("sha256").update("mintty bytes").digest("hex")
-    await writeFile(join(dir, minttyPath), `#!/bin/sh\necho "mintty 3.7.7 (x86_64-pc-msys)"\n`, { mode: 0o755 })
+    await writeFile(join(dir, minttyPath), `#!/bin/sh\necho "mintty '3.8.3' 2026-06-09_19:56 (Msys-x86_64)"\n`, {
+      mode: 0o755,
+    })
     const fakePs = `#!/usr/bin/env node
 const cmd = process.argv.slice(2).join(' ');
 if (cmd.includes('Get-NetAdapter')) {
@@ -1179,7 +1181,7 @@ if (cmd.includes('Get-NetAdapter')) {
       argv: minttyArgv,
       platform: "win32",
       executablePath: minttyPath,
-      productVersion: "3.7.7",
+      productVersion: "3.8.3",
       executableSha256: minttySha,
       sourceArtifact: {
         kind: "preinstalled-exe",
