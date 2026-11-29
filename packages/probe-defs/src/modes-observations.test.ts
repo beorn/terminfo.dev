@@ -1599,6 +1599,12 @@ test.each([
       expect(heldReads.map((entry) => entry.settleMs)).toEqual([0, 0])
       expect(result.pass).toBe(true)
       expect(result.observation).toMatchObject({ outcome: "supported" })
+      // #39407: the cited screenshot is one of this observation's own target frames. Citing the no-set control
+      // (role "control") made the run-parser refuse the whole run — `primary screenshotRef ... must be a target
+      // frame` — so a supported Alacritty run lost every number it had measured.
+      const targets = result.observation?.frames?.filter((frame) => frame.role === "target") ?? []
+      expect(targets.length).toBeGreaterThan(0)
+      expect(targets.map((frame) => frame.ref)).toContain(result.observation?.screenshotRef)
       expect(result.note).toContain("adapter wrote the held marker and paint inside its own 0 ms settle")
       expect(result.note).toContain("across two reads taken at that same cadence")
       expect(result.note).toContain(`declared flush timeout ${flushMs} ms`)

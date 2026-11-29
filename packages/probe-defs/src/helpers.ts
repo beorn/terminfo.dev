@@ -2474,6 +2474,11 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   type Measured =
     | {
         kind: "held"
+        /**
+         * #39407: the last held (target) read, which a supported observation cites as its screenshot. The no-set
+         * control frame is role "control", and the run-parser refuses a control frame as a screenshot primary.
+         */
+        heldRef: string
         control: Read
         controlAt: number
         heldMs: number
@@ -2580,6 +2585,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     evidence.captureFloorMs = floorMs
     let heldAt = 0
     let heldMs = 0
+    let heldRef = ""
     for (let attempt = 1; attempt <= 2; attempt++) {
       let held: Read | string
       if (adapterWrites) {
@@ -2604,6 +2610,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
         held = await read("held", { windowComparison: { against: controlRef } })
       }
       if (typeof held === "string") return held
+      heldRef = held.frame.ref
       heldMs = held.returnedMs - heldAt
       if (held.located !== null) {
         const seenAfterMs = held.requestedMs - heldAt
@@ -2654,7 +2661,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
       return "the released paint does not have the control's footprint"
     }
-    return { kind: "held", control, controlAt, heldMs, floorMs, controlSettleMs }
+    return { kind: "held", heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
   })()
   write("restore", `${blank}${endMarker}`)
   const afterRestore = await queryDecrpm(ctx, 2026)
@@ -2717,7 +2724,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       response,
     )
   }
-  const { control, controlAt, heldMs, floorMs, controlSettleMs } = measured
+  const { control, controlAt, heldMs, floorMs, controlSettleMs, heldRef } = measured
   const note =
     `synchronized-output held window observed: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
     (adapterWrites
@@ -2737,7 +2744,10 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       assertionType: "screenshot",
       note,
       frames: heldFrames.length > 0 ? heldFrames : frames,
-      screenshotRef: control.frame.ref,
+      // #39407: the cited screenshot is one of this observation's own target frames. The no-set control is role
+      // "control", so citing it made every supported run refuse at parse (`primary screenshotRef ... must be a
+      // target frame`) and lose its numbers; the control stays in the note and in the pixel-identity comparison.
+      screenshotRef: heldRef,
     },
     assertions: [
       {
