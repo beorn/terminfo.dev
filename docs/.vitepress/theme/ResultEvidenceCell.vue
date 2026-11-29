@@ -130,9 +130,6 @@ const STATUS_WORD: Record<string, string> = {
   unsupported: "Unsupported",
   untestable: "Untestable",
   [APP_ONLY]: "App only",
-  "probe-todo": "To do",
-  "probe-invalid": "Invalid",
-  "probe-conflict": "Conflicting",
 }
 const joinedGrades = computed(() =>
   contextLine(
@@ -214,7 +211,7 @@ const cardModel = computed(() => {
   if (blank.value) {
     return buildCardModel({ status: undefined, featureId: props.featureId, featureName: props.featureName })
   }
-  const reason = readerSafeExplanation(currentResult.value?.reason ?? currentResult.value?.hold)
+  const reason = readerSafeExplanation(currentResult.value?.reason)
   return buildCardModel({
     status: effectiveStatus.value,
     featureId: props.featureId,
@@ -305,7 +302,7 @@ const hasDetails = computed(() =>
 const pillClass = computed(() => {
   if (blank.value) return "rc-pill--none"
   if (status.value.tone === "yes") return "rc-pill--ok"
-  if (status.value.tone === "no" || status.value.tone === "error") return "rc-pill--no"
+  if (status.value.tone === "no") return "rc-pill--no"
   if (status.value.tone === "ungraded") return "rc-pill--unt"
   if (status.value.tone === "differs") return "rc-pill--diff"
   return "rc-pill--none"
@@ -328,14 +325,14 @@ const pillIcon = computed(() => {
 
 const verdictMark = computed(() => {
   if (status.value.tone === "yes") return "✓"
-  if (status.value.tone === "no" || status.value.tone === "error") return "✕"
+  if (status.value.tone === "no") return "✕"
   if (status.value.tone === "differs") return "≠"
   return ""
 })
 
 const verdictMarkClass = computed(() => {
   if (status.value.tone === "yes") return "rc-mk--ok"
-  if (status.value.tone === "no" || status.value.tone === "error") return "rc-mk--no"
+  if (status.value.tone === "no") return "rc-mk--no"
   if (status.value.tone === "differs") return "rc-mk--diff"
   return ""
 })

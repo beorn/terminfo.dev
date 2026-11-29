@@ -158,15 +158,13 @@ describe("the build's own chain, from the join to what a page reads", () => {
     ])
   })
 
-  it("declares the differs segment on every page that draws a bar", () => {
+  it("leaves retired differs-by-context out of the public bar legend while pages share rowFacts (#39487)", () => {
     const root = join(import.meta.dirname, "..")
+    expect(readFileSync(join(root, "docs/data/result-categories.ts"), "utf8")).not.toContain('id: "differs-by-context"')
     const pages: Array<[string, string]> = [
-      // #37761: the home page draws every bar through SupportBar, whose segments are the one category list.
-      ["docs/data/result-categories.ts", 'id: "differs-by-context"'],
       ["docs/index.md", "rowFacts(data)"],
       ["docs/.vitepress/theme/row-facts.ts", "categoryIds(bar)"],
       ["docs/baseline/[id].md", "facts.within(s.name, within, p.id)"],
-      ["docs/terminals/[id].md", "category === 'differs-by-context' ? differsNote(selection, featureId)"],
     ]
     for (const [page, needle] of pages) expect(readFileSync(join(root, page), "utf8")).toContain(needle)
   })

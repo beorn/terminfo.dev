@@ -370,9 +370,9 @@ export function generateApi(
     // #37341 Q4, D2, D6: the published statuses are the decided ones; a result we haven't decided is absent.
     methodology: {
       revision: "2026-11-21-decided-results",
-      statuses: ["supported", "unsupported", "untestable"],
+      statuses: ["supported", "unsupported", "untestable", "app-only"],
       score:
-        "score.supported counts Supported results of score.all graded catalog positions. Tested is the sum of the decided counts: supported, unsupported and untestable.",
+        "score.supported counts Supported results of score.all graded catalog positions. Tested is the sum of the decided counts: supported, unsupported and untestable. Library cells for features that require an app window publish status app-only outside the graded denominator.",
       completion:
         "A context is complete when every graded feature has a decided result. Absent required contexts remain incomplete.",
       historical: { v1: "/api/v1/data.json" },

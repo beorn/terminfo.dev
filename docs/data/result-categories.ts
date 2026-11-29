@@ -4,7 +4,7 @@
  */
 import type { CurrentAggregate } from "./release-scope.ts"
 
-export type CategoryId = "supported" | "unsupported" | "differs-by-context" | "untestable" | "app-only" | "no-result"
+export type CategoryId = "supported" | "unsupported" | "untestable" | "app-only" | "no-result"
 
 export interface ResultCategory {
   readonly id: CategoryId
@@ -44,14 +44,6 @@ export const RESULT_CATEGORIES: readonly ResultCategory[] = [
     meaning: "We tested it and the terminal did not do it; each result shows the evidence.",
   },
   {
-    id: "differs-by-context",
-    label: "Differs by context",
-    mark: "≠",
-    style: "differs",
-    meaning: "Two measured contexts of the same release decided differently; each result shows both.",
-    optional: true,
-  },
-  {
     id: "untestable",
     label: "Untestable",
     mark: "?",
@@ -79,7 +71,6 @@ export function categoryIds(bar: Pick<CurrentAggregate, "idsByState">): Record<C
   return {
     supported: ids.supported,
     unsupported: ids.unsupported,
-    "differs-by-context": ids["differs-by-context"] ?? [],
     untestable: ids.untestable,
     "app-only": ids["app-only"] ?? [],
     "no-result": [...ids["probe-todo"], ...ids["probe-invalid"], ...(ids["probe-conflict"] ?? [])],
