@@ -346,6 +346,87 @@ test.each([
   }
 })
 
+// #39371: skipped-probe DEC modes must query DECRPM before giving up on a missing input route.
+// Recognition (Ps 1/2/3) grades Untestable ("Recognized; effect not tested"), Ps 4 grades Unsupported
+// for pure DEC modes (never for modes.application-keypad DECNKM 66, where ESC=/ESC> may still work),
+// and Ps 0/null stays the named PROBE TODO.
+const SKIPPED_DEC_MODES = [
+  ["modes.alt-scroll-1007", 1007, true],
+  ["modes.application-keypad", 66, false],
+  ["modes.focus-tracking", 1004, true],
+  ["modes.utf8-mouse-1005", 1005, true],
+  ["input.x10-mouse", 9, true],
+  ["input.button-event-mouse", 1002, true],
+  ["input.urxvt-mouse", 1015, true],
+  ["input.pixel-mouse", 1016, true],
+] as const
+
+test.each(SKIPPED_DEC_MODES.flatMap(([id, mode]) => [1, 2, 3].map((ps) => [id, mode, ps] as const)))(
+  "#39371: %s without an input route reads Untestable (Recognized) when DECRPM mode %i answers Ps %i",
+  async (id, mode, ps) => {
+    const definition = [...inputProbes, ...modesProbes].find((entry) => entry.id === id)!
+    const queries: string[] = []
+    const result = await definition.term!(
+      term({
+        queryWithSentinel: async (sequence, pattern) => {
+          queries.push(sequence)
+          return sequence === `\x1b[?${mode}$p` ? pattern.exec(`\x1b[?${mode};${ps}$y`) : null
+        },
+      }),
+    )
+    expect(queries).toEqual([`\x1b[?${mode}$p`])
+    expect(result.observation).toBeUndefined()
+    expect(result.tests).toEqual([
+      expect.objectContaining({
+        status: "untestable",
+        reason: expect.stringMatching(
+          new RegExp(`^Recognized; effect not tested: DECRPM mode ${mode} returned .*\\(Ps ${ps}\\)`),
+        ),
+      }),
+    ])
+  },
+)
+
+test.each(SKIPPED_DEC_MODES)(
+  "#39371: %s without an input route grades DECRPM mode %i Ps 4 appropriately (pure DEC=%s)",
+  async (id, mode, pureDec) => {
+    const definition = [...inputProbes, ...modesProbes].find((entry) => entry.id === id)!
+    const result = await definition.term!(
+      term({
+        queryWithSentinel: async (sequence, pattern) =>
+          sequence === `\x1b[?${mode}$p` ? pattern.exec(`\x1b[?${mode};4$y`) : null,
+      }),
+    )
+    if (pureDec) {
+      expect(result.observation?.outcome).toBe("unsupported")
+      expect(result.tests).toBeUndefined()
+    } else {
+      // modes.application-keypad tests ESC=/ESC> DECKPAM, so DECNKM Ps 4 must not produce a false negative.
+      expect(result.observation).toBeUndefined()
+      expect(result.notTested?.noObservable).toBe(NO_INPUT_ROUTE)
+    }
+  },
+)
+
+test("#39371: input.button-event-mouse without injectDrag still reads Untestable when DECRPM 1002 answers Ps 2", async () => {
+  const definition = probe("input.button-event-mouse")
+  const result = await definition.term!(
+    term({
+      input: { injectKey: async () => {}, injectClick: async () => {} },
+      readInput: async () => null,
+      queryWithSentinel: async (sequence, pattern) =>
+        sequence === "\x1b[?1002$p" ? pattern.exec("\x1b[?1002;2$y") : null,
+    }),
+  )
+  expect(result.observation).toBeUndefined()
+  expect(result.tests).toEqual([
+    expect.objectContaining({
+      status: "untestable",
+      reason: expect.stringMatching(/^Recognized; effect not tested: DECRPM mode 1002 returned reset \(Ps 2\)/),
+    }),
+  ])
+})
+
 function probe(id: string) {
   const definition = inputProbes.find((candidate) => candidate.id === id)
   if (!definition?.term || !definition.lib) throw new Error(`Missing input callbacks for ${id}`)
@@ -374,7 +455,8 @@ function term(overrides: Partial<TermProbeSource> = {}): TermProbeSource {
     queryOutcome: async () => {
       throw new Error("Unexpected queryOutcome in XTEST observation")
     },
-    queryWithSentinel: async () => {
+    queryWithSentinel: async (sequence) => {
+      if (/^\x1b\[\?\d+\$p$/.test(sequence)) return null
       throw new Error("Unexpected queryWithSentinel in XTEST observation")
     },
     queryWithSentinelOutcome: async () => {
