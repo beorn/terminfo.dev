@@ -27,6 +27,7 @@ import {
 } from "./testing/group-harness.ts"
 import { createSemanticSurface } from "./testing/semantic-surface.ts"
 import type { TermProbeSource } from "./types.ts"
+import { createTermProbeSource } from "../../terminfo.dev/src/probes/unified.ts"
 
 function silenceTerminal(printAndRestore = false): TermProbeSource {
   const rows = 5
@@ -1404,9 +1405,21 @@ function decidedSatisfactionSources(id: string) {
 }
 
 test("OSC silence fails when an app prints and restores its cursor", async () => {
-  const term = extensionsProbes.find(({ id }) => id === "extensions.osc7501-silent")?.term
-  if (!term) throw new Error("OSC 7501 app probe is missing")
-  const result = await term(silenceTerminal(true))
+  const probe = extensionsProbes.find(({ id }) => id === "extensions.osc7501-silent")
+  if (!probe?.term) throw new Error("OSC 7501 app probe is missing")
+  const terminal = silenceTerminal(true)
+  const source = createTermProbeSource({
+    probe,
+    geometry: { rows: 5, cols: 16 },
+    utf8Decoding: async () => {
+      throw new Error("This probe does not read UTF-8")
+    },
+  })
+  Object.defineProperties(terminal, {
+    rows: { get: () => source.rows },
+    cols: { get: () => source.cols },
+  })
+  const result = await probe.term(terminal)
   expect(result.observation?.outcome).toBe("unsupported")
   expect(result.observation?.frames?.some(({ kind }) => kind === "text-cells")).toBe(true)
 })

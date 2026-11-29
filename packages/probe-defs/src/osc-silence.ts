@@ -197,6 +197,8 @@ export function silentOscProbe(
       "buffer_state",
     ),
     libAssertionType: "buffer_state",
+    termNeedsGeometry: true,
+    termNeedsDisposable: true,
     cellReadback: true,
     textClaim: "characters",
   }
