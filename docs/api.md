@@ -29,11 +29,12 @@ Each public attempt is flat: `runId`, optional recorded `startedAt` and `noOutpu
 
 ## Published statuses {#five-recorded-statuses}
 
-| Value         | Display label | Meaning                                                   |
-| ------------- | ------------- | --------------------------------------------------------- |
-| `supported`   | Supported     | The recorded criterion was satisfied                      |
-| `unsupported` | Unsupported   | The functioning test obtained the defined negative result |
-| `untestable`  | Untestable    | No current route; no result reaches it                    |
+| Value         | Display label | Meaning                                                                                      |
+| ------------- | ------------- | -------------------------------------------------------------------------------------------- |
+| `supported`   | Supported     | The recorded criterion was satisfied                                                         |
+| `unsupported` | Unsupported   | The functioning test obtained the defined negative result                                    |
+| `untestable`  | Untestable    | Decided by an explicit declared reason (passed to the app, no way, no setup, or no observer) |
+| `app-only`    | App only      | Feature requires an app window; published on library cells outside the graded denominator    |
 
 A result we haven't decided is left blank: it is absent from every published document, and the site shows "—".
 

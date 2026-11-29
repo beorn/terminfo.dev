@@ -11,7 +11,7 @@ import type { FeatureResultStatus } from "../../../packages/probe-defs/src/types
 import { APP_ONLY, DIFFERS_BY_CONTEXT } from "../../data/app-cells.ts"
 import { categoryMark } from "../../data/result-categories.ts"
 
-export type EvidenceTone = "yes" | "no" | "ungraded" | "unknown" | "error" | "differs"
+export type EvidenceTone = "yes" | "no" | "ungraded" | "unknown" | "differs"
 
 export interface EvidenceStatus {
   readonly text: string

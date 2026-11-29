@@ -168,11 +168,6 @@ export interface PublicProbeResult extends Pick<
   "featureId" | "status" | "attempt" | "tests" | "assertionType"
 > {
   reason?: string
-  /**
-   * The Windows console-host hold this reader applied (#30720): it names the host that answered the queries. Read
-   * from a decided console-host test only, so no undecided test's words reach a card (@cto 760e9219).
-   */
-  hold?: string
   record?: PublicImages
   presentation: PublicPresentation
 }
@@ -244,7 +239,7 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
     PublicFeatureResult & {
       /**
        * The joined verdict across every context that measured the same release (@cto d321729a). Present
-       * only when more than one context joined; its `status` alone may read "differs by context".
+       * only when more than one context joined; disagreements read open `probe-conflict` and stay unpublished.
        */
       joined?: { status: AppCellStatus; from: PublicFeatureGradeSource[] }
       origin: { runId: string; resultId: string }
@@ -484,7 +479,6 @@ export function publicResults(
   // decided result carries no reason of its own here: a cell's reason comes from the marker that decided it.
   const mapResult = (result: ProbeResult): PublicProbeResult => {
     const tests = result.tests.filter((check) => isPublishedStatus(check.status))
-    const hold = tests.find((check) => check.id === "console-host")?.reason
     return {
       featureId: result.featureId,
       status: result.status,
@@ -496,7 +490,6 @@ export function publicResults(
         ...(check.assertionRefs && { assertionRefs: [...check.assertionRefs] }),
       })),
       ...(result.assertionType && { assertionType: result.assertionType }),
-      ...(hold !== undefined && { hold }),
       presentation: { state: "not-reviewed" },
     }
   }
