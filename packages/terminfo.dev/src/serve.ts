@@ -85,6 +85,8 @@ import {
 } from "./probes/unified.ts"
 import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
 import { createDarwinCapture, type DarwinInstallCensus } from "./darwin-capture.ts"
+import { createWindowsCapture } from "./windows-capture.ts"
+import { encodeRgbaPng } from "./png-decode.ts"
 import {
   calibrateCaptureOrigin,
   type AlternateScreenWitness,
@@ -1083,7 +1085,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     ) => {
       // Preflight installs pixels later; preserve the hosted observer's retained text preparation.
       const prepareTextCapture = prepareCapture
-      const platform = process.platform === "linux" ? "Linux" : "Darwin"
+      const platform = process.platform === "linux" ? "Linux" : process.platform === "win32" ? "Windows" : "Darwin"
       let textOrigin: Awaited<ReturnType<typeof calibrateCaptureOrigin>> | undefined
       /**
        * #34932 (@cto 34932-reverse-seam-ruling-2325 item 3): the reverse screen paint the CURRENT origin's calibration witnessed. Its
@@ -1304,8 +1306,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             try {
               mkdirSync(captureDirectory, { recursive: true, mode: 0o700 })
               const deadline = Date.now() + DEFAULT_TIMEOUT_MS
-              const before = await encodeFramePng(frames.before, deadline)
-              const after = await encodeFramePng(frames.after, deadline)
+              const before =
+                process.platform === "win32"
+                  ? encodeRgbaPng(frames.before)
+                  : await encodeFramePng(frames.before, deadline)
+              const after =
+                process.platform === "win32"
+                  ? encodeRgbaPng(frames.after)
+                  : await encodeFramePng(frames.after, deadline)
               retain(captureDirectory, before, "png", (artifact) => {
                 retained.push(artifact)
                 onRetained(artifact)
@@ -1350,6 +1358,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               ...(chromeBand ? { chromeBand } : {}),
               collectorLaunched:
                 kind === "darwinHosted" ||
+                kind === "windowsHosted" ||
                 // NOT terminalApp: that arm's value is unchanged by this head. The collector launches the
                 // owned app and the process arm; Terminal.app is asserted, not launched, here (@cto fa402ac27).
                 ((kind === "process" || kind === "ownedApp") && process.platform === "darwin") ||
@@ -1436,7 +1445,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       cell: { width: cellWidth, height: cellHeight },
                       cols,
                       rows,
-                      window: `${process.platform === "linux" ? "linux" : "darwin"} window ${heldWindow}`,
+                      window: `${process.platform === "linux" ? "linux" : process.platform === "win32" ? "windows" : "darwin"} window ${heldWindow}`,
                     }
                   },
                   captureRaw: async (label, deadline, role = "control") => {
@@ -1487,6 +1496,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(chromeBand ? { chromeBand } : {}),
                 collectorLaunched:
                   kind === "darwinHosted" ||
+                  kind === "windowsHosted" ||
                   ((kind === "process" || kind === "ownedApp") && process.platform === "darwin") ||
                   (process.platform === "linux" && kind === "linux"),
                 // Linux binds a resized window to the feature that requested the resize.
@@ -1848,6 +1858,22 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         terminal.viewportKeys ? String(darwinCapture.installCensus.window.id) : undefined,
       )
     }
+    const installWindowsCapture = async (terminal: OwnedTerminal) => {
+      if (!captureDirectory) {
+        captureInstallationRefusal = `Verified ${kind} screenshot capture requires TERMINFO_CAPTURE_DIRECTORY to retain its evidence`
+        return
+      }
+      const appPid = terminal.appPid
+      if (!appPid) throw new Error(`Verified ${kind} terminal has no measured app PID for capture`)
+      const windowsCapture = await createWindowsCapture(captureDirectory, {
+        appPid,
+        assertTerminalOwned: async () => {
+          await terminal.readGeometry()
+        },
+        onRetained,
+      })
+      installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
+    }
     if (captureDirectory && process.platform === "linux") {
       if (!executable) throw new Error("Configured Linux capture lacks measured executable")
       const linuxCapture = await createLinuxCapture(captureDirectory, executable, onRetained)
@@ -1968,9 +1994,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         }
       } else if (kind === "windowsHosted") {
         if (!hostedReceipt) throw new Error("Owned Windows hosted terminal requires a github-hosted-runner receipt")
-        // The Windows arm has no pixel capture (that stays Darwin-only), so it is the geometry-only arm:
-        // the receipt names the launched WindowsTerminal.exe or alacritty.exe, the collector proves it is
-        // an ancestor, and every geometry probe then reads the console it is actually writing to.
         ownedTerminal = await createOwnedTerminal({
           onRetained,
           captureRunId,
@@ -1979,8 +2002,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: { receiptPath: hostedReceipt },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
-        // The hosted Windows arm has no pixels at all, so its only frame source is the console buffer.
-        installTextCapture(ownedTerminal)
+        if (ownedTerminal.hostedAppId === "alacritty") {
+          // #39551 (@cto bc2cf99e): Alacritty on Windows exposes no UIA TextPattern or IPC cell reader;
+          // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam.
+          await installWindowsCapture(ownedTerminal)
+        } else {
+          installTextCapture(ownedTerminal)
+        }
         const windowsInput = await installWindowsHostedInput(ownedTerminal)
         if (windowsInput) input = windowsInput
       }
