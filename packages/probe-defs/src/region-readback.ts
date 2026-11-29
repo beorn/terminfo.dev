@@ -148,7 +148,9 @@ export interface RegionReadback {
    */
   stepScreenModes?: Partial<Record<"seed" | "target" | "expected" | "ignored", CaptureScreenMode>>
   /** One visual signal and whether its qualified expected frame changes the seed. Omit for legacy decisions. */
-  discriminator?: { signal: string; expected: "change" | "no-change" }
+  discriminator?:
+    | { signal: string; expected: "change" | "no-change"; cellContents?: never }
+    | { signal: string; expected: "no-change"; cellContents: true }
   /** The reserved one-cell paint witness, outside every compared region. */
   sentinel: { row: number; col: number }
   /**
@@ -2509,7 +2511,9 @@ export async function captureRegionReadbackDecision(
     throw new Error(`${id}: more than one expected saved-rendition subset`)
   }
   const expectedSubset = savedRendition?.subsets.findIndex((subset) => subset.expected) ?? -1
-  const witnessedPixels = discriminator !== undefined || savedRendition !== undefined
+  const witnessedReadback = discriminator !== undefined || savedRendition !== undefined
+  const textCells = ctx.captureKind === "text-cells"
+  const witnessedPixels = witnessedReadback && !textCells
   const resetReference: {
     qualified: boolean
     checks: Array<{ phase: string; label: string; digest: string; subset?: string }>
@@ -2567,11 +2571,11 @@ export async function captureRegionReadbackDecision(
       tests: [{ id: "review", status: "probe-todo", reason: reviewReason }],
     }
   }
-  if (!read) return witnessedPixels ? review(refused(id, "no freshness witness"), "no freshness witness") : null
-  if (witnessedPixels && ctx.captureKind === "text-cells") {
+  if (!read) return witnessedReadback ? review(refused(id, "no freshness witness"), "no freshness witness") : null
+  if (witnessedReadback && textCells && discriminator?.cellContents !== true) {
     return refused(id, `${id}: declared visual signal requires pixel capture`)
   }
-  if (witnessedPixels) {
+  if (witnessedReadback) {
     const capture = read
     read = async (request) => {
       // Copy the phase's bytes into this request before awaiting the reader.
@@ -2580,6 +2584,19 @@ export async function captureRegionReadbackDecision(
         ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       })
       const frame = measured.frame
+      if (textCells) {
+        const region = frame.kind === "text-cells" ? frame.cellRectangle : undefined
+        if (
+          !region ||
+          region.top !== request.region.top ||
+          region.left !== request.region.left ||
+          region.bottom !== request.region.bottom ||
+          region.right !== request.region.right
+        ) {
+          throw new Error(`${id}: declared cell readback returned different cells (${request.label})`)
+        }
+        return measured
+      }
       const rectangle = measured.regionRectangle
       const geometry = request.pixelGeometry
       if (
@@ -2809,7 +2826,7 @@ export async function captureRegionReadbackDecision(
       // Writes can still be waiting for paint when this baseline is captured. Declared rows
       // challenge a space/glyph pair in both directions before trusting the requested paint.
       const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`
-      if (witnessedPixels) ctx.write(`${sentinelWrite} `)
+      if (witnessedReadback) ctx.write(`${sentinelWrite} `)
       // #34932 item 4 & #37701: every read of a non-primary step selects its declared screen mode.
       const screenMode = step.screenMode ?? (step.underEdit ? spec.editScreenMode : undefined)
       const stepRead: RegionRead = screenMode === undefined ? read : (request) => read({ ...request, screenMode })
@@ -2840,7 +2857,7 @@ export async function captureRegionReadbackDecision(
       if (!witnessed(result)) {
         return review(result, result.observation?.reason === "timeout" ? "no freshness witness" : undefined)
       }
-      if (witnessedPixels) {
+      if (witnessedReadback) {
         const roundtripFrames = [baseline.frame, result.witness.frame]
         for (const [write, expectedDigest, label] of [
           [" ", baseline.regionDigest, "space return"],
@@ -3265,7 +3282,8 @@ export async function captureRegionReadbackDecision(
     // only its distinct ignored control can establish the measured negative.
     const untouched = discriminator?.expected !== "no-change" && after === seed
     const matchedIgnored = ignored !== undefined && after === ignored
-    const unsupported = untouched || matchedIgnored
+    const cellContentsChanged = discriminator?.cellContents === true && after !== expected
+    const unsupported = untouched || matchedIgnored || cellContentsChanged
     if (!supported && !unsupported && rowGroups && rowGroupsNegative(groupReads)) {
       return rowGroupsUnsupported(id, spec.edit, rowGroups, groupReads, observed, {
         assertionType,
@@ -3400,11 +3418,13 @@ export async function captureRegionReadbackDecision(
         ...(supported
           ? {}
           : {
-              note: untouched
-                ? `${id}: the sequence left the screen untouched; the frame equals the seed and differs from the expected frame`
-                : spec.setupReference !== undefined && after === ignored
-                  ? `${id}: the reset also cleared the preserved attribute`
-                  : `${id}: the frame equals the ignored-attribute frame, not the expected frame`,
+              note: cellContentsChanged
+                ? `${id}: the report changed the captured screen contents`
+                : untouched
+                  ? `${id}: the sequence left the screen untouched; the frame equals the seed and differs from the expected frame`
+                  : spec.setupReference !== undefined && after === ignored
+                    ? `${id}: the reset also cleared the preserved attribute`
+                    : `${id}: the frame equals the ignored-attribute frame, not the expected frame`,
             }),
       },
       assertions: [
