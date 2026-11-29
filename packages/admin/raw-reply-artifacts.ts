@@ -22,16 +22,6 @@ export function rawReplyArtifactReference(sha256: string): string {
   return `{"artifact":"${sha256}"}`
 }
 
-/** True for a rawReplies value that is an unresolved reference: the shape parseRun names when it refuses one. */
-export function isRawReplyArtifactReference(value: unknown): value is { artifact: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    Object.keys(value).length === 1 &&
-    typeof (value as { artifact?: unknown }).artifact === "string"
-  )
-}
-
 export interface ExternalizedRun {
   /** The run text to store, with each large literal replaced by its reference. */
   text: string

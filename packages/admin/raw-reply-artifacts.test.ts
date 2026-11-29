@@ -11,7 +11,7 @@ import { expect, test } from "vitest"
 import {
   RAW_REPLY_ARTIFACT_MIN_BYTES,
   externalizeRawReplies,
-  isRawReplyArtifactReference,
+  rawReplyArtifactReference,
   resolveRawReplyArtifacts,
 } from "./raw-reply-artifacts.ts"
 
@@ -35,7 +35,7 @@ test("each large literal moves out and the run reads back byte-identical, with t
     expect(stored.text.length).toBeLessThan(text.length / 10)
     const parsed = JSON.parse(stored.text) as { rawReplies: Record<string, unknown> }
     expect(parsed.rawReplies.small).toBe("kept inline")
-    expect(isRawReplyArtifactReference(parsed.rawReplies["a.callLog"])).toBe(true)
+    expect(parsed.rawReplies["a.callLog"]).toEqual(JSON.parse(rawReplyArtifactReference(stored.artifacts[0]!.sha256)))
     const restored = resolveRawReplyArtifacts("run.json", stored.text, read)
     expect(restored).toBe(text)
     const sha = (s: string) => createHash("sha256").update(s).digest("hex")
