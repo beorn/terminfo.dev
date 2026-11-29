@@ -47,12 +47,21 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CAPTURE_RUN_IDS: ${{ inputs.capture_run_ids }}
+      CONTEXT_MATRIX: ${{ inputs.context_matrix }}
       PROBE_IDS: ${{ inputs.probe_ids }}
     steps:
       - name: Bootstrap the pinned producer and sample at job start
         id: start
         run: |
           set -euo pipefail
+          if ! jq -e '
+            if any(.include[]; .id == "vscode" or .id == "tabby") then
+              . == {"include":[{"id":"vscode"}]} or . == {"include":[{"id":"tabby"}]}
+            else true end
+          ' <<< "$CONTEXT_MATRIX" >/dev/null; then
+            echo "Application qualification requires exactly one vscode or tabby matrix row" >&2
+            exit 1
+          fi
           APPARATUS="$RUNNER_TEMP/hosted-apparatus"
           OUT="$RUNNER_TEMP/measurement-artifacts"
           # The ONE app-launch parser is fetched beside the two receipt files so the bootstrap
@@ -103,6 +112,38 @@ jobs:
             sha256sum "$1" | awk '{sub(/^\\/, "", $1); print tolower($1)}'
           }
           case "$APP_ID" in
+            vscode|tabby)
+              ZIP="$RUNNER_TEMP/$APP_ID.zip"
+              APP="$RUNNER_TEMP/$APP_ID"
+              if [[ "$APP_ID" == vscode ]]; then
+                VERSION=1.148.0
+                EXPECTED_SHA=56ee0e1f9bd36c55c84bfc435971c9a95802a80197f7cc13c009bf686187abc7
+                URL="https://update.code.visualstudio.com/${VERSION}/win32-x64-archive/stable"
+                EXE=Code.exe
+              else
+                VERSION=1.0.238
+                EXPECTED_SHA=56de045fbb5a74d586903367d3f7227276d538281b0068d8132de3318cdd5019
+                URL="https://github.com/Eugeny/tabby/releases/download/v${VERSION}/tabby-${VERSION}-portable-x64.zip"
+                EXE=Tabby.exe
+              fi
+              curl --fail --silent --show-error --location "$URL" --output "$ZIP"
+              ACTUAL_SHA="$(sha256_file "$ZIP")"
+              if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+                echo "$APP_ID ${VERSION} archive SHA256 was $ACTUAL_SHA; expected $EXPECTED_SHA" >&2
+                exit 1
+              fi
+              WIN_ZIP="$(cygpath -w "$ZIP")"
+              WIN_APP="$(cygpath -w "$APP")"
+              powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$WIN_ZIP' -DestinationPath '$WIN_APP'"
+              EXE_CANDIDATES="$(find "$APP" -maxdepth 3 -type f -iname "$EXE" -print)"
+              if [[ -z "$EXE_CANDIDATES" || "$EXE_CANDIDATES" == *$'\n'* ]]; then
+                echo "Expected exactly one $EXE in the pinned $APP_ID ZIP" >&2
+                exit 1
+              fi
+              WIN_EXE="$(cygpath -w "$EXE_CANDIDATES")"
+              jq -n --arg version "$VERSION" --arg url "$URL" --arg sha256 "$ACTUAL_SHA" --arg executable "$WIN_EXE" \
+                '{version:$version,url:$url,sha256:$sha256,executable:$executable}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-archive.json"
+              ;;
             windows-terminal)
               WT_DIR="$RUNNER_TEMP/windows-terminal"
               WT_ZIP="$RUNNER_TEMP/measurement-artifacts/wt.zip"
@@ -214,6 +255,7 @@ jobs:
           esac
 
       - name: Launch, emit the receipt, and collect as the last mutating step
+        if: matrix.id != 'vscode' && matrix.id != 'tabby'
         id: collect
         env:
           APP_ID: ${{ matrix.id }}
@@ -377,6 +419,16 @@ jobs:
           done
           echo "$APP_ID collector did not finish within 900 seconds; see launcher/collector artifacts" >&2
           exit 1
+
+      - name: Qualify the owned application terminal
+        if: matrix.id == 'vscode' || matrix.id == 'tabby'
+        env:
+          APP_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          APP="$(jq -er '.executable' "$RUNNER_TEMP/measurement-artifacts/$APP_ID-archive.json")"
+          OUT="$(cygpath -w "$RUNNER_TEMP/measurement-artifacts")"
+          bun packages/admin/src/windows-app-qualification.ts "$APP_ID" "$APP" "$OUT"
 
       - name: Upload the receipt beside the exact collected run
         if: always()
