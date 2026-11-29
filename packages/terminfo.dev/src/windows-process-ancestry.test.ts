@@ -253,6 +253,52 @@ describe("requireHostedWindowsAppAncestor", () => {
       /Hosted Windows ancestry holds 2 WindowsTerminal\.exe processes: pid 5796, pid 6100/u,
     )
   })
+
+  it("collapses Cygwin mintty.exe forkpty Win32-exec stub and its direct parent mintty.exe window", () => {
+    const rows: WindowsProcessRow[] = [
+      { pid: 3380, ppid: 2464, comm: "bun.exe" },
+      { pid: 2464, ppid: 1184, comm: "bun.exe" },
+      { pid: 1184, ppid: 7200, comm: "powershell.exe" },
+      { pid: 7200, ppid: 7100, comm: "mintty.exe" },
+      { pid: 7100, ppid: 5492, comm: "mintty.exe" },
+      { pid: 5492, ppid: 2196, comm: "bash.exe" },
+    ]
+    const chain = windowsProcessAncestry(rows, 3380)
+    expect(requireHostedWindowsAppAncestor("mintty.exe", chain)).toEqual({
+      pid: 7100,
+      ppid: 5492,
+      comm: "mintty.exe",
+    })
+  })
+
+  it("still refuses unrelated or triple mintty.exe ancestors and parent-child pairs of other terminals", () => {
+    const unrelatedMintty: WindowsProcessRow[] = [
+      { pid: 1184, ppid: 7200, comm: "powershell.exe" },
+      { pid: 7200, ppid: 6000, comm: "mintty.exe" },
+      { pid: 6000, ppid: 7100, comm: "bash.exe" },
+      { pid: 7100, ppid: 5492, comm: "mintty.exe" },
+    ]
+    expect(() => requireHostedWindowsAppAncestor("mintty.exe", windowsProcessAncestry(unrelatedMintty, 1184))).toThrow(
+      /Hosted Windows ancestry holds 2 mintty\.exe processes: pid 7200, pid 7100/u,
+    )
+    const tripleMintty: WindowsProcessRow[] = [
+      { pid: 1184, ppid: 7300, comm: "powershell.exe" },
+      { pid: 7300, ppid: 7200, comm: "mintty.exe" },
+      { pid: 7200, ppid: 7100, comm: "mintty.exe" },
+      { pid: 7100, ppid: 5492, comm: "mintty.exe" },
+    ]
+    expect(() => requireHostedWindowsAppAncestor("mintty.exe", windowsProcessAncestry(tripleMintty, 1184))).toThrow(
+      /Hosted Windows ancestry holds 3 mintty\.exe processes: pid 7300, pid 7200, pid 7100/u,
+    )
+    const nestedConhost: WindowsProcessRow[] = [
+      { pid: 1184, ppid: 7200, comm: "powershell.exe" },
+      { pid: 7200, ppid: 7100, comm: "conhost.exe" },
+      { pid: 7100, ppid: 5492, comm: "conhost.exe" },
+    ]
+    expect(() => requireHostedWindowsAppAncestor("conhost.exe", windowsProcessAncestry(nestedConhost, 1184))).toThrow(
+      /Hosted Windows ancestry holds 2 conhost\.exe processes: pid 7200, pid 7100/u,
+    )
+  })
 })
 
 describe("collectProcessTable", () => {

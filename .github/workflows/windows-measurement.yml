@@ -351,9 +351,10 @@ jobs:
               powershell.exe -NoProfile -Command "Start-Process -FilePath 'C:\Windows\System32\conhost.exe' -ArgumentList @('powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File','$WIN_COMMAND')" > "$OUT/launcher.log" 2>&1
               ;;
             mintty)
-              # Launch PowerShell through MSYS2 /usr/bin/bash so mintty's forked child execs a Cygwin
-              # binary rather than staying resident as a second mintty.exe Win32-exec stub process.
-              APP_ARGV=("/c/Program Files/Git/usr/bin/mintty.exe" -s 100,35 -h never -o ConfirmExit=no -e /usr/bin/bash -lc 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$1"' _ "$WIN_COMMAND")
+              # Launch PowerShell directly so Cygwin's forkpty() Win32-exec stub stays alive and keeps
+              # the unbroken Win32 parent chain (bun -> powershell -> mintty stub -> mintty window);
+              # launching via /usr/bin/bash exits the stub on exec and severs the Win32 ppid link (run 46249710744).
+              APP_ARGV=("/c/Program Files/Git/usr/bin/mintty.exe" -s 100,35 -h never -o ConfirmExit=no -e powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")
               printf '%s\0' "${APP_ARGV[@]}" | node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" --app-argv > "$OUT/app-argv.json"
               "${APP_ARGV[@]}" > "$OUT/launcher.log" 2>&1 &
               ;;
