@@ -940,6 +940,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             `${checkpoint.label}: duringSettle is not supported by this text-cells capture route; the read has no writer inside itself, so the field is refused rather than ignored`,
           )
         }
+        // #39364 (@cto 08997476): a text read is taken from the terminal's own cells, not a frame, so it has
+        // no captured pixels to place in time. A per-request wait is refused by name rather than waiting some
+        // other cadence and grading a read the row never asked for.
+        if (checkpoint.settleMs !== undefined) {
+          throw new Error(
+            `${checkpoint.label}: settleMs is not supported by this text-cells capture route; its read has no captured frame to place inside a wait, so the field is refused rather than ignored`,
+          )
+        }
         // Preserve the failed selected write; a later empty write would replace it with stream-destroyed.
         if (out.errored) throw out.errored
         if (process.platform === "win32") {
@@ -1155,6 +1163,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (request.duringSettle !== undefined && !adapter.writesDuringSettle) {
             throw new Error(
               `${checkpoint.label}: duringSettle is not supported by this ${platform} capture route; its adapter has no terminal writer inside the capture settle, so the field is refused rather than ignored`,
+            )
+          }
+          // #39364 (@cto 08997476): a request may shorten (or lengthen) ITS OWN wait before the frame. That is
+          // sound only where the same adapter writes the request's duringSettle bytes inside that wait, since
+          // the shortened wait is what turns "the paint was absent" into a readable fact. Every other route
+          // refuses it BY NAME here, before a frame is taken: silently waiting the route's own constant would
+          // grade a read at a cadence the row never asked for.
+          if (request.settleMs !== undefined && !adapter.writesDuringSettle) {
+            throw new Error(
+              `${checkpoint.label}: settleMs is not supported by this ${platform} capture route; only an adapter that writes duringSettle inside its own settle can certify a per-request wait, so the field is refused rather than ignored`,
             )
           }
           const calibrated = assertCalibratedCaptureGeometry(textOrigin, request, platform)

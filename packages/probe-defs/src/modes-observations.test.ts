@@ -1482,72 +1482,100 @@ test("a reset reply after DECSET 2026 names the capture wait when the run declar
 })
 
 /**
- * #33204 (@cto 14ecc7a0 item B): where the run's capture adapter writes a request's duringSettle bytes
- * inside its own settle, the marker and the paint travel with the held READ. The paint's absence then
- * proves the hold outlasted the run's settle, and a settle at or past the declared flush timeout makes
- * that a Supported row; a paint that SHOWS cannot be placed inside the window, so the row stays open and
- * says a negative needs a same-run terminal that holds; a settle shorter than the timeout proves nothing.
+ * #33204 (@cto 14ecc7a0 item B) with #39364 (@cto 08997476): where the run's capture adapter writes a
+ * request's duringSettle bytes inside its own settle, the marker and the paint travel with the held READ.
+ * The probe picks the SMALLEST per-request wait at which a no-set control paint is already on screen and
+ * reads the hold at exactly that cadence, so the paint's absence there is the marker deferring it rather
+ * than a frame taken before the terminal had drawn. A held paint that SHOWS at that cadence is the one
+ * negative; a control that never shows inside a certifiable wait leaves the row open with its numbers.
+ * No wait chosen means no claim, whatever the run's own constant is.
  *
- * @failure The duringSettle arm grades Supported from a settle shorter than the declared flush timeout, or
- *   states a negative from one terminal's appearance (no same-run comparison, @cto 14ecc7a0).
+ * @failure The held-window arm grades Supported at a cadence where the same-run control shows no paint (a
+ *   frame too early to judge), states a negative without a same-cadence control, or reads the hold at a
+ *   wait the row never asked for (@cto 08997476).
  * @level l1
  * @consumer modes.synchronized-output held-window arm on a run whose adapter declares captureDuringSettle.
  * @testonly none
  */
 test.each([
-  { mode: "holds", settleMs: 150, flushMs: 150, outcome: "supported" },
-  { mode: "seen", settleMs: 150, flushMs: 150, outcome: "open" },
-  { mode: "settle-shorter", settleMs: 100, flushMs: 150, outcome: "open" },
+  { mode: "holds", runSettleMs: 150, flushMs: 150, drawLatencyMs: 0, outcome: "supported" },
+  { mode: "seen", runSettleMs: 150, flushMs: 150, drawLatencyMs: 0, outcome: "unsupported" },
+  { mode: "slow-draw", runSettleMs: 150, flushMs: 150, drawLatencyMs: 200, outcome: "too-early" },
+  // The run's own constant being shorter than the declared flush timeout no longer decides the row: the
+  // chosen cadence does, and a plain paint shows at 0 ms here.
+  { mode: "holds", runSettleMs: 100, flushMs: 150, drawLatencyMs: 0, outcome: "supported" },
+  // A tighter documented timeout narrows the ladder instead of failing it.
+  { mode: "holds", runSettleMs: 150, flushMs: 100, drawLatencyMs: 0, outcome: "supported" },
 ] as const)(
-  "the adapter's duringSettle write is what the held read relies on: $mode",
-  async ({ mode, settleMs, flushMs, outcome }) => {
+  "the held read reuses the no-set control's own cadence: $mode (run settle $runSettleMs, flush $flushMs)",
+  async ({ mode, runSettleMs, flushMs, drawLatencyMs, outcome }) => {
     const definition = modesProbes.find((entry) => entry.id === "modes.synchronized-output")!
     const context = captureSource(24, 80, [], [])
     context.syncOutputFlushMs = flushMs
-    context.captureSettleMs = settleMs
+    context.captureSettleMs = runSettleMs
     context.captureDuringSettle = true
     context.captureGeometry = { ...context.captureGeometry!, sentinel: { form: "basic", rgb: [181, 0, 181] } }
     const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
+    let clock = 0
+    // The terminal's paint is a state it DRAWS after a latency, so "not drawn yet" is a real state a frame
+    // can see, exactly what the control read exists to rule out (@cto 08997476).
+    let target = false
+    let targetAt = 0
+    let screen = false
     let held = false
-    let shown = false
     let pending: boolean | undefined
+    const setTarget = (next: boolean) => {
+      if (target === next) return
+      target = next
+      targetAt = clock
+    }
+    const observe = () => {
+      if (clock >= targetAt + drawLatencyMs) screen = target
+    }
     const duringSettle: { label: string; bytes: string }[] = []
     const apply = (bytes: string) => {
       if (bytes.includes("\x1b[?2026h")) held = mode !== "seen"
       const painted = bytes.includes("\x1b[45m ") ? true : bytes.includes("\x1b[0m \x1b8") ? false : undefined
       if (painted !== undefined) {
         if (held) pending = painted
-        else shown = painted
+        else setTarget(painted)
       }
       if (bytes.includes("\x1b[?2026l")) {
         held = false
-        if (pending !== undefined) shown = pending
+        if (pending !== undefined) setTarget(pending)
         pending = undefined
-        if (bytes.includes("\x1b[0m \x1b8")) shown = false
+        if (bytes.includes("\x1b[0m \x1b8")) setTarget(false)
       }
     }
     context.write = apply
     context.queryWithSentinel = async (_sequence, pattern) => pattern.exec("\x1b[?2026;2$y")
-    let clock = 0
     context.now = () => clock
     let shot = 0
+    const captured: { label: string; settleMs: number | undefined }[] = []
     context.capture = async (request: CaptureRequest) => {
-      // The adapter is the one writer: its bytes land at the START of its own settle, before the frame.
+      captured.push({ label: request.label, settleMs: request.settleMs })
+      // The adapter is the one writer: its bytes land at the START of its own settle, before the frame,
+      // and the wait is this request's own when it named one.
+      const wait = request.settleMs ?? runSettleMs
       if (request.duringSettle !== undefined) {
         duringSettle.push({ label: request.label, bytes: request.duringSettle })
         apply(request.duringSettle)
-        clock += settleMs
-      } else clock += 5
+      }
+      clock += wait
+      observe()
+      // The frame exists at `wait`; decode and conversion land later, as they do on the adapter (47-66 ms
+      // measured), so a read's returned time is a span rather than the frame's own instant.
+      clock += 60
       shot++
-      const changedPixels = request.windowComparison?.against === undefined ? undefined : shown ? 0 : 4
+      const changedPixels = request.windowComparison?.against === undefined ? undefined : screen ? 0 : 4
       return {
         role: request.role,
         label: request.label,
         capturedAt: shot,
         ref: `sha256:${shot.toString(16).padStart(64, "0")}`,
         kind: "pixels",
-        pixelsDigest: shown ? "sha256:painted" : "sha256:blank",
-        located: shown ? box : null,
+        pixelsDigest: screen ? "sha256:painted" : "sha256:blank",
+        located: screen ? box : null,
         ...(request.windowComparison?.against !== undefined && {
           windowComparison: {
             against: request.windowComparison.against,
@@ -1558,27 +1586,48 @@ test.each([
       } satisfies ObservationFrame
     }
     const result = await definition.term!(context)
-    // The only request that carries the write is the first held read, and it carries both marker and paint.
-    expect(duringSettle).toHaveLength(1)
-    expect(duringSettle[0]?.label).toBe("synchronized-output held")
-    expect(duringSettle[0]?.bytes).toBe("\x1b[?2026h\x1b7\x1b[1;80H\x1b[0m\x1b[45m \x1b[0m\x1b8")
+    const response = result.response === undefined ? {} : (JSON.parse(result.response) as Record<string, unknown>)
+    // The cadence the control showed at, reused by the held read: asked on both, and recorded in evidence.
+    const chosen = response.controlSettleMs
+    const heldReads = captured.filter((entry) => entry.label === "synchronized-output held")
     if (outcome === "supported") {
+      // The only request that carries the write is the first held read, and it carries both marker and paint.
+      expect(duringSettle).toHaveLength(1)
+      expect(duringSettle[0]?.label).toBe("synchronized-output held")
+      expect(duringSettle[0]?.bytes).toBe("\x1b[?2026h\x1b7\x1b[1;80H\x1b[0m\x1b[45m \x1b[0m\x1b8")
+      expect(chosen).toBe(0)
+      expect(heldReads.map((entry) => entry.settleMs)).toEqual([0, 0])
       expect(result.pass).toBe(true)
       expect(result.observation).toMatchObject({ outcome: "supported" })
-      expect(result.note).toContain(`adapter wrote the held marker and paint inside its own ${settleMs} ms settle`)
+      expect(result.note).toContain("adapter wrote the held marker and paint inside its own 0 ms settle")
+      expect(result.note).toContain("across two reads taken at that same cadence")
       expect(result.note).toContain(`declared flush timeout ${flushMs} ms`)
       // The hold it claims is a MEASURED span, never the zero a dropped assignment leaves behind.
       expect(result.note).toMatch(/the paint stayed off screen for [1-9][0-9]* ms across two reads/)
+    } else if (outcome === "unsupported") {
+      expect(duringSettle).toHaveLength(1)
+      expect(duringSettle[0]?.label).toBe("synchronized-output held")
+      expect(duringSettle[0]?.bytes).toBe("\x1b[?2026h\x1b7\x1b[1;80H\x1b[0m\x1b[45m \x1b[0m\x1b8")
+      expect(chosen).toBe(0)
+      // The first held read already showed the paint, so there is no second one to take.
+      expect(heldReads.map((entry) => entry.settleMs)).toEqual([0])
+      expect(result.pass).toBe(false)
+      expect(result.observation).toMatchObject({ outcome: "unsupported" })
+      expect(result.note).toContain("showed on the first held read taken at the same 0 ms capture settle")
+      expect(result.note).toContain(`the marker deferred no paint inside the declared ${flushMs} ms flush timeout`)
     } else {
+      // No wait certified the paint: the row keeps its numbers and says the read is too early to judge,
+      // instead of grading absence it cannot interpret.
+      expect(chosen).toBeNull()
       expect(result.pass).toBe(false)
       expect(result.observation).toBeUndefined()
       expect(result.tests).toHaveLength(1)
       expect(result.tests?.[0]?.status).toBe("probe-todo")
-      if (mode === "seen") {
-        expect(result.tests?.[0]?.reason).toContain("a negative needs a same-run terminal whose paint stays off screen")
-      } else {
-        expect(result.tests?.[0]?.reason).toContain(`shorter than the declared ${flushMs} ms flush timeout`)
-      }
+      expect(result.tests?.[0]?.reason).toContain("never showed at any wait from 0 to 100 ms")
+      expect(result.tests?.[0]?.reason).toContain(
+        `inside the declared ${flushMs} ms flush timeout is too early to judge`,
+      )
+      expect(heldReads).toHaveLength(0)
     }
   },
 )
@@ -1801,6 +1850,9 @@ test.each(["holds", "not-held", "slow-floor", "never-releases", "control-dead", 
       context.capture = async (request: CaptureRequest) => {
         expect(request.cells).toBeUndefined()
         expect(request.locate).toEqual({ rgb: [181, 0, 181] })
+        // A run whose adapter writes nothing inside its settle cannot certify a per-request wait, so the probe
+        // never asks for one: the field is absent on every read of the probe-write arm (#39364).
+        expect(request.settleMs).toBeUndefined()
         shot++
         // One acquisition costs 120 ms — inside the declared 150 ms window — except in the slow-floor case, where
         // 200 ms is past it and a paint that shows cannot be told from a flush.

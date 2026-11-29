@@ -843,6 +843,15 @@ export interface CaptureRequest {
    * Supplying bytes a route cannot send is refused BY NAME, never ignored. Must be nonempty.
    */
   duringSettle?: string
+  /**
+   * #39364 (@cto 08997476): this read waits this many ms before it takes the frame, instead of the
+   * adapter's own fixed wait (`ProbeCapture.captureSettleMs`). Legal only on a route whose adapter writes
+   * `duringSettle` bytes inside that same wait (`ProbeCapture.captureDuringSettle`), because the shortened
+   * wait is sound only where the write's ordering is the adapter's own fact; refused BY NAME on every other
+   * route, exactly as `duringSettle` is. A read that omits it keeps the adapter's constant byte for byte.
+   * The adapter records what was asked, what the clock did, and when the frame was taken.
+   */
+  settleMs?: number
   /** The region to digest, in cells. `pixelGeometry` is required with it. */
   cells?: CaptureCells
   /**

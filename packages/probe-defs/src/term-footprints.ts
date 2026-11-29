@@ -65,10 +65,14 @@ export const TERM_FOOTPRINTS: Readonly<Record<string, TermFootprint>> = {
   "extensions.osc111-reset-bg": "window",
   "extensions.osc112-reset-cursor": "window",
 
+  // Window-confined highlight reset (#39336): live Terminal.app 2.15 two-window probe 2026-11-28 10:01 PST (#39207 event):
+  // window 1 set OSC 17 to rgb:3030/6060/9090 while window 2 kept its own rgb:3370/4e03/5eba, and OSC 117
+  // restored window 1. Other Terminal.app versions do not inherit without their own reading.
+  "extensions.osc117-reset-highlight-bg": "window",
+
   // App-instance: pointer/highlight tables that may be shared across windows.
   "extensions.osc113-reset-pointer-fg": "app-instance",
   "extensions.osc114-reset-pointer-bg": "app-instance",
-  "extensions.osc117-reset-highlight-bg": "app-instance",
   "extensions.osc119-reset-highlight-fg": "app-instance",
 
   // Machine: shared pasteboard.

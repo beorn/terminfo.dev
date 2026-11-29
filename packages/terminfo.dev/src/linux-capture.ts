@@ -335,7 +335,7 @@ export async function createLinuxCapture(
   const acquire = async (
     featureId: string,
     deadline?: number,
-    identity?: { role: string; label: string; duringSettle?: string },
+    identity?: { role: string; label: string; duringSettle?: string; settleMs?: number },
   ) => {
     const phaseStart = performance.now()
     let phase = phaseStart
@@ -366,16 +366,31 @@ export async function createLinuxCapture(
     if (duringSettle !== undefined && duringSettle.length === 0) {
       throw new Error(`${identity?.label ?? featureId}: duringSettle must be nonempty`)
     }
+    // #39364 (@cto 08997476): a request may name its own wait before the frame instead of this adapter's
+    // constant. Only a route whose adapter writes `duringSettle` inside the same wait is allowed to ask
+    // (serve.ts refuses the field by name elsewhere), and the number is refused by name here when it is
+    // not a wait at all: a negative or unreadable value would otherwise fall through to setTimeout's
+    // clamp and read as "no settle asked" while the frame was taken early.
+    const askedSettleMs = identity?.settleMs
+    if (
+      askedSettleMs !== undefined &&
+      (!Number.isFinite(askedSettleMs) || askedSettleMs < 0 || Math.round(askedSettleMs) !== askedSettleMs)
+    ) {
+      throw new Error(
+        `${identity?.label ?? featureId}: settleMs must be a non-negative whole number of milliseconds, got ${String(askedSettleMs)}`,
+      )
+    }
     // Static-frame settling is recorded; callbacks own any temporal schedule. The configured delay is
     // reported beside the ELAPSED one: a reader deciding whether this wait is redundant needs what the
     // clock actually did, not what the constant asked for (@cto 34261).
+    const settleMs = askedSettleMs ?? LINUX_CAPTURE_SETTLE_MS
     let duringSettleWrite: { bytes: string; atMs: number } | undefined
     await new Promise<void>((resolve) => {
       if (duringSettle !== undefined) {
         writeTTY(duringSettle)
         duringSettleWrite = { bytes: duringSettle, atMs: Math.round(performance.now() - phaseStart) }
       }
-      setTimeout(resolve, LINUX_CAPTURE_SETTLE_MS)
+      setTimeout(resolve, settleMs)
     })
     const settleElapsedMs = mark()
     await assertOwned(deadline)
@@ -389,6 +404,10 @@ export async function createLinuxCapture(
     if (before !== expectedGeometry) throw geometryChangedError(windowId, featureId, expectedGeometry, before)
     await assertFocusHelperClear(before, deadline)
     const focusClearMs = mark()
+    // #39364: when the frame begins, on the same basis as every other bucket, so a reader can place the
+    // pixels in time without reconstructing the sum. Taken BEFORE the capture command, never after it:
+    // convert and retention happen after these pixels exist and never delay them.
+    const frameStartMs = Math.round(performance.now() - phaseStart)
     const observedWindow = windowPixels(before)
     if (observedWindow.width > screen.width || observedWindow.height > screen.height) {
       throw new Error(
@@ -454,11 +473,15 @@ export async function createLinuxCapture(
         windowId,
         geometry: before,
         converter,
-        // The configured delay the settle asks for, and what it actually took, kept apart. Read from
-        // the constant, never spelled again: a second literal would keep saying 150 while an
-        // experiment asked for less, and the trace is the only place a reader can see which delay a
-        // run was bound to (34129 settle study).
-        settleMs: LINUX_CAPTURE_SETTLE_MS,
+        // The delay this read asked for, and what it actually took, kept apart. Read from the request
+        // when it named one (#39364, @cto 08997476) and otherwise from the constant, never spelled
+        // again: a second literal would keep saying 150 while an experiment asked for less, and the
+        // trace is the only place a reader can see which delay a run was bound to (34129 settle study).
+        settleMs,
+        // #39364: where the frame sits relative to the request's own duringSettle write, in ms. This is
+        // the number that decides whether the pixels prove anything about a window that closes at the
+        // terminal's flush timeout; absent when the request carried no write to measure from.
+        ...(duringSettleWrite !== undefined ? { frameAtMs: frameStartMs - duringSettleWrite.atMs } : {}),
         // #33204 (@cto 14ecc7a0): the request's duringSettle bytes were written once, at atMs on this
         // trace's own basis, BEFORE the frame was captured. Absent when the request carried none.
         ...(duringSettleWrite !== undefined ? { duringSettle: duringSettleWrite } : {}),
@@ -470,6 +493,7 @@ export async function createLinuxCapture(
           label: identity?.label ?? featureId,
           attempt,
           settleElapsedMs,
+          frameStartMs,
           ownedMs,
           focusIdentityMs,
           geometryMs,

@@ -295,6 +295,17 @@ export function duringSettleRefused(label: string): Error {
   )
 }
 
+/**
+ * #39364 (@cto 08997476): a request's own wait before the frame is sound only where the same adapter writes
+ * its duringSettle bytes inside that wait. This route has no such writer, so a shortened or lengthened wait
+ * would grade a read at a cadence the row never asked for; the field is refused BY NAME rather than ignored.
+ */
+export function settleMsRefused(label: string): Error {
+  return new Error(
+    `${label}: settleMs is not supported by this capture route; it has no terminal writer inside the capture settle, so it cannot certify a per-request wait and the field is refused rather than ignored`,
+  )
+}
+
 export async function createDarwinCapture(
   directory: string,
   {
@@ -539,11 +550,13 @@ export async function createDarwinCapture(
   }
   const capture = async (checkpoint: Parameters<ProbeCapture>[0], origin: NamedTextOrigin | OriginResolver) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
+    if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
     const acquired = await acquire(checkpoint.featureId)
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
+    if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
     const { source, png, decoded, trace } = await acquire(checkpoint.featureId, deadline)
     const result = await finishCapture({
       directory,
