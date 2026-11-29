@@ -366,9 +366,16 @@ const LANDING_CONTENT_FILL_TIMEOUT_MS = 10 * 60 * 1000
 
 /**
  * hh#37605: hh's landing trees leave this checkout's `content/` out (a sparse checkout set before first checkout),
- * because only the landing the preview serves reads it. Fill it here, in that landing, before a build reads it:
- * turning the sparse checkout off is the fill, and on a checkout that was never sparse nothing runs. Returns null when
- * content is present, else the reason it is not, naming the landing and {@link LANDING_CONTENT_RULE}.
+ * because only the landing the preview serves reads it. Fill it here, in that landing, before a build reads it.
+ * Returns null when every tracked content path is present, else the reason it is not, naming the landing and
+ * {@link LANDING_CONTENT_RULE}.
+ *
+ * hh#39564 (@cto df15e4c3): the test is the index, never the directory. A release is a copy of the landing's
+ * worktree whose submodule gitdir — and so whose index stat cache — is the same file, and `git sparse-checkout
+ * disable` only writes the entries whose skip-worktree bit it clears: it trusts the index for the rest. A directory
+ * that exists can therefore still be missing most of its files, which killed a preview build with the catalog present
+ * and an artifact absent (2026-11-29). So probe `git ls-files -d`, and after the disable write exactly the remaining
+ * paths, which also heals a fill that was interrupted part-way.
  *
  * Asynchronous on purpose: the fill writes back ~113k files (about 20 s on hab1), and it runs in the process that
  * serves the previous build. A synchronous fill froze that server past hab's 15 s health probe, so the follow read
@@ -376,28 +383,55 @@ const LANDING_CONTENT_FILL_TIMEOUT_MS = 10 * 60 * 1000
  */
 export async function fillLandingContent(
   root: string = repoRoot,
-  git: (args: readonly string[]) => Promise<void> = (args) =>
+  git: (args: readonly string[], stdin?: string) => Promise<string> = (args, stdin) =>
     new Promise((resolve, reject) => {
-      execFile("git", [...args], { cwd: root, timeout: LANDING_CONTENT_FILL_TIMEOUT_MS }, (error, _stdout, stderr) => {
-        if (error === null) resolve()
-        else reject(Object.assign(error, { stderr }))
-      })
+      const child = execFile(
+        "git",
+        [...args],
+        { cwd: root, timeout: LANDING_CONTENT_FILL_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          if (error === null) resolve(stdout)
+          else reject(Object.assign(error, { stderr }))
+        },
+      )
+      child.stdin?.end(stdin ?? "")
     }),
 ): Promise<string | null> {
   const content = join(root, "content")
-  if (existsSync(content)) return null
-  console.log(
-    `terminfo-site: ${content} is absent (${LANDING_CONTENT_RULE}); filling it with git sparse-checkout disable`,
-  )
-  try {
-    await git(["-C", root, "sparse-checkout", "disable"])
-  } catch (error) {
+  // Two facts make a content path absent here: the worktree lacks a tracked file (`-d`), or the sparse checkout
+  // marks it skip-worktree (`-t` shows S) so no file was ever meant to be written. The directory's existence says
+  // nothing about either (#39564).
+  const missingContent = async (): Promise<string[]> => {
+    const split = (listed: string): string[] => listed.split("\0").filter((rel) => rel.length > 0)
+    const deleted = split(await git(["-C", root, "ls-files", "-z", "-d", "--", "content"]))
+    const skipped = split(await git(["-C", root, "ls-files", "-z", "-t", "--", "content"]))
+      .filter((entry) => entry.startsWith("S "))
+      .map((entry) => entry.slice(2))
+    return [...new Set([...deleted, ...skipped])]
+  }
+  const describe = (missing: readonly string[]): string =>
+    `${String(missing.length)} of this landing's content paths are absent${missing[0] === undefined ? "" : ` (first: ${missing[0]})`}`
+  const failed = (error: unknown): string => {
     const stderr = (error as { stderr?: Buffer | string }).stderr?.toString().trim()
     return `${LANDING_CONTENT_RULE}: the fill failed in ${root}: ${stderr || (error instanceof Error ? error.message : String(error))}`
   }
-  return existsSync(content)
-    ? null
-    : `${LANDING_CONTENT_RULE}: git sparse-checkout disable exited 0 in ${root} but ${content} is still absent`
+  try {
+    let missing = await missingContent()
+    if (missing.length === 0) return null
+    console.log(`terminfo-site: ${content} is incomplete (${LANDING_CONTENT_RULE}); materialising ${describe(missing)}`)
+    // The disable clears the skip-worktree bits and writes what the index calls absent; with an index shared with a
+    // sibling worktree that is not the whole miss set, so re-probe and write exactly the remainder.
+    await git(["-C", root, "sparse-checkout", "disable"])
+    missing = await missingContent()
+    if (missing.length > 0) {
+      await git(["-C", root, "checkout-index", "-z", "--stdin"], missing.map((rel) => `${rel}\0`).join(""))
+      missing = await missingContent()
+    }
+    if (missing.length > 0) return `${LANDING_CONTENT_RULE}: git exited 0 in ${root} but ${describe(missing)}`
+    return null
+  } catch (error) {
+    return failed(error)
+  }
 }
 
 export async function buildLanding(

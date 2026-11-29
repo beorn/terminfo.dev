@@ -568,14 +568,46 @@ describe("landed-serve hourly-run rebuild", () => {
       return repo
     }
 
-    it("fills a landing that left content out, and a full checkout runs no git at all", async () => {
+    it("fills a landing that left content out, and a complete landing writes nothing", async () => {
       const repo = sparseCheckout()
       expect(existsSync(join(repo, "content"))).toBe(false)
       expect(await fillLandingContent(repo)).toBeNull()
       expect(readFileSync(join(repo, "content", "terminals", "kitty.json"), "utf8")).toBe("{}\n")
       const calls: string[][] = []
-      expect(await fillLandingContent(repo, async (args) => void calls.push([...args]))).toBeNull()
-      expect(calls).toEqual([])
+      expect(
+        await fillLandingContent(repo, async (args) => {
+          calls.push([...args])
+          return ""
+        }),
+      ).toBeNull()
+      // A complete landing runs the probe only, and writes nothing.
+      expect(calls).toEqual([
+        ["-C", repo, "ls-files", "-z", "-d", "--", "content"],
+        ["-C", repo, "ls-files", "-z", "-t", "--", "content"],
+      ])
+    })
+
+    // hh#39564 (@cto df15e4c3): a release is a copy of the landing's worktree and both share the same submodule
+    // gitdir, so one index stat cache. `sparse-checkout disable` writes only the entries whose skip-worktree bit it
+    // clears and trusts the index for the rest, so a content directory that EXISTS can still be missing most of its
+    // files — measured on release 1ea12fb55a: 37,216 of 130,168 written, and the build died on a missing artifact
+    // while the catalog file was present. The test must be the index (`ls-files -d`), never the directory, and the
+    // fill must write exactly the paths the index still reports deleted.
+    it("fills content that the index claims is present but the worktree lacks", async () => {
+      const repo = sparseCheckout()
+      const kitty = join(repo, "content", "terminals", "kitty.json")
+      // The state a copied release inherits: the index records every content path as checked out (H), while the
+      // worktree has none of them.
+      execFileSync("git", ["-C", repo, "read-tree", "HEAD"], { stdio: "pipe" })
+      expect(execFileSync("git", ["-C", repo, "ls-files", "-t", "content"], { encoding: "utf8" })).toBe(
+        "H content/terminals/kitty.json\n",
+      )
+      // The disable alone leaves the file missing — this is the regression, pinned.
+      execFileSync("git", ["-C", repo, "sparse-checkout", "disable"], { stdio: "pipe" })
+      expect(existsSync(kitty)).toBe(false)
+      expect(await fillLandingContent(repo)).toBeNull()
+      expect(readFileSync(kitty, "utf8")).toBe("{}\n")
+      expect(execFileSync("git", ["-C", repo, "ls-files", "-d", "content"], { encoding: "utf8" })).toBe("")
     })
 
     // @dev/4 d50473a3: the synchronous fill blocked the serving process 22.5 s, past hab's 15 s health probe. The
@@ -586,7 +618,7 @@ describe("landed-serve hourly-run rebuild", () => {
       const repo = join(root, "terminfo.dev")
       mkdirSync(bin)
       mkdirSync(repo)
-      writeFileSync(join(bin, "git"), `#!/bin/sh\nsleep 2\nmkdir "${repo}/content"\n`, { mode: 0o755 })
+      writeFileSync(join(bin, "git"), `#!/bin/sh\nsleep 2\nmkdir -p "${repo}/content"\n`, { mode: 0o755 })
       const server = createServer((_req, res) => res.end("served"))
       await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
       const { port } = server.address() as { port: number }
@@ -597,7 +629,8 @@ describe("landed-serve hourly-run rebuild", () => {
         const fill = fillLandingContent(repo).finally(() => {
           settled = true
         })
-        process.env.PATH = path
+        // The probe runs twice (deleted, then skip-worktree), so PATH keeps the shim until the fill settles; fetch
+        // does not consult it.
         const answered = await (await fetch(`http://127.0.0.1:${port}/`)).text()
         expect({ answered, fillStillRunning: !settled }).toEqual({ answered: "served", fillStillRunning: true })
         expect(await fill).toBeNull()
@@ -616,7 +649,9 @@ describe("landed-serve hourly-run rebuild", () => {
       expect(reason).toContain(LANDING_CONTENT_RULE)
       expect(reason).toContain(repo)
       expect(reason).toContain("fatal: unable to write index")
-      expect(await fillLandingContent(repo, async () => undefined)).toContain("is still absent")
+      expect(await fillLandingContent(repo, async () => "content/terminals/kitty.json\0")).toContain(
+        "1 of this landing's content paths are absent (first: content/terminals/kitty.json)",
+      )
     })
 
     it("a build whose content cannot be filled keeps the previous build serving and never runs the build", async () => {
