@@ -2134,9 +2134,14 @@ function finalizeMuxVisualNegative(
 ): ProbeResult {
   const selected = recorded.criterionBranch === undefined ? undefined : muxVisualTests.get(recorded.criterionBranch)
   if (target.kind !== "mux" || recorded.status !== "unsupported" || selected === undefined) return recorded
-  const diagnostic = target.outerTerminal
-    ? `${recorded.reason ? `${recorded.reason}; ` : ""}this capture through outer terminal ${target.outerTerminal} cannot separate the multiplexer from its outer terminal`
-    : `Missing outer terminal identity: this capture cannot separate the multiplexer from its outer terminal${recorded.reason ? `; ${recorded.reason}` : ""}`
+  // #33630 (@cpo/term 2bbd1a0c): the iTerm2 image row stays open under kitty for one named reason. kitty has no OSC 1337
+  // image path (its own direct row reads Unsupported), so neither its screen nor its command record can show a forward.
+  const noImagePath = selected.featureId === "extensions.iterm2-images" && target.outerTerminal === "kitty"
+  const diagnostic = noImagePath
+    ? `${recorded.reason ? `${recorded.reason}; ` : ""}open: kitty, the outer terminal, has no OSC 1337 image path (its own direct row reads Unsupported), so this capture cannot show whether the multiplexer forwarded the image`
+    : target.outerTerminal
+      ? `${recorded.reason ? `${recorded.reason}; ` : ""}this capture through outer terminal ${target.outerTerminal} cannot separate the multiplexer from its outer terminal`
+      : `Missing outer terminal identity: this capture cannot separate the multiplexer from its outer terminal${recorded.reason ? `; ${recorded.reason}` : ""}`
   const reason = encoding && !diagnostic.includes(encoding) ? `Selected ${encoding}; ${diagnostic}` : diagnostic
   return finalizeProbeResult({
     ...recorded,

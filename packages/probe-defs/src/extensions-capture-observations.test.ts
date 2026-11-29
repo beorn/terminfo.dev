@@ -254,12 +254,21 @@ test.each([
     expectedStatus: "unsupported",
   },
   {
-    name: "multiplexer no-change -> PROBE TODO naming outer terminal",
+    // #33630: under kitty the row stays open for its one named reason, kitty's missing OSC 1337 image path.
+    name: "multiplexer no-change under kitty -> PROBE TODO naming kitty's missing OSC 1337 image path",
     options: { target: "blank" as const },
     subject: { kind: "mux" as const, outerTerminal: "kitty" },
     expectedStatus: "probe-todo",
     expectedReason:
-      "the cell did not change; this capture through outer terminal kitty cannot separate the multiplexer from its outer terminal",
+      "the cell did not change; open: kitty, the outer terminal, has no OSC 1337 image path (its own direct row reads Unsupported), so this capture cannot show whether the multiplexer forwarded the image",
+  },
+  {
+    name: "multiplexer no-change under another outer terminal -> PROBE TODO naming that outer terminal",
+    options: { target: "blank" as const },
+    subject: { kind: "mux" as const, outerTerminal: "wezterm" },
+    expectedStatus: "probe-todo",
+    expectedReason:
+      "the cell did not change; this capture through outer terminal wezterm cannot separate the multiplexer from its outer terminal",
   },
   {
     name: "printed OSC body as plain text -> Unsupported even on multiplexer",
