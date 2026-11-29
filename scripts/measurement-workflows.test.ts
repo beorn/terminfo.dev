@@ -71,7 +71,8 @@ test("Windows qualifications upload only encrypted evidence, even when the quali
     always: () => true,
   })
   const evaluate = (condition: string | undefined, values: ReturnType<typeof context>) =>
-    condition === undefined || runInNewContext(condition.replaceAll("steps.seal-qualification", 'steps["seal-qualification"]'), values)
+    condition === undefined ||
+    runInNewContext(condition.replaceAll("steps.seal-qualification", 'steps["seal-qualification"]'), values)
 
   for (const app of ["vscode", "tabby", "conemu"]) {
     const matchingUploads = (outcome: string) => uploads.filter((step) => evaluate(step.if, context(app, outcome)))
