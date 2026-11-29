@@ -104,6 +104,115 @@ export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRo
   },
 }
 
+/**
+ * #33630 (@cto a084041a GO 7cacdfb5, @cpo/term 2bbd1a0c): `modes.reverse-video` on Screen 5.0.3. The pixel arm keeps its
+ * capture; on Screen it writes title control A right after the target frame and `ESC[?5l` then control B at the start
+ * of its expected frame, so A closes the window that shows how Screen applied `ESC[?5h` and B closes the one that
+ * shows the restore. The reading is the matcher's `findings`; the grade joins it with the arm's own pixels.
+ */
+export const MUX_OUTER_REVERSE_VIDEO_ROW: MuxOuterRow = {
+  branch: "reverse-video-mux-outer-command",
+  label: "DEC mode 5 (reverse video)",
+  write: "\u001b[?5h",
+}
+
+/** What the reverse-video matcher read between the row's start, control A and control B. */
+export type MuxReverseVideoFindings = {
+  /** A `set_mode 5` reached the outer terminal and was still set at control A (a flash pair is not held). */
+  held: boolean
+  /** Screen redrew the blank seed cells in SGR 7 before control A. */
+  blankReversed: boolean
+  /** Screen redrew drawn (non-blank) cells in SGR 7 before control A, and no blank cell. */
+  drawnOnly: boolean
+  /** Between A and B: a `reset_mode 5` reached the outer terminal, or Screen redrew the blank cells unreversed. */
+  restored: boolean
+}
+
+function reverseVideoFindings(
+  read: Extract<OuterCommandRead, { status: "measured" }>,
+): MuxReverseVideoFindings | undefined {
+  const found = (read as { findings?: Partial<MuxReverseVideoFindings> }).findings
+  if (
+    typeof found?.held !== "boolean" ||
+    typeof found.blankReversed !== "boolean" ||
+    typeof found.drawnOnly !== "boolean" ||
+    typeof found.restored !== "boolean"
+  ) {
+    return undefined
+  }
+  return found as MuxReverseVideoFindings
+}
+
+/**
+ * Grades Screen's reverse video from the outer record and the arm's own pixels, which must agree (@cto 7cacdfb5).
+ * Supported needs a route (a held mode passed to the outer terminal, or Screen's reversed redraw of blank cells) plus
+ * the restore, and names every route the record shows. A route with no reversed pixels, or reversed pixels with no
+ * route, is a named invalid; neither route with unchanged pixels is Unsupported.
+ */
+export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_OUTER_REVERSE_VIDEO_ROW
+  if (read.status !== "measured") return muxOuterRowGrade(row)(read)
+  const state = { outerCommands: read }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  const found = reverseVideoFindings(read)
+  if (found === undefined) {
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The reverse-video reading carries no findings.`)
+  }
+  const routes = [
+    ...(found.held ? ["passed to the outer terminal"] : []),
+    ...(found.blankReversed ? ["Screen redraws the screen reversed"] : []),
+  ]
+  const route = routes.join(" and ")
+  const pixels = callback?.observation?.outcome
+  if (pixels !== "supported" && pixels !== "unsupported") {
+    return open(
+      "probe-todo",
+      "Open: the reverse-video pixel read did not decide, so the outer record has nothing to agree with.",
+    )
+  }
+  const reversed = pixels === "supported"
+  if (reversed !== routes.length > 0) {
+    return open(
+      "probe-invalid",
+      reversed
+        ? "Record-pixel disagreement: the blank cells read reversed, but the outer record shows neither a held DEC mode 5 nor a reversed redraw before control A."
+        : `Record-pixel disagreement: the outer record shows reverse video ${route}, but the blank cells did not read reversed before control A.`,
+    )
+  }
+  const decided = (pass: boolean, reason: string): ProbeCallbackResult => ({
+    ...parserStateResult(
+      pass,
+      "reverse video over the whole screen, blank cells included, restored by ESC[?5l",
+      state,
+      reason,
+    ),
+    criterionBranch: row.branch,
+  })
+  if (routes.length === 0) {
+    return decided(
+      false,
+      found.drawnOnly
+        ? "Unsupported: Screen reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
+        : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
+    )
+  }
+  if (!found.restored) {
+    return decided(
+      false,
+      `Unsupported: reverse video ${route}, but ESC[?5l did not restore the original colours in the outer record.`,
+    )
+  }
+  return decided(
+    true,
+    `Supported: reverse video ${route}; the blank cells read reversed and ESC[?5l restored the original colours.`,
+  )
+}
+
 /** The gate's finding for `editing.decrqcra`, in plain words: no line on either channel, so no reader can decide it. */
 export const MUX_OUTER_DECRQ_UNREADABLE_BRANCH = "decrqcra-mux-outer-command-unreadable"
 export const MUX_OUTER_DECRQ_UNREADABLE =

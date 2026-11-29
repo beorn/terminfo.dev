@@ -4805,3 +4805,96 @@ test.each([
     ])
   },
 )
+
+// #33630 (@cto 7cacdfb5): on Screen the arm keeps its pixel read and adds title control A, ESC[?5l and control B at the
+// start of the expected frame, after the target set ESC[?5h, so the outer record ties each mode-5 line to a window.
+// tmux and a direct terminal write no control and keep their own branch. Title controls change no pixel.
+test.each(["screen", "tmux", undefined] as const)(
+  "App reverse video on %s: outer-record controls only on Screen",
+  async (mux) => {
+    const definition = modesProbes.find((entry) => entry.id === "modes.reverse-video")
+    if (!definition?.term) throw new Error("Missing App reverse-video callback")
+    const cols = 20
+    const rows = 5
+    const surface = createSemanticSurface({ cols, rows })
+    const writes: string[] = []
+    let sequence = 0
+    let draws = 0
+    const plane = (rectangle: CaptureCells) => {
+      const cells: unknown[] = []
+      for (let row = rectangle.top; row <= rectangle.bottom; row++) {
+        for (let col = rectangle.left; col <= rectangle.right; col++) {
+          const cell = surface.getCell(row - 1, col - 1)
+          cells.push([cell.char, cell.inverse !== (surface.getMode("reverseVideo") === true)])
+        }
+      }
+      return JSON.stringify(cells)
+    }
+    const source = replayTermProbeSource(new Map(), {
+      cols,
+      rows,
+      mux,
+      captureKind: "pixels",
+      // Distinct nonces: the shared replay counter varies only past the 24 hex digits a title nonce keeps.
+      randomUUID: () => `${String(++draws).padStart(8, "0")}-0000-4000-8000-000000000000`,
+      write: (text) => {
+        writes.push(text)
+        surface.feed(text)
+      },
+      queryCursorPosition: async () => {
+        const cursor = surface.getCursor()
+        return { row: cursor.y + 1, col: cursor.x + 1 }
+      },
+      captureGeometry: {
+        geometry: { cellWidth: 10, cellHeight: 20, textWidth: cols * 10, textHeight: rows * 20 },
+        source: "measured by complete raster calibration",
+      },
+      capture: async ({ role, label, cells, pixelGeometry }) => {
+        if (!cells || !pixelGeometry) throw new Error("Reverse pixel fixture needs its measured crop")
+        return {
+          kind: "pixels",
+          role,
+          label,
+          capturedAt: ++sequence,
+          ref: `sha256:${sequence.toString(16).padStart(64, "0")}`,
+          regionDigest: plane(cells),
+          pixelsDigest: plane({ top: 1, left: 1, bottom: rows, right: cols }),
+          regionRectangle: {
+            x: (cells.left - 1) * pixelGeometry.cellWidth,
+            y: (cells.top - 1) * pixelGeometry.cellHeight,
+            width: (cells.right - cells.left + 1) * pixelGeometry.cellWidth,
+            height: (cells.bottom - cells.top + 1) * pixelGeometry.cellHeight,
+          },
+        }
+      },
+    })
+    vi.useFakeTimers()
+    let result: ProbeCallbackResult
+    try {
+      const pending = definition.term(source)
+      await vi.runAllTimersAsync()
+      result = await pending
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(result.observation?.outcome).toBe("supported")
+    const control = /\x1b\]2;tdv-title-([0-9a-f]{24})\x1b\\/g
+    const nonces = writes.flatMap((text) => [...text.matchAll(control)].map((match) => match[1]))
+    if (mux !== "screen") {
+      expect(nonces).toEqual([])
+      expect(result.criterionBranch).not.toBe(definition.outerCommands?.branch)
+      return
+    }
+    expect(result.criterionBranch).toBe(definition.outerCommands?.branch)
+    // Exactly two control writes in the row: the matcher refuses any other count.
+    expect(nonces).toHaveLength(2)
+    expect(new Set(nonces).size).toBe(2)
+    const at = writes.findIndex((text) => control.test(text))
+    control.lastIndex = 0
+    const frame = writes[at] ?? ""
+    expect(frame.startsWith(`\x1b]2;tdv-title-${nonces[0]}\x1b\\\x1b[?5l\x1b]2;tdv-title-${nonces[1]}\x1b\\`)).toBe(
+      true,
+    )
+    expect(writes.slice(0, at).some((text) => text.endsWith("\x1b[?5h"))).toBe(true)
+  },
+)

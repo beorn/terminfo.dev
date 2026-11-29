@@ -59,6 +59,12 @@ import {
   endCaptureLifecycle,
 } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
+import {
+  MUX_OUTER_REVERSE_VIDEO_ROW,
+  muxReverseVideoGrade,
+  muxTitleControlNonce,
+  muxTitleControlWrite,
+} from "./mux-outer-rows.ts"
 
 /** One addressing fixture supplies both parser-state and capture-region observers. */
 export const modesReadbackRows: readonly RegionReadbackRow[] = [
@@ -2241,6 +2247,12 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
   if (refusal) return refusal
   const blankSample = " ".repeat(8)
   const plain = `\x1b[?5l\x1b[0m\x1b[2J\x1b[H${blankSample}`
+  // #33630 (@cto 7cacdfb5): on Screen the expected frame opens with title control A, ESC[?5l and control B, so the outer
+  // record ties Screen's handling of the target's ESC[?5h (before A) and of the restore (A to B) to this row's windows.
+  const outerControls =
+    ctx.mux === "screen"
+      ? `${muxTitleControlWrite(muxTitleControlNonce(ctx))}\x1b[?5l${muxTitleControlWrite(muxTitleControlNonce(ctx))}`
+      : ""
   const result = await captureRegionCallbackResult(ctx, "modes.reverse-video", {
     region: { top: 1, left: 1, bottom: 1, right: 8 },
     sentinel: { row: 2, col: 1 },
@@ -2255,13 +2267,15 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
     // #38524, @cto 66598f9f): terminals with BCE-with-inverse (WezTerm Linux/macOS) fill the whole erased
     // viewport when SGR 7 precedes ED 2, and blank cells compare screen-background swap by exact digest
     // without requiring DECSCNM glyph ink to equal SGR 7 ink.
-    expected: `\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${blankSample}\x1b[0m`,
+    expected: `${outerControls}\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${blankSample}\x1b[0m`,
     ignored: plain,
     discriminator: { signal: "reverse-video-pixels", expected: "change" },
     cleanup: "\x1b[?5l\x1b[0m",
     timeoutMs: DEFAULT_TIMEOUT_MS,
   })
   if (!result) throw new Error("Reverse-video owned pixel readback disappeared")
+  // The pixel result stays whole; the collector's outer reader joins it with the record (muxReverseVideoGrade).
+  if (outerControls) return { ...result, criterionBranch: MUX_OUTER_REVERSE_VIDEO_ROW.branch }
   const detail = result.note ?? result.observation?.note
   const note = `${ps === 0 ? "DECRPM mode 5 returned Ps 0" : "No usable DECRPM reply for mode 5"}; controlled reverse-video pixel read on blank cells (compares background inversion by exact digest; under DECSCNM, WezTerm draws text in #545454 where SGR 7 uses #101010, on macOS 2c6ba7ae and Linux 4eae8c0d)${detail ? `; ${detail}` : ""}`
   result.note = note
@@ -2512,6 +2526,8 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...reverseVideoProtocol,
     term: reverseVideoApp,
+    // #33630 (@cto 7cacdfb5): only the Screen arm returns this branch, so only Screen reads the outer record.
+    outerCommands: { branch: MUX_OUTER_REVERSE_VIDEO_ROW.branch, grade: muxReverseVideoGrade },
     termNeedsGeometry: true,
     // #34932 (@cto 34932-reverse-seam-ruling-2325 item 1): its target is read under DECSCNM, so calibration witnesses that paint.
     termScreenMode: "reverse",
