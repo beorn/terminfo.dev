@@ -11,7 +11,7 @@
  * 1/2/4/8/16 for greyscale, 8/16 for the rest. Anything else throws by name rather than returning
  * pixels it cannot vouch for.
  */
-import { inflateSync } from "node:zlib"
+import { deflateSync, inflateSync } from "node:zlib"
 
 export interface DecodedPng {
   readonly width: number
@@ -20,6 +20,72 @@ export interface DecodedPng {
 }
 
 export const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) {
+    let crc = i
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
+    }
+    table[i] = crc >>> 0
+  }
+  return table
+})()
+
+function pngCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const chunk = Buffer.alloc(12 + data.length)
+  chunk.writeUInt32BE(data.length, 0)
+  chunk.write(type, 4, 4, "ascii")
+  chunk.set(data, 8)
+  chunk.writeUInt32BE(pngCrc32(chunk.subarray(4, 8 + data.length)), 8 + data.length)
+  return chunk
+}
+
+/**
+ * Deterministic, lossless depth-8 RGBA PNG encoder with no metadata/timestamp chunks (#39551).
+ * Pairs with `decodePngBytes` so pixel-capture routes that already hold raw RGBA in memory can
+ * emit canonical retained PNGs without an external converter subprocess.
+ */
+export function encodeRgbaPng(frame: DecodedPng): Buffer {
+  const { width, height, rgba } = frame
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+    throw new Error(`encodeRgbaPng: invalid dimensions ${String(width)}x${String(height)}`)
+  }
+  const expected = width * height * 4
+  if (rgba.byteLength !== expected) {
+    throw new Error(`encodeRgbaPng: expected ${expected} RGBA bytes for ${width}x${height}; got ${rgba.byteLength}`)
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 6 // color type: RGBA
+  ihdr[10] = 0 // compression: deflate
+  ihdr[11] = 0 // filter: adaptive
+  ihdr[12] = 0 // interlace: none
+  const stride = width * 4
+  const scanlines = Buffer.alloc(height * (stride + 1))
+  for (let y = 0; y < height; y++) {
+    const dst = y * (stride + 1)
+    scanlines[dst] = 0 // filter type 0 (None)
+    scanlines.set(rgba.subarray(y * stride, (y + 1) * stride), dst + 1)
+  }
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(scanlines)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ])
+}
 
 function paethPredictor(a: number, b: number, c: number): number {
   const p = a + b - c

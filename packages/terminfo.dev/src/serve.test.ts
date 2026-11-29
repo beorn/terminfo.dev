@@ -2996,6 +2996,9 @@ describe("private finite daemon startup", () => {
     { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
     { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
     { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
     { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
     { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
     { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
@@ -3068,6 +3071,7 @@ describe("private finite daemon startup", () => {
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
+          readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
           ...(arm === "terminalApp" && { expectedWindowId: options.terminalApp.windowId }),
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
@@ -3113,6 +3117,19 @@ describe("private finite daemon startup", () => {
           }
         }
       }))
+      mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
+        createWindowsCapture: async (_directory, options) => {
+          captureOwners++
+          assert.equal(options.appPid, 5705)
+          await options.assertTerminalOwned?.()
+          return {
+            windowId: "0x301cc",
+            writesDuringSettle: false,
+            capture: async () => { pixelFrames++; throw new Error("pixel frame fixture") },
+            captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
+          }
+        }
+      }))
       mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
         calibrateCaptureOrigin: async () => {
           calibrations++
@@ -3133,7 +3150,8 @@ describe("private finite daemon startup", () => {
             await assert.rejects(options.ownedTerminal.readTitle(), /no installed capture owner/)
             assert.equal(captureOwners, 0)
           }
-          if (!retained && arm !== "windowsHosted") {
+          const windowsPixelApp = arm === "windowsHosted" && app === "alacritty"
+          if (!retained && (arm !== "windowsHosted" || windowsPixelApp)) {
             assert.equal(capture, undefined)
             assert.match(options.captureGeometryRefusal, /screenshot capture requires TERMINFO_CAPTURE_DIRECTORY/)
             assert.equal(reads, 0, "Missing pixel retention must not select text")
@@ -3198,7 +3216,12 @@ describe("private finite daemon startup", () => {
         process.exit(0)
       }
       if (retained && process.env.FIXTURE_PID !== "yes") {
-        await assert.rejects(collect(), /Verified darwinHosted terminal has no measured app PID for capture/)
+        await assert.rejects(
+          collect(),
+          arm === "windowsHosted"
+            ? /Verified windowsHosted terminal has no measured app PID for capture/
+            : /Verified darwinHosted terminal has no measured app PID for capture/,
+        )
         assert.equal(reads, 0)
         assert.equal(pixelFrames, 0)
         process.exit(0)
@@ -3218,7 +3241,10 @@ describe("private finite daemon startup", () => {
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.
-      if (route === "text-cells" || (route === "pixels" && !["cursor", "com.microsoft.VSCode"].includes(app))) {
+      if (
+        route === "text-cells" ||
+        (route === "pixels" && arm !== "windowsHosted" && !["cursor", "com.microsoft.VSCode"].includes(app))
+      ) {
         assert.ok(run.textQualification, "hosted pixel capture skipped text qualification")
         assert.equal(run.textQualification.shapes.length, 5)
         assert.ok(run.textQualification.shapes.every(shape => typeof shape.reason === "string" && !shape.frames))
@@ -3250,7 +3276,8 @@ describe("private finite daemon startup", () => {
       )
       const lines = stderrWithoutInputInstall(result.stderr)
       expect(result.status, result.stderr).toBe(0)
-      expect(lines, result.stderr).toHaveLength(!retained && arm === "windowsHosted" ? 1 : 0)
+      const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
+      expect(lines, result.stderr).toHaveLength(windowsTextAbsent ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
       if (retained && arm === "terminalApp" && pid && (route === "absent" || route === "text-cells")) {
@@ -3261,13 +3288,17 @@ describe("private finite daemon startup", () => {
       // @cto 75732b9d P2-3: a hosted runner installs no input in this head, so it has no input line - except
       // hosted Windows, whose SendInput route (#30723, @cto r2 PROCEED) is off without the opt-in and says so.
       if (arm === "windowsHosted") {
-        expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual([
-          "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
-        ])
+        expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual(
+          retained && !pid
+            ? []
+            : [
+                "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
+              ],
+        )
       } else if (arm !== "terminalApp") {
         expect(result.stderr).not.toContain("collector.inputInstall")
       }
-      if (!retained && arm === "windowsHosted") {
+      if (windowsTextAbsent) {
         expect(lines[0]).toMatch(new RegExp(`^${arm}: this arm can read cells from the terminal's own text`, "u"))
         expect(lines[0]).toMatch(/no TERMINFO_CAPTURE_DIRECTORY to retain a snapshot in/u)
         expect(lines[0]).toMatch(/no-capture branch$/u)
@@ -3664,14 +3695,19 @@ describe("private finite daemon startup", () => {
         ownedTerminalVerifiedFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
+          readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
+          ...(fixture.platform === "win32" && { appPid: 4684 }),
           hostedAppId: receiptAppId,
           summary: "owned " + fixture.id + " fixture",
-          readCells: fixture.platform === "win32" ? async () => ({
-            status: "read",
-            grid: { cols: 80, rows: 24, text: ["hello"], attributes: [[0, 0, 0, 0, 0]] },
-            bufferOwner: { image: "conhost.exe", pid: 7216, ppid: 4684, executablePath: "C:\\\\Windows\\\\System32\\\\conhost.exe", executableSha256: "sha256:" + "b".repeat(64) }
-          }) : undefined,
           dispose: async () => {}
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
+        createWindowsCapture: async () => ({
+          windowId: "0x301cc",
+          writesDuringSettle: false,
+          capture: async () => { throw new Error("unexpected capture in identity fixture") },
+          captureRaw: async () => { throw new Error("unexpected raw capture in identity fixture") },
         })
       }))
       mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
