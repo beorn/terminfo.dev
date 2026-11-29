@@ -21,7 +21,6 @@ import { readExplicitSuiteTarget, readSuiteManifestFile } from "../suite-manifes
 import { retainedSuiteManifestPath } from "../suite-retention.ts"
 import { loadRawCapture } from "../raw-capture.ts"
 import { renderReport } from "../report.tsx"
-import { installRetainedPixelSource } from "../../terminfo.dev/src/retained-pixel-source.ts"
 import type { ShadowReport } from "../../probes/stored-run-shadow.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..")
@@ -384,13 +383,19 @@ export function reassertExit(inputs: readonly ReassertedInput[]): 0 | 1 | 2 {
  * terminal, server or collector starts. A run from another suite or source is refused by the bound reader, by name.
  */
 export async function reassertRuns(paths: readonly string[]): Promise<ReassertDocument> {
-  const [{ shadowStoredRun }, { headlessReplaySuite }, { trustedReplaySuite }, { ensureSourceSuiteEnvironment }] =
-    await Promise.all([
-      import("../../probes/stored-run-shadow.ts"),
-      import("../../probes/collect-headless.ts"),
-      import("./collected-run.ts"),
-      import("../versions.ts"),
-    ])
+  const [
+    { shadowStoredRun },
+    { headlessReplaySuite },
+    { trustedReplaySuite },
+    { ensureSourceSuiteEnvironment },
+    { installRetainedPixelSource },
+  ] = await Promise.all([
+    import("../../probes/stored-run-shadow.ts"),
+    import("../../probes/collect-headless.ts"),
+    import("./collected-run.ts"),
+    import("../versions.ts"),
+    import("../../terminfo.dev/src/retained-pixel-source.ts"),
+  ])
   const inputs: ReassertedInput[] = []
   for (const input of paths) {
     try {
