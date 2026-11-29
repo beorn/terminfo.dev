@@ -88,6 +88,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/capture-core.ts",
   "packages/terminfo.dev/src/pre-paint-meter.ts",
   "packages/terminfo.dev/src/darwin-capture.ts",
+  "packages/terminfo.dev/src/windows-capture.ts",
   "packages/terminfo.dev/src/darwin-kernel-exec.ts",
   "packages/terminfo.dev/src/darwin-terminal-text.ts",
   "packages/terminfo.dev/src/single-cell.ts",
