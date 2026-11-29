@@ -4,9 +4,9 @@
  * tmux forwards bytes or drops them, and nothing inside its pane shows which. So on a tmux subject these rows do not
  * grade the inner reply at all: the callback writes the row's target and then the shared title forwarding control,
  * returns a criterion branch, and the collector's one outer command reader decides from the outer terminal's trace —
- * the control line present, and the target line present or absent inside that invocation's window. tmux only: the
- * collector has no qualified outer command reader for any other mux, so every other subject (Screen included) keeps
- * the callback it had.
+ * the control line present, and the target line present or absent inside that invocation's window. tmux and Screen
+ * only: Screen also answers DA1 inside its window and forwards the OSC 2 title, so the same arm reads it (@cto
+ * 54b531b4). Every other mux keeps the callback it had.
  *
  * The line shapes are the ones a direct outer kitty 0.49.2 run produced for each row
  * (`/hh/var/@dev2/33630/gate-table.md`), never a reading of terminal source. `editing.decrqcra` has no entry here:
@@ -156,7 +156,7 @@ export function withMuxOuterRows(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux !== "tmux") return term(ctx)
+        if (ctx.mux !== "tmux" && ctx.mux !== "screen") return term(ctx)
         ctx.write(row.write)
         ctx.write(muxTitleControlWrite(muxTitleControlNonce(ctx)))
         return {
