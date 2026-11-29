@@ -6,6 +6,9 @@
  * @consumer docs/data/probes.data.ts (the site) and scripts/generate-api.ts (api/v3 data.json, runs/*.json,
  *   traces/*.json), which both read `publicResults`
  * @testonly none
+ * @source-grep two checks have no runtime interface: a retired field's type shape (public-results.ts) and theme
+ *               code (evidence-status.ts), and the #39487 row proves the reader docs (api.md, how-to-read, the
+ *               probe-defs README) and the API generator name the same statuses, which only their text carries.
  */
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"

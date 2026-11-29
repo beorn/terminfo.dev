@@ -6,6 +6,8 @@
  * @level    l1
  * @consumer Site bars: release-scope rollup, probes.data stats, and the Home/terminal/baseline pages.
  * @testonly none
+ * @source-grep the legend wiring lives in VitePress pages and theme code (docs/index.md, row-facts.ts,
+ *               baseline/[id].md) that no importable interface exposes, so the page-sharing check reads their text.
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -29,6 +31,7 @@ import {
   storedCounts,
   storedRollup,
 } from "../docs/data/release-scope.ts"
+import { RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
 
 const CATALOG = ["sgr.bold", "sgr.italic"] as const
 
@@ -160,7 +163,7 @@ describe("the build's own chain, from the join to what a page reads", () => {
 
   it("leaves retired differs-by-context out of the public bar legend while pages share rowFacts (#39487)", () => {
     const root = join(import.meta.dirname, "..")
-    expect(readFileSync(join(root, "docs/data/result-categories.ts"), "utf8")).not.toContain('id: "differs-by-context"')
+    expect(RESULT_CATEGORIES.map((category) => category.id)).not.toContain("differs-by-context")
     const pages: Array<[string, string]> = [
       ["docs/index.md", "rowFacts(data)"],
       ["docs/.vitepress/theme/row-facts.ts", "categoryIds(bar)"],
