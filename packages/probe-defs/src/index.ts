@@ -220,6 +220,15 @@ export {
 // is not exported here: a family this list drops is invisible to that test, which is how must-fix 1's
 // protection skipped four charsets rows (@cto 28450 census check, 2026-10-12).
 export { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
+export {
+  attachRetainedPixels,
+  retainedPixelsRefusal,
+  setRetainedPixelSource,
+  RetainedPixelRefusal,
+  type RetainedCropPixels,
+  type RetainedPixelSource,
+} from "./retained-pixels.ts"
+export { sgrPixelsOf, type SgrPixels } from "./sgr-attribute-pixels.ts"
 export { charsetReadbackRows } from "./charsets.ts"
 export { editingReadbackRows } from "./editing.ts"
 export { eraseReadbackRows } from "./erase.ts"

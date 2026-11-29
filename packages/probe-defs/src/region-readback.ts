@@ -49,6 +49,7 @@ import type {
 import { frameDigests } from "./types.ts"
 import { declaredUntestableResult, replyFailure, utf8DecodingRefusal } from "./helpers.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
+import { attachRetainedPixels } from "./retained-pixels.ts"
 
 export type CellRegion = CaptureCells
 export type PixelGeometry = CapturePixelGeometry
@@ -1832,6 +1833,7 @@ export function underlineBandVerdict(
  */
 export function underlineBandAttempts(id: string, frames: ObservationFrame[]): { disagreement: string } | undefined {
   const pixel = frames.filter((frame): frame is PixelObservationFrame => frame.kind !== "text-cells")
+  for (const frame of pixel) attachRetainedPixels(frame)
   const rounds: PixelObservationFrame[][] = []
   let current: PixelObservationFrame[] = []
   for (const frame of pixel) {
@@ -2868,6 +2870,9 @@ export async function captureRegionReadbackDecision(
       })
       digests.push(measured.regionDigest)
       cropRectangles.push(measured.regionRectangle)
+      // The band reader reads exact colours out of `rendering.rgb`; a replayed frame supplies them from the
+      // retained PNG it names (#39295).
+      attachRetainedPixels(measured.frame)
       renderings.push(measured.rendering)
       cropMeasurements.push(measured.frame.kind === "text-cells" ? undefined : measured.frame.cellCrop)
       frames.push(measured.frame)

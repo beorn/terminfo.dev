@@ -17,6 +17,7 @@
  * control guards every row keeps are exact and unchanged: a made-up SGR 99 that moved the sample is
  * Test broken, and a handled control that drew nothing means the capture is blind.
  */
+import { attachRetainedPixels, retainedPixelsRefusal } from "./retained-pixels.ts"
 import type { ObservationFrame, ProbeCallbackResult, TermProbeSource } from "./types.ts"
 import { captureSameRunPhases, type SameRunCapture } from "./region-readback.ts"
 import type { SgrCapture, SgrCaptureFixture } from "./helpers.ts"
@@ -95,6 +96,10 @@ const packedAt = (rgb: Uint8Array, index: number) =>
  */
 export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: number): SgrPixels | null {
   if (!frame || frame.kind === "text-cells") return null
+  // A replayed frame carries no pixels of its own; it names the retained PNG it was decoded from, and the
+  // crop is read back from that (#39295, @cto 2026-11-29 04:31Z). A live frame already carries them and
+  // this is a no-op.
+  attachRetainedPixels(frame)
   const rgb = frame.rendering?.rgb
   const rectangle = frame.regionRectangle
   if (!rgb || !rectangle) return null
@@ -548,11 +553,15 @@ export function attributePixelCapture(
         const plainPixels = of("plain")
         const targetPixels = of("target")
         if (!plainPixels || !targetPixels) {
+          const target = run.measured.find((entry) => entry.name === "target")?.capture.frame
+          const refused =
+            retainedPixelsRefusal(target) ??
+            retainedPixelsRefusal(run.measured.find((entry) => entry.name === "plain")?.capture.frame)
           return result(
             run,
             id,
             "probe-todo",
-            `${id}: the capture arm returned no in-process pixels for the sample, so the predicate cannot read its signature`,
+            `${id}: the capture arm returned no in-process pixels for the sample${refused === undefined ? "" : `, and its retained crop could not be read back (${refused})`}, so the predicate cannot read its signature`,
           )
         }
         const verdict = predicate({
