@@ -44,10 +44,10 @@ const decided: Array<[string, "supported" | "unsupported" | "probe-invalid", "qu
 function exchange(sequence: string, raw: string): string {
   return JSON.stringify({ writes: [], queries: [{ sequence, raw }] })
 }
-const subject = (os: string) => ({
+const subject = (os: string, id = "windows-terminal") => ({
   kind: "term" as const,
-  id: "windows-terminal",
-  version: "1.21.240823001",
+  id,
+  version: id === "conhost" ? "10.0.26100.1" : id === "mintty" ? "3.8.3" : "1.21.240823001",
   os,
   osVersion: null,
   outerTerminal: null,
@@ -70,7 +70,7 @@ const assertions = () =>
     expected: "reply",
     observed: "reply",
   }))
-const current = (os: string) => {
+const current = (os: string, id = "windows-terminal") => {
   const results: ProbeResult[] = ids.map((featureId) => ({
     featureId,
     status: "probe-todo",
@@ -100,13 +100,13 @@ const current = (os: string) => {
           }
   })
   const draft = initializeRunDraft({
-    runId: "windows-" + os,
+    runId: `${id}-${os}`,
     sourceRevision: suite.sourceRevision!,
     manifest: suite,
     source: { kind: "live" },
-    intendedSubject: { kind: "term", id: "windows-terminal" },
+    intendedSubject: { kind: "term", id },
   })
-  draft.subject = subject(os)
+  draft.subject = subject(os, id)
   draft.identity = "verified"
   draft.measuredAt = "2026-10-22T05:00:00.000Z"
   draft.origin = { kind: "collector" }
@@ -166,6 +166,36 @@ describe("Windows console-host rule", () => {
       "unsupported",
       "supported",
       "supported",
+    ])
+  })
+
+  it("exempts conhost on Windows because conhost.exe IS the terminal being measured (#39518)", () => {
+    const run = current("windows", "conhost")
+    const states = statusOf(run)
+    expect([0, 1, 2, 3, 4, 5].map((index) => states[ids[index]!])).toEqual([
+      "supported",
+      "supported",
+      "unsupported",
+      "supported",
+      "supported",
+      "probe-invalid",
+    ])
+    for (const index of [0, 1, 2, 3, 4]) {
+      expect(
+        run.results?.find((result) => result.featureId === ids[index])?.tests.some((t) => t.id === "console-host"),
+      ).toBe(false)
+    }
+  })
+
+  it("keeps ConPTY-intercepted query holds for mintty on Windows (#39518)", () => {
+    const states = statusOf(current("windows", "mintty"))
+    expect([0, 1, 2, 3, 4, 5].map((index) => states[ids[index]!])).toEqual([
+      "probe-todo",
+      "supported",
+      "probe-todo",
+      "probe-todo",
+      "probe-todo",
+      "probe-invalid",
     ])
   })
 })
