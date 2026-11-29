@@ -100,7 +100,18 @@ const alacrittyLaunch = {
     ],
   },
 }
-function fixture(alacritty = false) {
+const weztermLaunch = {
+  platform: "win32",
+  executablePath: String.raw`D:\a\_temp\wezterm\wezterm-gui.exe`,
+  productVersion: "20240203-110809-5046fc22",
+  executableSha256: "9491ca934f32d008329ae084e88305975b16a89f830af7df5750a6186b59f4ce",
+  sourceArtifact: {
+    kind: "portable-zip",
+    path: String.raw`D:\a\_temp\measurement-artifacts\WezTerm-windows-20240203-110809-5046fc22.zip`,
+    sha256: "57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4",
+  },
+}
+function fixture(app: "windows-terminal" | "alacritty" | "wezterm" = "windows-terminal") {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-windows-placement-"))
   dirs.push(dir)
   const content = join(dir, "content")
@@ -116,11 +127,13 @@ function fixture(alacritty = false) {
   if (!parsed.sourceRevision) throw new Error("Windows fixture has no source revision")
   const decoded = decodeCollectorDraft(specimenPath, bytes, historical, parsed.sourceRevision)
   if (decoded.kind !== "captured") throw new Error("Windows fixture is not captured")
-  const launch = structuredClone(alacritty ? alacrittyLaunch : windowsLaunch)
+  const launch = structuredClone(
+    app === "alacritty" ? alacrittyLaunch : app === "wezterm" ? weztermLaunch : windowsLaunch,
+  )
   const launchWithMesa: typeof windowsLaunch & { mesaRenderer?: typeof alacrittyLaunch.mesaRenderer; argv?: string[] } =
     {
       ...launch,
-      ...(alacritty ? { mesaRenderer: structuredClone(alacrittyLaunch.mesaRenderer) } : {}),
+      ...(app === "alacritty" ? { mesaRenderer: structuredClone(alacrittyLaunch.mesaRenderer) } : {}),
     }
   // The frozen specimen predates later catalogue rows (OSC 7577/88, #38699; OSC 7501, #38743). A run of the current suite carries every
   // row, so each one the specimen lacks is added as the same Probe to-do the specimen's own rows hold.
@@ -145,15 +158,23 @@ function fixture(alacritty = false) {
       appLaunch: launchWithMesa,
     },
   }
-  if (alacritty) {
+  if (app === "alacritty") {
     run.subject = { ...run.subject, id: "alacritty", version: "0.17.0" }
     run.intendedSubject = { ...run.intendedSubject, id: "alacritty", version: "0.17.0" }
     run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c"
     run.rawReplies["device.primary-da"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c"
   }
+  if (app === "wezterm") {
+    run.subject = { ...run.subject, id: "wezterm", version: "20240203-110809-5046fc22" }
+    run.intendedSubject = { ...run.intendedSubject, id: "wezterm", version: "20240203-110809-5046fc22" }
+    run.rawReplies["collector.xtversion"] =
+      "\x1b[?61;6;7;22;23;24;28;32;42c\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\"
+    run.rawReplies["device.primary-da"] = "\x1b[?61;6;7;22;23;24;28;32;42c"
+  }
   const source = join(dir, "run.json")
   const cite = (appLaunch: unknown = launch, runnerOS = "Windows") => {
-    const host = { ...hostedReceipt(alacritty ? "1005" : "1003"), appLaunch }
+    const jobId = app === "alacritty" ? "1005" : app === "wezterm" ? "1007" : "1003"
+    const host = { ...hostedReceipt(jobId), appLaunch }
     host.runner.os = runnerOS
     const bytes = JSON.stringify(host)
     writeFileSync(join(dir, "host-measured.json"), bytes)
@@ -243,7 +264,7 @@ test.each([
 test.each(["valid", "wrong-da", "missing-mesa", "wrong-executable", "extra-dll"] as const)(
   "Windows Alacritty Mesa placement: %s",
   (fault) => {
-    const f = fixture(true)
+    const f = fixture("alacritty")
     if (fault === "wrong-da") {
       f.run.rawReplies["collector.xtversion"] = "\x1b[?6c"
       f.run.rawReplies["device.primary-da"] = "\x1b[?6c"
@@ -269,6 +290,65 @@ test.each(["valid", "wrong-da", "missing-mesa", "wrong-executable", "extra-dll"]
     }
   },
 )
+
+// Accepted (#39399): Windows WezTerm runs under ConPTY (so DA1 is ConPTY's ?61;, not native ?65;)
+// while WezTerm's own XTVERSION passes through; placement requires ConPTY DA1, matching WezTerm XTVERSION,
+// and the measured win32 wezterm-gui.exe portable-zip launch receipt.
+test.each([
+  "valid",
+  "wrong-da",
+  "missing-xtversion",
+  "wrong-xtversion",
+  "non-wezterm-xtversion",
+  "wrong-executable",
+  "wrong-artifact-kind",
+  "version-mismatch",
+  "missing-receipt",
+] as const)("Windows WezTerm hosted placement: %s", (fault) => {
+  const f = fixture("wezterm")
+  if (fault === "wrong-da") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?65;4;6;18;22;52c\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\"
+    f.run.rawReplies["device.primary-da"] = "\x1b[?65;4;6;18;22;52c"
+  }
+  if (fault === "missing-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;22;23;24;28;32;42c"
+  }
+  if (fault === "wrong-xtversion") {
+    f.run.rawReplies["collector.xtversion"] =
+      "\x1b[?61;6;7;22;23;24;28;32;42c\x1bP>|WezTerm 20990101-000000-00000000\x1b\\"
+  }
+  if (fault === "non-wezterm-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;22;23;24;28;32;42c\x1bP>|ghostty 1.3.1\x1b\\"
+  }
+  if (fault === "wrong-executable") {
+    f.run.origin.appLaunch.executablePath = String.raw`D:\a\_temp\wezterm\WindowsTerminal.exe`
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "wrong-artifact-kind") {
+    f.run.origin.appLaunch.sourceArtifact = {
+      kind: "portable-exe",
+      path: String.raw`D:\a\_temp\measurement-artifacts\wezterm-gui.exe`,
+      sha256: f.run.origin.appLaunch.executableSha256,
+    }
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "version-mismatch") {
+    f.run.origin.appLaunch.productVersion = "20240101-000000-00000000"
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "missing-receipt") {
+    delete f.run.rawReplies["collector.disposableOwnership"]
+  }
+  writeFileSync(f.source, JSON.stringify(f.run))
+  if (fault === "valid") {
+    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+  } else {
+    const error = fault === "missing-receipt" ? /requires a cited github-hosted-runner/ : /identity-replies-mismatch/
+    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
+    expect(existsSync(join(f.content, "suites"))).toBe(false)
+  }
+})
 
 // 33109 (@cto 0e10dc13): the suite command writes through placement's own writer. Before it no row wrote a suite
 // manifest without a run, so nothing showed the two writes agree byte for byte or that a rerun is safe.

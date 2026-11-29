@@ -346,6 +346,19 @@ above is not mux measurement. Absence from a headless sample's selected engine s
 establish absence of historical, native-app or multiplexer captures; those populations remain
 unqueried here.
 
+## Placing hosted Windows runs
+
+Hosted Windows jobs ([Windows workflow](../.github/workflows/windows-measurement.yml)) upload one
+`win32-<app>-<run_id>-<attempt>` artifact per matrix row containing `run.json`, `host-measured.json`,
+`collector-build.json`, `app-argv.json`, `artifacts/`, `collector.log` and `launcher.log`. Collection
+alone never writes to `content/probes-apps/`; placement is an explicit step on an authoring checkout:
+
+1. Download the run artifact to a private directory outside the repo (`gh run download <run_id> -R beorn/terminfo.dev -n win32-<app>-<run_id>-<attempt> -D <private-dir>`).
+2. `terminfo place` requires the checkout's suite hash to equal `collector-build.json`'s `probeHash` (`packages/admin/corpus-placement.ts`). Either collect at the current `origin/main` revision, or check out an authoring branch at `collector-build.json`'s `collectorRevision` and export `TERMINFO_PROBE_HASH` and `TERMINFO_SOURCE_REVISION` from `collector-build.json`.
+3. Run `bun packages/admin/src/index.ts place <private-dir>/run.json` on the authoring branch (with `--accept-downgrades <n> --reason "<why>"` only when the refusal reports expected downgrades), then run the printed `git commit` command with no pathspec.
+4. If the placement commit was created off an older `collectorRevision`, merge it into `origin/main` with `origin/main` as the first parent (`git checkout -B <branch> origin/main && git merge --no-ff <placement-sha>`) so the submodule gitlink advances cleanly without a first-parent gap.
+5. Run `bun scripts/validate.ts` (must exit 0 with 0 errors) and submit the dev-repo gitlink update through the merge queue. Landing in `content/probes-apps/` updates the repo corpus only; site publication remains gated on explicit operator GO.
+
 ## Windows console reads: ordering is not GUI paint
 
 The existing [text adapter](../packages/terminfo.dev/src/serve.ts) installs only with an owned

@@ -300,17 +300,59 @@ function muxAttachmentExecutable(run: LoadedRun): { version: string; sha256: str
   }
 }
 
+/**
+ * On Windows, WezTerm runs its child inside a ConPTY session, so ConPTY intercepts DA1 and answers
+ * `?61;` instead of WezTerm's native `?65;`, while WezTerm's own XTVERSION passes through (#39399).
+ * Placement therefore requires ConPTY DA1, matching WezTerm XTVERSION, AND the measured win32
+ * portable-zip launch receipt for wezterm-gui.exe.
+ */
+function windowsWeztermIdentityMatch(
+  run: ProtocolIdentitySubject,
+  rule: PlacementIdentityRule,
+): MeasuredIdentity | null {
+  const identity = deriveIdentity(run.rawReplies)
+  if (typeof identity.da1 !== "string" || !/\?61;/.test(identity.da1)) return null
+  const versionReply = identity.xtversionPayload
+  if (
+    !versionReply ||
+    (rule.xtversionPattern && !rule.xtversionPattern.test(versionReply)) ||
+    !xtversionVersionEquals(versionReply, run.subject.version)
+  ) {
+    return null
+  }
+  const receipt = run.appLaunch
+  if (
+    run.subject.version === "unknown" ||
+    !receipt ||
+    receipt.platform !== "win32" ||
+    receipt.productVersion !== run.subject.version ||
+    receipt.sourceArtifact.kind !== "portable-zip" ||
+    windowsCommBase(receipt.executablePath) !== "wezterm-gui.exe"
+  ) {
+    return null
+  }
+  return {
+    rule: run.subject.id,
+    da1: identity.da1,
+    xtversion: versionReply,
+    executable: { version: receipt.productVersion, sha256: receipt.executableSha256 },
+  }
+}
+
 function protocolIdentityMatch(run: ProtocolIdentitySubject): MeasuredIdentity | null {
   const rule = PLACEMENT_IDENTITY_RULES[run.subject.id]
   if (!rule) return null
   if (run.subject.kind !== (rule.subjectKind ?? "term")) return null
+  const os = (run.subject.os ?? "").toLowerCase()
+  if (run.subject.id === "wezterm" && os.startsWith("win")) {
+    return windowsWeztermIdentityMatch(run, rule)
+  }
   const verification = TERMINAL_IDENTITY_RULES[run.subject.id]
     ? verifyTerminalIdentity(run.subject.id, run.rawReplies, run.results)
     : { ok: true, checked: true }
   if (!verification.checked || !verification.ok) return null
   const identity = deriveIdentity(run.rawReplies)
   if (typeof identity.da1 !== "string" || identity.da1.length === 0) return null
-  const os = (run.subject.os ?? "").toLowerCase()
   // On Windows, ?61; is conhost's own reply (Alacritty runs its child inside a ConPTY session),
   // so DA1 identifies nothing there and identity rests on the measured launch receipt.
   const da1Pattern = run.subject.id === "alacritty" && os.startsWith("win") ? /\?61;/ : rule.da1Pattern
