@@ -3697,9 +3697,9 @@ it("ungrades a cell the witness never read before, records the reading it got, a
     basis: "window basis under test",
     scope: "window",
   })
-  // Both cells are admitted by the window-basis table: decsclm (dec:4) and synchronized-output (dec:2026).
+  // Both cells are admitted by the window-basis table: decsclm (dec:4) and color-scheme-reporting (dec:2031).
   const first = ALL_PROBES.find((item) => item.id === "modes.decsclm")!
-  const second = ALL_PROBES.find((item) => item.id === "modes.synchronized-output")!
+  const second = ALL_PROBES.find((item) => item.id === "modes.color-scheme-reporting")!
   const originalFirst = first.term
   const originalSecond = second.term
   let secondRan = false
@@ -3727,7 +3727,7 @@ it("ungrades a cell the witness never read before, records the reading it got, a
     // which ungrades it without being a spill, and the reading it does get seeds the next cell.
     let witnessReads = 0
     const batch = await runProbeBatch({
-      ids: ["modes.decsclm", "modes.synchronized-output"],
+      ids: ["modes.decsclm", "modes.color-scheme-reporting"],
       subject: { kind: "term", id: "terminal-app", os: "darwin" },
       ownedTerminal: geometryOwner(measured(24, 80)),
       witnessWindow: { app: "terminal-app", read: async () => (witnessReads++ === 0 ? undefined : "0") },
@@ -3753,7 +3753,7 @@ it("stops the run at a restore it cannot prove, and never calls the next cell's 
     scope: "window",
   })
   const first = ALL_PROBES.find((item) => item.id === "modes.decsclm")!
-  const second = ALL_PROBES.find((item) => item.id === "modes.synchronized-output")!
+  const second = ALL_PROBES.find((item) => item.id === "modes.color-scheme-reporting")!
   const originalFirst = first.term
   const originalSecond = second.term
   let secondRan = false
@@ -3778,7 +3778,7 @@ it("stops the run at a restore it cannot prove, and never calls the next cell's 
   }
   try {
     const run = runProbeBatch({
-      ids: ["modes.decsclm", "modes.synchronized-output"],
+      ids: ["modes.decsclm", "modes.color-scheme-reporting"],
       subject: { kind: "term", id: "terminal-app", os: "darwin" },
       ownedTerminal: geometryOwner(measured(24, 80)),
       witnessWindow: { app: "terminal-app", read: async () => "0" },
@@ -8417,7 +8417,6 @@ it("refuses app-instance and machine footprint cells on a window basis via basis
   const nonWindow = [
     ["extensions.osc113-reset-pointer-fg", "app-instance"],
     ["extensions.osc114-reset-pointer-bg", "app-instance"],
-    ["extensions.osc117-reset-highlight-bg", "app-instance"],
     ["extensions.osc119-reset-highlight-fg", "app-instance"],
     ["modes.bracketed-paste", "machine"],
   ] as const
@@ -8450,13 +8449,13 @@ it("refuses by name when the terminal is already non-default, and keeps running"
     scope: "window",
   })
   const first = ALL_PROBES.find((item) => item.id === "modes.decsclm")!
-  const second = ALL_PROBES.find((item) => item.id === "modes.synchronized-output")!
+  const second = ALL_PROBES.find((item) => item.id === "modes.color-scheme-reporting")!
   const originalFirst = first.term
   const originalSecond = second.term
   let firstRan = false
   let secondRan = false
   // Mode 4 answers "set" (1), which is not what this cell's cleanup (?4l → reset = 2) leaves behind.
-  // Mode 2026 answers "reset" (2), which its cleanup does leave, so that cell is admitted.
+  // Mode 2031 answers "reset" (2), which its cleanup does leave, so that cell is admitted.
   process.stdout.write = ((text: string) => {
     if (typeof text !== "string") return true
     const mode = /\x1b\[\?(\d+)\$p\x1b\[c$/.exec(text)?.[1]
@@ -8475,7 +8474,7 @@ it("refuses by name when the terminal is already non-default, and keeps running"
   }
   try {
     const batch = await runProbeBatch({
-      ids: ["modes.decsclm", "modes.synchronized-output"],
+      ids: ["modes.decsclm", "modes.color-scheme-reporting"],
       subject: { kind: "term", id: "terminal-app", os: "darwin" },
       ownedTerminal: geometryOwner(measured(24, 80)),
       witnessWindow: { app: "terminal-app", read: async () => "2" },
@@ -8504,17 +8503,17 @@ it("refuses by name when the pre-read went unanswered, and keeps running", async
     scope: "window",
   })
   const first = ALL_PROBES.find((item) => item.id === "modes.decsclm")!
-  const second = ALL_PROBES.find((item) => item.id === "modes.synchronized-output")!
+  const second = ALL_PROBES.find((item) => item.id === "modes.color-scheme-reporting")!
   const originalFirst = first.term
   const originalSecond = second.term
   let firstRan = false
   let secondRan = false
   // Mode 4 is never answered — only the DA1 sentinel comes back, which is the measured "silent" case.
-  // Mode 2026 is answered 2, so that cell is admitted and grades.
+  // Mode 2031 is answered 2, so that cell is admitted and grades.
   process.stdout.write = ((text: string) => {
     if (typeof text !== "string") return true
     const mode = /\x1b\[\?(\d+)\$p\x1b\[c$/.exec(text)?.[1]
-    if (mode === "2026") process.stdin.emit("data", Buffer.from(`\x1b[?${mode};2$y\x1b[?62c`))
+    if (mode === "2031") process.stdin.emit("data", Buffer.from(`\x1b[?${mode};2$y\x1b[?62c`))
     else if (text.includes("\x1b[c")) process.stdin.emit("data", Buffer.from("\x1b[?62c"))
     return true
   }) as typeof process.stdout.write
@@ -8528,7 +8527,7 @@ it("refuses by name when the pre-read went unanswered, and keeps running", async
   }
   try {
     const batch = await runProbeBatch({
-      ids: ["modes.decsclm", "modes.synchronized-output"],
+      ids: ["modes.decsclm", "modes.color-scheme-reporting"],
       subject: { kind: "term", id: "terminal-app", os: "darwin" },
       ownedTerminal: geometryOwner(measured(24, 80)),
       witnessWindow: { app: "terminal-app", read: async () => "2" },
