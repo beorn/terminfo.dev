@@ -40,6 +40,37 @@ import { assertDeploymentLimits } from "./generate-api.ts"
 import { pinSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { loadFeatures } from "@terminfo/catalog"
 import { probeStatusSummary } from "../docs/data/probe-status.ts"
+import { RAM_CAP_ENV, RAM_CAP_MARKER, ramCapReExec } from "./site-ram-cap.ts"
+
+const ramCap = import.meta.main ? ramCapReExec(process.env, process.argv.slice(1)) : null
+if (ramCap !== null) {
+  // The heap limit binds at startup, so the cap cannot be applied in this process; the re-exec is the cap. The marker
+  // in the child's environment stops a second one, and every other environment value is inherited unchanged.
+  const child = Bun.spawnSync({
+    cmd: [process.execPath, ...ramCap.argv],
+    env: ramCap.env,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  process.exit(child.exitCode ?? 1)
+}
+
+// #39537 (@cto witness condition): the witness runs the REAL spawn path — not a copy of it — without a build or its
+// 10 GB. It reaches this point only after the re-exec decision above, so what it prints is the environment the child
+// actually received, and the exit code it was asked for is the one it passes back through the parent's spawn.
+const witnessArg = process.argv.find((arg) => arg === "--cap-witness" || arg.startsWith("--cap-witness="))
+if (witnessArg !== undefined) {
+  const requested = witnessArg === "--cap-witness" ? "0" : witnessArg.slice("--cap-witness=".length)
+  if (!/^[0-9]{1,3}$/.test(requested) || Number(requested) > 255) {
+    console.error(`site-build: --cap-witness=<exit code> must be 0-255, got ${JSON.stringify(requested)}`)
+    process.exit(2)
+  }
+  console.log(
+    `cap-witness: ${RAM_CAP_ENV}=${process.env[RAM_CAP_ENV] ?? ""} ${RAM_CAP_MARKER}=${process.env[RAM_CAP_MARKER] ?? ""}`,
+  )
+  process.exit(Number(requested))
+}
 
 const cliArgs = new Set(process.argv.slice(2))
 const withAnalysis = cliArgs.has("--with-analysis")
