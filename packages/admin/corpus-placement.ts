@@ -239,6 +239,21 @@ const PLACEMENT_IDENTITY_RULES: Record<string, PlacementIdentityRule> = {
     da1Pattern: /\?61;/,
     forbidXtversion: true,
   },
+  // Measured on windows-latest (runs 46249710744 & 46253627184, #39390): classic Windows Console Host
+  // answers DA1 "\e[?61;1;6;7;21;22;23;24;28;32;42c" and no DCS >| XTVERSION.
+  conhost: {
+    terminal: "conhost",
+    da1Pattern: /\?61;/,
+    forbidXtversion: true,
+  },
+  // Measured on windows-latest (run 46253627184, #39390): Git for Windows mintty runs Win32 children
+  // under ConPTY (DA1 "\e[?61;6;7;21;22;23;24;28;32;42c") and answers XTVERSION "mintty 3.8.3".
+  mintty: {
+    terminal: "mintty",
+    da1Pattern: /\?61;/,
+    xtversionPattern: /^mintty\s+v?(?<version>\d+(?:\.\d+){1,3}(?:[-+][a-zA-Z0-9.-]+)?)$/i,
+    requireXtversion: true,
+  },
   // herdr answers XTVERSION "libghostty" and Zellij "Zellij(4600)": neither names a release (#38759).
   herdr: muxExecutableVersionRule("herdr"),
   zellij: muxExecutableVersionRule("zellij"),
@@ -301,14 +316,16 @@ function muxAttachmentExecutable(run: LoadedRun): { version: string; sha256: str
 }
 
 /**
- * On Windows, WezTerm runs its child inside a ConPTY session, so ConPTY intercepts DA1 and answers
- * `?61;` instead of WezTerm's native `?65;`, while WezTerm's own XTVERSION passes through (#39399).
- * Placement therefore requires ConPTY DA1, matching WezTerm XTVERSION, AND the measured win32
- * portable-zip launch receipt for wezterm-gui.exe.
+ * Hosted Windows terminals that run Win32 children under ConPTY (DA1 `?61;`) while passing through
+ * their own XTVERSION reply (WezTerm #39399; mintty #39390, run 46253627184). Placement requires
+ * ConPTY DA1, matching XTVERSION, AND the measured win32 launch receipt for the exact executable
+ * and source artifact kind.
  */
-function windowsWeztermIdentityMatch(
+function windowsXtversionIdentityMatch(
   run: ProtocolIdentitySubject,
   rule: PlacementIdentityRule,
+  expectedArtifactKind: "portable-zip" | "preinstalled-exe",
+  expectedExecutable: "wezterm-gui.exe" | "mintty.exe",
 ): MeasuredIdentity | null {
   const identity = deriveIdentity(run.rawReplies)
   if (typeof identity.da1 !== "string" || !/\?61;/.test(identity.da1)) return null
@@ -326,8 +343,8 @@ function windowsWeztermIdentityMatch(
     !receipt ||
     receipt.platform !== "win32" ||
     receipt.productVersion !== run.subject.version ||
-    receipt.sourceArtifact.kind !== "portable-zip" ||
-    windowsCommBase(receipt.executablePath) !== "wezterm-gui.exe"
+    receipt.sourceArtifact.kind !== expectedArtifactKind ||
+    windowsCommBase(receipt.executablePath) !== expectedExecutable
   ) {
     return null
   }
@@ -339,13 +356,63 @@ function windowsWeztermIdentityMatch(
   }
 }
 
+/**
+ * Hosted Windows terminals that answer no XTVERSION (Windows Terminal, Alacritty, classic conhost).
+ * Identity requires the ConPTY/console DA1, no XTVERSION reply, and the measured win32 launch receipt.
+ */
+function windowsForbidXtversionIdentityMatch(
+  run: ProtocolIdentitySubject,
+  da1: string,
+  xtversionPayload: string | undefined,
+): MeasuredIdentity | null {
+  if (xtversionPayload) return null
+  const receipt = run.appLaunch
+  if (
+    run.subject.version === "unknown" ||
+    !receipt ||
+    receipt.platform !== "win32" ||
+    receipt.productVersion !== run.subject.version
+  ) {
+    return null
+  }
+  if (run.subject.id === "windows-terminal") {
+    if (
+      receipt.sourceArtifact.kind !== "portable-zip" ||
+      windowsCommBase(receipt.executablePath) !== "windowsterminal.exe"
+    ) {
+      return null
+    }
+  } else if (run.subject.id === "conhost") {
+    if (
+      receipt.sourceArtifact.kind !== "preinstalled-exe" ||
+      windowsCommBase(receipt.executablePath) !== "conhost.exe"
+    ) {
+      return null
+    }
+  } else if (
+    receipt.sourceArtifact.kind !== "portable-exe" ||
+    windowsCommBase(receipt.executablePath) !== "alacritty.exe" ||
+    !receipt.mesaRenderer
+  ) {
+    return null
+  }
+  return {
+    rule: run.subject.id,
+    da1,
+    executable: { version: receipt.productVersion, sha256: receipt.executableSha256 },
+  }
+}
+
 function protocolIdentityMatch(run: ProtocolIdentitySubject): MeasuredIdentity | null {
   const rule = PLACEMENT_IDENTITY_RULES[run.subject.id]
   if (!rule) return null
   if (run.subject.kind !== (rule.subjectKind ?? "term")) return null
   const os = (run.subject.os ?? "").toLowerCase()
   if (run.subject.id === "wezterm" && os.startsWith("win")) {
-    return windowsWeztermIdentityMatch(run, rule)
+    return windowsXtversionIdentityMatch(run, rule, "portable-zip", "wezterm-gui.exe")
+  }
+  if (run.subject.id === "mintty") {
+    return os.startsWith("win") ? windowsXtversionIdentityMatch(run, rule, "preinstalled-exe", "mintty.exe") : null
   }
   const verification = TERMINAL_IDENTITY_RULES[run.subject.id]
     ? verifyTerminalIdentity(run.subject.id, run.rawReplies, run.results)
@@ -381,38 +448,12 @@ function protocolIdentityMatch(run: ProtocolIdentitySubject): MeasuredIdentity |
     return measured === run.subject.version ? { rule: run.subject.id, da1: identity.da1 } : null
   }
   if (rule.forbidXtversion) {
-    // Windows Terminal and Alacritty on Windows do not report XTVERSION. The hosted apparatus
-    // measures the launched executable; identity is its byte-exact version and executable sha256,
-    // plus the pinned Mesa3D renderer receipt on Alacritty.
-    if ((run.subject.id === "windows-terminal" || run.subject.id === "alacritty") && os.startsWith("win")) {
-      const receipt = run.appLaunch
-      if (
-        run.subject.version === "unknown" ||
-        !receipt ||
-        receipt.platform !== "win32" ||
-        receipt.productVersion !== run.subject.version
-      ) {
-        return null
-      }
-      if (run.subject.id === "windows-terminal") {
-        if (
-          receipt.sourceArtifact.kind !== "portable-zip" ||
-          windowsCommBase(receipt.executablePath) !== "windowsterminal.exe"
-        ) {
-          return null
-        }
-      } else if (
-        receipt.sourceArtifact.kind !== "portable-exe" ||
-        windowsCommBase(receipt.executablePath) !== "alacritty.exe" ||
-        !receipt.mesaRenderer
-      ) {
-        return null
-      }
-      return {
-        rule: run.subject.id,
-        da1: identity.da1,
-        executable: { version: receipt.productVersion, sha256: receipt.executableSha256 },
-      }
+    // Windows Terminal, Alacritty, and conhost on Windows do not report XTVERSION.
+    if (
+      (run.subject.id === "windows-terminal" || run.subject.id === "alacritty" || run.subject.id === "conhost") &&
+      os.startsWith("win")
+    ) {
+      return windowsForbidXtversionIdentityMatch(run, identity.da1, identity.xtversionPayload)
     }
     // Linux: a terminal that answers no XTVERSION (alacritty) is attested by the APPARATUS, not by
     // itself. The container launcher runs the launched binary's own --version and exits on a

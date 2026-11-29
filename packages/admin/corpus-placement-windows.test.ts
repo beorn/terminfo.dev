@@ -111,7 +111,33 @@ const weztermLaunch = {
     sha256: "57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4",
   },
 }
-function fixture(app: "windows-terminal" | "alacritty" | "wezterm" = "windows-terminal") {
+const conhostLaunch = {
+  platform: "win32",
+  executablePath: String.raw`C:\Windows\System32\conhost.exe`,
+  productVersion: "10.0.26100.1",
+  executableSha256: "90762b15cdaee050c8df83f06739597f9e38cf7b3f84b8b99e1a7ab48ded3791",
+  sourceArtifact: {
+    kind: "preinstalled-exe",
+    path: String.raw`C:\Windows\System32\conhost.exe`,
+    sha256: "90762b15cdaee050c8df83f06739597f9e38cf7b3f84b8b99e1a7ab48ded3791",
+    imageOS: "fixture",
+    imageVersion: "1",
+  },
+}
+const minttyLaunch = {
+  platform: "win32",
+  executablePath: String.raw`C:\Program Files\Git\usr\bin\mintty.exe`,
+  productVersion: "3.8.3",
+  executableSha256: "c42538dcb59ddc4b46001d50480fb2c5962e957c3022aadc70a8ca0266221ff7",
+  sourceArtifact: {
+    kind: "preinstalled-exe",
+    path: String.raw`C:\Program Files\Git\usr\bin\mintty.exe`,
+    sha256: "c42538dcb59ddc4b46001d50480fb2c5962e957c3022aadc70a8ca0266221ff7",
+    imageOS: "fixture",
+    imageVersion: "1",
+  },
+}
+function fixture(app: "windows-terminal" | "alacritty" | "wezterm" | "conhost" | "mintty" = "windows-terminal") {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-windows-placement-"))
   dirs.push(dir)
   const content = join(dir, "content")
@@ -128,13 +154,28 @@ function fixture(app: "windows-terminal" | "alacritty" | "wezterm" = "windows-te
   const decoded = decodeCollectorDraft(specimenPath, bytes, historical, parsed.sourceRevision)
   if (decoded.kind !== "captured") throw new Error("Windows fixture is not captured")
   const launch = structuredClone(
-    app === "alacritty" ? alacrittyLaunch : app === "wezterm" ? weztermLaunch : windowsLaunch,
+    app === "alacritty"
+      ? alacrittyLaunch
+      : app === "wezterm"
+        ? weztermLaunch
+        : app === "conhost"
+          ? conhostLaunch
+          : app === "mintty"
+            ? minttyLaunch
+            : windowsLaunch,
   )
-  const launchWithMesa: typeof windowsLaunch & { mesaRenderer?: typeof alacrittyLaunch.mesaRenderer; argv?: string[] } =
-    {
-      ...launch,
-      ...(app === "alacritty" ? { mesaRenderer: structuredClone(alacrittyLaunch.mesaRenderer) } : {}),
-    }
+  const launchWithMesa: {
+    platform: string
+    executablePath: string
+    productVersion: string
+    executableSha256: string
+    sourceArtifact: { kind: string; path: string; sha256: string; imageOS?: string; imageVersion?: string }
+    mesaRenderer?: typeof alacrittyLaunch.mesaRenderer
+    argv?: string[]
+  } = {
+    ...launch,
+    ...(app === "alacritty" ? { mesaRenderer: structuredClone(alacrittyLaunch.mesaRenderer) } : {}),
+  }
   // The frozen specimen predates later catalogue rows (OSC 7577/88, #38699; OSC 7501, #38743). A run of the current suite carries every
   // row, so each one the specimen lacks is added as the same Probe to-do the specimen's own rows hold.
   const recorded = new Set(decoded.run.results.map((result) => result.featureId))
@@ -171,9 +212,30 @@ function fixture(app: "windows-terminal" | "alacritty" | "wezterm" = "windows-te
       "\x1b[?61;6;7;22;23;24;28;32;42c\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\"
     run.rawReplies["device.primary-da"] = "\x1b[?61;6;7;22;23;24;28;32;42c"
   }
+  if (app === "conhost") {
+    run.subject = { ...run.subject, id: "conhost", version: "10.0.26100.1" }
+    run.intendedSubject = { ...run.intendedSubject, id: "conhost", version: "10.0.26100.1" }
+    run.rawReplies["collector.xtversion"] = "\x1b[?61;1;6;7;21;22;23;24;28;32;42c"
+    run.rawReplies["device.primary-da"] = "\x1b[?61;1;6;7;21;22;23;24;28;32;42c"
+  }
+  if (app === "mintty") {
+    run.subject = { ...run.subject, id: "mintty", version: "3.8.3" }
+    run.intendedSubject = { ...run.intendedSubject, id: "mintty", version: "3.8.3" }
+    run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c\x1bP>|mintty 3.8.3\x1b\\"
+    run.rawReplies["device.primary-da"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c"
+  }
   const source = join(dir, "run.json")
   const cite = (appLaunch: unknown = launch, runnerOS = "Windows") => {
-    const jobId = app === "alacritty" ? "1005" : app === "wezterm" ? "1007" : "1003"
+    const jobId =
+      app === "alacritty"
+        ? "1005"
+        : app === "wezterm"
+          ? "1007"
+          : app === "conhost"
+            ? "1009"
+            : app === "mintty"
+              ? "1011"
+              : "1003"
     const host = { ...hostedReceipt(jobId), appLaunch }
     host.runner.os = runnerOS
     const bytes = JSON.stringify(host)
@@ -344,6 +406,144 @@ test.each([
     expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const error = fault === "missing-receipt" ? /requires a cited github-hosted-runner/ : /identity-replies-mismatch/
+    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
+    expect(existsSync(join(f.content, "suites"))).toBe(false)
+  }
+})
+
+// Accepted (#39390): classic Windows Console Host (conhost.exe) answers DA1 ?61; with no DCS >|
+// XTVERSION and carries a measured win32 preinstalled-exe receipt whose runner image agrees with
+// host-measured.json (measured on windows-latest, runs 46249710744 & 46253627184).
+test.each([
+  "valid",
+  "wrong-da",
+  "unexpected-xtversion",
+  "wrong-executable",
+  "wrong-artifact-kind",
+  "image-mismatch",
+  "version-mismatch",
+  "non-windows-os",
+  "missing-receipt",
+] as const)("Windows conhost hosted placement: %s", (fault) => {
+  const f = fixture("conhost")
+  if (fault === "wrong-da") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?62;1;2c"
+    f.run.rawReplies["device.primary-da"] = "\x1b[?62;1;2c"
+  }
+  if (fault === "unexpected-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;1;6;7;21;22;23;24;28;32;42c\x1bP>|mintty 3.8.3\x1b\\"
+  }
+  if (fault === "wrong-executable") {
+    f.run.origin.appLaunch.executablePath = String.raw`C:\runner\WindowsTerminal.exe`
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "wrong-artifact-kind") {
+    f.run.origin.appLaunch.sourceArtifact = {
+      kind: "portable-exe",
+      path: String.raw`C:\Windows\System32\conhost.exe`,
+      sha256: f.run.origin.appLaunch.executableSha256,
+    }
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "image-mismatch") {
+    f.run.origin.appLaunch.sourceArtifact.imageVersion = "999"
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "version-mismatch") {
+    f.run.origin.appLaunch.productVersion = "10.0.19041.1"
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "non-windows-os") {
+    f.run.subject.os = "linux"
+    f.run.intendedSubject.os = "linux"
+  }
+  if (fault === "missing-receipt") {
+    delete f.run.rawReplies["collector.disposableOwnership"]
+  }
+  writeFileSync(f.source, JSON.stringify(f.run))
+  if (fault === "valid") {
+    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+  } else {
+    const error =
+      fault === "missing-receipt"
+        ? /requires a cited github-hosted-runner/
+        : fault === "image-mismatch"
+          ? /preinstalled-exe sourceArtifact image.*does not match runner image/
+          : /identity-replies-mismatch/
+    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
+    expect(existsSync(join(f.content, "suites"))).toBe(false)
+  }
+})
+
+// Accepted (#39390): Git for Windows mintty runs Win32 children under ConPTY (DA1 ?61;) while
+// answering XTVERSION "mintty <version>" and carrying a measured win32 preinstalled-exe receipt
+// whose runner image agrees with host-measured.json (measured on windows-latest, run 46253627184).
+test.each([
+  "valid",
+  "wrong-da",
+  "missing-xtversion",
+  "wrong-xtversion",
+  "non-mintty-xtversion",
+  "wrong-executable",
+  "wrong-artifact-kind",
+  "image-mismatch",
+  "version-mismatch",
+  "non-windows-os",
+  "missing-receipt",
+] as const)("Windows mintty hosted placement: %s", (fault) => {
+  const f = fixture("mintty")
+  if (fault === "wrong-da") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?1;2c\x1bP>|mintty 3.8.3\x1b\\"
+    f.run.rawReplies["device.primary-da"] = "\x1b[?1;2c"
+  }
+  if (fault === "missing-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c"
+  }
+  if (fault === "wrong-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c\x1bP>|mintty 9.9.9\x1b\\"
+  }
+  if (fault === "non-mintty-xtversion") {
+    f.run.rawReplies["collector.xtversion"] = "\x1b[?61;6;7;21;22;23;24;28;32;42c\x1bP>|WezTerm 3.8.3\x1b\\"
+  }
+  if (fault === "wrong-executable") {
+    f.run.origin.appLaunch.executablePath = String.raw`C:\Windows\System32\conhost.exe`
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "wrong-artifact-kind") {
+    f.run.origin.appLaunch.sourceArtifact = {
+      kind: "portable-exe",
+      path: String.raw`C:\Program Files\Git\usr\bin\mintty.exe`,
+      sha256: f.run.origin.appLaunch.executableSha256,
+    }
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "image-mismatch") {
+    f.run.origin.appLaunch.sourceArtifact.imageOS = "other-image"
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "version-mismatch") {
+    f.run.origin.appLaunch.productVersion = "3.7.0"
+    f.cite(f.run.origin.appLaunch)
+  }
+  if (fault === "non-windows-os") {
+    f.run.subject.os = "linux"
+    f.run.intendedSubject.os = "linux"
+  }
+  if (fault === "missing-receipt") {
+    delete f.run.rawReplies["collector.disposableOwnership"]
+  }
+  writeFileSync(f.source, JSON.stringify(f.run))
+  if (fault === "valid") {
+    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+  } else {
+    const error =
+      fault === "missing-receipt"
+        ? /requires a cited github-hosted-runner/
+        : fault === "image-mismatch"
+          ? /preinstalled-exe sourceArtifact image.*does not match runner image/
+          : /identity-replies-mismatch/
     expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
     expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
