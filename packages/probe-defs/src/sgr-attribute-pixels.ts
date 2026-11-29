@@ -284,15 +284,40 @@ function partialBelowGlyphs(target: SgrPixels, plain: SgrPixels): { rows: number
   return { rows, groups }
 }
 
-/** Run-length reading of a pattern's marks and gaps, when it carries enough of both to compare. */
-function dashShape(pattern: string): boolean {
+/** One dash-or-dot period as the two underline readers measure it, in whole marks and gaps. */
+interface MarkPeriod {
+  readonly markMean: number
+  readonly gapMean: number
+  /** Coefficient of variation of the marks and of the gaps: a repeating period is near zero. */
+  readonly markSpread: number
+  readonly gapSpread: number
+}
+
+/** A mark at least this long is a dash: dots measure one to two px on every terminal recorded. */
+const DASH_MARK_MIN = 3.5
+/** A mark no longer than this is a dot (measured: wezterm draws dotted as alternating 2 and 4 px marks, mean 3.0). */
+const DOT_MARK_MAX = 3
+/** Gaps this short pack the marks into a dotted line whatever their length (ghostty and cmux alternate 2 and 4). */
+const DOT_GAP_MAX = 1
+/** Above this spread the marks are not one repeating period at all (Terminal.app reads a chaotic row). */
+const PERIOD_SPREAD_MAX = 0.35
+
+/**
+ * Run-length reading of a pattern's marks and gaps, when it carries enough of both to compare.
+ *
+ * The crop cuts the first and last run wherever the screenshot happened to start and stop: Alacritty's
+ * four-pixel dash reads `+2` at both edges, which dragged the mean under any whole-mark floor. Dropping
+ * the two boundary runs measures the period from whole marks instead of from the frame's own edge.
+ */
+function markPeriod(pattern: string): MarkPeriod | null {
   const runs = [...pattern.matchAll(/([+-])(\d+)/g)].map((match) => ({
     on: match[1] === "+",
     length: Number(match[2]),
   }))
-  const marks = runs.filter((run) => run.on).map((run) => run.length)
-  const gaps = runs.filter((run) => !run.on).map((run) => run.length)
-  if (marks.length < 4 || gaps.length < 3) return false
+  const whole = runs.length > 2 ? runs.slice(1, -1) : runs
+  const marks = whole.filter((run) => run.on).map((run) => run.length)
+  const gaps = whole.filter((run) => !run.on).map((run) => run.length)
+  if (marks.length < 3 || gaps.length < 2) return null
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
   const deviation = (values: number[]) => {
     const average = mean(values)
@@ -300,7 +325,35 @@ function dashShape(pattern: string): boolean {
   }
   const markMean = mean(marks)
   const gapMean = mean(gaps)
-  return markMean >= 4 && deviation(marks) / markMean <= 0.2 && deviation(gaps) / gapMean <= 0.25
+  return { markMean, gapMean, markSpread: deviation(marks) / markMean, gapSpread: deviation(gaps) / gapMean }
+}
+
+/**
+ * A dash pattern: marks long enough to be dashes, in one repeating period, at whatever duty cycle the
+ * terminal chose (measured: Alacritty 4 on / 5 off, VSCode 5 on / 2 off, kitty 8 on / 5 off).
+ */
+function dashShape(period: MarkPeriod | null): period is MarkPeriod {
+  return (
+    period !== null &&
+    period.markMean >= DASH_MARK_MIN &&
+    period.markSpread <= PERIOD_SPREAD_MAX &&
+    period.gapSpread <= PERIOD_SPREAD_MAX
+  )
+}
+
+/**
+ * A dot pattern: marks too short to be dashes, and either dot-length marks or marks packed together
+ * with no real gap. Long marks are never dots, however irregular, so the two readers cannot both claim
+ * one row.
+ */
+function dotShape(period: MarkPeriod | null): period is MarkPeriod {
+  if (period === null || period.markMean >= DASH_MARK_MIN) return false
+  return period.markMean <= DOT_MARK_MAX || period.gapMean <= DOT_GAP_MAX
+}
+
+/** The measured period, written into a verdict's note so the row carries its own evidence. */
+function describePeriod(period: MarkPeriod): string {
+  return `marks ${period.markMean.toFixed(1)} px, gaps ${period.gapMean.toFixed(1)} px`
 }
 
 const drewNothing: SgrPixelVerdict = { status: "unsupported", note: "drew nothing for this SGR" }
@@ -415,13 +468,23 @@ export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
   if (groups.length !== 1) {
     return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dot pattern measured` }
   }
-  if (dashShape(target.pattern)) {
+  const period = markPeriod(target.pattern)
+  if (dashShape(period)) {
+    return { status: "probe-todo", note: `the pattern is a regular dash period (${describePeriod(period)}), not dots` }
+  }
+  if (dotShape(period)) {
     return {
-      status: "probe-todo",
-      note: "the pattern is a regular long-dash period, which this reader cannot separate from dashed",
+      status: "supported",
+      note: `one partial row below the glyphs with a dot pattern (${describePeriod(period)})`,
     }
   }
-  return { status: "supported", note: "one partial row below the glyphs with a dot pattern" }
+  return {
+    status: "probe-todo",
+    note:
+      period === null
+        ? "the pattern carries too few marks and gaps to read as a dot period"
+        : `the pattern is neither dot-length nor packed (${describePeriod(period)})`,
+  }
 }
 
 export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
@@ -436,12 +499,22 @@ export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
   if (groups.length !== 1) {
     return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dash pattern measured` }
   }
-  if (dashShape(target.pattern)) {
-    return { status: "supported", note: "one partial row below the glyphs with a regular dash period" }
+  const period = markPeriod(target.pattern)
+  if (dashShape(period)) {
+    return {
+      status: "supported",
+      note: `one partial row below the glyphs with a regular dash period (${describePeriod(period)})`,
+    }
+  }
+  if (dotShape(period)) {
+    return { status: "probe-todo", note: `the pattern is a dot period (${describePeriod(period)}), not dashes` }
   }
   return {
     status: "probe-todo",
-    note: "the pattern is irregular short marks, which this reader cannot separate from dotted",
+    note:
+      period === null
+        ? "the pattern carries too few marks and gaps to read as a dash period"
+        : `the pattern is not one repeating mark period (${describePeriod(period)}, spread ${period.markSpread.toFixed(2)}/${period.gapSpread.toFixed(2)})`,
   }
 }
 
