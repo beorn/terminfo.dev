@@ -53,6 +53,47 @@ test("the Windows workflow admits ConEmu only as an isolated qualification", () 
   expect(runInNewContext(qualify!, context)).toBe(true)
 })
 
+test("Windows qualifications upload only encrypted evidence, even when the qualification fails", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as {
+    id?: string
+    if?: string
+    uses?: string
+    with?: Record<string, string>
+  }[]
+  const uploads = steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+  const seal = steps.find((step) => step.id === "seal-qualification")
+  const qualificationPath = "${{ runner.temp }}/qualification-sealed/evidence.zip.age"
+  const measurementPath = "${{ runner.temp }}/measurement-artifacts"
+  const context = (id: string, outcome: string) => ({
+    matrix: { id },
+    steps: { "seal-qualification": { outcome } },
+    always: () => true,
+  })
+  const evaluate = (condition: string | undefined, values: ReturnType<typeof context>) =>
+    condition === undefined || runInNewContext(condition.replaceAll("steps.seal-qualification", 'steps["seal-qualification"]'), values)
+
+  for (const app of ["vscode", "tabby", "conemu"]) {
+    const matchingUploads = (outcome: string) => uploads.filter((step) => evaluate(step.if, context(app, outcome)))
+    expect(matchingUploads("success").map((step) => step.with?.path)).toEqual([qualificationPath])
+    expect(matchingUploads("failure")).toEqual([])
+    expect(matchingUploads("skipped")).toEqual([])
+    expect(seal?.if, "encryption runs even if the qualification step failed").toContain("always()")
+    expect(evaluate(seal?.if, context(app, "skipped"))).toBe(true)
+  }
+
+  for (const app of ["windows-terminal", "alacritty", "wezterm", "conhost", "mintty"]) {
+    const values = context(app, "skipped")
+    const matchingUploads = uploads.filter((step) => evaluate(step.if, values))
+    expect(matchingUploads.map((step) => step.with?.path)).toEqual([measurementPath])
+    expect(evaluate(seal?.if, values)).toBe(false)
+  }
+  for (const upload of uploads) {
+    expect(upload.with?.["if-no-files-found"]).toBe("error")
+    expect(upload.with?.["retention-days"]).toBeUndefined()
+  }
+})
+
 // #33321: macOS Bash 3.2 failed on unmatched apostrophes in command-substitution JS comments.
 // Paired quotes in ITERM_STARTUP already worked; this checks comment-local imbalance, not all quotes.
 // Local Bash 5 accepts the broken comments, so syntax-only checks here missed the hosted failure.

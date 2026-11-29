@@ -359,6 +359,23 @@ alone never writes to `content/probes-apps/`; placement is an explicit step on a
 4. If the placement commit was created off an older `collectorRevision`, merge it into `origin/main` with `origin/main` as the first parent (`git checkout -B <branch> origin/main && git merge --no-ff <placement-sha>`) so the submodule gitlink advances cleanly without a first-parent gap.
 5. Run `bun scripts/validate.ts` (must exit 0 with 0 errors) and submit the dev-repo gitlink update through the merge queue. Landing in `content/probes-apps/` updates the repo corpus only; site publication remains gated on explicit operator GO.
 
+### Retrieving Windows qualification evidence
+
+VS Code, Tabby and ConEmu qualification rows upload `evidence.zip.age` in the same named
+Actions artifact. The workflow requires a native age public recipient in the repository
+variable `TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT`. The matching private identity stays in
+the collector's custody directory with mode `0600`. For a successful or failed qualification
+with an artifact, download and decrypt it from a private directory with `umask 077`:
+
+```sh
+gh run download <run_id> -R beorn/terminfo.dev -n win32-<app>-<run_id>-<attempt> -D <private-dir>
+age --decrypt --identity <custody-identity> --output <private-dir>/evidence.zip <private-dir>/evidence.zip.age
+unzip -t <private-dir>/evidence.zip
+```
+
+Inspect the recovered diagnostics and frames in that directory. Qualification evidence
+has its own checks and remains outside corpus placement.
+
 ## Windows console reads: ordering is not GUI paint
 
 The existing [text adapter](../packages/terminfo.dev/src/serve.ts) installs only with an owned

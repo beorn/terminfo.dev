@@ -441,9 +441,52 @@ jobs:
           bun packages/admin/src/windows-app-qualification.ts "$APP_ID" "$APP" "$OUT"
 
       - name: Upload the receipt beside the exact collected run
-        if: always()
+        if: always() && matrix.id != 'vscode' && matrix.id != 'tabby' && matrix.id != 'conemu'
         uses: actions/upload-artifact@v4
         with:
           name: win32-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/measurement-artifacts
+          if-no-files-found: error
+
+      - name: Encrypt Windows qualification evidence
+        id: seal-qualification
+        if: always() && (matrix.id == 'vscode' || matrix.id == 'tabby' || matrix.id == 'conemu')
+        shell: pwsh
+        env:
+          QUALIFICATION_RECIPIENT: ${{ vars.TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT }}
+          GH_TOKEN: ""
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $recipient = $env:QUALIFICATION_RECIPIENT
+          if ($recipient -cnotmatch '^age1[0-9a-z]{58}$') {
+            throw 'Configure TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT with one native age public recipient.'
+          }
+          $staging = Join-Path $env:RUNNER_TEMP 'qualification-sealed'
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          $release = Join-Path $staging 'age-release.zip'
+          Invoke-WebRequest 'https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-windows-amd64.zip' -OutFile $release
+          $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $release).Hash
+          if ($digest -ne 'f48d8f8f9ebe903ab5027ed067652f2cc1db94bc206976430133b905dcd8e8c7') {
+            throw 'The pinned Windows age archive failed SHA-256 verification.'
+          }
+          Expand-Archive -LiteralPath $release -DestinationPath $staging
+          $source = Join-Path $env:RUNNER_TEMP 'measurement-artifacts'
+          $plain = Join-Path $staging 'evidence.zip'
+          $sealed = Join-Path $staging 'evidence.zip.age'
+          try {
+            Compress-Archive -Path (Join-Path $source '*') -DestinationPath $plain
+            & (Join-Path $staging 'age/age.exe') --encrypt --recipient $recipient --output $sealed $plain
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $sealed -PathType Leaf)) {
+              throw 'age did not produce an encrypted qualification archive.'
+            }
+          } finally {
+            if (Test-Path -LiteralPath $plain) { Remove-Item -LiteralPath $plain }
+          }
+
+      - name: Upload the encrypted Windows qualification evidence
+        if: always() && steps.seal-qualification.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: win32-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification-sealed/evidence.zip.age
           if-no-files-found: error
