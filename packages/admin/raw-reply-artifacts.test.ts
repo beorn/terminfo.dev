@@ -3,17 +3,23 @@
  *
  * @failure  a stored run reads back with a changed, empty or silently missing raw reply, or its sha256 changes
  * @level    l1
- * @consumer #39385 terminfo place and the corpus loader: the 108 MB tmux 3.8 Linux run for #34566
+ * @consumer #39385 terminfo place and the corpus loader: the 108 MB tmux 3.8 Linux run for #34566, read in a default
+ *           work environment that leaves content/artifacts out (#39414)
  * @testonly none
  */
 import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expect, test } from "vitest"
 import {
   RAW_REPLY_ARTIFACT_MIN_BYTES,
+  RAW_REPLY_DIR,
   externalizeRawReplies,
   rawReplyArtifactReference,
   resolveRawReplyArtifacts,
 } from "./raw-reply-artifacts.ts"
+import { readStoredRunText } from "./corpus-placement.ts"
 
 const big = (seed: string) => `${seed}\u001b[2J "quoted" \\ ${"x".repeat(RAW_REPLY_ARTIFACT_MIN_BYTES)}`
 
@@ -72,4 +78,20 @@ test("an artifact whose bytes do not hash to its name is refused", () => {
   expect(() => resolveRawReplyArtifacts("run.json", stored.text, () => Buffer.from('"changed"'))).toThrow(
     `rawReplies artifact ${sha}.txt hashes to`,
   )
+})
+
+test("a stored run reads from content/raw-replies with no content/artifacts, as a default work environment has it (#39414)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "raw-replies-"))
+  try {
+    const text = runText({ "a.callLog": big("a") })
+    const stored = externalizeRawReplies("run.json", text)
+    mkdirSync(join(dir, "probes-mux"))
+    mkdirSync(join(dir, RAW_REPLY_DIR))
+    for (const { sha256, bytes } of stored.artifacts) writeFileSync(join(dir, RAW_REPLY_DIR, `${sha256}.txt`), bytes)
+    writeFileSync(join(dir, "probes-mux", "run.json"), stored.text)
+    expect(existsSync(join(dir, "artifacts"))).toBe(false)
+    expect(readStoredRunText(join(dir, "probes-mux", "run.json"), dir)).toBe(text)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

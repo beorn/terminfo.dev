@@ -2,7 +2,7 @@
  * Large raw replies stored as content-addressed text snapshots (#39385, @cto GO cd362ce2).
  *
  * A placed run keeps every rawReplies string inline except those whose JSON literal is longer than
- * RAW_REPLY_ARTIFACT_MIN_BYTES: placement moves that literal's exact bytes into `artifacts/<sha256>.txt` and leaves
+ * RAW_REPLY_ARTIFACT_MIN_BYTES: placement moves that literal's exact bytes into `raw-replies/<sha256>.txt` and leaves
  * the reference form `{"artifact":"<sha256>"}` in its place. Reading a stored run puts every literal back before
  * anything parses it, so the resolved text is byte-identical to the collected run and its sha256 is unchanged.
  *
@@ -13,6 +13,12 @@ import { createHash } from "node:crypto"
 
 /** A rawReplies string whose JSON literal is longer than this moves to an artifact; shorter ones stay inline. */
 export const RAW_REPLY_ARTIFACT_MIN_BYTES = 256 * 1024
+
+/**
+ * Where the snapshots live under content/ (#39414): beside the runs, not in content/artifacts. A default work
+ * environment leaves the 3.2 GiB screenshot store out (.yrd.yml, #39162), and a run must stay readable there.
+ */
+export const RAW_REPLY_DIR = "raw-replies"
 
 const REFERENCE = /\{"artifact":"([0-9a-f]{64})"\}/g
 const REFERENCE_PREFIX = '{"artifact":"'

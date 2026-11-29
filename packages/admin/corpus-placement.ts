@@ -29,7 +29,7 @@ import { parseLinuxClipboardReceipt } from "../terminfo.dev/src/linux-clipboard.
 import { loadFeatures } from "@terminfo/catalog"
 
 import { outerLaunchMismatch } from "./src/outer-launch.ts"
-import { externalizeRawReplies, resolveRawReplyArtifacts } from "./raw-reply-artifacts.ts"
+import { RAW_REPLY_DIR, externalizeRawReplies, resolveRawReplyArtifacts } from "./raw-reply-artifacts.ts"
 import {
   bindReceiptToRun,
   HOSTED_IDENTITY_SOURCES,
@@ -68,7 +68,7 @@ const RUNS_PER_COLLECTION = 5
  */
 export function readStoredRunText(path: string, contentDir: string): string {
   return resolveRawReplyArtifacts(path, readFileSync(path, "utf8"), (sha256) => {
-    const artifact = join(contentDir, "artifacts", `${sha256}.txt`)
+    const artifact = join(contentDir, RAW_REPLY_DIR, `${sha256}.txt`)
     return existsSync(artifact) ? readFileSync(artifact) : undefined
   })
 }
@@ -764,7 +764,7 @@ export function prepareCollectedRun(
   // Large raw replies become text snapshots; the size backstop judges what is actually stored (#39385).
   const stored = externalizeRawReplies(source, text)
   for (const { sha256, bytes: literal } of stored.artifacts) {
-    const artifact = join(contentDir, "artifacts", `${sha256}.txt`)
+    const artifact = join(contentDir, RAW_REPLY_DIR, `${sha256}.txt`)
     preflightDestination(artifact, literal, "raw-reply text snapshot")
     artifacts.push({ destination: artifact, bytes: literal })
   }
