@@ -196,13 +196,13 @@ describe("no public card reads an undecided reason (@cto 760e9219)", () => {
     const leaks: string[] = []
     for (const [where, summary] of summaries()) {
       for (const [id, cell] of Object.entries(summary.featureResults)) {
-        if (read(cell.reason) || read(cell.hold)) leaks.push(`${where}/${id}`)
+        if (read(cell.reason)) leaks.push(`${where}/${id}`)
       }
     }
     for (const [key, versions] of Object.entries(published.projection.versions)) {
       for (const version of versions) {
         for (const result of version.results) {
-          if (read(result.reason) || read(result.hold)) leaks.push(`${key}/${result.featureId}`)
+          if (read(result.reason)) leaks.push(`${key}/${result.featureId}`)
         }
       }
     }

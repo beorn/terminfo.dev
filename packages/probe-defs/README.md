@@ -145,7 +145,7 @@ uses OSC 116's tektronix-background warning as its independent control. Only the
 `resetting` warning counts; a `reporting` query warning does not. Without the target warning,
 the existing no-setup result stands; a failed control is PROBE INVALID. Kitty retains its unknown-OSC controls.
 
-The five probe-result labels are Supported, Unsupported, Untestable, PROBE TODO and PROBE INVALID. Their code values are `supported`, `unsupported`, `untestable`, `probe-todo` and `probe-invalid`. Immutable stored runs retain their original `test-todo` and `test-failure` words; the run reader decodes those as `probe-todo` and `probe-invalid` without rewriting the stored bytes. A missing same-run control is a reason under PROBE TODO, not an additional status.
+The six probe-result labels are Supported, Unsupported, Untestable, PROBE TODO, PROBE INVALID and PROBE CONFLICT. Their code values are `supported`, `unsupported`, `untestable`, `probe-todo`, `probe-invalid` and `probe-conflict`. Immutable stored runs retain their original `test-todo` and `test-failure` words; the run reader decodes those as `probe-todo` and `probe-invalid` without rewriting the stored bytes. A missing same-run control is a reason under PROBE TODO, not an additional status.
 
 The OSC22 image arm uses the existing owned Linux capture and input adapters only for xterm411 and
 WezTerm0-unstable-2026-10-10. Their pre-batch measured XTVERSION selects the exact tuple in the
@@ -1375,7 +1375,7 @@ The headless collector keeps the existing typed query outcome in its private que
 fresh-CPR selection uses those facts together with an Unsupported query-reply result,
 independently of the human explanation. Conclusive observations carry no unknown-cause reason.
 
-Observation outcomes are `supported`, `unsupported`, `inconclusive` and `error`. Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-todo` and `probe-invalid`.
+Observation outcomes are `supported`, `unsupported`, `inconclusive` and `error`. Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-todo`, `probe-invalid` and `probe-conflict`.
 
 The Kitty 0.49.2 Linux App prompt reader uses the launch's private Unix socket and
 collector window ID. `kitten @ ls` must identify that collector and supply prompt,

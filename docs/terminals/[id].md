@@ -57,15 +57,8 @@ function featureNote(id) {
   return result?.reason || ''
 }
 // #37761: the shared bar, popover and result list. A popover or list row names the feature, links to its result and,
-// unless Supported, carries the selected run's own reason; a Differs row names the contexts that disagreed and their
-// grades, so a colour alone never says what disagreed (@cto c3c2f885 condition 3).
+// unless Supported, carries the selected run's own reason.
 const facts = rowFacts(data)
-function differsNote(selection, id) {
-  const result = selection && 'featureResults' in selection ? selection.featureResults[id] : undefined
-  return result?.joined?.status === 'differs-by-context'
-    ? result.joined.from.map(from => contextLabel(from.context) + ' ' + from.status).join(' vs ')
-    : undefined
-}
 function describeIn(selection) {
   return (featureId, category) => ({
     id: featureId,
@@ -73,7 +66,7 @@ function describeIn(selection) {
     href: facts.featureHref(featureId),
     note: category === 'supported' || category === 'no-result'
       ? undefined
-      : category === 'differs-by-context' ? differsNote(selection, featureId) : publicResultFor(selection, featureId)?.reason || undefined,
+      : publicResultFor(selection, featureId)?.reason || undefined,
   })
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
@@ -87,7 +80,7 @@ function featureRows(features) {
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,
       tone: category.style,
-      note: category.id === 'differs-by-context' ? differsNote(selectedRun.value, f.id) : featureNote(f.id) || undefined,
+      note: featureNote(f.id) || undefined,
     }
   })
 }

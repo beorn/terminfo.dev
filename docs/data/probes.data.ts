@@ -92,8 +92,8 @@ export interface ProbeData {
   /** category -> FeatureResult[] */
   categories: Record<string, FeatureResult[]>
   /**
-   * Current terminal id -> feature id -> the published (decided) feature status, which may read differs-by-context. A
-   * feature with no decided result is absent (#37341 Q1).
+   * Current terminal id -> feature id -> the published (decided) feature status (`supported`, `unsupported`,
+   * `untestable`, or `app-only`). A feature with no decided result is absent (#37341 Q1).
    */
   results: Record<string, Record<string, AppCellStatus>>
   /** backend name -> feature id -> published reason */
