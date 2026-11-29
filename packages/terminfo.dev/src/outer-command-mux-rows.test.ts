@@ -60,6 +60,9 @@ const ROWS = [
 
 const CONTROL = /^\u001b\]2;(tdv-title-[0-9a-f]{24})\u001b\\$/
 
+// #30932 AC1 made TermProbeSource.randomUUID required; every fake source below draws its nonces through it.
+const randomUUID = () => globalThis.crypto.randomUUID()
+
 /** The one forwarding control this arm wrote, as the outer record line it produces. */
 function controlLine(writes: string[]): string {
   const nonces = writes.flatMap((text) => CONTROL.exec(text)?.[1] ?? [])
@@ -74,7 +77,7 @@ function withControl(record: string, writes: string[]): string {
 
 async function muxArm(definition: { id: string; term?: unknown }, mux: "tmux" | "screen") {
   const writes: string[] = []
-  const source = { kind: "live", cols: 80, rows: 24, mux, write: (text: string) => void writes.push(text) }
+  const source = { kind: "live", cols: 80, rows: 24, mux, write: (text: string) => void writes.push(text), randomUUID }
   const log = createCallLog()
   const session = withCallLog(source as unknown as TermProbeSource, { mode: "record", log })
   const result = await (definition.term as (ctx: TermProbeSource) => Promise<{ criterionBranch?: string }>)(
@@ -160,6 +163,7 @@ test.each(ROWS)("%s: the wrapper leaves a Screen callback alone and only swaps t
     rows: 24,
     mux: "screen",
     write: (text: string) => void screenWrites.push(text),
+    randomUUID,
   } as unknown as TermProbeSource)
   expect(seen).toEqual(["screen"])
   expect(screenWrites).toEqual([])
@@ -171,6 +175,7 @@ test.each(ROWS)("%s: the wrapper leaves a Screen callback alone and only swaps t
     cols: 80,
     rows: 24,
     write: (text: string) => void directWrites.push(text),
+    randomUUID,
   } as unknown as TermProbeSource)
   expect(seen).toEqual(["screen", undefined])
   expect(directWrites).toEqual([])
@@ -183,6 +188,7 @@ test.each(ROWS)("%s: the wrapper leaves a Screen callback alone and only swaps t
     rows: 24,
     mux: "tmux",
     write: (text: string) => void tmuxWrites.push(text),
+    randomUUID,
   } as unknown as TermProbeSource)
   expect(seen).toEqual(["screen", undefined])
   expect(tmuxWrites).toHaveLength(2)
@@ -246,6 +252,7 @@ test("editing.decrqcra keeps its own callback on Screen", async () => {
     rows: 24,
     mux: "screen",
     write: (text: string) => void writes.push(text),
+    randomUUID,
   } as unknown as TermProbeSource)
   expect(seen).toEqual(["screen"])
   expect(writes).toEqual([])
@@ -424,6 +431,7 @@ test.each(ROWS)("%s: on Screen the collector's outer-command grade is never invo
     rows: 24,
     mux: "screen",
     write: (text: string) => void writes.push(text),
+    randomUUID,
   } as unknown as TermProbeSource)
   expect(writes).toEqual([])
   if (

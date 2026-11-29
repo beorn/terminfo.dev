@@ -222,6 +222,8 @@ export type ProbeCapture = (checkpoint: {
   role: ObservationFrame["role"]
   label: string
   restoreAfterPaint?: CaptureRequest["restoreAfterPaint"]
+  /** Bytes the collector writes once while its settle runs (#33204, @cto 14ecc7a0); never a probe-side timer. */
+  duringSettle?: CaptureRequest["duringSettle"]
   /** The cell-aligned region to digest; the collector maps it to window pixels itself. */
   cells?: CaptureCells
   /** A second cell-aligned region digested from the same captured image, beside `cells`. */
@@ -571,6 +573,8 @@ async function runProbeBatchInRun(
     capture?: ProbeCapture
     /** The pixel adapter's fixed wait before it reads the screen, when it declares one (#33032). */
     captureSettleMs?: number
+    /** #33204: this adapter writes a request's duringSettle bytes inside its own settle. */
+    captureDuringSettle?: true
     /** What the installed adapter reads; a text adapter is honest even where pixel geometry was
      * refused, so it is installed regardless of `captureGeometryRefusal`. */
     captureKind?: "pixels" | "text-cells"
@@ -1658,6 +1662,7 @@ async function runProbeBatchInRun(
     // A run-level fact, set for every row whether or not this row gets the adapter: a row may state
     // what no capture in this run can see (#33032).
     if (options.captureSettleMs !== undefined) probeSource.captureSettleMs = options.captureSettleMs
+    if (options.captureDuringSettle !== undefined) probeSource.captureDuringSettle = options.captureDuringSettle
     // 34675: the run's own capture kind, beside the row's adapter, so a refusal is attributed only on a pixel run.
     probeSource.runCaptureKind = options.captureKind ?? "pixels"
     // A text run hands its adapter to the region readback alone: it is the one consumer whose

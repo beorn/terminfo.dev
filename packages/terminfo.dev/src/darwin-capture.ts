@@ -283,6 +283,18 @@ interface ScreencaptureAttempt {
 }
 
 /** One screenshot per request. Paint currency belongs to the collector's witness, not this adapter. */
+/**
+ * #33204 (@cto 14ecc7a0 item B): a capture request's duringSettle bytes are written by the CAPTURE ADAPTER
+ * inside its own settle, from a writer that reaches the owned terminal. This route has no such writer, so
+ * the field is refused BY NAME rather than ignored: a probe that asked for the write must be told its read
+ * carried no write, or it would grade a hold that was never painted.
+ */
+export function duringSettleRefused(label: string): Error {
+  return new Error(
+    `${label}: duringSettle is not supported by this capture route; it has no terminal writer inside the capture settle, so the field is refused rather than ignored`,
+  )
+}
+
 export async function createDarwinCapture(
   directory: string,
   {
@@ -526,10 +538,12 @@ export async function createDarwinCapture(
     return { source, png, decoded, trace }
   }
   const capture = async (checkpoint: Parameters<ProbeCapture>[0], origin: NamedTextOrigin | OriginResolver) => {
+    if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     const acquired = await acquire(checkpoint.featureId)
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
+    if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     const { source, png, decoded, trace } = await acquire(checkpoint.featureId, deadline)
     const result = await finishCapture({
       directory,
@@ -553,7 +567,7 @@ export async function createDarwinCapture(
     }
     return current.name.value
   }
-  return { capture, captureRaw, installCensus, readTitle }
+  return { capture, captureRaw, installCensus, readTitle, writesDuringSettle: false }
 }
 
 /**

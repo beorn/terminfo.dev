@@ -15,6 +15,7 @@ import {
   peakBreachMessage,
   peakCeilingBytes,
   phasePeaksMessage,
+  installBundleCloseHook,
   installRenderPhaseHook,
   startPeakGuard,
 } from "./build-peak-guard.ts"
@@ -247,6 +248,28 @@ describe("installRenderPhaseHook", () => {
     expect(config.transformHtml).toBe(own)
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toMatch(/stays `bundles`/)
+  })
+})
+
+describe("installBundleCloseHook", () => {
+  it("collects garbage and names a phase at each bundle close, keeping the config's own plugins", () => {
+    const phases: string[] = []
+    let collections = 0
+    const own = { name: "site-own" }
+    const config: { vite?: { plugins?: unknown[] } } = { vite: { plugins: [own] } }
+    installBundleCloseHook(config, { phase: (label) => phases.push(label) }, () => collections++)
+    expect(config.vite?.plugins?.[0]).toBe(own)
+    const hook = config.vite?.plugins?.[1] as { closeBundle: () => void }
+    hook.closeBundle()
+    hook.closeBundle()
+    expect(collections).toBe(2)
+    expect(phases).toEqual(["bundles (1 closed)", "bundles (2 closed)"])
+  })
+
+  it("adds the vite plugin list when the site config has none", () => {
+    const config: { vite?: { plugins?: unknown[] } } = {}
+    installBundleCloseHook(config, { phase: () => {} }, () => {})
+    expect(config.vite?.plugins).toHaveLength(1)
   })
 })
 

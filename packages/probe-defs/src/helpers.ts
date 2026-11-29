@@ -2403,6 +2403,10 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     rgb: sentinel.rgb,
     form: sentinel.form,
     declaredFlushMs: flushMs,
+    // #33204: which arm produced these frames. `duringSettle` means the run's own capture adapter wrote the
+    // held marker and paint inside its settle, so `reads.held.requestedMs` is the closest probe-side fact.
+    arm: ctx.captureDuringSettle === true ? ("adapter-during-settle" as const) : ("probe-write" as const),
+    captureSettleMs: ctx.captureSettleMs ?? null,
     captureFloorMs: null as number | null,
     writes,
     markerWrites,
@@ -2422,13 +2426,19 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     changedPixels: number | undefined
     frame: ObservationFrame
   }
-  const read = async (phase: string, extra?: { windowComparison?: { against?: string } }): Promise<Read | string> => {
+  const read = async (
+    phase: string,
+    extra?: { windowComparison?: { against?: string }; duringSettle?: string },
+  ): Promise<Read | string> => {
     const requestedMs = elapsed()
     const frame = await capture({
       role: phase === "held" ? "target" : "control",
       label: `synchronized-output ${phase}`,
       locate: { rgb: sentinel.rgb },
       ...(extra?.windowComparison === undefined ? {} : { windowComparison: extra.windowComparison }),
+      // #33204 (@cto 14ecc7a0 item B): the adapter writes these bytes once, inside its own settle, so
+      // the read that follows is at least that settle after them. A probe-side write cannot do this.
+      ...(extra?.duringSettle === undefined ? {} : { duringSettle: extra.duringSettle }),
     })
     const returnedMs = elapsed()
     if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
@@ -2441,6 +2451,12 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   type Measured =
     | { kind: "held"; control: Read; controlAt: number; heldMs: number; floorMs: number }
     | { kind: "early"; seenAfterMs: number; floorMs: number; ref: string }
+  // #33204 (@cto 14ecc7a0 item B): where the run's adapter writes a request's duringSettle bytes, the
+  // marker and the paint travel with the READ, and the adapter writes them at the start of its own
+  // settle - so the frame is taken at least the settle after the write, by construction. Where it
+  // cannot, the probe writes them itself and this run's capture floor decides what an appearance means.
+  const adapterWrites = ctx.captureDuringSettle === true
+  const settleMs = ctx.captureSettleMs
   const measured = await (async (): Promise<Measured | string> => {
     const baseline = await read("baseline")
     if (typeof baseline === "string") return baseline
@@ -2467,15 +2483,43 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     // can only be seen by a read that starts inside the window, so the floor decides what an appearance means.
     const floorMs = control.returnedMs - controlAt
     evidence.captureFloorMs = floorMs
-    const heldAt = write("held", `${beginMarker}${paint}`)
-    markerWrites.push({ atMs: heldAt, kind: "hold-write" })
+    let heldAt = 0
     let heldMs = 0
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const held = await read("held", { windowComparison: { against: controlRef } })
+      let held: Read | string
+      if (adapterWrites) {
+        held = await read("held", {
+          windowComparison: { against: controlRef },
+          ...(attempt === 1 ? { duringSettle: `${beginMarker}${paint}` } : {}),
+        })
+        if (attempt === 1) {
+          // The write is the adapter's, inside the settle this read waits out: the request time is the
+          // closest fact the probe holds, and the adapter's own trace carries the write's offset.
+          heldAt = typeof held === "string" ? 0 : held.requestedMs
+          markerWrites.push({ atMs: heldAt, kind: "hold-write" })
+        }
+      } else {
+        if (attempt === 1) {
+          heldAt = write("held", `${beginMarker}${paint}`)
+          markerWrites.push({ atMs: heldAt, kind: "hold-write" })
+        }
+        held = await read("held", { windowComparison: { against: controlRef } })
+      }
       if (typeof held === "string") return held
       heldMs = held.returnedMs - heldAt
       if (held.located !== null) {
         const seenAfterMs = held.requestedMs - heldAt
+        if (adapterWrites) {
+          // The paint landed before a read that began no earlier than the settle after the adapter's own
+          // write; this frame cannot say when the terminal released it, so the row stays open with its
+          // numbers. Stating a negative needs a same-run terminal that HOLDS (@cto 14ecc7a0).
+          return (
+            `synchronized-output held window unresolved at this cadence: the paint after DECSET 2026 showed on a read ` +
+            `requested ${seenAfterMs} ms after the adapter wrote it inside its ${String(settleMs)} ms settle against the ` +
+            `declared ${flushMs} ms flush timeout, so this frame cannot place the paint inside the window; a negative ` +
+            `needs a same-run terminal whose paint stays off screen`
+          )
+        }
         if (floorMs >= flushMs) {
           return (
             `synchronized-output held window unreadable at this cadence: the paint after DECSET 2026 showed on a read ` +
@@ -2550,10 +2594,25 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       response,
     )
   }
+  // #33204 (@cto 14ecc7a0 item B): with the adapter writing the marker and the paint inside its own
+  // settle, the absence of the paint on both held reads proves the hold lasted at least that settle - but
+  // only a settle at or past the declared timeout proves the terminal held LONGER than it documents.
+  // A run whose settle is shorter than the timeout keeps its numbers and stays open.
+  if (adapterWrites && (settleMs === undefined || settleMs < flushMs)) {
+    return open(
+      `synchronized-output held window unresolved: the paint stayed off screen across two reads taken no earlier than ` +
+        `the run's ${String(settleMs)} ms capture settle after the adapter wrote it, and that settle is shorter than the ` +
+        `declared ${flushMs} ms flush timeout, so the hold is not proven to outlast the timeout`,
+      response,
+    )
+  }
   const { control, controlAt, heldMs, floorMs } = measured
   const note =
     `synchronized-output held window observed: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
-    `the held paint stayed off screen for ${heldMs} ms across two reads (this run's capture floor ${floorMs} ms), ` +
+    (adapterWrites
+      ? `the adapter wrote the held marker and paint inside its own ${String(settleMs)} ms settle and the paint stayed off ` +
+        `screen for ${heldMs} ms across two reads, `
+      : `the held paint stayed off screen for ${heldMs} ms across two reads (this run's capture floor ${floorMs} ms), `) +
     `and DECRST 2026 showed it pixel-identical to the control; declared flush timeout ${flushMs} ms; ` +
     "tearing and scroll cadence unmeasured"
   const observed = JSON.stringify(response)

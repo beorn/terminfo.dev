@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { ProbeCapture } from "./probes/unified.ts"
+import { writeTTY } from "./tty.ts"
 
 export interface LiveExecutable {
   path: string
@@ -331,7 +332,11 @@ export async function createLinuxCapture(
   }
   /** How many times one labelled acquisition has been asked for, so a retry is visible as one. */
   const attempts = new Map<string, number>()
-  const acquire = async (featureId: string, deadline?: number, identity?: { role: string; label: string }) => {
+  const acquire = async (
+    featureId: string,
+    deadline?: number,
+    identity?: { role: string; label: string; duringSettle?: string },
+  ) => {
     const phaseStart = performance.now()
     let phase = phaseStart
     const mark = () => {
@@ -350,10 +355,26 @@ export async function createLinuxCapture(
         `Capture window ${windowId} left resized by ${String(expectedFeatureId)} (${describeWindowGeometry(expectedGeometry)}, startup ${describeWindowGeometry(startupGeometry)}) during ${featureId}`,
       )
     }
+    // #33204 (@cto 14ecc7a0 item B): bytes the CAPTURE REQUEST carries are written here, once, from this
+    // adapter's own terminal writer, at the start of the settle. A probe-side timer write lands while a
+    // capture is in flight, the call log then records an interleaved call, and replay drops the whole
+    // scope as Incomplete; this write never enters that log. It is recorded on the acquisition trace
+    // instead, on the same monotonic basis, so the ordered fact (write, then settle, then read) is
+    // re-readable from the capture result. Empty bytes are refused like restoreAfterPaint's empty
+    // restoration: a write that writes nothing is not a reading.
+    const duringSettle = identity?.duringSettle
+    if (duringSettle !== undefined && duringSettle.length === 0) {
+      throw new Error(`${identity?.label ?? featureId}: duringSettle must be nonempty`)
+    }
     // Static-frame settling is recorded; callbacks own any temporal schedule. The configured delay is
     // reported beside the ELAPSED one: a reader deciding whether this wait is redundant needs what the
     // clock actually did, not what the constant asked for (@cto 34261).
+    let duringSettleWrite: { bytes: string; atMs: number } | undefined
     await new Promise<void>((resolve) => {
+      if (duringSettle !== undefined) {
+        writeTTY(duringSettle)
+        duringSettleWrite = { bytes: duringSettle, atMs: Math.round(performance.now() - phaseStart) }
+      }
       setTimeout(resolve, LINUX_CAPTURE_SETTLE_MS)
     })
     const settleElapsedMs = mark()
@@ -438,6 +459,9 @@ export async function createLinuxCapture(
         // experiment asked for less, and the trace is the only place a reader can see which delay a
         // run was bound to (34129 settle study).
         settleMs: LINUX_CAPTURE_SETTLE_MS,
+        // #33204 (@cto 14ecc7a0): the request's duringSettle bytes were written once, at atMs on this
+        // trace's own basis, BEFORE the frame was captured. Absent when the request carried none.
+        ...(duringSettleWrite !== undefined ? { duringSettle: duringSettleWrite } : {}),
         // One monotonic basis (performance.now) for every duration; capturedAt keeps its wall-clock
         // meaning. The identity names which leg this acquisition was (its own role and label) and
         // which attempt at that leg, so a retry is distinguishable from a first shot (@cto 34261).
@@ -463,6 +487,11 @@ export async function createLinuxCapture(
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
+    // #33204 (@cto 14ecc7a0 item B): a locate-only read (no cells, no pixelGeometry) is served by this route,
+    // and the write is the adapter's here too - both entry points share acquire(), so `duringSettle` is
+    // written once at the start of the settle that precedes this frame and recorded on the same acquisition
+    // trace. Refusing it here blocked the very arm the field exists for: the 2026-11-29T00:06Z AC3 run
+    // graded probe-invalid because its held read carries a locate and no calibration.
     const acquired = await acquire(checkpoint.featureId, deadline, checkpoint)
     const decoded = acquired.decoded
     const result = await finishCapture({
@@ -478,5 +507,13 @@ export async function createLinuxCapture(
   }
   // #34632: the owned X window, so the held-view reader crops the same window the pixel route captures. A
   // private field: the capture's callers on this arm already resolve the same id through linux-input.
-  return { capture, captureRaw, declareWindowSize, windowId: ownedWindowId, settleMs: LINUX_CAPTURE_SETTLE_MS }
+  return {
+    capture,
+    captureRaw,
+    declareWindowSize,
+    windowId: ownedWindowId,
+    settleMs: LINUX_CAPTURE_SETTLE_MS,
+    /** #33204: this adapter is the one writer of a request's duringSettle bytes, inside its own settle. */
+    writesDuringSettle: true,
+  }
 }

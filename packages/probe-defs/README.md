@@ -1283,6 +1283,8 @@ former source-review fallback, which is PROBE TODO with the no-control reason.
 
 Most native raw-reply entries are serialized traces. Identity-query entries retain queried bytes and a separate `.trace`; a callback response, when supplied for a measurement, uses `.callbackResponse`.
 
+**Stored large raw replies (#39385).** A collected run always carries every rawReplies value as an inline string. A run placed in the corpus may instead carry the reference form `{"artifact":"<sha256>"}` for any value whose JSON literal is longer than `RAW_REPLY_ARTIFACT_MIN_BYTES` (256 KiB, [raw-reply-artifacts.ts](../admin/raw-reply-artifacts.ts)). That literal's exact bytes live in `content/artifacts/<sha256>.txt`. Every corpus read goes through `readStoredRunText` ([corpus-placement.ts](../admin/corpus-placement.ts)), which puts each literal back byte for byte, so the run's sha256 is unchanged. A missing or changed artifact is refused by name, and `parseRun` refuses an unresolved reference as invalid rawReplies. Runs placed before this keep their inline strings.
+
 Native execution can also change the recorded result: for example, a measured resize retains the callback observation but adds a failed geometry test. A callback conclusion is not the final run status. This migration classifies existing observations; probe writes retain their existing representation, order and bytes.
 
 **Frames supply evidence; they do not decide support.** `ObservationFrame` distinguishes pixel frames from `text-cells` frames; pixel and cell rectangles/digests are not interchangeable.

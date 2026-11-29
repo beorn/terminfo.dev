@@ -29,6 +29,7 @@ import { parseLinuxClipboardReceipt } from "../terminfo.dev/src/linux-clipboard.
 import { loadFeatures } from "@terminfo/catalog"
 
 import { outerLaunchMismatch } from "./src/outer-launch.ts"
+import { externalizeRawReplies, resolveRawReplyArtifacts } from "./raw-reply-artifacts.ts"
 import {
   bindReceiptToRun,
   HOSTED_IDENTITY_SOURCES,
@@ -61,7 +62,18 @@ export function collectGarbage(): void {
 /** Over the 50-run corpus of 2026-11-11 the read peaked at 1.95 GB RSS, 1.29 GB collecting every 5 runs, same wall time. */
 const RUNS_PER_COLLECTION = 5
 
-function storedRunReader(path: string, runId: string, sha256: string): () => RunTraceFacts {
+/**
+ * A stored run's text with every externalized rawReplies literal put back (#39385): byte-identical to the collected
+ * run, so its sha256 is the one parseRun records. Every corpus read of a run goes through here.
+ */
+export function readStoredRunText(path: string, contentDir: string): string {
+  return resolveRawReplyArtifacts(path, readFileSync(path, "utf8"), (sha256) => {
+    const artifact = join(contentDir, "artifacts", `${sha256}.txt`)
+    return existsSync(artifact) ? readFileSync(artifact) : undefined
+  })
+}
+
+function storedRunReader(path: string, contentDir: string, runId: string, sha256: string): () => RunTraceFacts {
   // Capture only immutable references and parser inputs, never the loaded run whose payload can be large.
   return () => {
     // The previous trace's raw parse is unreachable now; keep only one run live while rereading.
@@ -69,7 +81,7 @@ function storedRunReader(path: string, runId: string, sha256: string): () => Run
     collectGarbage()
     let bytes: string
     try {
-      bytes = readFileSync(path, "utf8")
+      bytes = readStoredRunText(path, contentDir)
     } catch (cause) {
       throw new Error(`${path}: cannot reread stored run ${runId}`, { cause })
     }
@@ -128,8 +140,8 @@ export function loadStoredRuns<T>(
   }
   const runs: Array<LoadedRun | T> = []
   for (const runPath of runPaths) {
-    const run = parseRun(runPath, readFileSync(runPath, "utf8"), catalog, suites)
-    runs.push(project ? project(run, storedRunReader(runPath, run.runId, run.sha256), suites) : run)
+    const run = parseRun(runPath, readStoredRunText(runPath, contentDir), catalog, suites)
+    runs.push(project ? project(run, storedRunReader(runPath, contentDir, run.runId, run.sha256), suites) : run)
     onRunLoaded?.(runs.length, runPaths.length)
     if (runs.length % RUNS_PER_COLLECTION === 0) collectGarbage()
   }
@@ -669,6 +681,23 @@ export interface PreparedRun {
   artifacts: Array<{ destination: string; bytes: Buffer }>
 }
 
+/**
+ * The largest run file placement writes (#39385). GitHub refuses any pushed file over 100 MiB, and before this check
+ * a 103 MiB tmux run passed place, the dry run and check:merge and failed only at the component push. The margin
+ * leaves room for the corpus copy to match the source byte for byte.
+ */
+export const RUN_FILE_MAX_BYTES = 95 * 1024 * 1024
+
+/** Refuse a run file the corpus could not push, naming the file and its size. */
+export function assertRunFitsPush(source: string, byteLength: number): void {
+  if (byteLength <= RUN_FILE_MAX_BYTES) return
+  const mib = (n: number) => (n / 1024 / 1024).toFixed(2)
+  throw new Error(
+    `${source}: run file is ${byteLength} bytes (${mib(byteLength)} MiB), over placement's ${mib(RUN_FILE_MAX_BYTES)} MiB ` +
+      `limit (GitHub refuses pushed files over 100 MiB); shrink the run before placing it (#39385)`,
+  )
+}
+
 /** What a placement wrote, absolute paths: the run, the suite manifest and every cited artifact. */
 export interface WrittenRun {
   destination: string
@@ -732,8 +761,17 @@ export function prepareCollectedRun(
   const artifacts = preflightArtifacts(source, citedArtifacts(loaded), contentDir)
   const destination = join(contentDir, RUN_DIRS[kind], `${id}-${version}-${os}-${loaded.runId}.json`)
   preflightDestination(manifestFile.path, manifestFile.bytes, "collection suite manifest")
-  preflightDestination(destination, bytes, "collected run")
-  return { source, contentDir, loaded, text, destination, manifestFile, artifacts }
+  // Large raw replies become text snapshots; the size backstop judges what is actually stored (#39385).
+  const stored = externalizeRawReplies(source, text)
+  for (const { sha256, bytes: literal } of stored.artifacts) {
+    const artifact = join(contentDir, "artifacts", `${sha256}.txt`)
+    preflightDestination(artifact, literal, "raw-reply text snapshot")
+    artifacts.push({ destination: artifact, bytes: literal })
+  }
+  const storedBytes = Buffer.from(stored.text, "utf8")
+  assertRunFitsPush(source, storedBytes.byteLength)
+  preflightDestination(destination, storedBytes, "collected run")
+  return { source, contentDir, loaded, text: stored.text, destination, manifestFile, artifacts }
 }
 
 /** Write a prepared run: the suite manifest, every cited artifact, then the run itself. */
