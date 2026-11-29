@@ -17,11 +17,13 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_TITLE_CONTROL_WRITE,
   settledTitle,
   sgrProbes,
   type AppSemanticReading,
   type LinuxMuxAttachmentProof,
+  type MuxOuterRow,
   type ProbeSubject,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
@@ -1537,8 +1539,29 @@ function controlTargetMatcher(spec: {
   }
 }
 
+/**
+ * #33630 Slice B: an SGR line carrying a 58 group (or 59), in any parameter form. No direct kitty record of an SGR 58
+ * write is retained, so the target is a pattern; a generous one can only turn "not forwarded" into "forwarded", which
+ * reads To do, never a published result.
+ */
+const sgrGroupLine = (code: 58 | 59): RegExp =>
+  new RegExp(`^select_graphic_rendition (?:[^;\\s]*;)*${code}(?::[^;\\s]*)?(?:;\\S*)?$`)
+const underlineColourMatcher = (row: MuxOuterRow, code: 58 | 59): OuterCommandMatcher =>
+  controlTargetMatcher({
+    label: row.label,
+    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
+    target: { write: row.write, match: sgrGroupLine(code) },
+    artifact: "mux-outer-row",
+  })
+
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
+  ...Object.fromEntries(
+    Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(([id, row]) => [
+      id,
+      underlineColourMatcher(row, id === "sgr.underline-color-reset" ? 59 : 58),
+    ]),
+  ),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },

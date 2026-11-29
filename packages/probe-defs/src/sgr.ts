@@ -1,4 +1,5 @@
 import { sourceNow } from "./source-clock.ts"
+import { MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
 import type {
   CaptureCells,
   ObservationFrame,
@@ -1590,7 +1591,7 @@ const italicUnderlineReference = { name: "italic underline", sequence: "\x1b[4;3
 // An empty sample leaves the whole measured crop at its background: the run's own no-ink control.
 const blankReference = { name: "blank", sequence: "", sample: "" } as const
 
-export const sgrProbes: ProbeDefinition[] = [
+const sgrProbeDefinitions: ProbeDefinition[] = [
   // ── Attributes ──
 
   {
@@ -2082,7 +2083,15 @@ export const sgrProbes: ProbeDefinition[] = [
   },
 ]
 
+// #33630 Slice B (@cto 04909b3f): on Screen only, the four underline-colour rows read the outer record.
+export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions.map(
+  withMuxOuterRows(MUX_OUTER_UNDERLINE_COLOUR_ROWS, ["screen"]),
+)
+
 const visualSgrIds = new Set(sgrProbes.map(({ id }) => id))
+const UNDERLINE_COLOUR_OUTER_BRANCHES = new Set(
+  Object.values(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(({ branch }) => branch),
+)
 
 /** Why a paint row graded from a DECRQSS status reply alone is not decided (#33165, ruling 4, verbatim). */
 export const SGR_STATUS_REPLY_ONLY = "graded from a status reply only; this row is decided by what is painted"
@@ -2150,6 +2159,20 @@ export function finalizeVisualResult(
    */
   captureRefusal?: string,
 ): ProbeResult {
+  // #33630 Slice B (@cto 04909b3f, e6fa5a2c): on a Screen subject the four underline-colour rows' outer-row arm is
+  // decided by the outer terminal's command record, which takes no frame; their paint criterion is not the evidence
+  // there. Keyed to Screen as well as the branch, so a later widening of the arm cannot silently exempt another mux.
+  // A capture-geometry refusal says only that frames could not be cropped; the command record does not depend on
+  // them, so it does not unmake this result.
+  if (
+    target.kind === "mux" &&
+    "id" in target &&
+    target.id === "screen" &&
+    recorded.criterionBranch !== undefined &&
+    UNDERLINE_COLOUR_OUTER_BRANCHES.has(recorded.criterionBranch)
+  ) {
+    return recorded
+  }
   const encoding = sgrColourEncoding(
     COLOUR_CAPTURE[recorded.featureId]?.edit ??
       RESET_FAMILY_CAPTURE[recorded.featureId]?.seed ??
