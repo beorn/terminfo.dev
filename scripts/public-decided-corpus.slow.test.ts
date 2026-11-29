@@ -20,6 +20,7 @@ import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
 import type { SelectedProjection } from "../docs/data/selected-results.ts"
 import { aggregateCurrentResults, rollupInputs } from "../docs/data/release-scope.ts"
 import { UNDECIDED_JSON_STATUS } from "./check-private-leak.ts"
+import { loadDeclaredUntestable } from "../docs/data/declared-untestable.ts"
 
 /** Spelled out here rather than imported, so this test also reads the code before #37341 (its red run). */
 const DECIDED = new Set(["supported", "unsupported", "untestable", "differs-by-context"])
@@ -175,7 +176,17 @@ describe("every published card cites decided evidence (D5)", () => {
         expect(traceEntry(context.sources[cell.origin.runId], cell.origin.resultId)).toBeUndefined()
       }
     }
-    expect(declared.some((card) => card.endsWith("/device.term-features"))).toBe(true)
+    // The published cards are exactly the reviewed rows' reach: each row reaches at least one card,
+    // and no card is declared without a row. The file legitimately empties as cells get measured (the
+    // last row, cmux/macOS device.term-features, left with its measured run, d61eace43), so the check
+    // is against the rows, never a pinned cell; scripts/declared-untestable.test.ts keeps the path covered.
+    const rows = loadDeclaredUntestable(contentDir)
+    const reaches = (row: (typeof rows)[number], card: string) =>
+      card.startsWith(`${row.kind}:${row.id}@`) &&
+      card.includes(`"${row.os}"`) &&
+      card.endsWith(`/${row.featureId}`)
+    expect(rows.filter((row) => !declared.some((card) => reaches(row, card)))).toEqual([])
+    expect(declared.filter((card) => !rows.some((row) => reaches(row, card)))).toEqual([])
   })
 })
 

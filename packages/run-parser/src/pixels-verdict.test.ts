@@ -26,6 +26,7 @@ import {
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import { parseRun, parseSuiteManifest } from "./index.ts"
+import { readStoredRunText } from "../../admin/corpus-placement.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..")
 const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
@@ -786,7 +787,9 @@ describe("in-run pixel probe results", () => {
     for (const dir of ["probes-apps", "probes-libs", "probes-mux"]) {
       for (const name of readdirSync(join(ROOT, "content", dir)).filter((f) => f.endsWith(".json"))) {
         try {
-          parseRun(`${dir}/${name}`, readFileSync(join(ROOT, "content", dir, name), "utf8"), ids, trusted)
+          // #39385: a stored run may keep large raw replies as text-snapshot artifacts; the placement
+          // reader puts them back byte for byte, which is the text parseRun has always judged.
+          parseRun(`${dir}/${name}`, readStoredRunText(join(ROOT, "content", dir, name), join(ROOT, "content")), ids, trusted)
           parsed++
         } catch (cause) {
           refused.push(`${dir}/${name}: ${(cause as Error).message}`)
