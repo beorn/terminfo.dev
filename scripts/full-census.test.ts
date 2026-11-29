@@ -15,9 +15,9 @@ import { fullContextCensus } from "../docs/data/full-census.ts"
 const contentDir = join(import.meta.dirname, "..", "content")
 
 describe("the expected context register", () => {
-  it("derives all 35 agreed contexts from the catalog", () => {
+  it("derives all 37 agreed contexts from the catalog", () => {
     const census = fullContextCensus(contentDir)
-    expect(census.contexts).toHaveLength(35)
+    expect(census.contexts).toHaveLength(37)
     expect(census.engines).toHaveLength(11)
     expect(census.contexts.map((entry) => entry.context)).toEqual([
       "ghostty/linux",
@@ -44,6 +44,8 @@ describe("the expected context register", () => {
       "wezterm/windows",
       "xterm/linux",
       "windows-terminal/windows",
+      "conhost/windows",
+      "mintty/windows",
       "alacritty/headless",
       "ghostty/headless",
       "ghostty-native/headless",
@@ -61,7 +63,7 @@ describe("the expected context register", () => {
   it("counts each kind the way the plan does", () => {
     const { contexts } = fullContextCensus(contentDir)
     const count = (kind: string) => contexts.filter((entry) => entry.kind === kind).length
-    expect(count("term")).toBe(18)
+    expect(count("term")).toBe(20)
     expect(count("mux")).toBe(6)
     expect(count("lib")).toBe(11)
   })

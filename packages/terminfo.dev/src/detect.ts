@@ -6,7 +6,7 @@
 
 import { release } from "node:os"
 import { execFileSync, spawnSync } from "node:child_process"
-import { ALACRITTY_VERSION_PATTERN } from "@terminfo/run-parser"
+import { ALACRITTY_VERSION_PATTERN, MINTTY_VERSION_PATTERN } from "@terminfo/run-parser"
 import { hasWindowsKernel32Ffi } from "./windows-kernel32.ts"
 import { detectHostedWindowsAncestor } from "./windows-process-ancestry.ts"
 
@@ -167,7 +167,7 @@ export function getWindowsAppVersion(terminalName: string, ancestorExecutablePat
       }).trim()
       return version
     }
-    if (terminalName === "alacritty") {
+    if (terminalName === "alacritty" || terminalName === "mintty") {
       if (!ancestorExecutablePath) return ""
       const result = spawnSync(ancestorExecutablePath, ["--version"], {
         encoding: "utf8",
@@ -175,7 +175,8 @@ export function getWindowsAppVersion(terminalName: string, ancestorExecutablePat
         windowsHide: true,
       })
       if (result.error || result.status !== 0) return ""
-      return ALACRITTY_VERSION_PATTERN.exec((result.stdout ?? "").trim())?.[1] ?? ""
+      const pattern = terminalName === "mintty" ? MINTTY_VERSION_PATTERN : ALACRITTY_VERSION_PATTERN
+      return pattern.exec((result.stdout ?? "").trim())?.[1] ?? ""
     }
     return ""
   } catch {

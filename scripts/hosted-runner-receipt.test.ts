@@ -1059,6 +1059,142 @@ if (cmd.includes('Get-NetAdapter')) {
   }
 }, 10_000)
 
+test("the hosted producer supports preinstalled Windows conhost and mintty with runner image identity", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hosted-receipt-win-preinstalled-"))
+  const raw = {
+    mac: "00-15-5d-00-01-44",
+    uuid: "33333333-4444-5555-6666-777777777777",
+    boot: "2026-11-29T04:00:00.0000000Z",
+  }
+  const server = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json")
+    res.end(JSON.stringify({ jobs: [{ id: 8899, runner_name: "win-runner", status: "in_progress" }] }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  try {
+    const conhostPath = String.raw`C:\Windows\System32\conhost.exe`
+    const minttyPath = String.raw`C:\Program Files\Git\usr\bin\mintty.exe`
+    const conhostSha = createHash("sha256").update("conhost bytes").digest("hex")
+    const minttySha = createHash("sha256").update("mintty bytes").digest("hex")
+    await writeFile(join(dir, minttyPath), `#!/bin/sh\necho "mintty 3.7.7 (x86_64-pc-msys)"\n`, { mode: 0o755 })
+    const fakePs = `#!/usr/bin/env node
+const cmd = process.argv.slice(2).join(' ');
+if (cmd.includes('Get-NetAdapter')) {
+  console.log('${raw.mac}');
+} else if (cmd.includes('Win32_ComputerSystemProduct')) {
+  console.log('${raw.uuid}');
+} else if (cmd.includes('Win32_OperatingSystem')) {
+  console.log('${raw.boot}');
+} else if (cmd.includes('preinstalled-exe')) {
+  const isConhost = process.env.APP_ID === 'conhost';
+  const exe = process.env.APP_EXECUTABLE;
+  const sha = isConhost ? ${JSON.stringify(conhostSha)} : ${JSON.stringify(minttySha)};
+  console.log(JSON.stringify({
+    platform: 'win32',
+    executablePath: exe,
+    ...(isConhost ? { productVersion: '10.0.26100.1' } : {}),
+    executableSha256: sha,
+    sourceArtifact: {
+      kind: 'preinstalled-exe',
+      path: exe,
+      sha256: sha,
+      imageOS: process.env.ImageOS,
+      imageVersion: process.env.ImageVersion
+    }
+  }));
+} else {
+  console.log('');
+}
+`
+    await writeFile(join(dir, "powershell.exe"), fakePs, { mode: 0o755 })
+    const address = server.address()
+    if (!address || typeof address === "string") throw new Error("Expected fixture server address")
+    const baseEnv = {
+      ...process.env,
+      PATH: `.:${dir}:${process.env.PATH}`,
+      RUNNER_ENVIRONMENT: "github-hosted",
+      RUNNER_NAME: "win-runner",
+      RUNNER_OS: "Windows",
+      RUNNER_ARCH: "X64",
+      RUNNER_TRACKING_ID: "win-tracking",
+      ImageOS: "win25-vs2026",
+      ImageVersion: "20261123.321.1",
+      GITHUB_REPOSITORY: "fixture/repo",
+      GITHUB_WORKFLOW: "windows-measurement",
+      GITHUB_WORKFLOW_REF: "beorn/terminfo.dev/.github/workflows/windows-measurement.yml@refs/heads/main",
+      GITHUB_RUN_ID: "91",
+      GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_JOB: "measure-windows",
+      GH_TOKEN: "fixture-token",
+      GITHUB_API_URL: `http://127.0.0.1:${address.port}`,
+    }
+    const run = (extraEnv: Record<string, string>, ...args: string[]) =>
+      promisify(execFile)(
+        "node",
+        ["--experimental-strip-types", fileURLToPath(new URL("./hosted-runner-receipt.ts", import.meta.url)), ...args],
+        { cwd: dir, env: { ...baseEnv, ...extraEnv } },
+      )
+    const start = join(dir, "start.json")
+    await run({ APP_ID: "conhost", APP_EXECUTABLE: conhostPath, APP_SOURCE_ARTIFACT: conhostPath }, "start", start)
+
+    const conhostArgv = ["/c/Windows/System32/conhost.exe", "powershell.exe", "-File", "D:\\a\\_temp\\collect.ps1"]
+    await writeFile(join(dir, "app-argv.json"), JSON.stringify(conhostArgv))
+    const conhostReceipt = join(dir, "conhost-host-measured.json")
+    await run(
+      {
+        APP_ID: "conhost",
+        APP_EXECUTABLE: conhostPath,
+        APP_SOURCE_ARTIFACT: conhostPath,
+        APP_LAUNCH_COMMAND: "D:\\a\\_temp\\collect.ps1",
+      },
+      "emit",
+      start,
+      conhostReceipt,
+    )
+    expect(parseDisposableReceipt(await readFile(conhostReceipt, "utf8")).appLaunch).toEqual({
+      argv: conhostArgv,
+      platform: "win32",
+      executablePath: conhostPath,
+      productVersion: "10.0.26100.1",
+      executableSha256: conhostSha,
+      sourceArtifact: {
+        kind: "preinstalled-exe",
+        path: conhostPath,
+        sha256: conhostSha,
+        imageOS: "win25-vs2026",
+        imageVersion: "20261123.321.1",
+      },
+    })
+
+    const minttyArgv = ["/c/Program Files/Git/usr/bin/mintty.exe", "-s", "100,35", "-e", "powershell.exe"]
+    await writeFile(join(dir, "app-argv.json"), JSON.stringify(minttyArgv))
+    const minttyReceipt = join(dir, "mintty-host-measured.json")
+    await run(
+      { APP_ID: "mintty", APP_EXECUTABLE: minttyPath, APP_SOURCE_ARTIFACT: minttyPath },
+      "emit",
+      start,
+      minttyReceipt,
+    )
+    expect(parseDisposableReceipt(await readFile(minttyReceipt, "utf8")).appLaunch).toEqual({
+      argv: minttyArgv,
+      platform: "win32",
+      executablePath: minttyPath,
+      productVersion: "3.7.7",
+      executableSha256: minttySha,
+      sourceArtifact: {
+        kind: "preinstalled-exe",
+        path: minttyPath,
+        sha256: minttySha,
+        imageOS: "win25-vs2026",
+        imageVersion: "20261123.321.1",
+      },
+    })
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 10_000)
+
 test("a runner name that never appears is refused by name after one bounded budget, never awaited forever", async () => {
   const dir = await mkdtemp(join(tmpdir(), "hosted-receipt-exhaustion-"))
   const server = createServer((_req, res) => {

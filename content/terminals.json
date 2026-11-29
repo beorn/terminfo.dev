@@ -302,5 +302,25 @@
     "description": "Microsoft's modern Windows terminal application, built on the ConPTY pseudo-console.",
     "body": "<p><strong>Windows Terminal</strong> is Microsoft's default terminal application for Windows, open-sourced in 2019 and shipped with Windows 11. It is a tabbed, GPU-accelerated host that can run PowerShell, Command Prompt, WSL distributions and any other console application side by side.</p><p>Unlike the terminal applications measured elsewhere on this site, Windows Terminal does not answer an XTVERSION identity query; its identity is confirmed instead from the hosted runner's own launch receipt, which records the installed package version and the launched executable path and hash.</p><p>It renders through the Windows pseudo-console layer, <strong>ConPTY</strong>, which hosts command-line applications and is a platform API rather than a terminal in its own right.</p>",
     "platforms": ["windows"]
+  },
+  "conhost": {
+    "label": "Windows Console Host",
+    "slug": "conhost",
+    "kind": "term",
+    "url": "https://learn.microsoft.com/en-us/windows/console/",
+    "repo": "https://github.com/microsoft/terminal",
+    "description": "Microsoft's classic Windows console host (conhost.exe), the baseline console built into Windows.",
+    "body": "<p><strong>Windows Console Host</strong> (<code>conhost.exe</code>) is the classic terminal window shipped with Windows in <code>C:\\Windows\\System32\\conhost.exe</code>. It hosts legacy Win32 console applications and provides the baseline VT processing layer on Windows.</p><p>Because <code>conhost.exe</code> is preinstalled with the operating system rather than downloaded from a release archive, its hosted launch receipt records the executable hash together with the runner OS image and version.</p>",
+    "platforms": ["windows"]
+  },
+  "mintty": {
+    "label": "mintty",
+    "slug": "mintty",
+    "kind": "term",
+    "url": "https://mintty.github.io/",
+    "repo": "https://github.com/mintty/mintty",
+    "description": "Native Windows terminal emulator for Cygwin, MSYS2, and Git for Windows.",
+    "body": "<p><strong>mintty</strong> is the default terminal emulator shipped with Git for Windows, MSYS2, and Cygwin. It implements xterm-compatible terminal emulation directly on Win32 without relying on Windows Terminal.</p><p>On hosted Windows runners it is measured from the preinstalled Git for Windows binary, with the launch receipt recording the executable hash, <code>mintty --version</code> output, and the runner OS image and version.</p>",
+    "platforms": ["windows"]
   }
 }

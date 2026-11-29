@@ -196,6 +196,14 @@ describe("hostedWindowsAppFromExecutablePath", () => {
       id: "wezterm",
       comm: "wezterm-gui.exe",
     })
+    expect(hostedWindowsAppFromExecutablePath("C:\\Windows\\System32\\conhost.exe")).toEqual({
+      id: "conhost",
+      comm: "conhost.exe",
+    })
+    expect(hostedWindowsAppFromExecutablePath("C:\\Program Files\\Git\\usr\\bin\\mintty.exe")).toEqual({
+      id: "mintty",
+      comm: "mintty.exe",
+    })
     expect(() => hostedWindowsAppFromExecutablePath("C:\\Windows\\System32\\cmd.exe")).toThrow(
       /Hosted Windows receipt executable is not one of WindowsTerminal\.exe, alacritty\.exe/,
     )

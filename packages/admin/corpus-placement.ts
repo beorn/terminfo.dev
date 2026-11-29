@@ -1078,6 +1078,26 @@ function preflightOwnershipReceipt(
       )
     }
   }
+  // A preinstalled Windows binary's version belongs to the runner image, not an archive we fetched,
+  // so its receipt must carry runner.imageOS and runner.imageVersion and agree with host-measured.json
+  // (#39390, @cto 8abe5a30 condition 1).
+  if (receipt.appLaunch?.platform === "win32" && receipt.appLaunch.sourceArtifact.kind === "preinstalled-exe") {
+    const measured = parseJsonStrict(receiptPath, bytes.toString("utf8"))
+    const runner = isRecord(measured) && isRecord(measured.runner) ? measured.runner : undefined
+    const runnerImageOS = typeof runner?.imageOS === "string" ? runner.imageOS : undefined
+    const runnerImageVersion = typeof runner?.imageVersion === "string" ? runner.imageVersion : undefined
+    if (
+      !runnerImageOS ||
+      !runnerImageVersion ||
+      receipt.appLaunch.sourceArtifact.imageOS !== runnerImageOS ||
+      receipt.appLaunch.sourceArtifact.imageVersion !== runnerImageVersion
+    ) {
+      throw new ReceiptRefusal(
+        "ownership-receipt-target-mismatch",
+        `Receipt ${receiptPath}: preinstalled-exe sourceArtifact image (${JSON.stringify(receipt.appLaunch.sourceArtifact.imageOS)}/${JSON.stringify(receipt.appLaunch.sourceArtifact.imageVersion)}) does not match runner image (${JSON.stringify(runnerImageOS)}/${JSON.stringify(runnerImageVersion)})`,
+      )
+    }
+  }
   // The measured renderer must be exactly the pinned Mesa3D set: a DLL beyond it is a renderer
   // nobody pinned, and the presence of opengl32.dll alone does not say which one drew the frames.
   const mesaRenderer = receipt.appLaunch?.platform === "win32" ? receipt.appLaunch.mesaRenderer : undefined

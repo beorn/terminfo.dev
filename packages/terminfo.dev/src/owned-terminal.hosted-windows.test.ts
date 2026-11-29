@@ -246,6 +246,41 @@ function spawnHostedOwner(receiptPath: string, table: readonly TableRow[], asser
   )
 }
 
+test("windowsHosted grants ownership to conhost.exe as its own console host from a preinstalled-exe receipt", () => {
+  const receiptPath = writeHostedReceipt("C:\\Windows\\System32\\conhost.exe")
+  const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as { appLaunch: Record<string, unknown> }
+  const sha = receipt.appLaunch.executableSha256 as string
+  receipt.appLaunch.productVersion = "10.0.26100.1"
+  receipt.appLaunch.sourceArtifact = {
+    kind: "preinstalled-exe",
+    path: "C:\\Windows\\System32\\conhost.exe",
+    sha256: sha,
+    imageOS: "win22",
+    imageVersion: "20261001.1",
+  }
+  delete receipt.appLaunch.mesaRenderer
+  writeFileSync(receiptPath, JSON.stringify(receipt))
+  const conhostTable: readonly TableRow[] = [
+    { pid: "self", ppid: 4960, comm: "bun.exe" },
+    { pid: 4960, ppid: 4684, comm: "powershell.exe" },
+    { pid: 4684, ppid: 9644, comm: "conhost.exe" },
+    { pid: 9644, ppid: 6348, comm: "bash.exe" },
+    { pid: 6348, ppid: 5672, comm: "Runner.Worker.exe" },
+  ]
+  const result = spawnHostedOwner(
+    receiptPath,
+    conhostTable,
+    `
+      assert.equal(owner.hostedAppId, "conhost")
+      assert.equal(owner.appPid, 4684)
+      const summary = JSON.parse(owner.summary)
+      assert.equal(summary.windowsHosted.appId, "conhost")
+      assert.deepEqual(summary.windowsHosted.consoleHost, { image: "conhost.exe", pid: 4684, ppid: 9644 })
+      `,
+  )
+  expect(result.status, result.stderr).toBe(0)
+})
+
 test("windowsHosted grants ownership to an alacritty.exe ancestor from a portable-exe receipt and records its appId and conhost buffer owner", () => {
   const result = spawnHostedOwner(
     writeHostedReceipt(alacrittyPath),
