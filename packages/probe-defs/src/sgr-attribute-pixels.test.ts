@@ -231,14 +231,62 @@ describe("an SGR attribute row's own pixel predicate", () => {
     })
     expect(judge(underlineDottedPixels, dots)).toMatchObject({ status: "supported" })
     expect(judge(underlineDottedPixels, dashes)).toMatchObject({ status: "probe-todo" })
-    expect(judge(underlineDottedPixels, dashes).note).toContain("cannot separate from dashed")
+    expect(judge(underlineDottedPixels, dashes).note).toContain("not dots")
     expect(judge(underlineDashedPixels, dashes)).toMatchObject({ status: "supported" })
     expect(judge(underlineDashedPixels, dots)).toMatchObject({ status: "probe-todo" })
-    expect(judge(underlineDashedPixels, dots).note).toContain("cannot separate from dotted")
+    expect(judge(underlineDashedPixels, dots).note).toContain("not dashes")
     expect(judge(underlineDashedPixels, single)).toMatchObject({
       status: "unsupported",
       note: "drawn as a solid underline",
     })
+  })
+
+  // #39295 follow-up (@dev/2, Alacritty 0609031b): the dash reader demanded a 4 px mean mark, and the
+  // crop's own edges cut Alacritty's 4 on / 5 off dashes to `+2` at both ends, so a terminal that does
+  // draw dashed read probe-todo and the site would have lost a served Supported.
+  test("a dash period cut by the crop's own edges still reads as one", () => {
+    const clipped = draw((tool) => {
+      glyph(tool)
+      // Start two pixels in, so the first and last visible marks are half a dash, as a screenshot crops them.
+      for (let x = -2; x < WIDTH; x += 9) {
+        for (let mark = 0; mark < 4; mark++) tool.ink(x + mark, 14)
+      }
+    })
+    expect(judge(underlineDashedPixels, clipped)).toMatchObject({ status: "supported" })
+    expect(judge(underlineDashedPixels, clipped).note).toContain("marks 4.0 px, gaps 5.0 px")
+    expect(judge(underlineDottedPixels, clipped)).toMatchObject({ status: "probe-todo" })
+  })
+
+  // Measured: ghostty and cmux draw dotted as `+2-1+4-1`, marks up to 4 px packed with 1 px gaps. A mark
+  // length alone would read that as dashed, so the two readers share one period and split on the gap.
+  test("a dot period with 4 px marks and 1 px gaps stays dotted", () => {
+    const packedDots = draw((tool) => {
+      glyph(tool)
+      for (let x = 0; x < WIDTH; x += 8) {
+        tool.ink(x, 14)
+        tool.ink(x + 1, 14)
+        for (let mark = 0; mark < 4; mark++) tool.ink(x + 3 + mark, 14)
+      }
+    })
+    expect(judge(underlineDottedPixels, packedDots)).toMatchObject({ status: "supported" })
+    expect(judge(underlineDashedPixels, packedDots)).toMatchObject({ status: "probe-todo" })
+  })
+
+  // Measured: Terminal.app reads `+2-3+2-1+6-1+5-2+5-9+5-1+14-1…` — long marks with no period, and the
+  // same pattern on its dashed and dotted rows. Neither reader may claim it.
+  test("long marks with no period are claimed by neither reader", () => {
+    const chaotic = draw((tool) => {
+      glyph(tool)
+      const marks = [2, 6, 5, 5, 14, 5, 2, 5, 2, 3, 5, 4, 6]
+      const gaps = [3, 1, 2, 9, 1, 5, 2, 2, 4, 3, 27, 4, 1]
+      let x = 0
+      marks.forEach((mark, index) => {
+        for (let step = 0; step < mark; step++) tool.ink(x + step, 14)
+        x += mark + (gaps[index] ?? 1)
+      })
+    })
+    expect(judge(underlineDashedPixels, chaotic)).toMatchObject({ status: "probe-todo" })
+    expect(judge(underlineDottedPixels, chaotic)).toMatchObject({ status: "probe-todo" })
   })
 
   test("strikethrough and overline read one line between or above the glyphs, never below them", () => {
