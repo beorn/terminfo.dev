@@ -14,6 +14,8 @@ import {
   declaredUntestableResult,
   decrpmPs,
   decrpmReplyPattern,
+  decrpmResult,
+  noEffectRoute,
   queryDecrpm,
   notTestedResult,
   osInputReviewResult,
@@ -129,6 +131,26 @@ function xtestCoverage(kind?: string, mechanism = "XTEST"): ProbeCallbackResult 
   // No installed route is the named PROBE TODO (NO_INPUT_ROUTE), never a declared Untestable.
   if (!kind) return notTestedResult(NO_INPUT_ROUTE, { input: false })
   return notTestedResult(`OS-level ${mechanism} ${kind}`, { input: false })
+}
+
+/**
+ * #39371: a skipped-probe DEC mode queries DECRPM before falling back to a missing-route TODO.
+ * Recognition (Ps 1/2/3) grades Untestable ("Recognized; effect not tested", #38772 rule A);
+ * Ps 4 grades Unsupported for pure DEC modes (never for DECKPAM mode 66, where ESC=/ESC> may still work);
+ * Ps 0 or no reply keeps the named missing-route PROBE TODO (@cto 1870a1b3).
+ */
+async function skippedDecModeFallback(
+  ctx: TermProbeSource,
+  modeNum: number,
+  missingEffect: string,
+  options: { xtestKind?: string; allowPs4Unsupported?: boolean } = {},
+): Promise<ProbeCallbackResult> {
+  const decrpm = await queryDecrpm(ctx, modeNum)
+  if (options.allowPs4Unsupported !== false && decrpm === 4) return decrpmResult(decrpm, modeNum)
+  if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
+    return noEffectRoute(decrpm, modeNum, missingEffect)
+  }
+  return xtestCoverage(options.xtestKind, inputMechanism(ctx))
 }
 
 /** The run's own input mechanism: the installed adapter's label, else the platform's route (#31741). */
@@ -439,7 +461,11 @@ async function modifyOtherKeys3(ctx: TermProbeSource): Promise<ProbeCallbackResu
 export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 66, "application keypad effect needs owned key injection and input readback", {
+      allowPs4Unsupported: false,
+    })
+  }
   const control = await deliveryControl(
     () => input.injectKey("a"),
     readInput,
@@ -475,7 +501,14 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
 export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const read = ctx.readInjected
-  if (!input?.focusRoundTrip || !read) return xtestCoverage("owned focus roundtrip with raw input", inputMechanism(ctx))
+  if (!input?.focusRoundTrip || !read) {
+    return skippedDecModeFallback(
+      ctx,
+      1004,
+      "focus-tracking effect needs owned focus roundtrip and raw input readback",
+      { xtestKind: "owned focus roundtrip with raw input" },
+    )
+  }
   const focusRoundTrip = input.focusRoundTrip.bind(input)
   const decrpm = await queryDecrpm(ctx, 1004)
   const readEnabledArm = async () => {
@@ -542,7 +575,11 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
 
 export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
-  if (!input?.resizeWindow) return xtestCoverage("owned mouse position and window resize", inputMechanism(ctx))
+  if (!input?.resizeWindow) {
+    return skippedDecModeFallback(ctx, 1005, "UTF-8 mouse effect needs owned mouse position and window resize", {
+      xtestKind: "owned mouse position and window resize",
+    })
+  }
   const resizeWindow = input.resizeWindow.bind(input)
   const decrpm = await queryDecrpm(ctx, 1005)
   const size = async (timeout = 1000) => {
@@ -884,7 +921,9 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 1007, "alt-scroll effect needs owned wheel injection and input readback")
+  }
   const control = await withMouseModes(ctx, async () =>
     deliveryControl(
       () => input.injectClick(1),
@@ -1019,7 +1058,9 @@ function isButtonEventMotion(report: string): boolean {
 async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 1015, "urxvt mouse effect needs owned click injection and input readback")
+  }
   return withMouseModes(ctx, async () => {
     const control = await deliveryControl(
       () => input.injectClick(1),
@@ -1050,7 +1091,9 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
 async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 9, "X10 mouse effect needs owned click injection and input readback")
+  }
   // #32582 (@cto d590724a): the control leaves 1000 and 1006 before mode 9 is set; with 1006 still on, a terminal
   // honouring 9 answers in SGR form.
   const control = await withMouseModes(ctx, () =>
@@ -1083,9 +1126,20 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
 async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 1002, "button-event mouse effect needs owned drag injection and input readback")
+  }
   const injectDrag = input.injectDrag
-  if (!injectDrag) return xtestCoverage("drag injection", inputMechanism(ctx))
+  if (!injectDrag) {
+    return skippedDecModeFallback(
+      ctx,
+      1002,
+      "button-event mouse effect needs owned drag injection and input readback",
+      {
+        xtestKind: "drag injection",
+      },
+    )
+  }
   return withMouseModes(ctx, async () => {
     const control = await deliveryControl(
       () => input.injectClick(1),
@@ -1117,7 +1171,9 @@ async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResu
 async function pixelMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
-  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  if (!input || !readInput) {
+    return skippedDecModeFallback(ctx, 1016, "pixel mouse effect needs owned click injection and input readback")
+  }
   return withMouseModes(ctx, async () => {
     const control = await deliveryControl(
       () => input.injectClick(1),

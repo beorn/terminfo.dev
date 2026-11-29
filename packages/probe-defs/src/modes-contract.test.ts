@@ -231,9 +231,11 @@ const RECOGNIZED_ONLY_UNDER_REPLAY: ReadonlySet<string> = new Set([
   "modes.application-cursor",
   "modes.bracketed-paste",
   "modes.deccolm",
+  "modes.focus-tracking",
   "modes.mouse-all",
   "modes.mouse-sgr",
   "modes.mouse-tracking",
+  "modes.utf8-mouse-1005",
 ])
 
 function modeQuerySource(ps: 0 | 1 | 2 | 3 | 4 | null) {
@@ -375,14 +377,7 @@ test("each Modes row retains its measured grade or named execution disposition u
     const probe = modesProbes.find((entry) => entry.id === row.id)
     expect(probe, `missing Modes probe ${row.id}`).toBeDefined()
     if (!probe) continue
-    if (row.id === "modes.focus-tracking" || row.id === "modes.utf8-mouse-1005") {
-      const result = await probe.term?.(term)
-      expect(result?.observation).toBeUndefined()
-      expect(result?.notTested).toMatchObject({ reason: "no-semantic-observable" })
-      expect(result?.notTested?.noObservable).toContain("owned")
-      continue
-    }
-    // #38772 (@cpo/term 56269cef): DECRPM replay has no effect route, so a mode it recognizes reads Untestable,
+    // #38772 (@cpo/term 56269cef) + #39371: DECRPM replay has no effect route, so a mode it recognizes reads Untestable,
     // "Recognized; effect not tested", never Supported. Auto-wrap always has its cursor route and stays an open probe.
     if (RECOGNIZED_ONLY_UNDER_REPLAY.has(row.id)) {
       const result = await probe.term?.(term)
