@@ -10,11 +10,19 @@ function Write-Marker([System.ConsoleColor] $Color) {
     if ($ConEmu) {
         $Escape = [char]27
         $Rgb = if ($Color -eq [System.ConsoleColor]::DarkMagenta) { '163;35;84' } else { '24;136;71' }
-        $Text = "$Escape[2J"
-        foreach ($Row in 1..4) {
-            $Text += "${Escape}[${Row};1H${Escape}[48;2;${Rgb}m" + (' ' * 40) + "$Escape[0m"
+        # ConEmu's bundled AnsiColors24bit.ps1 uses the bottom viewport for true color.
+        $Height = [Console]::WindowHeight
+        $Top = [Console]::BufferHeight - $Height
+        if ($Height -lt 6 -or [Console]::WindowWidth -lt 40) {
+            throw 'The ConEmu terminal viewport is too small for the marker'
         }
-        [Console]::Write($Text + "$Escape[6;1HTERMINFO $RunId")
+        [Console]::SetWindowPosition(0, $Top)
+        foreach ($Row in 0..3) {
+            [Console]::SetCursorPosition(0, $Top + $Row)
+            Write-Host -NoNewline ("${Escape}[48;2;${Rgb}m" + (' ' * 40) + "${Escape}[0m")
+        }
+        [Console]::SetCursorPosition(0, $Top + 5)
+        Write-Host "TERMINFO $RunId"
         return
     }
     [Console]::BackgroundColor = [System.ConsoleColor]::Black
@@ -42,6 +50,9 @@ function Write-Receipt([string] $Phase) {
             guiPid = $env:ConEmuPID
             hwnd = $env:ConEmuHWND
             serverPid = $env:ConEmuServerPID
+            viewportTop = [Console]::WindowTop
+            viewportHeight = [Console]::WindowHeight
+            bufferHeight = [Console]::BufferHeight
         }
     }
     [System.IO.File]::WriteAllText("$file.tmp", ($body | ConvertTo-Json -Compress))
