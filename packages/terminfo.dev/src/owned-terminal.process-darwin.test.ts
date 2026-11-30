@@ -280,7 +280,7 @@ function runDarwinArm(scenario: {
       const pid = Number(args[args.indexOf("-p") + 1])
       const field = args[args.indexOf("-o") + 1]
       if (field === "tty=") return "ttys004\\n"
-      if (field === "comm=") return pid === scenario.ownerPid ? executablePath : ""
+      if (field === "comm=") return scenario.comms?.[pid] ?? (pid === scenario.ownerPid ? executablePath : "")
       if (field === "command=") {
         if (pid !== scenario.ownerPid) return ""
         return scenario.command ?? executablePath + " " + scenario.marker.flag + " " + scenario.marker.value
@@ -296,6 +296,7 @@ function runDarwinArm(scenario: {
     }
     mock.module("node:fs", () => ({
       ...realFs,
+      realpathSync: (path, ...args) => path === scenario.comms?.[scenario.terminalAppPid] ? path : realFs.realpathSync(path, ...args),
       fstatSync: () => device,
       statSync: () => device,
       openSync: (path, ...args) => scenario.text && path === "/dev/fd/1" ? 900 : realOpenSync(path, ...args),
@@ -315,6 +316,9 @@ function runDarwinArm(scenario: {
         return ps(args)
       },
       spawnSync: (command, args) => {
+        if (command === "/usr/bin/pgrep" && scenario.terminalAppPid !== undefined) {
+          return { status: 0, stdout: String(scenario.terminalAppPid) + "\\n", stderr: "" }
+        }
         if (command === "osascript") {
           if (scenario.windowOwnership === "refused") {
             return { status: 1, stdout: "", stderr: "owned Terminal window no longer exists uniquely" }

@@ -310,7 +310,7 @@ export function captureTerminalAppReceipt(
   }
   const processPathRaw = run("ps", ["-p", String(first.app.pid), "-o", "comm="]).stdout.trim()
   if (realpathSync(processPathRaw) !== executablePath) {
-    throw new Error("Running Terminal process executable differs from NSRunningApplication")
+    throw new Error("Running Terminal process executable changed after the initial lookup")
   }
   if (plist(bundlePath, "CFBundleIdentifier") !== "com.apple.Terminal") {
     throw new Error("Running bundle is not com.apple.Terminal")

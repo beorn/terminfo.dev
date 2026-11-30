@@ -607,21 +607,12 @@ export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid
       }
       const tabTty = tty(window.tty)
       const preflight = `Terminal.app ownership preflight for ${tabTty}`
-      // The SSH login cannot see the GUI running registry, but it can send Apple events.
-      // Check the current user's process first because an Apple event can launch an absent app.
-      const uid = process.getuid?.()
-      if (uid === undefined) throw new Error(`${preflight}: cannot identify the current user's UID`)
-      const terminal = spawnSync("/usr/bin/pgrep", ["-x", "-U", String(uid), "Terminal"], {
-        encoding: "utf8",
-        timeout: 15_000,
-      })
-      if (terminal.status === 1) {
-        throw new Error(`${preflight}: Terminal is not running for this user. No probes started.`)
-      }
-      if (terminal.error || terminal.status !== 0) {
-        const reason =
-          terminal.error?.message ?? (terminal.stderr?.trim() || terminal.signal || `exit ${terminal.status}`)
-        throw new Error(`${preflight}: pgrep failed: ${reason}`)
+      // Verify the process before addressing an Apple event, which can launch an absent app.
+      try {
+        runningTerminal()
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        throw new Error(`${preflight}: ${reason}. No probes started.`, { cause })
       }
       const { stdout } = run("osascript", [
         "-l",
@@ -1023,38 +1014,36 @@ interface RunningTerminal {
   executablePath: string
 }
 
-const runningTerminalScript = `ObjC.import("AppKit");
-var apps=$.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.apple.Terminal");
-var out=[];
-for(var i=0;i<apps.count;i++){
-  var a=apps.objectAtIndex(i);
-  out.push({pid:Number(a.processIdentifier),bundlePath:ObjC.unwrap(a.bundleURL.path),executablePath:ObjC.unwrap(a.executableURL.path)});
-}
-JSON.stringify(out)`
-
+/** Resolve the current user's sealed Terminal executable even from an SSH login outside the GUI registry. */
 export function runningTerminal(): { app: RunningTerminal; raw: string } {
-  const raw = run("osascript", ["-l", "JavaScript", "-e", runningTerminalScript]).stdout.trim()
-  const parsed: unknown = JSON.parse(raw)
-  if (!Array.isArray(parsed) || parsed.length !== 1) {
-    throw new Error("Expected exactly one running com.apple.Terminal process")
+  const uid = process.getuid?.()
+  if (uid === undefined) throw new Error("Cannot identify the current user's UID")
+  const terminal = spawnSync("/usr/bin/pgrep", ["-x", "-U", String(uid), "Terminal"], {
+    encoding: "utf8",
+    timeout: 15_000,
+  })
+  if (terminal.status === 1) throw new Error("Terminal is not running for this user")
+  if (terminal.error || terminal.status !== 0) {
+    const reason = terminal.error?.message ?? (terminal.stderr?.trim() || terminal.signal || `exit ${terminal.status}`)
+    throw new Error(`Terminal process lookup failed: ${reason}`)
   }
-  const app: unknown = parsed[0]
-  if (
-    typeof app !== "object" ||
-    app === null ||
-    !("pid" in app) ||
-    !Number.isSafeInteger(app.pid) ||
-    Number(app.pid) < 1 ||
-    !("bundlePath" in app) ||
-    typeof app.bundlePath !== "string" ||
-    !app.bundlePath.startsWith("/") ||
-    !("executablePath" in app) ||
-    typeof app.executablePath !== "string" ||
-    !app.executablePath.startsWith("/")
-  ) {
-    throw new Error("Running Terminal process lacks PID, bundle or executable path")
+  const pidLines = terminal.stdout.trim().split(/\r?\n/u)
+  if (pidLines.length !== 1) {
+    throw new Error(`Expected exactly one running Terminal process for this user, found ${pidLines.length}`)
   }
-  return { app: app as RunningTerminal, raw }
+  const pid = Number(pidLines[0])
+  if (!/^[1-9]\d*$/u.test(pidLines[0] ?? "") || !Number.isSafeInteger(pid)) {
+    throw new Error("Terminal process lookup returned an invalid PID")
+  }
+  const executablePath = processExecutable(pid, "Terminal.app", true)
+  const bundlePath = "/System/Applications/Utilities/Terminal.app"
+  if (executablePath !== `${bundlePath}/Contents/MacOS/Terminal`) {
+    throw new Error(
+      `Terminal PID ${pid} does not resolve to the sealed Terminal.app executable: ${String(executablePath)}`,
+    )
+  }
+  const app = { pid, bundlePath, executablePath }
+  return { app, raw: JSON.stringify([app]) }
 }
 
 /**
