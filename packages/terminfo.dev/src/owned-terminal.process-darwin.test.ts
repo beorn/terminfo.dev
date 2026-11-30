@@ -272,8 +272,7 @@ function runDarwinArm(scenario: {
     const pasteboardCalls = []
     const device = { dev: 7n, rdev: 9n, ino: 11n }
     const realFs = await import("node:fs")
-    const realOpenSync = realFs.openSync
-    const realCloseSync = realFs.closeSync
+    const { openSync: realOpenSync, closeSync: realCloseSync, realpathSync: realRealpathSync } = realFs
     const realCp = await import("node:child_process")
     const realTty = await import("node:tty")
     const ps = (args) => {
@@ -296,7 +295,7 @@ function runDarwinArm(scenario: {
     }
     mock.module("node:fs", () => ({
       ...realFs,
-      realpathSync: (path, ...args) => path === scenario.comms?.[scenario.terminalAppPid] ? path : realFs.realpathSync(path, ...args),
+      realpathSync: (path, ...args) => path === scenario.comms?.[scenario.terminalAppPid] ? path : realRealpathSync(path, ...args),
       fstatSync: () => device,
       statSync: () => device,
       openSync: (path, ...args) => scenario.text && path === "/dev/fd/1" ? 900 : realOpenSync(path, ...args),
