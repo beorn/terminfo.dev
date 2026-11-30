@@ -28,6 +28,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { initializeRunDraft, recordCollectorSelection, recordCollectorAttempt } from "@terminfo/probe-defs"
 import type { CapturedRunDraft, ProbeSuiteManifest } from "@terminfo/probe-defs"
 import {
+  type DaemonRegistration,
   DAEMON_PROBE_TIMEOUT_MS,
   DEFAULT_REMOTE_REATTACH_TIMEOUT_MS,
   DEFAULT_REMOTE_RUN_TOTAL_TIMEOUT_MS,
@@ -105,6 +106,54 @@ afterEach(async () => {
   server = undefined
   root = undefined
 })
+
+// The client resolves its home at process startup, so run custody checks in a child.
+async function requestFailedProbeInFixtureHome(home: string, registration: DaemonRegistration) {
+  const receipt = join(home, "client-failure.json")
+  const client = spawn(
+    process.execPath,
+    [
+      ...(process.versions.bun === undefined
+        ? [
+            "--experimental-transform-types",
+            "--no-warnings",
+            "--import",
+            join(import.meta.dirname, "fixtures", "node-ts-resolve.mjs"),
+          ]
+        : []),
+      "-e",
+      `
+        import { writeFileSync } from "node:fs"
+        import { requestDaemonProbe } from "./packages/terminfo.dev/src/daemon-client.ts"
+        const failure = await requestDaemonProbe(JSON.parse(process.env.TERMINFO_TEST_REGISTRATION)).then(
+          () => { throw new Error("Expected requestDaemonProbe to reject") },
+          (error) => error,
+        )
+        if (!(failure instanceof Error)) throw failure
+        const { name, message, status, path, sha256, captureCommand } = failure
+        writeFileSync(process.env.TERMINFO_TEST_FAILURE_RECEIPT, JSON.stringify({
+          name, message, status, path, sha256, captureCommand,
+        }))
+      `,
+    ],
+    {
+      cwd: join(import.meta.dirname, "../../.."),
+      env: {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        TERMINFO_TEST_REGISTRATION: JSON.stringify(registration),
+        TERMINFO_TEST_FAILURE_RECEIPT: receipt,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    },
+  )
+  const stderr: Buffer[] = []
+  client.stderr.on("data", (chunk) => stderr.push(chunk))
+  const [code] = await once(client, "close")
+  expect(code, Buffer.concat(stderr).toString()).toBe(0)
+  return JSON.parse(readFileSync(receipt, "utf8"))
+}
 
 // #34018: an owned-app run carries the identity the composer handed it. Both directions matter:
 // the handed id is used verbatim, and a malformed one refuses by name instead of minting a
@@ -729,43 +778,15 @@ it.each([Buffer.from('{"error":"census failed"}\r\n'), Buffer.from("{malformed-j
       await once(server, "listening")
       const address = server.address()
       if (!address || typeof address === "string") throw new Error("fixture did not bind")
-      const requestFailure = async () => {
-        const client = spawn(
-          process.execPath,
-          [
-            // Under Bun the child imports our TypeScript natively; under the Node runtime it needs type
-            // transform plus the extensionless-specifier hook the Node proof child also registers.
-            ...(process.versions.bun === undefined
-              ? [
-                  "--experimental-transform-types",
-                  "--no-warnings",
-                  "--import",
-                  join(import.meta.dirname, "fixtures", "node-ts-resolve.mjs"),
-                ]
-              : []),
-            "-e",
-            String.raw`
-          import {writeFileSync} from "node:fs"
-          import {join} from "node:path"
-          import {requestDaemonProbe} from "./packages/terminfo.dev/src/daemon-client.ts"
-          try {await requestDaemonProbe({runId:"a".repeat(32),pid:222,port:Number(process.env.TERMINFO_TEST_PORT),
-            token:"fixture-token",terminal:"kitty",terminalVersion:"0.49.1"})}
-          catch(error){writeFileSync(join(process.env.HOME,"client-failure.json"),JSON.stringify({
-            message:error.message,status:error.status,path:error.path,sha256:error.sha256}))}
-        `,
-          ],
-          {
-            cwd: join(import.meta.dirname, "../../.."),
-            env: { ...process.env, HOME: root, USERPROFILE: root, TERMINFO_TEST_PORT: String(address.port) },
-            stdio: ["ignore", "ignore", "pipe"],
-          },
-        )
-        const stderr: Buffer[] = []
-        client.stderr.on("data", (chunk) => stderr.push(chunk))
-        const [code] = await once(client, "exit")
-        expect(code, Buffer.concat(stderr).toString()).toBe(0)
-        return JSON.parse(readFileSync(join(root!, "client-failure.json"), "utf8"))
-      }
+      const requestFailure = () =>
+        requestFailedProbeInFixtureHome(root!, {
+          runId,
+          pid: 222,
+          port: address.port,
+          token: "fixture-token",
+          terminal: "kitty",
+          terminalVersion: "0.49.1",
+        })
       const failure = await requestFailure()
       const sha256 = createHash("sha256").update(bytes).digest("hex")
       const directory = join(root, ".terminfo-dev", "http-responses")
@@ -983,24 +1004,23 @@ it("34527 surfaces a named preflight missing-executable refusal with searched PA
   await once(server, "listening")
   const address = server.address()
   if (!address || typeof address === "string") throw new Error("fixture did not bind")
-  const failure = await requestDaemonProbe({
+  const failure = await requestFailedProbeInFixtureHome(root, {
     runId,
     pid: 222,
     port: address.port,
     token: "fixture-token",
     terminal: "terminal-app",
     terminalVersion: "2.15",
-  }).then(
-    () => {
-      throw new Error("Expected requestDaemonProbe to reject")
-    },
-    (error: unknown) => error as Error & { captureCommand?: unknown },
-  )
-  expect(failure).toBeInstanceOf(Error)
+  })
   expect(failure.name).toBe("CapturePreflightMissingExecutable")
   expect(failure.message).toContain('"magick"')
   expect(failure.message).toContain('"/usr/bin:/bin"')
   expect(failure.message).toContain("nothing measured")
   expect(failure.message).not.toContain("HTTP 500")
   expect(failure.captureCommand).toEqual(refusalPayload.captureCommand)
+  const bytes = Buffer.from(JSON.stringify(refusalPayload))
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  const retainedPath = join(root, ".terminfo-dev", "http-responses", sha256)
+  expect(failure).toMatchObject({ status: 500, path: retainedPath, sha256 })
+  expect(readFileSync(retainedPath)).toEqual(bytes)
 })
