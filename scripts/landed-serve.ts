@@ -41,8 +41,18 @@
  * a pre-existing staging or retired tree of unproven origin is retained evidence, not scratch (@cto 2026-11-22,
  * #34952).
  */
-import { execFile, execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { recordSiteRebuildFailure, siteDistDir, siteOutRoot, writeSiteRebuildMarker } from "./site-out.ts"
@@ -54,9 +64,37 @@ const distDir = siteDistDir(repoRoot)
 const hostname = process.env["TERMINFO_SITE_HOST"] ?? "100.87.90.48"
 const port = Number(process.env["TERMINFO_SITE_PORT"] ?? "4173")
 
+/**
+ * hh#39590: a release has no gitdir of its own — the build step fills the copy while its landing's gitdir still
+ * exists, records the code commit, then drops the gitfile — so git is the first answer and the record the second.
+ * Neither present is a throw, never a guess: this process would otherwise serve a build it cannot name.
+ */
 /** The revision this checkout is at — for a landing, the gitlink of vendor/terminfo.dev. */
-function landingRevision(): string {
-  return execFileSync("git", ["-C", repoRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+/**
+ * hh#39590: a release sits under /hh, which is itself a git worktree, so `git -C <tree>` in a tree with no `.git`
+ * of its own answers for the ANCESTOR repo: `ls-files -- content` there names nothing and `rev-parse HEAD` names the
+ * root repo's commit. A tree with no `.git` therefore has no git answer about itself, and the fill and the revision
+ * must read the record instead of trusting the ancestor (found in a release-shaped dry run under /hh, 2026-11-30).
+ */
+export function hasOwnGitdir(root: string): boolean {
+  return existsSync(join(root, ".git"))
+}
+
+export function landingRevision(
+  root: string = repoRoot,
+  readGit: (dir: string) => string = (dir) =>
+    execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+): string {
+  try {
+    if (!hasOwnGitdir(root)) {
+      throw new Error(`${root} has no .git of its own, so git would answer for an ancestor repository`)
+    }
+    return readGit(root)
+  } catch (error) {
+    const record = readReleaseContentRecord(root)
+    if (record !== null) return record.code
+    throw error
+  }
 }
 
 /** What a dist's own `/build.json` says it was built from: its code revision and the hourly run it shows. */
@@ -363,6 +401,88 @@ export function createSiteRebuilder(args: { runsDir?: string; outRoot: string; t
 export const LANDING_CONTENT_RULE = "content is materialized only in the preview's pinned landing"
 /** Writing back 113k content files took about a minute on hab1; bounded well past that. */
 const LANDING_CONTENT_FILL_TIMEOUT_MS = 10 * 60 * 1000
+/**
+ * hh#39590 (@cto b4c29515): a release is a hardlink copy of its landing, so it keeps the landing's `.git` gitfile and
+ * that gitdir is reaped with the landing — the live release then answers "gitfile does not point to a valid
+ * repository" and a rebuild cannot fill. The cure is for the release not to need the landing's gitdir at all: the
+ * build step fills the copy while git still works, records how many content paths that produced here, and drops the
+ * gitfile. This record is the proof the fill reads when git is gone; its absence is never treated as completeness.
+ */
+export const RELEASE_CONTENT_RECORD = ".content-complete.json"
+/** One record per release copy: the tracked content paths the build proved present, and when it proved it. */
+export interface ReleaseContentRecord {
+  readonly schema: "hh.release-content/1"
+  /** The code commit the copy was built from: the only thing that can name a landing once git is gone. */
+  readonly code: string
+  readonly paths: number
+  readonly at: string
+}
+
+/** Every file under `content/`, counted without git: the same set `git ls-files -- content` names for a worktree. */
+export function countContentFiles(root: string): number {
+  let count = 0
+  const walk = (dir: string): void => {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) walk(join(dir, entry.name))
+      else count += 1
+    }
+  }
+  walk(join(root, "content"))
+  return count
+}
+
+/** The record beside a release copy, or null when it is absent or unreadable; a malformed record is never a pass. */
+export function readReleaseContentRecord(root: string): ReleaseContentRecord | null {
+  let text: string
+  try {
+    text = readFileSync(join(root, RELEASE_CONTENT_RECORD), "utf8")
+  } catch {
+    // silent-fallback-allow: an absent record is a release built before this record existed; no caller treats it as
+    // complete — fill falls through to git's own refusal, and landingRevision rethrows git's error naming the release.
+    return null
+  }
+  try {
+    const held = JSON.parse(text) as Partial<ReleaseContentRecord>
+    if (
+      held.schema !== "hh.release-content/1" ||
+      typeof held.code !== "string" ||
+      !/^[0-9a-f]{40}$/u.test(held.code) ||
+      typeof held.paths !== "number" ||
+      typeof held.at !== "string"
+    ) {
+      return null
+    }
+    return { schema: held.schema, code: held.code, paths: held.paths, at: held.at }
+  } catch {
+    // silent-fallback-allow: a malformed record is never a pass, it degrades to the git path, so the operator sees
+    // git's failure or the path-count mismatch naming both numbers, never a silent "complete".
+    return null
+  }
+}
+
+/** Write the record the fill reads once git is gone; refuses a count that is not a whole non-negative number. */
+export function writeReleaseContentRecord(
+  root: string,
+  paths: number,
+  code: string,
+  now: Date = new Date(),
+): ReleaseContentRecord {
+  if (!Number.isInteger(paths) || paths < 0) {
+    throw new Error(`release content count must be a whole number, not ${paths}`)
+  }
+  if (!/^[0-9a-f]{40}$/u.test(code)) {
+    throw new Error(`release content record needs the code commit it was built from, not ${code}`)
+  }
+  const record: ReleaseContentRecord = { schema: "hh.release-content/1", code, paths, at: now.toISOString() }
+  writeFileSync(join(root, RELEASE_CONTENT_RECORD), `${JSON.stringify(record)}\n`)
+  return record
+}
 
 /**
  * hh#37605: hh's landing trees leave this checkout's `content/` out (a sparse checkout set before first checkout),
@@ -402,6 +522,11 @@ export async function fillLandingContent(
   // marks it skip-worktree (`-t` shows S) so no file was ever meant to be written. The directory's existence says
   // nothing about either (#39564).
   const missingContent = async (): Promise<string[]> => {
+    // hh#39590: with no `.git` of its own this tree is under /hh, and git would answer for the root repo — naming no
+    // content paths at all. Refuse the answer here so the record decides, rather than calling a short tree complete.
+    if (!hasOwnGitdir(root)) {
+      throw new Error(`${root} has no .git of its own, so git answers for an ancestor repository`)
+    }
     const split = (listed: string): string[] => listed.split("\0").filter((rel) => rel.length > 0)
     const deleted = split(await git(["-C", root, "ls-files", "-z", "-d", "--", "content"]))
     const skipped = split(await git(["-C", root, "ls-files", "-z", "-t", "--", "content"]))
@@ -414,6 +539,23 @@ export async function fillLandingContent(
   const failed = (error: unknown): string => {
     const stderr = (error as { stderr?: Buffer | string }).stderr?.toString().trim()
     return `${LANDING_CONTENT_RULE}: the fill failed in ${root}: ${stderr || (error instanceof Error ? error.message : String(error))}`
+  }
+  /**
+   * hh#39590: a release keeps its landing's `.git` gitfile, and that gitdir is reaped with the landing, so git fails
+   * here rather than answering. The build step's record then decides: a matching count is completeness, a mismatch
+   * names both numbers, and NO record leaves git's own failure to speak (never a silent pass).
+   */
+  const completeByRecord = (): string | null | undefined => {
+    const record = readReleaseContentRecord(root)
+    if (record === null) return undefined
+    const present = countContentFiles(root)
+    if (present !== record.paths) {
+      return `${LANDING_CONTENT_RULE}: ${root} has no usable gitdir and ${String(present)} of the ${String(record.paths)} content paths its ${RELEASE_CONTENT_RECORD} recorded (at ${record.at}) are present`
+    }
+    console.log(
+      `terminfo-site: ${content} is complete as built (${String(present)} paths, recorded ${record.at}); no gitdir to fill from`,
+    )
+    return null
   }
   try {
     let missing = await missingContent()
@@ -430,7 +572,8 @@ export async function fillLandingContent(
     if (missing.length > 0) return `${LANDING_CONTENT_RULE}: git exited 0 in ${root} but ${describe(missing)}`
     return null
   } catch (error) {
-    return failed(error)
+    const byRecord = completeByRecord()
+    return byRecord === undefined ? failed(error) : byRecord
   }
 }
 
@@ -615,4 +758,72 @@ async function serveLanded(): Promise<void> {
   console.log(`terminfo-site: rebuilding on each new complete hourly run under ${runsDir}`)
 }
 
-if (import.meta.main) void serveLanded()
+/**
+ * hh#39590: the build step's two calls, over the same fill and the same count the server uses, so the copy that
+ * records completeness is filled and proven by one implementation and then needs no gitdir. A refusal names what is
+ * missing and exits 1, which fails the deploy's build step rather than switching an unproven release in.
+ */
+function buildStepMode(argv: readonly string[]): "server" | "step" {
+  const flag = argv.find((word) => word === "--fill-content" || word === "--record-content")
+  if (flag === undefined) return "server"
+  const root = argv[argv.indexOf(flag) + 1]
+  if (root === undefined || root.startsWith("--")) {
+    console.error(`landed-serve ${flag}: name the tree to act on, e.g. ${flag} <release>/vendor/terminfo.dev`)
+    process.exitCode = 64
+    return "step"
+  }
+  void (async (): Promise<number> => {
+    if (flag === "--fill-content") {
+      const unfilled = await fillLandingContent(root)
+      if (unfilled !== null) {
+        console.error(`terminfo-site: fill refused: ${unfilled}`)
+        return 1
+      }
+      console.log(`terminfo-site: ${root} content is complete`)
+      return 0
+    }
+    // --record-content: the count git calls tracked must equal the count on disk, or the record would be a lie.
+    if (!hasOwnGitdir(root)) {
+      console.error(
+        `terminfo-site: refusing to record ${root}: it has no .git of its own, so git would count an ancestor repository's paths`,
+      )
+      return 1
+    }
+    let tracked: number
+    try {
+      const listed = spawnSync("git", ["-C", root, "ls-files", "--", "content"], { encoding: "utf8" })
+      if (listed.status !== 0) throw new Error((listed.stderr || "").trim() || `git exited ${String(listed.status)}`)
+      tracked = listed.stdout.split("\n").filter((line) => line.length > 0).length
+    } catch (error) {
+      console.error(
+        `terminfo-site: cannot count ${root}'s tracked content: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return 1
+    }
+    const present = countContentFiles(root)
+    if (present !== tracked) {
+      console.error(
+        `terminfo-site: refusing to record ${root}: git names ${String(tracked)} content paths but ${String(present)} are on disk`,
+      )
+      return 1
+    }
+    // The code commit is what `landingRevision` answers with once the gitfile is gone, so it is read here, while git
+    // still answers, and written into the same record the fill reads.
+    const code = landingRevision(root)
+    const record = writeReleaseContentRecord(root, tracked, code)
+    console.log(
+      `terminfo-site: recorded ${String(record.paths)} content paths and code ${record.code.slice(0, 10)} for ${root} at ${record.at}`,
+    )
+    return 0
+    // The step sets the exit code and lets the loop drain: an exit here would truncate the verdict the deploy log
+    // keeps, and a synchronous exit would beat the fill this mode exists to run (#39590, found in a live-shaped run).
+  })().then((code) => {
+    process.exitCode = code
+  })
+  return "step"
+}
+
+if (import.meta.main) {
+  const code = buildStepMode(process.argv.slice(2))
+  if (code === "server") void serveLanded()
+}
