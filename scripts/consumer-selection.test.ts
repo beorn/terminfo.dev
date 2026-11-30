@@ -39,7 +39,6 @@ import type { PublicVersion, PublicContextSummary } from "../docs/data/public-re
 import { projectedContextKey, type SelectedProjection } from "../docs/data/selected-results.ts"
 import type { FeatureResultDisplayState } from "../docs/data/release-scope.ts"
 import { probeHash } from "../packages/admin/versions.ts"
-import { isExpectedSelectionDiagnostic } from "./consumer-diagnostics.fixture.ts"
 
 /** One synthetic current run: only the target fields the selection rule reads. */
 type StubRun = { subject: { kind: string; id: string; os?: string; permissions?: string | null } }
@@ -566,7 +565,20 @@ describe("consumer selection", () => {
       assertGroup(v3.history, expected.history)
       expect(v3.exclusions).toEqual(expected.exclusions)
       expect(Object.keys(v3.contexts).length).toBeGreaterThan(0)
-      const unexpectedStderr = stderr.filter((line) => !isExpectedSelectionDiagnostic(line))
+      const unexpectedStderr = stderr.filter(
+        (line) =>
+          !/^placed \S+ \S+ (?:harness \S+|unmeasured \((?:no-input-route|capture-bound)\)) because the probe changed$/.test(
+            line,
+          ) &&
+          !/^kept \S+ \S+ \S+ refused \S+ from \S+ streak \d+( needs its own issue)?$/.test(line) &&
+          // A row a review declared untestable (content/declared-untestable.json, #34803) is logged by design (#35123).
+          !/^declared untestable by review: \S+ \(row \S+\)$/.test(line) &&
+          // A verdict whose criterion was tightened stops publishing and says so by design (selected-results.ts,
+          // tightenedSupersedes; @dev/18 f47282f1: terminal-app OSC 113/114/117 from run 1c4e73d9).
+          !/^superseded \S+ \S+: \S+ under suite [0-9a-f]{12} no longer publishes; the criterion changed and run [0-9a-f]{8} did not decide it$/.test(
+            line,
+          ),
+      )
       expect(unexpectedStderr).toEqual([])
     } finally {
       error.mockRestore()
