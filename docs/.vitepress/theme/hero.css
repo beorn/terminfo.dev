@@ -39,3 +39,36 @@
 .VPHero .tagline a:hover {
   text-decoration-color: var(--vp-c-brand-1);
 }
+
+/* #30760 AC3: single muted provenance line directly beneath the home hero. */
+.VPHome .trust-line {
+  max-width: 576px;
+  margin: -20px 0 24px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+}
+
+.VPHome .trust-line a {
+  color: var(--vp-c-text-1);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--vp-c-text-3);
+}
+
+.VPHome .trust-line a:hover {
+  color: var(--vp-c-brand-1);
+  text-decoration-color: var(--vp-c-brand-1);
+}
+
+.VPHome .trust-line .trust-arrow {
+  color: var(--vp-c-text-2);
+}
+
+@media (max-width: 639px) {
+  .VPHome .trust-line {
+    margin: -16px 0 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+}
