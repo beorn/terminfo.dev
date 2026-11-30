@@ -64,18 +64,31 @@ const distDir = siteDistDir(repoRoot)
 const hostname = process.env["TERMINFO_SITE_HOST"] ?? "100.87.90.48"
 const port = Number(process.env["TERMINFO_SITE_PORT"] ?? "4173")
 
-/** The revision this checkout is at — for a landing, the gitlink of vendor/terminfo.dev. */
 /**
  * hh#39590: a release has no gitdir of its own — the build step fills the copy while its landing's gitdir still
  * exists, records the code commit, then drops the gitfile — so git is the first answer and the record the second.
  * Neither present is a throw, never a guess: this process would otherwise serve a build it cannot name.
  */
+/** The revision this checkout is at — for a landing, the gitlink of vendor/terminfo.dev. */
+/**
+ * hh#39590: a release sits under /hh, which is itself a git worktree, so `git -C <tree>` in a tree with no `.git`
+ * of its own answers for the ANCESTOR repo: `ls-files -- content` there names nothing and `rev-parse HEAD` names the
+ * root repo's commit. A tree with no `.git` therefore has no git answer about itself, and the fill and the revision
+ * must read the record instead of trusting the ancestor (found in a release-shaped dry run under /hh, 2026-11-30).
+ */
+export function hasOwnGitdir(root: string): boolean {
+  return existsSync(join(root, ".git"))
+}
+
 export function landingRevision(
   root: string = repoRoot,
   readGit: (dir: string) => string = (dir) =>
     execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
 ): string {
   try {
+    if (!hasOwnGitdir(root)) {
+      throw new Error(`${root} has no .git of its own, so git would answer for an ancestor repository`)
+    }
     return readGit(root)
   } catch (error) {
     const record = readReleaseContentRecord(root)
@@ -509,6 +522,11 @@ export async function fillLandingContent(
   // marks it skip-worktree (`-t` shows S) so no file was ever meant to be written. The directory's existence says
   // nothing about either (#39564).
   const missingContent = async (): Promise<string[]> => {
+    // hh#39590: with no `.git` of its own this tree is under /hh, and git would answer for the root repo — naming no
+    // content paths at all. Refuse the answer here so the record decides, rather than calling a short tree complete.
+    if (!hasOwnGitdir(root)) {
+      throw new Error(`${root} has no .git of its own, so git answers for an ancestor repository`)
+    }
     const split = (listed: string): string[] => listed.split("\0").filter((rel) => rel.length > 0)
     const deleted = split(await git(["-C", root, "ls-files", "-z", "-d", "--", "content"]))
     const skipped = split(await git(["-C", root, "ls-files", "-z", "-t", "--", "content"]))
@@ -745,13 +763,14 @@ async function serveLanded(): Promise<void> {
  * records completeness is filled and proven by one implementation and then needs no gitdir. A refusal names what is
  * missing and exits 1, which fails the deploy's build step rather than switching an unproven release in.
  */
-function buildStepMode(argv: readonly string[]): "server" | number {
+function buildStepMode(argv: readonly string[]): "server" | "step" {
   const flag = argv.find((word) => word === "--fill-content" || word === "--record-content")
   if (flag === undefined) return "server"
   const root = argv[argv.indexOf(flag) + 1]
   if (root === undefined || root.startsWith("--")) {
     console.error(`landed-serve ${flag}: name the tree to act on, e.g. ${flag} <release>/vendor/terminfo.dev`)
-    return 64
+    process.exitCode = 64
+    return "step"
   }
   void (async (): Promise<number> => {
     if (flag === "--fill-content") {
@@ -764,6 +783,12 @@ function buildStepMode(argv: readonly string[]): "server" | number {
       return 0
     }
     // --record-content: the count git calls tracked must equal the count on disk, or the record would be a lie.
+    if (!hasOwnGitdir(root)) {
+      console.error(
+        `terminfo-site: refusing to record ${root}: it has no .git of its own, so git would count an ancestor repository's paths`,
+      )
+      return 1
+    }
     let tracked: number
     try {
       const listed = spawnSync("git", ["-C", root, "ls-files", "--", "content"], { encoding: "utf8" })
@@ -790,12 +815,15 @@ function buildStepMode(argv: readonly string[]): "server" | number {
       `terminfo-site: recorded ${String(record.paths)} content paths and code ${record.code.slice(0, 10)} for ${root} at ${record.at}`,
     )
     return 0
-  })().then((code) => process.exit(code))
-  return 0
+    // The step sets the exit code and lets the loop drain: an exit here would truncate the verdict the deploy log
+    // keeps, and a synchronous exit would beat the fill this mode exists to run (#39590, found in a live-shaped run).
+  })().then((code) => {
+    process.exitCode = code
+  })
+  return "step"
 }
 
 if (import.meta.main) {
   const code = buildStepMode(process.argv.slice(2))
   if (code === "server") void serveLanded()
-  else process.exit(code)
 }

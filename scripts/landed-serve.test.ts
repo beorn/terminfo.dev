@@ -623,6 +623,8 @@ describe("landed-serve hourly-run rebuild", () => {
       const repo = join(root, "terminfo.dev")
       mkdirSync(bin)
       mkdirSync(repo)
+      // A landing has its own gitdir; without it the fill refuses before git is ever asked (#39590).
+      mkdirSync(join(repo, ".git"))
       writeFileSync(join(bin, "git"), `#!/bin/sh\nsleep 2\nmkdir -p "${repo}/content"\n`, { mode: 0o755 })
       const server = createServer((_req, res) => res.end("served"))
       await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
@@ -1018,11 +1020,48 @@ describe("fill without a gitdir (#39590)", () => {
     const noGit = (): string => {
       throw new Error("fatal: gitfile does not point to a valid repository")
     }
-    expect(() => landingRevision(root, noGit)).toThrow("does not point to a valid repository")
+    // A broken gitfile still belongs to this tree, so git is asked and its own failure is what the record answers.
+    const brokenGitfile = join(root, "broken")
+    mkdirSync(brokenGitfile, { recursive: true })
+    writeFileSync(join(brokenGitfile, ".git"), "gitdir: /nonexistent/terminfo.git\n")
+    expect(() => landingRevision(brokenGitfile, noGit)).toThrow("does not point to a valid repository")
+    // No gitdir at all is not a git failure to pass on: git would answer for /hh instead, which is not this copy.
+    expect(() => landingRevision(root, noGit)).toThrow("no .git of its own")
     writeReleaseContentRecord(root, 2, code)
     expect(landingRevision(root, noGit)).toBe(code)
-    expect(landingRevision(root, () => "1234567890123456789012345678901234567890")).toBe(
+    writeReleaseContentRecord(brokenGitfile, 2, code)
+    expect(landingRevision(brokenGitfile, noGit)).toBe(code)
+    // Git's own answer still wins wherever the copy HAS its own gitdir.
+    const withGitdir = join(root, "own-git")
+    mkdirSync(join(withGitdir, ".git"), { recursive: true })
+    expect(landingRevision(withGitdir, () => "1234567890123456789012345678901234567890")).toBe(
       "1234567890123456789012345678901234567890",
     )
+  })
+
+  it("never trusts an ancestor repository's answer for a copy with no .git of its own", async () => {
+    // A release lives under /hh, which is itself a worktree: with its own gitfile dropped, `git -C <copy>` answers
+    // for the root repo, naming no content paths and the root repo's commit. That answer is not about this copy.
+    const parent = mkdtempSync(join(tmpdir(), "landed-serve-ancestor-"))
+    const nested = join(parent, "release", "terminfo.dev")
+    mkdirSync(join(nested, "content"), { recursive: true })
+    writeFileSync(join(nested, "content", "a.json"), "{}")
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", parent, "-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], {
+        stdio: "pipe",
+      })
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    // The trap: the ancestor repo names exactly the paths this copy is checked for, so without the guard the fill
+    // would read "nothing deleted" and call a short copy complete.
+    expect(spawnSync("git", ["-C", nested, "ls-files", "--", "content"]).stdout.toString()).toContain("content/a.json")
+    const code = "9e99fab89918a2b39ad6f86ebe0127d475d93c5b"
+    expect(() => landingRevision(nested)).toThrow("ancestor")
+    writeReleaseContentRecord(nested, 2, code)
+    expect(await fillLandingContent(nested)).toContain("1 of the 2 content paths")
+    expect(landingRevision(nested)).toBe(code)
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(parent, { recursive: true, force: true })
   })
 })
