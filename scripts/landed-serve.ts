@@ -44,6 +44,7 @@
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -485,6 +486,213 @@ export function writeReleaseContentRecord(
 }
 
 /**
+ * hh#39590 (@dev/1, live drill 2026-11-30T03:19Z): dropping the gitfile is not enough. The site BUILD inside a release
+ * still needs git HISTORY — `generate-analysis` resolves source revisions the results data names (e.g. 613d11aa), and
+ * with no gitdir it fails "Source revision … is not in <release>; a full-history checkout is required". So the release
+ * gets a gitdir of its OWN, assembled while the source still answers: the source's objects are HARD-LINKED in (same
+ * inodes, no extra blocks — the doctrine of the content copy, #39564), its refs are carried, HEAD is written to the
+ * code the record names, and the index is read from that commit so `ls-files` and `diff` answer about THIS tree. Every
+ * answer is verified before the borrowed gitfile is replaced, so a release that cannot answer git is never switched in.
+ */
+export const RELEASE_GITDIR_RULE = "a release answers git from its own gitdir"
+/** Assembled here and renamed over the gitfile only after it verifies, so a failed step leaves no half gitdir. */
+export const RELEASE_OWN_GITDIR = ".git.own"
+
+/**
+ * What the step runs, injectable so a test drives the decision through a git that refuses on purpose. The default is git
+ * exactly as the deploy build step's shell would run it.
+ */
+export type ReleaseGitRunner = (argv: readonly string[]) => { status: number | null; stdout: string; stderr: string }
+
+/**
+ * Give the release copy at `root` a gitdir of its own and prove it answers, returning the code commit it is pinned to.
+ * Runs BEFORE the fill on purpose: while the copy still shares its landing's gitdir, a fill would clear the landing's
+ * skip-worktree bits in the ONE index both worktrees use, and the landing would then report 132,052 deleted content
+ * paths and page shared-main-landing-dirty (measured live 2026-11-30). With its own gitdir and its own index first, the
+ * fill writes only into this release. Throws with {@link RELEASE_GITDIR_RULE} when the copy has no gitfile of its own,
+ * the source gitdir cannot be read, the objects are on another filesystem, or the history is not local.
+ */
+export function giveReleaseItsOwnGitdir(
+  root: string = repoRoot,
+  run: ReleaseGitRunner = defaultReleaseGitRunner,
+): string {
+  // The source must be THIS copy's own gitdir. Without one, `git -C <copy>` under /hh answers for an ancestor repo
+  // (measured live 2026-11-30T03:44Z: the release's gitfile had already been dropped, and the step happily hard-linked
+  // an ancestor's objects and failed later, "failed to unpack tree object"). A tree with no gitdir of its own is
+  // refused here, so the deploy fails on the real cause instead of on a symptom three steps away.
+  if (!hasOwnGitdir(root)) {
+    throw new Error(
+      `${RELEASE_GITDIR_RULE}: ${root} has no .git of its own, so git would take an ancestor repository's history; ` +
+        "the copy must keep its gitfile until this step replaces it",
+    )
+  }
+  // The pin is what the copy was checked out at, read while git still answers for the landing; `--record-content`
+  // writes the same commit into the record afterwards and the serve prefers git, so the two can only agree.
+  const code = landingRevision(root)
+  const git = (args: readonly string[]): string => {
+    const answered = run(["git", ...args])
+    if (answered.status !== 0) {
+      const why = answered.stderr.trim() || answered.stdout.trim() || `exit ${String(answered.status)}`
+      throw new Error(`${RELEASE_GITDIR_RULE}: git ${args.join(" ")} failed in ${root}: ${why}`)
+    }
+    return answered.stdout
+  }
+  // The source gitdir is the landing's while the landing lives; its objects are what the release must keep. Absolute
+  // on purpose: `--git-common-dir` prints a path relative to the PROCESS cwd, and the deploy step's cwd is the release
+  // itself, so a relative answer resolved against `root` names a different tree (measured live: 18 of 2521 object
+  // files copied, and the build then failed "failed to unpack tree object", 2026-11-30T03:39Z).
+  const commonDir = git(["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"]).trim()
+  if (!commonDir.startsWith("/")) {
+    throw new Error(
+      `${RELEASE_GITDIR_RULE}: git named ${JSON.stringify(commonDir)} as ${root}'s common dir, not an absolute path`,
+    )
+  }
+  const sourceObjects = join(commonDir, "objects")
+  if (!existsSync(sourceObjects)) {
+    throw new Error(`${RELEASE_GITDIR_RULE}: ${commonDir} names no objects directory, so ${root} has nothing to copy`)
+  }
+  const rootDevice = statSync(root).dev
+  const sourceDevice = statSync(sourceObjects).dev
+  if (rootDevice !== sourceDevice) {
+    throw new Error(
+      `${RELEASE_GITDIR_RULE}: ${root} (device ${String(rootDevice)}) and its gitdir ${sourceObjects} ` +
+        `(device ${String(sourceDevice)}) are on different filesystems, so the objects cannot be hard-linked in`,
+    )
+  }
+
+  // A landing's worktree gitdir usually reaches its objects through `objects/info/alternates` (measured here: the
+  // gitdir held ONE file, an alternates pointer to the component's real store). Copying that pointer would hand the
+  // release a dangling path — the same borrowed-history bug in a new place — so every store in the chain is followed
+  // and its objects hard-linked in, and the alternates file is dropped because the objects are now local.
+  const stores = objectStores([join(commonDir, "objects")])
+  for (const store of stores) {
+    if (statSync(store).dev !== rootDevice) {
+      throw new Error(
+        `${RELEASE_GITDIR_RULE}: object store ${store} is on another filesystem than ${root}, so it cannot be ` +
+          "hard-linked in",
+      )
+    }
+  }
+  const own = join(root, RELEASE_OWN_GITDIR)
+  // Only ever this program's own transient path: a half-written attempt from a retried build is replaced, and `.git`
+  // itself is touched only by the rename below, after every proof has passed.
+  rmSync(own, { recursive: true, force: true })
+  mkdirSync(own, { recursive: true })
+  for (const store of stores) linkObjectStore(store, join(own, "objects"))
+  for (const carried of ["refs", "packed-refs"]) {
+    if (!existsSync(join(commonDir, carried))) continue
+    const ok = run(["cp", "-a", join(commonDir, carried), join(own, carried)])
+    if (ok.status !== 0) {
+      throw new Error(
+        `${RELEASE_GITDIR_RULE}: copying ${join(commonDir, carried)} failed: ` +
+          (ok.stderr.trim() || `exit ${String(ok.status)}`),
+      )
+    }
+  }
+  writeFileSync(join(own, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n")
+  writeFileSync(join(own, "HEAD"), `${code}\n`)
+  const scoped = [`--git-dir=${own}`, `--work-tree=${root}`]
+  git([...scoped, "read-tree", code])
+
+  const head = git([...scoped, "rev-parse", "HEAD"]).trim()
+  if (head !== code) {
+    throw new Error(`${RELEASE_GITDIR_RULE}: the copy's HEAD is ${head}, not the code it was copied at, ${code}`)
+  }
+  git([...scoped, "cat-file", "-e", `${code}^{commit}`])
+  // History, not just the tip: the build asks for revisions the results name. This walk can only reach objects that
+  // are IN this gitdir now, so it is the proof that nothing is still borrowed.
+  const reachable = git([...scoped, "rev-list", "--count", code]).trim()
+  if (reachable === "" || reachable === "0" || !/^[0-9]+$/u.test(reachable)) {
+    throw new Error(`${RELEASE_GITDIR_RULE}: ${root}'s own gitdir walks ${JSON.stringify(reachable)} commits from ${code}`)
+  }
+  // Replace, never merge: the gitfile is the landing's, and removing that dependence is the whole point of this step.
+  rmSync(join(root, ".git"), { force: true, recursive: true })
+  renameSync(own, join(root, ".git"))
+  return code
+}
+
+function defaultReleaseGitRunner(argv: readonly string[]): { status: number | null; stdout: string; stderr: string } {
+  const answered = spawnSync(argv[0] as string, argv.slice(1), { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  if (answered.error !== undefined) throw answered.error
+  return { status: answered.status, stdout: answered.stdout ?? "", stderr: answered.stderr ?? "" }
+}
+
+/**
+ * The tracked paths whose content differs from the commit this copy is at, answered by the copy's own gitdir. Empty is
+ * the answer a release needs: `--record-content` refuses a tree that would record a pin it does not match, and the
+ * serve would then build a site it cannot name.
+ */
+export function releaseDiffFromPin(root: string = repoRoot, run: ReleaseGitRunner = defaultReleaseGitRunner): string[] {
+  const answered = run(["git", "-C", root, "diff", "--name-only", "HEAD", "--"])
+  if (answered.status !== 0) {
+    const why = answered.stderr.trim() || answered.stdout.trim() || `exit ${String(answered.status)}`
+    throw new Error(`${RELEASE_GITDIR_RULE}: git diff failed in ${root}: ${why}`)
+  }
+  return answered.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+}
+
+/**
+ * Every object store reachable from the starting stores through `objects/info/alternates`, depth-first and cycle-safe.
+ * A named store that does not exist is refused rather than skipped: a dangling alternate is exactly the borrowed
+ * history this step exists to remove, so it fails here with the path it could not find.
+ */
+function objectStores(starts: readonly string[], level = 0, seen = new Set<string>()): string[] {
+  const stores: string[] = []
+  if (level > 8) {
+    throw new Error(`${RELEASE_GITDIR_RULE}: the alternates chain is deeper than 8 object stores`)
+  }
+  for (const objectsDir of starts) {
+    if (seen.has(objectsDir)) continue
+    seen.add(objectsDir)
+    if (!existsSync(objectsDir)) {
+      throw new Error(`${RELEASE_GITDIR_RULE}: ${objectsDir} names no object store`)
+    }
+    stores.push(objectsDir)
+    const alternates = join(objectsDir, "info", "alternates")
+    if (!existsSync(alternates)) continue
+    const named = readFileSync(alternates, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"))
+      .map((line) => (line.startsWith("/") ? line : resolve(objectsDir, line)))
+    stores.push(...objectStores(named, level + 1, seen))
+  }
+  return stores
+}
+
+/**
+ * Hard-link one store's objects into `into`: same inodes, so the release costs no extra blocks and the source can be
+ * reaped without taking the history away. The alternates pointer is never carried — the objects it named are here.
+ * Two stores that disagree about the same object path are refused, because mixing histories would be corruption.
+ */
+function linkObjectStore(store: string, into: string, relative = ""): void {
+  for (const entry of readdirSync(join(store, relative), { withFileTypes: true })) {
+    const rel = relative === "" ? entry.name : join(relative, entry.name)
+    if (rel === join("info", "alternates")) continue
+    if (entry.isDirectory()) {
+      linkObjectStore(store, into, rel)
+      continue
+    }
+    const from = join(store, rel)
+    const to = join(into, rel)
+    mkdirSync(dirname(to), { recursive: true })
+    try {
+      linkSync(from, to)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw new Error(`${RELEASE_GITDIR_RULE}: linking ${from} into ${into} failed: ${(error as Error).message}`)
+      }
+      if (statSync(from).ino !== statSync(to).ino) {
+        throw new Error(`${RELEASE_GITDIR_RULE}: two object stores disagree about ${rel}; refusing to mix histories`)
+      }
+    }
+  }
+}
+
+/**
  * hh#37605: hh's landing trees leave this checkout's `content/` out (a sparse checkout set before first checkout),
  * because only the landing the preview serves reads it. Fill it here, in that landing, before a build reads it.
  * Returns null when every tracked content path is present, else the reason it is not, naming the landing and
@@ -764,7 +972,7 @@ async function serveLanded(): Promise<void> {
  * missing and exits 1, which fails the deploy's build step rather than switching an unproven release in.
  */
 function buildStepMode(argv: readonly string[]): "server" | "step" {
-  const flag = argv.find((word) => word === "--fill-content" || word === "--record-content")
+  const flag = argv.find((word) => word === "--fill-content" || word === "--record-content" || word === "--own-gitdir")
   if (flag === undefined) return "server"
   const root = argv[argv.indexOf(flag) + 1]
   if (root === undefined || root.startsWith("--")) {
@@ -781,6 +989,18 @@ function buildStepMode(argv: readonly string[]): "server" | "step" {
       }
       console.log(`terminfo-site: ${root} content is complete`)
       return 0
+    }
+    // --own-gitdir: the release keeps a gitdir of its own, made and proven while the source still answers, so neither
+    // its landing's removal nor shared main can take git away from the site build it has to run (#39590).
+    if (flag === "--own-gitdir") {
+      try {
+        const code = giveReleaseItsOwnGitdir(root)
+        console.log(`terminfo-site: ${root} answers git from its own gitdir, pinned to ${code}`)
+        return 0
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error))
+        return 1
+      }
     }
     // --record-content: the count git calls tracked must equal the count on disk, or the record would be a lie.
     if (!hasOwnGitdir(root)) {
@@ -816,6 +1036,21 @@ function buildStepMode(argv: readonly string[]): "server" | "step" {
     // The code commit is what `landingRevision` answers with once the gitfile is gone, so it is read here, while git
     // still answers, and written into the same record the fill reads.
     const code = landingRevision(root)
+    // The copy must BE the code it records: one tracked path that differs and the release would build a site it cannot
+    // name, so the record would be a lie about content as well as count. The copy's own gitdir answers this.
+    let differing: string[]
+    try {
+      differing = releaseDiffFromPin(root)
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error))
+      return 1
+    }
+    if (differing.length > 0) {
+      console.error(
+        `terminfo-site: refusing to record ${root}: it differs from ${code}: ${differing.slice(0, 5).join(", ")}`,
+      )
+      return 1
+    }
     const record = writeReleaseContentRecord(root, tracked, code)
     console.log(
       `terminfo-site: recorded ${String(record.paths)} content paths and code ${record.code.slice(0, 10)} for ${root} at ${record.at}`,
