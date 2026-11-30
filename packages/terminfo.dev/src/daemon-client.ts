@@ -170,18 +170,19 @@ export async function stopOwnedDaemon(owned: OwnedDaemon): Promise<void> {
 
 /**
  * Default wall for an owned-app remote ssh step and for re-attaching a remote probe that outlived it
- * (#37678). Full macOS owned-app runs (Terminal.app, iTerm2) take ~35–45 min on codimac; 15m + 45m = 60m
- * keeps short ssh steps failing fast at 15m while letting full remote runs finish cleanly.
+ * (#37678, #39645). A full Terminal.app owned-app suite outran 60 min on codimac (2026-11-29: 1,698
+ * captures in 60 min, unfinished); 15m + 105m = 120m keeps short ssh steps failing fast at 15m while letting
+ * full remote runs finish cleanly.
  * Both `scripts/owned-app-remote-run.ts` and `DAEMON_PROBE_TIMEOUT_MS` derive from these walls
  * (@cto 43a537ee) so raising one cannot silently undercut the other.
  */
 export const DEFAULT_REMOTE_SSH_TIMEOUT_MS = 15 * 60_000
-export const DEFAULT_REMOTE_REATTACH_TIMEOUT_MS = 45 * 60_000
+export const DEFAULT_REMOTE_REATTACH_TIMEOUT_MS = 105 * 60_000
 export const DEFAULT_REMOTE_RUN_TOTAL_TIMEOUT_MS = DEFAULT_REMOTE_SSH_TIMEOUT_MS + DEFAULT_REMOTE_REATTACH_TIMEOUT_MS
 
 /**
  * How long the admin waits for one whole collection. Derived from DEFAULT_REMOTE_RUN_TOTAL_TIMEOUT_MS
- * (60 min) so the client AbortSignal never cuts off a live owned-app run that the remote re-attach
+ * (120 min) so the client AbortSignal never cuts off a live owned-app run that the remote re-attach
  * wall still permits (#37678, @cto 43a537ee).
  */
 export const DAEMON_PROBE_TIMEOUT_MS = DEFAULT_REMOTE_RUN_TOTAL_TIMEOUT_MS
