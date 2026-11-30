@@ -988,7 +988,17 @@ describe("fill without a gitdir (#39590)", () => {
       new Date("2026-11-29T23:00:00Z"),
     )
     expect(record.paths).toBe(2)
-    await expect(fillLandingContent(root)).resolves.toBeNull()
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined)
+    try {
+      await expect(fillLandingContent(root)).resolves.toBeNull()
+      expect(log.mock.calls).toEqual([
+        [
+          `terminfo-site: ${join(root, "content")} is complete as built (2 paths, recorded 2026-11-29T23:00:00.000Z); no gitdir to fill from`,
+        ],
+      ])
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it("refuses a record whose count is not on disk, naming both numbers", async () => {

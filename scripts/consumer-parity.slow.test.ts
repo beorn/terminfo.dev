@@ -37,6 +37,7 @@ import { aggregateCurrentResults, rollupInputs } from "../docs/data/release-scop
 import * as selectedResults from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import type { PublicContextSummary, PublicVersion } from "../docs/data/public-results.ts"
+import { isExpectedSelectionDiagnostic } from "./consumer-diagnostics.fixture.ts"
 
 const fixture = vi.hoisted(() => {
   const runSha256 = "a".repeat(64)
@@ -599,24 +600,13 @@ it("keeps the retained corpus consistent across unmocked site, API and analysis 
     )
     expect(result.error).toBeUndefined()
     expect(result.status, result.stderr).toBe(0)
-    // Missing conclusive measurements are expected and remain open, including real tmux/screen proof.
-    // The selection log also goes to stderr (aae1b4381, @cto b0de55c0); admit exactly its two shapes
-    // from docs/data/selected-results.ts and name any other line (34550).
+    // The full-site corpus may also report terminals with no stored current run.
     const unexpectedStderr = result.stderr
       .split("\n")
       .filter(Boolean)
       .filter(
         (line) =>
-          !/^Warning: Terminal '.+' has no stored current runs$/.test(line) &&
-          !/^placed \S+ \S+ harness \S+ because the probe changed$/.test(line) &&
-          !/^kept \S+ \S+ \S+ refused \S+ from \S+ streak \d+( needs its own issue)?$/.test(line) &&
-          // A row a review declared untestable (content/declared-untestable.json, #34803) is logged by design (#35123).
-          !/^declared untestable by review: \S+ \(row \S+\)$/.test(line) &&
-          // A verdict whose criterion was tightened stops publishing and says so by design (selected-results.ts,
-          // tightenedSupersedes; @dev/18 f47282f1: terminal-app OSC 113/114/117 from run 1c4e73d9).
-          !/^superseded \S+ \S+: \S+ under suite [0-9a-f]{12} no longer publishes; the criterion changed and run [0-9a-f]{8} did not decide it$/.test(
-            line,
-          ),
+          !/^Warning: Terminal '.+' has no stored current runs$/.test(line) && !isExpectedSelectionDiagnostic(line),
       )
     expect(unexpectedStderr).toEqual([])
     const receipt = JSON.parse(result.stdout) as {
