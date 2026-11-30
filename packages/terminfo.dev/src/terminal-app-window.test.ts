@@ -78,7 +78,7 @@ describe("Terminal.app launch ownership", () => {
         expect(spawn).toHaveBeenNthCalledWith(
           1,
           "/usr/bin/pgrep",
-          ["-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+          ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
           expect.anything(),
         )
       },
@@ -96,7 +96,7 @@ describe("Terminal.app launch ownership", () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn).toHaveBeenCalledWith(
       "/usr/bin/pgrep",
-      ["-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+      ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
       expect.anything(),
     )
   })
@@ -134,7 +134,7 @@ describe("Terminal.app process identity", () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn).toHaveBeenCalledWith(
       "/usr/bin/pgrep",
-      ["-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+      ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
       expect.anything(),
     )
   })

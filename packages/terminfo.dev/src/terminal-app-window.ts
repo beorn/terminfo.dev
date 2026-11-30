@@ -1018,7 +1018,8 @@ interface RunningTerminal {
 export function runningTerminal(): { app: RunningTerminal; raw: string } {
   const uid = process.getuid?.()
   if (uid === undefined) throw new Error("Cannot identify the current user's UID")
-  const terminal = spawnSync("/usr/bin/pgrep", ["-x", "-U", String(uid), "Terminal"], {
+  // Darwin pgrep normally skips its ancestors, including Terminal when it launched this worker.
+  const terminal = spawnSync("/usr/bin/pgrep", ["-a", "-x", "-U", String(uid), "Terminal"], {
     encoding: "utf8",
     timeout: 15_000,
   })
