@@ -20,8 +20,12 @@ describe("collector.rowTiming and collector.probeDigests", () => {
   it("round-trips what the collector writes, and a missing record is unknown", () => {
     const timing = new Map([["sgr.bold", { wallMs: 45_000, captures: 24, medianGapMs: 1850, lastAtMs: 42_551 }]])
     expect(readRowTiming({ [ROW_TIMING_KEY]: rowTimingReply(timing) })).toEqual(timing)
-    const digests = new Map([["sgr.bold", "f421fdc64f5a2778"]])
+    const digests = new Map([["sgr.bold", { own: "527f1ac90cfdc682", closure: "f421fdc64f5a2778" }]])
     expect(readProbeDigests({ [PROBE_DIGESTS_KEY]: probeDigestsReply(digests) })).toEqual(digests)
+    // The first #39690 shape (v1, closure only) still reads, with no own digest, so it can hold nothing.
+    expect(
+      readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { "sgr.bold": "f421fdc64f5a2778" } }) }),
+    ).toEqual(new Map([["sgr.bold", { closure: "f421fdc64f5a2778" }]]))
     expect(readRowTiming({})).toBeUndefined()
     expect(readProbeDigests({})).toBeUndefined()
   })
@@ -35,8 +39,11 @@ describe("collector.rowTiming and collector.probeDigests", () => {
       readRowTiming({ [ROW_TIMING_KEY]: JSON.stringify({ v: 1, rows: { "sgr.bold": { wallMs: 1, captures: -1 } } }) }),
     ).toThrow(/collector\.rowTiming: sgr\.bold\.captures is -1/)
     expect(() =>
-      readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { "sgr.bold": "XYZ" } }) }),
-    ).toThrow(/collector\.probeDigests: sgr\.bold digest "XYZ" is not lowercase hex/)
+      readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: { "sgr.bold": { own: "XYZ" } } }) }),
+    ).toThrow(/collector\.probeDigests: sgr\.bold\.own "XYZ" is not lowercase hex/)
+    expect(() => readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 3, digests: {} }) })).toThrow(
+      /collector\.probeDigests: has v 3, this reader reads v 1, 2/,
+    )
   })
 
   it("calls an overrun capture-bound only when captures x median gap reach 90% of the wall", () => {

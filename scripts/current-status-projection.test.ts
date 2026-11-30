@@ -1853,7 +1853,9 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
 // @level l1
 describe("#39690 an instrument-limit outcome holds the prior decided cell only while its own probe is unchanged", () => {
   const featureId = ids[0]!
-  const digests = (digest: string) => ({ [PROBE_DIGESTS_KEY]: probeDigestsReply(new Map([[featureId, digest]])) })
+  const digests = (own: string, closure = own) => ({
+    [PROBE_DIGESTS_KEY]: probeDigestsReply(new Map([[featureId, { own, closure }]])),
+  })
   const limitRun = (
     result: Partial<ProbeResult>,
     extraReplies: Record<string, string>,
@@ -1938,7 +1940,26 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
 
   it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
-    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: {} }) })
-    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 2, this reader reads v 1/)
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 3, digests: {} }) })
+    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 3, this reader reads v 1, 2/)
+  })
+
+  it("holds on the own-definition digest and lists a hold whose shared helpers changed (@cto 997e1fcc)", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa", "cccccccccccccccc"))
+    const lines: string[] = []
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa", "dddddddddddddddd"))
+    const cell = projectResults(
+      [prior, latest],
+      ids,
+      { currentProbeHash: suite.probeHash, log: (l) => lines.push(l) },
+      [],
+    ).contexts["term:kitty"]?.cells[featureId]
+    expect(cell?.origin.runId).toBe(prior.runId)
+    expect(lines.filter((l) => l.startsWith("held across helper change"))).toEqual([
+      `held across helper change kitty ${featureId} closure cccccccccccccccc at ${prior.sourceRevision} -> dddddddddddddddd at ${latest.sourceRevision}`,
+    ])
+    // A v1 record (closure only) carries no own digest: it holds nothing.
+    const v1 = { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { [featureId]: "aaaaaaaaaaaaaaaa" } }) }
+    expect(cellOf(baselineWith(v1), limitRun({ reason: NO_INPUT_ROUTE }, v1))?.origin.runId).toBe("limit-run")
   })
 })

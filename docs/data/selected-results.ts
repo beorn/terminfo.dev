@@ -56,6 +56,7 @@ import {
 } from "@terminfo/probe-defs"
 import {
   type LoadedRun,
+  type ProbeDigest,
   type RowTiming,
   type RunTraceFacts,
   isCaptureBound,
@@ -122,8 +123,8 @@ export type ProjectionRun = Pick<
   attempt: CollectorAttempt | undefined
   /** #39690: wall-stopped rows' timing (collector.rowTiming); undefined when the run records none. */
   rowTiming?: ReadonlyMap<string, RowTiming>
-  /** #39690: each feature's probe digest (collector.probeDigests); undefined when the run records none. */
-  probeDigests?: ReadonlyMap<string, string>
+  /** #39690: each feature's probe digests (collector.probeDigests); undefined when the run records none. */
+  probeDigests?: ReadonlyMap<string, ProbeDigest>
   screenRecord: string | undefined
   outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
   readRaw: () => RunTraceFacts
@@ -175,14 +176,29 @@ export function instrumentLimitOf(
   return undefined
 }
 
-/** Both runs record a digest for this feature's probe, and they agree (ruling 34691, per probe). */
+/**
+ * Both runs record this feature's own-definition digest, and they agree (ruling 34691, per probe; @cto 997e1fcc). A v1
+ * record carries no own digest, so it holds nothing.
+ */
 function sameProbeDigest(
   prior: Pick<ProjectionRun, "probeDigests">,
   run: Pick<ProjectionRun, "probeDigests">,
   featureId: string,
 ): boolean {
-  const before = prior.probeDigests?.get(featureId)
-  return before !== undefined && before === run.probeDigests?.get(featureId)
+  const before = prior.probeDigests?.get(featureId)?.own
+  return before !== undefined && before === run.probeDigests?.get(featureId)?.own
+}
+
+/**
+ * The closure digests of a hold across a moved suite whose shared helpers also changed (@cto 997e1fcc condition A),
+ * or undefined when they agree. The hold stands on the own-definition match; this only makes that risk visible.
+ */
+function helperChange(prior: ProjectionRun, run: ProjectionRun, featureId: string): string | undefined {
+  if (prior.probeHash === run.probeHash) return undefined
+  const before = prior.probeDigests?.get(featureId)?.closure
+  const after = run.probeDigests?.get(featureId)?.closure
+  if (before !== undefined && before === after) return undefined
+  return `closure ${before ?? "unrecorded"} at ${prior.sourceRevision} -> ${after ?? "unrecorded"} at ${run.sourceRevision}`
 }
 
 function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun {
@@ -1178,6 +1194,8 @@ function composeContextSummaries(
       }
       if (limit !== undefined) {
         log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${limit}: ${result.reason ?? ""})`)
+        const changed = helperChange(prior.run, run, result.featureId)
+        if (changed !== undefined) log?.(`held across helper change ${run.subject.id} ${result.featureId} ${changed}`)
       }
       log?.(
         `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,

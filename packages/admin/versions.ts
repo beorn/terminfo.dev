@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
 import { loadFeatures, loadFeatureEntryHashes } from "@terminfo/catalog"
 import { ALL_PROBES, TEXT_QUALIFICATION_SPEC, type ProbeSuiteManifest } from "@terminfo/probe-defs"
+import type { ProbeDigest } from "@terminfo/run-parser"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(__dirname, "..", "..")
@@ -322,7 +323,7 @@ export function loadVersionsCatalog(): VersionsCatalog {
  * It reads only files under `repoRoot` and the probe arrays those files export, so the one-time backfill runs the
  * same function in a checkout at a run's sourceRevision.
  */
-export async function probeDigests(repoRoot: string = REPO_ROOT): Promise<Map<string, string>> {
+export async function probeDigests(repoRoot: string = REPO_ROOT): Promise<Map<string, Required<ProbeDigest>>> {
   const src = join(repoRoot, "packages", "probe-defs", "src")
   const index = readFileSync(join(src, "index.ts"), "utf8")
   const modules = [...index.matchAll(/^import \{([^}]*)\} from "\.\/([\w.-]+\.ts)"/gm)].flatMap(
@@ -366,20 +367,30 @@ export async function probeDigests(repoRoot: string = REPO_ROOT): Promise<Map<st
     }
   }
   const { ALL_PROBES: probes } = (await import(join(src, "index.ts"))) as { ALL_PROBES: Array<{ id: string }> }
-  const digests = new Map<string, string>()
+  const digests = new Map<string, Required<ProbeDigest>>()
   for (const probe of probes) {
     const file = definingFile.get(probe.id)
     if (file === undefined) {
       throw new Error(`probeDigests: ${probe.id} is in ALL_PROBES but no *Probes module defines it`)
     }
     const declared = JSON.stringify(probe, (_key, value: unknown) => (typeof value === "function" ? undefined : value))
-    digests.set(probe.id, createHash("sha256").update(closureOf(file)).update(declared).digest("hex").slice(0, 16))
+    // @cto 997e1fcc: the hold keys on the probe's own definition, its functions as source text; the closure digest
+    // rides beside it so a hold across a shared-helper change is listed, never silent.
+    const own = JSON.stringify(probe, (_key, value: unknown) =>
+      typeof value === "function" ? `fn:${String(value)}` : value,
+    )
+    digests.set(probe.id, {
+      own: createHash("sha256").update(own).digest("hex").slice(0, 16),
+      closure: createHash("sha256").update(closureOf(file)).update(declared).digest("hex").slice(0, 16),
+    })
   }
   return digests
 }
 
 /** The collector's digests from its own source tree, or undefined when that source is absent (a compiled CLI). */
-export async function collectorProbeDigests(repoRoot: string = REPO_ROOT): Promise<Map<string, string> | undefined> {
+export async function collectorProbeDigests(
+  repoRoot: string = REPO_ROOT,
+): Promise<Map<string, Required<ProbeDigest>> | undefined> {
   if (!existsSync(join(repoRoot, "packages", "probe-defs", "src", "index.ts"))) return undefined
   return probeDigests(repoRoot)
 }

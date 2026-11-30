@@ -4,8 +4,10 @@
  *
  * - `collector.rowTiming`: for rows stopped by their wall, the wall and how far captures got. wallExceededReason prints
  *   from these numbers, and the projection's capture-bound test and #39689 read this same parsed record.
- * - `collector.probeDigests`: one digest per feature's probe definition (packages/admin/versions.ts probeDigests), so
- *   a hold can tell a moved suite from a changed probe (ruling 34691, per probe).
+ * - `collector.probeDigests`: per feature, two digests from packages/admin/versions.ts probeDigests (@cto 997e1fcc):
+ *   `own`, the probe's own definition with its functions as source text, which a hold keys on (ruling 34691, per
+ *   probe); and `closure`, its defining module and every module that reaches, so a hold across a shared-helper change
+ *   is listed. A v1 record (closure only, the first #39690 shape) reads with no `own`, so it holds nothing.
  *
  * A missing record means unknown and returns undefined. A record that is present but malformed is refused by name:
  * it never reads as empty.
@@ -15,7 +17,13 @@ import { parseJsonStrict } from "./json.ts"
 export const ROW_TIMING_KEY = "collector.rowTiming"
 export const PROBE_DIGESTS_KEY = "collector.probeDigests"
 export const ROW_TIMING_VERSION = 1
-export const PROBE_DIGESTS_VERSION = 1
+export const PROBE_DIGESTS_VERSION = 2
+
+/** One feature's probe digests; `own` is absent only in a v1 record. */
+export interface ProbeDigest {
+  own?: string
+  closure: string
+}
 
 /** How far one wall-stopped row's captures got, from each frame's own capturedAt. */
 export interface RowTiming {
@@ -35,13 +43,16 @@ function record(
   raw: Readonly<Record<string, string>>,
   key: string,
   version: number,
+  alsoReads: readonly number[] = [],
 ): Record<string, unknown> | undefined {
   const source = raw[key]
   if (source === undefined) return undefined
   const parsed = parseJsonStrict(key, source)
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) refuse(key, "is not a JSON object")
   const value = parsed as Record<string, unknown>
-  if (value.v !== version) refuse(key, `has v ${JSON.stringify(value.v)}, this reader reads v ${version}`)
+  if (value.v !== version && !alsoReads.includes(value.v as number)) {
+    refuse(key, `has v ${JSON.stringify(value.v)}, this reader reads v ${[...alsoReads, version].join(", ")}`)
+  }
   return value
 }
 
@@ -74,20 +85,35 @@ export function readRowTiming(raw: Readonly<Record<string, string>>): ReadonlyMa
   return timing
 }
 
-/** Each feature's probe digest, or undefined when the run carries no record. */
-export function readProbeDigests(raw: Readonly<Record<string, string>>): ReadonlyMap<string, string> | undefined {
-  const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION)
+function hex(where: string, digest: unknown): string {
+  if (typeof digest !== "string" || !/^[0-9a-f]{12,64}$/.test(digest)) {
+    refuse(PROBE_DIGESTS_KEY, `${where} ${JSON.stringify(digest)} is not lowercase hex`)
+  }
+  return digest
+}
+
+/** Each feature's probe digests, or undefined when the run carries no record. */
+export function readProbeDigests(raw: Readonly<Record<string, string>>): ReadonlyMap<string, ProbeDigest> | undefined {
+  const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION, [1])
   if (value === undefined) return undefined
   const digests = value.digests
   if (typeof digests !== "object" || digests === null || Array.isArray(digests)) {
     refuse(PROBE_DIGESTS_KEY, "digests is not an object")
   }
-  const map = new Map<string, string>()
-  for (const [featureId, digest] of Object.entries(digests as Record<string, unknown>)) {
-    if (typeof digest !== "string" || !/^[0-9a-f]{12,64}$/.test(digest)) {
-      refuse(PROBE_DIGESTS_KEY, `${featureId} digest ${JSON.stringify(digest)} is not lowercase hex`)
+  const map = new Map<string, ProbeDigest>()
+  for (const [featureId, entry] of Object.entries(digests as Record<string, unknown>)) {
+    if (value.v === 1) {
+      map.set(featureId, { closure: hex(`${featureId} digest`, entry) })
+      continue
     }
-    map.set(featureId, digest)
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      refuse(PROBE_DIGESTS_KEY, `${featureId} is not an object`)
+    }
+    const fields = entry as Record<string, unknown>
+    map.set(featureId, {
+      own: hex(`${featureId}.own`, fields.own),
+      closure: hex(`${featureId}.closure`, fields.closure),
+    })
   }
   return map
 }
@@ -100,7 +126,7 @@ export function rowTimingReply(rows: ReadonlyMap<string, RowTiming>): string {
   })
 }
 
-export function probeDigestsReply(digests: ReadonlyMap<string, string>): string {
+export function probeDigestsReply(digests: ReadonlyMap<string, Required<ProbeDigest>>): string {
   return JSON.stringify({
     v: PROBE_DIGESTS_VERSION,
     digests: Object.fromEntries([...digests].sort(([a], [b]) => a.localeCompare(b))),

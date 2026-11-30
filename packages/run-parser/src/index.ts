@@ -60,6 +60,7 @@ export {
   probeDigestsReply,
   isCaptureBound,
   CAPTURE_BOUND_SHARE,
+  type ProbeDigest,
   type RowTiming,
 } from "./harness-records.ts"
 // The catalogue loader validates a row's declared silence rule against the recorder's own rule list (#33165).
