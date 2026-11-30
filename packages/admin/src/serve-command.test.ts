@@ -1,11 +1,12 @@
 /**
  * @failure A launch hands its collector a capture directory no recipe declared, or the two launchers
- *          drift on the serve command's identity variables.
+ *          drift on the serve command's identity variables, or a GUI worker inherits a stale capture identity.
  * @level l1
  * @consumer The owned app route and the mux route, through the one builder both call.
  * @testonly none
- * @reach none <fixture-only: no process, no filesystem>
+ * @reach none <fixture command prints its environment and reads no repo files>
  */
+import { spawnSync } from "node:child_process"
 import { afterEach, expect, test, vi } from "vitest"
 import type { Run } from "../../terminfo.dev/src/daemon-client.ts"
 import { serveCommand } from "./serve-command.ts"
@@ -34,4 +35,16 @@ test("the serve command carries run and suite identity, and a capture directory 
   )
   expect(plain).not.toContain("TERMINFO_CAPTURE_DIRECTORY")
   expect(serveCommand(run, "/private/run/artifacts")).toContain("TERMINFO_CAPTURE_DIRECTORY='/private/run/artifacts'")
+})
+
+test("a Terminal.app worker command overrides both ambient run identities", () => {
+  const runId = "a".repeat(32)
+  const command = serveCommand({ ...run, id: runId }, "/private/run/artifacts", { bindCaptureRunId: true })
+  const result = spawnSync(
+    "/bin/bash",
+    ["-c", `exec() { /usr/bin/printenv TERMINFO_RUN_ID TERMINFO_CAPTURE_RUN_ID; }\n${command}`],
+    { encoding: "utf8", env: { TERMINFO_RUN_ID: "b".repeat(32), TERMINFO_CAPTURE_RUN_ID: "c".repeat(32) } },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout.trim().split("\n")).toEqual([runId, runId])
 })

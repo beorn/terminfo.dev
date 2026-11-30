@@ -26,18 +26,20 @@ const executableBytes = Buffer.from("owned Terminal executable fixture")
 function commandOutput(
   command: string,
   args: readonly string[],
-  options: { snapshotSealed?: boolean; apps?: number; daemonTty?: string; bundlePath?: string; pid?: number } = {},
+  options: {
+    snapshotSealed?: boolean
+    processCount?: number
+    daemonTty?: string
+    bundlePath?: string
+    pid?: number
+  } = {},
 ): string {
   if (command === "ps" && args.includes("tty=")) return `${options.daemonTty ?? "ttys003"}\n`
-  if (command === "ps" && args.includes("comm=")) return `${executablePath}\n`
-  if (command === "osascript" && args.includes("JavaScript")) {
-    const appBundlePath = options.bundlePath ?? bundlePath
-    const app = {
-      pid: options.pid ?? 77,
-      bundlePath: appBundlePath,
-      executablePath: `${appBundlePath}/Contents/MacOS/Terminal`,
-    }
-    return JSON.stringify(Array.from({ length: options.apps ?? 1 }, () => app))
+  if ((command === "ps" || command === "/bin/ps") && args.includes("comm=")) {
+    return `${options.bundlePath ?? bundlePath}/Contents/MacOS/Terminal\n`
+  }
+  if (command === "/usr/bin/pgrep") {
+    return Array.from({ length: options.processCount ?? 1 }, (_, index) => `${(options.pid ?? 77) + index}\n`).join("")
   }
   if (command === "/usr/libexec/PlistBuddy") {
     const key = args.join(" ")
@@ -57,11 +59,11 @@ function commandOutput(
 }
 
 function mockCommands(options: Parameters<typeof commandOutput>[2] = {}) {
-  let jxaCalls = 0
+  let processLookups = 0
   vi.mocked(spawnSync).mockImplementation((command, args) => {
     const effective =
-      command === "osascript" && (args ?? []).includes("JavaScript") && options?.pid === 78
-        ? { ...options, pid: ++jxaCalls === 1 ? 77 : 78 }
+      command === "/usr/bin/pgrep" && options?.pid === 78
+        ? { ...options, pid: ++processLookups === 1 ? 77 : 78 }
         : options
     const output = commandOutput(String(command), (args ?? []).map(String), effective)
     return { status: 0, stdout: output, stderr: command === "codesign" ? output : "", error: undefined } as ReturnType<
@@ -285,9 +287,9 @@ describe("owned Terminal.app receipt", () => {
   test("refuses wrong TTY, ambiguous process, unsealed snapshot, or mismatched version", () => {
     for (const [options, version, diagnostic] of [
       [{ daemonTty: "ttys004" }, "2.15", /TTY/],
-      [{ apps: 2 }, "2.15", /exactly one/],
+      [{ processCount: 2 }, "2.15", /exactly one.*found 2/],
       [{ snapshotSealed: false }, "2.15", /sealed/],
-      [{ bundlePath: "/Applications/Terminal.app" }, "2.15", /sealed macOS system volume/],
+      [{ bundlePath: "/Applications/Terminal.app" }, "2.15", /sealed Terminal\.app executable/],
       [{ pid: 78 }, "2.15", /PID or executable changed/],
       [{}, "2.14", /version/],
     ] as const) {
