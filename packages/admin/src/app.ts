@@ -746,7 +746,7 @@ function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "p
   // Every owned Mac launch hands its collector the run's artifact directory (31743, @cto 0822). The
   // directory alone captures nothing: the collector installs a capture only for the window the owner
   // proof binds, and refuses a Darwin directory that arrives with no owner claim.
-  const serveCmd = serveCommand(run, join(run.directory, "artifacts"))
+  const serveCmd = serveCommand(run, join(run.directory, "artifacts"), { bindCaptureRunId: app.id === "terminal-app" })
   const identityPath =
     app.id === "kitty"
       ? join(run.directory, "owner-identity.txt")
