@@ -617,7 +617,11 @@ test.runIf(process.platform === "linux")(
     process.env.TEST_CAPTURE_HEIGHT = "600"
     const { capture, captureRaw } = await createLinuxCapture(join(directory, "frames"), liveExecutable(), () => {})
     const hold = "\x1b[?2026h\x1b[1;1H\x1b[0m\x1b8"
-    const stdout = vi.spyOn(process.stdout, "write")
+    const writeStdout = process.stdout.write.bind(process.stdout)
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation((...args) => {
+      if (args[0] === hold) return true
+      return writeStdout(...args)
+    })
     try {
       const result = await capture(
         { featureId: "modes.synchronized-output", role: "target", label: "held window", duringSettle: hold },
