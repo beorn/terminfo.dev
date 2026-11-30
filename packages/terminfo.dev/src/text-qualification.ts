@@ -68,6 +68,8 @@ export async function collectTextQualification({
     return frame
   }
   try {
+    // The verified disposable window can still display a wrapped launcher command with no physical row map.
+    if (ending === "owned-window-disposal") ctx.write("\x1b[2J\x1b[H")
     await read("control", "text qualification baseline before paint")
   } catch (cause) {
     return unavailable(
