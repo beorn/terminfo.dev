@@ -120,6 +120,8 @@ function whichBinary(name: string): string | null {
   try {
     return execSync(`which ${name}`, { encoding: "utf-8", timeout: 3000 }).trim() || null
   } catch {
+    // silent-fallback-allow: an absent binary is the answer this probe was asked for, and callers print "not found"
+    // naming the tool; a warning per lookup would repeat the caller's own message once per probe.
     return null
   }
 }
