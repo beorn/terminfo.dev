@@ -1,0 +1,49 @@
+/**
+ * @failure A harness record that is missing reads as present, a malformed one reads as empty, or the capture-bound test
+ *   holds an overrun its captures do not account for (#39690, @cto 849f851b).
+ * @level l1
+ * @consumer docs/data/selected-results.ts keptDecidedCell instrument-limit hold, and #39689 per-probe budgets (#39690)
+ * @testonly none
+ */
+import { describe, expect, it } from "vitest"
+import {
+  PROBE_DIGESTS_KEY,
+  ROW_TIMING_KEY,
+  isCaptureBound,
+  probeDigestsReply,
+  readProbeDigests,
+  readRowTiming,
+  rowTimingReply,
+} from "./harness-records.ts"
+
+describe("collector.rowTiming and collector.probeDigests", () => {
+  it("round-trips what the collector writes, and a missing record is unknown", () => {
+    const timing = new Map([["sgr.bold", { wallMs: 45_000, captures: 24, medianGapMs: 1850, lastAtMs: 42_551 }]])
+    expect(readRowTiming({ [ROW_TIMING_KEY]: rowTimingReply(timing) })).toEqual(timing)
+    const digests = new Map([["sgr.bold", "f421fdc64f5a2778"]])
+    expect(readProbeDigests({ [PROBE_DIGESTS_KEY]: probeDigestsReply(digests) })).toEqual(digests)
+    expect(readRowTiming({})).toBeUndefined()
+    expect(readProbeDigests({})).toBeUndefined()
+  })
+
+  it("refuses a present record that is malformed or of another version, by name", () => {
+    expect(() => readRowTiming({ [ROW_TIMING_KEY]: "{" })).toThrow(/collector\.rowTiming: invalid JSON/)
+    expect(() => readRowTiming({ [ROW_TIMING_KEY]: JSON.stringify({ rows: {} }) })).toThrow(
+      /collector\.rowTiming: has v undefined, this reader reads v 1/,
+    )
+    expect(() =>
+      readRowTiming({ [ROW_TIMING_KEY]: JSON.stringify({ v: 1, rows: { "sgr.bold": { wallMs: 1, captures: -1 } } }) }),
+    ).toThrow(/collector\.rowTiming: sgr\.bold\.captures is -1/)
+    expect(() =>
+      readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { "sgr.bold": "XYZ" } }) }),
+    ).toThrow(/collector\.probeDigests: sgr\.bold digest "XYZ" is not lowercase hex/)
+  })
+
+  it("calls an overrun capture-bound only when captures x median gap reach 90% of the wall", () => {
+    expect(isCaptureBound({ wallMs: 45_000, captures: 24, medianGapMs: 1850, lastAtMs: 0 })).toBe(true)
+    expect(isCaptureBound({ wallMs: 45_000, captures: 25, medianGapMs: 1620, lastAtMs: 0 })).toBe(true) // 40.5 s, exactly 90%
+    expect(isCaptureBound({ wallMs: 45_000, captures: 25, medianGapMs: 1619, lastAtMs: 0 })).toBe(false)
+    expect(isCaptureBound({ wallMs: 45_000, captures: 0, medianGapMs: 0, lastAtMs: 0 })).toBe(false)
+    expect(isCaptureBound(undefined)).toBe(false)
+  })
+})

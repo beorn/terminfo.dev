@@ -7,7 +7,15 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
  * @reach fs-read vendor/terminfo.dev/test-fixtures/probes-apps/** vendor/terminfo.dev/content/features.json vendor/terminfo.dev/content/suites/**
  */
 import { describe, expect, it } from "vitest"
-import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
+import {
+  PROBE_DIGESTS_KEY,
+  ROW_TIMING_KEY,
+  parseRun,
+  parseSuiteManifest,
+  probeDigestsReply,
+  rowTimingReply,
+} from "@terminfo/run-parser"
+import { NO_INPUT_ROUTE } from "../packages/probe-defs/src/helpers.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { publicCounts, publicResults } from "../docs/data/public-results.ts"
@@ -1836,5 +1844,101 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
     const published = publicResults(projection, new Map()).projection
     expect(published.contexts["term:kitty"]!.featureResults[featureId]).toBeUndefined()
     expect(JSON.stringify(published)).not.toContain("The criterion was wrong")
+  })
+})
+
+// @failure A cell the site serves as decided is downgraded by an outcome that names our own instrument's limit (no input
+//   route, or a probe overrun filled by slow captures), or such an outcome holds a cell whose own probe changed (#39690,
+//   @cto a6e0df03, f3daf139, 849f851b).
+// @level l1
+describe("#39690 an instrument-limit outcome holds the prior decided cell only while its own probe is unchanged", () => {
+  const featureId = ids[0]!
+  const digests = (digest: string) => ({ [PROBE_DIGESTS_KEY]: probeDigestsReply(new Map([[featureId, digest]])) })
+  const limitRun = (
+    result: Partial<ProbeResult>,
+    extraReplies: Record<string, string>,
+    probeHash = "other-probe-hash",
+  ) => {
+    const results = todos()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-21T07:00:00.000Z" }
+    results[0] = {
+      featureId,
+      status: "probe-todo",
+      attempt,
+      tests: [{ id: "criterion", status: "probe-todo", attempt: { scope: "none" }, reason: result.reason ?? "" }],
+      ...result,
+    } as ProbeResult
+    const next = raw(results)
+    const latest = parse({
+      ...next,
+      runId: "limit-run",
+      measuredAt: "2026-10-21T07:00:00.000Z",
+      rawReplies: {
+        ...next.rawReplies,
+        ...extraReplies,
+        "collector.selection": JSON.stringify({ ids: [featureId] }),
+        "collector.collectionAttempt": JSON.stringify({
+          ids: [featureId],
+          startedAt: "2026-10-21T07:00:00.000Z",
+          result: "completed",
+        }),
+      },
+    })
+    latest.probeHash = probeHash
+    return latest
+  }
+  const baselineWith = (replies: Record<string, string>) => {
+    const prior = supportedBaseline()
+    return { ...prior, rawReplies: { ...prior.rawReplies, ...replies } }
+  }
+  const cellOf = (prior: ReturnType<typeof supportedBaseline>, latest: ReturnType<typeof supportedBaseline>) =>
+    projectResults([prior, latest], ids, { currentProbeHash: suite.probeHash }, []).contexts["term:kitty"]?.cells[
+      featureId
+    ]
+  const overrun = { reason: "Probe exceeded 45000ms after 24 captures", harnessOutcome: "probe-exceeded" as const }
+  const timing = (captures: number, medianGapMs: number) => ({
+    [ROW_TIMING_KEY]: rowTimingReply(new Map([[featureId, { wallMs: 45_000, captures, medianGapMs, lastAtMs: 0 }]])),
+  })
+
+  it("no input route holds the decided cell across a moved suite and names the limit publicly", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa"))
+    const cell = cellOf(prior, latest)
+    expect(cell?.origin.runId).toBe(prior.runId)
+    expect(cell?.result.status).toBe("supported")
+    expect(cell?.refusedAttempt).toMatchObject({
+      runId: "limit-run",
+      harnessOutcome: "never-started",
+      instrumentLimit: "no-input-route",
+    })
+  })
+
+  it("a capture-bound overrun holds; one whose captures stopped short, or with no timing record, is a real result", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const held = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1850) }))
+    expect(held?.origin.runId).toBe(prior.runId)
+    expect(held?.refusedAttempt?.instrumentLimit).toBe("capture-bound")
+    // 24 x 1600 = 38.4 s is under 90% of 45 s: the captures do not account for the wall.
+    const short = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1600) }))
+    expect(short?.origin.runId).toBe("limit-run")
+    expect(short?.result.harnessOutcome).toBe("probe-exceeded")
+    const untimed = cellOf(prior, limitRun(overrun, digests("aaaaaaaaaaaaaaaa")))
+    expect(untimed?.origin.runId).toBe("limit-run")
+  })
+
+  it("a cell whose own probe changed reads unmeasured, and so does a run without digests", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const changed = cellOf(prior, limitRun({ reason: NO_INPUT_ROUTE }, digests("bbbbbbbbbbbbbbbb")))
+    expect(changed?.origin.runId).toBe("limit-run")
+    expect(changed?.result.status).toBe("probe-todo")
+    expect(changed?.refusedAttempt).toBeUndefined()
+    const undigested = cellOf(supportedBaseline(), limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa")))
+    expect(undigested?.origin.runId).toBe("limit-run")
+  })
+
+  it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: {} }) })
+    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 2, this reader reads v 1/)
   })
 })

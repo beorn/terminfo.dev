@@ -1,0 +1,119 @@
+/**
+ * Two unhashed harness records the collector writes as raw replies (#39690, @cto 849f851b). They describe the
+ * harness, not the probe, so they stay out of packages/probe-defs and never move the suite hash.
+ *
+ * - `collector.rowTiming`: for rows stopped by their wall, the wall and how far captures got. wallExceededReason prints
+ *   from these numbers, and the projection's capture-bound test and #39689 read this same parsed record.
+ * - `collector.probeDigests`: one digest per feature's probe definition (packages/admin/versions.ts probeDigests), so
+ *   a hold can tell a moved suite from a changed probe (ruling 34691, per probe).
+ *
+ * A missing record means unknown and returns undefined. A record that is present but malformed is refused by name:
+ * it never reads as empty.
+ */
+import { parseJsonStrict } from "./json.ts"
+
+export const ROW_TIMING_KEY = "collector.rowTiming"
+export const PROBE_DIGESTS_KEY = "collector.probeDigests"
+export const ROW_TIMING_VERSION = 1
+export const PROBE_DIGESTS_VERSION = 1
+
+/** How far one wall-stopped row's captures got, from each frame's own capturedAt. */
+export interface RowTiming {
+  wallMs: number
+  captures: number
+  /** The median gap between consecutive captures; 0 for a row with fewer than two captures. */
+  medianGapMs: number
+  /** The last capture's offset from the row's first capture; 0 for a row with fewer than two captures. */
+  lastAtMs: number
+}
+
+function refuse(key: string, why: string): never {
+  throw new Error(`${key}: ${why}`)
+}
+
+function record(
+  raw: Readonly<Record<string, string>>,
+  key: string,
+  version: number,
+): Record<string, unknown> | undefined {
+  const source = raw[key]
+  if (source === undefined) return undefined
+  const parsed = parseJsonStrict(key, source)
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) refuse(key, "is not a JSON object")
+  const value = parsed as Record<string, unknown>
+  if (value.v !== version) refuse(key, `has v ${JSON.stringify(value.v)}, this reader reads v ${version}`)
+  return value
+}
+
+function count(key: string, where: string, value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    refuse(key, `${where} is ${JSON.stringify(value)}, not a non-negative finite number`)
+  }
+  return value
+}
+
+/** The wall-stopped rows' timing, or undefined when the run carries no record. */
+export function readRowTiming(raw: Readonly<Record<string, string>>): ReadonlyMap<string, RowTiming> | undefined {
+  const value = record(raw, ROW_TIMING_KEY, ROW_TIMING_VERSION)
+  if (value === undefined) return undefined
+  const rows = value.rows
+  if (typeof rows !== "object" || rows === null || Array.isArray(rows)) refuse(ROW_TIMING_KEY, "rows is not an object")
+  const timing = new Map<string, RowTiming>()
+  for (const [featureId, row] of Object.entries(rows as Record<string, unknown>)) {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) {
+      refuse(ROW_TIMING_KEY, `${featureId} is not an object`)
+    }
+    const fields = row as Record<string, unknown>
+    timing.set(featureId, {
+      wallMs: count(ROW_TIMING_KEY, `${featureId}.wallMs`, fields.wallMs),
+      captures: count(ROW_TIMING_KEY, `${featureId}.captures`, fields.captures),
+      medianGapMs: count(ROW_TIMING_KEY, `${featureId}.medianGapMs`, fields.medianGapMs),
+      lastAtMs: count(ROW_TIMING_KEY, `${featureId}.lastAtMs`, fields.lastAtMs),
+    })
+  }
+  return timing
+}
+
+/** Each feature's probe digest, or undefined when the run carries no record. */
+export function readProbeDigests(raw: Readonly<Record<string, string>>): ReadonlyMap<string, string> | undefined {
+  const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION)
+  if (value === undefined) return undefined
+  const digests = value.digests
+  if (typeof digests !== "object" || digests === null || Array.isArray(digests)) {
+    refuse(PROBE_DIGESTS_KEY, "digests is not an object")
+  }
+  const map = new Map<string, string>()
+  for (const [featureId, digest] of Object.entries(digests as Record<string, unknown>)) {
+    if (typeof digest !== "string" || !/^[0-9a-f]{12,64}$/.test(digest)) {
+      refuse(PROBE_DIGESTS_KEY, `${featureId} digest ${JSON.stringify(digest)} is not lowercase hex`)
+    }
+    map.set(featureId, digest)
+  }
+  return map
+}
+
+/** The serialized records the collector writes, so writer and reader share one shape. */
+export function rowTimingReply(rows: ReadonlyMap<string, RowTiming>): string {
+  return JSON.stringify({
+    v: ROW_TIMING_VERSION,
+    rows: Object.fromEntries([...rows].sort(([a], [b]) => a.localeCompare(b))),
+  })
+}
+
+export function probeDigestsReply(digests: ReadonlyMap<string, string>): string {
+  return JSON.stringify({
+    v: PROBE_DIGESTS_VERSION,
+    digests: Object.fromEntries([...digests].sort(([a], [b]) => a.localeCompare(b))),
+  })
+}
+
+/**
+ * Whether a probe overrun is capture-bound (@cto a6e0df03 condition 1): its captures, at their median gap, account for
+ * at least 90% of its wall. A row whose captures stopped well short of the wall is a real result, since the terminal
+ * may have hung.
+ */
+export const CAPTURE_BOUND_SHARE = 0.9
+export function isCaptureBound(timing: RowTiming | undefined): boolean {
+  if (timing === undefined || timing.wallMs <= 0) return false
+  return timing.captures * timing.medianGapMs >= CAPTURE_BOUND_SHARE * timing.wallMs
+}

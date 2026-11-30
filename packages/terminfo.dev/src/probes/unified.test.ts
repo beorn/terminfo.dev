@@ -50,7 +50,8 @@ import {
   createTermProbeSource,
   runProbeBatch,
   syncOutputRenderedSubject,
-  wallExceededReason,
+  rowTimingOf,
+  wallExceededReasonOf,
   type HeldViewportReaderFor,
   type ProbeCapture,
 } from "./unified.ts"
@@ -8206,10 +8207,12 @@ it("a row stopped by its wall says how many captures it took, the last one's off
 })
 
 it("the wall reason counts from the row's first capture; one capture has no gap and none keeps the bare text", () => {
-  expect(wallExceededReason(120_000, [])).toBe("Probe exceeded 120000ms")
-  expect(wallExceededReason(120_000, [5_000])).toBe("Probe exceeded 120000ms after 1 capture, last at +0ms")
+  expect(wallExceededReasonOf(rowTimingOf(120_000, []))).toBe("Probe exceeded 120000ms")
+  expect(wallExceededReasonOf(rowTimingOf(120_000, [5_000]))).toBe(
+    "Probe exceeded 120000ms after 1 capture, last at +0ms",
+  )
   // Out of order on input, and an even count of gaps (900, 1000, 1100, 2000): the median is the mean of the middle two.
-  expect(wallExceededReason(60_000, [4_000, 1_000, 6_000, 1_900, 2_900])).toBe(
+  expect(wallExceededReasonOf(rowTimingOf(60_000, [4_000, 1_000, 6_000, 1_900, 2_900]))).toBe(
     "Probe exceeded 60000ms after 5 captures, last at +5000ms (median gap 1050ms)",
   )
 })

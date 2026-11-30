@@ -100,6 +100,7 @@ import {
   type OrdinaryOpenReceipt,
 } from "../ordinary-open-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher } from "../app-semantic-state.ts"
+import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
  * Resolve the disposable-ownership receipt once per batch (27832 amendment 1). No receipt is
@@ -342,15 +343,12 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
  * A row stopped by its wall says how far its captures got (34641 d): their count, the last one's offset from the
  * row's first capture, and the median gap between them, from each frame's own `capturedAt`. A row with no captures
  * keeps the bare text. Preparation and renewal captures are not this row's, so the span is the fixture's, not the
- * run's.
+ * run's. The numbers are measured once (rowTimingOf) and recorded in `collector.rowTiming` (#39690); the reason is
+ * printed from those same numbers, so the prose is output only.
  */
-export function wallExceededReason(wallMs: number, capturedAt: readonly number[]): string {
-  const bare = `Probe exceeded ${wallMs}ms`
+export function rowTimingOf(wallMs: number, capturedAt: readonly number[]): RowTiming {
   const [first, ...rest] = [...capturedAt].sort((a, b) => a - b)
-  if (first === undefined) return bare
-  const count = `${rest.length + 1} capture${rest.length === 0 ? "" : "s"}`
-  const last = `last at +${Math.round((rest.at(-1) ?? first) - first)}ms`
-  if (rest.length === 0) return `${bare} after ${count}, ${last}`
+  if (first === undefined) return { wallMs, captures: 0, medianGapMs: 0, lastAtMs: 0 }
   let before = first
   const gaps = rest
     .map((at) => {
@@ -360,8 +358,17 @@ export function wallExceededReason(wallMs: number, capturedAt: readonly number[]
     })
     .sort((a, b) => a - b)
   const middle = gaps.slice(Math.ceil(gaps.length / 2) - 1, Math.floor(gaps.length / 2) + 1)
-  const median = middle.reduce((sum, gap) => sum + gap, 0) / middle.length
-  return `${bare} after ${count}, ${last} (median gap ${Math.round(median)}ms)`
+  const medianGapMs = middle.length === 0 ? 0 : Math.round(middle.reduce((sum, gap) => sum + gap, 0) / middle.length)
+  return { wallMs, captures: rest.length + 1, medianGapMs, lastAtMs: Math.round((rest.at(-1) ?? first) - first) }
+}
+
+export function wallExceededReasonOf({ wallMs, captures, medianGapMs, lastAtMs }: RowTiming): string {
+  const bare = `Probe exceeded ${wallMs}ms`
+  if (captures === 0) return bare
+  const count = `${captures} capture${captures === 1 ? "" : "s"}`
+  const last = `last at +${lastAtMs}ms`
+  if (captures === 1) return `${bare} after ${count}, ${last}`
+  return `${bare} after ${count}, ${last} (median gap ${medianGapMs}ms)`
 }
 
 /**
@@ -680,6 +687,8 @@ async function runProbeBatchInRun(
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
   const { expected, selected } = selectAppProbes(options.ids)
+  // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
+  const rowTiming = new Map<string, RowTiming>()
   const batch: ProbeBatch = {
     results:
       options.draft?.results ??
@@ -1949,18 +1958,15 @@ async function runProbeBatchInRun(
               batch.rawReplies[`${probe.id}.viewportAfterWall`] = settled.value
             }
           }
+          const timing = rowTimingOf(
+            wallMs,
+            captures.map(({ frame }) => frame.capturedAt),
+          )
+          rowTiming.set(probe.id, timing)
+          batch.rawReplies[ROW_TIMING_KEY] = rowTimingReply(rowTiming)
           result = {
             pass: false,
-            tests: [
-              {
-                id: "criterion",
-                status: "probe-todo",
-                reason: wallExceededReason(
-                  wallMs,
-                  captures.map(({ frame }) => frame.capturedAt),
-                ),
-              },
-            ],
+            tests: [{ id: "criterion", status: "probe-todo", reason: wallExceededReasonOf(timing) }],
           }
         } else {
           // #30932 AC3 + #30933: live return value is discarded; domain grading runs strictly from offline replay below.

@@ -130,8 +130,20 @@ import type { ConsoleCellRead } from "./windows-console-cells.ts"
 import { installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
-import { parseJsonStrict, parseOuterApp, parseRunProvenance, parseSubject } from "@terminfo/run-parser"
-import { derivedSuiteManifest, probeSuiteSnapshot, uncommittedCollectorDirt } from "../../admin/versions.ts"
+import {
+  PROBE_DIGESTS_KEY,
+  parseJsonStrict,
+  parseOuterApp,
+  parseRunProvenance,
+  parseSubject,
+  probeDigestsReply,
+} from "@terminfo/run-parser"
+import {
+  collectorProbeDigests,
+  derivedSuiteManifest,
+  probeSuiteSnapshot,
+  uncommittedCollectorDirt,
+} from "../../admin/versions.ts"
 
 /**
  * Unwrap a `paint-outside-grid` calibration refusal even when `finally` wrapped it inside a
@@ -768,6 +780,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   })
   let selectedIds = [...(options.ids ?? manifest.probes.term)]
   recordCollectorSelection(draft, selectedIds)
+  // #39690: each probe's digest from this collector's own source, so a hold can tell a moved suite from a changed
+  // probe. A compiled CLI without the probe-defs source records none, and a run without the record holds nothing.
+  const digests = await collectorProbeDigests()
+  if (digests !== undefined) draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })
   writeFileSync(draftPath, `${JSON.stringify(draft)}\n`, { flag: "wx", mode: 0o600 })

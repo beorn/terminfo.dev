@@ -54,7 +54,16 @@ import {
   isHarnessOutcome,
   type HarnessOutcome,
 } from "@terminfo/probe-defs"
-import { type LoadedRun, type RunTraceFacts, parseJsonStrict } from "@terminfo/run-parser"
+import {
+  type LoadedRun,
+  type RowTiming,
+  type RunTraceFacts,
+  isCaptureBound,
+  parseJsonStrict,
+  readProbeDigests,
+  readRowTiming,
+} from "@terminfo/run-parser"
+import { NO_INPUT_ROUTE } from "../../packages/probe-defs/src/helpers.ts"
 import { DECIDED_STATUSES } from "./app-cells.ts"
 import { cellEntryHashes, suiteEntryHashes } from "./legacy-entry-hashes.ts"
 import {
@@ -111,6 +120,10 @@ export type ProjectionRun = Pick<
    */
   selectionCoversSuite?: boolean
   attempt: CollectorAttempt | undefined
+  /** #39690: wall-stopped rows' timing (collector.rowTiming); undefined when the run records none. */
+  rowTiming?: ReadonlyMap<string, RowTiming>
+  /** #39690: each feature's probe digest (collector.probeDigests); undefined when the run records none. */
+  probeDigests?: ReadonlyMap<string, string>
   screenRecord: string | undefined
   outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
   readRaw: () => RunTraceFacts
@@ -137,6 +150,41 @@ export function selectionCoversCohort(
   return cohort.every((id) => selected.has(id))
 }
 
+/** #39690: the two harness records, absent when the run records none; a malformed one throws by name. */
+function withHarnessRecords(raw: Readonly<Record<string, string>>): Pick<ProjectionRun, "rowTiming" | "probeDigests"> {
+  const rowTiming = readRowTiming(raw)
+  const probeDigests = readProbeDigests(raw)
+  return { ...(rowTiming && { rowTiming }), ...(probeDigests && { probeDigests }) }
+}
+
+/**
+ * #39690 (@cto a6e0df03, f3daf139): an outcome that names our own instrument's limit rather than the terminal's
+ * behaviour. Only explicit codes count: the probe-defs NO_INPUT_ROUTE reason (#30723), and a probe-exceeded row whose
+ * recorded captures, at their median gap, fill at least 90% of its wall (collector.rowTiming). An overrun without that
+ * record, or whose captures stopped short, is a real result: the terminal may have hung.
+ */
+export type InstrumentLimit = "no-input-route" | "capture-bound"
+export function instrumentLimitOf(
+  run: Pick<ProjectionRun, "rowTiming">,
+  result: Pick<ProbeResult, "featureId" | "reason" | "harnessOutcome">,
+): InstrumentLimit | undefined {
+  if (result.reason === NO_INPUT_ROUTE) return "no-input-route"
+  if (result.harnessOutcome === "probe-exceeded" && isCaptureBound(run.rowTiming?.get(result.featureId))) {
+    return "capture-bound"
+  }
+  return undefined
+}
+
+/** Both runs record a digest for this feature's probe, and they agree (ruling 34691, per probe). */
+function sameProbeDigest(
+  prior: Pick<ProjectionRun, "probeDigests">,
+  run: Pick<ProjectionRun, "probeDigests">,
+  featureId: string,
+): boolean {
+  const before = prior.probeDigests?.get(featureId)
+  return before !== undefined && before === run.probeDigests?.get(featureId)
+}
+
 function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun {
   return {
     path: run.path,
@@ -157,6 +205,7 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     assertions: run.assertions.map(({ featureId, kind, assertionType }) => ({ featureId, kind, assertionType })),
     selection: readCollectorSelection(run.rawReplies),
     attempt: readCollectorAttempt(run.rawReplies),
+    ...withHarnessRecords(run.rawReplies),
     screenRecord: run.rawReplies["collector.geometry"],
     readRaw,
     ...(run.outerApp && { outerApp: { subject: run.outerApp.subject } }),
@@ -315,7 +364,13 @@ export interface SelectedContextCell {
    * this older decided cell was kept against it. It names the NEWEST such refused row; the cell's own origin, status
    * and reason stay the older decision's. A later real replacement drops it, a later refusal replaces it.
    */
-  refusedAttempt?: { runId: string; resultId: string; measuredAt: string; harnessOutcome: HarnessOutcome }
+  refusedAttempt?: {
+    runId: string
+    resultId: string
+    measuredAt: string
+    harnessOutcome: HarnessOutcome
+    instrumentLimit?: InstrumentLimit
+  }
   /**
    * 34691 (@cto history-reframe-scope-1754): set only when a newer same-version attempt under ANOTHER suite placed a
    * harness outcome over a decided cell. "Another suite" is tested as a different probeHash (priorDecisionOf); the
@@ -1084,20 +1139,24 @@ function composeContextSummaries(
     const keptStreak = new Map<string, number>()
     let keptCount = 0
     const keptDecidedCell = (run: ProjectionRun, result: ProbeResult): boolean => {
-      if (!isHarnessOutcome(result.harnessOutcome)) {
+      const limit = instrumentLimitOf(run, result)
+      if (!isHarnessOutcome(result.harnessOutcome) && limit === undefined) {
         keptStreak.delete(result.featureId)
         return false
       }
       const prior = cells[result.featureId]
       const priorStatus = prior?.featureResult?.status ?? prior?.result.status
+      // #39690 (@cto f3daf139): an instrument-limit outcome also holds across a moved suite, but only while both runs
+      // record the same digest for this cell's own probe (ruling 34691, per probe). No digest on either run holds nothing.
       const sameProbe =
         prior !== undefined &&
         prior.run.subject.version === run.subject.version &&
-        prior.run.probeHash === run.probeHash
+        (prior.run.probeHash === run.probeHash ||
+          (limit !== undefined && sameProbeDigest(prior.run, run, result.featureId)))
       if (!prior || !sameProbe || priorStatus === undefined || !decided.has(priorStatus)) {
         if (prior && !sameProbe) {
           log?.(
-            `placed ${run.subject.id} ${result.featureId} harness ${result.harnessOutcome} because the probe changed`,
+            `placed ${run.subject.id} ${result.featureId} ${limit === undefined ? `harness ${result.harnessOutcome}` : `unmeasured (${limit})`} because the probe changed`,
           )
         }
         keptStreak.delete(result.featureId)
@@ -1112,8 +1171,13 @@ function composeContextSummaries(
           runId: run.runId,
           resultId: result.featureId,
           measuredAt: run.measuredAt,
-          harnessOutcome: result.harnessOutcome,
+          // No-input-route rows carry no harness outcome: their probe never started (@cto f3daf139 item 2).
+          harnessOutcome: result.harnessOutcome ?? "never-started",
+          ...(limit !== undefined && { instrumentLimit: limit }),
         },
+      }
+      if (limit !== undefined) {
+        log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${limit}: ${result.reason ?? ""})`)
       }
       log?.(
         `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,

@@ -51,6 +51,8 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/probes/window-basis-table.ts",
   "packages/terminfo.dev/src/probes/window-basis-writes.ts",
   "packages/terminfo.dev/src/probes/unified.ts",
+  // #39690: the collector writes collector.rowTiming through this one serializer, so it is in the capture closure.
+  "packages/run-parser/src/harness-records.ts",
   "packages/terminfo.dev/src/tty.ts",
   "packages/terminfo.dev/src/clipboard-config.ts",
   "packages/terminfo.dev/src/darwin-clipboard.ts",
@@ -308,4 +310,76 @@ export function loadVersionsCatalog(): VersionsCatalog {
     throw new Error(`Versions catalog not found: ${VERSIONS_PATH}`)
   }
   return JSON.parse(readFileSync(VERSIONS_PATH, "utf-8")) as VersionsCatalog
+}
+
+/**
+ * #39690 (@cto f3daf139, 849f851b): one digest per feature's probe, so a hold can tell a moved suite from a changed
+ * probe (ruling 34691, per probe). Probes are defined many to a module (sgrProbes in sgr.ts), so the finest real unit
+ * is the defining module: its bytes and every probe-defs module it reaches by relative import, plus the final
+ * definition's declarative fields (index.ts decorates each probe, e.g. with its term footprint). A change anywhere in
+ * that closure changes the digest; a change elsewhere in the suite does not.
+ *
+ * It reads only files under `repoRoot` and the probe arrays those files export, so the one-time backfill runs the
+ * same function in a checkout at a run's sourceRevision.
+ */
+export async function probeDigests(repoRoot: string = REPO_ROOT): Promise<Map<string, string>> {
+  const src = join(repoRoot, "packages", "probe-defs", "src")
+  const index = readFileSync(join(src, "index.ts"), "utf8")
+  const modules = [...index.matchAll(/^import \{([^}]*)\} from "\.\/([\w.-]+\.ts)"/gm)].flatMap(
+    ([, names = "", file = ""]) =>
+      names
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => /^\w+Probes$/.test(name))
+        .map((name) => ({ name, file })),
+  )
+  if (modules.length === 0) throw new Error(`probeDigests: ${join(src, "index.ts")} imports no *Probes arrays`)
+  const closureHash = new Map<string, string>()
+  const closureOf = (file: string): string => {
+    const known = closureHash.get(file)
+    if (known !== undefined) return known
+    const seen = new Set<string>()
+    const pending = [file]
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if (seen.has(next)) continue
+      seen.add(next)
+      const text = readFileSync(join(src, next), "utf8")
+      for (const [, spec] of text.matchAll(/(?:from|import\()\s*"\.\/([\w./-]+\.ts)"/g)) if (spec) pending.push(spec)
+    }
+    const hash = createHash("sha256")
+    for (const path of [...seen].sort()) {
+      hash.update(path)
+      hash.update(readFileSync(join(src, path)))
+    }
+    const digest = hash.digest("hex")
+    closureHash.set(file, digest)
+    return digest
+  }
+  const definingFile = new Map<string, string>()
+  for (const { name, file } of modules) {
+    const loaded = (await import(join(src, file))) as Record<string, unknown>
+    const probes = loaded[name]
+    if (!Array.isArray(probes)) throw new Error(`probeDigests: ${file} does not export an array ${name}`)
+    for (const probe of probes as Array<{ id?: unknown }>) {
+      if (typeof probe.id !== "string") throw new Error(`probeDigests: ${file} ${name} has a probe without a string id`)
+      definingFile.set(probe.id, file)
+    }
+  }
+  const { ALL_PROBES: probes } = (await import(join(src, "index.ts"))) as { ALL_PROBES: Array<{ id: string }> }
+  const digests = new Map<string, string>()
+  for (const probe of probes) {
+    const file = definingFile.get(probe.id)
+    if (file === undefined) {
+      throw new Error(`probeDigests: ${probe.id} is in ALL_PROBES but no *Probes module defines it`)
+    }
+    const declared = JSON.stringify(probe, (_key, value: unknown) => (typeof value === "function" ? undefined : value))
+    digests.set(probe.id, createHash("sha256").update(closureOf(file)).update(declared).digest("hex").slice(0, 16))
+  }
+  return digests
+}
+
+/** The collector's digests from its own source tree, or undefined when that source is absent (a compiled CLI). */
+export async function collectorProbeDigests(repoRoot: string = REPO_ROOT): Promise<Map<string, string> | undefined> {
+  if (!existsSync(join(repoRoot, "packages", "probe-defs", "src", "index.ts"))) return undefined
+  return probeDigests(repoRoot)
 }

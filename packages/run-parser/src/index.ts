@@ -51,6 +51,17 @@ import { parseObservation, parseObservationFrames, validateCurrentAssertions } f
 export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
 export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeatureEntry } from "./json.ts"
+export {
+  ROW_TIMING_KEY,
+  PROBE_DIGESTS_KEY,
+  readRowTiming,
+  readProbeDigests,
+  rowTimingReply,
+  probeDigestsReply,
+  isCaptureBound,
+  CAPTURE_BOUND_SHARE,
+  type RowTiming,
+} from "./harness-records.ts"
 // The catalogue loader validates a row's declared silence rule against the recorder's own rule list (#33165).
 export { SILENCE_RULES, KNOWN_OBSERVERS, type SilenceDeclaration, type KnownObserver } from "@terminfo/probe-defs"
 import { KNOWN_OBSERVERS } from "@terminfo/probe-defs"
