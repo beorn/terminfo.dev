@@ -791,9 +791,15 @@ function buildStepMode(argv: readonly string[]): "server" | "step" {
     }
     let tracked: number
     try {
-      const listed = spawnSync("git", ["-C", root, "ls-files", "--", "content"], { encoding: "utf8" })
+      // A release's content is ~130k paths (about 9 MB of listing), so the default 1 MiB buffer fails as a bare
+      // "git exited null"; -z also keeps a path containing a newline from counting as two (#39590, measured).
+      const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--", "content"], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      if (listed.error !== undefined) throw listed.error
       if (listed.status !== 0) throw new Error((listed.stderr || "").trim() || `git exited ${String(listed.status)}`)
-      tracked = listed.stdout.split("\n").filter((line) => line.length > 0).length
+      tracked = listed.stdout.split("\0").filter((line) => line.length > 0).length
     } catch (error) {
       console.error(
         `terminfo-site: cannot count ${root}'s tracked content: ${error instanceof Error ? error.message : String(error)}`,
