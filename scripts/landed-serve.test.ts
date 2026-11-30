@@ -6,7 +6,7 @@
  * @testonly none
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
@@ -18,6 +18,7 @@ import {
   createPreviewHandler,
   createSiteRebuilder,
   fillLandingContent,
+  giveReleaseItsOwnGitdir,
   landingRevision,
   LANDING_CONTENT_RULE,
   readReleaseContentRecord,
@@ -25,6 +26,8 @@ import {
   rebuildForRun,
   rebuildReason,
   RELEASE_CONTENT_RECORD,
+  RELEASE_GITDIR_RULE,
+  releaseDiffFromPin,
   resolveServedPath,
   siteBuildArgs,
   writeReleaseContentRecord,
@@ -1063,5 +1066,154 @@ describe("fill without a gitdir (#39590)", () => {
     expect(landingRevision(nested)).toBe(code)
     // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
     rmSync(parent, { recursive: true, force: true })
+  })
+})
+
+// hh#39590 (@dev/1, live drill 2026-11-30T03:19Z): the record makes `rev-parse HEAD` and the content count answer with
+// no gitdir, but the site BUILD inside a release still needs git HISTORY — generate-analysis resolves source revisions
+// the results data names, and with no gitdir it fails "Source revision … is not in <release>". The release therefore
+// keeps a gitdir of its own, made while the source answers, with the objects hard-linked (same inodes, no extra
+// blocks). These cases pin the proofs the deploy step refuses on, and the survival the bead asks for.
+describe("release own gitdir (hh#39590)", () => {
+  function landingWithRelease(): { scratch: string; source: string; release: string; code: string; first: string } {
+    const scratch = mkdtempSync(join(tmpdir(), "landed-serve-owngit-"))
+    const source = join(scratch, "component")
+    mkdirSync(join(source, "content", "baseline"), { recursive: true })
+    writeFileSync(join(source, "content", "features.json"), "{}\n")
+    writeFileSync(join(source, "content", "baseline", "core.md"), "core\n")
+    writeFileSync(join(source, "README.md"), "readme\n")
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-C", source, "-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], {
+        stdio: "pipe",
+        encoding: "utf8",
+      })
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-q", "-m", "first")
+    const first = git("rev-parse", "HEAD").trim()
+    writeFileSync(join(source, "README.md"), "readme two\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "second")
+    const code = git("rev-parse", "HEAD").trim()
+    // A landing is a worktree of the component, so its `.git` is a gitfile into the source's worktree gitdir — the
+    // exact shape a release copies, and the one the reaper takes away.
+    const landing = join(scratch, "landing")
+    execFileSync("git", ["-C", source, "worktree", "add", "--detach", landing, code], { stdio: "pipe" })
+    const release = join(scratch, "release")
+    execFileSync("cp", ["-al", landing, release])
+    return { scratch, source, release, code, first }
+  }
+
+  function gitIn(release: string, ...args: string[]): string {
+    return execFileSync("git", ["-C", release, ...args], { encoding: "utf8" }).trim()
+  }
+
+  it("gives a release a gitdir of its own that still answers history after the landing's gitdir is gone", () => {
+    const { scratch, source, release, code, first } = landingWithRelease()
+    writeReleaseContentRecord(release, countContentFiles(release), code)
+    const sourceObject = join(source, ".git", "objects", first.slice(0, 2), first.slice(2))
+    const inodeBefore = statSync(sourceObject).ino
+    expect(gitIn(source, "rev-parse", "HEAD")).toBe(code)
+
+    expect(giveReleaseItsOwnGitdir(release)).toBe(code)
+    expect(statSync(join(release, ".git")).isDirectory()).toBe(true)
+    expect(gitIn(release, "rev-parse", "HEAD")).toBe(code)
+    expect(gitIn(release, "cat-file", "-t", first)).toBe("commit")
+    expect(gitIn(release, "ls-files", "--", "content").split("\n").filter(Boolean)).toHaveLength(2)
+    expect(gitIn(release, "status", "--porcelain", "--untracked-files=no")).toBe("")
+    // The object store came in by hard link: the release holds the same inode, so it costs no extra blocks, and the
+    // landing's removal cannot take it away.
+    expect(statSync(join(release, ".git", "objects", first.slice(0, 2), first.slice(2))).ino).toBe(inodeBefore)
+    // The WHOLE store, not a directory or two: a partial copy answers HEAD and then dies asking for a tree
+    // ("failed to unpack tree object", measured live 2026-11-30T03:39Z).
+    const countObjects = (objects: string): number => {
+      let total = 0
+      const walk = (dir: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) walk(join(dir, entry.name))
+          else total += 1
+        }
+      }
+      walk(objects)
+      return total
+    }
+    expect(countObjects(join(release, ".git", "objects"))).toBe(countObjects(join(source, ".git", "objects")))
+
+    // The reaper's move: the landing worktree AND its gitdir disappear.
+    execFileSync("git", ["-C", source, "worktree", "remove", "--force", join(scratch, "landing")], {
+      stdio: "pipe",
+    })
+    expect(existsSync(join(scratch, "landing"))).toBe(false)
+    expect(gitIn(release, "rev-parse", "HEAD")).toBe(code)
+    expect(gitIn(release, "cat-file", "-t", first)).toBe("commit")
+    expect(gitIn(release, "ls-files", "--", "content").split("\n").filter(Boolean)).toHaveLength(2)
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(scratch, { recursive: true, force: true })
+  })
+
+  // Measured live 2026-11-30T03:46Z: the landing's worktree gitdir held ONE file — objects/info/alternates naming the
+  // component's real store. Copying that pointer would hand the release a dangling path, the same borrowed history in
+  // a new place, so the step follows the chain, links the objects in, and drops the pointer.
+  it("follows the source's alternates, so the release keeps no dangling pointer to the history", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "landed-serve-alt-"))
+    const source = join(scratch, "component")
+    mkdirSync(join(source, "content"), { recursive: true })
+    writeFileSync(join(source, "content", "features.json"), "{}\n")
+    writeFileSync(join(source, "content", "baseline.md"), "core\n")
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-C", source, "-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], {
+        stdio: "pipe",
+        encoding: "utf8",
+      })
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-q", "-m", "first")
+    const first = git("rev-parse", "HEAD").trim()
+    writeFileSync(join(source, "content", "baseline.md"), "core two\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "second")
+    const code = git("rev-parse", "HEAD").trim()
+    const shared = join(scratch, "shared")
+    execFileSync("git", ["clone", "-q", "--shared", source, shared], { stdio: "pipe" })
+    const release = join(scratch, "release")
+    execFileSync("cp", ["-al", shared, release])
+    const alternates = join(release, ".git", "objects", "info", "alternates")
+    expect(readFileSync(alternates, "utf8").trim()).toContain(join(source, ".git", "objects"))
+    writeReleaseContentRecord(release, countContentFiles(release), code)
+
+    expect(giveReleaseItsOwnGitdir(release)).toBe(code)
+    expect(existsSync(alternates)).toBe(false)
+    expect(gitIn(release, "cat-file", "-t", first)).toBe("commit")
+    // The source is gone entirely, alternates and all: the release still answers its own history.
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(source, { recursive: true, force: true })
+    expect(gitIn(release, "rev-parse", "HEAD")).toBe(code)
+    expect(gitIn(release, "cat-file", "-t", first)).toBe("commit")
+    expect(gitIn(release, "ls-files", "--", "content").split("\n").filter(Boolean)).toHaveLength(2)
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(scratch, { recursive: true, force: true })
+  })
+
+  it("records only a copy that matches the code it is pinned to", () => {
+    const { scratch, release, code } = landingWithRelease()
+    // Own gitdir first, as the build step does: the fill and the count then run against this copy's own index.
+    expect(giveReleaseItsOwnGitdir(release)).toBe(code)
+    expect(releaseDiffFromPin(release)).toEqual([])
+    writeFileSync(join(release, "README.md"), "a page the code did not ship\n")
+    expect(releaseDiffFromPin(release)).toEqual(["README.md"])
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(scratch, { recursive: true, force: true })
+  })
+
+  it("refuses when there is no source gitdir to take the history from, and leaves no half gitdir behind", () => {
+    const { scratch, release, code } = landingWithRelease()
+    writeReleaseContentRecord(release, countContentFiles(release), code)
+    rmSync(join(release, ".git"), { force: true })
+    expect(() => giveReleaseItsOwnGitdir(release)).toThrow(RELEASE_GITDIR_RULE)
+    // Under /hh an ancestor repo would answer: the refusal must come from the copy's own shape, not from git's luck.
+    expect(() => giveReleaseItsOwnGitdir(release)).toThrow("so git would take an ancestor repository's history")
+    expect(existsSync(join(release, ".git.own"))).toBe(false)
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(scratch, { recursive: true, force: true })
   })
 })
