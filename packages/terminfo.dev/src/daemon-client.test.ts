@@ -152,7 +152,14 @@ async function requestFailedProbeInFixtureHome(home: string, registration: Daemo
   client.stderr.on("data", (chunk) => stderr.push(chunk))
   const [code] = await once(client, "close")
   expect(code, Buffer.concat(stderr).toString()).toBe(0)
-  return JSON.parse(readFileSync(receipt, "utf8"))
+  return JSON.parse(readFileSync(receipt, "utf8")) as {
+    name: string
+    message: string
+    status?: number
+    path?: string
+    sha256?: string
+    captureCommand?: unknown
+  }
 }
 
 // #34018: an owned-app run carries the identity the composer handed it. Both directions matter:
