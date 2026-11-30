@@ -608,6 +608,15 @@ test.runIf(process.platform === "linux")(
   },
 )
 
+// Keep the expected fixture write in the spy and let the test runner see any other output.
+function spyOnSettleWrite(bytes: string) {
+  const writeStdout = process.stdout.write.bind(process.stdout)
+  return vi.spyOn(process.stdout, "write").mockImplementation((...args) => {
+    if (args[0] === bytes) return true
+    return writeStdout(...args)
+  })
+}
+
 test.runIf(process.platform === "linux")(
   "a request's duringSettle bytes are written once by the adapter inside its own settle (#33204 B)",
   async () => {
@@ -617,11 +626,7 @@ test.runIf(process.platform === "linux")(
     process.env.TEST_CAPTURE_HEIGHT = "600"
     const { capture, captureRaw } = await createLinuxCapture(join(directory, "frames"), liveExecutable(), () => {})
     const hold = "\x1b[?2026h\x1b[1;1H\x1b[0m\x1b8"
-    const writeStdout = process.stdout.write.bind(process.stdout)
-    const stdout = vi.spyOn(process.stdout, "write").mockImplementation((...args) => {
-      if (args[0] === hold) return true
-      return writeStdout(...args)
-    })
+    const stdout = spyOnSettleWrite(hold)
     try {
       const result = await capture(
         { featureId: "modes.synchronized-output", role: "target", label: "held window", duringSettle: hold },
@@ -699,13 +704,14 @@ test.runIf(process.platform === "linux")(
     expect(traceOf(quick).frameAtMs).toBeUndefined()
     // With a write, frameAtMs is the write-to-frame span the reader needs to place the pixels in the window.
     const hold = "\x1b[?2026h\x1b[1;1H\x1b[0m\x1b8"
+    const stdout = spyOnSettleWrite(hold)
     const held = await captureRaw({
       featureId: "modes.synchronized-output",
       role: "control",
       label: "held window",
       duringSettle: hold,
       settleMs: 0,
-    })
+    }).finally(() => stdout.mockRestore())
     const heldTrace = traceOf(held)
     const during = heldTrace.duringSettle as { bytes: string; atMs: number }
     expect(heldTrace.settleMs).toBe(0)
