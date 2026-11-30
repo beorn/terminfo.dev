@@ -14,15 +14,20 @@ import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import {
   buildLanding,
+  countContentFiles,
   createPreviewHandler,
   createSiteRebuilder,
   fillLandingContent,
+  landingRevision,
   LANDING_CONTENT_RULE,
+  readReleaseContentRecord,
   readServedStamp,
   rebuildForRun,
   rebuildReason,
+  RELEASE_CONTENT_RECORD,
   resolveServedPath,
   siteBuildArgs,
+  writeReleaseContentRecord,
 } from "./landed-serve.ts"
 import { runResultsKey } from "../docs/data/working-runs.ts"
 
@@ -944,5 +949,80 @@ describe("landed-serve hourly-run rebuild", () => {
       workingRunId: RUN_B,
       workingResultsKey: null,
     })
+  })
+})
+
+describe("fill without a gitdir (#39590)", () => {
+  // hh#39590: a release is a hardlink copy of its landing and keeps the landing's `.git` gitfile, whose gitdir is
+  // reaped with the landing; the fill then cannot run git at all. The build step's recorded path count is the only
+  // proof of completeness, and its absence or a mismatch is a loud refusal, never a silent pass.
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "landed-serve-nogit-"))
+    mkdirSync(join(root, "content", "baseline"), { recursive: true })
+    writeFileSync(join(root, "content", "features.json"), "{}")
+    writeFileSync(join(root, "content", "baseline", "core.md"), "core")
+  })
+  afterEach(() => {
+    // raw-delete-allow: this test's own mkdtemp scratch root in a standalone component repository
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("refuses when no gitdir and no record, naming the rule and this tree", async () => {
+    const unmet = await fillLandingContent(root)
+    expect(unmet).toContain(LANDING_CONTENT_RULE)
+    expect(unmet).toContain(root)
+    expect(unmet).not.toBeNull()
+  })
+
+  it("treats a matching record as complete, and logs what it proved", async () => {
+    const record = writeReleaseContentRecord(
+      root,
+      2,
+      "9e99fab89918a2b39ad6f86ebe0127d475d93c5b",
+      new Date("2026-11-29T23:00:00Z"),
+    )
+    expect(record.paths).toBe(2)
+    await expect(fillLandingContent(root)).resolves.toBeNull()
+  })
+
+  it("refuses a record whose count is not on disk, naming both numbers", async () => {
+    const record = writeReleaseContentRecord(root, 3, "9e99fab89918a2b39ad6f86ebe0127d475d93c5b")
+    expect(record.paths).toBe(3)
+    const unmet = await fillLandingContent(root)
+    expect(unmet).toContain("2 of the 3 content paths")
+  })
+
+  it("never reads a malformed record as complete", async () => {
+    writeFileSync(
+      join(root, RELEASE_CONTENT_RECORD),
+      '{"schema":"hh.release-content/1","code":"nope","paths":2,"at":1}\n',
+    )
+    expect(readReleaseContentRecord(root)).toBeNull()
+    expect(await fillLandingContent(root)).toContain(LANDING_CONTENT_RULE)
+  })
+
+  it("round-trips a record and counts content files without git", () => {
+    expect(countContentFiles(root)).toBe(2)
+    writeReleaseContentRecord(root, 2, "9e99fab89918a2b39ad6f86ebe0127d475d93c5b", new Date("2026-11-29T23:00:00Z"))
+    expect(readReleaseContentRecord(root)).toEqual({
+      schema: "hh.release-content/1",
+      code: "9e99fab89918a2b39ad6f86ebe0127d475d93c5b",
+      paths: 2,
+      at: "2026-11-29T23:00:00.000Z",
+    })
+  })
+
+  it("answers the recorded code commit when git is gone, and throws when there is no record", () => {
+    const code = "9e99fab89918a2b39ad6f86ebe0127d475d93c5b"
+    const noGit = (): string => {
+      throw new Error("fatal: gitfile does not point to a valid repository")
+    }
+    expect(() => landingRevision(root, noGit)).toThrow("does not point to a valid repository")
+    writeReleaseContentRecord(root, 2, code)
+    expect(landingRevision(root, noGit)).toBe(code)
+    expect(landingRevision(root, () => "1234567890123456789012345678901234567890")).toBe(
+      "1234567890123456789012345678901234567890",
+    )
   })
 })
