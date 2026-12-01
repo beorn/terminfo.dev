@@ -132,6 +132,8 @@ import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
   PROBE_DIGESTS_KEY,
+  COLLECTOR_RUNTIME_KEY,
+  collectorRuntimeReply,
   parseJsonStrict,
   parseOuterApp,
   parseRunProvenance,
@@ -510,10 +512,10 @@ export function getCliSuiteProbeHash(): string {
   return probeSuiteSnapshot(SOURCE_ROOT).probeHash
 }
 
-export function getTrustedSuiteReceipt(): {
+export async function getTrustedSuiteReceipt(): Promise<{
   manifest: ProbeSuiteManifest & { schemaVersion: 4 }
   collectorRevision: string
-} {
+}> {
   if (bundledSuite) {
     const { manifest, collectorRevision } = bundledSuite
     if (!/^[0-9a-f]{12}$/.test(manifest.probeHash) || !/^[0-9a-f]{40}$/.test(collectorRevision)) {
@@ -542,7 +544,7 @@ export function getTrustedSuiteReceipt(): {
   const manifestPath = join(SOURCE_ROOT, "content", "suites", `${probeHash}.json`)
   const manifest: ProbeSuiteManifest = existsSync(manifestPath)
     ? (JSON.parse(readFileSync(manifestPath, "utf8")) as ProbeSuiteManifest)
-    : derivedSuiteManifest(snapshot)
+    : await derivedSuiteManifest(snapshot, SOURCE_ROOT)
   assertLoadedAppSuite(manifest, probeHash, existsSync(manifestPath) ? manifestPath : "derived source suite")
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: SOURCE_ROOT, encoding: "utf8" }).trim()
   if (revision !== sourceRevision) throw new Error(`Collector revision differs from TERMINFO_SOURCE_REVISION`)
@@ -766,7 +768,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   const out = options.out ?? process.stdout
   const captureRunId = resolveCaptureRunId(options)
   if (!/^[a-zA-Z0-9._-]+$/.test(captureRunId)) throw new Error("Unsafe capture runId")
-  const { manifest, collectorRevision: sourceRevision } = getTrustedSuiteReceipt()
+  const { manifest, collectorRevision: sourceRevision } = await getTrustedSuiteReceipt()
   const draft = initializeRunDraft({
     source: { kind: "live" },
     runId: captureRunId,
@@ -783,6 +785,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   // Source and compiled collectors retain the same source-derived facts before any probe callback.
   const digests = await collectorProbeDigests(SOURCE_ROOT, options.intendedSubject?.kind ?? "term")
   draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
+  draft.rawReplies[COLLECTOR_RUNTIME_KEY] = collectorRuntimeReply()
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })
   writeFileSync(draftPath, `${JSON.stringify(draft)}\n`, { flag: "wx", mode: 0o600 })

@@ -471,9 +471,9 @@ function decodeProbeBytes(
 /** Preserve and validate the exact HTTP bytes before any public save. */
 export async function readRawDaemonProbeResponse(
   response: Response,
-  receipt: { manifest: ProbeSuiteManifest; collectorRevision: string } = getTrustedSuiteReceipt(),
+  receipt?: { manifest: ProbeSuiteManifest; collectorRevision: string },
 ): Promise<ReturnType<typeof decodeCollectorDraft>> {
-  return decodeProbeBytes(await readProbeBody(response), receipt)
+  return decodeProbeBytes(await readProbeBody(response), receipt ?? (await getTrustedSuiteReceipt()))
 }
 
 /**
@@ -547,7 +547,7 @@ export async function readRetainedDaemonProbeResponse(
   try {
     // The bytes are already the retained payload, so decode them directly instead of round-tripping
     // through a second Response and a second strip.
-    decoded = decodeProbeBytes(bytes, options.receipt ?? getTrustedSuiteReceipt())
+    decoded = decodeProbeBytes(bytes, options.receipt ?? (await getTrustedSuiteReceipt()))
   } catch (cause) {
     throw Object.assign(
       new Error(

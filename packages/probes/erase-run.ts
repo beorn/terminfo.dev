@@ -84,7 +84,7 @@ export async function runEraseReplay(
     const snapshot = probeSuiteSnapshot()
     const dirt = uncommittedCollectorDirt(undefined, snapshot)
     if (dirt) throw new Error("Erase capture requires committed source inputs:\n" + dirt)
-    const manifest = derivedSuiteManifest(snapshot)
+    const manifest = await derivedSuiteManifest(snapshot)
     const sourceRevision = sourceSuiteEnvironment().TERMINFO_SOURCE_REVISION
     let capture: Pick<
       CapturedRunDraft,

@@ -86,7 +86,7 @@ function measuredTree(root: string): ProbeSuiteSnapshot {
  * absent id still refuses by name, because a derived declaration never stands in for an older suite
  * (rule 3), and that is the property 28018 exists to keep.
  */
-export function readExplicitSuiteTarget(root: string, suiteId: string): ExplicitSuiteTarget {
+export async function readExplicitSuiteTarget(root: string, suiteId: string): Promise<ExplicitSuiteTarget> {
   if (!SUITE_ID_RE.test(suiteId)) {
     throw new Error(
       `--suite ${JSON.stringify(suiteId)} is not a suite id: twelve lowercase hex characters name one suite manifest`,
@@ -96,7 +96,12 @@ export function readExplicitSuiteTarget(root: string, suiteId: string): Explicit
   if (!existsSync(path)) {
     const tree = measuredTree(root)
     if (tree.probeHash === suiteId) {
-      return { suiteId, path: `${suiteId} (derived from this tree)`, manifest: derivedSuiteManifest(tree) }
+      const sourceRoot = existsSync(join(root, "packages", "probes")) ? root : undefined
+      return {
+        suiteId,
+        path: `${suiteId} (derived from this tree)`,
+        manifest: await derivedSuiteManifest(tree, sourceRoot),
+      }
     }
     throw new MissingSuiteManifestError(path, suiteId, tree.probeHash)
   }
@@ -130,11 +135,12 @@ export function readSuiteManifestFile(path: string, suiteId: string): ProbeSuite
 }
 
 /** Verify a stored declaration against the currently executable suite. */
-export function verifySuiteManifest(
+export async function verifySuiteManifest(
   path: string,
   snapshot: ProbeSuiteSnapshot,
   providedSource?: string,
-): ProbeSuiteManifest {
+  repoRoot?: string,
+): Promise<ProbeSuiteManifest> {
   let source = providedSource
   if (source === undefined) {
     try {
@@ -143,5 +149,10 @@ export function verifySuiteManifest(
       throw new Error(`Cannot read suite manifest ${path}`, { cause })
     }
   }
-  return verifyValue(parseSuiteManifest(path, source), path, snapshot)
+  const manifest = verifyValue(parseSuiteManifest(path, source), path, snapshot)
+  const expected = await derivedSuiteManifest(snapshot, repoRoot)
+  if (canonicalJson(manifest.probeExecution) !== canonicalJson(expected.probeExecution)) {
+    throw new Error(`Suite execution identity mismatch: ${path}`)
+  }
+  return manifest
 }

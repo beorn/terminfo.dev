@@ -14,9 +14,37 @@ import {
   readProbeDigests,
   readRowTiming,
   rowTimingReply,
+  COLLECTOR_RUNTIME_KEY,
+  collectorRuntimeReply,
+  readCollectorRuntime,
 } from "./harness-records.ts"
 
 describe("collector.rowTiming and collector.probeDigests", () => {
+  // #33589: runtime facts must survive collection unchanged; a site build may never supply a missing runtime.
+  it("retains the measured collector runtime and refuses malformed present measurements", () => {
+    const runtime = {
+      v: 1 as const,
+      name: "bun" as const,
+      version: "1.4.4",
+      revision: "abcdef123",
+      platform: "linux",
+      arch: "x64",
+    }
+    expect(readCollectorRuntime({ [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply(runtime) })).toEqual(runtime)
+    expect(readCollectorRuntime({})).toBeUndefined()
+    for (const change of [
+      { v: 2 },
+      { name: "node" },
+      { version: "" },
+      { revision: undefined },
+      { platform: 42 },
+      { arch: "" },
+    ]) {
+      expect(() =>
+        readCollectorRuntime({ [COLLECTOR_RUNTIME_KEY]: JSON.stringify({ ...runtime, ...change }) }),
+      ).toThrow(/collector\.runtime/)
+    }
+  })
   it("round-trips what the collector writes, and a missing record is unknown", () => {
     const timing = new Map([["sgr.bold", { wallMs: 45_000, captures: 24, medianGapMs: 1850, lastAtMs: 42_551 }]])
     expect(readRowTiming({ [ROW_TIMING_KEY]: rowTimingReply(timing) })).toEqual(timing)

@@ -30,7 +30,7 @@ import {
   type RunDraft,
   type CapturedRunDraft,
 } from "@terminfo/probe-defs"
-import { parseRun } from "@terminfo/run-parser"
+import { COLLECTOR_RUNTIME_KEY, collectorRuntimeReply, parseRun } from "@terminfo/run-parser"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../admin/versions.ts"
 import { retainSuiteManifest } from "../admin/suite-retention.ts"
 import { saveDaemonProbeRun } from "../terminfo.dev/src/capture-writer.ts"
@@ -124,7 +124,7 @@ function trustedSuite() {
  * binds its run to them, and the #30932 S3 shadow replays the saved run against them, so the bound reader checks
  * the run against this checkout.
  */
-export function headlessCollectorSuite() {
+export async function headlessCollectorSuite() {
   const suite = trustedSuite()
   const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
   const sourcePaths = new Set([
@@ -143,7 +143,7 @@ export function headlessCollectorSuite() {
       .toString()
       .trim().length > 0
   const runRevision = sourceDirty ? `${sourceRevision}+dirty` : sourceRevision
-  return { suite, manifest: derivedSuiteManifest(suite), sourceRevision, runRevision }
+  return { suite, manifest: await derivedSuiteManifest(suite, ROOT), sourceRevision, runRevision }
 }
 
 /**
@@ -151,8 +151,8 @@ export function headlessCollectorSuite() {
  * (`runRevision`, `+dirty` included), never the bare HEAD. The one mapping for the collector's shadow (termless.ts)
  * and `terminfo report --reassert` (#30932 S4).
  */
-export function headlessReplaySuite() {
-  const { manifest, runRevision } = headlessCollectorSuite()
+export async function headlessReplaySuite() {
+  const { manifest, runRevision } = await headlessCollectorSuite()
   return { manifest, sourceRevision: runRevision }
 }
 
@@ -160,7 +160,7 @@ export function headlessReplaySuite() {
 async function collectOne(name: string, directory: string): Promise<string> {
   const entry = manifest().backends[name]
   if (!entry || entry.type === "os") throw new Error(`Unknown or OS-only headless backend ${name}`)
-  const { suite, manifest: suiteManifest, sourceRevision, runRevision } = headlessCollectorSuite()
+  const { suite, manifest: suiteManifest, sourceRevision, runRevision } = await headlessCollectorSuite()
   const draft = initializeRunDraft({
     source: { kind: "live" },
     runId: process.env.TERMINFO_CAPTURE_RUN_ID ?? randomUUID(),
@@ -184,6 +184,7 @@ async function collectOne(name: string, directory: string): Promise<string> {
       throw new Error("Delegated headless draft differs from initialized writer handoff")
     }
   } else writeFileSync(draftPath, initialBytes, { flag: "wx" })
+  draft.rawReplies[COLLECTOR_RUNTIME_KEY] = collectorRuntimeReply()
   const checkpoint = () => writeFileSync(draftPath, `${JSON.stringify(draft, null, 2)}\n`)
   if (ids.length === 0) {
     recordCollectorAttempt(draft, { ids, result: "empty" })
@@ -374,7 +375,8 @@ export async function collectHeadlessRuns(
   mkdirSync(directory, { recursive: true })
   if (readdirSync(directory).length > 0) throw new Error(`Headless output directory is not empty: ${directory}`)
   // 33987 (@cto ruling C): the one retention writer every collection route shares, beside the run it measures.
-  const suiteManifest = retainSuiteManifest(directory, suite)
+  const suiteManifest = await retainSuiteManifest(directory, suite)
+  const declaration = await derivedSuiteManifest(suite, ROOT)
   const runs: string[] = []
   const failures: HeadlessCollection["failures"] = []
 
@@ -391,7 +393,7 @@ export async function collectHeadlessRuns(
         source: { kind: "live" },
         runId: randomUUID(),
         sourceRevision,
-        manifest: derivedSuiteManifest(suite),
+        manifest: declaration,
         intendedSubject: { kind: "lib", id: name, os: process.platform },
       })
     const draftPath = handed?.path ?? join(directory, `${name}-${delegated.runId}.draft.json`)

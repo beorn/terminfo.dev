@@ -42,7 +42,7 @@ import { getCliSuiteProbeHash } from "./serve.ts"
 async function runProbes(out?: NodeJS.WriteStream, ids?: string[]) {
   const { collectProbeRun, getTrustedSuiteReceipt } = await import("./serve.ts")
   const run = await collectProbeRun({ ...(out && { out }), ...(ids !== undefined && { ids }) })
-  const receipt = getTrustedSuiteReceipt()
+  const receipt = await getTrustedSuiteReceipt()
   return {
     ...decodeCollectorDraft(
       "inline collector",
@@ -148,7 +148,7 @@ program
           return
         }
         const { getTrustedSuiteReceipt } = await import("./serve.ts")
-        const receipt = getTrustedSuiteReceipt()
+        const receipt = await getTrustedSuiteReceipt()
         const captured = finalizeCollectedDraft(retained.run)
         const raw = `${JSON.stringify(captured)}\n`
         const decoded = decodeCollectorDraft("daemon final writer", raw, receipt.manifest, receipt.collectorRevision)
@@ -230,7 +230,10 @@ program
   .actionMerged(async (opts: { raw: string; draft?: string }) => {
     if (!opts.draft) throw new Error("submit requires --draft <file>; no run was posted")
     const { getTrustedSuiteReceipt } = await import("./serve.ts")
-    const result = createDraft(opts.raw, opts.draft, { ...getTrustedSuiteReceipt(), cliVersion: packageVersion })
+    const result = createDraft(opts.raw, opts.draft, {
+      ...(await getTrustedSuiteReceipt()),
+      cliVersion: packageVersion,
+    })
     console.log(`Offline draft ${opts.draft}; raw attachment ${result.attachmentPath}; SHA256 ${result.sha256}`)
   })
 

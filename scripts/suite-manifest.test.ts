@@ -145,6 +145,38 @@ test("the parser accepts both provenance shapes and refuses a partial pair", () 
   )
 })
 
+// #33589: an omitted kind or incomplete recorded map is a writer error, whereas an explicit
+// unknown kind is retained as evidence. The historical-shape tests above cannot detect this boundary.
+test("execution declarations require every kind and every applicable recorded probe", () => {
+  const base = {
+    schemaVersion: 4,
+    probeHash: "a".repeat(12),
+    adapterVersion: "1.0.0",
+    probes: { term: ["x"], lib: ["x"], mux: ["x"] },
+  }
+  const recorded = { state: "recorded", byProbe: { x: "b".repeat(64) } }
+  const unknown = { state: "unknown", reason: "native resources unaccounted", evidence: "library-resource-accounting" }
+  const sha256 = { term: recorded, lib: unknown, mux: recorded }
+  const parse = (kinds: unknown) =>
+    parseSuiteManifest(
+      "execution.json",
+      JSON.stringify({
+        ...base,
+        probeExecution: { version: 1, sha256: kinds },
+      }),
+    )
+  expect(parse(sha256).probeExecution).toEqual({ version: 1, sha256 })
+  expect(() => parse({ term: recorded, mux: recorded })).toThrow(/probeExecution.*lib/)
+  expect(() => parse({ ...sha256, term: { state: "recorded", byProbe: {} } })).toThrow(/probeExecution.*term.*x/)
+  expect(() => parse({ ...sha256, lib: { state: "unknown", reason: "unaccounted" } })).toThrow(
+    /probeExecution.*lib.*evidence/,
+  )
+  expect(() => parse({ ...sha256, term: { state: "recorded", byProbe: { x: "b".repeat(16) } } })).toThrow(
+    /probeExecution.*term.*x/,
+  )
+  expect(parseSuiteManifest("historical.json", JSON.stringify(base)).probeExecution).toBeUndefined()
+})
+
 test("the source-tree collector uses the derived manifest", () => {
   const snapshot = probeSuiteSnapshot()
   const writerManifest = derivedSuiteManifest(snapshot)

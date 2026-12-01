@@ -69,7 +69,7 @@ export const DOWNGRADE_DEFINITION =
   "without this run and as undecided with it, or as supported or unsupported without it and untestable with it"
 
 function served(
-  results: ReturnType<typeof loadCurrentResults>,
+  results: Awaited<ReturnType<typeof loadCurrentResults>>,
   contentDir: string,
   run: LoadedRun,
 ): { key: string; cells: Map<string, string> } | null {
@@ -178,13 +178,13 @@ export interface CheckedPlacement {
 }
 
 /** Every factual check, then the downgrade check, then the write. A refusal writes nothing. */
-export function placeCheckedRun(
+export async function placeCheckedRun(
   source: string,
   trustedSuite: ProbeSuiteManifest,
   contentDir: string = CONTENT_DIR,
   accept?: AcceptDowngrades,
-): CheckedPlacement {
-  const prepared = prepareCollectedRun(source, trustedSuite, contentDir)
+): Promise<CheckedPlacement> {
+  const prepared = await prepareCollectedRun(source, trustedSuite, contentDir)
   const report = placementDowngrades(prepared.loaded, contentDir)
   checkDowngrades(source, report, accept)
   return { prepared, written: writePreparedRun(prepared), report, accepted: accept ?? null }

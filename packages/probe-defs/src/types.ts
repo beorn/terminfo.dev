@@ -1086,6 +1086,14 @@ export interface ProbeSuiteManifest {
   /** Whole raw catalogue entries at collection time; absent only in historical declarations. */
   catalogEntrySha256?: Record<string, string>
   probes: Record<ProbeSubject["kind"], string[]>
+  /** Source execution facts. Missing historical facts and explicitly unaccounted kinds never match. */
+  probeExecution?: {
+    version: 1
+    sha256: Record<
+      ProbeSubject["kind"],
+      { state: "recorded"; byProbe: Record<string, string> } | { state: "unknown"; reason: string; evidence: string }
+    >
+  }
   textClaims?: string[]
   textQualification?: TextQualificationSpec
 }

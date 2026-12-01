@@ -22,9 +22,12 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
  * Place a retained run into this checkout's corpus and stage exactly what it wrote (#37245): the downgrade check, the
  * write, `git add --` on the written paths, and the index check. Prints the one commit command (no pathspec).
  */
-export function placeAndStage(source: string, accept?: AcceptDowngrades): { destination: string; command: string } {
+export async function placeAndStage(
+  source: string,
+  accept?: AcceptDowngrades,
+): Promise<{ destination: string; command: string }> {
   assertAuthoringCheckout(REPO_ROOT)
-  const placement = placeCheckedRun(source, getTrustedSuiteReceipt().manifest, undefined, accept)
+  const placement = await placeCheckedRun(source, (await getTrustedSuiteReceipt()).manifest, undefined, accept)
   if (placement.report.flips.length > 0) {
     console.log(
       `  ${placement.report.flips.length} decided value(s) change (listed in the commit message, not refused)`,
@@ -181,8 +184,8 @@ function shadowSummary(report: ShadowReport): string {
  * source revision. The one mapping for the collector's shadow and `terminfo report --reassert` (#30932 S4); an
  * unbundled caller supplies the source-tree launcher's environment first (ensureSourceSuiteEnvironment).
  */
-export function trustedReplaySuite(): Parameters<typeof shadowStoredRun>[1] {
-  const { manifest, collectorRevision } = getTrustedSuiteReceipt()
+export async function trustedReplaySuite(): Promise<Parameters<typeof shadowStoredRun>[1]> {
+  const { manifest, collectorRevision } = await getTrustedSuiteReceipt()
   return { manifest, sourceRevision: collectorRevision }
 }
 
@@ -195,13 +198,13 @@ export function trustedReplaySuite(): Parameters<typeof shadowStoredRun>[1] {
 export async function shadowCollectedRun(
   retainedRun: string,
   /** The suite the collecting process ran under, read inside the shadow; omitted, the app's trusted receipt. */
-  suite?: () => Parameters<typeof shadowStoredRun>[1],
+  suite?: () => Parameters<typeof shadowStoredRun>[1] | Promise<Parameters<typeof shadowStoredRun>[1]>,
 ): Promise<void> {
   const path = shadowReportPath(retainedRun)
   let body: ShadowReport | Record<string, unknown>
   let line: string
   try {
-    const replayedWith = (suite ?? trustedReplaySuite)()
+    const replayedWith = await (suite ?? trustedReplaySuite)()
     const report = await shadowStoredRun(retainedRun, replayedWith)
     body = report
     line = shadowSummary(report)

@@ -14,11 +14,23 @@
  * it never reads as empty.
  */
 import { parseJsonStrict } from "./json.ts"
+import type { ProbeSuiteManifest, ProbeSubject } from "@terminfo/probe-defs"
 
 export const ROW_TIMING_KEY = "collector.rowTiming"
 export const PROBE_DIGESTS_KEY = "collector.probeDigests"
+export const COLLECTOR_RUNTIME_KEY = "collector.runtime"
 export const ROW_TIMING_VERSION = 1
 export const PROBE_DIGESTS_VERSION = 3
+
+/** Measured by the executing collector, never reconstructed by the reader. */
+export interface CollectorRuntime {
+  v: 1
+  name: "bun"
+  version: string
+  revision: string
+  platform: string
+  arch: string
+}
 
 /** One feature's probe digests; `own` is absent only in a v1 record. */
 export interface ProbeDigest {
@@ -68,6 +80,44 @@ function count(key: string, where: string, value: unknown): number {
   return value
 }
 
+/** Missing historical measurements stay unknown; malformed claimed measurements fail by name. */
+export function readCollectorRuntime(raw: Readonly<Record<string, string>>): CollectorRuntime | undefined {
+  const value = record(raw, COLLECTOR_RUNTIME_KEY, 1)
+  if (value === undefined) return undefined
+  if (value.name !== "bun") refuse(COLLECTOR_RUNTIME_KEY, "name must be bun")
+  const measured = (key: "version" | "revision" | "platform" | "arch"): string => {
+    const field = value[key]
+    if (typeof field !== "string" || !field.trim()) refuse(COLLECTOR_RUNTIME_KEY, `${key} is not recorded`)
+    return field
+  }
+  if (Object.keys(value).sort().join(",") !== "arch,name,platform,revision,v,version") {
+    refuse(COLLECTOR_RUNTIME_KEY, "has unknown fields")
+  }
+  return {
+    v: 1,
+    name: "bun",
+    version: measured("version"),
+    revision: measured("revision"),
+    platform: measured("platform"),
+    arch: measured("arch"),
+  }
+}
+
+export function collectorRuntimeReply(
+  runtime: CollectorRuntime = {
+    v: 1,
+    name: "bun",
+    version: Bun.version,
+    revision: Bun.revision,
+    platform: process.platform,
+    arch: process.arch,
+  },
+): string {
+  const reply = JSON.stringify(runtime)
+  readCollectorRuntime({ [COLLECTOR_RUNTIME_KEY]: reply })
+  return reply
+}
+
 /** The wall-stopped rows' timing, or undefined when the run carries no record. */
 export function readRowTiming(raw: Readonly<Record<string, string>>): ReadonlyMap<string, RowTiming> | undefined {
   const value = record(raw, ROW_TIMING_KEY, ROW_TIMING_VERSION)
@@ -103,7 +153,10 @@ function hex(where: string, digest: unknown, length?: 16 | 64): string {
 }
 
 /** Each feature's probe digests, or undefined when the run carries no record. */
-export function readProbeDigests(raw: Readonly<Record<string, string>>): ReadonlyMap<string, ProbeDigest> | undefined {
+export function readProbeDigests(
+  raw: Readonly<Record<string, string>>,
+  declaration?: { manifest: ProbeSuiteManifest; kind: ProbeSubject["kind"] },
+): ReadonlyMap<string, ProbeDigest> | undefined {
   const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION, [1, 2])
   if (value === undefined) return undefined
   const digests = value.digests
@@ -128,6 +181,14 @@ export function readProbeDigests(raw: Readonly<Record<string, string>>): Readonl
         execution: hex(`${featureId}.execution`, fields.execution, 64),
       }),
     })
+  }
+  const source = declaration?.manifest.probeExecution?.sha256[declaration.kind]
+  if (value.v === 3 && source?.state === "recorded") {
+    for (const [id, digest] of map) {
+      if (source.byProbe[id] !== digest.execution) {
+        refuse(PROBE_DIGESTS_KEY, `${id}.execution disagrees with its cited ${declaration?.kind} manifest`)
+      }
+    }
   }
   return map
 }

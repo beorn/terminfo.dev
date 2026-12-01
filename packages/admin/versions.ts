@@ -235,9 +235,21 @@ export function probeSuiteSnapshot(repoRoot: string = REPO_ROOT): ProbeSuiteSnap
 /**
  * The factual suite manifest derived from the executable source and catalogue.
  */
-export function derivedSuiteManifest(
+export async function derivedSuiteManifest(
   snapshot: ProbeSuiteSnapshot = probeSuiteSnapshot(),
-): ProbeSuiteManifest & { schemaVersion: 4 } {
+  repoRoot: string = REPO_ROOT,
+): Promise<ProbeSuiteManifest & { schemaVersion: 4 }> {
+  const recorded = async (kind: "term" | "mux") => {
+    const digests = await probeDigests(repoRoot, kind)
+    const byProbe: Record<string, string> = {}
+    for (const id of snapshot.probes[kind]) {
+      const digest = digests.get(id)
+      if (!digest) throw new Error(`probeExecution.${kind}: no source digest for applicable probe ${id}`)
+      byProbe[id] = digest.execution
+    }
+    return { state: "recorded" as const, byProbe }
+  }
+  const [term, mux] = await Promise.all([recorded("term"), recorded("mux")])
   return {
     schemaVersion: 4,
     probeHash: snapshot.probeHash,
@@ -245,6 +257,18 @@ export function derivedSuiteManifest(
     probes: snapshot.probes,
     catalogIds: [...snapshot.catalogIds],
     catalogEntrySha256: { ...snapshot.catalogEntrySha256 },
+    probeExecution: {
+      version: 1,
+      sha256: {
+        term,
+        mux,
+        lib: {
+          state: "unknown",
+          reason: "Library execution reaches unaccounted resvg/canvas optional native resources",
+          evidence: "@si/terminfo/33589-per-probe-identity/library-resource-accounting",
+        },
+      },
+    },
     ...(snapshot.textClaims === undefined ? {} : { textClaims: snapshot.textClaims }),
     ...(snapshot.textQualification === undefined ? {} : { textQualification: snapshot.textQualification }),
   }
@@ -410,6 +434,7 @@ export async function probeDigests(
         }
         const dependency = realpathSync(resolve(edge.path))
         // A collector's barrel import must not make every unrelated family a common input.
+        // A second registry/barrel must declare the same cut here, or its families become common inputs.
         if (common && source(path).name === registryName && familyNames.has(source(dependency).name)) continue
         pending.push(dependency)
       }

@@ -717,13 +717,13 @@ function suiteManifestFile(manifest: ProbeSuiteManifest, contentDir: string): { 
  * no file because readers derive the live suite. Identical existing bytes are a no-op ("existing"); different bytes
  * under the same suite id refuse.
  */
-export function placeSuiteManifest(
+export async function placeSuiteManifest(
   contentDir: string = CONTENT_DIR,
   root: string = ROOT,
-): { suiteId: string; path: string; outcome: "created" | "existing" } {
+): Promise<{ suiteId: string; path: string; outcome: "created" | "existing" }> {
   const snapshot = probeSuiteSnapshot(root)
-  const file = suiteManifestFile(derivedSuiteManifest(snapshot), contentDir)
-  verifySuiteManifest(file.path, snapshot, file.bytes.toString("utf8"))
+  const file = suiteManifestFile(await derivedSuiteManifest(snapshot, root), contentDir)
+  await verifySuiteManifest(file.path, snapshot, file.bytes.toString("utf8"), root)
   const outcome = placeExclusive(file.path, file.bytes, "collection suite manifest")
   return { suiteId: snapshot.probeHash, path: file.path, outcome }
 }
@@ -792,11 +792,11 @@ export interface WrittenRun {
  * downgrade check, packages/admin/placement-checks.ts) between this and writePreparedRun. Production places through
  * placement-checks.ts#placeCheckedRun only; the unchecked one-call writer was retired with its last caller (#37256).
  */
-export function prepareCollectedRun(
+export async function prepareCollectedRun(
   source: string,
   trustedSuite: ProbeSuiteManifest,
   contentDir: string = CONTENT_DIR,
-): PreparedRun {
+): Promise<PreparedRun> {
   const bytes = readFileSync(source)
   const text = decodeExactUtf8(bytes, source)
   const parsed: unknown = parseJsonStrict(source, text)
@@ -804,7 +804,7 @@ export function prepareCollectedRun(
     throw new Error(`${source}: collection placement requires a current schema-4 record`)
   }
   const manifestFile = suiteManifestFile(trustedSuite, contentDir)
-  const manifest = verifySuiteManifest(
+  const manifest = await verifySuiteManifest(
     `${source}: trusted collection suite`,
     probeSuiteSnapshot(ROOT),
     manifestFile.bytes.toString("utf8"),

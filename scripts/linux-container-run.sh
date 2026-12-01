@@ -2238,7 +2238,7 @@ TERMINFO_CAPTURE_RAW="$raw/v3-capture.json" TERMINFO_CAPTURE_OUTPUT="$raw" bun -
   import {readRetainedDaemonProbeResponse,finalizeCollectedDraft} from "./packages/terminfo.dev/src/daemon-client.ts";
   import {getTrustedSuiteReceipt} from "./packages/terminfo.dev/src/serve.ts";
   const directory=process.env.TERMINFO_CAPTURE_OUTPUT;
-  const retained=await readRetainedDaemonProbeResponse(new Response(readFileSync(process.env.TERMINFO_CAPTURE_RAW)),{directory:join(directory,"http-responses"),get receipt(){return getTrustedSuiteReceipt();}});
+  const retained=await readRetainedDaemonProbeResponse(new Response(readFileSync(process.env.TERMINFO_CAPTURE_RAW)),{directory:join(directory,"http-responses"),receipt:await getTrustedSuiteReceipt()});
   if(retained.kind==="empty-selection") throw new Error("Empty selection where a capture was required");
   const run=finalizeCollectedDraft(retained.run);
   const path=join(directory,"v3-run.draft.json");

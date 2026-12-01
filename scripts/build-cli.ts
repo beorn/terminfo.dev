@@ -23,8 +23,8 @@ async function main(): Promise<void> {
   if (dirty) throw new Error(`Cannot bundle an uncommitted CLI collector:\n${dirty}`)
   const manifestPath = join(ROOT, "content", "suites", `${snapshot.probeHash}.json`)
   const manifest = existsSync(manifestPath)
-    ? verifySuiteManifest(manifestPath, snapshot)
-    : derivedSuiteManifest(snapshot)
+    ? await verifySuiteManifest(manifestPath, snapshot, undefined, ROOT)
+    : await derivedSuiteManifest(snapshot, ROOT)
   const collectorRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
   const proto = readFileSync(join(ROOT, "packages/terminfo.dev/src/iterm2-api.proto"))
   const lock = Bun.JSONC.parse(readFileSync(join(ROOT, "bun.lock"), "utf8")) as {
