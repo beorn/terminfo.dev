@@ -23,8 +23,8 @@ import { featurePageParams } from "../docs/[category]/[id].paths.ts"
 // Loaded by URL, as build-metadata and run-share-readout load it, so the root type program does not take in the
 // VitePress config: the site build compiles it, and on main it has never been part of the root typecheck.
 const CONFIG_URL = new URL("../docs/.vitepress/config.ts", import.meta.url).href
-const { default: config } = (await import(CONFIG_URL)) as {
-  default: { themeConfig?: { sidebar?: unknown; nav?: unknown } }
+const { default: loadConfig } = (await import(CONFIG_URL)) as {
+  default: () => Promise<{ themeConfig?: { sidebar?: unknown; nav?: unknown } }>
 }
 
 // The corpus is replaced by one published subject over the REAL catalogue, so loadFullProbes runs its own code
@@ -134,7 +134,8 @@ describe("every public reader of the catalogue lists the public ids only", () =>
     }
   })
 
-  it("config.ts: no sidebar or nav link reaches an environment feature page", () => {
+  it("config.ts: no sidebar or nav link reaches an environment feature page", async () => {
+    const config = await loadConfig()
     const sidebar = config.themeConfig?.sidebar as SidebarItem[]
     const nav = config.themeConfig?.nav as SidebarItem[]
     expect(links(sidebar).filter((link) => hiddenPages.has(link))).toEqual([])
