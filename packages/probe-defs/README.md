@@ -471,6 +471,27 @@ must wrap E to2;3; only E at1;7 with2;3 blank gives the calibrated negative.
 Other outcomes stay PROBE TODO. Cleanup resets margins and DECLRMM and restores
 the incoming reported DECAWM state, or the explicitly established on state.
 
+## Per-probe source and runtime comparisons
+
+A cell's `sourceComparison` is `current`, `changed` or `unknown`; its original `suiteRelation` continues to say which whole suite the run measured.
+An unchanged probe can therefore remain source-current when another family's source changes.
+The current implementation conservatively hashes each declaring module's closure: changing another probe in that same module still invalidates it.
+
+Source-current requires the captured v3 `collector.probeDigests` execution digest, the same digest in the cited schema-4 manifest, and matching current execution and catalogue-criterion digests.
+Missing historical execution facts stay unknown; catalogue equality or an old own-definition digest cannot supply them.
+The single `probeDigests()` owner derives source closures from Bun's native graph, and compiled collectors embed its output.
+Historical v1/v2 records stay unchanged, and closures from different algorithms are not compared as equal.
+
+`runtimeComparison` is independent: `match`, `differs` or `unknown`.
+The collector records its executing Bun name, version, revision, platform and architecture before callbacks.
+Only an explicit measured target with all five fields can establish a match; a version-only receipt can establish a difference but not a full match.
+Public reads select no runtime target. Runtime uncertainty or mismatch changes no support verdict, source-current badge or release count.
+
+**Library input accounting:** the headless graph reaches optional resvg/canvas native resources that this source declaration does not account for completely.
+Its Library execution entry is therefore explicitly unknown.
+An engine's existing runtime identity does not attest to every dynamically loaded collector dependency.
+Cross-suite method retention remains unavailable without both matching static declarations and complete measured runtime and external-resource coverage; unknown never matches unknown.
+
 ## From definition to recorded result
 
 Linux and Darwin pixel collectors share the complete-raster calibration in

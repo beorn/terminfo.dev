@@ -27,6 +27,14 @@ Each `featureResults[featureId]` retains `origin: { runId, resultId }`, `measure
 
 Each public attempt is flat: `runId`, optional recorded `startedAt` and `noOutputIds`. Private selection, outcome and error objects remain in the canonical private projection. A later attempt without output does not replace an earlier measured cell.
 
+Each feature cell also carries `sourceComparison: { state, reason }`, where `state` is `current`, `changed` or `unknown`.
+It compares recorded per-probe execution and catalogue-criterion identities with current source, independently of the original whole-suite label.
+Historical records missing execution facts remain unknown; their support verdicts are preserved.
+
+`runtimeComparison: { state, detail }` reports `match`, `differs` or `unknown` separately.
+An explicit target also carries its receipt path and checksum as `target`; public reads select no target and report that in `detail`.
+Equal Bun versions alone cannot establish a full runtime match. Runtime uncertainty or mismatch does not change source freshness or support counts.
+
 ## Published statuses {#five-recorded-statuses}
 
 | Value         | Display label | Meaning                                                                                      |

@@ -1304,78 +1304,109 @@ describe("selected-run consumer parity", () => {
   })
 
   it("keeps a mixed-suite subject visible with one retained original cell", async () => {
-    const liveGradedCount = scoredFeatureIds(
-      Object.keys(
-        JSON.parse(readFileSync(join(import.meta.dirname, "..", "content", "features.json"), "utf8")) as Record<
-          string,
-          unknown
-        >,
-      ).filter((k) => !k.startsWith("$")),
-    ).length
-    const site = await loadClientProbes()
-    const terminal = (await terminalPaths.paths()).find((page) => page.params.id === "gnu-screen")
-    expect(site.backends.map((backend) => backend.name)).toContain("screen")
-    expect(site.stats.screen).toMatchObject({
-      score: { all: liveGradedCount, supported: 0 },
-      counts: { supported: 0, unsupported: 1, untestable: 0, "probe-todo": liveGradedCount - 1, "probe-invalid": 0 },
-      complete: false,
-    })
-    // #37341 D2: the bar width still reads Supported of graded; the page prints the two counts, never a percentage.
-    expect(site.stats.screen?.pct).toBe(0)
-    expect(terminal?.params).toMatchObject({ readout: `0 supported · 1 of ${liveGradedCount} tested` })
-    expect(terminal?.params).not.toHaveProperty("pct")
-    expect(JSON.parse(terminal?.params.versions ?? "[]")).toEqual([
-      { version: fixture.screen.subject.version, total: liveGradedCount, yes: 0, suiteFreshness: "tree suite current" },
-      { version: "4.9", total: liveGradedCount, yes: 1, suiteFreshness: "older suite older-suite" },
-    ])
-    const screen = (await loadProbes()).selectedByBackend.screen!.selected
-    const olderRunId = "screen-older-reviewed-sealed-cccccccc"
-    const currentRunId = "screen-reviewed-sealed-dddddddd"
-    expect(screen.contributingRunIds).toEqual([olderRunId, currentRunId])
-    expect(Object.values(screen.featureResults).filter((cell) => cell.origin.runId === olderRunId)).toHaveLength(1)
-    // #37341 Q4: the current run decided none of its 272 cells, so it publishes none; it still contributes its source.
-    expect(Object.values(screen.featureResults).filter((cell) => cell.origin.runId === currentRunId)).toHaveLength(0)
-    expect(screen.featureResults["extensions.sixel"]).toMatchObject({
-      status: "unsupported",
-      origin: { runId: olderRunId, resultId: "extensions.sixel" },
-      suiteId: "older-suite",
-      suiteRelation: "older",
-      measuredAt: fixture.measuredAt,
-    })
-    // The current run's PROBE TODO bold is a result we haven't decided, so the selection leaves it out.
-    expect(screen.featureResults["sgr.bold"]).toBeUndefined()
-    expect(screen.sources[olderRunId]).toMatchObject({
-      suiteFreshness: "older suite older-suite",
-      suiteRelation: "older",
-      sha256: "c".repeat(64),
-      measuredAt: fixture.measuredAt,
-    })
-    expect(screen.sources[currentRunId]).toMatchObject({
-      suiteFreshness: "tree suite current",
-      suiteRelation: "tree",
-      sha256: "d".repeat(64),
-      measuredAt: fixture.screen.measuredAt,
-    })
-    expect(site.releaseStale.screen).toBeNull()
-    const comparison = (await comparePaths.paths()).find(
-      (page) =>
-        [page.params.termAId, page.params.termBId].includes("screen") &&
-        [page.params.termAId, page.params.termBId].includes("kitty"),
-    )
-    // #37341 D2: the comparison card prints the same two-count readout as the terminal page.
-    expect(comparison?.params[comparison.params.termAId === "screen" ? "termAReadout" : "termBReadout"]).toBe(
-      `0 supported · 1 of ${liveGradedCount} tested`,
-    )
-    expect(comparison?.params.comparableScope).toBe("false")
-    const core = (await baselinePaths.paths()).find((page) => page.params.id === "core")
-    const screenCore = (JSON.parse(core?.params.scores ?? "[]") as Array<Record<string, unknown>>).find(
-      (row) => row.name === "screen",
-    )
-    expect(screenCore).toMatchObject({ score: { all: 79, supported: 0 } })
-    expect(screenCore).not.toHaveProperty("pct")
-    // Only Kitty decided bold: the screen and tmux PROBE TODO cells are results we haven't decided, so neither counts.
-    const bold = (await featurePaths.paths()).find((page) => page.params.featureId === "sgr.bold")
-    expect(bold?.params).toMatchObject({ yesCount: "1", totalCount: "1" })
+    const warnings: string[] = []
+    const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
+    try {
+      const liveGradedCount = scoredFeatureIds(
+        Object.keys(
+          JSON.parse(readFileSync(join(import.meta.dirname, "..", "content", "features.json"), "utf8")) as Record<
+            string,
+            unknown
+          >,
+        ).filter((k) => !k.startsWith("$")),
+      ).length
+      const site = await loadClientProbes()
+      const terminal = (await terminalPaths.paths()).find((page) => page.params.id === "gnu-screen")
+      expect(site.backends.map((backend) => backend.name)).toContain("screen")
+      expect(site.stats.screen).toMatchObject({
+        score: { all: liveGradedCount, supported: 0 },
+        counts: { supported: 0, unsupported: 1, untestable: 0, "probe-todo": liveGradedCount - 1, "probe-invalid": 0 },
+        complete: false,
+      })
+      // #37341 D2: the bar width still reads Supported of graded; the page prints the two counts, never a percentage.
+      expect(site.stats.screen?.pct).toBe(0)
+      expect(terminal?.params).toMatchObject({ readout: `0 supported · 1 of ${liveGradedCount} tested` })
+      expect(terminal?.params).not.toHaveProperty("pct")
+      expect(JSON.parse(terminal?.params.versions ?? "[]")).toEqual([
+        {
+          version: fixture.screen.subject.version,
+          total: liveGradedCount,
+          yes: 0,
+          suiteFreshness: "tree suite current",
+        },
+        { version: "4.9", total: liveGradedCount, yes: 1, suiteFreshness: "older suite older-suite" },
+      ])
+      const screen = (await loadProbes()).selectedByBackend.screen!.selected
+      const olderRunId = "screen-older-reviewed-sealed-cccccccc"
+      const currentRunId = "screen-reviewed-sealed-dddddddd"
+      expect(screen.contributingRunIds).toEqual([olderRunId, currentRunId])
+      expect(Object.values(screen.featureResults).filter((cell) => cell.origin.runId === olderRunId)).toHaveLength(1)
+      // #37341 Q4: the current run decided none of its 272 cells, so it publishes none; it still contributes its source.
+      expect(Object.values(screen.featureResults).filter((cell) => cell.origin.runId === currentRunId)).toHaveLength(0)
+      expect(screen.featureResults["extensions.sixel"]).toMatchObject({
+        status: "unsupported",
+        origin: { runId: olderRunId, resultId: "extensions.sixel" },
+        suiteId: "older-suite",
+        suiteRelation: "older",
+        measuredAt: fixture.measuredAt,
+      })
+      // The current run's PROBE TODO bold is a result we haven't decided, so the selection leaves it out.
+      expect(screen.featureResults["sgr.bold"]).toBeUndefined()
+      expect(screen.sources[olderRunId]).toMatchObject({
+        suiteFreshness: "older suite older-suite",
+        suiteRelation: "older",
+        sha256: "c".repeat(64),
+        measuredAt: fixture.measuredAt,
+      })
+      expect(screen.sources[currentRunId]).toMatchObject({
+        suiteFreshness: "tree suite current",
+        suiteRelation: "tree",
+        sha256: "d".repeat(64),
+        measuredAt: fixture.screen.measuredAt,
+      })
+      // A tree-suite source with no decided cells cannot make an older, unrecorded execution current.
+      expect(site.releaseStale.screen).toContain("Source comparison unknown")
+      const comparison = (await comparePaths.paths()).find(
+        (page) =>
+          [page.params.termAId, page.params.termBId].includes("screen") &&
+          [page.params.termAId, page.params.termBId].includes("kitty"),
+      )
+      // #37341 D2: the comparison card prints the same two-count readout as the terminal page.
+      expect(comparison?.params[comparison.params.termAId === "screen" ? "termAReadout" : "termBReadout"]).toBe(
+        `0 supported · 1 of ${liveGradedCount} tested`,
+      )
+      expect(comparison?.params.comparableScope).toBe("false")
+      const core = (await baselinePaths.paths()).find((page) => page.params.id === "core")
+      const screenCore = (JSON.parse(core?.params.scores ?? "[]") as Array<Record<string, unknown>>).find(
+        (row) => row.name === "screen",
+      )
+      expect(screenCore).toMatchObject({ score: { all: 79, supported: 0 } })
+      expect(screenCore).not.toHaveProperty("pct")
+      // Only Kitty decided bold: the screen and tmux PROBE TODO cells are results we haven't decided, so neither counts.
+      const bold = (await featurePaths.paths()).find((page) => page.params.featureId === "sgr.bold")
+      expect(bold?.params).toMatchObject({ yesCount: "1", totalCount: "1" })
+      // The projection's per-cell comparison drives the release readout; interpreter equality is separate.
+      const projection = (await currentResults.loadCurrentResults("")).projection
+      const sourceCell = requiredContext(projection, "mux", "screen").cells["extensions.sixel"]!
+      expect(sourceCell.run.probeHash).toBe("older-suite")
+      const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
+      try {
+        sourceCell.sourceComparison = { state: "current", reason: "Matching execution and criterion fixture" }
+        sourceCell.runtimeComparison = { state: "unknown", detail: "Collector runtime: unknown (not recorded)" }
+        expect((await loadFullProbes()).releaseStale.screen).toBeNull()
+        sourceCell.runtimeComparison = { state: "differs", detail: "Collector runtime: Bun 1.4.3; target Bun 1.4.4" }
+        expect((await loadFullProbes()).releaseStale.screen).toBeNull()
+        sourceCell.sourceComparison = { state: "changed", reason: "Changed execution fixture" }
+        expect((await loadFullProbes()).releaseStale.screen).toContain("Source changed")
+      } finally {
+        selection.mockRestore()
+      }
+    } finally {
+      warning.mockRestore()
+      expect(
+        warnings.filter((message) => !/^Warning: Terminal '.+' has no stored current runs$/.test(message)),
+      ).toEqual([])
+    }
   })
 
   it("limits comparison claims to the same recorded scope and jointly conclusive evidence method", async () => {

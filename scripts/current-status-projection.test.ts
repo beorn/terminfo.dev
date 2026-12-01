@@ -35,7 +35,12 @@ import {
   originalRunFor,
   projectedContextKey,
 } from "../docs/data/selected-results.ts"
-import { aggregateCurrentResults, currentCoverageSentence, rollupInputs } from "../docs/data/release-scope.ts"
+import {
+  aggregateCurrentResults,
+  currentCoverageSentence,
+  hasCurrentSource,
+  rollupInputs,
+} from "../docs/data/release-scope.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
 import {
   candidateFromSelected,
@@ -310,6 +315,8 @@ it.each([
     suiteRelation: "older",
     status: "supported",
   })
+  // The shipping freshness reader must consume the cell comparison, not its older-suite receipt.
+  expect(hasCurrentSource([published.featureResults[ids[0]!]!])).toBe(state === "current")
   expect(
     selectionFile(projection, new Set(), "/fixture/content").cells.find((row) => row.featureId === ids[0]),
   ).toMatchObject({ sourceComparison: { state }, suiteRelation: "older", status: "supported" })

@@ -1,6 +1,6 @@
 /** One context selection rule shared by compatibility and full-project readers. */
 import { type FeatureResultStatus, type ProbeResult } from "@terminfo/probe-defs"
-import { hasCurrentSource, type FeatureResultDisplayState, type SuiteRelation } from "./release-scope.ts"
+import { isStaleRelation, type FeatureResultDisplayState, type SuiteRelation } from "./release-scope.ts"
 import type { SourceHistory } from "./source-history.ts"
 import {
   versionCompare,
@@ -198,7 +198,9 @@ export function pickContextRun<T extends ContextCandidate>(
     return { candidate, latest }
   })
   if (dated.length === 0) return undefined
-  const current = dated.filter(({ candidate }) => hasCurrentSource(candidate.sources))
+  const current = dated.filter(({ candidate }) =>
+    candidate.sources.some((source) => !isStaleRelation(source.suiteRelation)),
+  )
   const considered = current.length > 0 ? current : dated
   // A run that measured a selection is a real reading of its ids and never a reading of the suite, so a
   // full run outranks it at equal standing — in the current-suite pool and in the fallback alike. Only

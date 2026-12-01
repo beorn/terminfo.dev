@@ -127,7 +127,7 @@ export interface ProbeData {
   releaseCatalogIds: string[]
   /** Backend name -> the bar's SUPPORTED share label, the front page's secondary readout beside the D3 verdict. */
   releaseShares: Record<string, string>
-  /** Default-run stale caption when suiteFreshness is not current; null when current. */
+  /** Source comparison caption when no published cell is source-current; runtime is independent. */
   releaseStale: Record<string, string | null>
   /**
    * The reader's classified table for every run a terminal page can pick, keyed by run id: one
@@ -450,8 +450,9 @@ export async function loadFullProbes(
     releaseBars[key] = bar
     releaseShares[key] = currentSupportedShare(bar)
     const sources = Object.values(selected.sources)
-    releaseStale[key] = !hasCurrentSource(sources)
-      ? sources.map((source) => `${source.runId}: ${staleCaption(source.measuredAt)}`).join("; ")
+    const cells = Object.values(selected.featureResults)
+    releaseStale[key] = !hasCurrentSource(cells)
+      ? `${cells.some((cell) => cell.sourceComparison?.state === "changed") ? "Source changed" : "Source comparison unknown"}; ${sources.map((source) => `${source.runId}: ${staleCaption(source.measuredAt)}`).join("; ")}`
       : null
   }
   const releaseTable: Record<string, Readonly<Record<string, ProbeStatus>>> = {}

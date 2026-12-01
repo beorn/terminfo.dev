@@ -84,8 +84,12 @@ function featureRows(features) {
     }
   })
 }
-const stale = computed(() => !hasCurrentSource(sourceRuns.value))
-const staleText = computed(() => stale.value ? 'These measurements use an earlier feature set; see Test environment for their context.' : '')
+const sourceCells = computed(() => Object.values(selectedRun.value?.featureResults ?? {}))
+const stale = computed(() => !hasCurrentSource(sourceCells.value))
+const staleText = computed(() => !stale.value ? '' : sourceCells.value.some(cell => cell.sourceComparison?.state === 'changed')
+  ? 'Probe source has changed since these measurements. See Technical details for their context.'
+  : 'Source comparison is unknown for these measurements. See Technical details for their context.')
+const runtimeDetails = computed(() => [...new Set(sourceCells.value.map(cell => cell.runtimeComparison?.detail ?? 'Collector runtime: unknown (not recorded)'))])
 // #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
 function measurementLine(runs, os) {
   return {
@@ -249,7 +253,8 @@ const breadcrumbParent = (() => {
 <details v-if="selectedRun && !multipleSystems" class="run-context">
   <summary>Technical details</summary>
 
-  <p>Each feature retains its original run, version, suite and measurement date. Results from different suites are not directly comparable.</p>
+  <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
+  <p v-for="detail in runtimeDetails" :key="detail">{{ detail }}</p>
   <div v-if="recordedRuns.length" class="run-picker">
     <label for="reviewed-run">Composed context or original run</label>
     <select id="reviewed-run" v-model="runSha">

@@ -265,7 +265,7 @@ export async function derivedSuiteManifest(
         lib: {
           state: "unknown",
           reason: "Library execution reaches unaccounted resvg/canvas optional native resources",
-          evidence: "@si/terminfo/33589-per-probe-identity/library-resource-accounting",
+          evidence: "packages/probe-defs/README.md#per-probe-source-and-runtime-comparisons",
         },
       },
     },
