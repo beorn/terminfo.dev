@@ -866,21 +866,24 @@ export function parseSuiteManifest(path: string, source: string): ParsedSuiteMan
       if (entry.state === "unknown") {
         if (!nonempty(entry.reason)) fail(path, `probeExecution.${kind} unknown requires a reason`)
         if (!nonempty(entry.evidence)) fail(path, `probeExecution.${kind} unknown requires evidence`)
-        if (Object.keys(entry).sort().join(",") !== "evidence,reason,state")
+        if (Object.keys(entry).sort().join(",") !== "evidence,reason,state") {
           fail(path, `invalid probeExecution.${kind} unknown shape`)
+        }
         return { state: "unknown", reason: entry.reason, evidence: entry.evidence }
       }
       if (
         entry.state !== "recorded" ||
         !object(entry.byProbe) ||
         Object.keys(entry).sort().join(",") !== "byProbe,state"
-      )
+      ) {
         fail(path, `invalid probeExecution.${kind} recorded shape`)
+      }
       const byProbe: Record<string, string> = {}
       for (const id of probes[kind]) {
         const digest = entry.byProbe[id]
-        if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest))
+        if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
           fail(path, `probeExecution.${kind}.${id} requires a SHA256 digest`)
+        }
         byProbe[id] = digest
       }
       for (const id of Object.keys(entry.byProbe)) {

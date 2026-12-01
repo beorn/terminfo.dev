@@ -67,8 +67,8 @@ import {
 } from "./release1-collection.ts"
 
 /** The publisher's factual checks and its write, without placement-checks.ts's downgrade and index checks (#37256). */
-const placeCollectedRun = (...args: Parameters<typeof prepareCollectedRun>): string =>
-  writePreparedRun(prepareCollectedRun(...args)).destination
+const placeCollectedRun = async (...args: Parameters<typeof prepareCollectedRun>): Promise<string> =>
+  writePreparedRun(await prepareCollectedRun(...args)).destination
 
 // Standalone checkouts have no superproject inputs; retain real hashing over private fixture bytes.
 const fingerprintFixture = await vi.hoisted(async () => {
@@ -146,7 +146,7 @@ const specimen = {
 } as const
 // The suite this tree's writer derives, so a catalogue change (#38699 added three rows; #38743 added two rows) cannot leave the specimen
 // draft on a frozen suite the collector no longer writes.
-const currentManifest = versions.derivedSuiteManifest()
+const currentManifest = await versions.derivedSuiteManifest()
 // A frozen suite this tree no longer derives, for the cases that must start from a different suite.
 const frozenManifestPath = join(CONTENT, "suites", "4b01b0117e18.json")
 const frozenManifest = parseSuiteManifest(frozenManifestPath, readFileSync(frozenManifestPath, "utf8"))
@@ -1886,7 +1886,7 @@ it("forwards owned-app transport timeouts to the remote driver and refuses inval
 // one run JSON in <output>/transport and a receipt bound to the collected revision. The run JSON is
 // a current producer fixture with explicit TODOs and its trusted frozen catalogue, parsed and classified
 // here exactly as the collector classifies a run after transport.
-it("runs the collector's ssh route through the driver and reads the run JSON it wrote", () => {
+it("runs the collector's ssh route through the driver and reads the run JSON it wrote", async () => {
   const directory = mkdtempSync(join(tmpdir(), "transport-route-"))
   const code = join(directory, "code")
   const source = join(code, "vendor", "terminfo.dev")
@@ -1974,7 +1974,7 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
     sourceRevision: revision,
     // The current derived suite: placement verifies an App run against the trusted current snapshot,
     // so a historical fixture manifest would be refused before the identity is ever read.
-    manifest: { ...versions.derivedSuiteManifest(versions.probeSuiteSnapshot()), schemaVersion: 4 },
+    manifest: { ...(await versions.derivedSuiteManifest(versions.probeSuiteSnapshot())), schemaVersion: 4 },
     source: { kind: "live" },
     intendedSubject: { kind: "term", id: "kitty" },
   })
@@ -2045,7 +2045,10 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
     )
     const raw = runBytes.toString("utf8")
     const probeHash = (JSON.parse(raw) as { probeHash: string }).probeHash
-    const manifest = { ...versions.derivedSuiteManifest(versions.probeSuiteSnapshot()), schemaVersion: 4 as const }
+    const manifest = {
+      ...(await versions.derivedSuiteManifest(versions.probeSuiteSnapshot())),
+      schemaVersion: 4 as const,
+    }
     const catalogIds = Object.keys(catalog.loadFeatures(CONTENT))
     const run = parseRun(runPath, raw, catalogIds, new Map([[probeHash, manifest]]))
     expect(run.subject).toMatchObject({ kind: "term", id: "kitty", os: "macos" })
@@ -2057,7 +2060,7 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
     const content = mkdtempSync(join(directory, "content"))
     copyFileSync(join(CONTENT, "features.json"), join(content, "features.json"))
     for (const name of ["probes-apps", "probes-libs", "probes-mux"]) mkdirSync(join(content, name))
-    const placed = placeCollectedRun(runPath, manifest, content)
+    const placed = await placeCollectedRun(runPath, manifest, content)
     expect(basename(placed)).toContain(ownedAppRunId)
     expect(loadStoredRuns(content, manifest.catalogIds!)).toMatchObject([{ runId: ownedAppRunId }])
   } finally {
@@ -2120,7 +2123,7 @@ async function composedOwnedPass(hostRunId?: string) {
     { mode: 0o755 },
   )
   const snapshot = versions.probeSuiteSnapshot()
-  const manifest = versions.derivedSuiteManifest(snapshot)
+  const manifest = await versions.derivedSuiteManifest(snapshot)
   const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     encoding: "utf8",
@@ -2201,8 +2204,11 @@ it("admits the identity the host consumed, not a fixture identity", async () => 
     const content = mkdtempSync(join(directory, "content"))
     copyFileSync(join(CONTENT, "features.json"), join(content, "features.json"))
     for (const name of ["probes-apps", "probes-libs", "probes-mux"]) mkdirSync(join(content, name))
-    const manifest = { ...versions.derivedSuiteManifest(versions.probeSuiteSnapshot()), schemaVersion: 4 as const }
-    const placed = placeCollectedRun(row.rawRun!, manifest, content)
+    const manifest = {
+      ...(await versions.derivedSuiteManifest(versions.probeSuiteSnapshot())),
+      schemaVersion: 4 as const,
+    }
+    const placed = await placeCollectedRun(row.rawRun!, manifest, content)
     expect(basename(placed)).toContain(handed.runId)
     expect(loadStoredRuns(content, manifest.catalogIds!)).toMatchObject([{ runId: handed.runId }])
   } finally {

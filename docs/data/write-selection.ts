@@ -257,15 +257,20 @@ interface WorkingRead {
   retained?: RunEntryHashes
 }
 
-function readWorkingRun(rawPath: string, contentDir: string, root: string, catalogIds: readonly string[]): WorkingRead {
+async function readWorkingRun(
+  rawPath: string,
+  contentDir: string,
+  root: string,
+  catalogIds: readonly string[],
+): Promise<WorkingRead> {
   const found = workingRunRecord(rawPath, contentDir)
-  if (found === undefined) return { run: loadRawCapture(rawPath, { root, catalogIds }) }
+  if (found === undefined) return { run: await loadRawCapture(rawPath, { root, catalogIds }) }
   const record = parseJsonStrict(found.recordPath, readFileSync(found.recordPath, "utf8"))
   if (!isRecord(record)) throw new Error(`${found.recordPath}: a collection record is a JSON object`)
   // A pass written before the field existed keeps the custody it had (33987, @cto c11afb84 cure (a)).
-  if (!("suiteManifest" in record)) return { run: loadRawCapture(rawPath, { root, catalogIds }) }
+  if (!("suiteManifest" in record)) return { run: await loadRawCapture(rawPath, { root, catalogIds }) }
   const manifestPath = retainedSuiteManifestPath(found.directory, record.suiteManifest, found.recordPath)
-  const { run, manifest } = loadRawCaptureWithManifest(rawPath, { root, catalogIds, manifestPath })
+  const { run, manifest } = await loadRawCaptureWithManifest(rawPath, { root, catalogIds, manifestPath })
   const hashes = manifest.catalogEntrySha256
   return hashes === undefined ? { run } : { run, retained: { suiteId: manifest.probeHash, catalogEntrySha256: hashes } }
 }
@@ -327,16 +332,18 @@ export function appTiers(
   }
 }
 
-export function writeSelection(options: {
+export async function writeSelection(options: {
   out: string
   content: string
   workingRuns: readonly string[]
   aside?: string
-}): number {
+}): Promise<number> {
   refuseOutputUnderContent(options.out, options.content)
   const catalog = Object.keys(loadFeatures(options.content))
   const root = resolve(options.content, "..")
-  const reads = options.workingRuns.map((path) => readWorkingRun(path, options.content, root, catalog))
+  const reads = await Promise.all(
+    options.workingRuns.map((path) => readWorkingRun(path, options.content, root, catalog)),
+  )
   const loaded = reads.map((read) => read.run)
   const projection = loadSelectedResults(options.content, probeHash(), { workingRuns: loaded })
   const document = selectionFile(projection, new Set(loaded.map((run) => run.runId)), options.content)
@@ -368,7 +375,10 @@ export type RunRead =
  * page dates every earlier burn point by this read instead of re-deriving the join. Ruling reopens are left to the
  * caller, which reads them at the selection's status; declared untestable cells apply as on the site.
  */
-export function runReads(options: { content: string; runs: readonly RunReadInput[] }): Record<string, RunRead> {
+export async function runReads(options: {
+  content: string
+  runs: readonly RunReadInput[]
+}): Promise<Record<string, RunRead>> {
   const catalog = Object.keys(loadFeatures(options.content))
   const root = resolve(options.content, "..")
   const currentProbeHash = probeHash()
@@ -379,7 +389,7 @@ export function runReads(options: { content: string; runs: readonly RunReadInput
     if (run.name in out) throw new Error(`${run.name}: --run-reads names this run twice`)
     let reads: WorkingRead[]
     try {
-      reads = run.drafts.map((path) => readWorkingRun(path, options.content, root, catalog))
+      reads = await Promise.all(run.drafts.map((path) => readWorkingRun(path, options.content, root, catalog)))
     } catch (error) {
       if (!(error instanceof UntrustedSuiteError)) throw error
       out[run.name] = { refused: error.message }
@@ -448,10 +458,10 @@ export function readRunReadInputs(path: string): RunReadInput[] {
 if (import.meta.main) {
   const args = parseSelectionArgs(process.argv.slice(2))
   if (args.runReads === undefined) {
-    writeSelection(args)
+    await writeSelection(args)
   } else {
     refuseOutputUnderContent(args.out, args.content)
-    const reads = runReads({ content: args.content, runs: readRunReadInputs(args.runReads) })
+    const reads = await runReads({ content: args.content, runs: readRunReadInputs(args.runReads) })
     writeFileSync(args.out, `${JSON.stringify(reads)}\n`)
     console.log(`wrote ${Object.keys(reads).length} run reads`)
   }

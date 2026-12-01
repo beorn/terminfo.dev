@@ -27,12 +27,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const PROBES_CACHE = Symbol.for("terminfo.dev/loadProbes")
 const ANALYSIS_CACHE = Symbol.for("terminfo.dev/loadAnalysis")
 const memoHost = globalThis as unknown as {
-  [PROBES_CACHE]?: ProbeData
-  [ANALYSIS_CACHE]?: Record<string, AnalysisEntry>
+  [PROBES_CACHE]?: Promise<ProbeData>
+  [ANALYSIS_CACHE]?: Promise<Record<string, AnalysisEntry>>
 }
 
-export function loadProbes(): ProbeData {
-  return (memoHost[PROBES_CACHE] ??= loadFullProbes())
+export async function loadProbes(): Promise<ProbeData> {
+  return (memoHost[PROBES_CACHE] ??= Promise.resolve(loadFullProbes()))
 }
 
 /**
@@ -148,10 +148,8 @@ export function tagLabel(tag: string): string {
 }
 
 /** Generate analysis from the same selected runs as the matrix. Never reads a snapshot file. */
-export function loadAnalysis(): Record<string, AnalysisEntry> {
-  const analysis = (memoHost[ANALYSIS_CACHE] ??= generateAnalysis())
-  if (!analysis) throw new Error("Analysis failed to initialize")
-  return analysis
+export async function loadAnalysis(): Promise<Record<string, AnalysisEntry>> {
+  return (memoHost[ANALYSIS_CACHE] ??= Promise.resolve(generateAnalysis()))
 }
 
 export interface PlatformSource {

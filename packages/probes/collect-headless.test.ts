@@ -45,10 +45,10 @@ it.each([true, false])(
     const dir = directory()
     let capturePath = ""
     let captureBytes = ""
-    vi.spyOn(Bun, "spawn").mockImplementation(((_argv: unknown, options: { env: Record<string, string> }) => {
+    vi.spyOn(Bun, "spawn").mockImplementation((async (_argv: unknown, options: { env: Record<string, string> }) => {
       const producerSuite = probeSuiteSnapshot()
       expect(readFileSync(join(dir, "suites", `${producerSuite.probeHash}.json`), "utf8")).toBe(
-        `${canonicalJson(derivedSuiteManifest(producerSuite))}\n`,
+        `${canonicalJson(await derivedSuiteManifest(producerSuite))}\n`,
       )
       const draft = JSON.parse(readFileSync(options.env.TERMINFO_DRAFT_PATH!, "utf8")) as RunDraft
       expect(draft.rawReplies["collector.selection"]).toBe(JSON.stringify({ ids: ["device.primary-da"] }))
@@ -113,7 +113,9 @@ it.each([true, false])(
     expect(collection.suiteManifest).toBe(`suites/${suite.probeHash}.json`)
     expect(readdirSync(join(dir, "suites"))).toEqual([`${suite.probeHash}.json`])
     const manifestPath = join(dir, collection.suiteManifest!)
-    expect(parseSuiteManifest(manifestPath, readFileSync(manifestPath, "utf8"))).toEqual(derivedSuiteManifest(suite))
+    expect(parseSuiteManifest(manifestPath, readFileSync(manifestPath, "utf8"))).toEqual(
+      await derivedSuiteManifest(suite),
+    )
     expect(JSON.parse(readFileSync(join(dir, "collection.json"), "utf8"))).toMatchObject({
       suiteManifest: collection.suiteManifest,
     })

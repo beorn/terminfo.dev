@@ -316,7 +316,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   const root = join(import.meta.dirname, "..")
   const catalogIds = Object.keys(loadFeatures(liveContentRoot()))
   // Reuse a real committed payload and its committed manifest. Only the hourly envelope is synthetic.
-  function collection(parent = runsDir(), name = OLD) {
+  async function collection(parent = runsDir(), name = OLD) {
     const dir = run(parent, name, { complete: true })
     const headless = join(dir, "headless")
     mkdirSync(headless)
@@ -327,7 +327,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     )
     // The committed payload predates #32246: its stored source-answer cells read PROBE TODO (operator 2026-11-03),
     // so the hourly rollup this envelope carries is over the statuses the reader reads, not the stored ones.
-    const payload = loadRawCapture(rawPath, { root, catalogIds }) as {
+    const payload = (await loadRawCapture(rawPath, { root, catalogIds })) as {
       results: Array<{ featureId: string; status: string }>
     }
     const summary = {
@@ -353,7 +353,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
 
   // 33964 diagnostic: preserve every legitimate historical result while separating compact output
   // from transient decode allocation. Existing two-run coverage does not measure this phase's growth.
-  it.each([2, 8])("33964 diagnoses %i complete collections through the existing trusted loader", (count) => {
+  it.each([2, 8])("33964 diagnoses %i complete collections through the existing trusted loader", async (count) => {
     const content = runsDir()
     for (const name of ["features.json", "terminals.json"]) {
       copyFileSync(join(root, "content", name), join(content, name))
@@ -363,7 +363,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     {
       const parent = runsDir()
       for (let index = 0; index < count; index++) {
-        collection(parent, `2026-11-02T19-${String(index).padStart(2, "0")}-05-072Z-e8437509ec6a`)
+        await collection(parent, `2026-11-02T19-${String(index).padStart(2, "0")}-05-072Z-e8437509ec6a`)
       }
       collectGarbage()
       const decodeHeaps: number[] = []
@@ -374,7 +374,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         return loaded
       })
       const before = process.memoryUsage()
-      const history = siteWorkingHistory(content, { TERMINFO_SITE_WORKING_RUNS_DIR: parent })!
+      const history = (await siteWorkingHistory(content, { TERMINFO_SITE_WORKING_RUNS_DIR: parent }))!
       const after = process.memoryUsage()
       reader.mockRestore()
       expect(decodeHeaps).toHaveLength(count)
@@ -402,9 +402,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     }
   })
 
-  it("loads the current collection and summary rollups without the retired pass layout", () => {
-    const fixture = collection()
-    const loaded = loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })
+  it("loads the current collection and summary rollups without the retired pass layout", async () => {
+    const fixture = await collection()
+    const loaded = await loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })
     expect(loaded.unreadable).toBeUndefined()
     expect(loaded.unmeasured).toEqual([])
     expect(loaded.runs).toHaveLength(1)
@@ -415,7 +415,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
 
   // App passes use a different envelope; the library-only fixtures cannot catch dropping them,
   // conflating OS contexts, inventing comparable pairs, or letting app stores alter newest-only output.
-  function appCollection(instrument: string, os: string, name = OLD, supplements?: unknown[]) {
+  async function appCollection(instrument: string, os: string, name = OLD, supplements?: unknown[]) {
     const parent = join(instrument, "apps", "ghostty", os, "runs")
     mkdirSync(parent, { recursive: true })
     const dir = run(parent, name, { complete: true })
@@ -428,7 +428,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     // Only OS routing varies here; this is not a claim to have measured a Mac runtime.
     original.subject.os = os
     writeFileSync(rawPath, JSON.stringify(original))
-    const captured = loadRawCapture(rawPath, { root, catalogIds })
+    const captured = await loadRawCapture(rawPath, { root, catalogIds })
     writeFileSync(
       join(passDir, "pass.json"),
       JSON.stringify({
@@ -472,8 +472,8 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
    * pass retains exactly that declaration, as every collection route now does.
    */
   const COMPOSED_SUITE = "0123456789ab"
-  function composedAppCollection(instrument: string, os: string, name = OLD) {
-    const made = appCollection(instrument, os, name)
+  async function composedAppCollection(instrument: string, os: string, name = OLD) {
+    const made = await appCollection(instrument, os, name)
     const passDir = join(made.dir, "pass-fixture")
     expect(existsSync(join(root, "content", "suites", `${COMPOSED_SUITE}.json`))).toBe(false)
     const manifest = JSON.parse(
@@ -513,20 +513,25 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   it(
     "reads an app working run through the declaration its pass retained, and refuses by name without that file",
     { timeout: 30_000 },
-    () => {
+    async () => {
       const instrument = runsDir()
-      composedAppCollection(instrument, "linux", OLD)
-      const loaded = loadAppWorkingRun(selection(instrument, OLD), linuxContext(), join(instrument, "runs"), catalogIds)
+      await composedAppCollection(instrument, "linux", OLD)
+      const loaded = await loadAppWorkingRun(
+        selection(instrument, OLD),
+        linuxContext(),
+        join(instrument, "runs"),
+        catalogIds,
+      )
       // No committed registry file carries the composed suite, so only the pass's own declaration can read it.
       expect(loaded.unreadable).toBeUndefined()
       expect(loaded.runs.map((run) => run.suiteId)).toEqual([COMPOSED_SUITE])
 
       // The declaration is mandatory and exclusive: the same pass without the file refuses by name.
-      const { retained } = composedAppCollection(instrument, "linux", PARTIAL)
+      const { retained } = await composedAppCollection(instrument, "linux", PARTIAL)
       rmSync(retained)
-      expect(() =>
+      await expect(
         loadAppWorkingRun(selection(instrument, PARTIAL), linuxContext(), join(instrument, "runs"), catalogIds),
-      ).toThrow(`suites/${COMPOSED_SUITE}.json is absent`)
+      ).rejects.toThrow(`suites/${COMPOSED_SUITE}.json is absent`)
     },
   )
 
@@ -538,7 +543,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   it(
     "retains app pass contexts and named store gaps without changing the newest-only view",
     { timeout: 120_000 },
-    () => {
+    async () => {
       // The live store's selection names each cell placed because its probe changed, on console.error, and the root
       // runner fails any test that prints (34925: 13 such cmux lines at main 139e60d8). Those lines are the reader's
       // own record, so they are captured and each must be that record; any other error line still fails.
@@ -547,15 +552,15 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       const instrument = runsDir()
       const libraries = join(instrument, "runs")
       mkdirSync(libraries)
-      collection(libraries)
+      await collection(libraries)
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", libraries)
-      const before = JSON.stringify(siteWorkingView(bounded))
-      const linux = appCollection(instrument, "linux", OLD, [
+      const before = JSON.stringify(await siteWorkingView(bounded))
+      const linux = await appCollection(instrument, "linux", OLD, [
         { name: "read-allowed", featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard"] },
       ])
-      appCollection(instrument, "linux", PARTIAL)
-      appCollection(instrument, "macos")
-      const history = siteWorkingHistory(bounded)!
+      await appCollection(instrument, "linux", PARTIAL)
+      await appCollection(instrument, "macos")
+      const history = (await siteWorkingHistory(bounded))!
       const apps = history.flatMap((view) => view.contexts).filter((context) => context.kind === "term")
       expect(apps).toHaveLength(3)
       expect(new Set(apps.map((context) => context.contextKey)).size).toBe(2)
@@ -585,7 +590,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
               gap.engine === "kitty/linux" && gap.reason.includes(join(instrument, "apps", "kitty", "linux", "runs")),
           ),
       ).toBe(true)
-      expect(JSON.stringify(siteWorkingView(bounded))).toBe(before)
+      expect(JSON.stringify(await siteWorkingView(bounded))).toBe(before)
       // Accepted (33550, @cto 2c2f2394 condition 4): the preview reads only the default row, so it names the
       // pass's supplements it did not apply, and only on the collection whose pass declares one. Asserted on
       // this case's one history read: a second live-content read would cost the worker its RSS headroom.
@@ -605,14 +610,14 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
 
   it.each(["untrusted suite", "multiple passes"])(
     "keeps an app collection with %s visible and uncounted",
-    (failure) => {
+    async (failure) => {
       const bounded = liveContentRoot()
       const warning = failure === "multiple passes" ? vi.spyOn(console, "warn").mockImplementation(() => {}) : undefined
       const instrument = runsDir()
       const libraries = join(instrument, "runs")
       mkdirSync(libraries)
-      collection(libraries)
-      const app = appCollection(instrument, "linux")
+      await collection(libraries)
+      const app = await appCollection(instrument, "linux")
       if (failure === "untrusted suite") {
         app.original.probeHash = app.original.suiteId = "aaaaaaaaaaaa"
         writeFileSync(app.rawPath, JSON.stringify(app.original))
@@ -621,7 +626,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         copyFileSync(join(app.dir, "pass-fixture", "pass.json"), join(app.dir, "pass-second", "pass.json"))
       }
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", libraries)
-      const unavailable = siteWorkingHistory(bounded)!.find(
+      const unavailable = (await siteWorkingHistory(bounded))!.find(
         (view) =>
           view.unreadable && view.unreadable.reason.includes(failure === "untrusted suite" ? "aaaaaaaaaaaa" : "pass"),
       )
@@ -639,9 +644,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // declaration leaves the collection visibly unreadable rather than read through something else.
   it.each(["retained", "absent file", "misfiled"])(
     "reads an app pass only through the retained declaration (%s)",
-    (custody) => {
+    async (custody) => {
       const instrument = runsDir()
-      const app = appCollection(instrument, "linux")
+      const app = await appCollection(instrument, "linux")
       const suiteId = "aaaaaaaaaaaa"
       const manifest = JSON.parse(
         readFileSync(join(root, "content", "suites", `${app.original.probeHash}.json`), "utf8"),
@@ -661,10 +666,10 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         if (custody === "retained") manifest.probeHash = suiteId
         writeFileSync(retainedPath, JSON.stringify(manifest))
       }
-      const read = () =>
-        loadAppWorkingRun(selection(instrument, OLD), linuxContext(), join(instrument, "runs"), catalogIds)
+      const read = async () =>
+        await loadAppWorkingRun(selection(instrument, OLD), linuxContext(), join(instrument, "runs"), catalogIds)
       if (custody === "retained") {
-        const loaded = read()
+        const loaded = await read()
         expect(loaded.unreadable).toBeUndefined()
         expect(loaded.runs.map((run) => ({ suiteId: run.suiteId, runId: run.runId }))).toEqual([
           { suiteId, runId: app.original.runId },
@@ -681,12 +686,12 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // producer's library store, only when the pass names no declaration of its own (33987, @cto c11afb84 cure (a)).
   it.each(["exact", "wrong filename", "wrong suite", "outside library run"])(
     "reads a field-less app pass through %s library custody",
-    (custody) => {
+    async (custody) => {
       const instrument = runsDir()
       const libraries = join(instrument, "runs")
       mkdirSync(libraries)
-      const library = collection(libraries)
-      const app = appCollection(instrument, "linux")
+      const library = await collection(libraries)
+      const app = await appCollection(instrument, "linux")
       const suiteId = "aaaaaaaaaaaa"
       const manifest = JSON.parse(
         readFileSync(join(root, "content", "suites", `${app.original.probeHash}.json`), "utf8"),
@@ -703,15 +708,16 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         writeFileSync(outside, JSON.stringify(manifest))
         symlinkSync(outside, manifestPath)
       } else writeFileSync(manifestPath, JSON.stringify(manifest))
-      const read = () => loadAppWorkingRun(selection(instrument, OLD), linuxContext(), libraries, catalogIds)
+      const read = async () =>
+        await loadAppWorkingRun(selection(instrument, OLD), linuxContext(), libraries, catalogIds)
       if (custody === "exact") {
-        const loaded = read()
+        const loaded = await read()
         expect(loaded.unreadable).toBeUndefined()
         expect(loaded.runs[0]).toMatchObject({ suiteId, runId: app.original.runId })
         return
       }
       if (custody === "wrong filename") {
-        expect(read().unreadable?.reason).toContain("no exact retained library manifest")
+        expect((await read()).unreadable?.reason).toContain("no exact retained library manifest")
         return
       }
       expect(read).toThrow(
@@ -724,62 +730,66 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // The existing manual reopen test cannot detect a newest-only page loader.
   // 120 s, not 30: the row loads the whole live store three times and timed out at 30 s on Terminfo main b981a0f7
   // (@dev/18 0041087d); the cap is hang protection, as in the app-pass row above.
-  it("retains complete ordinary history in page data without changing accepted results", { timeout: 120_000 }, () => {
-    // The live store names each cell placed because its probe changed, on console.error (34925); those lines are the
-    // reader's own record, so they are captured and each must be that record. Any other error line still fails.
-    const placed = vi.spyOn(console, "error").mockImplementation(() => {})
-    const bounded = liveContentRoot()
-    const older = collection()
-    collection(older.parent, PARTIAL)
-    run(older.parent, WRITING, undefined, false)
-    vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
-    const acceptedCounts = () =>
-      JSON.stringify(
-        Object.entries(loadCurrentResults(bounded).projection.contexts).map(([key, context]) => [
-          key,
-          context.counts,
-          context.score,
-        ]),
-      )
-    const accepted = acceptedCounts()
-    const page = loadFullProjectData()
-    const { client, workingHistoryPayload } = loadClientProbesWithHistory()
-    const history = workingHistoryPayload?.workingHistory
-    expect(client.hasWorkingHistory).toBe(true)
-    expect(client.workingHistory).toBeUndefined()
-    expect(history?.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
-    expect(page.working?.run.id).toBe(PARTIAL)
-    // Full preview carries receipts/counts; detail pages receive their own probe rows.
-    // Serializing every terminal/probe history into the preview was 83 MB on the real retained population.
-    expect(history?.every((entry) => entry.contexts[0]?.cells.length === 0)).toBe(true)
-    expect(
-      siteWorkingHistory(liveContentRoot())?.every(
-        (entry) => Object.keys(entry.contexts[0]?.states ?? {}).length === 273,
-      ),
-    ).toBe(true)
-    expect(acceptedCounts()).toBe(accepted)
+  it(
+    "retains complete ordinary history in page data without changing accepted results",
+    { timeout: 120_000 },
+    async () => {
+      // The live store names each cell placed because its probe changed, on console.error (34925); those lines are the
+      // reader's own record, so they are captured and each must be that record. Any other error line still fails.
+      const placed = vi.spyOn(console, "error").mockImplementation(() => {})
+      const bounded = liveContentRoot()
+      const older = await collection()
+      await collection(older.parent, PARTIAL)
+      run(older.parent, WRITING, undefined, false)
+      vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
+      const acceptedCounts = () =>
+        JSON.stringify(
+          Object.entries(loadCurrentResults(bounded).projection.contexts).map(([key, context]) => [
+            key,
+            context.counts,
+            context.score,
+          ]),
+        )
+      const accepted = acceptedCounts()
+      const page = await loadFullProjectData()
+      const { client, workingHistoryPayload } = await loadClientProbesWithHistory()
+      const history = workingHistoryPayload?.workingHistory
+      expect(client.hasWorkingHistory).toBe(true)
+      expect(client.workingHistory).toBeUndefined()
+      expect(history?.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
+      expect(page.working?.run.id).toBe(PARTIAL)
+      // Full preview carries receipts/counts; detail pages receive their own probe rows.
+      // Serializing every terminal/probe history into the preview was 83 MB on the real retained population.
+      expect(history?.every((entry) => entry.contexts[0]?.cells.length === 0)).toBe(true)
+      expect(
+        (await siteWorkingHistory(liveContentRoot()))?.every(
+          (entry) => Object.keys(entry.contexts[0]?.states ?? {}).length === 273,
+        ),
+      ).toBe(true)
+      expect(acceptedCounts()).toBe(accepted)
 
-    // A new collection completing mid-build belongs to the next build, not only some pages.
-    collection(older.parent, WRITING)
-    const sameBuild = loadClientProbesWithHistory()
-    expect(sameBuild.workingHistoryPayload?.workingHistory.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
-    const lines = placed.mock.calls.map((call) => call.map(String).join(" "))
-    expect(
-      lines.filter((line) => !/^placed \S+ \S+ harness \S+ because the probe changed$/.test(line)),
-      lines.join("\n"),
-    ).toEqual([])
-  })
+      // A new collection completing mid-build belongs to the next build, not only some pages.
+      await collection(older.parent, WRITING)
+      const sameBuild = await loadClientProbesWithHistory()
+      expect(sameBuild.workingHistoryPayload?.workingHistory.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
+      const lines = placed.mock.calls.map((call) => call.map(String).join(" "))
+      expect(
+        lines.filter((line) => !/^placed \S+ \S+ harness \S+ because the probe changed$/.test(line)),
+        lines.join("\n"),
+      ).toEqual([])
+    },
+  )
 
   // #33037: every hourly run repeated an identical status map per context, and the theme chunk crossed
   // the 26,214,400-byte Pages asset limit (2,151 maps carried, 240 distinct). Equal maps are sent once.
   // Reads the live store: 7.5 s at load 139 against the 5 s default (2026-11-28); 60 s is hang protection.
-  it("sends an identical historical status map once and points every context at it", { timeout: 60_000 }, () => {
+  it("sends an identical historical status map once and points every context at it", { timeout: 60_000 }, async () => {
     const parent = runsDir()
-    collection(parent, OLD)
-    collection(parent, PARTIAL)
+    await collection(parent, OLD)
+    await collection(parent, PARTIAL)
     vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", parent)
-    const server = siteWorkingHistory(liveContentRoot())!
-    const { client, workingHistoryPayload } = loadClientProbesWithHistory()
+    const server = (await siteWorkingHistory(liveContentRoot()))!
+    const { client, workingHistoryPayload } = await loadClientProbesWithHistory()
     expect(client.hasWorkingHistory).toBe(true)
     const refs = workingHistoryPayload!.workingHistory.flatMap((view) =>
       view.contexts.map((context) => context.statesRef),
@@ -794,7 +804,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // run's failure as a visible history gap alongside standalone full-cell views.
   it.each(["missing featureResult", "missing originalRunFor"] as const)(
     "enforces reviewed cell provenance (%s) in siteWorkingHistory with newest-error vs older-gap semantics",
-    (failure) => {
+    async (failure) => {
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
       const base = loadCurrentResults(liveContentRoot()).projection
       const vtermEntry = [...compatibilitySubjects(base, liveContentRoot()).values()].find(
@@ -826,30 +836,30 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
 
       const historyParent = runsDir()
       run(historyParent, OLD, { complete: true })
-      collection(historyParent, PARTIAL)
+      await collection(historyParent, PARTIAL)
       const resultsSpy = vi
         .spyOn(currentResults, "loadCurrentResults")
         .mockReturnValue({ projection: brokenProjection })
       try {
-        expect(() => siteWorkingHistory(liveContentRoot(), { TERMINFO_SITE_WORKING_RUNS_DIR: historyParent })).toThrow(
-          expectedError,
-        )
+        expect(
+          async () => await siteWorkingHistory(liveContentRoot(), { TERMINFO_SITE_WORKING_RUNS_DIR: historyParent }),
+        ).toThrow(expectedError)
         expect(warning).toHaveBeenCalledOnce()
         expect(warning).toHaveBeenCalledWith(expect.stringContaining("headless/collection.json"))
       } finally {
         resultsSpy.mockRestore()
       }
 
-      const history = siteWorkingHistory(liveContentRoot(), {
+      const history = (await siteWorkingHistory(liveContentRoot(), {
         TERMINFO_SITE_WORKING_RUNS_DIR: historyParent,
-      })!
+      }))!
       expect(history.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
       expect(history[0]?.contexts).toEqual([])
       expect(history[0]?.unreadable?.reason).toContain("headless/collection.json")
       expect(history[1]?.contexts[0]?.cells).toEqual([])
       expect(Object.keys(history[1]?.contexts[0]?.states ?? {})).toHaveLength(273)
 
-      const fullView = siteWorkingView(liveContentRoot(), {
+      const fullView = await siteWorkingView(liveContentRoot(), {
         TERMINFO_SITE_WORKING_RUNS_DIR: historyParent,
       })
       expect(fullView?.run.id).toBe(PARTIAL)
@@ -865,10 +875,10 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   it(
     "keeps compact original measurements in private page data with their canonical contexts",
     { timeout: 30_000 },
-    () => {
+    async () => {
       const bounded = liveContentRoot()
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", undefined)
-      const publicPage = loadClientProbes()
+      const publicPage = await loadClientProbes()
       expect(publicPage).not.toHaveProperty("workingOriginals")
       const expected = loadFullProbes().selected.history
       expect(
@@ -877,9 +887,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
           .some((run) => run.subject.os === "macos"),
       ).toBe(true)
 
-      const retained = collection()
+      const retained = await collection()
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", retained.parent)
-      const { client, workingHistoryPayload } = loadClientProbesWithHistory()
+      const { client, workingHistoryPayload } = await loadClientProbesWithHistory()
       expect(client.hasWorkingHistory).toBe(true)
       expect(client).not.toHaveProperty("workingOriginals")
       expect(Object.keys(workingHistoryPayload?.workingOriginals ?? {})).toEqual(Object.keys(expected))
@@ -907,17 +917,17 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         }
       }
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", undefined)
-      expect(loadClientProbes()).toEqual(publicPage)
+      expect(await loadClientProbes()).toEqual(publicPage)
     },
   )
 
-  it("keeps the recorded comparison baseline separate from missing comparison evidence", () => {
-    const older = collection()
-    const newer = collection(older.parent, PARTIAL)
+  it("keeps the recorded comparison baseline separate from missing comparison evidence", async () => {
+    const older = await collection()
+    const newer = await collection(older.parent, PARTIAL)
     Object.assign(newer.summary, { moved: { since: older.dir, range: "recorded source range", moves: [] } })
     newer.save()
     vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
-    const history = siteWorkingHistory(liveContentRoot())
+    const history = await siteWorkingHistory(liveContentRoot())
     const first = history?.[0]?.contexts[0] as { changeBaseline?: string; changes?: Record<string, string> } | undefined
     const next = history?.[1]?.contexts[0] as typeof first
     expect(first?.changes).toBeUndefined()
@@ -925,9 +935,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     expect(next?.changes).toEqual({})
   })
 
-  it("qualifies a recorded move that no longer matches the decoded captures", () => {
-    const older = collection()
-    const newer = collection(older.parent, PARTIAL)
+  it("qualifies a recorded move that no longer matches the decoded captures", async () => {
+    const older = await collection()
+    const newer = await collection(older.parent, PARTIAL)
     Object.assign(newer.summary, {
       moved: {
         since: older.dir,
@@ -938,7 +948,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     })
     newer.save()
     vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
-    const context = siteWorkingHistory(liveContentRoot())?.[1]?.contexts[0]
+    const context = (await siteWorkingHistory(liveContentRoot()))?.[1]?.contexts[0]
     expect(context?.changes).toBeUndefined()
     expect(context?.changeQualification).toContain("does not match")
   })
@@ -947,9 +957,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   // Empty-move and stale-receipt cases cannot catch dropping every valid change or accepting the wrong cohort.
   it.each(["matching", "different version", "different runtime"] as const)(
     "qualifies a recorded status change with %s capture identities",
-    (identity) => {
-      const older = collection()
-      const newer = collection(older.parent, PARTIAL)
+    async (identity) => {
+      const older = await collection()
+      const newer = await collection(older.parent, PARTIAL)
       const priorPath = older.collected.runs[0]!
       const prior = JSON.parse(readFileSync(priorPath, "utf8")) as {
         results: Array<{ featureId: string; status: string; tests: [{ status: string; assertionRefs: [number] }] }>
@@ -966,7 +976,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       assertion.observed = JSON.stringify({ char: "X", bold: false })
       prior.rawReplies["sgr.bold"] = assertion.observed
       writeFileSync(priorPath, JSON.stringify(prior))
-      const decoded = loadRawCapture(priorPath, { root, catalogIds })
+      const decoded = await loadRawCapture(priorPath, { root, catalogIds })
       older.summary.rollups.vterm = storedRollupFixture(
         rollupTerminalStatuses(Object.fromEntries(decoded.results!.map((row) => [row.featureId, row.status]))),
       )
@@ -1000,7 +1010,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       })
       newer.save()
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
-      const context = siteWorkingHistory(liveContentRoot())?.[1]?.contexts[0]
+      const context = (await siteWorkingHistory(liveContentRoot()))?.[1]?.contexts[0]
       if (identity === "matching") {
         expect(context?.changes).toEqual({ "sgr.bold": "unsupported → supported (same-suite move)" })
         expect(context?.changeQualification).toContain("not runtime verification")
@@ -1019,11 +1029,11 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   it(
     "shares complete historical statuses with original capture receipts in the client data",
     { timeout: 60_000 },
-    () => {
-      const fixture = collection()
+    async () => {
+      const fixture = await collection()
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", fixture.parent)
-      const original = loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds }).runs[0]!
-      const { client, workingHistoryPayload } = loadClientProbesWithHistory()
+      const original = (await loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).runs[0]!
+      const { client, workingHistoryPayload } = await loadClientProbesWithHistory()
       expect(client.hasWorkingHistory).toBe(true)
       const context = workingHistoryPayload?.workingHistory[0]?.contexts[0]
       expect(workingHistoryPayload?.workingStates[context?.statesRef ?? -1]).toEqual(
@@ -1049,20 +1059,20 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
   it.each(["missing collection", "missing rollups"])(
     "keeps %s in older history visible without preventing the current reading",
     { timeout: 30_000 },
-    (failure) => {
+    async (failure) => {
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
       const parent = runsDir()
       if (failure === "missing collection") {
         run(parent, OLD, { complete: true })
       } else {
-        const older = collection(parent, OLD)
+        const older = await collection(parent, OLD)
         delete (older.summary as Partial<typeof older.summary>).rollups
         older.save()
       }
-      collection(parent, PARTIAL)
+      await collection(parent, PARTIAL)
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", parent)
-      const page = loadFullProjectData()
-      const history = loadClientProbesWithHistory().workingHistoryPayload?.workingHistory
+      const page = await loadFullProjectData()
+      const history = (await loadClientProbesWithHistory()).workingHistoryPayload?.workingHistory
       expect(page.working?.run.id).toBe(PARTIAL)
       expect(history?.map((entry) => entry.run.id)).toEqual([OLD, PARTIAL])
       expect(history?.[0]?.unreadable?.reason).toContain(
@@ -1079,10 +1089,10 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     },
   )
 
-  it("reads older retained probe history after a newer hourly run exists without admitting its raw results", () => {
-    const fixture = collection()
+  it("reads older retained probe history after a newer hourly run exists without admitting its raw results", async () => {
+    const fixture = await collection()
     const selection = newestCompleteRun(fixture.parent)
-    const baseline = loadWorkingRun(selection, { root, catalogIds })
+    const baseline = await loadWorkingRun(selection, { root, catalogIds })
     const rawPath = fixture.collected.runs[0]!
     const bytes = readFileSync(rawPath, "utf8")
     const header = JSON.parse(bytes) as { probeHash: string }
@@ -1094,7 +1104,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     fixture.save()
     run(fixture.parent, PARTIAL, { complete: true })
     expect(newestCompleteRun(fixture.parent).id).toBe(PARTIAL)
-    const historical = loadWorkingRun(selection, { root: runsDir(), catalogIds })
+    const historical = await loadWorkingRun(selection, { root: runsDir(), catalogIds })
     expect(historical.unreadable).toBeUndefined()
     expect(historical.runs[0]?.runId).toBe(baseline.runs[0]?.runId)
     expect(historical.runs[0]?.results).toEqual(baseline.runs[0]?.results)
@@ -1111,8 +1121,8 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
 
   it.each(["wrong form", "missing file", "symlink escape", "filed id"])(
     "refuses a declared private manifest with %s instead of falling back to the committed declaration",
-    (failure) => {
-      const fixture = collection()
+    async (failure) => {
+      const fixture = await collection()
       const header = JSON.parse(readFileSync(fixture.collected.runs[0]!, "utf8")) as { probeHash: string }
       const suiteId = header.probeHash
       const filedId = failure === "filed id" ? "ffffffffffff" : suiteId
@@ -1124,16 +1134,16 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       if (failure === "filed id") copyFileSync(sourcePath, manifestPath)
       Object.assign(fixture.collected, { suiteManifest })
       fixture.save()
-      expect(() => loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toThrow(
+      await expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).rejects.toThrow(
         failure === "wrong form" ? "suiteManifest" : manifestPath,
       )
     },
   )
 
   // Retained hourly summaries predate the vocabulary rename; canonical-only envelopes miss this boundary.
-  it("reads legacy count keys identically without rewriting the envelope and still detects mismatched counts", () => {
-    const fixture = collection()
-    const canonical = loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })
+  it("reads legacy count keys identically without rewriting the envelope and still detects mismatched counts", async () => {
+    const fixture = await collection()
+    const canonical = await loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })
     const counts = fixture.summary.rollups.vterm.counts
     for (const [legacy, status] of [
       ["test-todo", "probe-todo"],
@@ -1145,46 +1155,46 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     fixture.save()
     const summaryPath = join(fixture.dir, "summary.json")
     const retained = readFileSync(summaryPath, "utf8")
-    expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toEqual(canonical)
+    expect(await loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toEqual(canonical)
     expect(readFileSync(summaryPath, "utf8")).toBe(retained)
     Reflect.set(counts, "test-todo", Number(Reflect.get(counts, "test-todo")) + 1)
     fixture.save()
-    expect(() => loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toThrow("disagrees")
+    await expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).rejects.toThrow("disagrees")
   })
 
   it.each(["test-todo", "test-failure", "unknown-status"])(
     "rejects an ambiguous or unknown hourly count key %s",
-    (key) => {
-      const fixture = collection()
+    async (key) => {
+      const fixture = await collection()
       Reflect.set(fixture.summary.rollups.vterm.counts, key, 0)
       fixture.save()
-      expect(() => loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toThrow(
+      await expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).rejects.toThrow(
         key === "unknown-status" ? "unknown status key unknown-status" : "both legacy and canonical keys",
       )
     },
   )
 
-  it("names a missing current collection", () => {
+  it("names a missing current collection", async () => {
     const parent = runsDir()
     const dir = run(parent, OLD, { complete: true })
-    expect(() => loadWorkingRun(newestCompleteRun(parent), { root, catalogIds })).toThrow(
+    await expect(loadWorkingRun(newestCompleteRun(parent), { root, catalogIds })).rejects.toThrow(
       join(dir, "headless/collection.json"),
     )
   })
 
-  it.each(["absent", "outside"])("refuses a capture that is %s from its run directory", (kind) => {
-    const fixture = collection()
+  it.each(["absent", "outside"])("refuses a capture that is %s from its run directory", async (kind) => {
+    const fixture = await collection()
     fixture.collected.runs = [kind === "outside" ? "/etc/passwd" : join(fixture.dir, "missing.draft.json")]
     fixture.save()
-    expect(() => loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toThrow(
+    await expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).rejects.toThrow(
       "outside the run directory or absent",
     )
   })
 
   it.each(["missing rollup", "wrong counts", "missing engine", "collection failure"])(
     "refuses a complete envelope with %s",
-    (kind) => {
-      const fixture = collection()
+    async (kind) => {
+      const fixture = await collection()
       if (kind === "missing rollup") Reflect.deleteProperty(fixture.summary.rollups, "vterm")
       if (kind === "wrong counts") fixture.summary.rollups.vterm.counts.supported++
       if (kind === "missing engine") fixture.collected.runs = []
@@ -1192,7 +1202,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         Reflect.set(fixture.collected, "failures", [{ engine: "vterm", error: "refused" }])
       }
       fixture.save()
-      expect(() => loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).toThrow(
+      await expect(loadWorkingRun(newestCompleteRun(fixture.parent), { root, catalogIds })).rejects.toThrow(
         kind === "wrong counts" ? "rollup" : kind === "missing rollup" ? "rollup" : "complete",
       )
     },
@@ -1342,7 +1352,7 @@ describe("raw cells never enter an accepted rollup (requirement 3)", () => {
     expect(view.contexts[0]).toMatchObject({ positions: 1, counts: { supported: 1, "probe-conflict": 0 } })
     expect(JSON.stringify({ projection, selected, working })).toBe(retained)
   })
-  it("leaves the accepted projection and every accepted api/v3 field unchanged when a working run is added", () => {
+  it("leaves the accepted projection and every accepted api/v3 field unchanged when a working run is added", async () => {
     const contentDir = join(import.meta.dirname, "..", "content")
     const { projection } = loadCurrentResults(contentDir)
     const compat = compatibilitySubjects(projection, contentDir)
@@ -1450,12 +1460,12 @@ describe("raw cells never enter an accepted rollup (requirement 3)", () => {
 
     // Byte comparison of the two data.json documents: every accepted field identical, `working` only added.
     const plain = readFileSync(
-      generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-plain-")), { contentDir, working: null }).dataPath,
+      (await generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-plain-")), { contentDir, working: null })).dataPath,
       "utf8",
     )
     const withRaw = JSON.parse(
       readFileSync(
-        generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-raw-")), { contentDir, working }).dataPath,
+        (await generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-raw-")), { contentDir, working })).dataPath,
         "utf8",
       ),
     ) as Record<string, unknown>
@@ -1503,9 +1513,9 @@ describe("an hourly run on a suite this build cannot trust", () => {
   }
   const root = join(import.meta.dirname, "..")
 
-  it("builds with a loud banner and stamp, and leaves every accepted api/v3 byte unchanged", () => {
+  it("builds with a loud banner and stamp, and leaves every accepted api/v3 byte unchanged", async () => {
     const suite = "000000000000"
-    const loaded = loadWorkingRun(
+    const loaded = await loadWorkingRun(
       untrustedRun(JSON.stringify({ runId: "r", probeHash: suite, suiteId: suite, sourceRevision: "s" })),
       { root, catalogIds: [] },
     )
@@ -1526,12 +1536,13 @@ describe("an hourly run on a suite this build cannot trust", () => {
 
     const contentDir = liveContentRoot()
     const plain = readFileSync(
-      generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-plain-")), { contentDir, working: null }).dataPath,
+      (await generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-plain-")), { contentDir, working: null })).dataPath,
       "utf8",
     )
     const banner = JSON.parse(
       readFileSync(
-        generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-banner-")), { contentDir, working: loaded }).dataPath,
+        (await generateApi(mkdtempSync(join(tmpdir(), "terminfo-api-banner-")), { contentDir, working: loaded }))
+          .dataPath,
         "utf8",
       ),
     ) as Record<string, unknown>
@@ -1545,7 +1556,9 @@ describe("an hourly run on a suite this build cannot trust", () => {
     ).toBe(createHash("sha256").update(plain).digest("hex"))
   }, 300_000)
 
-  it("keeps every other capture error a hard failure", () => {
-    expect(() => loadWorkingRun(untrustedRun("{ truncated"), { root, catalogIds: [] })).toThrow("kitty.draft.json")
+  it("keeps every other capture error a hard failure", async () => {
+    await expect(loadWorkingRun(untrustedRun("{ truncated"), { root, catalogIds: [] })).rejects.toThrow(
+      "kitty.draft.json",
+    )
   })
 })

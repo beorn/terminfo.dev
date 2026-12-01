@@ -129,7 +129,7 @@ describe("public test CLI coverage uses the collected manifest", () => {
     }
     vi.mocked(publicCollector.collectProbeRun).mockClear().mockResolvedValue(response)
     vi.mocked(probeOutput.probeOutputStream).mockClear()
-    vi.mocked(publicCollector.getTrustedSuiteReceipt).mockReturnValue({
+    vi.mocked(publicCollector.getTrustedSuiteReceipt).mockResolvedValue({
       manifest,
       collectorRevision: manifest.sourceRevision,
     })
@@ -299,7 +299,7 @@ describe("public test CLI coverage uses the collected manifest", () => {
         }
       }
       vi.mocked(publicCollector.collectProbeRun).mockResolvedValue(run)
-      vi.mocked(publicCollector.getTrustedSuiteReceipt).mockReturnValue({
+      vi.mocked(publicCollector.getTrustedSuiteReceipt).mockResolvedValue({
         manifest,
         collectorRevision: manifest.sourceRevision,
       })

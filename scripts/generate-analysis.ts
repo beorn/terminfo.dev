@@ -1442,7 +1442,7 @@ export async function writeAnalysisSnapshots(
     ;(globalThis as unknown as Record<symbol, unknown>)[Symbol.for("terminfo.dev/loadAnalysis")] = analysis
   }
   const { loadClientProbesWithHistory } = await import("../docs/data/probes.data.ts")
-  const { client, workingHistoryPayload } = loadClientProbesWithHistory(progress)
+  const { client, workingHistoryPayload } = await loadClientProbesWithHistory(progress)
   progress.phase("write-snapshots", workingHistoryPayload !== null ? 3 : 2)
   const probesPath = siteProbesPath(targetRoot)
   const workingRunId = selectedSiteWorkingRun()?.id ?? null

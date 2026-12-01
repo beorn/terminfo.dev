@@ -619,7 +619,9 @@ describe("probe method classification", () => {
     "probes-mux/tmux-3.8-linux-ea920f3547c0e7f0ced0f80b277f2939.json",
   ] as const
 
-  function withHistoricalCorpus(assertions: (historicalContentDir: string) => void): void {
+  async function withHistoricalCorpus(
+    assertions: (historicalContentDir: string) => void | Promise<void>,
+  ): Promise<void> {
     const historicalContentDir = mkdtempSync(join(tmpdir(), "terminfo-historical-corpus-"))
     const runDirectories = ["probes-apps", "probes-libs", "probes-mux"]
     try {
@@ -641,7 +643,7 @@ describe("probe method classification", () => {
       for (const path of historicalRunPaths) {
         symlinkSync(join(contentDir, path), join(historicalContentDir, path), "file")
       }
-      assertions(historicalContentDir)
+      await assertions(historicalContentDir)
     } finally {
       // raw-delete-allow: only the test-owned temporary view and symlinks are removed; stored files stay unchanged.
       rmSync(historicalContentDir, { recursive: true, force: true })
@@ -656,7 +658,7 @@ describe("probe method classification", () => {
     "preserves the 17 stored run bytes and all 13 published corpus feature statuses and origins",
     { timeout: 30_000 },
     () =>
-      withHistoricalCorpus((historicalContentDir) => {
+      withHistoricalCorpus(async (historicalContentDir) => {
         const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex")
         const runs = loadStoredRuns(historicalContentDir, Object.keys(catalog).sort())
         expect(runs).toHaveLength(17)
@@ -669,7 +671,7 @@ describe("probe method classification", () => {
         expect(digest(inventory)).toBe("6c085c4d7a9b520b83327b2146fd8f355f8ada5638e913330d4763f0b1987690")
         const out = mkdtempSync(join(tmpdir(), "terminfo-corpus-status-"))
         try {
-          const { dataPath } = generateApi(out, { contentDir: historicalContentDir, working: null })
+          const { dataPath } = await generateApi(out, { contentDir: historicalContentDir, working: null })
           const api = JSON.parse(readFileSync(dataPath, "utf8")) as {
             contexts: Record<
               string,

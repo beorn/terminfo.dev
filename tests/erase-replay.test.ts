@@ -101,7 +101,7 @@ test("real erase calls replay twice without opening a terminal backend", async (
       method,
     ).toBe(true)
   }
-  const manifest = derivedSuiteManifest()
+  const manifest = await derivedSuiteManifest()
   const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     encoding: "utf8",

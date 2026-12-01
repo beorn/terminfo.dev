@@ -5622,7 +5622,7 @@ it("retains SGR capture source shape and pixel-geometry refusal for strict offli
     const record = await runEraseReplay(context, { directory, source, expected, featureId: "sgr.reset" })
     expect(record.assertions).toHaveLength(2)
     expect(new Set(record.assertions.map(({ runId }) => runId)).size).toBe(2)
-    const executingManifest = derivedSuiteManifest()
+    const executingManifest = await derivedSuiteManifest()
     const executingSourceRevision = sourceSuiteEnvironment().TERMINFO_SOURCE_REVISION
     for (const assertion of record.assertions) {
       expect(assertion.runId).not.toBe(draft.runId)
@@ -6303,7 +6303,7 @@ describe("#30932 S2 stored-run shadow (scripted recordings prove source determin
   it("keeps the collection's report private beside the run, where a reader of the run directory never sees it", async () => {
     const recorded = await recordBoundSgrRun()
     const before = readFileSync(recorded.path)
-    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockReturnValue({ manifest, collectorRevision: sourceRevision })
+    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockResolvedValue({ manifest, collectorRevision: sourceRevision })
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     await shadowCollectedRun(recorded.path)
     const path = shadowReportPath(recorded.path)
@@ -6352,7 +6352,7 @@ describe("#30932 S2 stored-run shadow (scripted recordings prove source determin
     const path = shadowReportPath(recorded.path)
     mkdirSync(join(recorded.directory, "shadow"), { mode: 0o700 })
     writeFileSync(path, "earlier report\n")
-    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockReturnValue({ manifest, collectorRevision: sourceRevision })
+    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockResolvedValue({ manifest, collectorRevision: sourceRevision })
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     await expect(shadowCollectedRun(recorded.path)).resolves.toBeUndefined()
     expect(String(error.mock.calls.at(-1)?.[0])).toMatch(/Shadow report for .* NOT WRITTEN to .* \(EEXIST\)/)

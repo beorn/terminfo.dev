@@ -23,7 +23,7 @@ import type { SelectedContextSummary, CurrentSelectedVersion, ProjectionRun } fr
 import { loadFullProjectData } from "../docs/data/full-project.data.ts"
 
 const root = join(import.meta.dirname, "..")
-const data = loadFullProjectData()
+const data = await loadFullProjectData()
 const expectedCatalogRows = Object.keys(
   JSON.parse(readFileSync(join(root, "content", "features.json"), "utf8")) as Record<string, unknown>,
 ).filter((k) => !k.startsWith("$")).length
@@ -238,10 +238,10 @@ describe("stored results without membership eligibility", () => {
     return { rows, contexts, source: contexts["lib:libvterm"]!.cells[ids[0]!]!.run }
   }
 
-  it("retains every selected status and completion without a membership eligibility field", () => {
+  it("retains every selected status and completion without a membership eligibility field", async () => {
     const f = fixture()
     const before = JSON.stringify(f.contexts)
-    const output = loadFullProjectData()
+    const output = await loadFullProjectData()
     expect(Object.hasOwn(output, "toolGaps")).toBe(false)
     expect(output.contexts.map((row) => (row.collected ? row.selection.contextKey : row.context))).toEqual(
       f.rows.map((row) => (row.collected ? row.selection.contextKey : row.context)),
@@ -263,7 +263,7 @@ describe("stored results without membership eligibility", () => {
       collected: false,
       cause: "no stored run",
     }
-    const missing = loadFullProjectData()
+    const missing = await loadFullProjectData()
     expect(Object.hasOwn(missing, "toolGaps")).toBe(false)
     expect(missing.notCollected).toBe(1)
     expect(missing.complete).toBe(false)

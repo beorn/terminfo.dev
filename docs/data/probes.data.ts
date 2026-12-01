@@ -545,10 +545,12 @@ function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"
 }
 
 /** #30759 + #38451: build the compact client payload and optional lazy working-history sidecar in one pass. */
-export function loadClientProbesWithHistory(progress?: import("./analysis-progress.ts").AnalysisProgressReporter): {
+export async function loadClientProbesWithHistory(
+  progress?: import("./analysis-progress.ts").AnalysisProgressReporter,
+): Promise<{
   client: ClientProbeData
   workingHistoryPayload: WorkingHistoryPayload | null
-} {
+}> {
   const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = loadFullProbes(progress)
   progress?.phase("compact-client-probes", 1)
   const compactClient: ClientProbeData = {
@@ -556,7 +558,7 @@ export function loadClientProbesWithHistory(progress?: import("./analysis-progre
     selectedByBackend: compactClientSelection(rawClient.selectedByBackend),
   }
   progress?.tick(1, 1)
-  const workingHistory = siteWorkingHistory(contentDir, process.env, progress)
+  const workingHistory = await siteWorkingHistory(contentDir, process.env, progress)
   if (!workingHistory) return { client: compactClient, workingHistoryPayload: null }
   // Reuse the projection already built once; emit to /assets/working-history.json instead of theme.*.js.
   // Normalize undecided internal statuses ("probe-todo", "probe-invalid", "probe-conflict") to "no-result"
@@ -608,8 +610,8 @@ export function loadClientProbesWithHistory(progress?: import("./analysis-progre
 }
 
 /** #30759: the full projection stays behind at build time; the client payload omits it. */
-export function loadClientProbes(): ClientProbeData {
-  return loadClientProbesWithHistory().client
+export async function loadClientProbes(): Promise<ClientProbeData> {
+  return (await loadClientProbesWithHistory()).client
 }
 
 export default {

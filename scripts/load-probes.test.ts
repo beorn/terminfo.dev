@@ -158,7 +158,7 @@ test("prepared client JSON preserves the computed fixture projection", async () 
   try {
     const { default: loader, loadClientProbes } = await import("../docs/data/probes.data.ts")
     const { createBuildMetadata } = await import("./build-metadata.ts")
-    const computed = loadClientProbes()
+    const computed = await loadClientProbes()
     expect(computed).not.toHaveProperty("selected")
     mkdirSync(join(directory, "content"))
     writeFileSync(

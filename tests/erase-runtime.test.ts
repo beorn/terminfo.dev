@@ -85,7 +85,7 @@ test.for(["success", "deciding", "precondition", "replay-failure", "painted-seed
       const rawPath = record.files[0]
       if (!rawPath) throw new Error("Missing raw capture for derived assertion binding")
       const rawBytes = await readFile(rawPath, "utf8")
-      const suite = derivedSuiteManifest(probeSuiteSnapshot())
+      const suite = await derivedSuiteManifest(probeSuiteSnapshot())
       for (const run of record.assertions) {
         const path = join(dirname(rawPath), run.runId + ".assertion.draft.json")
         expect(record.files).toContain(path)
@@ -129,7 +129,7 @@ test.for(["success", "deciding", "precondition", "replay-failure", "painted-seed
         const source = record.assertions[0]!.source
         if (source.kind !== "trace" || !capture.runtimeIdentity) throw new Error("Missing erase trace identity")
         const expected = {
-          manifest: derivedSuiteManifest(probeSuiteSnapshot()),
+          manifest: await derivedSuiteManifest(probeSuiteSnapshot()),
           sourceRevision: capture.sourceRevision,
           subject: capture.subject,
           runtimeIdentity: capture.runtimeIdentity,

@@ -103,7 +103,7 @@ async function shadowTampered(run: string, name: string, tamper: (stored: Captur
   const stored = JSON.parse(readFileSync(copy, "utf8")) as CapturedRunDraft
   tamper(stored)
   writeFileSync(copy, `${JSON.stringify(stored, null, 2)}\n`)
-  const { manifest, runRevision } = headlessCollectorSuite()
+  const { manifest, runRevision } = await headlessCollectorSuite()
   return shadowStoredRun(copy, { manifest, sourceRevision: runRevision })
 }
 

@@ -249,7 +249,7 @@ test("28786: presentation-only source does not move the suite hash", () => {
 
 // 30035: the writer must derive claims from explicit app definitions, and never backfill old snapshots.
 // Existing suite tests cover membership/hash, not the new trusted declaration relation.
-test("text claims derive only from explicitly eligible app definitions and survive the manifest writer", () => {
+test("text claims derive only from explicitly eligible app definitions and survive the manifest writer", async () => {
   const app = ALL_PROBES.find((probe) => probe.term !== null)!
   const headless = ALL_PROBES.find((probe) => probe.id !== app.id)!
   const headlessTerm = headless.term
@@ -264,7 +264,7 @@ test("text claims derive only from explicitly eligible app definitions and survi
     const expected = [...new Set([...baselineClaims.filter((id) => id !== headless.id), app.id])].sort()
     expect(snapshot.textClaims).toEqual(expected)
     expect(snapshot.textClaims).not.toContain(headless.id)
-    expect(derivedSuiteManifest(snapshot)).toMatchObject({
+    expect(await derivedSuiteManifest(snapshot)).toMatchObject({
       textClaims: expected,
       textQualification: {
         version: 2,
@@ -277,8 +277,8 @@ test("text claims derive only from explicitly eligible app definitions and survi
       },
     })
     const { textClaims: _claims, textQualification: _spec, ...old } = snapshot
-    expect(derivedSuiteManifest(old)).not.toHaveProperty("textClaims")
-    expect(derivedSuiteManifest(old)).not.toHaveProperty("textQualification")
+    expect(await derivedSuiteManifest(old)).not.toHaveProperty("textClaims")
+    expect(await derivedSuiteManifest(old)).not.toHaveProperty("textQualification")
   } finally {
     headless.term = headlessTerm
     if (appClaim === undefined) delete app.textClaim
@@ -290,8 +290,8 @@ test("text claims derive only from explicitly eligible app definitions and survi
 
 // 30035 AC2/AC4: real suite declarations must retain the reviewed character-only boundary.
 // Synthetic forwarding tests cannot detect an unmarked or blanket-promoted production definition.
-test("the trusted manifest declares exactly the 40 reviewed character claims without expanding capabilities", () => {
-  const manifest = derivedSuiteManifest()
+test("the trusted manifest declares exactly the 40 reviewed character claims without expanding capabilities", async () => {
+  const manifest = await derivedSuiteManifest()
   expect(manifest.textClaims).toEqual([
     "charsets.dec-line-drawing",
     "charsets.dec-special",
@@ -348,7 +348,7 @@ test("the trusted manifest declares exactly the 40 reviewed character claims wit
 
 // Fixed denominator/frozen membership: callback-only schedule hash coverage misses new
 // catalogue-only IDs, which must become explicit TODO and change executable suite identity.
-test("freezes all catalogue IDs and changes suite identity for unscheduled additions", () => {
+test("freezes all catalogue IDs and changes suite identity for unscheduled additions", async () => {
   const original = probeSuiteSnapshot()
   expect(original.catalogIds).toHaveLength(Object.keys(loadFeatures(join(SUITE_ROOT, "content"))).length)
   expect(original.catalogIds).toContain("device.env-term")
@@ -359,7 +359,7 @@ test("freezes all catalogue IDs and changes suite identity for unscheduled addit
     expect(expanded.catalogIds).toContain("runtime.unscheduled")
     expect(expanded.probeHash).not.toBe(original.probeHash)
     expect(expanded.probes).toEqual(original.probes)
-    expect(derivedSuiteManifest(expanded).catalogIds).toEqual(expanded.catalogIds)
+    expect((await derivedSuiteManifest(expanded)).catalogIds).toEqual(expanded.catalogIds)
     expect(original.catalogIds).not.toContain("runtime.unscheduled")
   } finally {
     changed.extraCatalog = false
@@ -380,7 +380,7 @@ test("suite hashing distinguishes an explicit null declaration from absence", ()
 
 // #32037 AC3 (@cto d45ebed6): existing suite-hash tests only exercise unscheduled ID additions and adapter source
 // edits, so they miss prose-only edits in content/features.json minting a new suite id or changing catalogEntrySha256.
-test("prose-only edits to content/features.json change no catalogEntrySha256 and mint no new suite id", () => {
+test("prose-only edits to content/features.json change no catalogEntrySha256 and mint no new suite id", async () => {
   const rawFeatures = JSON.parse(readFileSync(join(SUITE_ROOT, "content", "features.json"), "utf8")) as Record<
     string,
     unknown
@@ -407,7 +407,7 @@ test("prose-only edits to content/features.json change no catalogEntrySha256 and
   })
   expect(proseEdited.catalogEntrySha256).toEqual(baseline.catalogEntrySha256)
   expect(proseEdited.probeHash).toBe(baseline.probeHash)
-  expect(derivedSuiteManifest(proseEdited)).toEqual(derivedSuiteManifest(baseline))
+  expect(await derivedSuiteManifest(proseEdited)).toEqual(await derivedSuiteManifest(baseline))
 
   const probeEdited = withFeatures((bold) => {
     bold.probe = `${String(bold.probe)} (edited probe method)`

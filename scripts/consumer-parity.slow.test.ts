@@ -875,10 +875,10 @@ describe("selected-run consumer parity", () => {
       }
     },
   )
-  it("publishes v3 run references that resolve to digest-verified full run documents", () => {
+  it("publishes v3 run references that resolve to digest-verified full run documents", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-run-documents-"))
     try {
-      generateApi(out)
+      await generateApi(out)
       type RunReference = {
         runId: string
         subject: Record<string, unknown>
@@ -929,10 +929,10 @@ describe("selected-run consumer parity", () => {
   })
 
   // 30565: a displayed run's trace is a lazy file beside its run document; a summary never holds one.
-  it("writes each displayed run's trace beside its run document and reports trace bytes and files", () => {
+  it("writes each displayed run's trace beside its run document and reports trace bytes and files", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-run-traces-"))
     try {
-      generateApi(out)
+      await generateApi(out)
       const listed = (dir: string) =>
         existsSync(join(out, dir)) ? readdirSync(join(out, dir)).map((name) => `/${dir}/${name}`) : []
       const read = (url: string) => readFileSync(join(out, url), "utf8")
@@ -976,20 +976,20 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("ships current cells without the build-time selection payload", () => {
-    const site = loadClientProbes()
+  it("ships current cells without the build-time selection payload", async () => {
+    const site = await loadClientProbes()
     expect(Object.hasOwn(site, "selected")).toBe(false)
     // #30759 AC3: the projection no longer carries a historical reader at all, so there is no
     // second, legacy selection payload that could ride along with the site's current rows.
     expect(Object.hasOwn(currentResults.loadCurrentResults("").projection, "historical")).toBe(false)
   })
 
-  it("keeps raw evidence and unchecked collector notes out of generated site and API summaries", () => {
+  it("keeps raw evidence and unchecked collector notes out of generated site and API summaries", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-presentation-"))
     let selection: ReturnType<typeof vi.spyOn> | undefined
     try {
-      const site = loadClientProbes()
-      generateApi(out)
+      const site = await loadClientProbes()
+      await generateApi(out)
       const v3 = readFileSync(join(out, "api", "v3", "data.json"), "utf8")
       for (const serialized of [JSON.stringify(site), v3]) {
         for (const marker of [
@@ -1066,7 +1066,7 @@ describe("selected-run consumer parity", () => {
       ]) {
         expect(trace.bytes).not.toContain(marker)
       }
-      const privateFullProject = loadFullProjectData()
+      const privateFullProject = await loadFullProjectData()
       expect(privateFullProject.collected).toBe(1)
       expect(JSON.stringify(privateFullProject).includes("UNAPPROVED_CURRENT_REASON")).toBe(false)
       expect([...unpublished.documents.keys()].some((url) => url.includes("/evidence/"))).toBe(false)
@@ -1076,20 +1076,20 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("fails by path if copied static evidence was never owned by the generator", () => {
+  it("fails by path if copied static evidence was never owned by the generator", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-unapproved-artifact-"))
     const path = join(out, "artifacts", `${"f".repeat(64)}.png`)
     try {
       mkdirSync(join(out, "artifacts"))
       writeFileSync(path, "UNAPPROVED_STATIC_IMAGE")
-      expect(() => generateApi(out)).toThrow(path)
+      await expect(generateApi(out)).rejects.toThrow(path)
       expect(readFileSync(path, "utf8")).toBe("UNAPPROVED_STATIC_IMAGE")
     } finally {
       rmSync(out, { recursive: true, force: true })
     }
   })
 
-  it("withdraws an owned run document after its last public projection reference is removed", () => {
+  it("withdraws an owned run document after its last public projection reference is removed", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-stale-run-"))
     // #30759 Slice A: v2 is gone, so the withdrawal rule is exercised on the v3 run documents.
     const runPath = join(out, "api", "v3", "runs", `${fixture.runSha256}.json`)
@@ -1098,13 +1098,13 @@ describe("selected-run consumer parity", () => {
     const history = fixture.projection.history["term:kitty"]
     const alternate = fixture.projection.versions["term:kitty:clipboard"]
     try {
-      generateApi(out)
+      await generateApi(out)
       expect(existsSync(runPath)).toBe(true)
       Reflect.deleteProperty(fixture.projection.seeds, "term:kitty")
       fixture.projection.versions["term:kitty"] = []
       fixture.projection.history["term:kitty"] = []
       fixture.projection.versions["term:kitty:clipboard"] = []
-      generateApi(out)
+      await generateApi(out)
       expect(existsSync(runPath)).toBe(false)
     } finally {
       if (current) fixture.projection.seeds["term:kitty"] = current
@@ -1115,7 +1115,7 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("reports the real output path when the conservative file-count cap is exceeded", () => {
+  it("reports the real output path when the conservative file-count cap is exceeded", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-api-file-count-"))
     try {
       for (let index = 0; index < 20_000; index++) {
@@ -1123,7 +1123,7 @@ describe("selected-run consumer parity", () => {
       }
       let failure: unknown
       try {
-        generateApi(out)
+        await generateApi(out)
       } catch (error) {
         failure = error
       }
@@ -1169,16 +1169,16 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("keeps the same run, conclusive counts and measurement time in every consumer", () => {
+  it("keeps the same run, conclusive counts and measurement time in every consumer", async () => {
     const warnings: string[] = []
     const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
     const out = mkdtempSync(join(tmpdir(), "terminfo-api-parity-"))
     try {
-      const site = loadClientProbes()
-      const terminal = terminalPaths.paths().find((page) => page.params.id === "kitty")
+      const site = await loadClientProbes()
+      const terminal = (await terminalPaths.paths()).find((page) => page.params.id === "kitty")
       const analyses = generateAnalysis()
       const analysis = analyses["terminals/kitty"]
-      generateApi(out)
+      await generateApi(out)
       // #30759 Slice A: v3 is the only generated consumer; v1 is frozen bytes and v2 is deleted.
       const v3 = JSON.parse(readFileSync(join(out, "api", "v3", "data.json"), "utf8")) as {
         contexts: Record<string, PublicContextSummary>
@@ -1214,7 +1214,7 @@ describe("selected-run consumer parity", () => {
       expect(alternatives.find((run) => run.subject.permissions)?.subject.permissions).toBe(
         "clipboard: read=deny,write=allow",
       )
-      const screenPage = terminalPaths.paths().find((page) => page.params.backendId === "screen")!
+      const screenPage = (await terminalPaths.paths()).find((page) => page.params.backendId === "screen")!
       const olderRuns = JSON.parse(screenPage.params.otherRuns!) as PublicVersion[]
       expect(olderRuns.map((run) => run.subject.version).sort()).toEqual(["4.9", "5.0"])
       expect(terminal?.params.terminalType).toBe("term")
@@ -1279,7 +1279,7 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("uses the merged category/tag feature scope for analysis and unsupported gaps", () => {
+  it("uses the merged category/tag feature scope for analysis and unsupported gaps", async () => {
     // Unicode's category-only tab-stop feature used to disappear when tag prose overwrote the merged page.
     const id = "unicode.tab-stops"
     const cells = fixture.selected.cells
@@ -1289,7 +1289,7 @@ describe("selected-run consumer parity", () => {
     try {
       Object.assign(cells, { [id]: { ...bold, featureId: id, outcome: "unsupported", conclusive: true } })
       Object.assign(results, { [id]: false })
-      const page = categoryPaths.paths().find((entry) => entry.params.id === "unicode")!
+      const page = (await categoryPaths.paths()).find((entry) => entry.params.id === "unicode")!
       const rows = JSON.parse(page.params.features!) as Array<{ id: string }>
       expect(rows.map((row) => row.id)).toContain(id)
       const prose = generateAnalysis().unicode!.analysis
@@ -1303,7 +1303,7 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("keeps a mixed-suite subject visible with one retained original cell", () => {
+  it("keeps a mixed-suite subject visible with one retained original cell", async () => {
     const liveGradedCount = scoredFeatureIds(
       Object.keys(
         JSON.parse(readFileSync(join(import.meta.dirname, "..", "content", "features.json"), "utf8")) as Record<
@@ -1312,8 +1312,8 @@ describe("selected-run consumer parity", () => {
         >,
       ).filter((k) => !k.startsWith("$")),
     ).length
-    const site = loadClientProbes()
-    const terminal = terminalPaths.paths().find((page) => page.params.id === "gnu-screen")
+    const site = await loadClientProbes()
+    const terminal = (await terminalPaths.paths()).find((page) => page.params.id === "gnu-screen")
     expect(site.backends.map((backend) => backend.name)).toContain("screen")
     expect(site.stats.screen).toMatchObject({
       score: { all: liveGradedCount, supported: 0 },
@@ -1328,7 +1328,7 @@ describe("selected-run consumer parity", () => {
       { version: fixture.screen.subject.version, total: liveGradedCount, yes: 0, suiteFreshness: "tree suite current" },
       { version: "4.9", total: liveGradedCount, yes: 1, suiteFreshness: "older suite older-suite" },
     ])
-    const screen = loadProbes().selectedByBackend.screen!.selected
+    const screen = (await loadProbes()).selectedByBackend.screen!.selected
     const olderRunId = "screen-older-reviewed-sealed-cccccccc"
     const currentRunId = "screen-reviewed-sealed-dddddddd"
     expect(screen.contributingRunIds).toEqual([olderRunId, currentRunId])
@@ -1357,31 +1357,29 @@ describe("selected-run consumer parity", () => {
       measuredAt: fixture.screen.measuredAt,
     })
     expect(site.releaseStale.screen).toBeNull()
-    const comparison = comparePaths
-      .paths()
-      .find(
-        (page) =>
-          [page.params.termAId, page.params.termBId].includes("screen") &&
-          [page.params.termAId, page.params.termBId].includes("kitty"),
-      )
+    const comparison = (await comparePaths.paths()).find(
+      (page) =>
+        [page.params.termAId, page.params.termBId].includes("screen") &&
+        [page.params.termAId, page.params.termBId].includes("kitty"),
+    )
     // #37341 D2: the comparison card prints the same two-count readout as the terminal page.
     expect(comparison?.params[comparison.params.termAId === "screen" ? "termAReadout" : "termBReadout"]).toBe(
       `0 supported · 1 of ${liveGradedCount} tested`,
     )
     expect(comparison?.params.comparableScope).toBe("false")
-    const core = baselinePaths.paths().find((page) => page.params.id === "core")
+    const core = (await baselinePaths.paths()).find((page) => page.params.id === "core")
     const screenCore = (JSON.parse(core?.params.scores ?? "[]") as Array<Record<string, unknown>>).find(
       (row) => row.name === "screen",
     )
     expect(screenCore).toMatchObject({ score: { all: 79, supported: 0 } })
     expect(screenCore).not.toHaveProperty("pct")
     // Only Kitty decided bold: the screen and tmux PROBE TODO cells are results we haven't decided, so neither counts.
-    const bold = featurePaths.paths().find((page) => page.params.featureId === "sgr.bold")
+    const bold = (await featurePaths.paths()).find((page) => page.params.featureId === "sgr.bold")
     expect(bold?.params).toMatchObject({ yesCount: "1", totalCount: "1" })
   })
 
-  it("limits comparison claims to the same recorded scope and jointly conclusive evidence method", () => {
-    const data = loadProbes()
+  it("limits comparison claims to the same recorded scope and jointly conclusive evidence method", async () => {
+    const data = await loadProbes()
     const kittyEntry = data.selectedByBackend.kitty
     const screenEntry = data.selectedByBackend.screen
     const tmuxEntry = data.selectedByBackend.tmux
@@ -1419,7 +1417,7 @@ describe("selected-run consumer parity", () => {
         Object.assign(run.featureResults[id], { status: "unsupported" })
       }
     }
-    function refresh(entry: NonNullable<ReturnType<typeof loadProbes>["selectedByBackend"][string]>) {
+    function refresh(entry: NonNullable<Awaited<ReturnType<typeof loadProbes>>["selectedByBackend"][string]>) {
       entry.states = Object.fromEntries(
         Object.values(entry.selected.featureResults).map((result) => [result.featureId, result.status]),
       )
@@ -1431,13 +1429,11 @@ describe("selected-run consumer parity", () => {
       entry.selected.counts = aggregate.counts
       entry.selected.score = { supported: aggregate.supported, all: aggregate.denominator }
     }
-    const mixed = comparePaths
-      .paths()
-      .find(
-        (page) =>
-          [page.params.termAId, page.params.termBId].includes("screen") &&
-          [page.params.termAId, page.params.termBId].includes("kitty"),
-      )
+    const mixed = (await comparePaths.paths()).find(
+      (page) =>
+        [page.params.termAId, page.params.termBId].includes("screen") &&
+        [page.params.termAId, page.params.termBId].includes("kitty"),
+    )
     expect(mixed?.params.comparableScope).toBe("false")
     expect(mixed?.params.differ).toBe("")
     expect(mixed?.params.termAKind).toBeDefined()
@@ -1458,13 +1454,11 @@ describe("selected-run consumer parity", () => {
       Object.assign(requiredResult(tmux, "extensions.sixel"), { status: "supported", assertionType: "query_reply" })
       refresh(screenEntry)
       refresh(tmuxEntry)
-      const pair = comparePaths
-        .paths()
-        .find(
-          (page) =>
-            [page.params.termAId, page.params.termBId].includes("screen") &&
-            [page.params.termAId, page.params.termBId].includes("tmux"),
-        )
+      const pair = (await comparePaths.paths()).find(
+        (page) =>
+          [page.params.termAId, page.params.termBId].includes("screen") &&
+          [page.params.termAId, page.params.termBId].includes("tmux"),
+      )
       expect(pair?.params.comparableScope).toBe("true")
       expect(pair?.params.jointConclusive).toBe("1")
       expect(pair?.params.differ).toBe("1")
@@ -1476,13 +1470,11 @@ describe("selected-run consumer parity", () => {
       expect(cells.find((cell) => cell.id === "extensions.sixel")?.comparable).toBe(false)
 
       screen.subject.os = null
-      const unknownOsPair = comparePaths
-        .paths()
-        .find(
-          (page) =>
-            [page.params.termAId, page.params.termBId].includes("screen") &&
-            [page.params.termAId, page.params.termBId].includes("tmux"),
-        )
+      const unknownOsPair = (await comparePaths.paths()).find(
+        (page) =>
+          [page.params.termAId, page.params.termBId].includes("screen") &&
+          [page.params.termAId, page.params.termBId].includes("tmux"),
+      )
       expect(unknownOsPair?.params.comparableScope).toBe("false")
     } finally {
       Object.assign(screen, originalScreen)
@@ -1492,8 +1484,8 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("scores baseline support over the full catalog and counts an undecided cell as not tested", () => {
-    const site = loadClientProbes()
+  it("scores baseline support over the full catalog and counts an undecided cell as not tested", async () => {
+    const site = await loadClientProbes()
     const catalog = site.baselines.core?.length ?? 0
     expect(catalog).toBeGreaterThan(1)
     // #37341 Q2: a public baseline lists public positions only, so the core baseline's environment group is gone and
@@ -1510,7 +1502,7 @@ describe("selected-run consumer parity", () => {
       pct: 0,
       counts: { supported: 0, unsupported: 0, untestable: 0, "probe-invalid": 0, "probe-todo": graded },
     })
-    const core = baselinePaths.paths().find((page) => page.params.id === "core")
+    const core = (await baselinePaths.paths()).find((page) => page.params.id === "core")
     const scores = JSON.parse(core?.params.scores || "[]") as Array<Record<string, unknown>>
     // #37341 D2: the page row carries counts for the two-count readout, never a percentage.
     const kittyCore = scores.find((score) => score.name === "kitty")
@@ -1527,7 +1519,7 @@ describe("selected-run consumer parity", () => {
       screenBold.reason = "collector-error"
       // #37341 Q1, Q4: a PROBE INVALID cell is a result we haven't decided. The public projection leaves it out, so
       // the site never prints the invalid count; the baseline folds it as not tested, like any other blank.
-      const reloaded = loadClientProbes()
+      const reloaded = await loadClientProbes()
       expect(reloaded.results.screen?.["sgr.bold"]).toBeUndefined()
       expect(reloaded.baselineStats.screen?.core).toMatchObject({
         counts: { "probe-invalid": 0, "probe-todo": graded },
@@ -1579,8 +1571,8 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("uses selected public notes across routes without promoting unscoped annotations", () => {
-    const data = loadProbes()
+  it("uses selected public notes across routes without promoting unscoped annotations", async () => {
+    const data = await loadProbes()
     const reviewed = data.selectedByBackend.kitty?.selected.featureResults["sgr.bold"]
     if (!reviewed) throw new Error("Missing selected Kitty bold cell in parity fixture")
     // #37341 Q4, D3: screen's PROBE TODO bold is a result we haven't decided, so it is not published and no note can
@@ -1607,17 +1599,15 @@ describe("selected-run consumer parity", () => {
       )?.results[backendName]?.note
 
     try {
-      const categories = categoryPaths.paths()
-      const baselines = baselinePaths.paths()
-      const terminals = terminalPaths.paths()
-      const features = featurePaths.paths()
-      const comparison = comparePaths
-        .paths()
-        .find(
-          (entry) =>
-            [entry.params.termAId, entry.params.termBId].includes("kitty") &&
-            [entry.params.termAId, entry.params.termBId].includes("screen"),
-        )
+      const categories = await categoryPaths.paths()
+      const baselines = await baselinePaths.paths()
+      const terminals = await terminalPaths.paths()
+      const features = await featurePaths.paths()
+      const comparison = (await comparePaths.paths()).find(
+        (entry) =>
+          [entry.params.termAId, entry.params.termBId].includes("kitty") &&
+          [entry.params.termAId, entry.params.termBId].includes("screen"),
+      )
       const comparisonRows = JSON.parse(comparison?.params.categories ?? "[]") as Array<{
         features: Array<{ id: string; noteA: string; noteB: string }>
       }>
@@ -1693,7 +1683,7 @@ it("labels the headless Ghostty cores libghostty-vt and keeps Ghostty for the ap
   }
 })
 
-it("does not name a subject with no current run on the site", () => {
+it("does not name a subject with no current run on the site", async () => {
   // A subject absent from the selected projection gets no row or run data. The paired positive
   // control proves that a retained current run for the same named subject is named.
   const projection = currentResults.loadCurrentResults("").projection
@@ -1704,8 +1694,8 @@ it("does not name a subject with no current run on the site", () => {
   try {
     const data = loadFullProbes()
     const { backends, selectedByBackend } = data
-    probes = vi.spyOn(probeData, "loadProbes").mockReturnValue(data)
-    analysis = vi.spyOn(probeData, "loadAnalysis").mockReturnValue(generateAnalysis())
+    probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue(data)
+    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(generateAnalysis())
     // No row and no subject: the site's row set is resolved from current runs only.
     for (const id of ["ghostty", "headless-ghostty", "ghostty-native"]) {
       expect(selectedByBackend[id]).toBeUndefined()
@@ -1718,7 +1708,7 @@ it("does not name a subject with no current run on the site", () => {
     expect(rows).not.toContain("ghostty-native")
     // No page is manufactured from the historical input: no page carries its cells, and the pages
     // that do name these targets are the catalog's metadata-only pages.
-    const pages = terminalPaths.paths()
+    const pages = await terminalPaths.paths()
     for (const [backendId, slug] of [
       ["ghostty", "ghostty"],
       ["ghostty-native", "headless-ghostty-native"],
@@ -1751,7 +1741,7 @@ it("does not name a subject with no current run on the site", () => {
   }
 })
 
-it("uses explicit route and OS facts when display-column keys are opaque", () => {
+it("uses explicit route and OS facts when display-column keys are opaque", async () => {
   // #33854, CTO condition 1: renaming a display column must not rename the released URL or hide an OS.
   // The older route tests used app IDs as column keys, so parsing or reusing the key looked correct.
   const projection = currentResults.loadCurrentResults("").projection
@@ -1778,14 +1768,14 @@ it("uses explicit route and OS facts when display-column keys are opaque", () =>
     )
     expect(columns.map(([, entry]) => entry.os).sort()).toEqual(["linux", "macos"])
     for (const [name] of columns) expect(data.meta[name]?.slug).toBe("kitty")
-    probes = vi.spyOn(probeData, "loadProbes").mockReturnValue(data)
-    analysis = vi.spyOn(probeData, "loadAnalysis").mockReturnValue(generateAnalysis())
-    const pages = terminalPaths.paths().filter((page) => page.params.id === "kitty")
+    probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue(data)
+    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(generateAnalysis())
+    const pages = (await terminalPaths.paths()).filter((page) => page.params.id === "kitty")
     expect(pages).toHaveLength(1)
     expect(new Set(JSON.parse(pages[0]!.params.osBackends!) as string[])).toEqual(
       new Set(columns.map(([name]) => name)),
     )
-    const compare = comparePaths.paths()
+    const compare = await comparePaths.paths()
     expect(new Set(compare.map((page) => page.params.id)).size).toBe(compare.length)
     expect(
       compare.some((page) => {
@@ -1808,7 +1798,7 @@ it("uses explicit route and OS facts when display-column keys are opaque", () =>
   }
 })
 
-it("terminalPaths.paths() refuses loudly when two pages mint one id", () => {
+it("terminalPaths.paths() refuses loudly when two pages mint one id", async () => {
   // Guard 28047, rebuilt on the same current-row fixture the other parity tests use: two current
   // targets whose catalog names map to one slug must fail the build loudly, naming both rows.
   // The fixture loader above builds fresh runs on every call, so these rows cannot outlive
@@ -1830,7 +1820,7 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", () => {
   let analysis: ReturnType<typeof vi.spyOn> | undefined
   try {
     const data = loadFullProbes()
-    probes = vi.spyOn(probeData, "loadProbes").mockReturnValue({
+    probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue({
       ...data,
       // The two rows share one published slug, which is what mints one page id twice.
       meta: {
@@ -1841,7 +1831,7 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", () => {
     })
     // One explicit entry per minted context — the builder matches original contributors, and a
     // catch-all would also answer a lookup that should have failed.
-    analysis = vi.spyOn(probeData, "loadAnalysis").mockReturnValue({
+    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue({
       ...generateAnalysis(),
       "terminals/ghostty": {
         analysis: "<p>app</p>",
@@ -1855,10 +1845,10 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", () => {
         changes: null,
         sources: analysisSources(native.selected),
       },
-    } as unknown as ReturnType<typeof probeData.loadAnalysis>)
+    } as unknown as Awaited<ReturnType<typeof probeData.loadAnalysis>>)
     let message = ""
     try {
-      terminalPaths.paths()
+      await terminalPaths.paths()
     } catch (cause) {
       message = cause instanceof Error ? cause.message : String(cause)
     }

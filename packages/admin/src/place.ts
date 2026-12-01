@@ -2,7 +2,7 @@
 import { resolve } from "node:path"
 import { placeAndStage } from "./collected-run.ts"
 
-export function handlePlace(run: string, opts: { acceptDowngrades?: string; reason?: string }): void {
+export async function handlePlace(run: string, opts: { acceptDowngrades?: string; reason?: string }): Promise<void> {
   if (opts.reason !== undefined && opts.acceptDowngrades === undefined) {
     throw new Error("--reason is the reason for --accept-downgrades; give the count too")
   }
@@ -13,5 +13,5 @@ export function handlePlace(run: string, opts: { acceptDowngrades?: string; reas
     }
     accept = { count: Number(opts.acceptDowngrades), reason: opts.reason ?? "" }
   }
-  placeAndStage(resolve(run), accept)
+  await placeAndStage(resolve(run), accept)
 }

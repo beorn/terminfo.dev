@@ -23,41 +23,43 @@ function scratchRoot(): string {
 }
 
 describe("loadRawCapture: the one raw-capture reader fails loudly", () => {
-  it("refuses a missing capture by path", () => {
+  it("refuses a missing capture by path", async () => {
     const root = scratchRoot()
     const path = join(root, "absent.draft.json")
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow(`${path}: cannot read raw capture`)
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow(`${path}: cannot read raw capture`)
   })
 
-  it("refuses malformed JSON by path", () => {
+  it("refuses malformed JSON by path", async () => {
     const root = scratchRoot()
     const path = join(root, "broken.draft.json")
     writeFileSync(path, "{ not json")
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow(path)
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow(path)
   })
 
-  it("refuses a header without its run identity", () => {
+  it("refuses a header without its run identity", async () => {
     const root = scratchRoot()
     const path = join(root, "anonymous.draft.json")
     writeFileSync(path, JSON.stringify({ probeHash: "000000000000" }))
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow(
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow(
       "a raw capture requires runId, probeHash and sourceRevision",
     )
   })
 
-  it("refuses a suite with no committed manifest that is not this tree's suite", () => {
+  it("refuses a suite with no committed manifest that is not this tree's suite", async () => {
     const root = scratchRoot()
     const path = join(root, "foreign.draft.json")
     writeFileSync(
       path,
       JSON.stringify({ runId: "r", probeHash: "000000000000", suiteId: "000000000000", sourceRevision: "s" }),
     )
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow("suite 000000000000 has no committed manifest")
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow(
+      "suite 000000000000 has no committed manifest",
+    )
     // 34088: the cure names placement and never the retired standalone step, so the next reader cannot be sent
     // looking for a manifest-only carrier (33109, @cto 70719828).
     let refusal = ""
     try {
-      loadRawCapture(path, { root, catalogIds: [] })
+      await loadRawCapture(path, { root, catalogIds: [] })
     } catch (error) {
       refusal = (error as Error).message
     }
@@ -67,7 +69,7 @@ describe("loadRawCapture: the one raw-capture reader fails loudly", () => {
     expect(refusal).not.toContain("write-suite-manifest")
   })
 
-  it("keeps naming the measured tree's suite and the placement cure when it refuses", () => {
+  it("keeps naming the measured tree's suite and the placement cure when it refuses", async () => {
     const root = scratchRoot()
     const path = join(root, "foreign-named.draft.json")
     writeFileSync(
@@ -76,7 +78,7 @@ describe("loadRawCapture: the one raw-capture reader fails loudly", () => {
     )
     let refusal: unknown
     try {
-      loadRawCapture(path, { root, catalogIds: [] })
+      await loadRawCapture(path, { root, catalogIds: [] })
     } catch (error) {
       refusal = error
     }
@@ -95,15 +97,17 @@ describe("loadRawCapture: the one raw-capture reader fails loudly", () => {
     expect(source).toContain("readExplicitSuiteTarget(root, suiteId)")
   })
 
-  it("refuses a capture whose suiteId disagrees with its trusted manifest", () => {
+  it("refuses a capture whose suiteId disagrees with its trusted manifest", async () => {
     const root = scratchRoot()
     const tree = probeSuiteSnapshot().probeHash
     const path = join(root, "mislabelled.draft.json")
     writeFileSync(path, JSON.stringify({ runId: "r", probeHash: tree, suiteId: "ffffffffffff", sourceRevision: "s" }))
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow(`suiteId disagrees with manifest ${tree}`)
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow(
+      `suiteId disagrees with manifest ${tree}`,
+    )
   })
 
-  it("reads retained run and probe history against the producer manifest after the executable suite changes", () => {
+  it("reads retained run and probe history against the producer manifest after the executable suite changes", async () => {
     const root = scratchRoot()
     const path = join(root, "historical.draft.json")
     const bytes = readFileSync(
@@ -113,32 +117,34 @@ describe("loadRawCapture: the one raw-capture reader fails loudly", () => {
     const header = JSON.parse(bytes) as Record<string, unknown> & { probeHash: string }
     expect(header.probeHash).not.toBe(probeSuiteSnapshot().probeHash)
     writeFileSync(path, bytes)
-    const baseline = loadRawCapture(path, { root: REPO, catalogIds: [] })
+    const baseline = await loadRawCapture(path, { root: REPO, catalogIds: [] })
     mkdirSync(join(root, "suites"))
     const manifestPath = join(root, "suites", `${header.probeHash}.json`)
     writeFileSync(manifestPath, readFileSync(join(REPO, "content", "suites", `${header.probeHash}.json`)))
-    expect(() => loadRawCapture(path, { root, catalogIds: [] })).toThrow("has no committed manifest")
+    await expect(loadRawCapture(path, { root, catalogIds: [] })).rejects.toThrow("has no committed manifest")
     const options = { root, catalogIds: [], manifestPath }
-    const historical = loadRawCapture(path, options)
+    const historical = await loadRawCapture(path, options)
     expect(historical.runId).toBe(baseline.runId)
     expect(historical.results).toEqual(baseline.results)
     expect(historical.assertions).toEqual(baseline.assertions)
     expect(historical.catalogIds).toEqual(baseline.catalogIds)
     expect(readFileSync(path, "utf8")).toBe(bytes)
-    expect(() =>
+    await expect(
       loadRawCapture(path, { ...options, bytes: JSON.stringify({ ...header, suiteId: "ffffffffffff" }) }),
-    ).toThrow(`suiteId disagrees with manifest ${header.probeHash}`)
+    ).rejects.toThrow(`suiteId disagrees with manifest ${header.probeHash}`)
     const retainedManifest = readFileSync(manifestPath, "utf8")
     const declaration = JSON.parse(retainedManifest) as Record<string, unknown>
     const absentPath = join(root, "absent", `${header.probeHash}.json`)
-    expect(() => loadRawCapture(path, { root: REPO, catalogIds: [], manifestPath: absentPath })).toThrow(absentPath)
+    await expect(loadRawCapture(path, { root: REPO, catalogIds: [], manifestPath: absentPath })).rejects.toThrow(
+      absentPath,
+    )
     for (const invalid of [
       "{ invalid JSON",
       JSON.stringify({ ...declaration, probeHash: "ffffffffffff" }),
       JSON.stringify({ ...declaration, schemaVersion: 5 }),
     ]) {
       writeFileSync(manifestPath, invalid)
-      expect(() => loadRawCapture(path, { root: REPO, catalogIds: [], manifestPath })).toThrow(manifestPath)
+      await expect(loadRawCapture(path, { root: REPO, catalogIds: [], manifestPath })).rejects.toThrow(manifestPath)
     }
   })
 

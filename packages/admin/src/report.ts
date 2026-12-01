@@ -72,14 +72,19 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
     rows.set(context, [...(rows.get(context) ?? []), row])
     return row
   }
-  function readPass(path: string, bytes: string, header: Record<string, unknown>, contexts: unknown[]): void {
+  async function readPass(
+    path: string,
+    bytes: string,
+    header: Record<string, unknown>,
+    contexts: unknown[],
+  ): Promise<void> {
     if (typeof header.probeHash !== "string" || typeof header.sourceRevision !== "string") {
       throw new Error(`${path}: pass requires probeHash and sourceRevision`)
     }
     // 33987 (@cto ruling C): a pass carries its own declaration; read that file, not the build root's registry. A pass
     // written before the field existed keeps the registry trust it was measured under.
     let manifestPath: string | undefined
-    if (header.suiteManifest === undefined) readExplicitSuiteTarget(ROOT, header.probeHash)
+    if (header.suiteManifest === undefined) await readExplicitSuiteTarget(ROOT, header.probeHash)
     else manifestPath = retainedSuiteManifestPath(dirname(path), header.suiteManifest, path)
     if (manifestPath !== undefined) readSuiteManifestFile(manifestPath, header.probeHash)
     const identity: PassContext = {
@@ -98,7 +103,7 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
       if (!context) throw new Error(`${path}: pass names a context outside the canonical census`)
       if (typeof value.rawRun === "string") {
         const declared = { ...identity, context }
-        read(value.rawRun, declared)
+        await read(value.rawRun, declared)
       } else {
         append(context.context, {
           selected: false,
@@ -114,13 +119,13 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
       }
     }
   }
-  function read(input: string, pass?: PassContext): EvidenceRow | undefined {
+  async function read(input: string, pass?: PassContext): Promise<EvidenceRow | undefined> {
     const path = statSync(input).isDirectory() ? join(input, "pass.json") : input
     const bytes = readFileSync(path, "utf8")
     const header: unknown = parseJsonStrict(path, bytes)
     if (record(header) && Array.isArray(header.contexts)) {
       if (pass) throw new Error(`${path}: a pass context must cite a raw run, not another pass`)
-      readPass(path, bytes, header, header.contexts)
+      await readPass(path, bytes, header, header.contexts)
       return
     }
     if (
@@ -188,7 +193,7 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
         throw new Error(`${path}: declared ${pass.context.context}; recorded ${context.context}`)
       }
       // The one raw-capture reader (shared with the preview site's hourly view); it throws on any invalid input.
-      const run = loadRawCapture(path, {
+      const run = await loadRawCapture(path, {
         root: ROOT,
         catalogIds,
         bytes,
@@ -215,7 +220,7 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
       counts,
     })
   }
-  for (const path of paths) read(path)
+  for (const path of paths) await read(path)
   const head = revision("HEAD")
   const live = revision("refs/remotes/origin/live", true)
   const contentStatus = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "--", "content"], {
@@ -402,10 +407,10 @@ export async function reassertRuns(paths: readonly string[]): Promise<ReassertDo
       const stored = parseJsonStrict("stored run " + input, readFileSync(input, "utf8"))
       const kind = record(stored) && record(stored.subject) ? stored.subject.kind : undefined
       let suite: Parameters<typeof shadowStoredRun>[1]
-      if (kind === "lib") suite = headlessReplaySuite()
+      if (kind === "lib") suite = await headlessReplaySuite()
       else if (kind === "term" || kind === "mux") {
         ensureSourceSuiteEnvironment()
-        suite = trustedReplaySuite()
+        suite = await trustedReplaySuite()
       } else throw new Error(`Stored run subject kind ${JSON.stringify(kind)} is not lib, term or mux`)
       installRetainedPixelSource(join(dirname(input), "artifacts"))
       inputs.push({ input, report: await shadowStoredRun(input, suite) })

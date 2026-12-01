@@ -297,19 +297,19 @@ function writeEvidence(
   )
 }
 
-export function generateApi(
+export async function generateApi(
   outDir?: string,
   options: {
     contentDir?: string
     /** The hourly working run to show beside reviewed answers; undefined reads TERMINFO_SITE_WORKING_RUNS_DIR. */
     working?: LoadedWorkingRun | null
   } = {},
-): {
+): Promise<{
   dataPath: string
   fileCount: number
   fileLimit: number
   fileHeadroom: number
-} {
+}> {
   // Tests pass a checked-in content root (#30764); the site always uses the repository's own content/.
   const resultsDir = options.contentDir ?? contentDir
   const featuresJson = loadFeaturesJson()
@@ -321,7 +321,7 @@ export function generateApi(
   const setups = classifyProjectionSetups(projection)
   // The internal preview's hourly raw view: read beside the accepted projection, never folded into it, so every
   // accepted field below is byte-identical with or without it, and an unset variable emits no `working` key at all.
-  const working = options.working === undefined ? siteWorkingRun() : options.working
+  const working = options.working === undefined ? await siteWorkingRun() : options.working
   const workingView = working ? composeWorkingView(projection, reviewed, working) : null
   const runDocuments = new Map<string, Buffer>()
   // #37341 D6 (@cto 97ba8eea): the API lists the public catalogue, as every public page does; the nine environment
@@ -509,7 +509,7 @@ export function generateApi(
 
 // Allow standalone execution
 if (import.meta.main) {
-  const { dataPath } = generateApi()
+  const { dataPath } = await generateApi()
   const data = JSON.parse(readFileSync(dataPath, "utf-8")) as {
     contexts: Record<string, unknown>
     features: Record<string, unknown>

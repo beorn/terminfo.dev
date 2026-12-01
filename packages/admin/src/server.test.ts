@@ -254,7 +254,7 @@ it.each([
     }
     fixtures.receipt = { manifest, collectorRevision: manifest.sourceRevision }
     fixtures.raw = JSON.stringify(run)
-    vi.spyOn(collection, "writeCollectedRun").mockReturnValue({
+    vi.spyOn(collection, "writeCollectedRun").mockResolvedValue({
       retained: join(fixtures.home!, "private.draft.json"),
       placed: join(fixtures.home!, "placed.json"),
     })
@@ -377,7 +377,7 @@ it.each([
         const place = vi.spyOn(placement, "placeCheckedRun").mockImplementation(() => {
           throw new Error("placement reached")
         })
-        expect(() => collection.writeCollectedRun(run, response)).toThrow("placement reached")
+        await expect(collection.writeCollectedRun(run, response)).rejects.toThrow("placement reached")
         const saved = place.mock.calls[0]![0]
         expect(JSON.parse(readFileSync(saved, "utf8"))).not.toHaveProperty("sealedAt")
         expect(place).toHaveBeenCalledWith(saved, manifest, undefined, undefined)

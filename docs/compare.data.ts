@@ -4,8 +4,8 @@ import { loadProbes } from "./data/load-probes"
 declare const data: ReturnType<typeof load>
 export { data }
 
-function load() {
-  const terminals = comparisonTerminals(loadProbes())
+async function load() {
+  const terminals = comparisonTerminals(await loadProbes())
   const byKey = new Map(terminals.map((terminal) => [terminal.key, terminal]))
   const routes = Object.fromEntries(
     terminals.map((left) => [

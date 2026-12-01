@@ -20,8 +20,8 @@ interface BaselineMeta {
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
+  async paths() {
+    const data = await loadProbes()
     const featuresMeta = loadFeatures(contentDir)
 
     // Load baselines.json
@@ -45,7 +45,7 @@ export default {
       platforms: b.platforms ?? [],
     }))
 
-    const allAnalysis = loadAnalysis()
+    const allAnalysis = await loadAnalysis()
 
     return Object.entries(baselines).map(([id, bl]) => {
       // Get feature IDs in this baseline

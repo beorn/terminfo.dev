@@ -1013,11 +1013,8 @@ async function probeDaemon(
     )
     console.log(`  Retained private development run ${retainedRun}`)
   } else {
-    retainedRun = writeCollectedRun(
-      run,
-      retained.path,
-      { kind: "term", id: appId, version },
-      options.captureBundleRoot,
+    retainedRun = (
+      await writeCollectedRun(run, retained.path, { kind: "term", id: appId, version }, options.captureBundleRoot)
     ).retained
   }
   // #30932 S2: once, for either path, from the saved private run.

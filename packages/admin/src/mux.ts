@@ -162,7 +162,7 @@ async function probeDaemon(
     const retainedRun =
       outputDirectory !== undefined
         ? retainCollectedRun(data, retained.path, intended, outputDirectory)
-        : writeCollectedRun(data, retained.path, intended).retained
+        : (await writeCollectedRun(data, retained.path, intended)).retained
     // #30932 S2: once, for either path, from the saved private run.
     await shadowCollectedRun(retainedRun)
     const mode = outputDirectory === undefined ? "written" : "retained privately"

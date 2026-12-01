@@ -27,10 +27,10 @@ export function featurePageParams(featureId: string): { category: string; id: st
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
+  async paths() {
+    const data = await loadProbes()
     const featuresMeta = loadFeatures(contentDir)
-    const allAnalysis = loadAnalysis()
+    const allAnalysis = await loadAnalysis()
 
     return data.features.map((f) => {
       const { category, id: slug } = featurePageParams(f.id)

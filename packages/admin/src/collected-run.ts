@@ -145,16 +145,16 @@ export function retainCollectedRun(
   return source
 }
 
-export function writeCollectedRun(
+export async function writeCollectedRun(
   run: Parameters<typeof saveDaemonProbeRun>[0],
   retainedResponsePath: string,
   intended?: Parameters<typeof saveDaemonProbeRun>[2],
   sourceRoot?: string,
-): { retained: string; placed: string } {
+): Promise<{ retained: string; placed: string }> {
   assertAuthoringCheckout(REPO_ROOT)
   const source = retainCollectedRun(run, retainedResponsePath, intended, undefined, sourceRoot)
   // #37245: a downgrade refuses here with the retained run kept; `terminfo place <run> --accept-downgrades` places it.
-  const destination = placeAndStage(source).destination
+  const destination = (await placeAndStage(source)).destination
   console.log(`  Written collected run ${destination}`)
   // #30932 S2: the shadow reads the private retained run, never the placed corpus copy.
   return { retained: source, placed: destination }

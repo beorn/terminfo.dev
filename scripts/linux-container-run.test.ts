@@ -2043,7 +2043,7 @@ describe("declared probe-batch timeout is one value for curl and host attach", (
 })
 
 // Raw finalization owns this decision; receipt-only tests never execute it with a valid capture.
-it.each([false, true])("writes a Linux completion receipt for captured bytes, pending=%s", (pending) => {
+it.each([false, true])("writes a Linux completion receipt for captured bytes, pending=%s", async (pending) => {
   const source = readFileSync(launcher, "utf8")
   const command = source.match(/^(?:TERMINFO_[A-Z_]+="[^\n]*\n?)+bun [^\n]*-e '[\s\S]*?^'/m)
   if (!command) throw new Error("Host Bun readback command not found")
@@ -2051,7 +2051,7 @@ it.each([false, true])("writes a Linux completion receipt for captured bytes, pe
   if (receiptStart < 0) throw new Error("Host receipt completion block not found")
   const receiptTail = source.slice(receiptStart)
   const suite = probeSuiteSnapshot()
-  const manifest = derivedSuiteManifest(suite)
+  const manifest = await derivedSuiteManifest(suite)
   const revision = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     encoding: "utf8",

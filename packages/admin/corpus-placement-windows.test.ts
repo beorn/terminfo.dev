@@ -25,8 +25,8 @@ import { placeSuiteManifest, prepareCollectedRun, writePreparedRun } from "./cor
 import { derivedSuiteManifest, probeSuiteSnapshot } from "./versions.ts"
 
 /** The publisher's factual checks and its write, without placement-checks.ts's downgrade and index checks (#37256). */
-const placeCollectedRun = (...args: Parameters<typeof prepareCollectedRun>): string =>
-  writePreparedRun(prepareCollectedRun(...args)).destination
+const placeCollectedRun = async (...args: Parameters<typeof prepareCollectedRun>): Promise<string> =>
+  writePreparedRun(await prepareCollectedRun(...args)).destination
 
 const dirs: string[] = []
 afterEach(() => {
@@ -137,7 +137,7 @@ const minttyLaunch = {
     imageVersion: "1",
   },
 }
-function fixture(app: "windows-terminal" | "alacritty" | "wezterm" | "conhost" | "mintty" = "windows-terminal") {
+async function fixture(app: "windows-terminal" | "alacritty" | "wezterm" | "conhost" | "mintty" = "windows-terminal") {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-windows-placement-"))
   dirs.push(dir)
   const content = join(dir, "content")
@@ -146,7 +146,7 @@ function fixture(app: "windows-terminal" | "alacritty" | "wezterm" | "conhost" |
   for (const name of ["probes-apps", "probes-libs", "probes-mux"]) mkdirSync(join(content, name))
   const manifestPath = join(root, "content/suites/4b01b0117e18.json")
   const historical = parseSuiteManifest(manifestPath, readFileSync(manifestPath, "utf8"))
-  const manifest = derivedSuiteManifest(probeSuiteSnapshot())
+  const manifest = await derivedSuiteManifest(probeSuiteSnapshot())
   const specimenPath = join(root, "test-fixtures/probes-apps/windows-terminal-admission-current.json")
   const bytes = readFileSync(specimenPath, "utf8")
   const parsed = parseRun(specimenPath, bytes, historical.catalogIds!, new Map([[historical.probeHash, historical]]))
@@ -253,11 +253,11 @@ function fixture(app: "windows-terminal" | "alacritty" | "wezterm" | "conhost" |
 
 // Hosted placement must reject an OS without a ratified identity source; existing receipt
 // parsing only validates that runner.os is nonempty, so an unrecognized value otherwise passes.
-test.each(["Plan9", "constructor", "toString"])("rejects hosted runner OS %s", (os) => {
-  const f = fixture()
+test.each(["Plan9", "constructor", "toString"])("rejects hosted runner OS %s", async (os) => {
+  const f = await fixture()
   f.cite(f.launch, os)
   writeFileSync(f.source, JSON.stringify(f.run))
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/runner\.os.*no ratified identity/)
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/runner\.os.*no ratified identity/)
   expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
   expect(existsSync(join(f.content, "suites"))).toBe(false)
 })
@@ -277,8 +277,8 @@ test.each([
   "shared",
   "target",
   "unknown",
-] as const)("Windows hosted placement: %s", (fault) => {
-  const f = fixture()
+] as const)("Windows hosted placement: %s", async (fault) => {
+  const f = await fixture()
   if (fault === "valid-argv" || fault === "argv-mismatch") {
     f.run.origin.appLaunch.argv = ["C:\\invoked\\wt.exe", "--token=[redacted]", "value with spaces"]
     f.cite({ ...f.launch, argv: fault === "valid-argv" ? f.run.origin.appLaunch.argv : ["C:\\different\\wt.exe"] })
@@ -301,7 +301,7 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(f.run))
   if (fault === "valid" || fault === "valid-argv") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const errors = {
       version: /identity-replies-mismatch/,
@@ -315,7 +315,7 @@ test.each([
       target: /identity-replies-mismatch/,
       unknown: /identity-replies-mismatch/,
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
     expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
@@ -325,8 +325,8 @@ test.each([
 // The retired assessor never exercised the placement preflight and its no-write guarantee.
 test.each(["valid", "wrong-da", "missing-mesa", "wrong-executable", "extra-dll"] as const)(
   "Windows Alacritty Mesa placement: %s",
-  (fault) => {
-    const f = fixture("alacritty")
+  async (fault) => {
+    const f = await fixture("alacritty")
     if (fault === "wrong-da") {
       f.run.rawReplies["collector.xtversion"] = "\x1b[?6c"
       f.run.rawReplies["device.primary-da"] = "\x1b[?6c"
@@ -343,10 +343,10 @@ test.each(["valid", "wrong-da", "missing-mesa", "wrong-executable", "extra-dll"]
     }
     writeFileSync(f.source, JSON.stringify(f.run))
     if (fault === "valid") {
-      expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+      expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
     } else {
       const error = fault === "extra-dll" ? /not exactly the Mesa3D set opengl32\.dll/ : /identity-replies-mismatch/
-      expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+      await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(error)
       expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
       expect(existsSync(join(f.content, "suites"))).toBe(false)
     }
@@ -366,8 +366,8 @@ test.each([
   "wrong-artifact-kind",
   "version-mismatch",
   "missing-receipt",
-] as const)("Windows WezTerm hosted placement: %s", (fault) => {
-  const f = fixture("wezterm")
+] as const)("Windows WezTerm hosted placement: %s", async (fault) => {
+  const f = await fixture("wezterm")
   if (fault === "wrong-da") {
     f.run.rawReplies["collector.xtversion"] = "\x1b[?65;4;6;18;22;52c\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\"
     f.run.rawReplies["device.primary-da"] = "\x1b[?65;4;6;18;22;52c"
@@ -403,10 +403,10 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(f.run))
   if (fault === "valid") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const error = fault === "missing-receipt" ? /requires a cited github-hosted-runner/ : /identity-replies-mismatch/
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(error)
     expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
@@ -425,8 +425,8 @@ test.each([
   "version-mismatch",
   "non-windows-os",
   "missing-receipt",
-] as const)("Windows conhost hosted placement: %s", (fault) => {
-  const f = fixture("conhost")
+] as const)("Windows conhost hosted placement: %s", async (fault) => {
+  const f = await fixture("conhost")
   if (fault === "wrong-da") {
     f.run.rawReplies["collector.xtversion"] = "\x1b[?62;1;2c"
     f.run.rawReplies["device.primary-da"] = "\x1b[?62;1;2c"
@@ -463,7 +463,7 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(f.run))
   if (fault === "valid") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const error =
       fault === "missing-receipt"
@@ -471,7 +471,7 @@ test.each([
         : fault === "image-mismatch"
           ? /preinstalled-exe sourceArtifact image.*does not match runner image/
           : /identity-replies-mismatch/
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(error)
     expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
@@ -492,8 +492,8 @@ test.each([
   "version-mismatch",
   "non-windows-os",
   "missing-receipt",
-] as const)("Windows mintty hosted placement: %s", (fault) => {
-  const f = fixture("mintty")
+] as const)("Windows mintty hosted placement: %s", async (fault) => {
+  const f = await fixture("mintty")
   if (fault === "wrong-da") {
     f.run.rawReplies["collector.xtversion"] = "\x1b[?1;2c\x1bP>|mintty 3.8.3\x1b\\"
     f.run.rawReplies["device.primary-da"] = "\x1b[?1;2c"
@@ -536,7 +536,7 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(f.run))
   if (fault === "valid") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const error =
       fault === "missing-receipt"
@@ -544,7 +544,7 @@ test.each([
         : fault === "image-mismatch"
           ? /preinstalled-exe sourceArtifact image.*does not match runner image/
           : /identity-replies-mismatch/
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(error)
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(error)
     expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
@@ -552,25 +552,33 @@ test.each([
 
 // 33109 (@cto 0e10dc13): the suite command writes through placement's own writer. Before it no row wrote a suite
 // manifest without a run, so nothing showed the two writes agree byte for byte or that a rerun is safe.
-test("the suite command after a placement at the same suite is the identical no-op", () => {
-  const f = fixture()
+test("the suite command after a placement at the same suite is the identical no-op", async () => {
+  const f = await fixture()
   writeFileSync(f.source, JSON.stringify(f.run))
-  placeCollectedRun(f.source, f.manifest, f.content)
+  await placeCollectedRun(f.source, f.manifest, f.content)
   const path = join(f.content, "suites", `${f.manifest.probeHash}.json`)
   const placed = readFileSync(path)
-  expect(placeSuiteManifest(f.content)).toMatchObject({ suiteId: f.manifest.probeHash, path, outcome: "existing" })
+  expect(await placeSuiteManifest(f.content)).toMatchObject({
+    suiteId: f.manifest.probeHash,
+    path,
+    outcome: "existing",
+  })
   expect(readFileSync(path)).toEqual(placed)
 })
 
-test("the suite command writes once, reruns as a no-op, and refuses different bytes under the same id", () => {
-  const f = fixture()
-  const first = placeSuiteManifest(f.content)
+test("the suite command writes once, reruns as a no-op, and refuses different bytes under the same id", async () => {
+  const f = await fixture()
+  const first = await placeSuiteManifest(f.content)
   expect(first).toMatchObject({ suiteId: f.manifest.probeHash, outcome: "created" })
   const bytes = readFileSync(first.path)
-  expect(placeSuiteManifest(f.content).outcome).toBe("existing")
+  expect((await placeSuiteManifest(f.content)).outcome).toBe("existing")
   writeFileSync(first.path, `${bytes.toString("utf8")} `)
-  expect(() => placeSuiteManifest(f.content)).toThrow(/Refusing to overwrite a different collection suite manifest/)
+  await expect(placeSuiteManifest(f.content)).rejects.toThrow(
+    /Refusing to overwrite a different collection suite manifest/,
+  )
   // A placement at that suite meets the same refusal, so the two writers cannot disagree silently.
   writeFileSync(f.source, JSON.stringify(f.run))
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/different collection suite manifest/)
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
+    /different collection suite manifest/,
+  )
 })
