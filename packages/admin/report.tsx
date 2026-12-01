@@ -77,6 +77,15 @@ function CurrentSummary({ column }: { column: CurrentColumn }): React.ReactEleme
       </Text>
       <Text color="$muted">context {column.contextKey}</Text>
       <Text>Contributing runs: {view.contributingRunIds.join(", ") || "none; no emitted evidence"}</Text>
+      {[
+        ...new Set(
+          Object.values(view.cells).flatMap((cell) => (cell.runtimeComparison ? [cell.runtimeComparison.detail] : [])),
+        ),
+      ].map((detail) => (
+        <Text key={detail} color="$muted">
+          {detail}
+        </Text>
+      ))}
       <Text>
         {currentSupportedShare(view)} · {currentCoverageSentence(view, view.catalogIds)} · {undecidedSplit(view.counts)}
         {(view.counts["app-only"] ?? 0) > 0 ? ` · ${view.counts["app-only"]} app only` : ""} ·{" "}
@@ -183,12 +192,19 @@ export function CensusReport({
           const replyFailure = cell?.result.tests.find((test) => test.replyFailure !== undefined)?.replyFailure
           const replyFailureNote =
             replyFailure !== undefined ? replyFailureSentence(id, replyFailure, cell?.origin.runId) : undefined
+          const comparison = cell?.sourceComparison
+          const sourceNote =
+            comparison === undefined
+              ? undefined
+              : `${comparison.state === "current" ? "Current source" : comparison.state === "changed" ? "Source changed" : "Source comparison unknown"}: ${comparison.reason}`
           const note =
             cell?.appOnly !== undefined
               ? `App only: ${cell.appOnly.reason}`
               : isEnvironmentGroup(id) && cell?.result.status === "probe-todo"
                 ? ENVIRONMENT_GROUP_NOTE
-                : [conflict, cell?.result.reason, replyFailureNote].filter((value) => value !== undefined).join("; ")
+                : [conflict, cell?.result.reason, replyFailureNote, sourceNote]
+                    .filter((value) => value !== undefined)
+                    .join("; ")
           if (!note) {
             return []
           }

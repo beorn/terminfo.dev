@@ -500,6 +500,9 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     expect(selected.error).toBeUndefined()
     expect(selected.status, selected.stdout + selected.stderr).toBe(0)
     const plain = selected.stdout.replace(/\x1b\[[0-9;]*m/g, "")
+    // Whole-suite equality alone cannot establish historical execution or interpreter identity.
+    expect(plain).toContain("Source comparison unknown")
+    expect(plain).toContain("Collector runtime: unknown (not recorded)")
     const contexts = [...plain.matchAll(/(C\d+): term:kitty 0\.46\.2 — run (reviewed-kitty(?:-inconclusive)?)/g)]
     expect(contexts).toHaveLength(2)
     const labelFor = (runId: string) => contexts.find((match) => match[2] === runId)?.[1]
@@ -562,7 +565,8 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     const first = baseline()
     expect(first.status, first.stderr).toBe(0)
     expect(first.stdout).toContain("Not a pass, not an admission")
-    expect(first.stdout).toContain("kitty/macos | measured-unpublished")
+    expect(first.stdout).toContain("source-unknown")
+    expect(first.stdout).toContain("kitty/macos | source-unknown")
     expect(first.stdout).toContain("baseline/unreviewed")
     expect(first.stdout).toContain("no pass")
     expect(first.stdout).toContain("baseline-kitty")
@@ -875,7 +879,8 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
       spawnSync(process.execPath, [join(root, "run.ts")], { cwd: root, encoding: "utf8", timeout: 15_000 })
     const published = scoreboard()
     expect(published.status, published.stderr).toBe(0)
-    expect(published.stdout).toContain("kitty/macos | published")
+    expect(published.stdout).toContain("kitty/macos | source-unknown")
+    expect(published.stdout).toContain("reviewed-pass; publication proven")
     expect(published.stdout).toContain("feature results 5: supported=5")
     // A pass can point directly to stored bytes; matching provenance still identifies the selected run.
     const storedPass = passPath("stored-pass", snapshot.probeHash, runPath)
@@ -886,7 +891,8 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     })
     expect(storedReport.status, storedReport.stderr).toBe(0)
     const storedRow = storedReport.stdout.split("\n").find((line) => line.startsWith("| kitty/macos |"))
-    expect(storedRow).toContain("| published | stored-pass |")
+    expect(storedRow).toContain("| source-unknown | stored-pass |")
+    expect(storedRow).toContain("reviewed-pass; publication proven")
     expect(storedRow).toContain(runPath)
     expect(storedRow).toContain(createHash("sha256").update(completeBytes).digest("hex"))
     const featuresPath = join(root, "content", "features.json")
@@ -894,7 +900,8 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     writeFileSync(featuresPath, `${featuresBytes}\n`)
     const dirty = scoreboard()
     expect(dirty.status, dirty.stderr).toBe(0)
-    expect(dirty.stdout).toContain("kitty/macos | measured-unpublished")
+    expect(dirty.stdout).toContain("kitty/macos | source-unknown")
+    expect(dirty.stdout).toContain("reviewed-pass-awaiting-publish")
     expect(dirty.stdout).toContain("content differs from HEAD")
     writeFileSync(featuresPath, featuresBytes)
 
@@ -924,7 +931,8 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     const mixed = scoreboard()
     expect(mixed.status, mixed.stderr).toBe(0)
     const mixedRow = mixed.stdout.split("\n").find((line) => line.startsWith("| kitty/macos |"))
-    expect(mixedRow).toContain("measured-unpublished")
+    expect(mixedRow).toContain("source-unknown")
+    expect(mixedRow).toContain("reviewed-fail; recorded FAIL/TODO remains")
     expect(mixedRow).toContain("reviewed-kitty-inconclusive")
     expect(mixedRow).toContain("supported=5")
     expect(mixedRow).toContain("supported=1")
@@ -938,11 +946,12 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     })
     expect(mixedReport.status, mixedReport.stderr).toBe(0)
     const mixedPassRow = mixedReport.stdout.split("\n").find((line) => line.startsWith("| kitty/macos |"))
-    expect(mixedPassRow).toContain("| measured-unpublished |")
+    expect(mixedPassRow).toContain("| source-unknown |")
+    expect(mixedPassRow).toContain("reviewed-fail; recorded FAIL/TODO remains")
     expect(mixedPassRow).toContain("probe-invalid=2")
     expect(mixedPassRow).toContain("supported=5")
 
-    // The canonical reader owns suiteRelation; the view must retain an older selected configuration as stale.
+    // Older-suite provenance is retained, while absent execution facts remain unknown.
     const oldSuite = "bbbbbbbbbbbb"
     writeFileSync(
       join(root, "content", "suites", `${oldSuite}.json`),
@@ -983,7 +992,7 @@ test("report renders reviewed outcomes, failures and missing cells", async () =>
     const stale = scoreboard()
     expect(stale.status, stale.stderr).toBe(0)
     const staleRow = stale.stdout.split("\n").find((line) => line.startsWith("| kitty/macos |"))
-    expect(staleRow).toContain("| stale |")
+    expect(staleRow).toContain("| source-unknown |")
     expect(staleRow).toContain("older-kitty")
     expect(staleRow).toContain(`older suite ${oldSuite}`)
     expect(staleRow).toContain("reviewed-kitty-inconclusive")

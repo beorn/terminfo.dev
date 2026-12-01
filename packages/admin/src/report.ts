@@ -16,7 +16,6 @@ import {
 import { loadCurrentResults } from "../../../docs/data/current-results.ts"
 import { originalRunFor, type SelectedAttemptInput } from "../../../docs/data/selected-results.ts"
 import { fullContextCensus } from "../../../docs/data/full-census.ts"
-import { isStaleRelation } from "../../../docs/data/release-scope.ts"
 import { readExplicitSuiteTarget, readSuiteManifestFile } from "../suite-manifest.ts"
 import { retainedSuiteManifestPath } from "../suite-retention.ts"
 import { loadRawCapture } from "../raw-capture.ts"
@@ -269,13 +268,16 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
       const publication = provenLive
         ? `selected at ${head}, live proven`
         : `selected at ${head}, live unproven (origin/live ${live ?? "absent"}${dirtyContent ? "; content differs from HEAD" : ""})`
-      const contribution = Object.values(summary.cells).filter((cell) => cell.origin.runId === runId).length
+      const contributedCells = Object.values(summary.cells).filter((cell) => cell.origin.runId === runId)
+      const contribution = contributedCells.length
       const detail = `${publication}; contributes ${contribution} cells to ${summary.contextKey}; original run ${selected.complete ? (provenLive ? "reviewed-pass; publication proven" : "reviewed-pass-awaiting-publish") : "reviewed-fail; recorded FAIL/TODO remains"}`
-      const state = isStaleRelation(selected.suiteRelation)
+      const state = contributedCells.some((cell) => cell.sourceComparison?.state === "changed")
         ? "stale"
-        : provenLive && selected.complete
-          ? "published"
-          : "measured-unpublished"
+        : contributedCells.some((cell) => cell.sourceComparison?.state !== "current")
+          ? "source-unknown"
+          : provenLive && selected.complete
+            ? "published"
+            : "measured-unpublished"
       const matching =
         rows.get(context.context)?.filter((row) => row.runId === selected.runId && row.sha256 === selected.sha256) ?? []
       if (matching.length > 0) {
@@ -332,9 +334,11 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
     const state = latest.selected
       ? selectedStates.includes("stale")
         ? "stale"
-        : selectedStates.every((value) => value === "published")
-          ? "published"
-          : "measured-unpublished"
+        : selectedStates.includes("source-unknown")
+          ? "source-unknown"
+          : selectedStates.every((value) => value === "published")
+            ? "published"
+            : "measured-unpublished"
       : latest.state
     lines.push(
       `| ${context.context} | ${state} | ${escape(latest.pass)} | ${escape(`${latest.runId} ${latest.suite}`)} | ${escape(`${latest.counts}; ${latest.detail}; ${latest.source}; sha256=${latest.sha256}`)}${sources
