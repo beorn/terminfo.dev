@@ -6682,14 +6682,25 @@ async function retainsSameCallbackFrames(sourceFormat: "png" | "xwd", context: T
   const expected = { manifest, sourceRevision, subject: draft.subject }
   expect(readProbeCapture(finalRoot, source, expected).files.length).toBeGreaterThan(1)
   const beforeOffline = writes.length
-  const replayed = await withFakeTimers(() =>
-    runEraseReplay(context, {
-      directory: finalRoot,
-      source,
-      expected,
-      featureId: "sgr.blink",
-    }),
-  )
+  // Derive the real declaration before the fake clock: native build I/O schedules the replay's
+  // first timer after runAllTimersAsync has already found an empty timer queue.
+  const currentManifest = await derivedSuiteManifest()
+  const declaration = vi
+    .spyOn(await import("../../../admin/versions.ts"), "derivedSuiteManifest")
+    .mockResolvedValue(currentManifest)
+  let replayed: Awaited<ReturnType<typeof runEraseReplay>>
+  try {
+    replayed = await withFakeTimers(() =>
+      runEraseReplay(context, {
+        directory: finalRoot,
+        source,
+        expected,
+        featureId: "sgr.blink",
+      }),
+    )
+  } finally {
+    declaration.mockRestore()
+  }
   expect(replayed.assertions).toHaveLength(2)
   expect(structuredClone(replayed)).toEqual(replayed)
   const live = batch.results.find(({ featureId }) => featureId === "sgr.blink")!
