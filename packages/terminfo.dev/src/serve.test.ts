@@ -402,8 +402,12 @@ it.each(["tmux", "screen", "darwin-screen"])(
     const unified=await import("./packages/terminfo.dev/src/probes/unified.ts")
     const tty=await import("./packages/terminfo.dev/src/tty.ts")
     const owned=await import("./packages/terminfo.dev/src/owned-terminal.ts")
-    const hash="a".repeat(12),revision="b".repeat(40)
-    globalThis.__TERMINFO_BUNDLED_SUITE__={manifest: { schemaVersion: 4, catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(), probeHash:hash,probes: { term:unified.ALL_PROBES.map(p=>p.id).sort(),mux:unified.ALL_PROBES.map(p=>p.id).sort(),lib:[]}},collectorRevision:revision}
+    // The real manifest makes the decoder check execution against the captured subject kind.
+    // The old fixture omitted those declarations, hiding terminal digests on mux runs.
+    const {derivedSuiteManifest,probeSuiteSnapshot}=await import("./packages/admin/versions.ts")
+    const manifest=await derivedSuiteManifest(probeSuiteSnapshot(process.cwd()),process.cwd())
+    const hash=manifest.probeHash,revision="b".repeat(40)
+    globalThis.__TERMINFO_BUNDLED_SUITE__={manifest,collectorRevision:revision}
     const darwin=process.env.TERMINFO_TEST_MUX==="darwin-screen"
     const mux=darwin?"screen":process.env.TERMINFO_TEST_MUX, version=mux==="screen"?(darwin?"4.00.03":"4.09.01"):"3.6"
     if(darwin)Object.defineProperty(process,"platform",{value:"darwin"})
@@ -528,6 +532,7 @@ it.each(["tmux", "screen", "darwin-screen"])(
     if(darwin){
       preflightOnly=true;writeFileSync(path,JSON.stringify(outerApp.provenance))
       const outer=await collect()
+      assert.equal(decodeCollectorDraft("outer terminal fixture",JSON.stringify(outer),manifest,revision).kind,"captured")
       assert.deepEqual(JSON.parse(outer.rawReplies["collector.preflightIdentity"]),{...preflight,launchRunId:"a".repeat(32)})
       // F2: collect through serve.ts's own record construction and read what the collector persists, so
       // deleting the assignment at serve.ts:1319 fails here instead of leaving a helper test green.

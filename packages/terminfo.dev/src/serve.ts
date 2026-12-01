@@ -782,9 +782,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   })
   let selectedIds = [...(options.ids ?? manifest.probes.term)]
   recordCollectorSelection(draft, selectedIds)
-  // Source and compiled collectors retain the same source-derived facts before any probe callback.
-  const digests = await collectorProbeDigests(SOURCE_ROOT, options.intendedSubject?.kind ?? "term")
-  draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
   draft.rawReplies[COLLECTOR_RUNTIME_KEY] = collectorRuntimeReply()
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })
@@ -887,6 +884,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         )
       : undefined
     if (muxSubject && !outerApp?.provenance) throw new Error("Mux runtime provenance lacks outer app provenance")
+    // Bind execution to the captured subject, which daemon callers learn from provenance.
+    // Source and compiled collectors retain these facts before any probe callback.
+    const digests = await collectorProbeDigests(SOURCE_ROOT, muxSubject ? "mux" : "term")
+    draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
     const colourControl =
       muxSubject && outerApp?.provenance
         ? {
