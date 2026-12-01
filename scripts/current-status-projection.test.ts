@@ -1458,11 +1458,13 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
   expect(current?.run.probeHash).toBe(differentSuite ? "new-suite" : "old-suite")
   expect(current?.result).toBe(differentSuite ? newer.results?.[0] : older.results?.[0])
   expect(current?.sourceComparison).toMatchObject({ state: "current" })
-  if (differentSuite)
+  if (differentSuite) {
     expect(lines).toContain(
       `current-output ${featureId}: cannot reuse methods from historical-visual across suites; external resources not recorded`,
     )
-  else expect(lines).toEqual([])
+  } else {
+    expect(lines).toEqual([])
+  }
   expect(JSON.stringify([older, newer])).toBe(original)
 })
 
