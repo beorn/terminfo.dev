@@ -111,9 +111,9 @@ describe("publicFeatureIds", () => {
 })
 
 describe("every public reader of the catalogue lists the public ids only", () => {
-  it("loadFullProbes: features, categories, featureDescriptions, results, notes and baselines", () => {
+  it("loadFullProbes: features, categories, featureDescriptions, results, notes and baselines", async () => {
     const selected = publishOne()
-    const data = loadFullProbes()
+    const data = await loadFullProbes()
     expect.soft(data.features.map((feature) => feature.id)).toEqual(shownIds.toSorted((a, b) => a.localeCompare(b)))
     expect
       .soft(

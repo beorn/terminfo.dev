@@ -209,7 +209,7 @@ const WRITING = "2026-11-02T21-34-03-594Z-2d0bc819ffc1"
  * @dev/11 measured the red arm from the outside; this keeps it from being refactored away.
  */
 describe("the retained-bytes check fails loudly on altered bytes (#34927 red arm)", () => {
-  it("names the artifact whose bytes no longer hash to the ref that cites it", () => {
+  it("names the artifact whose bytes no longer hash to the ref that cites it", async () => {
     // Its own bounded root: this test rewrites bytes on disk, so it must not share a root another test reads.
     const bounded = boundedContentRoot(["ghostty", "macos"])
     const runFiles = join(bounded, "probes-apps")
@@ -231,7 +231,7 @@ describe("the retained-bytes check fails loudly on altered bytes (#34927 red arm
     const printed = vi.spyOn(console, "error").mockImplementation(() => {})
     let thrown: unknown
     try {
-      loadSelectedCorpus(bounded)
+      await loadSelectedCorpus(bounded)
     } catch (error) {
       thrown = error
     } finally {
@@ -568,7 +568,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       // A newly placed Mac corpus may supply a reviewed peer; it must never attach the Linux context.
       const mac = apps.find((context) => context.contextKey.includes('"macos"'))!
       expect(mac.reviewedContextKey).not.toBeNull()
-      expect(loadCurrentResults(bounded).projection.contexts[mac.reviewedContextKey!]?.subject).toMatchObject({
+      expect((await loadCurrentResults(bounded)).projection.contexts[mac.reviewedContextKey!]?.subject).toMatchObject({
         kind: "term",
         id: "ghostty",
         os: "macos",
@@ -742,15 +742,15 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       await collection(older.parent, PARTIAL)
       run(older.parent, WRITING, undefined, false)
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", older.parent)
-      const acceptedCounts = () =>
+      const acceptedCounts = async () =>
         JSON.stringify(
-          Object.entries(loadCurrentResults(bounded).projection.contexts).map(([key, context]) => [
+          Object.entries((await loadCurrentResults(bounded)).projection.contexts).map(([key, context]) => [
             key,
             context.counts,
             context.score,
           ]),
         )
-      const accepted = acceptedCounts()
+      const accepted = await acceptedCounts()
       const page = await loadFullProjectData()
       const { client, workingHistoryPayload } = await loadClientProbesWithHistory()
       const history = workingHistoryPayload?.workingHistory
@@ -766,7 +766,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
           (entry) => Object.keys(entry.contexts[0]?.states ?? {}).length === 273,
         ),
       ).toBe(true)
-      expect(acceptedCounts()).toBe(accepted)
+      expect(await acceptedCounts()).toBe(accepted)
 
       // A new collection completing mid-build belongs to the next build, not only some pages.
       await collection(older.parent, WRITING)
@@ -807,7 +807,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     async (failure) => {
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
       const placed = vi.spyOn(console, "error").mockImplementation(() => {})
-      const base = loadCurrentResults(liveContentRoot()).projection
+      const base = (await loadCurrentResults(liveContentRoot())).projection
       const vtermEntry = [...compatibilitySubjects(base, liveContentRoot()).values()].find(
         (candidate) => candidate.selected.subject?.id === "vterm",
       )!
@@ -840,7 +840,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       await collection(historyParent, PARTIAL)
       const resultsSpy = vi
         .spyOn(currentResults, "loadCurrentResults")
-        .mockReturnValue({ projection: brokenProjection })
+        .mockResolvedValue({ projection: brokenProjection })
       try {
         await expect(
           siteWorkingHistory(liveContentRoot(), { TERMINFO_SITE_WORKING_RUNS_DIR: historyParent }),
@@ -883,7 +883,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       vi.stubEnv("TERMINFO_SITE_WORKING_RUNS_DIR", undefined)
       const publicPage = await loadClientProbes()
       expect(publicPage).not.toHaveProperty("workingOriginals")
-      const expected = loadFullProbes().selected.history
+      const expected = (await loadFullProbes()).selected.history
       expect(
         Object.values(expected)
           .flat()
@@ -1357,7 +1357,7 @@ describe("raw cells never enter an accepted rollup (requirement 3)", () => {
   })
   it("leaves the accepted projection and every accepted api/v3 field unchanged when a working run is added", async () => {
     const contentDir = join(import.meta.dirname, "..", "content")
-    const { projection } = loadCurrentResults(contentDir)
+    const { projection } = await loadCurrentResults(contentDir)
     const compat = compatibilitySubjects(projection, contentDir)
     const entry = [...compat.values()].find((candidate) => Object.keys(candidate.selected.cells).length >= 2)
     if (!entry?.selected.subject) throw new Error("fixture has no reviewed context with two cells")

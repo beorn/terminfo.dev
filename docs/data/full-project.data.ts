@@ -73,7 +73,7 @@ function catalogIdsInDisplayOrder(): string[] {
 
 export async function loadFullProjectData(): Promise<FullProjectData> {
   const requiredSuiteId = probeHash()
-  const projection = loadCurrentResults(contentDir).projection
+  const projection = (await loadCurrentResults(contentDir)).projection
   const candidates: ContextCandidate[] = Object.entries(projection.contexts).flatMap(([key, selected]) => {
     const candidate = candidateFromSelected(key, selected, statesFor(projection, key), projection)
     return candidate ? [candidate] : []
@@ -124,7 +124,7 @@ export async function loadFullProjectData(): Promise<FullProjectData> {
 
 export default {
   async load(): Promise<FullProjectData> {
-    return loadFullProjectData()
+    return await loadFullProjectData()
   },
 }
 

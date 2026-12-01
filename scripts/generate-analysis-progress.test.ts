@@ -120,7 +120,7 @@ describe("generate-analysis progress reporting (#38708)", () => {
     )
   })
 
-  it("reports every generateAnalysis phase with counts and emits periodic progress lines", () => {
+  it("reports every generateAnalysis phase with counts and emits periodic progress lines", async () => {
     seedOneContextFixture()
     let clock = 0
     const lines: string[] = []
@@ -135,7 +135,7 @@ describe("generate-analysis progress reporting (#38708)", () => {
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
-      generateAnalysis(progress)
+      await generateAnalysis(progress)
     } finally {
       warnSpy.mockRestore()
     }

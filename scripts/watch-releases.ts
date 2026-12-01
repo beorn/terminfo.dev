@@ -341,7 +341,7 @@ async function main() {
   if (jsonOutput && updateMode) throw new Error("--json and --update cannot be combined")
   const policy = latestMode ? "latest" : "monthly"
   const cutoff = latestMode ? runAt : calendarMonthCutoff(runAt)
-  const projection = loadCurrentResults(contentDir).projection
+  const projection = (await loadCurrentResults(contentDir)).projection
   const currentSubjects = compatibilitySubjects(projection, contentDir)
 
   const results: ReleaseResult[] = []

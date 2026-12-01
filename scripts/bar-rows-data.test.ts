@@ -12,7 +12,7 @@ import { RESULT_CATEGORIES, categoryIds, categoryIdsWithin } from "../docs/data/
 import { currentCoverageSentence, testedOfGraded } from "../docs/data/release-scope.ts"
 import { scoredFeatureIds } from "@terminfo/probe-defs"
 
-const data = loadFullProbes()
+const data = await loadFullProbes()
 const subject = (key: string) => data.selectedByBackend[key]!.selected.subject!
 
 describe("bar row names (#37761 items 2-4)", () => {

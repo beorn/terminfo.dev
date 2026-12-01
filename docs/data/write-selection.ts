@@ -6,7 +6,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { loadFeatures } from "@terminfo/catalog"
 import { parseJsonStrict, type LoadedRun } from "@terminfo/run-parser"
-import { probeHash } from "../../packages/admin/versions.ts"
+import { derivedSuiteManifest } from "../../packages/admin/versions.ts"
 import { CONTENT_DIR } from "../../packages/admin/corpus-placement.ts"
 import { loadRawCapture, loadRawCaptureWithManifest, UntrustedSuiteError } from "../../packages/admin/raw-capture.ts"
 import { retainedSuiteManifestPath } from "../../packages/admin/suite-retention.ts"
@@ -349,7 +349,11 @@ export async function writeSelection(options: {
     options.workingRuns.map((path) => readWorkingRun(path, options.content, root, catalog)),
   )
   const loaded = reads.map((read) => read.run)
-  const projection = loadSelectedResults(options.content, probeHash(), { workingRuns: loaded })
+  const currentManifest = await derivedSuiteManifest()
+  const projection = loadSelectedResults(options.content, currentManifest.probeHash, {
+    workingRuns: loaded,
+    currentManifest,
+  })
   const document = selectionFile(projection, new Set(loaded.map((run) => run.runId)), options.content)
   const subjects = compatibilitySubjects(projection, options.content)
   const aside = options.aside === undefined ? new Set<string>() : readAsideRows(options.aside)
@@ -385,7 +389,8 @@ export async function runReads(options: {
 }): Promise<Record<string, RunRead>> {
   const catalog = Object.keys(loadFeatures(options.content))
   const root = resolve(options.content, "..")
-  const currentProbeHash = probeHash()
+  const currentManifest = await derivedSuiteManifest()
+  const currentProbeHash = currentManifest.probeHash
   const declared = loadDeclaredUntestable(options.content)
   const out: Record<string, RunRead> = {}
   for (const run of options.runs) {
@@ -404,6 +409,7 @@ export async function runReads(options: {
       catalog,
       {
         currentProbeHash,
+        currentManifest,
         workingRuns: reads.map((read) => read.run),
         // A declared row must match a cell in the projection, so only the rows for the subjects this run measured apply.
         declared: declared.filter((row) =>

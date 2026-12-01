@@ -1732,6 +1732,7 @@ export function createArtifactReader(
 export interface ProjectionInputs {
   contentDir: string
   currentProbeHash: string
+  currentManifest?: ProbeSuiteManifest
   runs: ProjectionRun[]
   catalog: string[]
   textSnapshots: Map<string, Uint8Array>
@@ -1749,7 +1750,7 @@ export interface ProjectionInputs {
 export function loadProjectionInputs(
   contentDir: string,
   currentProbeHash: string,
-  options: { progress?: AnalysisProgressReporter } = {},
+  options: { progress?: AnalysisProgressReporter; currentManifest?: ProbeSuiteManifest } = {},
 ): ProjectionInputs {
   const featuresPath = join(contentDir, "features.json")
   if (!existsSync(featuresPath)) fail(featuresPath, "missing required catalog")
@@ -1806,6 +1807,7 @@ export function loadProjectionInputs(
   return {
     contentDir,
     currentProbeHash,
+    currentManifest: options.currentManifest,
     runs,
     catalog,
     textSnapshots,
@@ -1820,6 +1822,7 @@ export function loadProjectionInputs(
 export function projectSelectedResults(
   inputs: ProjectionInputs,
   options: {
+    collectorRuntimeTarget?: CollectorRuntimeTarget
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]
     progress?: AnalysisProgressReporter
@@ -1831,6 +1834,8 @@ export function projectSelectedResults(
     inputs.catalog,
     {
       currentProbeHash: inputs.currentProbeHash,
+      currentManifest: inputs.currentManifest,
+      collectorRuntimeTarget: options.collectorRuntimeTarget,
       textSnapshots: inputs.textSnapshots,
       workingRuns: options.workingRuns,
       workingAttempts: options.workingAttempts,
@@ -1849,6 +1854,8 @@ export function loadSelectedResults(
   contentDir: string,
   currentProbeHash: string,
   options: {
+    currentManifest?: ProbeSuiteManifest
+    collectorRuntimeTarget?: CollectorRuntimeTarget
     artifactDir?: string
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]

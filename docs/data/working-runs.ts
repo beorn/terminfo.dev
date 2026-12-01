@@ -635,7 +635,7 @@ export async function siteWorkingView(
 ): Promise<WorkingView | null> {
   const working = await siteWorkingRun(env)
   if (working === null) return null
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   return composeWorkingView(projection, compatibilitySubjects(projection, contentDir), working)
 }
 
@@ -803,7 +803,7 @@ export async function siteWorkingHistory(
       gaps.push({ engine: context.context, status: "unavailable", reason: `${appDir}: ${error.message}` })
     }
   }
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const reviewed = compatibilitySubjects(projection, contentDir)
   const earlier = new Map<string, WorkingView>()
   const runtimeReceipts = new Map<string, Map<string, string | undefined>>()

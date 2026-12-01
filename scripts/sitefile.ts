@@ -633,7 +633,7 @@ async function generateLockfile() {
 
   // Reuse the site/API's reviewed context selection; filenames and advertised
   // versions are not measurements. Partial/unreviewed history stays excluded.
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const selected = [...compatibilitySubjects(projection, contentDir).values()]
   const catalogPath = path.join(contentDir, "terminals.json")
   const catalog = loadTerminals(contentDir)

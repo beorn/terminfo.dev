@@ -117,12 +117,12 @@ test.each(["terminals", "annotations", "categories"] as const)(
     vi.resetModules()
     try {
       const { loadFullProbes } = await import("../docs/data/probes.data.ts")
-      expect(() => loadFullProbes()).toThrow(`${name}.json`)
+      await expect(loadFullProbes()).rejects.toThrow(`${name}.json`)
       const invalidCatalogs = ["[]", "null", "{"]
       if (name === "terminals") invalidCatalogs.push('{"kitty":null}', '{"kitty":[]}', '{"kitty":"Kitty"}')
       for (const invalid of invalidCatalogs) {
         writeFileSync(path, invalid)
-        expect(() => loadFullProbes(), invalid).toThrow(`/content/${name}.json`)
+        await expect(loadFullProbes(), invalid).rejects.toThrow(`/content/${name}.json`)
       }
       const valid =
         name === "terminals"
@@ -139,7 +139,7 @@ test.each(["terminals", "annotations", "categories"] as const)(
             ? { "kitty:sgr.bold": { note: "fixture" } }
             : { ...realCategories, sgr: { ...(realCategories.sgr as Record<string, unknown>), label: "Styles" } }
       writeFileSync(path, JSON.stringify(valid))
-      const data = loadFullProbes()
+      const data = await loadFullProbes()
       if (name === "terminals") expect(data.meta).toMatchObject(valid)
       else if (name === "annotations") expect(data.annotations).toEqual(valid)
       else expect(data.categoryLabels).toMatchObject({ sgr: "Styles" })

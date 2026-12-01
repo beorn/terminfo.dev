@@ -234,7 +234,8 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
   }
   const dirtyContent = contentStatus.stdout.length > 0
   const provenLive = head === live && !dirtyContent
-  const projection = loadCurrentResults(contentDir, { workingRuns, workingAttempts: pendingAttempts }).projection
+  const projection = (await loadCurrentResults(contentDir, { workingRuns, workingAttempts: pendingAttempts }))
+    .projection
   for (const summary of Object.values(projection.contexts)) {
     for (const runId of summary.contributingRunIds) {
       // Private working inputs need factual rows, while admitted originals use the shared owner.
@@ -492,7 +493,7 @@ export async function handleReport(
     console.log(await rawScoreboard(options.scoreboard, contentDir))
     return
   }
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   // The selector has already validated this required catalog; its IDs supply the report's absent rows.
   const featureIds = Object.keys(loadFeatures(contentDir))
   console.log(await renderReport(projection, featureIds))

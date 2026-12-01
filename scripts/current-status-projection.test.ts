@@ -6,7 +6,7 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
  * @testonly none
  * @reach fs-read vendor/terminfo.dev/test-fixtures/probes-apps/** vendor/terminfo.dev/content/features.json vendor/terminfo.dev/content/suites/**
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   COLLECTOR_RUNTIME_KEY,
   collectorRuntimeReply,
@@ -18,8 +18,11 @@ import {
   rowTimingReply,
 } from "@terminfo/run-parser"
 import { NO_INPUT_ROUTE } from "../packages/probe-defs/src/helpers.ts"
-import { readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import * as versions from "../packages/admin/versions.ts"
+import { loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicCounts, publicResults } from "../docs/data/public-results.ts"
 import { selectionFile } from "../docs/data/write-selection.ts"
 import type { ProbeResult, ProbeSuiteManifest, TextQualification } from "@terminfo/probe-defs"
@@ -157,9 +160,10 @@ function sourceComparisonFixture(change: string) {
       ),
     }),
   }
+  const document = { ...raw(baseline.results!, manifest), assertions: baseline.assertions, rawReplies }
   const original = parseRun(
     "/fixture/content/probes-apps/older-source.json",
-    JSON.stringify({ ...raw(baseline.results!, manifest), assertions: baseline.assertions, rawReplies }),
+    JSON.stringify(document),
     ids,
     new Map([[before, manifest]]),
   )
@@ -181,8 +185,101 @@ function sourceComparisonFixture(change: string) {
       },
     },
   }
-  return { original, currentManifest }
+  return { original, currentManifest, manifest, document }
 }
+
+// Direct projection tests cannot prove the production reader supplies the live declaration or isolates cache targets.
+it("loads per-probe declarations once per production result cache target", async () => {
+  const { currentManifest, manifest, document } = sourceComparisonFixture("unchanged")
+  const content = mkdtempSync(join(tmpdir(), "terminfo-source-current-"))
+  const runtime = {
+    v: 1 as const,
+    name: "bun" as const,
+    version: "1.4.4",
+    revision: "abc",
+    platform: "linux",
+    arch: "x64",
+  }
+  const declaration = vi.spyOn(versions, "derivedSuiteManifest").mockResolvedValue(currentManifest as typeof manifest)
+  const snapshot = vi.spyOn(versions, "probeSuiteSnapshot").mockReturnValue({
+    ...currentManifest,
+    catalogIds: ids,
+    catalogEntrySha256: currentManifest.catalogEntrySha256!,
+    sourcePaths: [],
+  })
+  try {
+    for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(content, name))
+    writeFileSync(join(content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    writeFileSync(
+      join(content, "features.json"),
+      JSON.stringify(
+        Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              name: id,
+              slug: id.replaceAll(".", "-"),
+              body: "fixture",
+              probe: "fixture",
+              baseline: "supported",
+            },
+          ]),
+        ),
+      ),
+    )
+    writeFileSync(join(content, "suites", manifest.probeHash + ".json"), JSON.stringify(manifest))
+    writeFileSync(
+      join(content, "probes-apps", "older-source.json"),
+      JSON.stringify({
+        ...document,
+        rawReplies: { ...document.rawReplies, [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply(runtime) },
+      }),
+    )
+    const first = loadCurrentResults(content)
+    expect(loadCurrentResults(content)).toBe(first)
+    const withoutTarget = await first
+    const cell = Object.values(withoutTarget.projection.contexts)[0]!.cells[ids[0]!]!
+    expect(cell).toMatchObject({ sourceComparison: { state: "current" }, runtimeComparison: { state: "unknown" } })
+    expect(declaration).toHaveBeenCalledOnce()
+    const target = {
+      name: runtime.name,
+      version: runtime.version,
+      revision: runtime.revision,
+      platform: runtime.platform,
+      arch: runtime.arch,
+      receiptPath: "/fixture/receipt.json",
+      receiptSha256: "a".repeat(64),
+    }
+    const matching = loadCurrentResults(content, { collectorRuntimeTarget: target })
+    expect(
+      loadCurrentResults(content, {
+        collectorRuntimeTarget: {
+          receiptSha256: target.receiptSha256,
+          receiptPath: target.receiptPath,
+          arch: target.arch,
+          platform: target.platform,
+          revision: target.revision,
+          version: target.version,
+          name: target.name,
+        },
+      }),
+    ).toBe(matching)
+    expect(Object.values((await matching).projection.contexts)[0]!.cells[ids[0]!]!).toMatchObject({
+      sourceComparison: { state: "current" },
+      runtimeComparison: { state: "match", target },
+    })
+    const changedReceipt = await loadCurrentResults(content, {
+      collectorRuntimeTarget: { ...target, receiptSha256: "b".repeat(64) },
+    })
+    expect(changedReceipt).not.toBe(await matching)
+    expect(declaration).toHaveBeenCalledTimes(3)
+  } finally {
+    declaration.mockRestore()
+    snapshot.mockRestore()
+    // raw-delete-allow: only this test's isolated mkdtempSync fixture.
+    rmSync(content, { recursive: true, force: true })
+  }
+})
 
 it.each([
   ["unchanged", "current"],

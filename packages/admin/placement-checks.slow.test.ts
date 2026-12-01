@@ -82,7 +82,7 @@ const placedRuns = (prefix: string) =>
     .filter((name) => name.startsWith(prefix))
     .map((name) => join(APPS, name))
 
-test("a hosted Warp run that would turn 78 served decided cells undecided is refused, naming the count", () => {
+test("a hosted Warp run that would turn 78 served decided cells undecided is refused, naming the count", async () => {
   const text = gunzipSync(readFileSync(join(ROOT, "packages/admin/fixtures/warp-44792556294-run.json.gz"))).toString(
     "utf8",
   )
@@ -113,7 +113,7 @@ test("a hosted Warp run that would turn 78 served decided cells undecided is ref
     "fa54b2e2b75ef4692be6c996cabfa700",
   ]
   const warpRuns = warpRunIds.map((id) => join(APPS, `warp-v0.2026.10.14.08.27.stable_01-macos-${id}.json`))
-  const report = placementDowngrades(run, corpusOf("warp", warpRuns))
+  const report = await placementDowngrades(run, corpusOf("warp", warpRuns))
   notes.mockRestore()
 
   expect(report.downgrades).toHaveLength(78)
@@ -132,14 +132,14 @@ test("a hosted Warp run that would turn 78 served decided cells undecided is ref
   ).not.toThrow()
 }, 120_000)
 
-test("a Cursor cohort run that selected 3 rows cannot displace the complete reading: 0 downgrades, same context", () => {
+test("a Cursor cohort run that selected 3 rows cannot displace the complete reading: 0 downgrades, same context", async () => {
   const cohort = join(APPS, "cursor-3.30.14-macos-de27164be0a33da9b19859de868e93e2.json")
   const corpus = corpusOf(
     "cursor",
     placedRuns("cursor-3.30.14-macos-").filter((path) => path !== cohort),
   )
 
-  const report = placementDowngrades(loadRun(cohort), corpus)
+  const report = await placementDowngrades(loadRun(cohort), corpus)
 
   expect(report.downgrades).toEqual([])
   expect(report.after).toBe(report.before)

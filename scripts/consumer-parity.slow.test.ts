@@ -830,8 +830,8 @@ describe("selected-run consumer parity", () => {
   // Representative raw probes cannot answer a composed conflict; existing parity fixtures have no disagreement.
   it.each(["supported", "unsupported"] as const)(
     "keeps a composed conflict out of analysis support and gap claims when its raw probe is %s",
-    (rawStatus) => {
-      const projection = currentResults.loadCurrentResults("").projection
+    async (rawStatus) => {
+      const projection = (await currentResults.loadCurrentResults("")).projection
       const selected = requiredContext(projection, "term", "kitty")
       const entry = { routeKey: "kitty", os: selected.subject?.os ?? null, contextKey: selected.contextKey, selected }
       for (const [id, cell] of Object.entries(selected.cells)) {
@@ -852,12 +852,12 @@ describe("selected-run consumer parity", () => {
           })
         }
       }
-      const selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+      const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
       const targets = vi.spyOn(currentResults, "compatibilitySubjects").mockReturnValue(new Map([["kitty", entry]]))
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
       const stored = JSON.stringify(Object.values(selected.cells).map((cell) => cell.result))
       try {
-        const analyses = generateAnalysis()
+        const analyses = await generateAnalysis()
         const terminal = analyses["terminals/kitty"]
         const feature = analyses["sgr/1-bold"]
         const all = scoredFeatureIds(selected.catalogIds).length
@@ -981,7 +981,7 @@ describe("selected-run consumer parity", () => {
     expect(Object.hasOwn(site, "selected")).toBe(false)
     // #30759 AC3: the projection no longer carries a historical reader at all, so there is no
     // second, legacy selection payload that could ride along with the site's current rows.
-    expect(Object.hasOwn(currentResults.loadCurrentResults("").projection, "historical")).toBe(false)
+    expect(Object.hasOwn((await currentResults.loadCurrentResults("")).projection, "historical")).toBe(false)
   })
 
   it("keeps raw evidence and unchecked collector notes out of generated site and API summaries", async () => {
@@ -1003,7 +1003,7 @@ describe("selected-run consumer parity", () => {
       }
       expect(site.results.kitty?.["sgr.bold"]).toBe("supported")
       // Current v3 must preserve exact sealed status while publication independently controls bytes.
-      const projection = currentResults.loadCurrentResults("").projection
+      const projection = (await currentResults.loadCurrentResults("")).projection
       const context = requiredContext(projection, "term", "kitty")
       const current = originalRun(projection, context)
       if (!current) throw new Error("Missing sealed privacy fixture")
@@ -1019,7 +1019,7 @@ describe("selected-run consumer parity", () => {
       result.reason = "UNAPPROVED_CURRENT_REASON /home/fixture/private"
       current.suiteId = probeHash()
       for (const cell of Object.values(context.cells)) cell.run.suiteId = current.suiteId
-      selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+      selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
       const raw = current.readRaw()
       // A stored exchange whose read window holds a private marker; only the reply that fits sgr.bold's declared
       // control-report shape is published (#37341, @cto 0e2bbcf6).
@@ -1176,7 +1176,7 @@ describe("selected-run consumer parity", () => {
     try {
       const site = await loadClientProbes()
       const terminal = (await terminalPaths.paths()).find((page) => page.params.id === "kitty")
-      const analyses = generateAnalysis()
+      const analyses = await generateAnalysis()
       const analysis = analyses["terminals/kitty"]
       await generateApi(out)
       // #30759 Slice A: v3 is the only generated consumer; v1 is frozen bytes and v2 is deleted.
@@ -1246,7 +1246,7 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("names the canonical Legacy baseline for a measured legacy feature", () => {
+  it("names the canonical Legacy baseline for a measured legacy feature", async () => {
     // Core-only fixtures would miss the generator's former fallback of every other baseline to Unicode.
     const warnings: string[] = []
     const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
@@ -1268,7 +1268,7 @@ describe("selected-run consumer parity", () => {
         },
       })
       Object.assign(results, { [featureId]: false })
-      const analysis = generateAnalysis()["modes/decsclm-smooth-scroll"]?.analysis
+      const analysis = (await generateAnalysis())["modes/decsclm-smooth-scroll"]?.analysis
       expect(analysis).toContain("Legacy")
       expect(analysis).not.toContain("Unicode")
       expect(warnings.every((message) => message.includes("no stored current runs"))).toBe(true)
@@ -1292,7 +1292,7 @@ describe("selected-run consumer parity", () => {
       const page = (await categoryPaths.paths()).find((entry) => entry.params.id === "unicode")!
       const rows = JSON.parse(page.params.features!) as Array<{ id: string }>
       expect(rows.map((row) => row.id)).toContain(id)
-      const prose = generateAnalysis().unicode!.analysis
+      const prose = (await generateAnalysis()).unicode!.analysis
       expect(prose).toContain(`covers ${page.params.featureCount} features`)
       expect(prose).toContain("Tab Stops")
       expect(prose).not.toContain("awaiting verified measurements")
@@ -1531,7 +1531,7 @@ describe("selected-run consumer parity", () => {
     }
   })
 
-  it("keeps unscoped annotations out of feature analysis while retaining reviewed selected notes", () => {
+  it("keeps unscoped annotations out of feature analysis while retaining reviewed selected notes", async () => {
     const warnings: string[] = []
     const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
     const annotations = JSON.parse(
@@ -1544,12 +1544,12 @@ describe("selected-run consumer parity", () => {
     const annotationId = "extensions.osc1337-cellsize"
     const previousAnnotated = fixture.selected.cells[annotationId]
     try {
-      const unreviewed = generateAnalysis()["extensions/sixel-graphics"]?.analysis
+      const unreviewed = (await generateAnalysis())["extensions/sixel-graphics"]?.analysis
       expect(unreviewed).not.toContain(unscoped)
       expect(unreviewed).toContain("Not supported by any of the")
       expect(unreviewed).toContain("Not supported:")
       cell.note = "Reviewed Kitty sixel observation note"
-      const reviewed = generateAnalysis()["extensions/sixel-graphics"]?.analysis
+      const reviewed = (await generateAnalysis())["extensions/sixel-graphics"]?.analysis
       expect(reviewed).not.toContain(unscoped)
       expect(reviewed).not.toContain("Reviewed Kitty sixel observation note")
       // Plain notes cannot veto stored grades or become evidence. Existing negative-result
@@ -1559,7 +1559,7 @@ describe("selected-run consumer parity", () => {
         featureId: annotationId,
         outcome: "supported",
       }
-      const generated = JSON.stringify(generateAnalysis())
+      const generated = JSON.stringify(await generateAnalysis())
       expect(generated).not.toContain(annotations[`kitty:${annotationId}`]!.note)
       expect(warnings.every((message) => message.includes("no stored current runs"))).toBe(true)
     } finally {
@@ -1658,13 +1658,13 @@ describe("selected-run consumer parity", () => {
   })
 })
 
-it("labels the headless Ghostty cores libghostty-vt and keeps Ghostty for the app", () => {
+it("labels the headless Ghostty cores libghostty-vt and keeps Ghostty for the app", async () => {
   // Operator 2026-10-21 (30608): a headless Ghostty core is the library, never the app that embeds it.
   // The WASM core is measured under the app entry, so its label comes from that entry's headlessLabels.
-  const projection = currentResults.loadCurrentResults("").projection
+  const projection = (await currentResults.loadCurrentResults("")).projection
   const as = (_contextKey: string, kind: CurrentSelectedVersion["subject"]["kind"], id: string) =>
     addFixtureSubject(projection, kind, id)
-  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
   const targets = vi.spyOn(currentResults, "compatibilitySubjects").mockReturnValue(
     new Map([
       ["ghostty", as("app:ghostty", "term", "ghostty")],
@@ -1673,7 +1673,7 @@ it("labels the headless Ghostty cores libghostty-vt and keeps Ghostty for the ap
     ]),
   )
   try {
-    const { meta } = loadFullProbes()
+    const { meta } = await loadFullProbes()
     expect(meta["headless-ghostty"]?.label).toBe("libghostty-vt (WASM)")
     expect(meta["ghostty-native"]?.label).toBe("libghostty-vt (native)")
     expect(meta.ghostty?.label).toBe("Ghostty")
@@ -1686,16 +1686,16 @@ it("labels the headless Ghostty cores libghostty-vt and keeps Ghostty for the ap
 it("does not name a subject with no current run on the site", async () => {
   // A subject absent from the selected projection gets no row or run data. The paired positive
   // control proves that a retained current run for the same named subject is named.
-  const projection = currentResults.loadCurrentResults("").projection
-  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+  const projection = (await currentResults.loadCurrentResults("")).projection
+  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
   let probes: ReturnType<typeof vi.spyOn> | undefined
   let analysis: ReturnType<typeof vi.spyOn> | undefined
   try {
-    const data = loadFullProbes()
+    const data = await loadFullProbes()
     const { backends, selectedByBackend } = data
     probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue(data)
-    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(generateAnalysis())
+    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(await generateAnalysis())
     // No row and no subject: the site's row set is resolved from current runs only.
     for (const id of ["ghostty", "headless-ghostty", "ghostty-native"]) {
       expect(selectedByBackend[id]).toBeUndefined()
@@ -1729,8 +1729,8 @@ it("does not name a subject with no current run on the site", async () => {
     // this, "absent" could mean the fixture never reaches the resolver at all.
     const promoted = recompose(projection)
     addFixtureSubject(promoted, "lib", "ghostty-native")
-    selection.mockReturnValue({ projection: promoted })
-    const controlData = loadFullProbes()
+    selection.mockResolvedValue({ projection: promoted })
+    const controlData = await loadFullProbes()
     expect(controlData.selectedByBackend["ghostty-native"]).toBeDefined()
     expect(controlData.backends.map((backend) => backend.name)).toContain("ghostty-native")
   } finally {
@@ -1744,7 +1744,7 @@ it("does not name a subject with no current run on the site", async () => {
 it("uses explicit route and OS facts when display-column keys are opaque", async () => {
   // #33854, CTO condition 1: renaming a display column must not rename the released URL or hide an OS.
   // The older route tests used app IDs as column keys, so parsing or reusing the key looked correct.
-  const projection = currentResults.loadCurrentResults("").projection
+  const projection = (await currentResults.loadCurrentResults("")).projection
   const original = requiredContext(projection, "term", "kitty")
   const source = Object.values(original.cells)[0]?.run
   if (!source) throw new Error("Missing original app fixture")
@@ -1755,21 +1755,21 @@ it("uses explicit route and OS facts when display-column keys are opaque", async
   Object.assign(projection, recompose(projection, [linux]))
   const subjects = currentResults.compatibilitySubjects(projection, "")
   const opaque = new Map([...subjects.values()].map((entry, index) => [`opaque-column-${index}`, entry]))
-  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
   const targets = vi.spyOn(currentResults, "compatibilitySubjects").mockReturnValue(opaque)
   // This deliberately small corpus omits other catalog subjects; retain and check its expected warnings.
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
   let probes: ReturnType<typeof vi.spyOn> | undefined
   let analysis: ReturnType<typeof vi.spyOn> | undefined
   try {
-    const data = loadFullProbes()
+    const data = await loadFullProbes()
     const columns = Object.entries(data.selectedByBackend).filter(
       ([, entry]) => entry.selected.subject?.id === "kitty" && entry.selected.subject.kind === "term",
     )
     expect(columns.map(([, entry]) => entry.os).sort()).toEqual(["linux", "macos"])
     for (const [name] of columns) expect(data.meta[name]?.slug).toBe("kitty")
     probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue(data)
-    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(generateAnalysis())
+    analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue(await generateAnalysis())
     const pages = (await terminalPaths.paths()).filter((page) => page.params.id === "kitty")
     expect(pages).toHaveLength(1)
     expect(new Set(JSON.parse(pages[0]!.params.osBackends!) as string[])).toEqual(
@@ -1803,10 +1803,10 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", async () =
   // targets whose catalog names map to one slug must fail the build loudly, naming both rows.
   // The fixture loader above builds fresh runs on every call, so these rows cannot outlive
   // mockRestore into a later test.
-  const projection = currentResults.loadCurrentResults("").projection
+  const projection = (await currentResults.loadCurrentResults("")).projection
   const as = (_contextKey: string, kind: CurrentSelectedVersion["subject"]["kind"], id: string) =>
     addFixtureSubject(projection, kind, id)
-  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+  const selection = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
   const app = as("app:ghostty", "term", "ghostty")
   const native = as("headless:ghostty-native", "lib", "ghostty-native")
   const targets = vi.spyOn(currentResults, "compatibilitySubjects").mockReturnValue(
@@ -1819,7 +1819,7 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", async () =
   let probes: ReturnType<typeof vi.spyOn> | undefined
   let analysis: ReturnType<typeof vi.spyOn> | undefined
   try {
-    const data = loadFullProbes()
+    const data = await loadFullProbes()
     probes = vi.spyOn(probeData, "loadProbes").mockResolvedValue({
       ...data,
       // The two rows share one published slug, which is what mints one page id twice.
@@ -1832,7 +1832,7 @@ it("terminalPaths.paths() refuses loudly when two pages mint one id", async () =
     // One explicit entry per minted context — the builder matches original contributors, and a
     // catch-all would also answer a lookup that should have failed.
     analysis = vi.spyOn(probeData, "loadAnalysis").mockResolvedValue({
-      ...generateAnalysis(),
+      ...(await generateAnalysis()),
       "terminals/ghostty": {
         analysis: "<p>app</p>",
         date: "2026-09-28",

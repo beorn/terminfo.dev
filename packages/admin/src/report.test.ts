@@ -311,7 +311,7 @@ test("report notes the nine environment positions as manual by design, never as 
 })
 
 // This journey boots several real CLI processes; 5s is not a report performance contract.
-test("report renders reviewed outcomes, failures and missing cells", () => {
+test("report renders reviewed outcomes, failures and missing cells", async () => {
   const root = mkdtempSync(join(tmpdir(), "terminfo-report-"))
   try {
     stageRepo(root)
@@ -475,7 +475,7 @@ test("report renders reviewed outcomes, failures and missing cells", () => {
       ]),
     )
 
-    const projection = loadCurrentResults(join(root, "content")).projection
+    const projection = (await loadCurrentResults(join(root, "content"))).projection
     const reviewed = Object.values(projection.contexts).find((selected) =>
       selected.contributingRunIds.includes(run.runId),
     )
@@ -626,14 +626,14 @@ test("report renders reviewed outcomes, failures and missing cells", () => {
         fixtureFeatures,
         new Map([[workingManifest.probeHash, workingManifest]]),
       )
-    const withPartial = loadCurrentResults(join(root, "content"), {
+    const withPartial = await loadCurrentResults(join(root, "content"), {
       workingRuns: [working(draftPath), working(partialPath)],
     })
     expect(
       Object.values(withPartial.projection.contexts).find((row) => row.contributingRunIds.includes("partial-kitty"))
         ?.contributingRunIds,
     ).toEqual(["baseline-kitty", "partial-kitty"])
-    const withoutPartial = loadCurrentResults(join(root, "content"), { workingRuns: [working(draftPath)] })
+    const withoutPartial = await loadCurrentResults(join(root, "content"), { workingRuns: [working(draftPath)] })
     expect(withoutPartial).not.toBe(withPartial)
     expect(
       Object.values(withoutPartial.projection.contexts).some((row) => row.contributingRunIds.includes("partial-kitty")),

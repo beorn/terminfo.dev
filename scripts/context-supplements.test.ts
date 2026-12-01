@@ -139,13 +139,13 @@ const projectWith = (runs: ReturnType<typeof run>[], catalog: string[]) =>
 it.each([
   ["tmux: focus-events on", "tmux (focus-events on; default off)"],
   ["/out/mux-empty.conf", "tmux"],
-])("labels the measured tmux fixture %s in the matrix metadata", (config, label) => {
+])("labels the measured tmux fixture %s in the matrix metadata", async (config, label) => {
   const projection = project([run("tmux", "label-run", { "sgr.bold": "supported" }, null, at, { config: config! })])
-  const source = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({
+  const source = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({
     projection,
-  } as ReturnType<typeof currentResults.loadCurrentResults>)
+  } as Awaited<ReturnType<typeof currentResults.loadCurrentResults>>)
   try {
-    expect(loadFullProbes().meta.tmux?.label).toBe(label)
+    expect((await loadFullProbes()).meta.tmux?.label).toBe(label)
   } finally {
     source.mockRestore()
   }

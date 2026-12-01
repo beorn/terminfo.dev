@@ -314,9 +314,11 @@ export type ClientWorkingView = Omit<WorkingView, "contexts"> & { contexts: Clie
 declare const data: ClientProbeData
 export { data }
 
-export function loadFullProbes(progress?: import("./analysis-progress.ts").AnalysisProgressReporter): ProbeData {
+export async function loadFullProbes(
+  progress?: import("./analysis-progress.ts").AnalysisProgressReporter,
+): Promise<ProbeData> {
   const categoryCatalog = loadCategories(contentDir)
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const subjects = compatibilitySubjects(projection, contentDir)
   const joined = joinedAppCells(projection, subjects, contentDir)
   const published = publicResults(projection, subjects, joined, undefined, progress)
@@ -551,7 +553,7 @@ export async function loadClientProbesWithHistory(
   client: ClientProbeData
   workingHistoryPayload: WorkingHistoryPayload | null
 }> {
-  const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = loadFullProbes(progress)
+  const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = await loadFullProbes(progress)
   progress?.phase("compact-client-probes", 1)
   const compactClient: ClientProbeData = {
     ...rawClient,

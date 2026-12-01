@@ -13,7 +13,7 @@ import { expect, test } from "vitest"
 import { probeSuiteSnapshot } from "../versions.ts"
 import { loadCurrentResults } from "../../../docs/data/current-results.ts"
 
-test("status reports reviewed current runs and refuses malformed archives", () => {
+test("status reports reviewed current runs and refuses malformed archives", async () => {
   const source = join(import.meta.dirname, "..", "..", "..")
   const root = mkdtempSync(join(tmpdir(), "terminfo-status-"))
   try {
@@ -141,7 +141,7 @@ test("status reports reviewed current runs and refuses malformed archives", () =
         },
       ]),
     )
-    const projection = loadCurrentResults(join(root, "content")).projection
+    const projection = (await loadCurrentResults(join(root, "content"))).projection
     expect(projection.contexts["term:kitty"], JSON.stringify(projection.exclusions)).toBeDefined()
     expect(projection.contexts["term:kitty"]?.counts).toEqual({
       supported: 0,

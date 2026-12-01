@@ -726,7 +726,7 @@ describe("probe method classification", () => {
           // #37341 Q4: the API no longer publishes a result we haven't decided, nor a derived cell's own status, so
           // the pin reads the same verdicts from the projection the API is built from: still byte-identical, so no
           // verdict moved. The API is then checked to publish exactly that projection's decided cells.
-          const { projection } = loadCurrentResults(historicalContentDir)
+          const { projection } = await loadCurrentResults(historicalContentDir)
           const statusOf = (cell: (typeof projection.contexts)[string]["cells"][string] | undefined, id: string) =>
             ENVIRONMENT_GROUP_IDS.includes(id as never) ? cell?.result.status : cell?.featureResult?.status
           const pins = Object.entries(projection.contexts)

@@ -313,7 +313,7 @@ export async function generateApi(
   // Tests pass a checked-in content root (#30764); the site always uses the repository's own content/.
   const resultsDir = options.contentDir ?? contentDir
   const featuresJson = loadFeaturesJson()
-  const { projection } = loadCurrentResults(resultsDir)
+  const { projection } = await loadCurrentResults(resultsDir)
   const reviewed = compatibilitySubjects(projection, resultsDir)
   const published = publicResults(projection, reviewed)
   // One classification, shared with the preview: a context is its app group's newest setup or strictly behind it, and

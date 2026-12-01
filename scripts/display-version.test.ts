@@ -76,7 +76,7 @@ describe("displayVersion", () => {
 })
 
 describe("displayVersion at each call site that prints a version (D11)", () => {
-  it("1. probes.data.ts loadFullProbes: backends[].versions, which every page loader's version column reads", () => {
+  it("1. probes.data.ts loadFullProbes: backends[].versions, which every page loader's version column reads", async () => {
     const catalog = loadFeatures(join(root, "content"))
     const catalogIds = Object.keys(catalog)
     const featureResults = Object.fromEntries(
@@ -108,7 +108,7 @@ describe("displayVersion at each call site that prints a version (D11)", () => {
       },
       projection: { contexts: {}, versions: {}, history: {}, contextCount: 1, exclusions: [] },
     }
-    const data = loadFullProbes()
+    const data = await loadFullProbes()
     expect(data.backends.map((backend) => backend.versions)).toEqual([[SNAPSHOT, "0.17.0"]])
     // The stored fact is unchanged; only the printed copy is converted.
     expect(selected.sources.a.subject.version).toBe(UNSTABLE)

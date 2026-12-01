@@ -32,8 +32,8 @@ const contentDir = join(import.meta.dirname, "..", "content")
 let projection: SelectedProjection
 let published: ReturnType<typeof publicResults>
 
-beforeAll(() => {
-  projection = loadCurrentResults(contentDir).projection
+beforeAll(async () => {
+  projection = (await loadCurrentResults(contentDir)).projection
   const subjects = compatibilitySubjects(projection, contentDir)
   published = publicResults(projection, subjects, joinedAppCells(projection, subjects, contentDir))
 }, 600_000)

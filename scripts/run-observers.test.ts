@@ -31,23 +31,23 @@ const CELLS = [
   "extensions.semantic-prompts",
 ]
 
-function loadStoredRunF2781665() {
+async function loadStoredRunF2781665() {
   const catalogIds = Object.keys(loadFeatures(CONTENT_DIR))
   const suitePath = join(CONTENT_DIR, "suites", "97fc3aa22091.json")
   const suite = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
   const runPath = join(CONTENT_DIR, "probes-apps", `iterm2-3.6.11-macos-${RUN}.json`)
   const parsed = parseRun(runPath, readFileSync(runPath, "utf8"), catalogIds, new Map([[suite.probeHash, suite]]))
   const projection = projectResults([parsed], catalogIds, { currentProbeHash: suite.probeHash }, [])
-  const spy = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection })
+  const spy = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection })
   try {
-    return loadFullProbes()
+    return await loadFullProbes()
   } finally {
     spy.mockRestore()
   }
 }
 
-describe("run f2781665's observer switch", () => {
-  const data = loadStoredRunF2781665()
+describe("run f2781665's observer switch", async () => {
+  const data = await loadStoredRunF2781665()
   const key = Object.keys(data.selectedByBackend).find((name) =>
     Object.values(data.selectedByBackend[name]!.selected.featureResults).some((cell) => cell.origin.runId === RUN),
   )
@@ -184,7 +184,7 @@ describe("run-level observers field (#37780, @cto e81def55)", () => {
     }
   }
 
-  it("validates known observer switches and keeps the same subject key as a run without them", () => {
+  it("validates known observer switches and keeps the same subject key as a run without them", async () => {
     const withoutSwitch = parseRun("without.json", JSON.stringify(buildRun("1".repeat(32))), catalogIds, suites)
     const withSwitch = parseRun(
       "with.json",
@@ -213,9 +213,9 @@ describe("run-level observers field (#37780, @cto e81def55)", () => {
       "iterm2: EnableAPIServer true",
     ])
 
-    const spy = vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({ projection: projected })
+    const spy = vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({ projection: projected })
     try {
-      const full = loadFullProbes()
+      const full = await loadFullProbes()
       expect(full.observers["2".repeat(32)]).toEqual(["iterm2: EnableAPIServer true"])
       expect(full.observers["1".repeat(32)]).toBeUndefined()
     } finally {
@@ -236,8 +236,8 @@ describe("run-level observers field (#37780, @cto e81def55)", () => {
       "observers cannot contain duplicates",
     ],
   ])("refuses %s by name", (_label, observers, message) => {
-    expect(() => parseRun("invalid.json", JSON.stringify(buildRun("3".repeat(32), observers)), catalogIds, suites)).toThrow(
-      message,
-    )
+    expect(() =>
+      parseRun("invalid.json", JSON.stringify(buildRun("3".repeat(32), observers)), catalogIds, suites),
+    ).toThrow(message)
   })
 })

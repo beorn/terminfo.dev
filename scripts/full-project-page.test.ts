@@ -215,9 +215,9 @@ describe("stored results without membership eligibility", () => {
       })
     }
     vi.spyOn(versions, "probeHash").mockReturnValue(suite)
-    vi.spyOn(currentResults, "loadCurrentResults").mockReturnValue({
+    vi.spyOn(currentResults, "loadCurrentResults").mockResolvedValue({
       projection: { contexts, history, versions: history },
-    } as ReturnType<typeof currentResults.loadCurrentResults>)
+    } as Awaited<ReturnType<typeof currentResults.loadCurrentResults>>)
     vi.spyOn(currentResults, "compatibilitySubjects").mockReturnValue(new Map())
     vi.spyOn(publicResults, "publicResults").mockReturnValue({ projection: { contexts: published } } as ReturnType<
       typeof publicResults.publicResults

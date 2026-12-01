@@ -20,7 +20,7 @@ import type { LoadedRun } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "../../docs/data/app-cells.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../../docs/data/current-results.ts"
 import { loadProjectionInputs, projectSelectedResults } from "../../docs/data/selected-results.ts"
-import { probeHash } from "./versions.ts"
+import { derivedSuiteManifest } from "./versions.ts"
 import {
   CONTENT_DIR,
   citedArtifacts,
@@ -88,7 +88,7 @@ function served(
 }
 
 /** The served cells of the run's subject, before and after placing it, compared cell by cell. */
-export function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT_DIR): DowngradeReport {
+export async function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT_DIR): Promise<DowngradeReport> {
   // An explicit empty working set is never served from loadCurrentResults' per-process cache: a process that places
   // more than one run (terminfo-remeasure's default, then its supplements; #37256) reads the corpus as the previous
   // placement left it, not as the first read found it.
@@ -97,7 +97,8 @@ export function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT
   // the old pair parsed the whole corpus twice per placement (180 s and two full parses measured 2026-11-29); the
   // projection itself is a pure function of the parsed runs, so the parse is paid once and the before projection is
   // dropped and collected before the after projection is built.
-  const inputs = loadProjectionInputs(contentDir, probeHash())
+  const currentManifest = await derivedSuiteManifest()
+  const inputs = loadProjectionInputs(contentDir, currentManifest.probeHash, { currentManifest })
   const before = served({ projection: projectSelectedResults(inputs, { workingRuns: [] }) }, contentDir, run)
   collectGarbage()
   const after = served({ projection: projectSelectedResults(inputs, { workingRuns: [run] }) }, contentDir, run)
@@ -185,7 +186,7 @@ export async function placeCheckedRun(
   accept?: AcceptDowngrades,
 ): Promise<CheckedPlacement> {
   const prepared = await prepareCollectedRun(source, trustedSuite, contentDir)
-  const report = placementDowngrades(prepared.loaded, contentDir)
+  const report = await placementDowngrades(prepared.loaded, contentDir)
   checkDowngrades(source, report, accept)
   return { prepared, written: writePreparedRun(prepared), report, accepted: accept ?? null }
 }

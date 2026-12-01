@@ -31,8 +31,8 @@ const memoHost = globalThis as unknown as {
   [ANALYSIS_CACHE]?: Promise<Record<string, AnalysisEntry>>
 }
 
-export async function loadProbes(): Promise<ProbeData> {
-  return (memoHost[PROBES_CACHE] ??= Promise.resolve(loadFullProbes()))
+export function loadProbes(): Promise<ProbeData> {
+  return (memoHost[PROBES_CACHE] ??= loadFullProbes())
 }
 
 /**
@@ -148,8 +148,8 @@ export function tagLabel(tag: string): string {
 }
 
 /** Generate analysis from the same selected runs as the matrix. Never reads a snapshot file. */
-export async function loadAnalysis(): Promise<Record<string, AnalysisEntry>> {
-  return (memoHost[ANALYSIS_CACHE] ??= Promise.resolve(generateAnalysis()))
+export function loadAnalysis(): Promise<Record<string, AnalysisEntry>> {
+  return (memoHost[ANALYSIS_CACHE] ??= generateAnalysis())
 }
 
 export interface PlatformSource {

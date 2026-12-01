@@ -46,7 +46,7 @@ export async function handleStatus(): Promise<void> {
   } catch (cause) {
     throw new Error(`Cannot load versions catalog ${join(ROOT, "versions.json")}`, { cause })
   }
-  const projection = loadCurrentResults(join(ROOT, "content")).projection
+  const projection = (await loadCurrentResults(join(ROOT, "content"))).projection
   const current = Object.entries(projection.contexts).sort(([left], [right]) => left.localeCompare(right))
   const headless = current.filter(([, run]) => run.subject?.kind === "lib")
   const apps = current.filter(([, run]) => run.subject?.kind === "term")

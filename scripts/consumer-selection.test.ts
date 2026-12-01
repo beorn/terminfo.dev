@@ -207,7 +207,7 @@ describe("consumer selection", () => {
     }
   })
 
-  it("tests freshness without changing inventory and retains current captures", () => {
+  it("tests freshness without changing inventory and retains current captures", async () => {
     const root = mkdtempSync(join(tmpdir(), "terminfo-freshness-"))
     const source = join(import.meta.dirname, "..")
     try {
@@ -323,14 +323,16 @@ describe("consumer selection", () => {
       const extraArtifacts = join(root, "extra-artifacts")
       mkdirSync(emptyArtifacts)
       mkdirSync(extraArtifacts)
-      const selectedBefore = loadCurrentResults(join(root, "content"), { artifactDir: emptyArtifacts }).projection
+      const selectedBefore = (await loadCurrentResults(join(root, "content"), { artifactDir: emptyArtifacts }))
+        .projection
       expect(Object.keys(selectedBefore.contexts).length).toBeGreaterThan(0)
       for (let index = 0; index < 64; index++) {
         writeFileSync(join(extraArtifacts, `${index}.png`), Buffer.alloc(16_384, index))
       }
       collectGarbage()
       const memoryBefore = process.memoryUsage()
-      const selectedAfter = loadCurrentResults(join(root, "content"), { artifactDir: extraArtifacts }).projection
+      const selectedAfter = (await loadCurrentResults(join(root, "content"), { artifactDir: extraArtifacts }))
+        .projection
       const memoryAfter = process.memoryUsage()
       expect(JSON.stringify(selectedAfter)).toBe(JSON.stringify(selectedBefore))
       writeFileSync(
@@ -444,7 +446,7 @@ describe("consumer selection", () => {
   })
 
   // Exercises the site, the generator and the projection together; a correctness check, not a latency one.
-  it("resolves every v3 run reference to a digest-verified run document", () => {
+  it("resolves every v3 run reference to a digest-verified run document", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-api-run-parity-"))
     // The selection log goes to console.error (aae1b4381, @cto b0de55c0); admit exactly its two shapes
     // from docs/data/selected-results.ts and name any other line (34550, as consumer-parity).
@@ -472,7 +474,7 @@ describe("consumer selection", () => {
       stderr.push(...generation.stderr.split("\n").filter((line) => line !== ""))
       expect(generation.status).toBe(0)
       const { dataPath } = JSON.parse(generation.stdout) as { dataPath: string }
-      const projection = loadCurrentResults(contentDir).projection
+      const projection = (await loadCurrentResults(contentDir)).projection
       const expected = publicResults(projection, compatibilitySubjects(projection, contentDir)).projection
       collectGarbage()
       const v3 = JSON.parse(readFileSync(dataPath, "utf8")) as {
@@ -609,14 +611,14 @@ describe("consumer selection", () => {
     }
   })
 
-  it("refuses a malformed required result with its path", () => {
+  it("refuses a malformed required result with its path", async () => {
     const content = mkdtempSync(join(tmpdir(), "terminfo-malformed-selection-"))
     try {
       writeFileSync(join(content, "features.json"), featureCatalog("sgr.bold"))
       writeSuite(content, "deadbeefcafe")
       for (const dir of ["probes-apps", "probes-mux", "probes-libs"]) mkdirSync(join(content, dir))
       writeFileSync(join(content, "probes-apps", "bad.json"), "{")
-      expect(() => loadCurrentResults(content)).toThrow(/bad\.json: invalid JSON/)
+      await expect(loadCurrentResults(content)).rejects.toThrow(/bad\.json: invalid JSON/)
     } finally {
       rmSync(content, { recursive: true, force: true })
     }
