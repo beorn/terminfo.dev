@@ -17,12 +17,16 @@ import { parseJsonStrict } from "./json.ts"
 export const ROW_TIMING_KEY = "collector.rowTiming"
 export const PROBE_DIGESTS_KEY = "collector.probeDigests"
 export const ROW_TIMING_VERSION = 1
-export const PROBE_DIGESTS_VERSION = 2
+export const PROBE_DIGESTS_VERSION = 3
 
 /** One feature's probe digests; `own` is absent only in a v1 record. */
 export interface ProbeDigest {
   own?: string
   closure: string
+  /** Absent on v1/v2's regex closure; native module-graph closures use algorithm 2. */
+  closureVersion?: 2
+  /** The source execution declaration this new run used; absent on historical v1/v2 records. */
+  execution?: string
 }
 
 /** How far one wall-stopped row's captures got, from each frame's own capturedAt. */
@@ -85,16 +89,21 @@ export function readRowTiming(raw: Readonly<Record<string, string>>): ReadonlyMa
   return timing
 }
 
-function hex(where: string, digest: unknown): string {
-  if (typeof digest !== "string" || !/^[0-9a-f]{12,64}$/.test(digest)) {
-    refuse(PROBE_DIGESTS_KEY, `${where} ${JSON.stringify(digest)} is not lowercase hex`)
+function hex(where: string, digest: unknown, length?: 16 | 64): string {
+  if (
+    typeof digest !== "string" ||
+    !/^[0-9a-f]{12,64}$/.test(digest) ||
+    (length !== undefined && digest.length !== length)
+  ) {
+    const expected = length === 64 ? "a SHA256 digest" : length === 16 ? "a 16-digit own digest" : "lowercase hex"
+    refuse(PROBE_DIGESTS_KEY, `${where} ${JSON.stringify(digest)} is not ${expected}`)
   }
   return digest
 }
 
 /** Each feature's probe digests, or undefined when the run carries no record. */
 export function readProbeDigests(raw: Readonly<Record<string, string>>): ReadonlyMap<string, ProbeDigest> | undefined {
-  const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION, [1])
+  const value = record(raw, PROBE_DIGESTS_KEY, PROBE_DIGESTS_VERSION, [1, 2])
   if (value === undefined) return undefined
   const digests = value.digests
   if (typeof digests !== "object" || digests === null || Array.isArray(digests)) {
@@ -111,8 +120,12 @@ export function readProbeDigests(raw: Readonly<Record<string, string>>): Readonl
     }
     const fields = entry as Record<string, unknown>
     map.set(featureId, {
-      own: hex(`${featureId}.own`, fields.own),
-      closure: hex(`${featureId}.closure`, fields.closure),
+      own: hex(`${featureId}.own`, fields.own, value.v === 3 ? 16 : undefined),
+      closure: hex(`${featureId}.closure`, fields.closure, value.v === 3 ? 64 : undefined),
+      ...(value.v === 3 && {
+        closureVersion: 2 as const,
+        execution: hex(`${featureId}.execution`, fields.execution, 64),
+      }),
     })
   }
   return map
@@ -129,7 +142,21 @@ export function rowTimingReply(rows: ReadonlyMap<string, RowTiming>): string {
 export function probeDigestsReply(digests: ReadonlyMap<string, Required<ProbeDigest>>): string {
   return JSON.stringify({
     v: PROBE_DIGESTS_VERSION,
-    digests: Object.fromEntries([...digests].sort(([a], [b]) => a.localeCompare(b))),
+    digests: Object.fromEntries(
+      [...digests]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, digest]) => {
+          if (digest.closureVersion !== 2) refuse(PROBE_DIGESTS_KEY, `${id} requires native closure algorithm 2`)
+          return [
+            id,
+            {
+              own: hex(`${id}.own`, digest.own, 16),
+              closure: hex(`${id}.closure`, digest.closure, 64),
+              execution: hex(`${id}.execution`, digest.execution, 64),
+            },
+          ]
+        }),
+    ),
   })
 }
 

@@ -780,10 +780,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   })
   let selectedIds = [...(options.ids ?? manifest.probes.term)]
   recordCollectorSelection(draft, selectedIds)
-  // #39690: each probe's digest from this collector's own source, so a hold can tell a moved suite from a changed
-  // probe. A compiled CLI without the probe-defs source records none, and a run without the record holds nothing.
-  const digests = await collectorProbeDigests()
-  if (digests !== undefined) draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
+  // Source and compiled collectors retain the same source-derived facts before any probe callback.
+  const digests = await collectorProbeDigests(SOURCE_ROOT, options.intendedSubject?.kind ?? "term")
+  draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })
   writeFileSync(draftPath, `${JSON.stringify(draft)}\n`, { flag: "wx", mode: 0o600 })

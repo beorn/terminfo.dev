@@ -15,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -81,6 +82,9 @@ it("refuses an absent or mismatched packed bundle receipt before execution", () 
 const WORKTREE_SYNC_FILES = [
   "packages/admin/versions.ts",
   "packages/admin/suite-manifest.ts",
+  "packages/probe-defs/src/index.ts",
+  "packages/run-parser/src/harness-records.ts",
+  "packages/run-parser/src/index.ts",
   "packages/terminfo.dev/src/serve.ts",
   "packages/terminfo.dev/src/index.tsx",
   "packages/terminfo.dev/bin/terminfo.mjs",
@@ -97,8 +101,10 @@ function createComposedFixture(root: string): { fixture: string; git: (...args: 
     encoding: "utf8",
   })
   symlinkSync(join(REPO_ROOT, "node_modules"), join(fixture, "node_modules"))
-  const pkgNodeModules = join(REPO_ROOT, "packages", "terminfo.dev", "node_modules")
-  if (existsSync(pkgNodeModules)) symlinkSync(pkgNodeModules, join(fixture, "packages", "terminfo.dev", "node_modules"))
+  for (const name of readdirSync(join(REPO_ROOT, "packages"))) {
+    const pkgNodeModules = join(REPO_ROOT, "packages", name, "node_modules")
+    if (existsSync(pkgNodeModules)) symlinkSync(pkgNodeModules, join(fixture, "packages", name, "node_modules"))
+  }
   const git = (...args: string[]): string =>
     execFileSync("git", args, { cwd: fixture, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   git("config", "user.email", "fixture@example.invalid")
@@ -254,6 +260,36 @@ it("stays green on a composed tree and records the live suite identity that the 
     expect(gate.status).toBe(0)
     expect(gate.stdout.trim()).toBe(receipt.probeHash)
 
+    // Empty selection follows the real collector path, retaining identity before any TTY/probe callback.
+    const collect = (entry: string, label: string) => {
+      const result = spawnSync("bun", [entry, "test", "--probe-ids", "[]", "--json"], {
+        cwd: fixture,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          TERMINFO_PROBE_HASH: receipt.probeHash,
+          TERMINFO_SOURCE_REVISION: headRevision,
+          TERMINFO_CAPTURE_DIRECTORY: join(root, label),
+        },
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stderr).toContain("no probes executed")
+      const draft = JSON.parse(result.stdout) as { rawReplies: Record<string, string> }
+      const raw = draft.rawReplies["collector.probeDigests"]
+      expect(raw, label).toBeTypeOf("string")
+      const record = JSON.parse(raw) as { v: number; digests: Record<string, unknown> }
+      expect(record.v).toBe(3)
+      expect(Object.keys(record.digests)).toHaveLength(269)
+      expect(record.digests["sgr.bold"]).toEqual({
+        own: expect.stringMatching(/^[0-9a-f]{16}$/),
+        closure: expect.stringMatching(/^[0-9a-f]{64}$/),
+        execution: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+      return raw
+    }
+    const bundledDigests = collect(launcherBin, "bundled-identity")
+    expect(collect(join(fixture, "packages/terminfo.dev/src/index.tsx"), "source-identity")).toBe(bundledDigests)
+
     // When the receipt's probeHash disagrees with the bundle's embedded suite, the launcher refuses.
     writeFileSync(receiptPath, `${JSON.stringify({ ...receipt, probeHash: "0".repeat(12) }, null, 2)}\n`)
     const divergedGate = spawnSync(
@@ -275,4 +311,4 @@ it("stays green on a composed tree and records the live suite identity that the 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-}, 30_000)
+}, 60_000)

@@ -50,6 +50,7 @@ import {
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
 export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
+import { PROBE_DIGESTS_KEY, readProbeDigests } from "./harness-records.ts"
 export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeatureEntry } from "./json.ts"
 export {
   ROW_TIMING_KEY,
@@ -1867,10 +1868,19 @@ export function decodeCollectorDraft(
         }
       }
       for (const key of Object.keys(records)) {
-        if (!["collector.selection", "collector.collectionAttempt", "collector.httpResponseSha256"].includes(key)) {
+        if (
+          ![
+            "collector.selection",
+            "collector.collectionAttempt",
+            "collector.httpResponseSha256",
+            PROBE_DIGESTS_KEY,
+          ].includes(key)
+        ) {
           refuse(`rawReplies.${key}`)
         }
       }
+      // Source declarations are recorded before callbacks, including a selection that executes none.
+      readProbeDigests(records)
       const initialized = initializeRunDraft({
         runId: value.runId as string,
         sourceRevision: collectorRevision,

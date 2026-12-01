@@ -261,23 +261,26 @@ import { unicodeProbes } from "./unicode.ts"
 
 const clipboardProbes = extensionsProbes.filter((probe) => probe.id.startsWith("extensions.osc52-"))
 
-export const ALL_PROBES = [
+/** The ordered registration and declaring modules used by collection and execution identity. */
+export const PROBE_FAMILIES = [
   // Clipboard probes run after all pixel checkpoints, including when an owned fixture is installed.
-  ...extensionsProbes.filter((probe) => !probe.id.startsWith("extensions.osc52-")),
-  ...sgrProbes,
-  ...cursorProbes,
-  ...textProbes,
-  ...eraseProbes,
-  ...editingProbes,
-  ...modesProbes,
-  ...deviceProbes,
-  ...inputProbes,
-  ...resetProbes,
-  ...scrollbackProbes,
-  ...charsetsProbes,
-  ...unicodeProbes,
-  ...clipboardProbes,
-]
+  { module: "extensions.ts", probes: extensionsProbes.filter((probe) => !probe.id.startsWith("extensions.osc52-")) },
+  { module: "sgr.ts", probes: sgrProbes },
+  { module: "cursor.ts", probes: cursorProbes },
+  { module: "text.ts", probes: textProbes },
+  { module: "erase.ts", probes: eraseProbes },
+  { module: "editing.ts", probes: editingProbes },
+  { module: "modes.ts", probes: modesProbes },
+  { module: "device.ts", probes: deviceProbes },
+  { module: "input.ts", probes: inputProbes },
+  { module: "reset.ts", probes: resetProbes },
+  { module: "scrollback.ts", probes: scrollbackProbes },
+  { module: "charsets.ts", probes: charsetsProbes },
+  { module: "unicode.ts", probes: unicodeProbes },
+  { module: "extensions.ts", probes: clipboardProbes },
+] as const
+
+export const ALL_PROBES = PROBE_FAMILIES.flatMap(({ probes }) => probes)
   .map(withTermFootprint)
   .map(withD2LibraryObservation)
 

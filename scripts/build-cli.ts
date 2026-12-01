@@ -6,8 +6,14 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { derivedSuiteManifest, probeSuiteSnapshot, uncommittedCollectorDirt } from "../packages/admin/versions.ts"
+import {
+  derivedSuiteManifest,
+  probeDigests,
+  probeSuiteSnapshot,
+  uncommittedCollectorDirt,
+} from "../packages/admin/versions.ts"
 import { verifySuiteManifest } from "../packages/admin/suite-manifest.ts"
+import { probeDigestsReply } from "../packages/run-parser/src/harness-records.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -38,6 +44,10 @@ async function main(): Promise<void> {
     codec: dependency("protobufjs"),
     websocket: dependency("ws"),
   }
+  const probeDigestRecords = {
+    term: probeDigestsReply(await probeDigests(ROOT, "term")),
+    mux: probeDigestsReply(await probeDigests(ROOT, "mux")),
+  }
   const result = await Bun.build({
     entrypoints: [join(ROOT, "packages", "terminfo.dev", "src", "index.tsx")],
     target: "bun",
@@ -50,6 +60,7 @@ async function main(): Promise<void> {
     jsx: { runtime: "automatic", development: false },
     define: {
       __TERMINFO_BUNDLED_SUITE__: JSON.stringify({ manifest, collectorRevision }),
+      __TERMINFO_BUNDLED_PROBE_DIGESTS__: JSON.stringify(probeDigestRecords),
       __TERMINFO_ITERM_PROTO__: JSON.stringify(proto.toString("utf8")),
     },
   })
