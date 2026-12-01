@@ -276,7 +276,7 @@ it("stays green on a composed tree and records the live suite identity that the 
       expect(result.stderr).toContain("no probes executed")
       const draft = JSON.parse(result.stdout) as { rawReplies: Record<string, string> }
       const raw = draft.rawReplies["collector.probeDigests"]
-      expect(raw, label).toBeTypeOf("string")
+      if (typeof raw !== "string") throw new Error(`${label}: collector.probeDigests missing`)
       const record = JSON.parse(raw) as { v: number; digests: Record<string, unknown> }
       expect(record.v).toBe(3)
       expect(Object.keys(record.digests)).toHaveLength(269)
