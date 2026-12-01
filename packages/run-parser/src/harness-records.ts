@@ -4,10 +4,11 @@
  *
  * - `collector.rowTiming`: for rows stopped by their wall, the wall and how far captures got. wallExceededReason prints
  *   from these numbers, and the projection's capture-bound test and #39689 read this same parsed record.
- * - `collector.probeDigests`: per feature, two digests from packages/admin/versions.ts probeDigests (@cto 997e1fcc):
+ * - `collector.probeDigests`: per feature, source-derived facts from packages/admin/versions.ts probeDigests:
  *   `own`, the probe's own definition with its functions as source text, which a hold keys on (ruling 34691, per
- *   probe); and `closure`, its defining module and every module that reaches, so a hold across a shared-helper change
- *   is listed. A v1 record (closure only, the first #39690 shape) reads with no `own`, so it holds nothing.
+ *   probe); `closure`, its declaring module's native dependency graph; and v3 `execution`, which also binds the
+ *   collector kind and shared execution inputs. v1/v2 retain their older closure algorithm and unknown execution.
+ *   A v1 record has no `own`, so it holds nothing. No record alone establishes freshness or runtime compatibility.
  *
  * A missing record means unknown and returns undefined. A record that is present but malformed is refused by name:
  * it never reads as empty.
