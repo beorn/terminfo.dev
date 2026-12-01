@@ -19,6 +19,7 @@ import { NO_INPUT_ROUTE } from "../packages/probe-defs/src/helpers.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { publicCounts, publicResults } from "../docs/data/public-results.ts"
+import { selectionFile } from "../docs/data/write-selection.ts"
 import type { ProbeResult, ProbeSuiteManifest, TextQualification } from "@terminfo/probe-defs"
 import { ENVIRONMENT_GROUP_IDS, initializeRunDraft } from "@terminfo/probe-defs"
 import {
@@ -117,6 +118,95 @@ function supportedBaseline() {
     rawReplies: { ...value.rawReplies, ...Object.fromEntries(ids.slice(0, 4).map((id) => [id, UNANSWERED_QUERY])) },
   })
 }
+
+// The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
+// Assert the shipping API and selection document, while keeping the immutable older-suite provenance.
+it.each([
+  ["unchanged", "current"],
+  ["execution changed", "changed"],
+  ["criterion changed", "changed"],
+  ["record not captured", "unknown"],
+  ["kind unaccounted", "unknown"],
+] as const)("compares per-probe source through public consumers: %s", (change, state) => {
+  const before = "7".repeat(12)
+  const current = "8".repeat(12)
+  const measured = ids.slice(0, 4)
+  const entries = Object.fromEntries(ids.map((id) => [id, "a".repeat(64)]))
+  const byProbe = Object.fromEntries(measured.map((id) => [id, "b".repeat(64)]))
+  const manifest: ProbeSuiteManifest & { schemaVersion: 4 } = {
+    ...suite,
+    probeHash: before,
+    catalogEntrySha256: entries,
+    probes: { term: measured, lib: [], mux: measured },
+    probeExecution: {
+      version: 1,
+      sha256: {
+        term: { state: "recorded", byProbe },
+        mux: { state: "recorded", byProbe },
+        lib: { state: "unknown", reason: "Native resource not accounted", evidence: "fixture-evidence" },
+      },
+    },
+  }
+  const baseline = supportedBaseline()
+  const rawReplies = {
+    ...baseline.rawReplies,
+    ...(change !== "record not captured" && {
+      [PROBE_DIGESTS_KEY]: probeDigestsReply(
+        new Map(
+          measured.map((id) => [
+            id,
+            { own: "a".repeat(16), closure: "b".repeat(64), closureVersion: 2, execution: "b".repeat(64) },
+          ]),
+        ),
+      ),
+    }),
+  }
+  const original = parseRun(
+    "/fixture/content/probes-apps/older-source.json",
+    JSON.stringify({ ...raw(baseline.results!, manifest), assertions: baseline.assertions, rawReplies }),
+    ids,
+    new Map([[before, manifest]]),
+  )
+  const currentManifest: ProbeSuiteManifest = {
+    ...manifest,
+    probeHash: current,
+    catalogEntrySha256: change === "criterion changed" ? { ...entries, [ids[0]!]: "d".repeat(64) } : entries,
+    probeExecution: {
+      version: 1,
+      sha256: {
+        ...manifest.probeExecution!.sha256,
+        term:
+          change === "kind unaccounted"
+            ? { state: "unknown", reason: "Native resource not accounted", evidence: "fixture-evidence" }
+            : {
+                state: "recorded",
+                byProbe: change === "execution changed" ? { ...byProbe, [ids[0]!]: "c".repeat(64) } : byProbe,
+              },
+      },
+    },
+  }
+  const projection = projectResults([original], ids, { currentProbeHash: current, currentManifest }, [])
+  const context = Object.values(projection.contexts)[0]!
+  const cell = context.cells[ids[0]!]!
+  expect(cell.sourceComparison).toMatchObject({ state })
+  expect(cell.runtimeComparison).toMatchObject({
+    state: "unknown",
+    detail: "Collector runtime: unknown (not recorded)",
+  })
+  expect(cell.featureResult?.status).toBe("supported")
+  expect(originalRunFor(projection, context.contextKey, cell.origin.runId).suiteRelation).toBe("older")
+  const published = publicResults(projection, new Map()).projection.contexts[context.contextKey]!
+  expect(published.featureResults[ids[0]!]).toMatchObject({
+    sourceComparison: { state },
+    suiteRelation: "older",
+    status: "supported",
+  })
+  expect(
+    selectionFile(projection, new Set(), "/fixture/content").cells.find((row) => row.featureId === ids[0]),
+  ).toMatchObject({ sourceComparison: { state }, suiteRelation: "older", status: "supported" })
+  // An unrelated row stays current when just the first row's declared execution or criterion changes.
+  if (state === "changed") expect(context.cells[ids[1]!]!.sourceComparison).toMatchObject({ state: "current" })
+})
 // Gate 1: independent current methods combine; reruns replace only their method, never another version.
 it.each([false, true])("composes current methods without losing conflicts (selected=%s)", (selected) => {
   const featureId = ids[0]!
@@ -1941,8 +2031,13 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
 
   it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
-    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) })
-    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/)
+    expect(() => {
+      const latest = limitRun(
+        { reason: NO_INPUT_ROUTE },
+        { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) },
+      )
+      return cellOf(prior, latest)
+    }).toThrow(/collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/)
   })
 
   it("holds on the own-definition digest and lists a hold whose shared helpers changed (@cto 997e1fcc)", () => {

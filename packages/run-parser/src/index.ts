@@ -113,6 +113,9 @@ interface LoadedRunFields {
   legacy: boolean
   results?: ProbeResult[]
   catalogIds?: string[]
+  /** Facts from the cited trusted manifest, never reconstructed from the reader's current source. */
+  catalogEntrySha256?: ProbeSuiteManifest["catalogEntrySha256"]
+  probeExecution?: ProbeSuiteManifest["probeExecution"]
   intendedSubject?: Partial<ProbeSubject>
 }
 
@@ -1821,6 +1824,8 @@ export function parseRun(
     source: parseCurrentSource(raw.source, path),
     results,
     catalogIds: [...expected],
+    ...(manifest.catalogEntrySha256 && { catalogEntrySha256: manifest.catalogEntrySha256 }),
+    ...(manifest.probeExecution && { probeExecution: manifest.probeExecution }),
     intendedSubject: normalizeIntendedSubject(raw.intendedSubject, schemaVersion, path),
     runId,
     subject: subject,

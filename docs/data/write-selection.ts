@@ -37,6 +37,8 @@ export interface SelectionFileCell {
   /** The site's suite comparison for this cell's run: "tree", or "older" with its label `older suite <hash>` (33109). */
   suiteRelation: ReturnType<typeof suiteRelationOf>["suiteRelation"]
   suiteFreshness: string
+  sourceComparison?: SelectedContextCell["sourceComparison"]
+  runtimeComparison?: SelectedContextCell["runtimeComparison"]
   runId: string
   source: "placed" | "working"
   /** Repository-relative run file for a placed row (`content/...`); null for a working run, which is not placed. */
@@ -96,6 +98,8 @@ export function selectionFile(
         measuredAt: cell.run.measuredAt,
         suiteId: cell.run.suiteId,
         ...suiteRelationOf(cell.run.probeHash, projection.treeSuiteId),
+        sourceComparison: cell.sourceComparison,
+        runtimeComparison: cell.runtimeComparison,
         runId,
         source: working ? "working" : "placed",
         contentPath: working ? null : relative(root, resolve(cell.run.path)).split(sep).join("/"),

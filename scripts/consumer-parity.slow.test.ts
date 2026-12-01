@@ -424,14 +424,14 @@ it("keeps the retained corpus consistent across unmocked site, API and analysis 
       const out = ${JSON.stringify(out)};
       const frozenV1Dir = ${JSON.stringify(join(root, "docs/public/api/v1"))};
       // Each real loader retains the whole corpus; reclaim prior temporary parse objects between consumers.
-      const { projection } = loadCurrentResults(content);
+      const { projection } = await loadCurrentResults(content);
       Bun.gc(true);
       const compatibility = compatibilitySubjects(projection, content);
-      const site = loadFullProbes();
-      const matrix = loadClientProbes();
-      const pages = terminalPaths.paths();
-      const analyses = generateAnalysis();
-      generateApi(out);
+      const site = await loadFullProbes();
+      const matrix = await loadClientProbes();
+      const pages = await terminalPaths.paths();
+      const analyses = await generateAnalysis();
+      await generateApi(out);
       Bun.gc(true);
       const v3 = JSON.parse(readFileSync(join(out, "api/v3/data.json"), "utf8"));
       const keys = value => Object.keys(value).sort();

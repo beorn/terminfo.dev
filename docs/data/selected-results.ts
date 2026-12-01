@@ -43,6 +43,7 @@ import {
   type HistoricalRun,
   type ObservationFrame,
   type ProbeSubject,
+  type ProbeSuiteManifest,
   type RunOrigin,
   type RunDraft,
   type UngradedDiagnostic,
@@ -57,11 +58,13 @@ import {
 import {
   type LoadedRun,
   type ProbeDigest,
+  type CollectorRuntime,
   type RowTiming,
   type RunTraceFacts,
   isCaptureBound,
   parseJsonStrict,
   readProbeDigests,
+  readCollectorRuntime,
   readRowTiming,
 } from "@terminfo/run-parser"
 import { NO_INPUT_ROUTE } from "../../packages/probe-defs/src/helpers.ts"
@@ -109,6 +112,8 @@ export type ProjectionRun = Pick<
   | "probeHash"
   | "sourceRevision"
   | "catalogIds"
+  | "catalogEntrySha256"
+  | "probeExecution"
   | "results"
   | "screenshotRefs"
   | "textSnapshotRefs"
@@ -125,6 +130,7 @@ export type ProjectionRun = Pick<
   rowTiming?: ReadonlyMap<string, RowTiming>
   /** #39690: each feature's probe digests (collector.probeDigests); undefined when the run records none. */
   probeDigests?: ReadonlyMap<string, ProbeDigest>
+  collectorRuntime?: CollectorRuntime
   screenRecord: string | undefined
   outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
   readRaw: () => RunTraceFacts
@@ -152,10 +158,56 @@ export function selectionCoversCohort(
 }
 
 /** #39690: the two harness records, absent when the run records none; a malformed one throws by name. */
-function withHarnessRecords(raw: Readonly<Record<string, string>>): Pick<ProjectionRun, "rowTiming" | "probeDigests"> {
+function withHarnessRecords(
+  raw: Readonly<Record<string, string>>,
+): Pick<ProjectionRun, "rowTiming" | "probeDigests" | "collectorRuntime"> {
   const rowTiming = readRowTiming(raw)
   const probeDigests = readProbeDigests(raw)
-  return { ...(rowTiming && { rowTiming }), ...(probeDigests && { probeDigests }) }
+  const collectorRuntime = readCollectorRuntime(raw)
+  return {
+    ...(rowTiming && { rowTiming }),
+    ...(probeDigests && { probeDigests }),
+    ...(collectorRuntime && { collectorRuntime }),
+  }
+}
+
+/** Static source equality is independent of whole-suite provenance and of the interpreter running the reader. */
+function sourceComparisonOf(
+  run: ProjectionRun,
+  featureId: string,
+  currentManifest?: ProbeSuiteManifest,
+): NonNullable<SelectedContextCell["sourceComparison"]> {
+  const execution = run.probeDigests?.get(featureId)?.execution
+  if (execution === undefined) return { state: "unknown", reason: "Collector execution was not recorded" }
+  const cited = run.probeExecution?.sha256[run.subject.kind]
+  if (cited === undefined) return { state: "unknown", reason: "Cited suite execution was not recorded" }
+  if (cited.state === "unknown") return { state: "unknown", reason: cited.reason }
+  if (cited.byProbe[featureId] !== execution) {
+    throw new Error(`${run.runId}: ${featureId} execution disagrees with its cited ${run.subject.kind} manifest`)
+  }
+  const current = currentManifest?.probeExecution?.sha256[run.subject.kind]
+  if (current === undefined) return { state: "unknown", reason: "Current source execution is not declared" }
+  if (current.state === "unknown") return { state: "unknown", reason: current.reason }
+  const target = current.byProbe[featureId]
+  if (target === undefined) return { state: "unknown", reason: "Current suite does not declare this probe's execution" }
+  const before = run.catalogEntrySha256?.[featureId]
+  const after = currentManifest?.catalogEntrySha256?.[featureId]
+  if (before === undefined || after === undefined)
+    return { state: "unknown", reason: "Catalogue criterion identity was not recorded" }
+  if (before !== after) return { state: "changed", reason: "Catalogue criterion changed" }
+  if (execution !== target) return { state: "changed", reason: "Probe execution source changed" }
+  return { state: "current", reason: "Recorded probe execution and catalogue criterion match current source" }
+}
+
+function runtimeComparisonOf(run: ProjectionRun): NonNullable<SelectedContextCell["runtimeComparison"]> {
+  const runtime = run.collectorRuntime
+  return {
+    state: "unknown",
+    detail:
+      runtime === undefined
+        ? "Collector runtime: unknown (not recorded)"
+        : `Collector runtime: Bun ${runtime.version}, no target set`,
+  }
 }
 
 /**
@@ -229,6 +281,8 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     probeHash: run.probeHash,
     sourceRevision: run.sourceRevision,
     catalogIds: run.catalogIds,
+    ...(run.catalogEntrySha256 && { catalogEntrySha256: run.catalogEntrySha256 }),
+    ...(run.probeExecution && { probeExecution: run.probeExecution }),
     results: run.results,
     screenshotRefs: run.screenshotRefs,
     textSnapshotRefs: run.textSnapshotRefs,
@@ -381,6 +435,10 @@ export interface SelectedContextCell {
   origin: { runId: string; resultId: string }
   run: ProjectionRun
   result: ProbeResult
+  /** Populated after composition; missing historical execution is explicitly unknown, never suite equality. */
+  sourceComparison?: { state: "current" | "changed" | "unknown"; reason: string }
+  /** A separate measured-runtime comparison; never controls source badges or counts. */
+  runtimeComparison?: { state: "match" | "differs" | "unknown"; detail: string }
   /** Environment groups are retained run metadata, outside the feature-result catalogue. */
   featureResult?: FeatureResult
   /**
@@ -656,6 +714,7 @@ export function projectResults(
   catalogIds: readonly string[],
   policy: {
     currentProbeHash: string
+    currentManifest?: ProbeSuiteManifest
     textSnapshots?: ReadonlyMap<string, Uint8Array>
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]
@@ -834,6 +893,7 @@ export function projectResults(
       policy.onProgress,
       policy.appOnly ?? catalogAppOnly(),
       policy.entryHashes,
+      policy.currentManifest,
     ),
   }
 }
@@ -1092,6 +1152,7 @@ function composeContextSummaries(
   onProgress?: (completed: number, total: number) => void,
   appOnlyRows: ReadonlyMap<string, AppOnlyDeclaration> = catalogAppOnly(),
   entryHashes?: (suiteId: string, runId: string) => Readonly<Record<string, string>> | undefined,
+  currentManifest?: ProbeSuiteManifest,
 ): Record<string, SelectedContextSummary> {
   const reopenedApplied = new Set<ReopenedCell>()
   const declaredApplied = new Set<DeclaredUntestableCell>()
@@ -1356,6 +1417,10 @@ function composeContextSummaries(
     // Last: App only labels a library cell; it decides no other cell and stays out of the counts (#38772).
     const appOnlyIds = applyAppOnly(cells, candidates[0]?.subject, appOnlyRows, viewIds)
     const appOnlySet = new Set(appOnlyIds)
+    for (const [featureId, cell] of Object.entries(cells)) {
+      cell.sourceComparison = sourceComparisonOf(cell.run, featureId, currentManifest)
+      cell.runtimeComparison = runtimeComparisonOf(cell.run)
+    }
     const contributing = new Set(
       [...currentMethods.values()].flatMap(({ probes }) => [...probes.values()].map(({ run }) => run.runId)),
     )

@@ -246,6 +246,8 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       measuredAt: string
       suiteId: string
       suiteRelation: CurrentSelectedVersion["suiteRelation"]
+      sourceComparison?: SelectedContextCell["sourceComparison"]
+      runtimeComparison?: SelectedContextCell["runtimeComparison"]
       /** Present only when a context supplement read this cell; the qualifier and declared default show beside it. */
       supplement?: SelectedContextCell["supplement"]
       /** Present only when a reopened-cells row withdrew this cell's grade (#33164); `reason` says so in words. */
@@ -569,6 +571,8 @@ export function publicResults(
               measuredAt: original.measuredAt,
               suiteId: original.suiteId,
               suiteRelation: original.suiteRelation,
+              sourceComparison: cell.sourceComparison,
+              runtimeComparison: cell.runtimeComparison,
               ...(cell.supplement && { supplement: cell.supplement }),
               ...(cell.reopened && {
                 reopened: cell.reopened,
