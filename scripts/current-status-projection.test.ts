@@ -8,6 +8,8 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
  */
 import { describe, expect, it } from "vitest"
 import {
+  COLLECTOR_RUNTIME_KEY,
+  collectorRuntimeReply,
   PROBE_DIGESTS_KEY,
   ROW_TIMING_KEY,
   parseRun,
@@ -121,13 +123,7 @@ function supportedBaseline() {
 
 // The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
 // Assert the shipping API and selection document, while keeping the immutable older-suite provenance.
-it.each([
-  ["unchanged", "current"],
-  ["execution changed", "changed"],
-  ["criterion changed", "changed"],
-  ["record not captured", "unknown"],
-  ["kind unaccounted", "unknown"],
-] as const)("compares per-probe source through public consumers: %s", (change, state) => {
+function sourceComparisonFixture(change: string) {
   const before = "7".repeat(12)
   const current = "8".repeat(12)
   const measured = ids.slice(0, 4)
@@ -185,7 +181,23 @@ it.each([
       },
     },
   }
-  const projection = projectResults([original], ids, { currentProbeHash: current, currentManifest }, [])
+  return { original, currentManifest }
+}
+
+it.each([
+  ["unchanged", "current"],
+  ["execution changed", "changed"],
+  ["criterion changed", "changed"],
+  ["record not captured", "unknown"],
+  ["kind unaccounted", "unknown"],
+] as const)("compares per-probe source through public consumers: %s", (change, state) => {
+  const { original, currentManifest } = sourceComparisonFixture(change)
+  const projection = projectResults(
+    [original],
+    ids,
+    { currentProbeHash: currentManifest.probeHash, currentManifest },
+    [],
+  )
   const context = Object.values(projection.contexts)[0]!
   const cell = context.cells[ids[0]!]!
   expect(cell.sourceComparison).toMatchObject({ state })
@@ -206,6 +218,67 @@ it.each([
   ).toMatchObject({ sourceComparison: { state }, suiteRelation: "older", status: "supported" })
   // An unrelated row stays current when just the first row's declared execution or criterion changes.
   if (state === "changed") expect(context.cells[ids[1]!]!.sourceComparison).toMatchObject({ state: "current" })
+})
+
+// Source equality cannot establish interpreter equality. Version-only receipts must not create a full match.
+it.each([
+  ["no target", undefined, "unknown", "no target set"],
+  ["version only", { version: "1.4.4" }, "unknown", "not fully recorded"],
+  ["version differs", { version: "1.4.3" }, "differs", "1.4.3"],
+  ["all measured", { version: "1.4.4", revision: "abc", platform: "linux", arch: "x64" }, "match", "matches target"],
+  ["revision differs", { version: "1.4.4", revision: "def", platform: "linux", arch: "x64" }, "differs", "revision"],
+  ["platform differs", { version: "1.4.4", revision: "abc", platform: "darwin", arch: "x64" }, "differs", "platform"],
+  ["arch differs", { version: "1.4.4", revision: "abc", platform: "linux", arch: "arm64" }, "differs", "arch"],
+] as const)("compares an explicit collector runtime independently of source: %s", (_case, fields, state, detail) => {
+  const { original, currentManifest } = sourceComparisonFixture("unchanged")
+  const runtime = {
+    v: 1 as const,
+    name: "bun" as const,
+    version: "1.4.4",
+    revision: "abc",
+    platform: "linux",
+    arch: "x64",
+  }
+  const recorded = {
+    ...original,
+    rawReplies: { ...original.rawReplies, [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply(runtime) },
+  }
+  const collectorRuntimeTarget = fields && {
+    name: "bun" as const,
+    ...fields,
+    receiptPath: "/fixture/transport-receipt.json",
+    receiptSha256: "d".repeat(64),
+  }
+  const projection = projectResults(
+    [recorded],
+    ids,
+    {
+      currentProbeHash: currentManifest.probeHash,
+      currentManifest,
+      collectorRuntimeTarget,
+    },
+    [],
+  )
+  const context = Object.values(projection.contexts)[0]!
+  const expected = {
+    state,
+    detail: expect.stringContaining(detail),
+    ...(collectorRuntimeTarget && { target: collectorRuntimeTarget }),
+  }
+  const published = publicResults(projection, new Map()).projection.contexts[context.contextKey]!
+  expect(published.featureResults[ids[0]!]).toMatchObject({
+    sourceComparison: { state: "current" },
+    runtimeComparison: expected,
+    status: "supported",
+    suiteRelation: "older",
+  })
+  expect(
+    selectionFile(projection, new Set(), "/fixture/content").cells.find((row) => row.featureId === ids[0]),
+  ).toMatchObject({
+    sourceComparison: { state: "current" },
+    runtimeComparison: expected,
+    status: "supported",
+  })
 })
 // Gate 1: independent current methods combine; reruns replace only their method, never another version.
 it.each([false, true])("composes current methods without losing conflicts (selected=%s)", (selected) => {

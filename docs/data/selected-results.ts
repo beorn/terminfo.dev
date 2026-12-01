@@ -199,14 +199,46 @@ function sourceComparisonOf(
   return { state: "current", reason: "Recorded probe execution and catalogue criterion match current source" }
 }
 
-function runtimeComparisonOf(run: ProjectionRun): NonNullable<SelectedContextCell["runtimeComparison"]> {
+/** Explicitly selected measured receipt; partial historical receipts cannot establish a full runtime match. */
+export interface CollectorRuntimeTarget {
+  name: "bun"
+  version: string
+  revision?: string
+  platform?: string
+  arch?: string
+  receiptPath: string
+  receiptSha256: string
+}
+
+function runtimeComparisonOf(
+  run: ProjectionRun,
+  target?: CollectorRuntimeTarget,
+): NonNullable<SelectedContextCell["runtimeComparison"]> {
   const runtime = run.collectorRuntime
+  if (runtime && target) {
+    const fields = ["name", "version", "revision", "platform", "arch"] as const
+    const differs = fields.filter((key) => target[key] !== undefined && runtime[key] !== target[key])
+    if (differs.length)
+      return {
+        state: "differs",
+        detail: `Collector runtime: Bun ${runtime.version}; target Bun ${target.version}; ${differs.map((key) => `${key} ${runtime[key]} → ${target[key]}`).join(", ")}`,
+        target,
+      }
+    if (fields.some((key) => !target[key]))
+      return {
+        state: "unknown",
+        detail: `Collector runtime: Bun ${runtime.version}, target not fully recorded`,
+        target,
+      }
+    return { state: "match", detail: `Collector runtime: Bun ${runtime.version}, matches target`, target }
+  }
   return {
     state: "unknown",
     detail:
       runtime === undefined
         ? "Collector runtime: unknown (not recorded)"
         : `Collector runtime: Bun ${runtime.version}, no target set`,
+    ...(target && { target }),
   }
 }
 
@@ -438,7 +470,7 @@ export interface SelectedContextCell {
   /** Populated after composition; missing historical execution is explicitly unknown, never suite equality. */
   sourceComparison?: { state: "current" | "changed" | "unknown"; reason: string }
   /** A separate measured-runtime comparison; never controls source badges or counts. */
-  runtimeComparison?: { state: "match" | "differs" | "unknown"; detail: string }
+  runtimeComparison?: { state: "match" | "differs" | "unknown"; detail: string; target?: CollectorRuntimeTarget }
   /** Environment groups are retained run metadata, outside the feature-result catalogue. */
   featureResult?: FeatureResult
   /**
@@ -715,6 +747,7 @@ export function projectResults(
   policy: {
     currentProbeHash: string
     currentManifest?: ProbeSuiteManifest
+    collectorRuntimeTarget?: CollectorRuntimeTarget
     textSnapshots?: ReadonlyMap<string, Uint8Array>
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]
@@ -894,6 +927,7 @@ export function projectResults(
       policy.appOnly ?? catalogAppOnly(),
       policy.entryHashes,
       policy.currentManifest,
+      policy.collectorRuntimeTarget,
     ),
   }
 }
@@ -1153,6 +1187,7 @@ function composeContextSummaries(
   appOnlyRows: ReadonlyMap<string, AppOnlyDeclaration> = catalogAppOnly(),
   entryHashes?: (suiteId: string, runId: string) => Readonly<Record<string, string>> | undefined,
   currentManifest?: ProbeSuiteManifest,
+  collectorRuntimeTarget?: CollectorRuntimeTarget,
 ): Record<string, SelectedContextSummary> {
   const reopenedApplied = new Set<ReopenedCell>()
   const declaredApplied = new Set<DeclaredUntestableCell>()
@@ -1419,7 +1454,7 @@ function composeContextSummaries(
     const appOnlySet = new Set(appOnlyIds)
     for (const [featureId, cell] of Object.entries(cells)) {
       cell.sourceComparison = sourceComparisonOf(cell.run, featureId, currentManifest)
-      cell.runtimeComparison = runtimeComparisonOf(cell.run)
+      cell.runtimeComparison = runtimeComparisonOf(cell.run, collectorRuntimeTarget)
     }
     const contributing = new Set(
       [...currentMethods.values()].flatMap(({ probes }) => [...probes.values()].map(({ run }) => run.runId)),
