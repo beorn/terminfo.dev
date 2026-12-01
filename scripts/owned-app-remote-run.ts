@@ -372,7 +372,8 @@ const RSYNC_STAT_LINES = {
 
 /** A line rsync's `--stats` block and its closing summary print, or a blank line. */
 const RSYNC_STATS_LINE =
-  /^(?:\s*|Number of [a-z ]+: .*|Total [a-z ]+: .*|Literal data: .*|Matched data: .*|File list [a-z ]+: .*|sent \S+ bytes\s+received \S+ bytes.*|total size is .*)$/
+  // rsync 3.5 adds "Number of 4 KiB logical blocks touched: N": a stats label may carry digits and units.
+  /^(?:\s*|Number of [^:]+: .*|Total [a-z ]+: .*|Literal data: .*|Matched data: .*|File list [a-z ]+: .*|sent \S+ bytes\s+received \S+ bytes.*|total size is .*)$/
 
 /** Parse rsync's `--stats` block. A line that is absent, or whose number is not plain digits (with
  * thousands separators), reads "unmeasured": a scaled "1.2K" is never rounded into a count. */
