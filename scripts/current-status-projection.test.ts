@@ -1368,12 +1368,14 @@ it("retains the recorded live source on selected current metadata", () => {
   expect(selected?.source).toEqual({ kind: "live" })
 })
 
-// Gate 2: a newer suite replaces historical methods; independent methods within one suite still combine.
+// Matching v3 source and Bun facts still cannot bind loaded external resources (#33589, CTO42b6e8b6).
+// Keep the existing same-suite control, and name the missing fact when cross-suite methods are not reused.
 it.each([true, false])("reselects current methods at the suite boundary (differentSuite=%s)", (differentSuite) => {
   const featureId = ids[0]
   if (!featureId) {
     throw new Error("The current-status fixture requires a catalogue feature")
   }
+  const { manifest: executionManifest } = sourceComparisonFixture("unchanged")
   const measured = (
     runId: string,
     probeHash: string,
@@ -1381,7 +1383,7 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
     status: "probe-invalid" | "probe-todo",
     startedAt: string,
   ) => {
-    const manifest = { ...suite, probeHash }
+    const manifest = { ...executionManifest, probeHash }
     const attempt = { scope: "probe" as const, startedAt }
     const results = todos()
     results[0] = {
@@ -1401,6 +1403,27 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
         measuredAt: startedAt,
         rawReplies: {
           ...value.rawReplies,
+          [PROBE_DIGESTS_KEY]: probeDigestsReply(
+            new Map([
+              [
+                featureId,
+                {
+                  own: "a".repeat(16),
+                  closure: "b".repeat(64),
+                  closureVersion: 2,
+                  execution: "b".repeat(64),
+                },
+              ],
+            ]),
+          ),
+          [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply({
+            v: 1,
+            name: "bun",
+            version: "1.4.4",
+            revision: "abc",
+            platform: "linux",
+            arch: "x64",
+          }),
           "collector.selection": JSON.stringify({ ids: [featureId] }),
           "collector.collectionAttempt": JSON.stringify({ ids: [featureId], startedAt, result: "completed" }),
         },
@@ -1418,10 +1441,15 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
     "2026-10-21T06:00:00.000Z",
   )
   const original = JSON.stringify([older, newer])
+  const lines: string[] = []
   const projection = projectResults(
     [older, newer],
     ids,
-    { currentProbeHash: differentSuite ? "new-suite" : "old-suite" },
+    {
+      currentProbeHash: differentSuite ? "new-suite" : "old-suite",
+      currentManifest: executionManifest,
+      log: (line) => lines.push(line),
+    },
     [],
   )
   const current = projection.contexts["term:kitty"]?.cells[featureId]
@@ -1429,6 +1457,12 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
   expect(current?.origin.runId).toBe(differentSuite ? newer.runId : older.runId)
   expect(current?.run.probeHash).toBe(differentSuite ? "new-suite" : "old-suite")
   expect(current?.result).toBe(differentSuite ? newer.results?.[0] : older.results?.[0])
+  expect(current?.sourceComparison).toMatchObject({ state: "current" })
+  if (differentSuite)
+    expect(lines).toContain(
+      `current-output ${featureId}: cannot reuse methods from historical-visual across suites; external resources not recorded`,
+    )
+  else expect(lines).toEqual([])
   expect(JSON.stringify([older, newer])).toBe(original)
 })
 

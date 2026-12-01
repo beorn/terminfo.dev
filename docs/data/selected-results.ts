@@ -192,8 +192,9 @@ function sourceComparisonOf(
   if (target === undefined) return { state: "unknown", reason: "Current suite does not declare this probe's execution" }
   const before = run.catalogEntrySha256?.[featureId]
   const after = currentManifest?.catalogEntrySha256?.[featureId]
-  if (before === undefined || after === undefined)
+  if (before === undefined || after === undefined) {
     return { state: "unknown", reason: "Catalogue criterion identity was not recorded" }
+  }
   if (before !== after) return { state: "changed", reason: "Catalogue criterion changed" }
   if (execution !== target) return { state: "changed", reason: "Probe execution source changed" }
   return { state: "current", reason: "Recorded probe execution and catalogue criterion match current source" }
@@ -218,18 +219,20 @@ function runtimeComparisonOf(
   if (runtime && target) {
     const fields = ["name", "version", "revision", "platform", "arch"] as const
     const differs = fields.filter((key) => target[key] !== undefined && runtime[key] !== target[key])
-    if (differs.length)
+    if (differs.length) {
       return {
         state: "differs",
         detail: `Collector runtime: Bun ${runtime.version}; target Bun ${target.version}; ${differs.map((key) => `${key} ${runtime[key]} → ${target[key]}`).join(", ")}`,
         target,
       }
-    if (fields.some((key) => !target[key]))
+    }
+    if (fields.some((key) => !target[key])) {
       return {
         state: "unknown",
         detail: `Collector runtime: Bun ${runtime.version}, target not fully recorded`,
         target,
       }
+    }
     return { state: "match", detail: `Collector runtime: Bun ${runtime.version}, matches target`, target }
   }
   return {
@@ -1339,6 +1342,14 @@ function composeContextSummaries(
       const classification = classifyResultMethod(result, run.subject, run.assertions)
       const method = classification.kind === "method" ? classification.method : null
       const prior = currentMethods.get(result.featureId)
+      // Static source and Bun equality cannot attest to packages loaded outside the bundle.
+      // Keep the existing same-suite path until the resource owner binds those bytes to each run.
+      if (prior?.version === run.subject.version && prior.suite !== run.probeHash && method !== null) {
+        const runIds = [...new Set([...prior.probes.values()].map((entry) => entry.run.runId))]
+        log?.(
+          `${run.runId} ${result.featureId}: cannot reuse methods from ${runIds.join(", ")} across suites; external resources not recorded`,
+        )
+      }
       // Unmapped/open attempts, subject-version changes and new suites replace historical methods.
       const probes =
         prior?.version === run.subject.version &&

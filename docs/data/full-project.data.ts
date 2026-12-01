@@ -124,7 +124,7 @@ export async function loadFullProjectData(): Promise<FullProjectData> {
 
 export default {
   async load(): Promise<FullProjectData> {
-    return await loadFullProjectData()
+    return loadFullProjectData()
   },
 }
 
