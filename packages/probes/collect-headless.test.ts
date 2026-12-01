@@ -45,10 +45,11 @@ it.each([true, false])(
     const dir = directory()
     let capturePath = ""
     let captureBytes = ""
-    vi.spyOn(Bun, "spawn").mockImplementation((async (_argv: unknown, options: { env: Record<string, string> }) => {
-      const producerSuite = probeSuiteSnapshot()
+    const producerSuite = probeSuiteSnapshot()
+    const producerManifest = await derivedSuiteManifest(producerSuite)
+    vi.spyOn(Bun, "spawn").mockImplementation(((_argv: unknown, options: { env: Record<string, string> }) => {
       expect(readFileSync(join(dir, "suites", `${producerSuite.probeHash}.json`), "utf8")).toBe(
-        `${canonicalJson(await derivedSuiteManifest(producerSuite))}\n`,
+        `${canonicalJson(producerManifest)}\n`,
       )
       const draft = JSON.parse(readFileSync(options.env.TERMINFO_DRAFT_PATH!, "utf8")) as RunDraft
       expect(draft.rawReplies["collector.selection"]).toBe(JSON.stringify({ ids: ["device.primary-da"] }))
@@ -251,6 +252,7 @@ it.each([false, true])(
     const dir = directory()
     let captureRunId: string | undefined
     let unselectedRows: RunDraft["results"] = []
+    const workerReady = Promise.withResolvers<void>()
     vi.spyOn(Bun, "spawn").mockImplementation(((_argv: unknown, options: { env: Record<string, string> }) => {
       captureRunId = options.env.TERMINFO_CAPTURE_RUN_ID
       unselectedRows = retainedDraft(dir).results.filter((row) => row.featureId !== "device.primary-da")
@@ -271,6 +273,7 @@ it.each([false, true])(
       const exited = new Promise<number>((resolve) => {
         finish = resolve
       })
+      workerReady.resolve()
       return {
         stdout: new Blob([]).stream(),
         stderr: new Blob(["worker diagnostic"]).stream(),
@@ -285,6 +288,8 @@ it.each([false, true])(
     const startedAt = Date.now()
     let killedAt: number | undefined
     const pending = collectHeadlessRuns(["libvterm"], dir, undefined, ids)
+    // Source derivation finishes before the worker's clock starts; fake time advances only after spawn.
+    await workerReady.promise
     // 31693: kitty's full suite needs about 110-125 s at nice 10 under host load; the old 120 s ceiling killed it.
     await vi.advanceTimersByTimeAsync(120_000)
     expect(killedAt).toBeUndefined()

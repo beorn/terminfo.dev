@@ -353,7 +353,11 @@ export async function probeDigests(
   const { ALL_PROBES: probes, PROBE_FAMILIES: families } = (await import(
     registry
   )) as typeof import("@terminfo/probe-defs")
-  const result = await Bun.build({
+  const {
+    success,
+    metafile: graph,
+    logs,
+  } = await Bun.build({
     entrypoints: [registry, native, headless],
     root: repoRoot,
     target: "bun",
@@ -363,12 +367,12 @@ export async function probeDigests(
     treeShaking: false,
     jsx: { runtime: "automatic", development: false },
   })
-  if (!result.success || !result.metafile) {
-    throw new Error(
-      `probeDigests: native graph failed: ${result.logs.map((log) => log.message).join("; ") || "no metafile"}`,
-    )
+  if (!success || !graph) {
+    throw new Error(`probeDigests: native graph failed: ${logs.map((log) => log.message).join("; ") || "no metafile"}`)
   }
-  const graph = result.metafile
+  // Only the graph is needed. Bun's generated artifacts retain native compiler memory outside its JS heap:
+  // ten repeated declarations peaked at 2.23 GB before collection, versus 253 MB with artifacts released.
+  Bun.gc(true)
   // Metafile names are relative to the build process, not its entrypoint or root option.
   const inputs = new Map(Object.entries(graph.inputs).map(([path, input]) => [realpathSync(resolve(path)), input]))
   const registryPath = realpathSync(registry)

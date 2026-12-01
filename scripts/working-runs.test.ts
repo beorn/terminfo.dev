@@ -675,7 +675,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
           { suiteId, runId: app.original.runId },
         ])
       } else {
-        expect(read).toThrow(
+        await expect(read()).rejects.toThrow(
           custody === "absent file" ? `suites/${suiteId}.json is absent` : `the manifest declares suite`,
         )
       }
@@ -720,7 +720,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         expect((await read()).unreadable?.reason).toContain("no exact retained library manifest")
         return
       }
-      expect(read).toThrow(
+      await expect(read()).rejects.toThrow(
         custody === "wrong suite" ? "the manifest declares suite" : "outside its retained library run",
       )
     },
@@ -806,6 +806,7 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
     "enforces reviewed cell provenance (%s) in siteWorkingHistory with newest-error vs older-gap semantics",
     async (failure) => {
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const placed = vi.spyOn(console, "error").mockImplementation(() => {})
       const base = loadCurrentResults(liveContentRoot()).projection
       const vtermEntry = [...compatibilitySubjects(base, liveContentRoot()).values()].find(
         (candidate) => candidate.selected.subject?.id === "vterm",
@@ -841,9 +842,9 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
         .spyOn(currentResults, "loadCurrentResults")
         .mockReturnValue({ projection: brokenProjection })
       try {
-        expect(
-          async () => await siteWorkingHistory(liveContentRoot(), { TERMINFO_SITE_WORKING_RUNS_DIR: historyParent }),
-        ).toThrow(expectedError)
+        await expect(
+          siteWorkingHistory(liveContentRoot(), { TERMINFO_SITE_WORKING_RUNS_DIR: historyParent }),
+        ).rejects.toThrow(expectedError)
         expect(warning).toHaveBeenCalledOnce()
         expect(warning).toHaveBeenCalledWith(expect.stringContaining("headless/collection.json"))
       } finally {
@@ -864,6 +865,8 @@ describe("loadWorkingRun: a selected run's raw captures load loudly", () => {
       })
       expect(fullView?.run.id).toBe(PARTIAL)
       expect(fullView?.contexts[0]?.cells).toHaveLength(273)
+      const lines = placed.mock.calls.map(([line]) => String(line))
+      expect(lines.filter((line) => !/^placed \S+ \S+ harness \S+ because the probe changed$/.test(line))).toEqual([])
     },
     30_000,
   )

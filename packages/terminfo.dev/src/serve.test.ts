@@ -3544,6 +3544,7 @@ describe("private finite daemon startup", () => {
           // Existing retention tests omit nested bindings; this production bundle supplies their positive control.
           const { readProbeCapture } = await import("./packages/probes/erase-capture.ts")
           const { getTrustedSuiteReceipt } = await import("./packages/terminfo.dev/src/serve.ts")
+          const receipt = await getTrustedSuiteReceipt()
           const root = join(process.env.HOME, "launch")
           const open = (candidate, label) => {
             const path = label + ".json", bytes = Buffer.from(JSON.stringify(candidate))
@@ -3551,7 +3552,7 @@ describe("private finite daemon startup", () => {
             return readProbeCapture(root, {
               kind: "trace", trace: { path, sha256: createHash("sha256").update(bytes).digest("hex") },
               captureRunId: run.runId, captureSuiteId: run.suiteId, captureSourceRevision: run.sourceRevision
-            }, { manifest: getTrustedSuiteReceipt().manifest, sourceRevision: run.sourceRevision, subject: run.subject })
+            }, { manifest: receipt.manifest, sourceRevision: run.sourceRevision, subject: run.subject })
           }
           const result = run.results.find(row => row.featureId === "erase.character")
           const qualification = run.textQualification?.shapes.find(shape => shape.frames?.length)
@@ -3614,8 +3615,9 @@ describe("private finite daemon startup", () => {
           const originalBytes = Buffer.from(JSON.stringify(run))
           const { readRetainedDaemonProbeResponse } = await import("./packages/terminfo.dev/src/daemon-client.ts")
           const { getTrustedSuiteReceipt } = await import("./packages/terminfo.dev/src/serve.ts")
+          const receipt = await getTrustedSuiteReceipt()
           const original = await readRetainedDaemonProbeResponse(new Response(originalBytes), {
-            directory: join(process.env.HOME, "responses"), receipt: getTrustedSuiteReceipt()
+            directory: join(process.env.HOME, "responses"), receipt
           })
           assert.equal(original.kind, "captured")
           const { retainCollectedRun } = await import("./packages/admin/src/collected-run.ts")
@@ -3628,7 +3630,7 @@ describe("private finite daemon startup", () => {
           const reopened = readProbeCapture(finalRoot, {
             kind: "trace", trace: { path: basename(original.path), sha256: original.sha256 },
             captureRunId: run.runId, captureSuiteId: run.suiteId, captureSourceRevision: run.sourceRevision
-          }, { manifest: getTrustedSuiteReceipt().manifest, sourceRevision: run.sourceRevision, subject: run.subject })
+          }, { manifest: receipt.manifest, sourceRevision: run.sourceRevision, subject: run.subject })
           assert.equal(reopened.capture.rawReplies["collector.traceManifest"], manifestBytes)
           for (const blob of manifest.blobs) {
             assert.ok(reopened.files.includes(join(finalRoot, blob.path)))

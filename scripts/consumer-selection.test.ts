@@ -463,7 +463,7 @@ describe("consumer selection", () => {
           "--eval",
           `
           import { generateApi } from ${JSON.stringify(join(import.meta.dirname, "generate-api.ts"))};
-          const { dataPath } = generateApi(${JSON.stringify(out)}, { contentDir: ${JSON.stringify(contentDir)} });
+          const { dataPath } = await generateApi(${JSON.stringify(out)}, { contentDir: ${JSON.stringify(contentDir)} });
           console.log(JSON.stringify({ dataPath }));
         `,
         ],
