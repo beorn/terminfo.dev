@@ -491,7 +491,8 @@ Public reads select no runtime target. Runtime uncertainty or mismatch changes n
 Its Library execution entry is therefore explicitly unknown.
 An engine's existing runtime identity does not attest to every dynamically loaded collector dependency.
 Cross-suite method retention remains unavailable without both matching static declarations and complete measured runtime and external-resource coverage; unknown never matches unknown.
-The existing same-suite method join is unchanged. A cross-suite replacement names `external resources not recorded` in the projection diagnostic, even when source and Bun facts match.
+The existing same-suite method join is unchanged. When source and Bun facts match, a cross-suite replacement names `external resources not recorded` in the projection diagnostic.
+Historical missing source or runtime facts retain their explicit comparison reasons without emitting that additional diagnostic for every replaced cell.
 
 ## From definition to recorded result
 

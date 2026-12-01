@@ -211,14 +211,15 @@ export interface CollectorRuntimeTarget {
   receiptSha256: string
 }
 
+const collectorRuntimeFields = ["name", "version", "revision", "platform", "arch"] as const
+
 function runtimeComparisonOf(
   run: ProjectionRun,
   target?: CollectorRuntimeTarget,
 ): NonNullable<SelectedContextCell["runtimeComparison"]> {
   const runtime = run.collectorRuntime
   if (runtime && target) {
-    const fields = ["name", "version", "revision", "platform", "arch"] as const
-    const differs = fields.filter((key) => target[key] !== undefined && runtime[key] !== target[key])
+    const differs = collectorRuntimeFields.filter((key) => target[key] !== undefined && runtime[key] !== target[key])
     if (differs.length) {
       return {
         state: "differs",
@@ -226,7 +227,7 @@ function runtimeComparisonOf(
         target,
       }
     }
-    if (fields.some((key) => !target[key])) {
+    if (collectorRuntimeFields.some((key) => !target[key])) {
       return {
         state: "unknown",
         detail: `Collector runtime: Bun ${runtime.version}, target not fully recorded`,
@@ -1344,11 +1345,33 @@ function composeContextSummaries(
       const prior = currentMethods.get(result.featureId)
       // Static source and Bun equality cannot attest to packages loaded outside the bundle.
       // Keep the existing same-suite path until the resource owner binds those bytes to each run.
-      if (prior?.version === run.subject.version && prior.suite !== run.probeHash && method !== null) {
-        const runIds = [...new Set([...prior.probes.values()].map((entry) => entry.run.runId))]
-        log?.(
-          `${run.runId} ${result.featureId}: cannot reuse methods from ${runIds.join(", ")} across suites; external resources not recorded`,
-        )
+      // Missing historical source/runtime facts already have their own per-cell comparison;
+      // report resources only for otherwise matching candidates, not every historical replacement.
+      const runtime = run.collectorRuntime
+      if (
+        prior?.version === run.subject.version &&
+        prior.suite !== run.probeHash &&
+        method !== null &&
+        runtime &&
+        sourceComparisonOf(run, result.featureId, currentManifest).state === "current"
+      ) {
+        const runIds = [
+          ...new Set(
+            [...prior.probes.values()]
+              .filter(
+                (entry) =>
+                  entry.method !== null &&
+                  sourceComparisonOf(entry.run, result.featureId, currentManifest).state === "current" &&
+                  collectorRuntimeFields.every((key) => entry.run.collectorRuntime?.[key] === runtime[key]),
+              )
+              .map((entry) => entry.run.runId),
+          ),
+        ]
+        if (runIds.length > 0) {
+          log?.(
+            `${run.runId} ${result.featureId}: cannot reuse methods from ${runIds.join(", ")} across suites; external resources not recorded`,
+          )
+        }
       }
       // Unmapped/open attempts, subject-version changes and new suites replace historical methods.
       const probes =

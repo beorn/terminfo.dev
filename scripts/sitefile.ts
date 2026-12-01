@@ -15,7 +15,6 @@
 
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { originalRunFor } from "../docs/data/selected-results.ts"
-import { parseJsonStrict } from "@terminfo/run-parser"
 import { loadFeatures, loadTerminals } from "@terminfo/catalog"
 
 // ---------------------------------------------------------------------------
