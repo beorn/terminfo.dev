@@ -15,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -81,6 +82,9 @@ it("refuses an absent or mismatched packed bundle receipt before execution", () 
 const WORKTREE_SYNC_FILES = [
   "packages/admin/versions.ts",
   "packages/admin/suite-manifest.ts",
+  "packages/probe-defs/src/index.ts",
+  "packages/run-parser/src/harness-records.ts",
+  "packages/run-parser/src/index.ts",
   "packages/terminfo.dev/src/serve.ts",
   "packages/terminfo.dev/src/index.tsx",
   "packages/terminfo.dev/bin/terminfo.mjs",
@@ -93,14 +97,24 @@ function createComposedFixture(root: string): { fixture: string; git: (...args: 
   // REPO_ROOT may itself be a detached checkout (a submodule at a shared-main pin): cloning it
   // then prints git's detached-HEAD advice on stderr, which execFileSync inherits and the Vitest
   // output gate rejects. `advice.detachedHead=false` keeps the clone quiet in both states.
-  execFileSync("git", ["-c", "advice.detachedHead=false", "clone", "--shared", "--quiet", REPO_ROOT, fixture], {
-    encoding: "utf8",
-  })
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(fixture, "node_modules"))
-  const pkgNodeModules = join(REPO_ROOT, "packages", "terminfo.dev", "node_modules")
-  if (existsSync(pkgNodeModules)) symlinkSync(pkgNodeModules, join(fixture, "packages", "terminfo.dev", "node_modules"))
+  execFileSync(
+    "git",
+    ["-c", "advice.detachedHead=false", "clone", "--shared", "--quiet", "--no-checkout", REPO_ROOT, fixture],
+    {
+      encoding: "utf8",
+    },
+  )
   const git = (...args: string[]): string =>
     execFileSync("git", args, { cwd: fixture, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  // Bundling and empty-selection runs read source/catalogue data, never historical captures.
+  // Exclude their 130,000+ retained artifacts before checkout instead of copying gigabytes per case.
+  git("sparse-checkout", "set", "--no-cone", "/*", "!/content/artifacts/")
+  git("checkout", "--detach", "HEAD")
+  symlinkSync(join(REPO_ROOT, "node_modules"), join(fixture, "node_modules"))
+  for (const name of readdirSync(join(REPO_ROOT, "packages"))) {
+    const pkgNodeModules = join(REPO_ROOT, "packages", name, "node_modules")
+    if (existsSync(pkgNodeModules)) symlinkSync(pkgNodeModules, join(fixture, "packages", name, "node_modules"))
+  }
   git("config", "user.email", "fixture@example.invalid")
   git("config", "user.name", "fixture")
   for (const relativePath of WORKTREE_SYNC_FILES) {
@@ -115,7 +129,7 @@ function createComposedFixture(root: string): { fixture: string; git: (...args: 
   return { fixture, git }
 }
 
-// This case also clones the full content tree; allow the same cold-fixture budget as the composed build below.
+// Allow cold source checkout and child startup; this is a refusal contract, not a latency assertion.
 it("refuses dirty collector sources before building a CLI bundle", () => {
   const root = mkdtempSync(join(tmpdir(), "terminfo-dirty-tree-"))
   try {
@@ -134,7 +148,7 @@ it("refuses dirty collector sources before building a CLI bundle", () => {
  * the build derives the suite in memory without writing content/suites/<probeHash>.json, emits a
  * live-identity receipt without manifestSha256 or suiteState, and both launchers accept it and
  * verify the bundle's reported suite hash against the receipt.
- * Allow a cold clone/build of the full content tree and launcher subprocesses on a busy CI worker.
+ * Allow a cold source checkout/build and launcher subprocesses on a busy CI worker.
  */
 it("stays green on a composed tree and records the live suite identity that the launchers accept", () => {
   const root = mkdtempSync(join(tmpdir(), "terminfo-composed-tree-"))
@@ -254,6 +268,36 @@ it("stays green on a composed tree and records the live suite identity that the 
     expect(gate.status).toBe(0)
     expect(gate.stdout.trim()).toBe(receipt.probeHash)
 
+    // Empty selection follows the real collector path, retaining identity before any TTY/probe callback.
+    const collect = (entry: string, label: string) => {
+      const result = spawnSync("bun", [entry, "test", "--probe-ids", "[]", "--json"], {
+        cwd: fixture,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          TERMINFO_PROBE_HASH: receipt.probeHash,
+          TERMINFO_SOURCE_REVISION: headRevision,
+          TERMINFO_CAPTURE_DIRECTORY: join(root, label),
+        },
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stderr).toContain("no probes executed")
+      const draft = JSON.parse(result.stdout) as { rawReplies: Record<string, string> }
+      const raw = draft.rawReplies["collector.probeDigests"]
+      if (typeof raw !== "string") throw new Error(`${label}: collector.probeDigests missing`)
+      const record = JSON.parse(raw) as { v: number; digests: Record<string, unknown> }
+      expect(record.v).toBe(3)
+      expect(Object.keys(record.digests)).toHaveLength(269)
+      expect(record.digests["sgr.bold"]).toEqual({
+        own: expect.stringMatching(/^[0-9a-f]{16}$/),
+        closure: expect.stringMatching(/^[0-9a-f]{64}$/),
+        execution: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+      return raw
+    }
+    const bundledDigests = collect(launcherBin, "bundled-identity")
+    expect(collect(join(fixture, "packages/terminfo.dev/src/index.tsx"), "source-identity")).toBe(bundledDigests)
+
     // When the receipt's probeHash disagrees with the bundle's embedded suite, the launcher refuses.
     writeFileSync(receiptPath, `${JSON.stringify({ ...receipt, probeHash: "0".repeat(12) }, null, 2)}\n`)
     const divergedGate = spawnSync(
@@ -275,4 +319,4 @@ it("stays green on a composed tree and records the live suite identity that the 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-}, 30_000)
+}, 60_000)

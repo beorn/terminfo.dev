@@ -190,15 +190,29 @@ function sameProbeDigest(
 }
 
 /**
- * The closure digests of a hold across a moved suite whose shared helpers also changed (@cto 997e1fcc condition A),
- * or undefined when they agree. The hold stands on the own-definition match; this only makes that risk visible.
+ * Compare closures only within one algorithm. The hold stands on the unchanged own-definition algorithm;
+ * this diagnostic never promotes source freshness and cannot call a version transition a helper change.
  */
-function helperChange(prior: ProjectionRun, run: ProjectionRun, featureId: string): string | undefined {
+function helperComparison(
+  prior: ProjectionRun,
+  run: ProjectionRun,
+  featureId: string,
+): { kind: "changed" | "unknown"; detail: string } | undefined {
   if (prior.probeHash === run.probeHash) return undefined
-  const before = prior.probeDigests?.get(featureId)?.closure
-  const after = run.probeDigests?.get(featureId)?.closure
-  if (before !== undefined && before === after) return undefined
-  return `closure ${before ?? "unrecorded"} at ${prior.sourceRevision} -> ${after ?? "unrecorded"} at ${run.sourceRevision}`
+  const before = prior.probeDigests?.get(featureId)
+  const after = run.probeDigests?.get(featureId)
+  if (before === undefined || after === undefined) return { kind: "unknown", detail: "closure not recorded" }
+  if (before.closureVersion !== after.closureVersion) {
+    return {
+      kind: "unknown",
+      detail: `closure algorithm ${before.closureVersion ?? 1} -> ${after.closureVersion ?? 1}`,
+    }
+  }
+  if (before.closure === after.closure) return undefined
+  return {
+    kind: "changed",
+    detail: `closure ${before.closure} at ${prior.sourceRevision} -> ${after.closure} at ${run.sourceRevision}`,
+  }
 }
 
 function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun {
@@ -1194,8 +1208,11 @@ function composeContextSummaries(
       }
       if (limit !== undefined) {
         log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${limit}: ${result.reason ?? ""})`)
-        const changed = helperChange(prior.run, run, result.featureId)
-        if (changed !== undefined) log?.(`held across helper change ${run.subject.id} ${result.featureId} ${changed}`)
+        const comparison = helperComparison(prior.run, run, result.featureId)
+        if (comparison !== undefined) {
+          const reason = comparison.kind === "changed" ? "across helper change" : "with unknown helper comparison"
+          log?.(`held ${reason} ${run.subject.id} ${result.featureId} ${comparison.detail}`)
+        }
       }
       log?.(
         `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,

@@ -52,7 +52,7 @@ vi.mock("@terminfo/catalog", async (importOriginal) => {
 
 import { loadFeatures } from "@terminfo/catalog"
 import { ALL_PROBES } from "@terminfo/probe-defs"
-import { derivedSuiteManifest, probeHash, probeSuiteSnapshot } from "./versions.ts"
+import { derivedSuiteManifest, probeDigests, probeHash, probeSuiteSnapshot } from "./versions.ts"
 
 // #31692: hashing the catalogue did not prove that its non-environment IDs were reachable.
 test("every non-environment catalogue ID is reachable by a declared probe selection", () => {
@@ -80,6 +80,36 @@ test("suite hash changes when either imported mode or extension definitions chan
     expect(probeHash()).not.toBe(baseline)
   }
   changed.file = ""
+})
+
+// #33589: the whole-suite checks above cannot prove per-family invalidation or dependency coverage.
+test("execution identity isolates unrelated families and binds shared, executor and package bytes", async () => {
+  const baseline = await probeDigests()
+  const cursor = "cursor.move.absolute"
+  const sgr = "sgr.bold"
+  expect(baseline.size).toBe(ALL_PROBES.length)
+  expect(baseline.has(cursor)).toBe(true)
+  expect(baseline.has(sgr)).toBe(true)
+  try {
+    changed.file = "packages/probe-defs/src/cursor.ts"
+    const family = await probeDigests()
+    expect(family.get(cursor)?.execution).not.toBe(baseline.get(cursor)?.execution)
+    expect(family.get(sgr)).toEqual(baseline.get(sgr))
+    for (const file of [
+      "packages/probe-defs/src/term-footprints.ts",
+      "packages/terminfo.dev/src/serve.ts",
+      "string-width/index.js",
+    ]) {
+      changed.file = file
+      const shared = await probeDigests()
+      for (const id of [cursor, sgr]) {
+        expect(shared.get(id)?.execution, `${file}: ${id}`).not.toBe(baseline.get(id)?.execution)
+        expect(shared.get(id)?.own, `${file}: legacy hold stays definition-only`).toBe(baseline.get(id)?.own)
+      }
+    }
+  } finally {
+    changed.file = ""
+  }
 })
 
 test("suite identity changes with executable collection, ownership, capture and identity source", () => {

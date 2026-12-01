@@ -1528,9 +1528,17 @@ Selection changes the callback schedule, while initialized drafts retain the ful
 The existing `collector.selection` and `collector.collectionAttempt` records retain intent, actual start and outcome.
 `recordCollectorSelection` also labels untouched PROBE TODO rows outside that schedule as not selected; selected rows retain
 their not-started reason. Repeated selection updates preserve attempted results and restore still-unstarted selected rows.
-The canonical draft decoder distinguishes captured runs from explicitly empty initialized drafts; empty drafts contain no measured identity or emitted result.
-It accepts the original initialized empty draft or that same draft annotated by the selection writer, without normalizing
-either stored form. Any other changed row remains invalid; historical captures are not rewritten.
+The canonical draft decoder distinguishes captured runs from explicitly empty initialized drafts; empty drafts contain no measured subject identity or emitted result.
+It accepts the original initialized empty draft, the selection writer's annotations and a valid `collector.probeDigests`
+record, without normalizing stored forms. Any other changed row remains invalid; historical captures are not rewritten.
+
+The ordered `PROBE_FAMILIES` registration owns each probe's declaring module and preserves callback and wrapper order.
+`packages/admin/versions.ts` derives v3 `collector.probeDigests` from Bun's resolved module graph: the existing
+definition-only `own` digest, a versioned declaring-module `closure`, and kind-specific static `execution` facts.
+Native terminal and multiplexer collectors record these before callbacks; the compiled CLI embeds the same source
+facts. Unknown external inputs refuse by name. Library derivation still refuses unaccounted optional native inputs;
+this slice does not change the library collector. v1/v2 history has unknown execution identity, and closures from
+different algorithms are not compared. These facts do not yet change whole-suite freshness or prove runtime equality.
 
 Text observers share the recipe/context table in [text-qualification.ts](src/text-qualification.ts).
 New suites declare version 2 and their recipe list; each run records one recipe and its witnesses.

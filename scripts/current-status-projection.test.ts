@@ -1854,7 +1854,8 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
 describe("#39690 an instrument-limit outcome holds the prior decided cell only while its own probe is unchanged", () => {
   const featureId = ids[0]!
   const digests = (own: string, closure = own) => ({
-    [PROBE_DIGESTS_KEY]: probeDigestsReply(new Map([[featureId, { own, closure }]])),
+    // Retained v2 inputs exercise historical holds; new producers write v3.
+    [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: { [featureId]: { own, closure } } }),
   })
   const limitRun = (
     result: Partial<ProbeResult>,
@@ -1940,8 +1941,8 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
 
   it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
-    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 3, digests: {} }) })
-    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 3, this reader reads v 1, 2/)
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) })
+    expect(() => cellOf(prior, latest)).toThrow(/collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/)
   })
 
   it("holds on the own-definition digest and lists a hold whose shared helpers changed (@cto 997e1fcc)", () => {
@@ -1957,6 +1958,37 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
     expect(cell?.origin.runId).toBe(prior.runId)
     expect(lines.filter((l) => l.startsWith("held across helper change"))).toEqual([
       `held across helper change kitty ${featureId} closure cccccccccccccccc at ${prior.sourceRevision} -> dddddddddddddddd at ${latest.sourceRevision}`,
+    ])
+    // A native graph is a different closure algorithm, not proof that a shared helper changed.
+    const native = limitRun(
+      { reason: NO_INPUT_ROUTE },
+      {
+        [PROBE_DIGESTS_KEY]: probeDigestsReply(
+          new Map([
+            [
+              featureId,
+              {
+                own: "aaaaaaaaaaaaaaaa",
+                closure: "d".repeat(64),
+                closureVersion: 2,
+                execution: "e".repeat(64),
+              },
+            ],
+          ]),
+        ),
+      },
+    )
+    lines.length = 0
+    const held = projectResults(
+      [prior, native],
+      ids,
+      { currentProbeHash: suite.probeHash, log: (l) => lines.push(l) },
+      [],
+    ).contexts["term:kitty"]?.cells[featureId]
+    expect(held?.origin.runId).toBe(prior.runId)
+    expect(lines.filter((l) => l.startsWith("held across helper change"))).toEqual([])
+    expect(lines.filter((l) => l.startsWith("held with unknown helper comparison"))).toEqual([
+      `held with unknown helper comparison kitty ${featureId} closure algorithm 1 -> 2`,
     ])
     // A v1 record (closure only) carries no own digest: it holds nothing.
     const v1 = { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { [featureId]: "aaaaaaaaaaaaaaaa" } }) }

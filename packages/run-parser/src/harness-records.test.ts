@@ -20,8 +20,37 @@ describe("collector.rowTiming and collector.probeDigests", () => {
   it("round-trips what the collector writes, and a missing record is unknown", () => {
     const timing = new Map([["sgr.bold", { wallMs: 45_000, captures: 24, medianGapMs: 1850, lastAtMs: 42_551 }]])
     expect(readRowTiming({ [ROW_TIMING_KEY]: rowTimingReply(timing) })).toEqual(timing)
-    const digests = new Map([["sgr.bold", { own: "527f1ac90cfdc682", closure: "f421fdc64f5a2778" }]])
+    // #33589: source execution facts survive the raw record; old closure hashes never become those facts.
+    const digests = new Map([
+      [
+        "sgr.bold",
+        {
+          own: "527f1ac90cfdc682",
+          closure: "f421fdc64f5a2778".repeat(4),
+          closureVersion: 2 as const,
+          execution: "a".repeat(64),
+        },
+      ],
+    ])
+    expect(JSON.parse(probeDigestsReply(digests))).toEqual({
+      v: 3,
+      digests: {
+        "sgr.bold": {
+          own: "527f1ac90cfdc682",
+          closure: "f421fdc64f5a2778".repeat(4),
+          execution: "a".repeat(64),
+        },
+      },
+    })
     expect(readProbeDigests({ [PROBE_DIGESTS_KEY]: probeDigestsReply(digests) })).toEqual(digests)
+    expect(
+      readProbeDigests({
+        [PROBE_DIGESTS_KEY]: JSON.stringify({
+          v: 2,
+          digests: { "sgr.bold": { own: "527f1ac90cfdc682", closure: "f421fdc64f5a2778" } },
+        }),
+      }),
+    ).toEqual(new Map([["sgr.bold", { own: "527f1ac90cfdc682", closure: "f421fdc64f5a2778" }]]))
     // The first #39690 shape (v1, closure only) still reads, with no own digest, so it can hold nothing.
     expect(
       readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { "sgr.bold": "f421fdc64f5a2778" } }) }),
@@ -41,9 +70,21 @@ describe("collector.rowTiming and collector.probeDigests", () => {
     expect(() =>
       readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: { "sgr.bold": { own: "XYZ" } } }) }),
     ).toThrow(/collector\.probeDigests: sgr\.bold\.own "XYZ" is not lowercase hex/)
-    expect(() => readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 3, digests: {} }) })).toThrow(
-      /collector\.probeDigests: has v 3, this reader reads v 1, 2/,
+    expect(() => readProbeDigests({ [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) })).toThrow(
+      /collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/,
     )
+    for (const execution of [undefined, "a".repeat(16), "X".repeat(64)]) {
+      expect(() =>
+        readProbeDigests({
+          [PROBE_DIGESTS_KEY]: JSON.stringify({
+            v: 3,
+            digests: {
+              "sgr.bold": { own: "527f1ac90cfdc682", closure: "f".repeat(64), execution },
+            },
+          }),
+        }),
+      ).toThrow(/collector\.probeDigests: sgr\.bold\.execution .* is not a SHA256 digest/)
+    }
   })
 
   it("calls an overrun capture-bound only when captures x median gap reach 90% of the wall", () => {
