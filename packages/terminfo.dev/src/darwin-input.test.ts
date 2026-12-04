@@ -556,6 +556,68 @@ describe("macOS input on an owned host", () => {
 })
 
 describe("macOS input, keys only, on a hosted app named by its capture (34313)", () => {
+  // #30723: a control on the helper's own PID cannot explain silence at the target PID.
+  // Exercise the real child-process boundary; existing fake-mechanism tests bypass helper receipts.
+  it.each(["silent", "observed", "no-tty", "missing", "wrong-pid"])(
+    "retains or refuses hosted observer evidence: %s",
+    async (mode) => {
+      const directory = mkdtempSync(join(tmpdir(), "terminfo-darwin-observer-"))
+      const helper = join(directory, "helper")
+      const observation = JSON.stringify({
+        pid: mode === "wrong-pid" ? 999 : 4242,
+        key: "z",
+        control: { tap: "observed", received: true },
+        target: mode === "observed" ? "observed" : "unqualified",
+      })
+      writeFileSync(
+        helper,
+        [
+          "#!/bin/sh",
+          'case "$1" in',
+          "access) echo 'accessibility=true post=true listen=true' ;;",
+          "key)",
+          ...(mode === "missing"
+            ? []
+            : [`  printf 'input-observer=${observation.replace('"key":"z"', '"key":"%s"')}\\n' "$4"`]),
+          "  ;;",
+          "esac",
+        ].join("\n"),
+      )
+      chmodSync(helper, 0o755)
+      const facts: string[] = []
+      try {
+        const install = createDarwinInput(
+          options({
+            mechanism: undefined,
+            helperPath: helper,
+            windowId: 51,
+            keysOnly: true,
+            report: (fact) => facts.push(fact),
+            selfTest: async (inject) => {
+              await inject()
+              return mode === "no-tty" ? null : "z"
+            },
+          }),
+        )
+        if (mode === "missing" || mode === "wrong-pid") {
+          await expect(install).rejects.toThrow(/invalid macOS input observer receipt/)
+        } else if (mode === "no-tty") {
+          await expect(install).rejects.toThrow(/input not delivered/)
+          await expect(install).rejects.toThrow('observer target=unqualified key="z"')
+          await expect(install).rejects.toThrow('observer target=unqualified key="code:7"')
+          await expect(install).rejects.toThrow("receiver control does not qualify target silence")
+        } else {
+          await install
+          expect(facts[0]).toContain(`observer target=${mode === "observed" ? "observed" : "unqualified"}`)
+          expect(facts[0]).toContain("receiver tap=observed received=true")
+          expect(facts[0]).toContain("receiver control does not qualify target silence")
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
+
   it("refuses every pointer verb by name and keeps the pre-delivery key restriction", async () => {
     const fake = fakeInputMechanism()
     let delivered = false
@@ -584,7 +646,8 @@ describe("macOS input, keys only, on a hosted app named by its capture (34313)",
         "#!/bin/sh",
         `printf '%s\\n' "$*" >> '${argv}'`,
         'case "$1" in',
-        '  key) printf \'posted=key route=pid frontmost=true front-window=true key=true pid=%s window=%s\\n\' "$2" "$3" ;;',
+        '  key) printf \'posted=key route=pid frontmost=true front-window=true key=true pid=%s window=%s\\n\' "$2" "$3"',
+        '    if test "$5" = --observe; then echo \'input-observer={"pid":4242,"key":"z","control":{"tap":"unavailable","received":false},"target":"unavailable"}\'; fi ;;',
         "  access) printf 'accessibility=true post=true listen=false\\n' ;;",
         "esac",
         "",
@@ -611,8 +674,11 @@ describe("macOS input, keys only, on a hosted app named by its capture (34313)",
       await input.injectKey("shift+Page_Up")
       await expect(input.injectClick(4)).rejects.toThrow(/posts keys only/)
       const calls = readFileSync(argv, "utf8").trim().split("\n")
-      // Four arguments after the verb, never a fifth: a tab tty sends the helper's selected-tab query to Terminal.app.
-      expect(calls.filter((call) => call.startsWith("key "))).toEqual(["key 4242 51 z", "key 4242 51 shift+Page_Up"])
+      // No tab tty: only the installation's fixed self-test requests an observer.
+      expect(calls.filter((call) => call.startsWith("key "))).toEqual([
+        "key 4242 51 z --observe",
+        "key 4242 51 shift+Page_Up",
+      ])
       expect(calls.filter((call) => call.startsWith("mouse "))).toEqual([])
       expect(facts[0]).toMatch(
         /^darwin input installed \(keys only: the capture's window 51, a key-window proof per post, no pointer\)/,

@@ -167,7 +167,7 @@ func sameWindow(_ left: CGRect, _ right: CGRect) -> Bool {
         abs(left.width - right.width) <= tolerance && abs(left.height - right.height) <= tolerance
 }
 
-func postKey(_ keysym: Keysym, to pid: pid_t) {
+func postKey(_ keysym: Keysym, to pid: pid_t, token: Int64? = nil) {
     guard let source = CGEventSource(stateID: .hidSystemState) else {
         fail("the WindowServer returned no HID event source")
     }
@@ -176,6 +176,7 @@ func postKey(_ keysym: Keysym, to pid: pid_t) {
             fail("CGEventCreateKeyboardEvent returned nil")
         }
         event.flags = keysym.flags
+        if let token { event.setIntegerValueField(.eventSourceUserData, value: token) }
         if !keysym.unicode.isEmpty {
             keysym.unicode.withUnsafeBufferPointer { buffer in
                 event.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress!)
@@ -183,6 +184,117 @@ func postKey(_ keysym: Keysym, to pid: pid_t) {
         }
         event.postToPid(pid)
     }
+}
+
+/// A per-call passive observer, not an input route. Never retains unrelated keyboard data.
+/// A receipt at one PID cannot qualify a different PID's silent tap (#30723, CTO round 2).
+final class PassiveKeyTap {
+    let token: Int64
+    let code: CGKeyCode
+    var down = false
+    var up = false
+    var disabled = false
+    var tap: CFMachPort?
+    var source: CFRunLoopSource?
+
+    init(pid: pid_t, code: CGKeyCode) {
+        self.token = Int64.random(in: 1...Int64.max)
+        self.code = code
+        guard CGPreflightListenEventAccess() else { return }
+        let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) |
+            (CGEventMask(1) << CGEventType.keyUp.rawValue)
+        tap = CGEvent.tapCreateForPid(pid: pid, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: mask, callback: { _, type, event, context in
+                if let context {
+                    let observer = Unmanaged<PassiveKeyTap>.fromOpaque(context).takeUnretainedValue()
+                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                        observer.disabled = true // No re-enable or retry inside a collection.
+                    } else if event.getIntegerValueField(.eventSourceUserData) == observer.token &&
+                        event.getIntegerValueField(.keyboardEventKeycode) == Int64(observer.code) {
+                        if type == .keyDown { observer.down = true }
+                        if type == .keyUp { observer.up = true }
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap else { return }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            self.tap = nil
+            return
+        }
+        self.source = source
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .defaultMode)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    var result: String {
+        guard let tap else { return "unavailable" }
+        if disabled || !CGEvent.tapIsEnabled(tap: tap) { return "disabled" }
+        return down && up ? "observed" : "unqualified"
+    }
+
+    deinit {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .defaultMode) }
+        if let tap { CFMachPortInvalidate(tap) }
+    }
+}
+
+/// Independent receiving evidence in the helper's own temporary window, never the terminal's TTY.
+final class InputControlView: NSView {
+    let token: Int64
+    var down = false
+    var up = false
+    init(token: Int64) {
+        self.token = token
+        super.init(frame: NSRect(x: 0, y: 0, width: 160, height: 80))
+    }
+    required init?(coder: NSCoder) { fatalError("InputControlView is created programmatically") }
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) {
+        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == 0 { down = true }
+    }
+    override func keyUp(with event: NSEvent) {
+        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == 0 { up = true }
+    }
+}
+
+/// Both observers have finite lifetimes. AppKit dispatch is only for our receiver, not a second capture system.
+func observeUntil(_ complete: () -> Bool, receiver: NSApplication? = nil) {
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.3
+    while !complete() && ProcessInfo.processInfo.systemUptime < deadline {
+        CFRunLoopRunInMode(.defaultMode, 0.01, true)
+        if let receiver, let event = receiver.nextEvent(matching: .any, until: .distantPast,
+            inMode: .default, dequeue: true) {
+            receiver.sendEvent(event)
+        }
+    }
+}
+
+func receiverControl(returnTo pid: pid_t) -> [String: Any] {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.finishLaunching()
+    let controlKey = keysym("z")
+    let observer = PassiveKeyTap(pid: getpid(), code: controlKey.keyCode)
+    let view = InputControlView(token: observer.token)
+    let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.title = "terminfo input control"
+    window.contentView = view
+    defer {
+        window.close()
+        activate(pid) // The target's window/tab proof is re-read AFTER this focus change.
+    }
+    window.makeKeyAndOrderFront(nil)
+    application.activate(ignoringOtherApps: true)
+    let responder = window.makeFirstResponder(view)
+    observeUntil({ application.isActive && window.isKeyWindow }, receiver: application)
+    if responder && application.isActive && window.isKeyWindow {
+        postKey(controlKey, to: getpid(), token: observer.token)
+        observeUntil({ observer.down && observer.up && view.down && view.up }, receiver: application)
+    }
+    return ["tap": observer.result, "received": view.down && view.up]
 }
 
 func postMouse(_ type: CGEventType, at point: CGPoint) {
@@ -256,12 +368,13 @@ func activate(_ pid: pid_t) {
         "would land in the wrong window")
 }
 
-func serialize(_ rows: [[String: Int]]) -> String {
-    let bodies = rows.map { row -> String in
-        let ordered = ["id", "x", "y", "width", "height"].map { "\"\($0)\":\(row[$0] ?? 0)" }
-        return "{" + ordered.joined(separator: ",") + "}"
+func serialize(_ value: Any) -> String {
+    do {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    } catch {
+        fail("macOS input helper could not serialize its evidence: \(error)")
     }
-    return "[" + bodies.joined(separator: ",") + "]"
 }
 
 /// The run's own window must be this pid's front layer-0 window and its accessibility key window;
@@ -668,19 +781,33 @@ case "windows":
     let pid = processId(arguments[2])
     out(serialize(windowRows(pid)))
 case "key":
-    guard arguments.count == 5 || arguments.count == 6 else {
-        fail("usage: darwin-input-helper key <pid> <window-id> <keysym> [tab-tty]")
+    let observe = arguments.last == "--observe"
+    let keyArguments = observe ? Array(arguments.dropLast()) : arguments
+    guard keyArguments.count == 5 || keyArguments.count == 6 else {
+        fail("usage: darwin-input-helper key <pid> <window-id> <keysym> [tab-tty] [--observe]")
     }
     requireTrust()
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "key")
     let posted = keysym(arguments[4])
     holdInputLock()
+    // Only the hosted install's fixed self-tests may create a receiver. An owned-host tab never does.
+    if observe && (keyArguments.count != 5 || !["z", "code:7"].contains(arguments[4])) {
+        fail("key --observe requires a hosted fixed self-test (z or code:7), without an owned-host tab tty")
+    }
+    let control = observe ? receiverControl(returnTo: pid) : nil
+    let observer = observe ? PassiveKeyTap(pid: pid, code: posted.keyCode) : nil
     // The process, window and tab proofs and the post share one process call, so nothing can take
     // focus between a separate check and the post.
     let proof = requireKeyWindow(pid, target)
-    let tab = arguments.count == 6 ? " \(requireSelectedTab(target, arguments[5]))" : ""
-    postKey(posted, to: pid)
+    let tab = keyArguments.count == 6 ? " \(requireSelectedTab(target, arguments[5]))" : ""
+    postKey(posted, to: pid, token: observer?.token)
+    if let observer, let control {
+        observeUntil({ observer.down && observer.up })
+        // Silence remains unqualified even if the different receiver tap passed its control.
+        let receipt: [String: Any] = ["pid": Int(pid), "key": arguments[4], "control": control, "target": observer.result]
+        out("input-observer=\(serialize(receipt))")
+    }
     out("posted=key route=pid \(proof)\(tab) code=\(posted.keyCode) unicode=\(posted.unicode.count)")
 case "mouse":
     guard arguments.count >= 6 else {
