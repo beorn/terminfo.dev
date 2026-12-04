@@ -48,7 +48,7 @@
     "react": "19.3.1",
     "silvery": "0.29.3",
     "undici": "7.30.2",
-    "ws": "8.22.0"
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
