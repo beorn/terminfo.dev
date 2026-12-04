@@ -2632,9 +2632,11 @@ const TERMINAL_APP_9544B699_FRAMES: Record<string, { png: string; pixels: string
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
 function terminalApp9544b699Frames() {
-  const read = (name: string) => retainedFrame(name, Object.fromEntries(
-    Object.entries(TERMINAL_APP_9544B699_FRAMES).map(([key, { png }]) => [key, png]),
-  ))
+  const read = (name: string) =>
+    retainedFrame(
+      name,
+      Object.fromEntries(Object.entries(TERMINAL_APP_9544B699_FRAMES).map(([key, { png }]) => [key, png])),
+    )
   return {
     before: read("before"),
     solid: read("solid"),
@@ -2743,9 +2745,9 @@ test("cleanup after an accepted alternate return still requires the original bla
     [10, 39],
     [849, 488],
   ] as const) {
-    await expect(terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 })).rejects.toThrow(
-      /Capture calibration restore failed: .*restore grid paint/,
-    )
+    await expect(
+      terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 }),
+    ).rejects.toThrow(/Capture calibration restore failed: .*restore grid paint/)
   }
 })
 
@@ -2756,9 +2758,9 @@ test("cleanup after an accepted alternate return refuses new drift outside the g
     [5, 5],
     [859, 498],
   ] as const) {
-    await expect(terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 })).rejects.toThrow(
-      /Capture calibration restore failed: .*restore grid paint/,
-    )
+    await expect(
+      terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 }),
+    ).rejects.toThrow(/Capture calibration restore failed: .*restore grid paint/)
   }
 })
 
