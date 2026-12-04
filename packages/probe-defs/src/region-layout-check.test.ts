@@ -46,6 +46,7 @@ function calibratedSource(
 ) {
   const writes: string[] = []
   const locates: CaptureRequest[] = []
+  const captures: CaptureRequest[] = []
   const cellReads: string[] = []
   let reads = 0
   const context: TermProbeSource = {
@@ -76,6 +77,7 @@ function calibratedSource(
     },
   }
   context.capture = async (request) => {
+    captures.push(request)
     reads += 1
     const frame: ObservationFrame = {
       role: request.role,
@@ -119,7 +121,7 @@ function calibratedSource(
       regionRectangle: crop(region),
     }
   }
-  return { context, writes, locates, cellReads }
+  return { context, writes, locates, captures, cellReads }
 }
 
 async function sameCellsNote(
@@ -167,12 +169,16 @@ test("a same-cells read on a window whose layout moved after calibration names t
 test("the check never writes ESC 7/ESC 8, and a terminal silent on CPR paints nothing and is named (#39207)", async () => {
   const moved = await sameCellsNote(blockAt(WARP_SHIFT))
   expect(moved.writes.some((entry) => entry.includes("\x1b7") || entry.includes("\x1b8"))).toBe(false)
+  const layoutCaptures = moved.captures.filter((request) => request.label.includes("layout check"))
+  expect(layoutCaptures).toHaveLength(3)
+  for (const request of layoutCaptures) expect(request.restoreAfterPaint, request.label).toBe("\x1b[2;1H")
   const silent = await sameCellsNote(blockAt(WARP_SHIFT), { cprSilent: true })
   expect(silent.note).toContain(
     "layout not re-checked: the terminal did not report its cursor position, so the paint could not be put back",
   )
   expect(silent.writes.some((entry) => entry.includes("\x1b[45m"))).toBe(false)
   expect(silent.locates).toEqual([])
+  expect(silent.captures.filter((request) => request.label.includes("layout check"))).toEqual([])
 })
 
 test("a witness cell that already holds ink is not painted, and the reason says so (34243)", async () => {

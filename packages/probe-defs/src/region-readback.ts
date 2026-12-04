@@ -1151,6 +1151,13 @@ export async function layoutSinceCalibration(check: {
   if (!geometry) {
     return `layout not re-checked: this run has no pixel geometry, so the witness ${where} cannot be read before painting`
   }
+  // The witness captures also paint a collector sentinel. Measure before the FIRST capture,
+  // so neither that paint nor our own paint needs the unadmitted ESC 7/ESC 8 fallback (#39207).
+  const cursor = await ctx.queryCursorPosition()
+  if (cursor === null) {
+    return `layout not re-checked: the terminal did not report its cursor position, so the paint could not be put back without ESC 7/ESC 8 at ${where}`
+  }
+  const back = `\x1b[${cursor.row};${cursor.col}H`
   // The cell as one crop: what the guard reads before the paint and what proves the restore after it.
   const witnessShot = (suffix: string) =>
     capture({
@@ -1158,6 +1165,7 @@ export async function layoutSinceCalibration(check: {
       label: `${label} — layout check, witness ${suffix}`,
       cells: { top: cell.row, left: cell.col, bottom: cell.row, right: cell.col },
       pixelGeometry: geometry,
+      restoreAfterPaint: back,
     })
   const before = await witnessShot("before paint")
   const inkCount = before.rendering?.inkCount
@@ -1167,14 +1175,6 @@ export async function layoutSinceCalibration(check: {
   if (inkCount > 0) {
     return `layout not re-checked: the witness cell holds ink (${String(inkCount)} px differ from its ${before.rendering?.background ?? "unrecorded"} background) at ${where}, so calibration's sentinel was not painted there`
   }
-  // #39207: ESC 7/ESC 8 is on no window-basis closed list, so the cursor is put back by position: CPR
-  // before the paint, then a CUP to that cell after the paint and after the clear. A terminal that does
-  // not report its position is not painted at all, and the check says why.
-  const cursor = await ctx.queryCursorPosition()
-  if (cursor === null) {
-    return `layout not re-checked: the terminal did not report its cursor position, so the paint could not be put back without ESC 7/ESC 8 at ${where}`
-  }
-  const back = `\x1b[${cursor.row};${cursor.col}H`
   let located: ObservationFrame["located"]
   ctx.write(`${at}\x1b[0m${CALIBRATION_SOLID_PAINT[sentinel.form]}\x1b[0m${back}`)
   try {
@@ -1184,6 +1184,7 @@ export async function layoutSinceCalibration(check: {
         role: "control",
         label: `${label} — layout check`,
         locate: { rgb: sentinel.rgb },
+        restoreAfterPaint: back,
       })
       located = frame.located
       if (located !== null || sourceNow(ctx) >= deadline) break
@@ -2510,6 +2511,7 @@ export async function captureRegionReadbackDecision(
   }
   const expectedSubset = savedRendition?.subsets.findIndex((subset) => subset.expected) ?? -1
   const witnessedPixels = discriminator !== undefined || savedRendition !== undefined
+  const park = `\x1b[${spec.cursorRow};1H`
   const resetReference: {
     qualified: boolean
     checks: Array<{ phase: string; label: string; digest: string; subset?: string }>
@@ -2520,7 +2522,9 @@ export async function captureRegionReadbackDecision(
   const unobservable = savedRendition?.unobservable
   const expectedLabel = expectedSubset < 0 ? undefined : savedRendition?.subsets[expectedSubset]?.label
   let initialRenditionSaved = false
-  let restoreAfterPaint: string | undefined
+  // Ordinary frames use the fixture's parked cursor. The collector must not manufacture ESC 7/8
+  // while observing a reset probe; saved-rendition rows retain their phase-specific restoration.
+  let restoreAfterPaint = savedRendition || assertionType !== "screenshot" ? undefined : park
   let readFailed = false
   let readFailure: unknown
   // Declared visual rows must tell the writer exactly why review remains open. Legacy callers
@@ -2571,7 +2575,7 @@ export async function captureRegionReadbackDecision(
   if (witnessedPixels && ctx.captureKind === "text-cells") {
     return refused(id, `${id}: declared visual signal requires pixel capture`)
   }
-  if (witnessedPixels) {
+  {
     const capture = read
     read = async (request) => {
       // Copy the phase's bytes into this request before awaiting the reader.
@@ -2579,6 +2583,7 @@ export async function captureRegionReadbackDecision(
         ...request,
         ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       })
+      if (!witnessedPixels) return measured
       const frame = measured.frame
       const rectangle = measured.regionRectangle
       const geometry = request.pixelGeometry
@@ -2619,7 +2624,6 @@ export async function captureRegionReadbackDecision(
     bottom: spec.sentinel.row,
     right: spec.sentinel.col,
   }
-  const park = `\x1b[${spec.cursorRow};1H`
   const timeoutMs = spec.timeoutMs > 0 ? spec.timeoutMs : DEFAULT_TIMEOUT_MS
   const pollMs = spec.pollMs ?? DEFAULT_POLL_MS
   /** The last witness baseline: where calibration put the witness cell, for the layout check. */
@@ -2746,6 +2750,8 @@ export async function captureRegionReadbackDecision(
     if (savedRendition) {
       ctx.write(spec.expected)
       await renewAfterWindowMove(spec.expected)
+    } else {
+      ctx.write(park)
     }
     // Two reads of one static frame, before the first verdict: an unstable capture cannot decide.
     // The rule itself lives in captureStabilityPair, the one home both pixel arms call.
@@ -2805,7 +2811,7 @@ export async function captureRegionReadbackDecision(
       // YY already records this phase, including a corrupt control or unknown target. Restore its
       // future pen BEFORE the first witness space, so observer cleanup cannot change the witness
       // roundtrip's styling. Never repaint YY or replay the reset whose pixels decide the verdict.
-      if (restoreAfterPaint !== undefined) ctx.write(restoreAfterPaint)
+      if (savedRendition && restoreAfterPaint !== undefined) ctx.write(restoreAfterPaint)
       // Writes can still be waiting for paint when this baseline is captured. Declared rows
       // challenge a space/glyph pair in both directions before trusting the requested paint.
       const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`

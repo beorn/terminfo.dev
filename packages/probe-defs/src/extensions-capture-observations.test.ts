@@ -584,6 +584,12 @@ test.each([
   "extensions.osc30101-color-stack-pop",
 ])("%s declares no setup only after controlled unchanged paint", async (id) => {
   const { context, writes } = calibratedIterm2Arm({ colour: {} })
+  const requests: CaptureRequest[] = []
+  const capture = context.capture!
+  context.capture = async (request) => {
+    requests.push(request)
+    return capture(request)
+  }
   const result = await find(id).term!(context)
   expect(result.tests ?? []).toContainEqual(
     expect.objectContaining({ id: "declared-untestable", status: "untestable" }),
@@ -592,6 +598,10 @@ test.each([
   const sentence = `Untestable (no setup): in this run OSC ${id === "extensions.osc104-reset-palette" ? 4 : 10} set did not change the painted colour, while a made-up OSC control stayed stable and a same-run SGR reference painted distinctly, so the reset or colour stack has nothing to act on.`
   expect(result.note).toBe(sentence)
   expect(writes.some((bytes) => bytes.includes("\x1b]7110"))).toBe(true)
+  // #39207: an omitted restore makes the real collector paint with ESC 7/ESC 8,
+  // excluding these reset cells from a window basis even when the colour result is correct.
+  expect(requests.length).toBeGreaterThan(0)
+  for (const request of requests) expect(request.restoreAfterPaint, request.label).toBe("\x1b[2;1H")
   const recorded = recordExecutedProbe({
     featureId: id,
     attempt: { scope: "probe", startedAt: "2026-11-07T00:00:00.000Z" },

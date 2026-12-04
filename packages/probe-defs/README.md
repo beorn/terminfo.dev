@@ -509,6 +509,9 @@ The post-hoc layout check that runs after an undecided pixel read reads the witn
 before painting calibration's sentinel there, and paints nothing when the cell holds ink (34243): a refused check
 costs a reason clause, never the probe's own glyph. The same crop is read once more after the clearing write, and a
 cell that did not come back byte-identical is named rather than assumed.
+Ordinary region captures explicitly return the cursor to the fixture's parked cell after collector sentinel paint.
+The layout check measures CPR before its first capture and supplies that position on every capture and direct paint.
+Neither path needs ESC 7/ESC 8; saved-rendition rows keep their phase-specific restoration.
 Every confirmation compares consecutive complete frames under one fixed deadline.
 Calibration tries basic background colors, then reverse-video spaces if basic paint is not observed;
 the chosen form and attempt outcomes are retained, and stripe colors come from the captured pixels.
