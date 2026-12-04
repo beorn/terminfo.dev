@@ -340,6 +340,127 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
 }
 
 /**
+ * Reference served-capture cadence (ms) that declared `probe.wallMs` budgets were sized against
+ * (~1.0-1.15 s per served capture on hosted macOS; #39689). Hosts faster than this never shrink a
+ * probe's declared budget; slower hosts scale capture-eligible probes proportionally up to
+ * MAX_CAPTURE_BUDGET_SCALE so capture-bound rows complete while hung callbacks still hit a bounded wall.
+ */
+export const DEFAULT_PROBE_WALL_MS = 30_000
+export const REFERENCE_CAPTURE_MS = 1_000
+export const MAX_CAPTURE_BUDGET_SCALE = 4
+const MIN_CAPTURE_SAMPLES = 2
+const RECENT_CAPTURE_WINDOW = 32
+
+export type ProbeWallBudgetSource =
+  | "declared"
+  | "served-anchored-captures"
+  | "served-captures"
+  | "collector.captureCalibration"
+
+export interface ProbeWallBudget {
+  wallMs: number
+  baseWallMs: number
+  scale: number
+  measuredCaptureMs?: number
+  source: ProbeWallBudgetSource
+  samples: number
+}
+
+export interface HostCaptureTiming {
+  captureKind?: "pixels" | "text-cells"
+  servedAnchoredPixelMs?: readonly number[]
+  servedCaptureMs?: readonly number[]
+  calibrationRawGapsMs?: readonly number[]
+}
+
+function medianMs(values: readonly number[]): number | undefined {
+  const finite = values.filter((value) => Number.isFinite(value) && value >= 0).sort((a, b) => a - b)
+  if (finite.length === 0) return undefined
+  const middle = finite.slice(Math.ceil(finite.length / 2) - 1, Math.floor(finite.length / 2) + 1)
+  return Math.round(middle.reduce((sum, value) => sum + value, 0) / middle.length)
+}
+
+function consecutiveGapsMs(capturedAt: readonly number[]): number[] {
+  const [first, ...rest] = [...capturedAt].sort((a, b) => a - b)
+  if (first === undefined) return []
+  let before = first
+  return rest.map((at) => {
+    const gap = at - before
+    before = at
+    return gap
+  })
+}
+
+/**
+ * Compute one probe's effective wall budget from the host's measured capture time (#39689).
+ * Non-capture probes keep their declared wall. Capture-eligible probes prefer recent sentinel-anchored
+ * pixel served-capture timings (`served-anchored-captures`), falling back to same-kind served captures
+ * (`served-captures`) and finally to `collector.captureCalibration` raw-frame gaps (2x raw for pre-paint +
+ * painted frames) before two served captures exist in the run.
+ */
+export function effectiveProbeWallMs(
+  declaredWallMs: number | undefined,
+  hostTiming: HostCaptureTiming = {},
+): ProbeWallBudget {
+  const baseWallMs = declaredWallMs ?? DEFAULT_PROBE_WALL_MS
+  if (hostTiming.captureKind === undefined) {
+    return { wallMs: baseWallMs, baseWallMs, scale: 1, source: "declared", samples: 0 }
+  }
+  let source: ProbeWallBudgetSource = "declared"
+  let measuredCaptureMs: number | undefined
+  let samples = 0
+  const anchored = hostTiming.servedAnchoredPixelMs
+  if (hostTiming.captureKind === "pixels" && anchored && anchored.length >= MIN_CAPTURE_SAMPLES) {
+    const recent = anchored.slice(-RECENT_CAPTURE_WINDOW)
+    const median = medianMs(recent)
+    if (median !== undefined) {
+      measuredCaptureMs = median
+      source = "served-anchored-captures"
+      samples = recent.length
+    }
+  }
+  const served = hostTiming.servedCaptureMs
+  if (source === "declared" && served && served.length >= MIN_CAPTURE_SAMPLES) {
+    const recent = served.slice(-RECENT_CAPTURE_WINDOW)
+    const median = medianMs(recent)
+    if (median !== undefined) {
+      measuredCaptureMs = median
+      source = "served-captures"
+      samples = recent.length
+    }
+  }
+  const calibrationGaps = hostTiming.calibrationRawGapsMs
+  if (
+    source === "declared" &&
+    hostTiming.captureKind === "pixels" &&
+    calibrationGaps &&
+    calibrationGaps.length >= MIN_CAPTURE_SAMPLES
+  ) {
+    const rawMedian = medianMs(calibrationGaps)
+    if (rawMedian !== undefined) {
+      // Calibration captures one raw frame per step; a sentinel-anchored probe capture takes a pre-paint
+      // frame plus the painted frame (~2x raw frame across Linux, hosted macOS, and codimac).
+      measuredCaptureMs = rawMedian * 2
+      source = "collector.captureCalibration"
+      samples = calibrationGaps.length
+    }
+  }
+  if (source === "declared" || measuredCaptureMs === undefined) {
+    return { wallMs: baseWallMs, baseWallMs, scale: 1, source: "declared", samples: 0 }
+  }
+  const rawScale = Math.min(MAX_CAPTURE_BUDGET_SCALE, Math.max(1, measuredCaptureMs / REFERENCE_CAPTURE_MS))
+  const scale = Math.round(rawScale * 1_000) / 1_000
+  return {
+    wallMs: Math.round(baseWallMs * scale),
+    baseWallMs,
+    scale,
+    measuredCaptureMs,
+    source,
+    samples,
+  }
+}
+
+/**
  * A row stopped by its wall says how far its captures got (34641 d): their count, the last one's offset from the
  * row's first capture, and the median gap between them, from each frame's own `capturedAt`. A row with no captures
  * keeps the bare text. Preparation and renewal captures are not this row's, so the span is the fixture's, not the
@@ -349,16 +470,7 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
 export function rowTimingOf(wallMs: number, capturedAt: readonly number[]): RowTiming {
   const [first, ...rest] = [...capturedAt].sort((a, b) => a - b)
   if (first === undefined) return { wallMs, captures: 0, medianGapMs: 0, lastAtMs: 0 }
-  let before = first
-  const gaps = rest
-    .map((at) => {
-      const gap = at - before
-      before = at
-      return gap
-    })
-    .sort((a, b) => a - b)
-  const middle = gaps.slice(Math.ceil(gaps.length / 2) - 1, Math.floor(gaps.length / 2) + 1)
-  const medianGapMs = middle.length === 0 ? 0 : Math.round(middle.reduce((sum, gap) => sum + gap, 0) / middle.length)
+  const medianGapMs = medianMs(consecutiveGapsMs([first, ...rest])) ?? 0
   return { wallMs, captures: rest.length + 1, medianGapMs, lastAtMs: Math.round((rest.at(-1) ?? first) - first) }
 }
 
@@ -689,6 +801,14 @@ async function runProbeBatchInRun(
   const { expected, selected } = selectAppProbes(options.ids)
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
   const rowTiming = new Map<string, RowTiming>()
+  // #39689: host capture timing measured earlier in this batch, separated by capture kind so fast
+  // text-cells or non-anchored pixel reads never dilute sentinel-anchored pixel budgets.
+  const servedAnchoredPixelMs: number[] = []
+  const servedCaptureMs: Record<"pixels" | "text-cells", number[]> = {
+    pixels: [],
+    "text-cells": [],
+  }
+  let calibrationRawGapsMs: number[] = []
   const batch: ProbeBatch = {
     results:
       options.draft?.results ??
@@ -996,6 +1116,10 @@ async function runProbeBatchInRun(
         )
         captureGeometry = preparationSource.captureGeometry
         captureGeometryRefusal = preparationSource.captureGeometryRefusal
+        // #39689: snapshot calibration's own raw frame gaps here, BEFORE later sentinel pre-paint frames
+        // append to calibrationCaptures (34261).
+        const measuredCalibrationGaps = consecutiveGapsMs(calibrationCaptures.map(({ frame }) => frame.capturedAt))
+        if (measuredCalibrationGaps.length > 0) calibrationRawGapsMs = measuredCalibrationGaps
         const renew = preparationSource.renewCaptureGeometry
         const liveGrid = preparationGrid
         renewMuxReflowGeometry =
@@ -1696,6 +1820,7 @@ async function runProbeBatchInRun(
             WEZTERM_LINUX_POINTER_IMAGE_VERSIONS.has(imageSubject.version)) ||
           (imageSubject.id === "ghostty" && imageSubject.version === "1.4.0") ||
           (imageSubject.id === "alacritty" && imageSubject.version === "0.17.0")))
+    let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
     const captureEligible =
       pointerImageEligible && captureAdapterEligible(probe, attemptCaptureKind, captureGeometryRefusal)
     if (capture && captureEligible) {
@@ -1712,6 +1837,7 @@ async function runProbeBatchInRun(
         // error path - a queue wait or a refused restore before the adapter - and matching the baseline
         // is owed on its own (34261 post-merge review).
         captureAttempted = true
+        onCaptureAttempted?.(textCells ? "text-cells" : "pixels")
         const entryAt = performance.now()
         let adapterEnteredAt: number | undefined
         let adapterReturnedAt: number | undefined
@@ -1734,6 +1860,7 @@ async function runProbeBatchInRun(
         // absent rather than being reported as zero.
         const recordedAt = performance.now()
         if (adapterEnteredAt !== undefined && adapterReturnedAt !== undefined) {
+          const totalMs = Math.max(0, Math.round(recordedAt - entryAt))
           result.trace = {
             ...result.trace,
             caller: {
@@ -1742,8 +1869,14 @@ async function runProbeBatchInRun(
               adapterCallbackMs: Math.max(0, Math.round(adapterReturnedAt - adapterEnteredAt)),
               adapterCallbackContains: "acquisition, finish (inclusive, not disjoint)",
               adapterReturnToRecordedMs: Math.max(0, Math.round(recordedAt - adapterReturnedAt)),
-              totalMs: Math.max(0, Math.round(recordedAt - entryAt)),
+              totalMs,
             },
+          }
+          const captureKind = textCells ? "text-cells" : "pixels"
+          servedCaptureMs[captureKind].push(totalMs)
+          const prePaint = result.trace.prePaint as { calls?: unknown } | undefined
+          if (captureKind === "pixels" && typeof prePaint?.calls === "number" && prePaint.calls > 0) {
+            servedAnchoredPixelMs.push(totalMs)
           }
         }
         return result.frame
@@ -1826,6 +1959,14 @@ async function runProbeBatchInRun(
     let callbackTests: ProbeCallbackResult["tests"]
     let criterionBranch: string | undefined
     let wallFired = false
+    const baseWallMs = probe.wallMs ?? DEFAULT_PROBE_WALL_MS
+    let activeWallBudget: ProbeWallBudget = {
+      wallMs: baseWallMs,
+      baseWallMs,
+      scale: 1,
+      source: "declared",
+      samples: 0,
+    }
     const subject: (Pick<ProbeSubject, "kind" | "id" | "os"> & Partial<ProbeSubject>) | undefined =
       options.draft?.subject ?? options.subject
     const muxProof = options.ownedTerminal?.muxAttachmentProof
@@ -1849,8 +1990,14 @@ async function runProbeBatchInRun(
           recordCapture(probe.id, captures, result)
         },
       })
-      probeSource.readHeldViewport = held.read
-      probeSource.readViewportReference = held.reference
+      probeSource.readHeldViewport = async (request) => {
+        onCaptureAttempted?.("pixels")
+        return held.read(request)
+      }
+      probeSource.readViewportReference = async (request) => {
+        onCaptureAttempted?.("pixels")
+        return held.reference(request)
+      }
     }
     try {
       if (!probe.term) throw new Error(`No app callback for ${probe.id}`)
@@ -1867,10 +2014,32 @@ async function runProbeBatchInRun(
       /** Set when the wall could not return a held viewport; thrown outside the per-probe catch (34645). */
       let viewportNotSettled: ViewportReturnRefused | undefined
       try {
-        // A probe may declare its own wall. The default stays 30s. Run 42836445788 cut
-        // font-ligatures, reset.sgr and modes.xtrestore at that default.
-        const wallMs = probe.wallMs ?? 30_000
+        // A probe may declare its own wall (default 30s). It starts at its declared wall so non-capturing
+        // probes and pre-capture hangs never loosen; on its first capture attempt it upgrades once using
+        // this host's measured capture cadence (#39689).
+        const wallStartedAt = Date.now()
         let wall: ReturnType<typeof setTimeout> | undefined
+        let resolveWall: (() => void) | undefined
+        let wallSettled = false
+        const armWall = (budget: ProbeWallBudget) => {
+          activeWallBudget = budget
+          if (wallSettled || !resolveWall) return
+          if (wall !== undefined) clearTimeout(wall)
+          const remainingMs = Math.max(0, budget.wallMs - (Date.now() - wallStartedAt))
+          wall = setTimeout(() => {
+            if (!wallSettled) resolveWall?.()
+          }, remainingMs)
+        }
+        onCaptureAttempted = (captureKind) => {
+          if (activeWallBudget.source !== "declared") return
+          const scaled = effectiveProbeWallMs(probe.wallMs, {
+            captureKind,
+            servedAnchoredPixelMs,
+            servedCaptureMs: servedCaptureMs[captureKind],
+            calibrationRawGapsMs,
+          })
+          if (scaled.source !== "declared") armWall(scaled)
+        }
         let traceScope: TTYTraceScope | undefined
         const operation = withTTYOperation(
           () =>
@@ -1896,12 +2065,16 @@ async function runProbeBatchInRun(
           raced = await Promise.race([
             operation,
             new Promise<{ timedOut: true }>((resolve) => {
-              wall = setTimeout(() => resolve({ timedOut: true }), wallMs)
+              resolveWall = () => resolve({ timedOut: true })
+              armWall(activeWallBudget)
             }),
           ])
         } finally {
+          wallSettled = true
+          onCaptureAttempted = undefined
           clearTimeout(wall)
         }
+        const wallMs = activeWallBudget.wallMs
         if (raced.timedOut) {
           // The callback did not return. Abandon its trace before the queue moves on: the scope
           // keeps the writes it settled before the wall and refuses every later one, so the
@@ -2453,6 +2626,7 @@ async function runProbeBatchInRun(
         ...(clipboardEvents.length ? { clipboard: clipboardEvents } : {}),
         ...(titleReads.length ? { titleReads } : {}),
         ...(captureAttempted ? { captures } : {}),
+        ...(activeWallBudget.source !== "declared" ? { wallBudget: activeWallBudget } : {}),
         ...(callbackEvidence !== undefined ? { evidence: callbackEvidence } : {}),
       })
       if (probe.id === "device.primary-da" || probe.id === "device.secondary-da" || probe.id === "device.xtversion") {

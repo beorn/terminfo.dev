@@ -48,12 +48,16 @@ import { measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
   captureAdapterEligible,
   createTermProbeSource,
+  effectiveProbeWallMs,
+  MAX_CAPTURE_BUDGET_SCALE,
+  REFERENCE_CAPTURE_MS,
   runProbeBatch,
   syncOutputRenderedSubject,
   rowTimingOf,
   wallExceededReasonOf,
   type HeldViewportReaderFor,
   type ProbeCapture,
+  type ProbeWallBudget,
 } from "./unified.ts"
 import { saveDaemonProbeRun } from "../capture-writer.ts"
 import { retainCollectedRun } from "../../../admin/src/collected-run.ts"
@@ -8226,6 +8230,333 @@ it("the wall reason counts from the row's first capture; one capture has no gap 
   expect(wallExceededReasonOf(rowTimingOf(60_000, [4_000, 1_000, 6_000, 1_900, 2_900]))).toBe(
     "Probe exceeded 60000ms after 5 captures, last at +5000ms (median gap 1050ms)",
   )
+})
+
+/**
+ * @failure On a host whose screenshots are slower than the hosted macOS baseline (~1s, e.g. codimac ~1.85s),
+ *   fixed probe.wallMs budgets cut capture-bound sgr/mode/extension rows mid-capture instead of scaling with
+ *   the host's measured capture time (#39689).
+ * @level l1
+ * @consumer runProbeBatch per-probe wall budget calculation (effectiveProbeWallMs)
+ * @testonly none
+ */
+it("scales capture-eligible probe budgets from the named host capture measurement without shrinking fast hosts or removing hang bounds (#39689)", () => {
+  expect(REFERENCE_CAPTURE_MS).toBe(1_000)
+  expect(MAX_CAPTURE_BUDGET_SCALE).toBe(4)
+
+  // Non-capture probes never scale even when pixel captures are slow.
+  expect(
+    effectiveProbeWallMs(45_000, {
+      servedAnchoredPixelMs: [1_850, 1_900, 1_820],
+      servedCaptureMs: [1_850, 1_900, 1_820],
+      calibrationRawGapsMs: [900, 950],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    source: "declared",
+    samples: 0,
+  })
+
+  // Fast host (Linux alacritty ~486ms): keeps declared floor (never shrinks).
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [470, 486, 510],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    measuredCaptureMs: 486,
+    source: "served-anchored-captures",
+    samples: 3,
+  })
+
+  // Slow host (codimac 058ae2575d43 ~1850ms): scales sgr/mode/extension walls proportionally,
+  // and non-anchored single-frame pixel captures (osc555-flash ~890ms) never dilute anchored pixel timing.
+  const codimacTiming = {
+    captureKind: "pixels" as const,
+    servedAnchoredPixelMs: [1_820, 1_850, 1_900],
+    servedCaptureMs: [890, 893, 900, 885, 895],
+    calibrationRawGapsMs: [700, 702],
+  }
+  expect(effectiveProbeWallMs(undefined, codimacTiming)).toEqual({
+    wallMs: 55_500,
+    baseWallMs: 30_000,
+    scale: 1.85,
+    measuredCaptureMs: 1_850,
+    source: "served-anchored-captures",
+    samples: 3,
+  })
+  expect(effectiveProbeWallMs(45_000, codimacTiming).wallMs).toBe(83_250)
+  expect(effectiveProbeWallMs(60_000, codimacTiming).wallMs).toBe(111_000)
+  expect(effectiveProbeWallMs(105_000, codimacTiming).wallMs).toBe(194_250)
+  expect(effectiveProbeWallMs(120_000, codimacTiming).wallMs).toBe(222_000)
+
+  // Before two served captures exist (e.g. single-probe run), pixel probes fall back to calibration raw frame gaps (2x raw).
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [1_850],
+      servedCaptureMs: [1_850],
+      calibrationRawGapsMs: [700, 701, 705],
+    }),
+  ).toEqual({
+    wallMs: 63_090,
+    baseWallMs: 45_000,
+    scale: 1.402,
+    measuredCaptureMs: 1_402,
+    source: "collector.captureCalibration",
+    samples: 3,
+  })
+
+  // Text-cells probes use only text-cells served captures and never inherit pixel anchored or calibration timing.
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "text-cells",
+      servedAnchoredPixelMs: [1_850, 1_900],
+      servedCaptureMs: [120, 140],
+      calibrationRawGapsMs: [700, 710],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    measuredCaptureMs: 130,
+    source: "served-captures",
+    samples: 2,
+  })
+
+  // Stalled captures clamp at MAX_CAPTURE_BUDGET_SCALE so hang detection stays bounded.
+  expect(
+    effectiveProbeWallMs(30_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [20_000, 22_000],
+    }),
+  ).toEqual({
+    wallMs: 120_000,
+    baseWallMs: 30_000,
+    scale: 4,
+    measuredCaptureMs: 21_000,
+    source: "served-anchored-captures",
+    samples: 2,
+  })
+})
+
+/**
+ * @failure Single-probe or first-pixel-probe runs on a slow host have no prior served captures yet; without
+ *   falling back to collector.captureCalibration gaps, the first slow capture-bound probe still hits its
+ *   unscaled wall (#39689).
+ * @level l1
+ * @consumer runProbeBatch calibration capture gap -> effectiveProbeWallMs -> wall timer & row trace
+ * @testonly none
+ */
+it("scales the first pixel probe from collector.captureCalibration before served captures exist (#39689)", async () => {
+  verifiedBatchFixture()
+  const probe = ALL_PROBES.find((entry) => entry.id === "sgr.bold")!
+  const original = {
+    term: probe.term,
+    termWrites: probe.termWrites,
+    wallMs: probe.wallMs,
+    termNeedsDisposable: probe.termNeedsDisposable,
+  }
+  try {
+    probe.termWrites = "query"
+    delete probe.termNeedsDisposable
+    probe.wallMs = 100
+    probe.term = async (source) => {
+      await source.capture!({ role: "control", label: "cal-scaled" })
+      if (source.kind === "live") {
+        // Exceeds the declared 100ms wall, fits comfortably inside the 2x calibration-scaled 200ms wall.
+        await new Promise((resolve) => setTimeout(resolve, 140))
+      }
+      return {
+        pass: false,
+        tests: [{ id: "criterion", status: "probe-todo", reason: "completed inside calibration-scaled wall" }],
+      }
+    }
+    const batch = await runProbeBatch({
+      ids: [probe.id],
+      subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+      out: { write: () => true } as unknown as NodeJS.WriteStream,
+      ownedTerminal: geometryOwner(measured(30, 100)),
+      prepareCapture: async ({ source, recordCapture }) => {
+        for (const [index, at] of [1_000, 2_000, 3_000].entries()) {
+          recordCapture({
+            frame: {
+              role: "control",
+              ref: `sha256:${String(index + 1).repeat(64)}`,
+              capturedAt: at,
+              label: `cal-${index}`,
+            },
+            trace: { captureCommand: "fixture-cal" },
+          })
+        }
+        source.captureGeometry = {
+          geometry: { cellWidth: 7, cellHeight: 15, textWidth: 700, textHeight: 450 },
+          source: "measured by complete raster calibration" as const,
+        }
+      },
+      capture: async (checkpoint) => ({
+        frame: { role: checkpoint.role, ref: `sha256:${"a".repeat(64)}`, capturedAt: 4_000, label: checkpoint.label },
+        trace: {},
+      }),
+    })
+    const row = batch.results.find((result) => result.featureId === probe.id)!
+    expect.soft(row.harnessOutcome).toBeUndefined()
+    expect.soft(row.tests).toEqual([
+      expect.objectContaining({
+        id: "criterion",
+        status: "probe-todo",
+        reason: "completed inside calibration-scaled wall",
+      }),
+    ])
+    const trace = JSON.parse(batch.rawReplies[probe.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(trace.wallBudget).toEqual({
+      wallMs: 200,
+      baseWallMs: 100,
+      scale: 2,
+      measuredCaptureMs: 2_000,
+      source: "collector.captureCalibration",
+      samples: 2,
+    })
+  } finally {
+    Object.assign(probe, original)
+  }
+})
+
+/**
+ * @failure Once earlier probes establish the host's anchored pixel capture duration, later capture-bound probes
+ *   must scale from served-anchored-captures (not be diluted by non-anchored captures), while query-only probes
+ *   keep their declared wall and truly hung capture probes still fail at their scaled wall (#39689).
+ * @level l1
+ * @consumer runProbeBatch servedCapture caller.totalMs -> effectiveProbeWallMs -> wall timer, collector.rowTiming
+ * @testonly none
+ */
+it("scales later capture probes from served-anchored-captures while keeping non-capture walls unscaled and hangs bounded (#39689)", async () => {
+  verifiedBatchFixture()
+  const seed = ALL_PROBES.find((entry) => entry.id === "sgr.bold")!
+  const scaled = ALL_PROBES.find((entry) => entry.id === "sgr.italic")!
+  const hung = ALL_PROBES.find((entry) => entry.id === "sgr.faint")!
+  const queryOnly = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
+  const originals = [seed, scaled, hung, queryOnly].map((probe) => ({
+    probe,
+    term: probe.term,
+    termWrites: probe.termWrites,
+    wallMs: probe.wallMs,
+    termNeedsDisposable: probe.termNeedsDisposable,
+  }))
+  let releaseHang!: () => void
+  const hang = new Promise<void>((resolve) => {
+    releaseHang = resolve
+  })
+  let fakeNow = 10_000
+  const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => fakeNow)
+  try {
+    for (const probe of [seed, scaled, hung, queryOnly]) {
+      probe.termWrites = "query"
+      delete probe.termNeedsDisposable
+    }
+    seed.wallMs = 5_000
+    seed.term = async (source) => {
+      await source.capture!({ role: "control", label: "anchored-1" })
+      await source.capture!({ role: "control", label: "anchored-2" })
+      // Single-frame non-anchored capture (no prePaint) must not dilute anchored pixel timing.
+      await source.capture!({ role: "control", label: "plain-fast" })
+      await source.capture!({ role: "control", label: "plain-fast-2" })
+      return { pass: true, tests: [{ id: "criterion", status: "supported", reason: "seeded" }] }
+    }
+    scaled.wallMs = 100
+    scaled.term = async (source) => {
+      await source.capture!({ role: "control", label: "scaled-pass" })
+      if (source.kind === "live") {
+        // Exceeds declared 100ms, finishes inside 1.85x scaled 185ms wall.
+        await new Promise((resolve) => setTimeout(resolve, 135))
+      }
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "decided under scaled wall" }] }
+    }
+    queryOnly.wallMs = 60
+    queryOnly.term = async (source) => {
+      if (source.kind === "live") {
+        // Exceeds unscaled 60ms wall; proves slow screenshots do not loosen query-only walls.
+        await hang
+      }
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "late" }] }
+    }
+    hung.wallMs = 60
+    hung.term = async (source) => {
+      await source.capture!({ role: "control", label: "before-hang" })
+      if (source.kind === "live") await hang
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "late" }] }
+    }
+
+    let captureIndex = 0
+    const batch = await runProbeBatch({
+      ids: [seed.id, scaled.id, queryOnly.id, hung.id],
+      subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+      out: { write: () => true } as unknown as NodeJS.WriteStream,
+      ownedTerminal: geometryOwner(measured(30, 100)),
+      capture: async (checkpoint) => {
+        const isPlain = checkpoint.label.startsWith("plain-")
+        // Simulate 1,850ms anchored pixel captures vs 890ms non-anchored pixel captures.
+        fakeNow += isPlain ? 890 : 1_850
+        return {
+          frame: {
+            role: checkpoint.role,
+            ref: `sha256:${"b".repeat(64)}`,
+            capturedAt: 10_000 + ++captureIndex * 1_850,
+            label: checkpoint.label,
+          },
+          trace: isPlain ? {} : { prePaint: { calls: 1, elapsedMs: 700 } },
+        }
+      },
+    })
+
+    const scaledRow = batch.results.find((result) => result.featureId === scaled.id)!
+    expect.soft(scaledRow.harnessOutcome).toBeUndefined()
+    expect
+      .soft(scaledRow.tests)
+      .toEqual([
+        expect.objectContaining({ id: "criterion", status: "probe-todo", reason: "decided under scaled wall" }),
+      ])
+    const scaledTrace = JSON.parse(batch.rawReplies[scaled.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(scaledTrace.wallBudget).toEqual({
+      wallMs: 185,
+      baseWallMs: 100,
+      scale: 1.85,
+      measuredCaptureMs: 1_850,
+      source: "served-anchored-captures",
+      samples: 2,
+    })
+
+    const queryRow = batch.results.find((result) => result.featureId === queryOnly.id)!
+    expect.soft(queryRow.harnessOutcome).toBe("probe-exceeded")
+    expect.soft(queryRow.reason).toBe("Probe exceeded 60ms")
+
+    const hungRow = batch.results.find((result) => result.featureId === hung.id)!
+    expect.soft(hungRow.harnessOutcome).toBe("probe-exceeded")
+    expect.soft(hungRow.reason).toBe("Probe exceeded 111ms after 1 capture, last at +0ms")
+    const hungTrace = JSON.parse(batch.rawReplies[hung.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(hungTrace.wallBudget).toEqual({
+      wallMs: 111,
+      baseWallMs: 60,
+      scale: 1.85,
+      measuredCaptureMs: 1_850,
+      source: "served-anchored-captures",
+      samples: 3,
+    })
+  } finally {
+    nowSpy.mockRestore()
+    releaseHang()
+    for (const { probe, term, termWrites, wallMs, termNeedsDisposable } of originals) {
+      probe.term = term
+      probe.termWrites = termWrites
+      probe.wallMs = wallMs
+      probe.termNeedsDisposable = termNeedsDisposable
+    }
+  }
 })
 
 /**
