@@ -241,7 +241,7 @@ final class PassiveKeyTap {
 }
 
 /// Independent receiving evidence in the helper's own temporary window, never the terminal's TTY.
-final class InputControlView: NSView {
+@MainActor final class InputControlView: NSView {
     let token: Int64
     var down = false
     var up = false
@@ -260,7 +260,8 @@ final class InputControlView: NSView {
 }
 
 /// Both observers have finite lifetimes. AppKit dispatch is only for our receiver, not a second capture system.
-func observeUntil(_ complete: () -> Bool, receiver: NSApplication? = nil) {
+@MainActor
+func observeUntil(_ complete: @MainActor () -> Bool, receiver: NSApplication? = nil) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.3
     while !complete() && ProcessInfo.processInfo.systemUptime < deadline {
         CFRunLoopRunInMode(.defaultMode, 0.01, true)
@@ -271,6 +272,7 @@ func observeUntil(_ complete: () -> Bool, receiver: NSApplication? = nil) {
     }
 }
 
+@MainActor
 func receiverControl(returnTo pid: pid_t) -> [String: Any] {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
