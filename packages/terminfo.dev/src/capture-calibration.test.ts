@@ -4,6 +4,8 @@
  * @consumer Collector once-per-run calibration before any probe fixture
  * @testonly none
  */
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { expect, test, vi } from "vitest"
 import {
   calibrateCaptureOrigin,
@@ -2595,4 +2597,201 @@ test("calibrateCaptureOrigin witnesses alternate-1049 and alternate-47 at shifte
     status: "unavailable",
     reason: "alternate-47 grid 9x8 at 1,2 differs from primary grid 8x8 at 4,4",
   })
+})
+
+// #40673: Terminal.app 2.15 run 9544b6993d34. Leaving alternate screen 47 restored every pixel of the
+// 840x450 text grid, but 114 pixels of window chrome above and below the right corner (x 843..859,
+// y 32..498) settled to new values and stayed there through the final blank. Whole-window equality
+// refused the run before any probe. These are the run's own six frames, by PNG hash.
+const TERMINAL_APP_9544B699_FRAMES: Record<string, { png: string; pixels: string }> = {
+  before: {
+    png: "9aa17520f29d550ead99bf9ddf9a03486280f70e398ad223930a4a9dc438f689",
+    pixels: "f97f518de78ad0cafc24afc4b0cca3766700ce38ef7ce9e3b9eff018fa7b34a2",
+  },
+  solid: {
+    png: "d6e29f755300d370fed97ad141746e12d646a19add93246e7327da319c5d8b91",
+    pixels: "2fbe8dc3a019cf1d8e5114ec1ec4a6b694720cff8533f67e4114482483d44bc4",
+  },
+  columns: {
+    png: "1840dd76fa5010c4bffd4f48df5b2e2ff256caa30f9be1fe64b0c690de85e9ff",
+    pixels: "8b91259dc4875ff51d3c5fcf4ec215a166fb6e8d1dde4636545157d2e49b9878",
+  },
+  rows: {
+    png: "d07bd08eaf9f1531269bac6f52fb8f7c89a82229015a7ab5358ee6c2ea87c7d0",
+    pixels: "025dadeb77dd946a318689ce14b11d9a837f01751c0324b01c2b7db1346f252a",
+  },
+  altReturn: {
+    png: "243b1f359d2857baf572566877fbc6599f2fe4cf0b939dde6881b847f72f55ea",
+    pixels: "91a09fe143f5233d324a3e540de92aac1272add6e2db69a86f2f7b11c2c0b607",
+  },
+  restore: {
+    png: "b8c50787984c9d401e6b05422854bcc355a7db982cb1670da7030c74a41095a5",
+    pixels: "35aaa4005f74c7799f1b5b0ac16404d2352da1f7efa29bd51d20aff88c73b02f",
+  },
+}
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
+
+function terminalApp9544b699Frames() {
+  const read = (name: string) => retainedFrame(name, Object.fromEntries(
+    Object.entries(TERMINAL_APP_9544B699_FRAMES).map(([key, { png }]) => [key, png]),
+  ))
+  return {
+    before: read("before"),
+    solid: read("solid"),
+    columns: read("columns"),
+    rows: read("rows"),
+    altReturn: read("altReturn"),
+    restore: read("restore"),
+  }
+}
+
+/** One changed colour byte at (x, y): the smallest difference a comparison can miss. */
+function withPixelByteChanged(source: CapturedFrame, x: number, y: number): CapturedFrame {
+  const changed = cloneFrame(source)
+  const offset = (y * source.width + x) * 4
+  changed.rgba[offset] = changed.rgba[offset]! ^ 1
+  return changed
+}
+
+/**
+ * The run as the collector drove it: alternate screen 47 only. In the retained trace the alternate blank and
+ * alternate solid frames were the primary ones byte for byte, so they are read from the same two PNGs. Each stage
+ * answers its scripted frames in order and then repeats the last one.
+ */
+async function terminalApp9544b699Run(
+  overrides: { altReturn?: CapturedFrame[]; restore?: CapturedFrame[]; timeoutMs?: number } = {},
+) {
+  const f = terminalApp9544b699Frames()
+  const script: Array<[string, CapturedFrame[]]> = [
+    ["before grid paint", [f.before]],
+    ["solid grid paint", [f.solid]],
+    ["column edge paint", [f.columns]],
+    ["row edge paint", [f.rows]],
+    ["alternate-47 screen blank", [f.before]],
+    ["alternate-47 screen solid paint", [f.solid]],
+    ["alternate-47 screen return", overrides.altReturn ?? [f.altReturn]],
+    ["restore grid paint", overrides.restore ?? [f.restore]],
+  ]
+  const reads = new Map<string, number>()
+  let now = 0
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now)
+  try {
+    const result = await calibrateCaptureOrigin({
+      ctx: {
+        rows: 30,
+        cols: 120,
+        write: () => {},
+        queryMode: async () => "unknown",
+        queryWithSentinelOutcome: async () => ({ reason: "sentinel", match: null, raw: "", rawBase64: "" }),
+        queryOutcome: async () => ({ reason: "timeout", match: null, raw: "", rawBase64: "" }),
+      } as unknown as TermProbeSource,
+      screenModes: ["alternate-47"],
+      // The clock moves one millisecond per capture, so this is also the most captures one stage may take.
+      timeoutMs: overrides.timeoutMs ?? 100,
+      captureRaw: async (label) => {
+        now += 1
+        const matched = script.find(([key]) => label.includes(key))
+        if (!matched) throw new Error(`Unexpected stage ${label}`)
+        const [key, frames] = matched
+        const read = reads.get(key) ?? 0
+        reads.set(key, read + 1)
+        return frames[Math.min(read, frames.length - 1)]!
+      },
+    })
+    return { result, reads }
+  } finally {
+    clock.mockRestore()
+  }
+}
+
+test("retained Terminal.app 9544b699: an identical grid after alternate screen calibrates, and the settled chrome is recorded (#40673)", async () => {
+  // The replay grades the pixels that run kept: each PNG is the file its name hashes to, and decodes to the
+  // pixel digest the run recorded.
+  for (const { png, pixels } of Object.values(TERMINAL_APP_9544B699_FRAMES)) {
+    const url = new URL(`../../../test-fixtures/artifacts/${png}.png`, import.meta.url)
+    expect(sha256(readFileSync(url))).toBe(png)
+    expect(sha256(decodeRetainedPng(url).rgba)).toBe(pixels)
+  }
+  const { result } = await terminalApp9544b699Run()
+  expect(result.origin).toEqual({ x: 10, y: 39 })
+  expect(result.pixelGeometry).toEqual({ cellWidth: 7, cellHeight: 15, textWidth: 840, textHeight: 450 })
+  expect(result.alternateScreens?.["alternate-47"]).toMatchObject({ status: "witnessed", origin: { x: 10, y: 39 } })
+  // @cpo/term condition 2: the record says how many outside-grid pixels were accepted, and where.
+  expect(result.basis).toContain(
+    "alternate-47 return restored the grid identically, 114 px outside the grid settled within x=843..859 y=32..498",
+  )
+  expect(result.basis).toContain("restore identical apart from the 114 settled px")
+})
+
+test("alternate screen return still refuses one changed byte inside the grid, at its leading edge and its far corner (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  for (const [x, y] of [
+    [10, 39],
+    [849, 488],
+    [400, 250],
+  ] as const) {
+    const painted = withPixelByteChanged(f.altReturn, x, y)
+    await expect(terminalApp9544b699Run({ altReturn: [painted], timeoutMs: 8 })).rejects.toThrow(
+      /alternate-47: the normal sentinel paint did not return after leaving alternate screen/,
+    )
+  }
+})
+
+test("cleanup after an accepted alternate return still requires the original blank inside the grid (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  for (const [x, y] of [
+    [10, 39],
+    [849, 488],
+  ] as const) {
+    await expect(terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 })).rejects.toThrow(
+      /Capture calibration restore failed: .*restore grid paint/,
+    )
+  }
+})
+
+test("cleanup after an accepted alternate return refuses new drift outside the grid and a settled pixel that changed again (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  // (5, 5) is title bar that never changed; (859, 498) is one of the 114 settled pixels.
+  for (const [x, y] of [
+    [5, 5],
+    [859, 498],
+  ] as const) {
+    await expect(terminalApp9544b699Run({ restore: [withPixelByteChanged(f.restore, x, y)], timeoutMs: 8 })).rejects.toThrow(
+      /Capture calibration restore failed: .*restore grid paint/,
+    )
+  }
+})
+
+test("alternate screen return waits for two identical whole frames, so chrome still moving is not accepted (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  const moving = withPixelByteChanged(f.altReturn, 859, 33)
+  // A, B, B: both keep the grid, but the pair that confirms must be identical everywhere. Three reads.
+  // Cleanup must then show the frame that was accepted, so the final blank carries the same byte.
+  const settled = await terminalApp9544b699Run({
+    altReturn: [f.altReturn, moving, moving],
+    restore: [withPixelByteChanged(f.restore, 859, 33)],
+  })
+  expect(settled.reads.get("alternate-47 screen return")).toBe(3)
+  // Never two alike: the stage times out and the calibration is refused.
+  const flicker = Array.from({ length: 16 }, (_, index) => (index % 2 === 0 ? f.altReturn : moving))
+  await expect(terminalApp9544b699Run({ altReturn: flicker, timeoutMs: 8 })).rejects.toThrow(
+    /alternate-47: the normal sentinel paint did not return after leaving alternate screen/,
+  )
+})
+
+test("alternate screen return refuses a window that changed size (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  const shorter: CapturedFrame = {
+    width: f.altReturn.width,
+    height: f.altReturn.height - 1,
+    rgba: f.altReturn.rgba.slice(0, f.altReturn.width * (f.altReturn.height - 1) * 4),
+  }
+  await expect(terminalApp9544b699Run({ altReturn: [shorter] })).rejects.toThrow(/window dimensions changed/)
+})
+
+test("an alternate return identical everywhere records no settled pixels and keeps the identical-restore basis (#40673)", async () => {
+  const f = terminalApp9544b699Frames()
+  const { result } = await terminalApp9544b699Run({ altReturn: [f.solid], restore: [f.before] })
+  expect(result.basis).not.toContain("settled")
+  expect(result.basis).toContain("current paints and identical restore confirmed")
 })
