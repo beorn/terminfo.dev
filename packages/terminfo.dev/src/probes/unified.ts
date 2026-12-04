@@ -1990,13 +1990,13 @@ async function runProbeBatchInRun(
           recordCapture(probe.id, captures, result)
         },
       })
-      probeSource.readHeldViewport = async (request) => {
+      probeSource.readHeldViewport = (...args) => {
         onCaptureAttempted?.("pixels")
-        return held.read(request)
+        return held.read(...args)
       }
-      probeSource.readViewportReference = async (request) => {
+      probeSource.readViewportReference = (...args) => {
         onCaptureAttempted?.("pixels")
-        return held.reference(request)
+        return held.reference(...args)
       }
     }
     try {

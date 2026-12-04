@@ -8466,7 +8466,7 @@ it("scales later capture probes from served-anchored-captures while keeping non-
       // Single-frame non-anchored capture (no prePaint) must not dilute anchored pixel timing.
       await source.capture!({ role: "control", label: "plain-fast" })
       await source.capture!({ role: "control", label: "plain-fast-2" })
-      return { pass: true, tests: [{ id: "criterion", status: "supported", reason: "seeded" }] }
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "seeded" }] }
     }
     scaled.wallMs = 100
     scaled.term = async (source) => {
