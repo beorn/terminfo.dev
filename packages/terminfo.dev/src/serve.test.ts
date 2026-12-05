@@ -2733,7 +2733,8 @@ describe("private finite daemon startup", () => {
   // refusal that names itself in the row note. Both DA1-only shapes complete; both timeout shapes
   // abort. (Sites: region-readback.ts 358, 375, 398, 405, 415, 421.)
   it("classifies every geometry refusal by cause, and aborts only on a timeout", () => {
-    const result = runHostedDarwinFixture(`
+    const result = runHostedDarwinFixture(
+      `
       import { mock } from "bun:test"
       import assert from "node:assert/strict"
       Object.defineProperty(process, "platform", { value: "darwin" })
@@ -2854,7 +2855,9 @@ describe("private finite daemon startup", () => {
       // No geometry was ever installed, in any shape: nothing captured and nothing calibrated.
       assert.equal(frames, 0)
       assert.equal(calibrations, shapes.filter(s => s.expect === "refused").length)
-    `, 60_000)
+    `,
+      60_000,
+    )
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status, result.error?.message ?? result.signal ?? result.stderr).toBe(0)
     // Hang protection only: the child runs every refusal shape, 8.5 s idle and past 10 s under a loaded host.
