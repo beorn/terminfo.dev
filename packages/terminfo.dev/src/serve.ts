@@ -1861,7 +1861,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const owner = kind === "process" ? options.processOwner : undefined
       const windowTitleToken =
-        owner?.basis.kind === "marker" && owner.basis.marker.value === `warp://launch/terminfo-${owner.launchRunId}`
+        owner?.provider === "cli-process" &&
+        owner.basis?.kind === "marker" &&
+        owner.basis.marker.value === `warp://launch/terminfo-${owner.launchRunId}`
           ? `tfi-${owner.launchRunId}`
           : undefined
       if (windowTitleToken !== undefined) {
@@ -1880,7 +1882,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // from the owner assertion here; every other kind reads the field main sets on the receipt.
         expectedWindowId: kind === "ownedApp" ? options.ownedAppOwner?.windowId : terminal.expectedWindowId,
         windowSelection: terminal.captureWindowSelection ?? "unique",
-        windowTitleToken,
+        ...(windowTitleToken !== undefined && { windowTitleToken }),
         // Only a hosted runner's disposable VM may fall back to a region capture.
         ownedHost: kind !== "darwinHosted",
         // The title callback shares this exact owner. Hosted declaration refusals are checked by
