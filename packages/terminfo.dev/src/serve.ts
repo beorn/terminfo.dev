@@ -796,6 +796,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     if (serialized.length >= 4 * 1024 * 1024 && typeof Bun !== "undefined") Bun.gc(true)
   }
   if (options.ids?.length === 0) {
+    // No subject is captured on an empty selection, so its identity binds to the intended kind; the draft still
+    // retains the source-derived digests that build-cli's composed-tree check compares across bundle and source.
+    const digests = await collectorProbeDigests(SOURCE_ROOT, options.intendedSubject?.kind ?? "term")
+    draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
     recordCollectorAttempt(draft, { ids: selectedIds, result: "empty" })
     checkpoint()
     return draft
