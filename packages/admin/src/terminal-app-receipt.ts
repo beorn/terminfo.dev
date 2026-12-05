@@ -244,7 +244,7 @@ function captureProcessBundle(
     }),
   }
   const argv = invocation && transformInvocation(invocation)
-  const argvTrace = argv
+  const argvTrace: Record<string, string> = argv
     ? {
         argvRedactedIndexes: JSON.stringify(
           argv.flatMap((value, index) => (value === invocation?.[index] ? [] : [index])),
