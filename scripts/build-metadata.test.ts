@@ -45,6 +45,9 @@ describe("website build identity", () => {
     // Direct Bun imports do not exercise Vite's config bundle: importing an executable script
     // through the corpus reader broke the live site while those direct-import tests passed.
     const siteRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
+    const started = performance.now()
+    // #34731: a parallel run failed here with a bare "Command failed"; name how the child ended so the next
+    // failure says whether it was the 300 s bound, a signal (an OOM kill), or the config itself.
     const { stdout } = await promisify(execFile)(
       "bun",
       [
@@ -56,7 +59,15 @@ describe("website build identity", () => {
       // 2026-11-18, 34904), where 60 s misfired, and 183 s at load 60 after herdr placement (#38850).
       // Matches the 300 s loadFullProbes hang-protection bound in build-metadata.slow.test.ts (#34112).
       { cwd: siteRoot, env: { ...process.env, NODE_ENV: "test" }, timeout: 300_000 },
-    )
+    ).catch((error: unknown) => {
+      const ended = error as { code?: unknown; signal?: unknown; killed?: unknown; stderr?: unknown }
+      const stderr = typeof ended.stderr === "string" ? ended.stderr.trim().slice(-2000) : "(no stderr)"
+      throw new Error(
+        `VitePress config child failed after ${Math.round(performance.now() - started)} ms: exit code ${String(ended.code)}, ` +
+          `signal ${String(ended.signal)}, killed ${String(ended.killed)}; stderr tail:\n${stderr}`,
+        { cause: error },
+      )
+    })
     expect(JSON.parse(stdout)).toEqual({ root: join(siteRoot, "docs") })
   }, 305_000)
 
