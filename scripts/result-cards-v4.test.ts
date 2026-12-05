@@ -1063,6 +1063,27 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
   })
 })
 
+it("explains an Untestable mode reply without grading the effect", () => {
+  // Alacritty 0.17.0, run c2049b254fd8, answered mode 2004 and had no owned paste and input readback.
+  const card = (reply: string) =>
+    buildCardModel({
+      status: "untestable",
+      featureId: "modes.bracketed-paste",
+      featureName: "Bracketed paste",
+      subjectKind: "term",
+      untestableCause: "no-readback-surface",
+      exchange: { events: [{ kind: "query", sequence: "\x1b[?2004$p\x1b[c", match: [reply] }] },
+    })
+  const observed = card("\x1b[?2004;2$y")
+  expect(observed).toMatchObject({
+    measured: false,
+    closing: "The terminal recognized mode 2004. This run could not verify its effect. Not a no.",
+  })
+  expect(validateUntestableCard(observed, "alacritty-bracketed-paste")).toEqual([])
+  expect(card("\x1b[?2005;2$y").closing).not.toContain("recognized mode")
+  expect(card("\x1b[?2004;0$y").closing).not.toContain("recognized mode")
+})
+
 /**
  * #38777: the all-states card sweep (seven card-builder patterns, 1,421 audited cards). Every card here is built from a
  * real recorded run in content/, through the page's own projection (parseRun → projectResults → currentTrace) and the
