@@ -378,6 +378,8 @@ const vscodeAdditionalStatePaths = [
   ["--crash-reporter-directory", "vscode-crash"],
 ] as const
 
+const alacrittyBinaryPath = "/Applications/Alacritty.app/Contents/MacOS/alacritty"
+
 const APPS: AppDef[] = [
   {
     name: "Ghostty",
@@ -396,6 +398,24 @@ const APPS: AppDef[] = [
         writeFileSync(markerValue, ghosttyRunFile(run), { flag: "wx", mode: 0o600 })
       },
       args: (_script, markerValue) => ghosttyLaunchArgv(markerValue),
+    },
+  },
+  {
+    name: "Alacritty",
+    id: "alacritty",
+    appPath: "/Applications/Alacritty.app",
+    binaryPath: alacrittyBinaryPath,
+    bundleId: APP_BUNDLE_IDS.alacritty,
+    cliLaunch: {
+      spawnPath: alacrittyBinaryPath,
+      executablePath: alacrittyBinaryPath,
+      markerFlag: "--config-file",
+      markerValue: (run) => join(run.directory, `alacritty-${run.id}.toml`),
+      prepare: (_run, markerValue) => {
+        // Match the padding used by the calibrated hosted Alacritty launch.
+        writeFileSync(markerValue, "[window.padding]\nx = 1\ny = 1\n", { flag: "wx", mode: 0o600 })
+      },
+      args: (script, markerValue) => ["--config-file", markerValue, "-e", "/bin/bash", "-p", script],
     },
   },
   {

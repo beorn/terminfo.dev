@@ -7,6 +7,7 @@
 import { release } from "node:os"
 import { execFileSync, spawnSync } from "node:child_process"
 import { ALACRITTY_VERSION_PATTERN, MINTTY_VERSION_PATTERN } from "@terminfo/run-parser"
+import { APP_BUNDLE_IDS } from "./app-bundles.ts"
 import { hasWindowsKernel32Ffi } from "./windows-kernel32.ts"
 import { detectHostedWindowsAncestor } from "./windows-process-ancestry.ts"
 
@@ -46,7 +47,7 @@ const BUNDLE_IDS: Record<string, string> = {
   iterm2: "com.googlecode.iterm2",
   "terminal-app": "com.apple.Terminal",
   wezterm: "org.wezfurlong.wezterm",
-  alacritty: "org.alacritty",
+  alacritty: APP_BUNDLE_IDS.alacritty,
   warp: "dev.warp.Warp-Stable",
 }
 

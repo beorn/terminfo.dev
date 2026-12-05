@@ -593,6 +593,24 @@ test("an iTerm2 run whose operator prefs sha256 changed refuses to save and stil
   expect(teardownIterm2Suite).toHaveBeenCalledWith(launch)
 })
 
+test("prepares Alacritty with a run-owned config and starts the collector command", () => {
+  const prepared = prepareCliLaunch("alacritty", {
+    id: "private-run",
+    directory: "/private/run",
+    scriptPath: "/private/run/serve.sh",
+  })
+  const binary = "/Applications/Alacritty.app/Contents/MacOS/alacritty"
+  const config = "/private/run/alacritty-private-run.toml"
+  expect(prepared.spawnPath).toBe(binary)
+  expect(prepared.executablePath).toBe(binary)
+  expect(prepared.marker).toEqual({ flag: "--config-file", value: config })
+  expect(prepared.args).toEqual(["--config-file", config, "-e", "/bin/bash", "-p", "/private/run/serve.sh"])
+  expect(writeFileSync).toHaveBeenCalledWith(config, "[window.padding]\nx = 1\ny = 1\n", {
+    flag: "wx",
+    mode: 0o600,
+  })
+})
+
 describe("WezTerm cli-process arm", () => {
   const ownedWindow = {
     provider: "cli-process" as const,
