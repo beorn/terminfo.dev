@@ -241,7 +241,9 @@ describe("website sidebar metadata", () => {
         readFileSync: (path, ...args) => String(path).endsWith("/content/categories.json")
           ? JSON.stringify(catalog) : read(path, ...args),
       }));
-      const { default: config } = await import("./docs/.vitepress/config.ts");
+      // The config exports an async factory since 681334ab6 (asynchronous execution declarations); VitePress calls it.
+      const { default: loadConfig } = await import("./docs/.vitepress/config.ts");
+      const config = await loadConfig();
       const categoryId = item => item.link.slice(1);
       const nav = config.themeConfig.nav.find(item => item.text === "Features").items
         .filter(item => item.link && Object.hasOwn(catalog, categoryId(item))).map(categoryId);
