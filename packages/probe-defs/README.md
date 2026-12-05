@@ -6,6 +6,13 @@
 
 This describes the implemented system. The private viprobe package supplies the ordered record/read/replay core with zero dependency on Terminfo or Termless. Both production collectors — `packages/probes/headless-batch.ts` (library/headless) and `packages/terminfo.dev/src/probes/unified.ts` (app, mux, server, here, native-batch) — record a complete ordered canonical `viprobe.call-log` v1 artifact for every executed probe (including second-pass `collector.repeatCallLog.<id>` on headless repeats), discard the live callback return value, and derive each row's domain result strictly from offline replay of that canonical log (#30932 AC1–AC4, #30933 live grading deleted). Both TTY recording owners derive their legacy display events from validated call logs with full TTY field retention. The selected eleven-probe erase runner captures actual xterm.js effects once and reasserts them twice offline with task-owned checks, bound artifact provenance and domain reporting under the fixed private `~/.terminfo-dev/replays` root. `terminfo report --reassert <run.json...> [--json]` replays retained library, app and mux runs offline through the bound reader, the row's own callback and the one grader, reporting agreement, disagreement, incomplete and not-comparable rows; a row without its log is incomplete, never excluded, and live-only apparatus inputs are named not comparable (#30932 AC5). Deleting unused result helpers (#30935) stays a separate follow-up. No stored results change.
 
+Window-basis admission reads a deliberately frozen trace selection, independent of corpus placement.
+Ordinary selection keeps the newest completed run per exact subject and cell. A reviewed entry in
+`window-basis-rulings.ts` may replace named historical paths for one cell with one exact newer witness.
+Every explicit replacement must resolve in the committed corpus and retain a completed probe attempt
+with nonempty callback writes; an invalid replacement rejects the entire batch. Original run files,
+other cells and unrelated subjects remain intact. The frozen inputs and generated table change together.
+
 The hosted Mac Alacritty launcher explicitly sets one pixel of window padding on both axes.
 Its measured launch receipt retains the actual invocation and a plain `launchDeviation` sentence
 when the recorded GUI arguments carry that override; padding-like child arguments do not qualify.

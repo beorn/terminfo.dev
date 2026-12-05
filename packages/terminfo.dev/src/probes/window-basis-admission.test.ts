@@ -103,16 +103,23 @@ describe("window basis admission (#34148)", () => {
     // The default pointer shape cannot be named from ESC ] 22 ; BEL, and a colour cannot be named in
     // advance; the target is the value the cell read before its first write, which the ledger compares.
     const expected: Record<string, Record<string, string>> = {
-      "extensions.osc110-reset-fg": { "osc:10": RESTORE_TO_PRE_READ },
       "extensions.osc111-reset-bg": { "osc:11": RESTORE_TO_PRE_READ },
       "extensions.osc22-pointer": { "dec:25": "1", "osc:22": RESTORE_TO_PRE_READ, sgr: "0" },
     }
     for (const [id, restoreTarget] of Object.entries(expected)) {
       expect(windowBasisAdmission(id), id).toMatchObject({ admitted: true, restoreTarget })
     }
-    // Until fresh traces replace the frozen ones, the only refusal left on osc104 and osc112 is the
-    // ESC 7/ESC 8 their old sentinel and layout-check paint wrote.
-    for (const id of ["extensions.osc104-reset-palette", "extensions.osc112-reset-cursor"]) {
+    // The reviewed full freeze (#39207, @cto 7982a6a5) also retains the Windows OSC110 writes.
+    // These cells stay refused until their platform-specific ESC 7/ESC 8 traces are replaced.
+    for (const id of [
+      "extensions.osc104-reset-palette",
+      "extensions.osc110-reset-fg",
+      "extensions.osc112-reset-cursor",
+    ]) {
+      expect(windowBasisAdmission(id), id).toMatchObject({
+        admitted: false,
+        reason: expect.stringContaining("ESC 7/ESC 8"),
+      })
       expect(WINDOW_BASIS_UNCLASSIFIABLE[id], id).toContain("ESC 7/ESC 8")
     }
   })

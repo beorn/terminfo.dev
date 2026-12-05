@@ -24,7 +24,10 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { TERM_FOOTPRINTS } from "../packages/probe-defs/src/term-footprints.ts"
-import { WINDOW_BASIS_RULING_EXCLUSIONS } from "../packages/terminfo.dev/src/probes/window-basis-rulings.ts"
+import {
+  WINDOW_BASIS_RULING_EXCLUSIONS,
+  WINDOW_BASIS_TRACE_SUPERSESSIONS,
+} from "../packages/terminfo.dev/src/probes/window-basis-rulings.ts"
 import {
   RESTORE_TO_PRE_READ,
   classifyWrite,
@@ -103,10 +106,12 @@ function freeze(revision: string): FrozenInputs {
     .split("\n")
     .filter((path) => path.endsWith(".json"))
     .sort()
-  const read: Array<{ path: string; bytes: Buffer; entries: FrozenEntry[]; run: FreezeRun }> = []
+  const read: Array<{ path: string; sha256: string; entries: FrozenEntry[]; run: FreezeRun }> = []
   let notJson = 0
   let notWrites = 0
   for (const path of files) {
+    // Reclaim the previous JSON parse and subprocess buffers before reading the next large run.
+    Bun.gc(true)
     const bytes = git("show", `${commit}:${path}`)
     let data: { rawReplies?: Record<string, unknown>; subject?: unknown; measuredAt?: unknown; results?: unknown }
     try {
@@ -117,14 +122,19 @@ function freeze(revision: string): FrozenInputs {
     }
     const entries: FrozenEntry[] = []
     const cells = new Map<string, string[]>()
+    const nonemptyWriteCells = new Set<string>()
     for (const [key, raw] of Object.entries(data.rawReplies ?? {})) {
       const cell = key.replace(TRACE_KEY_SUFFIX, "")
       if (!windowCells.includes(cell) || typeof raw !== "string") continue
-      if (!Array.isArray(entryWrites(raw))) {
+      const writes = entryWrites(raw)
+      if (!Array.isArray(writes)) {
         // Such an entry contributed nothing when the generator read the directory live, so freezing
         // keeps that selection; the count is printed below.
         notWrites++
         continue
+      }
+      if ((key === cell || key === `${cell}.trace`) && writes.some((write) => write.length > 0)) {
+        nonemptyWriteCells.add(cell)
       }
       entries.push({ key, sha256: sha256(raw), raw })
       cells.set(cell, [...(cells.get(cell) ?? []), key])
@@ -132,24 +142,35 @@ function freeze(revision: string): FrozenInputs {
     if (entries.length === 0) continue
     read.push({
       path,
-      bytes,
+      // The corpus is larger than the worker cap; retain its digest, not every whole-file buffer.
+      sha256: sha256(bytes),
       entries,
-      run: { path, subject: data.subject, measuredAt: data.measuredAt, results: data.results, cells },
+      run: {
+        path,
+        subject: data.subject,
+        measuredAt: data.measuredAt,
+        results: data.results,
+        cells,
+        nonemptyWriteCells,
+      },
     })
   }
   // The newest completed run per (subject, cell) decides that cell's trace (#39207, @cto 313ea37a).
-  const { keep } = selectWindowTraces(read.map((file) => file.run))
+  const { keep } = selectWindowTraces(
+    read.map((file) => file.run),
+    WINDOW_BASIS_TRACE_SUPERSESSIONS,
+  )
   const sources: FrozenSource[] = []
   let superseded = 0
   for (const file of read) {
     const kept = keep.get(file.path)
     const entries = file.entries.filter((entry) => kept?.has(entry.key) === true)
     superseded += file.entries.length - entries.length
-    if (entries.length > 0) sources.push({ path: file.path, sha256: sha256(file.bytes), entries })
+    if (entries.length > 0) sources.push({ path: file.path, sha256: file.sha256, entries })
   }
   console.log(
     `froze ${sources.length} of ${files.length} trace files at ${commit}` +
-      `; ${superseded} window-cell entr(ies) superseded by a newer completed run of the same subject` +
+      `; ${superseded} window-cell entr(ies) superseded by a newer completed run or explicit ruling` +
       (notJson > 0 ? `; ${notJson} file(s) were not JSON and hold no entry` : "") +
       (notWrites > 0 ? `; ${notWrites} window-cell entr(ies) held no readable writes and were left out` : ""),
   )
