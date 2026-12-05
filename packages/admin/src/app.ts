@@ -16,6 +16,7 @@ import {
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { dirname, isAbsolute, join } from "node:path"
 import {
   createProbeRun,
@@ -1463,6 +1464,16 @@ async function runApp(
     progress(`  Launching ${app.name} v${version}...`)
     if (app.id === "warp") disposeLaunchFixture = prepareOwnedWarpLaunch(run)
     launch = launchWithServe(app, run, mode)
+    if (app.id === "warp" && launch.proc !== null) {
+      // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
+      // still reaches this run's cleanup and the failed child is never treated as a live owner.
+      try {
+        await once(launch.proc, "spawn")
+      } catch (cause) {
+        launch = undefined
+        throw new Error(`Warp could not start ${app.binaryPath}: ${String(cause)}`, { cause })
+      }
+    }
     assertOwnedWindowAssertion(app, launch)
     progress(`  Waiting for owned daemon...`)
     daemon = await findOwnedDaemon(run.id, DAEMON_DIR, app.id)

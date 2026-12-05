@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process"
+import { EventEmitter } from "node:events"
 import {
   closeSync,
   existsSync,
@@ -688,7 +689,7 @@ test.each(["exclusive", "foreign-before", "foreign-after"] as const)(
 )
 
 // The owned Warp route must leave its launch directory as it found it even if no worker registers.
-test.each(["no-daemon", "collision", "running-app"] as const)(
+test.each(["no-daemon", "spawn-error", "collision", "running-app"] as const)(
   "Warp launch preserves profile custody: %s",
   async (scenario) => {
     const fs = await vi.importActual<typeof import("node:fs")>("node:fs")
@@ -739,7 +740,12 @@ test.each(["no-daemon", "collision", "running-app"] as const)(
           { tabs: [{ layout: { cwd: "/private/run", commands: [{ exec: "/bin/bash '/private/run/serve.sh'" }] } }] },
         ],
       })
-      return { unref: vi.fn() } as unknown as ReturnType<typeof spawn>
+      const child = Object.assign(new EventEmitter(), { unref: vi.fn() })
+      queueMicrotask(() => {
+        if (scenario === "spawn-error") child.emit("error", new Error("EACCES Warp binary"))
+        else child.emit("spawn")
+      })
+      return child as unknown as ReturnType<typeof spawn>
     })
     try {
       if (scenario === "collision") {
@@ -748,12 +754,13 @@ test.each(["no-daemon", "collision", "running-app"] as const)(
       }
       const failure = {
         "no-daemon": /Owned daemon did not register/,
+        "spawn-error": /Warp.*EACCES/,
         collision: /EEXIST/,
         "running-app": /Warp.*already running.*987/,
       }[scenario]
       await expect(handleApp("warp", { output: "/private/out" })).rejects.toThrow(failure)
       expect(requestDaemonProbe).not.toHaveBeenCalled()
-      expect(spawn).toHaveBeenCalledTimes(scenario === "no-daemon" ? 1 : 0)
+      expect(spawn).toHaveBeenCalledTimes(scenario === "no-daemon" || scenario === "spawn-error" ? 1 : 0)
       if (scenario === "no-daemon") expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(ownedWarp)
       else expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
       if (scenario === "collision") expect(fs.readFileSync(configuration, "utf8")).toBe("keep this configuration")
