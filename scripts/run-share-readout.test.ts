@@ -74,7 +74,9 @@ describe("#30784 whole-run readout", () => {
     // static import would pull config.ts into the TypeScript program, which it is not part of today.
     const siteRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
     const script = `
-      const { default: config } = await import("./docs/.vitepress/config.ts")
+      // The config exports an async factory since 681334ab6 (asynchronous execution declarations); VitePress calls it.
+      const { default: loadConfig } = await import("./docs/.vitepress/config.ts")
+      const config = await loadConfig()
       const describe = (readout) => {
         const pageData = {
           relativePath: "terminals/windows-terminal.md",
