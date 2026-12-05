@@ -106,10 +106,12 @@ function freeze(revision: string): FrozenInputs {
     .split("\n")
     .filter((path) => path.endsWith(".json"))
     .sort()
-  const read: Array<{ path: string; bytes: Buffer; entries: FrozenEntry[]; run: FreezeRun }> = []
+  const read: Array<{ path: string; sha256: string; entries: FrozenEntry[]; run: FreezeRun }> = []
   let notJson = 0
   let notWrites = 0
   for (const path of files) {
+    // Reclaim the previous JSON parse and subprocess buffers before reading the next large run.
+    Bun.gc(true)
     const bytes = git("show", `${commit}:${path}`)
     let data: { rawReplies?: Record<string, unknown>; subject?: unknown; measuredAt?: unknown; results?: unknown }
     try {
@@ -140,7 +142,8 @@ function freeze(revision: string): FrozenInputs {
     if (entries.length === 0) continue
     read.push({
       path,
-      bytes,
+      // The corpus is larger than the worker cap; retain its digest, not every whole-file buffer.
+      sha256: sha256(bytes),
       entries,
       run: {
         path,
@@ -163,7 +166,7 @@ function freeze(revision: string): FrozenInputs {
     const kept = keep.get(file.path)
     const entries = file.entries.filter((entry) => kept?.has(entry.key) === true)
     superseded += file.entries.length - entries.length
-    if (entries.length > 0) sources.push({ path: file.path, sha256: sha256(file.bytes), entries })
+    if (entries.length > 0) sources.push({ path: file.path, sha256: file.sha256, entries })
   }
   console.log(
     `froze ${sources.length} of ${files.length} trace files at ${commit}` +
