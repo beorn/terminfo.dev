@@ -4349,7 +4349,7 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
 
   // @failure A text-claimed cell row keeps the run's pixel reader (or a pixel row gets text) because the route is
   //   chosen per run, so Terminal.app's DEC-glyph and margin rows stay a pixel "third distinct frame" forever.
-  it("routes each text-claimed cell-readback row to text cells and every other row to pixels", async () => {
+  it("routes admitted text-claimed rows to text cells and retains the disposable-receipt refusal", async () => {
     verifiedBatchFixture()
     process.stdout.write = (() => true) as typeof process.stdout.write
     // The manifest's textClaims are every app probe declaring textClaim "characters" (admin/versions.ts).
@@ -4358,6 +4358,9 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
     const textRows = claims.filter((id) => ALL_PROBES.find((p) => p.id === id)!.cellReadback === true)
     const ids = [...claims, "erase.el-with-attrs", "cursor.shape"]
     const definitions = ids.map((id) => ALL_PROBES.find((p) => p.id === id)!)
+    const needsDisposable = new Set(
+      definitions.filter((definition) => definition.termNeedsDisposable).map(({ id }) => id),
+    )
     const originals = definitions.map(({ term }) => term)
     const seen: Record<string, { kind: string | undefined; cells: boolean; pixels: boolean }> = {}
     try {
@@ -4384,9 +4387,21 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
           ownedTerminal: geometryOwner(measured(24, 80)),
         })
       const pixelRoute = { kind: undefined, cells: false, pixels: true }
-      await run(true, subject)
+      const batch = await run(true, subject)
       expect(textRows.length).toBeGreaterThan(0)
       for (const id of claims) {
+        if (needsDisposable.has(id)) {
+          expect(seen[id], id).toBeUndefined()
+          expect(
+            batch.results.find((row) => row.featureId === id),
+            id,
+          ).toMatchObject({
+            status: "probe-todo",
+            attempt: { scope: "none" },
+            reason: "Required grant missing: no verified disposable-ownership receipt was presented",
+          })
+          continue
+        }
         expect(seen[id], id).toEqual(
           textRows.includes(id) ? { kind: "text-cells", cells: true, pixels: false } : pixelRoute,
         )
@@ -4398,7 +4413,9 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
         [true, { ...subject, id: "iterm2", version: "3.6.11" }],
       ] as const) {
         await run(withText, runSubject)
-        for (const id of ids) expect(seen[id], `${runSubject.id} ${id}`).toEqual(pixelRoute)
+        for (const id of ids) {
+          expect(seen[id], `${runSubject.id} ${id}`).toEqual(needsDisposable.has(id) ? undefined : pixelRoute)
+        }
       }
       expect(pixelCalls).toEqual([])
     } finally {
