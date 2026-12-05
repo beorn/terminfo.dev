@@ -2854,10 +2854,11 @@ describe("private finite daemon startup", () => {
       // No geometry was ever installed, in any shape: nothing captured and nothing calibrated.
       assert.equal(frames, 0)
       assert.equal(calibrations, shapes.filter(s => s.expect === "refused").length)
-    `)
+    `, 60_000)
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status, result.error?.message ?? result.signal ?? result.stderr).toBe(0)
-  })
+    // Hang protection only: the child runs every refusal shape, 8.5 s idle and past 10 s under a loaded host.
+  }, 60_000)
 
   it("measures owned subset identity independently, retains feature replies and disposes on refusal", () => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-identity-"))
@@ -3180,7 +3181,9 @@ describe("private finite daemon startup", () => {
                 source: {
                   rows: 4, cols: 12, queryMode: async () => "unknown",
                   queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
-                  write: () => { throw new Error("Paint before known mode state") }
+                  // The owned-window baseline clears a wrapped launcher command before its first read (becf6ed5a);
+                  // any other write is a paint before the mode state is known.
+                  write: (data) => { if (data !== "\\x1b[2J\\x1b[H") throw new Error("Paint before known mode state") }
                 },
                 featureId,
                 recordCapture: () => { throw new Error("Capture before known mode state") }
