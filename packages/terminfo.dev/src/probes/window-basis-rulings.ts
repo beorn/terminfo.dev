@@ -7,6 +7,18 @@
  * content tree. The derived half lives in `window-basis-table.ts`.
  */
 
+/** A reviewed replacement of named historical traces for one cell; source files remain immutable. */
+export interface WindowTraceSupersession {
+  readonly cell: string
+  readonly supersededPaths: readonly string[]
+  readonly witnessPath: string
+  readonly decision: string
+  readonly reason: string
+}
+
+/** Populate only after the referenced witness is committed and its equivalence is reviewed. */
+export const WINDOW_BASIS_TRACE_SUPERSESSIONS: readonly WindowTraceSupersession[] = []
+
 /** Cells refused on a window basis by a ruling, with the sentence the refusal gives. */
 export const WINDOW_BASIS_RULING_EXCLUSIONS: Readonly<Record<string, string>> = {
   "reset.soft":

@@ -14,6 +14,7 @@
  * supersedes an older one rather than keeping its trace beside it.
  */
 import { isHarnessOutcome } from "@terminfo/probe-defs"
+import type { WindowTraceSupersession } from "./window-basis-rulings.ts"
 
 /** One committed run file, as the freeze read it. */
 export interface FreezeRun {
@@ -23,6 +24,8 @@ export interface FreezeRun {
   readonly results: unknown
   /** The window-cell entries this run holds with readable writes, by entry key, grouped by cell. */
   readonly cells: ReadonlyMap<string, readonly string[]>
+  /** Cells whose callback trace contains a nonempty write; required only for explicit supersession. */
+  readonly nonemptyWriteCells?: ReadonlySet<string>
 }
 
 /** The selected run per (subject, cell), and the entries kept per file. */
@@ -64,7 +67,10 @@ function measuredMs(run: FreezeRun): number {
   return ms
 }
 
-export function selectWindowTraces(runs: readonly FreezeRun[]): FreezeSelection {
+export function selectWindowTraces(
+  runs: readonly FreezeRun[],
+  supersessions: readonly WindowTraceSupersession[] = [],
+): FreezeSelection {
   const best = new Map<string, { run: FreezeRun; complete: boolean; ms: number }>()
   for (const run of runs) {
     for (const cell of run.cells.keys()) {
@@ -78,6 +84,60 @@ export function selectWindowTraces(runs: readonly FreezeRun[]): FreezeSelection 
           (candidate.ms > held.ms || (candidate.ms === held.ms && candidate.run.path > held.run.path)))
       if (better) best.set(key, candidate)
     }
+  }
+  // Validate the complete batch before retiring any selection. The exact reviewed witness decides,
+  // even when the corpus also holds a later run that was not part of that review.
+  const byPath = new Map(runs.map((run) => [run.path, run]))
+  const reserved = new Set<string>()
+  const replacements: Array<{ oldKeys: string[]; witnessKey: string; witness: FreezeRun }> = []
+  for (const rule of supersessions) {
+    const refuse = (path: string, reason: string): never => {
+      throw new Error(`${path}: ${rule.cell} trace supersession refused: ${reason}`)
+    }
+    if (!rule.decision.trim() || !rule.reason.trim() || rule.supersededPaths.length === 0) {
+      refuse(rule.witnessPath, "requires a decision, reason and historical paths")
+    }
+    const selectedWitness =
+      byPath.get(rule.witnessPath) ?? refuse(rule.witnessPath, "witness is missing from the committed trace corpus")
+    const result = (
+      Array.isArray(selectedWitness.results)
+        ? selectedWitness.results.find((entry) => entry?.featureId === rule.cell)
+        : undefined
+    ) as { status?: unknown; harnessOutcome?: unknown; attempt?: { scope?: unknown } } | undefined
+    if (
+      !result ||
+      typeof result.status !== "string" ||
+      !["supported", "unsupported", "untestable"].includes(result.status) ||
+      result.harnessOutcome !== undefined ||
+      result.attempt?.scope !== "probe" ||
+      !selectedWitness.nonemptyWriteCells?.has(rule.cell) ||
+      !selectedWitness.cells.get(rule.cell)?.length
+    ) {
+      refuse(rule.witnessPath, "witness needs a completed probe attempt and nonempty callback writes")
+    }
+    const witnessKey = `${subjectKey(selectedWitness.subject)}\u0000${rule.cell}`
+    const oldKeys: string[] = []
+    for (const path of rule.supersededPaths) {
+      if (path === rule.witnessPath) refuse(path, "a witness cannot replace itself")
+      const selectedOld = byPath.get(path) ?? refuse(path, "historical trace is missing from the committed corpus")
+      const key = `${subjectKey(selectedOld.subject)}\u0000${rule.cell}`
+      if (!selectedOld.cells.has(rule.cell) || best.get(key)?.run.path !== path) {
+        refuse(path, "historical path is not the selected trace for this subject and cell")
+      }
+      if (measuredMs(selectedWitness) <= measuredMs(selectedOld)) {
+        refuse(rule.witnessPath, `witness is not newer than ${path}`)
+      }
+      oldKeys.push(key)
+    }
+    for (const key of [...oldKeys, witnessKey]) {
+      if (reserved.has(key)) refuse(rule.witnessPath, "repeated or conflicting subject/cell replacement")
+      reserved.add(key)
+    }
+    replacements.push({ oldKeys, witnessKey, witness: selectedWitness })
+  }
+  for (const { oldKeys, witnessKey, witness } of replacements) {
+    for (const key of oldKeys) best.delete(key)
+    best.set(witnessKey, { run: witness, complete: true, ms: measuredMs(witness) })
   }
   const keep = new Map<string, Set<string>>()
   for (const [key, { run }] of best) {
