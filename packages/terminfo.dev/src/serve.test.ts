@@ -2999,6 +2999,7 @@ describe("private finite daemon startup", () => {
   it.each([
     // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
     { arm: "process", app: "ghostty", route: "title", retained: true, pid: true },
+    { arm: "process", app: "warp", route: "title", retained: true, pid: true },
     { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
     { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
     { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
@@ -3054,6 +3055,15 @@ describe("private finite daemon startup", () => {
       let captureKind = "absent"
       let reads = 0, drains = 0
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
+      const launchRunId = "a".repeat(32)
+      const warpOwner = arm === "process" && app === "warp"
+      const titleToken = "tfi-" + launchRunId
+      const stdout = process.stdout.write.bind(process.stdout)
+      let markerWritten = false
+      process.stdout.write = (chunk, ...args) => {
+        if (chunk === "\\x1b]2;" + titleToken + "\\x07") markerWritten = true
+        return stdout(chunk, ...args)
+      }
       globalThis.__TERMINFO_BUNDLED_SUITE__ = {
         manifest: { schemaVersion: 4, catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(), probeHash: "a".repeat(12), probes: { term: unified.ALL_PROBES.map(p => p.id).sort() } },
         collectorRevision: "b".repeat(40)
@@ -3113,6 +3123,8 @@ describe("private finite daemon startup", () => {
           if (route === "title-install-refused") throw new Error("capture owner install refused")
           assert.equal(options.appPid, 5705)
           assert.equal(options.windowSelection, app === "terminal-app" || app === "iterm2" ? "largest" : "unique")
+          assert.equal(options.windowTitleToken, warpOwner ? titleToken : undefined)
+          assert.equal(markerWritten, warpOwner, "Only verified Warp writes the title before capture installation")
           if (arm === "terminalApp") {
             assert.equal(options.expectedWindowId, 791, "Pixels must come from the asserted Terminal.app window")
             assert.equal(options.ownedHost, true, "An owned Mac must retain window-only capture")
@@ -3203,9 +3215,11 @@ describe("private finite daemon startup", () => {
         ? collectProbeRun({ ids: ["device.xtversion"], terminalAppOwner: { windowId: 791, tabTty: "/dev/ttys004" } })
         : arm === "process"
           ? collectProbeRun({ ids: ["device.xtversion"], processOwner: {
-              asserter: "terminfo-admin", launchRunId: "a".repeat(32), workerPid: process.pid,
-              provider: "cli-process", ownerPid: 5705, executablePath: "/fixture/ghostty",
-              basis: { kind: "marker", marker: { flag: "--run", value: "a".repeat(32) } },
+              asserter: "terminfo-admin", launchRunId, workerPid: process.pid,
+              provider: "cli-process", ownerPid: 5705, executablePath: "/fixture/" + app,
+              basis: { kind: "marker", marker: warpOwner
+                ? { flag: "--", value: "warp://launch/terminfo-" + launchRunId }
+                : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
           : collectProbeRun({ ids: ["device.xtversion"] })

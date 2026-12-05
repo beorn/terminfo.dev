@@ -894,6 +894,43 @@ test("Darwin census refuses a named window it cannot prove owned, visible and la
   expect(() => censusDarwinWindows([startup, launched], 41, 30)).toThrow(/30/)
 })
 
+test("Darwin title ownership selects only one visible owned match and pins its window id", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-darwin-title-"))
+  const token = "tfi-7792b8854bcca77e2052926c0e7958ab"
+  const launch = {
+    id: 644,
+    ownerPid: 83846,
+    layer: 0,
+    bounds: { x: 289, y: 94, width: 1280, height: 800 },
+    alpha: 1,
+    onscreen: true,
+    namePresent: true,
+    name: `Shell — ${token}`,
+  }
+  const startup = { ...launch, id: 645, name: "/bin/bash" }
+  const foreign = { ...launch, id: 646, ownerPid: 83847 }
+  const hidden = { ...launch, id: 647, onscreen: false }
+  let rows = [startup, launch, foreign, hidden]
+  vi.spyOn(captureCore, "command").mockImplementation(async (file) => {
+    if (file === "/usr/bin/osascript") return Buffer.from(JSON.stringify({ rows, innerMs: 3 }))
+    throw new Error(`Unexpected command ${file}`)
+  })
+  const install = () => createDarwinCapture(directory, { appPid: 83846, windowTitleToken: token, onRetained: () => {} })
+  try {
+    const capture = await install()
+    expect(capture.installCensus.window.id).toBe(644)
+    rows = [{ ...startup, name: token }, { ...launch, name: "name changed by the probe" }, foreign, hidden]
+    await expect(capture.readTitle()).resolves.toBe("name changed by the probe")
+
+    rows = [{ ...launch, name: "unmarked" }, startup, foreign, hidden]
+    await expect(install()).rejects.toThrow(/found 0.*unmarked.*\/bin\/bash/)
+    rows = [launch, { ...startup, name: `Other shell — ${token}` }]
+    await expect(install()).rejects.toThrow(/found 2.*Other shell/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // Run 42560226484: the workflow's launch receipt names the window it created (34). The receipt is the
 // only honest source of that id on a hosted runner, so an absent or foreign record refuses by name
 // instead of letting the census fall back to a window this run never launched.
