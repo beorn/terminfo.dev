@@ -4354,7 +4354,7 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
     process.stdout.write = (() => true) as typeof process.stdout.write
     // The manifest's textClaims are every app probe declaring textClaim "characters" (admin/versions.ts).
     const claims = ALL_PROBES.filter((p) => p.term !== null && p.textClaim === "characters").map((p) => p.id)
-    expect(claims).toHaveLength(40)
+    expect(claims).toHaveLength(43)
     const textRows = claims.filter((id) => ALL_PROBES.find((p) => p.id === id)!.cellReadback === true)
     const ids = [...claims, "erase.el-with-attrs", "cursor.shape"]
     const definitions = ids.map((id) => ALL_PROBES.find((p) => p.id === id)!)
@@ -7501,9 +7501,9 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
   },
 )
 
-// 32670: disposal must leave the five fixture reads intact even when prior modes are unavailable,
-// then end with the unchanged shared normalization. The diagnostic-only cases above never paint,
-// so cannot catch accidental measured-mode restoration or the default ending changing with this arm.
+// A disposable window can still show a wrapped launcher command at qualification time. Prepare its
+// visible page, retain all five fixture reads even if prior modes are unavailable, and use the
+// disposal ending. The restoration path still measures its original state.
 it.each([
   { disposal: false, priorAvailable: true },
   { disposal: false, priorAvailable: false },
@@ -7516,8 +7516,10 @@ it.each([
     vi.useFakeTimers()
     const writes: string[] = []
     const da1 = "\x1b[?62;4c"
+    let startupTextVisible = disposal
     vi.spyOn(process.stdout, "write").mockImplementation(((text: string) => {
       writes.push(text)
+      if (text.includes("\x1b[2J")) startupTextVisible = false
       for (const mode of [25, 7]) {
         if (text === `\x1b[?${mode}$p\x1b[c`) {
           process.stdin.emit("data", Buffer.from(`\x1b[?${mode};${priorAvailable ? 2 : 0}$y${da1}`))
@@ -7531,16 +7533,19 @@ it.each([
       .update(Array.from({ length: 24 }, () => " ".repeat(80)).join("\n"))
       .digest("hex")}`
     const capture = vi.fn(
-      async ({ role, label }: { role: ObservationFrame["role"]; label: string }): Promise<ObservationFrame> => ({
-        kind: "text-cells",
-        role,
-        label,
-        capturedAt: 1,
-        ref: blank,
-        frameDigest: blank,
-        cellDigest: blank,
-        cellRectangle: { top: 1, left: 1, bottom: 24, right: 80 },
-      }),
+      async ({ role, label }: { role: ObservationFrame["role"]; label: string }): Promise<ObservationFrame> => {
+        if (startupTextVisible) throw new Error("Terminal.app returned 28 logical lines for a 30-row startup screen")
+        return {
+          kind: "text-cells",
+          role,
+          label,
+          capturedAt: 1,
+          ref: blank,
+          frameDigest: blank,
+          cellDigest: blank,
+          cellRectangle: { top: 1, left: 1, bottom: 24, right: 80 },
+        }
+      },
     )
     let qualification: TextQualification | undefined
     let endingWrites: string[] = []

@@ -1314,6 +1314,11 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
+  // A declared count can decide a buffer-state assertion even when setup also captured the screen.
+  if (stored.assertionType === "buffer_state" && "captures" in stored.exchangeExtra) {
+    const read = declaredRead(stored)
+    if (read?.read === "counts") return declaredFacts(stored, read)
+  }
   if (stored.frameKinds.includes("text-cells")) {
     const result = screenResult(stored, "text-readback")
     return {

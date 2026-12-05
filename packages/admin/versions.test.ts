@@ -289,8 +289,9 @@ test("text claims derive only from explicitly eligible app definitions and survi
 })
 
 // 30035 AC2/AC4: real suite declarations must retain the reviewed character-only boundary.
+// 39422 adds three OSC probes whose screen comparison only observes character cells.
 // Synthetic forwarding tests cannot detect an unmarked or blanket-promoted production definition.
-test("the trusted manifest declares exactly the 40 reviewed character claims without expanding capabilities", async () => {
+test("the trusted manifest declares only the reviewed character claims", async () => {
   const manifest = await derivedSuiteManifest()
   expect(manifest.textClaims).toEqual([
     "charsets.dec-line-drawing",
@@ -319,6 +320,9 @@ test("the trusted manifest declares exactly the 40 reviewed character claims wit
     "erase.screen.all",
     "erase.screen.below",
     "erase.selective",
+    "extensions.osc7501-silent",
+    "extensions.osc7577-silent",
+    "extensions.osc88-silent",
     "modes.alt-screen.exit",
     "modes.altscreen-1047",
     "modes.insert-replace",

@@ -1004,6 +1004,13 @@ no reply is invented. Other libraries and every terminal arm retain their existi
 
 ## Evidence, capture and assertion
 
+OSC 7501, OSC 7577 and OSC 88 share the report-silence evaluator. Libraries read text and cursor.
+App and multiplexer runs retain the cursor-position check, then compare each report against the
+same-run screen reference through the qualified pixel or text-cell reader. A printed control
+restores the cursor and still has to change the comparison region. Cursor movement can make the
+required cursor condition fail. When the cursor stays in place and the screen is unavailable,
+the result stays PROBE TODO. OSC 7577 also retains its DA1-fenced no-reply condition.
+
 The library reflow callback uses the optional `LibProbeSource.resize` control; every production
 source forwards it directly to the existing required backend operation, regardless of the declared
 reflow capability. A hand-built source without the member keeps the named no-I/O PROBE TODO. Initialized

@@ -7,6 +7,7 @@
  * @testonly none
  */
 import { expect, test, vi } from "vitest"
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { extensionsProbes, OSC22_NO_CONTROL_REPLY } from "./extensions.ts"
@@ -26,6 +27,65 @@ import {
 } from "./testing/group-harness.ts"
 import { createSemanticSurface } from "./testing/semantic-surface.ts"
 import type { TermProbeSource } from "./types.ts"
+import { createTermProbeSource } from "../../terminfo.dev/src/probes/unified.ts"
+
+function silenceTerminal(printAndRestore = false): TermProbeSource {
+  const rows = 5
+  const cols = 16
+  const grid = Array.from({ length: rows }, () => Array<string>(cols).fill(" "))
+  let row = 1
+  let col = 1
+  let captures = 0
+  const digest = (cells: readonly (readonly string[])[]) =>
+    createHash("sha256").update(JSON.stringify(cells)).digest("hex")
+  return replayTermProbeSource(
+    new Map([["\x1b[c", { sequence: "\x1b[c", match: ["\x1b[?62;4c"], reason: "reply", raw: "\x1b[?62;4c" }]]),
+    {
+      rows,
+      cols,
+      captureKind: "text-cells",
+      write(bytes) {
+        const tokens = bytes.match(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|[^\x1b]/g) ?? []
+        for (const token of tokens) {
+          if (token.startsWith("\x1b]")) {
+            if (printAndRestore && token.startsWith("\x1b]7501;")) grid[row - 1]![col - 1] = "X"
+            continue
+          }
+          const position = /^\x1b\[(\d*)(?:;(\d*))?H$/.exec(token)
+          if (position) {
+            row = Number(position[1] || 1)
+            col = Number(position[2] || 1)
+          } else if (token === "\x1b[2J") {
+            for (const line of grid) line.fill(" ")
+          } else if (token === "\x1b[2K") {
+            grid[row - 1]?.fill(" ")
+          } else if (!token.startsWith("\x1b")) {
+            const line = grid[row - 1]
+            if (line && col <= cols) line[col++ - 1] = token
+          }
+        }
+      },
+      queryCursorPosition: async () => ({ row, col }),
+      cells: async ({ cells, label, role }) => {
+        if (!cells) throw new Error("Expected a cell-aligned capture")
+        const cellDigest = digest(
+          grid.slice(cells.top - 1, cells.bottom).map((line) => line.slice(cells.left - 1, cells.right)),
+        )
+        const frameDigest = digest(grid)
+        return {
+          kind: "text-cells",
+          ref: `sha256:${frameDigest}`,
+          capturedAt: ++captures,
+          label,
+          role,
+          cellRectangle: cells,
+          cellDigest,
+          frameDigest,
+        }
+      },
+    },
+  )
+}
 
 // Row 2.1: replies must follow the actual query/set/reset operations; canned replies cannot
 // prove that disabling one feature changes its result while its same-path control still works.
@@ -1327,7 +1387,6 @@ function decidedSatisfactionSources(id: string) {
     // #38699, #38743, #38754: a terminal that consumes every OSC string and answers DA1 without writing anything before it.
     const osc = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
     let text = ""
-    let col = 1
     return {
       headless: libProbeSource({
         ...inertModel(),
@@ -1339,19 +1398,41 @@ function decidedSatisfactionSources(id: string) {
         getText: () => text,
         getCursor: () => ({ x: text.length, y: 0, visible: true, style: null }),
       }),
-      term: replayTermProbeSource(
-        new Map([["\x1b[c", { sequence: "\x1b[c", match: ["\x1b[?62;4c"], reason: "reply", raw: "\x1b[?62;4c" }]]),
-        {
-          write: (bytes: string) => {
-            col = bytes === "\x1b[1;1H\x1b[2K" ? 1 : col + bytes.replace(osc, "").length
-          },
-          queryCursorPosition: async () => ({ row: 1, col }),
-        },
-      ),
+      term: silenceTerminal(),
     }
   }
   throw new Error(`No satisfaction context configured for decided row ${id}`)
 }
+
+test("OSC silence fails when an app prints and restores its cursor", async () => {
+  const probe = extensionsProbes.find(({ id }) => id === "extensions.osc7501-silent")
+  if (!probe?.term) throw new Error("OSC 7501 app probe is missing")
+  const terminal = silenceTerminal(true)
+  const source = createTermProbeSource({
+    probe,
+    geometry: { rows: 5, cols: 16 },
+    utf8Decoding: async () => {
+      throw new Error("This probe does not read UTF-8")
+    },
+  })
+  Object.defineProperties(terminal, {
+    rows: { get: () => source.rows },
+    cols: { get: () => source.cols },
+  })
+  const result = await probe.term(terminal)
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.observation?.frames?.some(({ kind }) => kind === "text-cells")).toBe(true)
+})
+
+test("OSC silence stays ungraded when only the cursor is observable", async () => {
+  const term = extensionsProbes.find(({ id }) => id === "extensions.osc7501-silent")?.term
+  if (!term) throw new Error("OSC 7501 app probe is missing")
+  const source = silenceTerminal()
+  delete source.cells
+  const result = await term(source)
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("no qualified screen region")
+})
 
 test("the extensions contract covers every extension feature and names none unknown", () => {
   const gaps = contractGaps(extensionsProbes, EXTENSIONS_CONTRACT, EXTENSIONS_CONTRACT_SPEC.namedUnavailable)

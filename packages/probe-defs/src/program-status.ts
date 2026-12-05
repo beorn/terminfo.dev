@@ -13,15 +13,9 @@
  * and leave the cursor where it was after a printed control (`AB`) proves the screen reader works (`R7501-002`,
  * `R7501-005`, `R7501-024`, `R7501-060`–`067`).
  */
-import type {
-  AssertionType,
-  LibProbeSource,
-  ProbeCallbackResult,
-  ProbeDefinition,
-  TerminalQueryOutcome,
-  TermProbeSource,
-} from "./types.ts"
-import { notTestedResult, probe, readSentinelReply, replyFailure, sentinelNegativeResult } from "./helpers.ts"
+import type { ProbeCallbackResult, ProbeDefinition, TerminalQueryOutcome } from "./types.ts"
+import { probe, readSentinelReply, replyFailure, sentinelNegativeResult } from "./helpers.ts"
+import { silentOscProbe } from "./osc-silence.ts"
 
 export const PROGRAM_STATUS_SPEC = "OSC 7501 spec revision 0.4 (2026-10-10)"
 
@@ -217,77 +211,6 @@ export const OSC7501_REPORTS: readonly Osc7501Report[] = [
   },
 ]
 
-function silentResult(
-  name: string,
-  assertionType: AssertionType,
-  readings: readonly { label: string; shown: string }[],
-  expected: string,
-  control: string,
-): ProbeCallbackResult {
-  const visible = readings.filter((reading) => reading.shown !== expected)
-  const supported = visible.length === 0
-  const note = supported
-    ? `${name}: every report left the screen unchanged after a printed control moved it`
-    : `${name}: visible output after ${visible.map((reading) => reading.label).join(" and ")}`
-  const response = JSON.stringify({ control, readings })
-  return {
-    pass: supported,
-    note,
-    response,
-    observation: { outcome: supported ? "supported" : "unsupported", assertionType, note },
-    assertions: [
-      {
-        assertionType,
-        kind: supported ? "positive" : "negative",
-        expected: `every report leaves ${expected}`,
-        observed: response,
-      },
-    ],
-  }
-}
-
-function silentLib(name: string, reports: readonly Osc7501Report[]) {
-  return (ctx: LibProbeSource): ProbeCallbackResult => {
-    const read = (payload: string) => {
-      ctx.feed("\x1b[2J\x1b[H" + payload)
-      const cursor = ctx.getCursor()
-      return `text ${JSON.stringify(ctx.getText().trim())}, cursor row ${cursor.y} col ${cursor.x}`
-    }
-    const control = read("AB")
-    if (control !== 'text "AB", cursor row 0 col 2') {
-      return notTestedResult(`${name}: the screen reader did not show a printed control (${control})`, { control })
-    }
-    const readings = reports.map((report) => ({ label: report.label, shown: read(report.bytes + "X") }))
-    read("")
-    return silentResult(name, "buffer_state", readings, 'text "X", cursor row 0 col 1', control)
-  }
-}
-
-function silentApp(name: string, reports: readonly Osc7501Report[]) {
-  return async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
-    const read = async (payload: string) => {
-      ctx.write("\x1b[1;1H\x1b[2K")
-      ctx.write(payload)
-      const position = await ctx.queryCursorPosition()
-      return position && `cursor row ${position.row} col ${position.col}`
-    }
-    const control = await read("AB")
-    if (control === null) return replyFailure(`${name}: no cursor position reply after a printed control`)
-    if (control !== "cursor row 1 col 3") {
-      ctx.write("\x1b[1;1H\x1b[2K")
-      return notTestedResult(`${name}: the cursor did not follow a printed control (${control})`, { control })
-    }
-    const readings: { label: string; shown: string }[] = []
-    for (const report of reports) {
-      const shown = await read(report.bytes)
-      if (shown === null) return replyFailure(`${name}: no cursor position reply after the ${report.label}`)
-      readings.push({ label: report.label, shown })
-    }
-    ctx.write("\x1b[1;1H\x1b[2K")
-    return silentResult(name, "buffer_state", readings, "cursor row 1 col 1", control)
-  }
-}
-
 export const programStatusProbes: ProbeDefinition[] = [
   {
     ...probe(
@@ -308,13 +231,5 @@ export const programStatusProbes: ProbeDefinition[] = [
     ),
     libAssertionType: "query_reply",
   },
-  {
-    ...probe(
-      "extensions.osc7501-silent",
-      silentLib("OSC 7501", OSC7501_REPORTS),
-      silentApp("OSC 7501", OSC7501_REPORTS),
-      "buffer_state",
-    ),
-    libAssertionType: "buffer_state",
-  },
+  silentOscProbe("extensions.osc7501-silent", "OSC 7501", OSC7501_REPORTS),
 ]
