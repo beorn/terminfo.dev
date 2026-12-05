@@ -416,8 +416,9 @@ export async function createDarwinCapture(
         return await census("window census", expectedWindowId, windowTitleToken)
       } catch (error) {
         // The window server can still have the pre-write title. Ambiguity and read errors refuse immediately.
-        if (!(error instanceof Error) || error.name !== "DarwinWindowTitleMissing" || Date.now() >= deadline)
+        if (!(error instanceof Error) || error.name !== "DarwinWindowTitleMissing" || Date.now() >= deadline) {
           throw error
+        }
         await Bun.sleep(50)
       }
     }
