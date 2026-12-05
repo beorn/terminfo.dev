@@ -374,6 +374,7 @@ function noUnderlineDrawn(reading: SgrPixelReading): SgrPixelVerdict | undefined
   const bottom = plain.rows.findLastIndex((count) => count > 0)
   if (
     single === null ||
+    single.contrast <= NO_INK_CONTRAST ||
     single.width !== target.width ||
     single.height !== target.height ||
     plain.width !== target.width ||

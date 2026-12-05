@@ -281,6 +281,13 @@ describe("an SGR attribute row's own pixel predicate", () => {
       smallGlyph(tool)
       tool.line(12)
     }, size)
+    const lowContrastSingle = draw(
+      (tool) => {
+        smallGlyph(tool)
+        tool.line(14)
+      },
+      { ...size, background: 0x202020, ink: 0x212121 },
+    )
     for (const [predicate, positive] of [
       [underlineCurlyPixels, wave],
       [underlineDottedPixels, dots],
@@ -295,6 +302,9 @@ describe("an SGR attribute row's own pixel predicate", () => {
       expect(judge(predicate, target, { base }).status).toBe("probe-todo")
       expect(judge(predicate, target, { base, references: { "single underline": base } }).status).toBe("probe-todo")
       expect(judge(predicate, target, { base, references: { "single underline": throughGlyph } }).status).toBe(
+        "probe-todo",
+      )
+      expect(judge(predicate, target, { base, references: { "single underline": lowContrastSingle } }).status).toBe(
         "probe-todo",
       )
       const residual = draw(
