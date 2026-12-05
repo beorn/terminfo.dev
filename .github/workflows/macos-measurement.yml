@@ -642,8 +642,7 @@ jobs:
           const { homedir } = require("node:os");
           const { randomUUID } = require("node:crypto");
           const { spawn, spawnSync } = require("node:child_process");
-          const { stringify } = require("yaml");
-          const { shellQuote } = require(process.cwd() + "/packages/terminfo.dev/src/daemon-client.ts");
+          const { assertWarpIdle, warpLaunchConfiguration, warpRunName } = require(process.cwd() + "/packages/admin/src/warp-launch.ts");
           const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
           const setupPath = join(out, "warp-onboarding-setup.json");
           // The Warp completion writer stores JSON true as NSString in this private preference.
@@ -704,7 +703,7 @@ jobs:
                 setup.bundleId = stdout.trim();
                 if (setup.bundleId !== domain) throw new Error("bundle: expected " + domain + ", got " + setup.bundleId);
               }
-              if (label === "processes" && /\/Warp[^/]*\.app\/Contents\/MacOS\//.test(stdout)) throw new Error("processes: Warp is already running before preparation");
+              if (label === "processes") assertWarpIdle(stdout);
               if (label === "readback" && stdout.trim() !== "true") throw new Error("readback: expected exact string true");
               if ((label === "restore-readback" || label === "snackbar-readback") && stdout.trim() !== "false") throw new Error(label + ": expected exact string false");
               if ((label === "type" || label === "restore-type" || (label === "snackbar-type" && setup.snackbar.absent !== true)) && stdout.trim() !== "Type is string") throw new Error(label + ": expected string preference");
@@ -731,21 +730,15 @@ jobs:
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
           }
-          const name = "terminfo-" + randomUUID();
-          const directory = join(homedir(), ".warp", "launch_configurations");
+          const name = warpRunName(randomUUID());
+          const { directory, path: configPath, uri, yaml } = warpLaunchConfiguration(homedir(), name, process.cwd(), process.env.COMMAND_PATH);
           mkdirSync(directory, { recursive: true });
-          const config = { name, windows: [{ tabs: [{ layout: {
-            cwd: process.cwd(),
-            commands: [{ exec: "/bin/bash " + shellQuote(process.env.COMMAND_PATH) }]
-          } }] }] };
-          const configPath = join(directory, name + ".yaml");
-          const yaml = stringify(config);
           writeFileSync(configPath, yaml, { flag: "wx", mode: 0o600 });
           copyFileSync(process.env.COMMAND_PATH, join(out, "collect.command"), constants.COPYFILE_EXCL);
           writeFileSync(join(out, "warp-launch.yaml"), yaml, { flag: "wx", mode: 0o600 });
           const launchStart = new Date().toISOString();
           writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart }), { flag: "wx", mode: 0o600 });
-          const child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", ["warp://launch/" + name], {
+          const child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
             detached: true, stdio: "inherit"
           });
           writeFileSync(join(out, "warp-launch-process.json"), JSON.stringify({ name, childPid: child.pid ?? null, launchStart, launchEnd: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
