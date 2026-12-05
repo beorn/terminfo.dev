@@ -6,7 +6,21 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 import type { AppLaunchReceipt } from "@terminfo/probe-defs"
 import {
@@ -56,12 +70,19 @@ vi.mock("node:fs", () => ({
   closeSync: vi.fn(),
   existsSync: vi.fn(() => true),
   lstatSync: vi.fn(() => ({})),
+  fstatSync: vi.fn(),
   realpathSync: vi.fn((path: string) => path),
   mkdirSync: vi.fn(),
   openSync: vi.fn(),
   readFileSync: vi.fn(() => "/dev/ttys009\n"),
+  rmdirSync: vi.fn(),
+  unlinkSync: vi.fn(),
   writeFileSync: vi.fn(),
 }))
+vi.mock("node:os", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:os")>()
+  return { ...original, homedir: vi.fn(original.homedir) }
+})
 // Cursor's prepare seeds application storage; the real round trip lives in cursor-onboarding.test.ts.
 const sqlite = vi.hoisted(() => ({ exec: vi.fn(), run: vi.fn(), close: vi.fn() }))
 vi.mock("node:sqlite", () => ({
@@ -662,6 +683,84 @@ test.each(["exclusive", "foreign-before", "foreign-after"] as const)(
     } finally {
       retained.mockRestore()
       shadow.mockRestore()
+    }
+  },
+)
+
+// The owned Warp route must leave its launch directory as it found it even if no worker registers.
+test.each(["no-daemon", "collision", "running-app"] as const)(
+  "Warp launch preserves profile custody: %s",
+  async (scenario) => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs")
+    const home = fs.mkdtempSync(join(tmpdir(), "terminfo-warp-home-"))
+    const directory = join(home, ".warp", "launch_configurations")
+    const configuration = join(directory, "terminfo-private-run.yaml")
+    const binary = "/Applications/Warp.app/Contents/MacOS/stable"
+    vi.mocked(homedir).mockReturnValue(home)
+    vi.mocked(lstatSync).mockImplementation(fs.lstatSync)
+    vi.mocked(mkdirSync).mockImplementation(fs.mkdirSync)
+    vi.mocked(openSync).mockImplementation(fs.openSync)
+    vi.mocked(fstatSync).mockImplementation(fs.fstatSync)
+    vi.mocked(closeSync).mockImplementation(fs.closeSync)
+    vi.mocked(rmdirSync).mockImplementation(fs.rmdirSync)
+    vi.mocked(unlinkSync).mockImplementation(fs.unlinkSync)
+    vi.mocked(writeFileSync).mockImplementation((file, content, options) => {
+      if (typeof file === "number" || String(file).startsWith(home)) fs.writeFileSync(file, content, options)
+    })
+    const defaultCommands = vi.mocked(spawnSync).getMockImplementation()!
+    vi.mocked(spawnSync).mockImplementation((command, args, options) => {
+      if (command !== "/bin/ps" || !args?.includes("pid=,comm=")) return defaultCommands(command, args, options)
+      const stdout = scenario === "running-app" ? `987 ${binary}\n` : "1 /sbin/launchd\n"
+      return { pid: 1, status: 0, signal: null, stdout, stderr: "", output: [null, stdout, ""] }
+    })
+    vi.mocked(findOwnedDaemon).mockResolvedValue(null)
+    const ownedWarp = {
+      provider: "cli-process" as const,
+      ownerPid: 777,
+      ownerBirth: {
+        pid: 777,
+        startedAtEpochSeconds: 1792678806,
+        rawLstart: "Thu Oct 22 14:20:06 2026\n",
+        observedAt: "2026-10-22T14:21:00.000Z",
+        observedByUid: 501,
+        observedOnHost: "owned-mac",
+      },
+      tty: "/dev/ttys009",
+      executablePath: binary,
+      marker: { flag: "--", value: "warp://launch/terminfo-private-run" },
+    }
+    vi.mocked(resolveOwnedProcessByMarker).mockReturnValue(ownedWarp)
+    vi.mocked(spawn).mockImplementation((file, args) => {
+      expect(file).toBe(binary)
+      expect(args).toEqual(["--", "warp://launch/terminfo-private-run"])
+      expect(Bun.YAML.parse(fs.readFileSync(configuration, "utf8"))).toEqual({
+        name: "terminfo-private-run",
+        windows: [
+          { tabs: [{ layout: { cwd: "/private/run", commands: [{ exec: "/bin/bash '/private/run/serve.sh'" }] } }] },
+        ],
+      })
+      return { unref: vi.fn() } as unknown as ReturnType<typeof spawn>
+    })
+    try {
+      if (scenario === "collision") {
+        fs.mkdirSync(directory, { recursive: true })
+        fs.writeFileSync(configuration, "keep this configuration")
+      }
+      const failure = {
+        "no-daemon": /Owned daemon did not register/,
+        collision: /EEXIST/,
+        "running-app": /Warp.*already running.*987/,
+      }[scenario]
+      await expect(handleApp("warp", { output: "/private/out" })).rejects.toThrow(failure)
+      expect(requestDaemonProbe).not.toHaveBeenCalled()
+      expect(spawn).toHaveBeenCalledTimes(scenario === "no-daemon" ? 1 : 0)
+      if (scenario === "no-daemon") expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(ownedWarp)
+      else expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
+      if (scenario === "collision") expect(fs.readFileSync(configuration, "utf8")).toBe("keep this configuration")
+      else expect(fs.readdirSync(home)).toEqual([])
+    } finally {
+      vi.mocked(homedir).mockReset()
+      fs.rmSync(home, { recursive: true, force: true })
     }
   },
 )
