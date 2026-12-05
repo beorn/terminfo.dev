@@ -36,7 +36,8 @@ describe("website catalog order in page computations", () => {
       const presentation = await import("./docs/data/release-scope.ts");
       // The home page builds its row helpers at setup (#37761), so they run here with the real data too.
       const { rowFacts } = await import("./docs/.vitepress/theme/row-facts.ts");
-      const data = loadFullProbes();
+      // loadFullProbes is async since b527857c9 (#39207 live declarations); the page setups need the resolved data.
+      const data = await loadFullProbes();
       function pageCategories(path, binding) {
         const source = read(path, "utf8");
         const setup = source.slice(source.indexOf("<script setup>") + 14, source.indexOf("</script>"))
