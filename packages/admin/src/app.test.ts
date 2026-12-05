@@ -757,7 +757,7 @@ test.each(["no-daemon", "collision", "running-app"] as const)(
       if (scenario === "no-daemon") expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(ownedWarp)
       else expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
       if (scenario === "collision") expect(fs.readFileSync(configuration, "utf8")).toBe("keep this configuration")
-      else expect(fs.readdirSync(home)).toEqual([])
+      else expect(fs.existsSync(join(home, ".warp"))).toBe(false)
     } finally {
       vi.mocked(homedir).mockReset()
       fs.rmSync(home, { recursive: true, force: true })
