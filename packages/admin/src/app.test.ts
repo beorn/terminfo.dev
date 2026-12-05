@@ -611,6 +611,61 @@ test("prepares Alacritty with a run-owned config and starts the collector comman
   })
 })
 
+// A second process on the same PTY can invalidate the witness even when the terminal owner is proven.
+test.each(["exclusive", "foreign-before", "foreign-after"] as const)(
+  "Alacritty's retained launch trace brackets the probe request with exclusive TTY custody: %s",
+  async (custody) => {
+    const path = "/dev/ttys009"
+    vi.mocked(resolveOwnedProcessByMarker).mockReturnValue({
+      provider: "cli-process",
+      ownerPid: 777,
+      ownerBirth: {
+        pid: 777,
+        startedAtEpochSeconds: 1792678806,
+        rawLstart: "Thu Oct 22 14:20:06 2026\n",
+        observedAt: "2026-10-22T14:21:00.000Z",
+        observedByUid: 501,
+        observedOnHost: "owned-mac",
+      },
+      executablePath: "/Applications/Alacritty.app/Contents/MacOS/alacritty",
+      marker: { flag: "--config-file", value: "/private/run/alacritty-private-run.toml" },
+      tty: path,
+    })
+    vi.mocked(findOwnedDaemon).mockResolvedValue({
+      filepath: "/private/registration",
+      registration: { ...registration, terminal: "alacritty" },
+    })
+    const worker = "p555\nf0\nf1\nf2\n"
+    const foreign = "p801\nf4\n"
+    const command = vi.mocked(spawnSync).getMockImplementation()!
+    vi.mocked(spawnSync).mockImplementation((file, args, options) => {
+      if (file !== "/usr/sbin/lsof") return command(file, args, options)
+      expect(args).toContain(path)
+      const started = vi.mocked(requestDaemonProbe).mock.calls.length !== 0
+      const stdout = worker + ((started ? custody === "foreign-after" : custody === "foreign-before") ? foreign : "")
+      return { pid: 1, status: 0, signal: null, stdout, stderr: "", output: [null, stdout, ""] }
+    })
+    const retained = vi.spyOn(collectedRun, "retainCollectedRun").mockReturnValue("/private/out/alacritty.json")
+    const shadow = vi.spyOn(collectedRun, "shadowCollectedRun").mockResolvedValue()
+    try {
+      if (custody !== "exclusive") {
+        await expect(handleApp("alacritty", { output: "/private/out" })).rejects.toThrow(/exclusive.*tty.*801/i)
+        expect(requestDaemonProbe).toHaveBeenCalledTimes(custody === "foreign-before" ? 0 : 1)
+        expect(retained).not.toHaveBeenCalled()
+        expect(stopOwnedDaemon).toHaveBeenCalledOnce()
+        expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+        return
+      }
+      await handleApp("alacritty", { output: "/private/out" })
+      const trace = retained.mock.calls[0]?.[0].rawReplies["collector.appLaunchTrace"]
+      expect(trace && JSON.parse(trace)).toMatchObject({ tty: path, ttyBefore: worker, ttyAfter: worker })
+    } finally {
+      retained.mockRestore()
+      shadow.mockRestore()
+    }
+  },
+)
+
 describe("WezTerm cli-process arm", () => {
   const ownedWindow = {
     provider: "cli-process" as const,

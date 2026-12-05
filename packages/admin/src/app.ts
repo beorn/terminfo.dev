@@ -66,7 +66,7 @@ import {
   type TerminalAppWindow,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
 import type { ProcessOwnerAssertion, TerminalAppWitnessAssertion } from "../../terminfo.dev/src/owned-terminal.ts"
-import { runScopedMarker, tty, type ProcessMarker } from "../../terminfo.dev/src/owned-process.ts"
+import { run, runScopedMarker, tty, type ProcessMarker } from "../../terminfo.dev/src/owned-process.ts"
 import {
   parseWitnessRegistration,
   stopWitnessResponder,
@@ -950,6 +950,30 @@ interface ProbeOptions {
   beforeSave?: (run: Parameters<typeof writeCollectedRun>[0]) => Promise<void>
 }
 
+/** The daemon writes to fd 1. List all holders of that exact slave PTY, without a PID filter. */
+function readAlacrittyTtyCustody(tabTty: string, workerPid: number, when: "before" | "after"): string {
+  const diagnostic = `Alacritty exclusive TTY custody ${when} probing ${tabTty}`
+  let listing: ReturnType<typeof run>
+  try {
+    listing = run("/usr/sbin/lsof", ["-nP", "-Fpf", "--", tabTty], { timeoutMs: 5000 })
+  } catch (cause) {
+    throw new Error(`${diagnostic}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+  const { stdout, stderr } = listing
+  const [holder, ...descriptors] = stdout.trimEnd().split("\n")
+  if (
+    stderr.trim() ||
+    holder !== `p${workerPid}` ||
+    !descriptors.includes("f1") ||
+    descriptors.some((fd) => !/^f\d+$/.test(fd))
+  ) {
+    throw new Error(
+      `${diagnostic}: expected stdout fd 1 under only worker PID ${workerPid}; lsof returned ${JSON.stringify(stdout)} ${stderr.trim()}`,
+    )
+  }
+  return stdout
+}
+
 async function probeDaemon(
   daemon: DaemonRegistration,
   options: ProbeOptions,
@@ -961,6 +985,8 @@ async function probeDaemon(
       ? captureTerminalAppReceipt(ownedWindow, daemon.pid, version)
       : captureTerminalAppReceipt(ownedWindow, daemon.pid, version, invocation)
   assertOwnedTerminalWindow(ownedWindow, daemon.pid)
+  const custodyTty = appId === "alacritty" ? tty(ownedWindow.tty) : undefined
+  const ttyBefore = custodyTty && readAlacrittyTtyCustody(custodyTty, daemon.pid, "before")
   // One owner claim per request, never two: Terminal.app sends its window assertion, while kitty and
   // cli-process send the shared process proof's own observables so the worker can re-verify them.
   const res = await requestDaemonProbe(
@@ -996,6 +1022,15 @@ async function probeDaemon(
   }
   console.log(`  Retained private HTTP response ${retained.path}; SHA256 ${retained.sha256}`)
   if (retained.kind === "empty-selection") throw new Error("Empty selection where a capture was required")
+  let ttyCustody: Record<string, string> | undefined
+  if (custodyTty !== undefined && ttyBefore !== undefined) {
+    assertOwnedTerminalWindow(ownedWindow, daemon.pid)
+    ttyCustody = {
+      tty: custodyTty,
+      ttyBefore,
+      ttyAfter: readAlacrittyTtyCustody(custodyTty, daemon.pid, "after"),
+    }
+  }
   const data = retained.run
   const identityCheck = verifyTerminalIdentity(appId, data.rawReplies)
   const run = {
@@ -1005,7 +1040,7 @@ async function probeDaemon(
       ...data.rawReplies,
       ...(outerLaunch !== undefined && { "collector.outerLaunch": outerLaunch }),
       "collector.identityCheck": JSON.stringify(identityCheck),
-      "collector.appLaunchTrace": JSON.stringify(appLaunch.trace),
+      "collector.appLaunchTrace": JSON.stringify({ ...appLaunch.trace, ...ttyCustody }),
       ...(launcherStderr !== undefined && {
         "collector.kittyLauncher": JSON.stringify({ exitStatus: 0, stderr: launcherStderr }),
       }),

@@ -312,6 +312,8 @@ test.each([
   "bundle-version-differs",
   "sensitive-marker",
   "not-developer-id",
+  "alacritty",
+  "alacritty-version-mismatch",
   "unsigned",
   "ad-hoc",
   "missing-tool",
@@ -320,6 +322,8 @@ test.each([
   "bad-facts",
   "changed-facts",
 ] as const)("captures the CLI owner without borrowing Terminal and classifies signature outcomes: %s", (scenario) => {
+  const alacritty = scenario === "alacritty" || scenario === "alacritty-version-mismatch"
+  const ownerBundlePath = alacritty ? "/Applications/Alacritty.app" : "/Applications/Ghostty.app"
   const owner = {
     provider: "cli-process" as const,
     ownerPid: 777,
@@ -332,8 +336,8 @@ test.each([
       observedOnHost: "owned-mac",
     },
     tty: "/dev/ttys003",
-    executablePath: "/Applications/Ghostty.app/Contents/MacOS/ghostty",
-    marker: { flag: "--config-file", value: "/private/run/ghostty-run" },
+    executablePath: `${ownerBundlePath}/Contents/MacOS/${alacritty ? "alacritty" : "ghostty"}`,
+    marker: { flag: "--config-file", value: "/private/run/terminal-run" },
   }
   let displays = 0
   vi.mocked(spawnSync).mockImplementation((command, args = []) => {
@@ -347,9 +351,14 @@ test.each([
     }
     if ((cmd === "ps" || cmd === "/bin/ps") && values.includes("ppid=")) stdout = "777\n"
     else if ((cmd === "ps" || cmd === "/bin/ps") && values.includes("command=")) {
-      stdout = owner.executablePath + " --config-file=/private/run/ghostty-run\n"
+      stdout = `${owner.executablePath} ${owner.marker.flag}=${owner.marker.value}\n`
     } else if ((cmd === "ps" || cmd === "/bin/ps") && values.includes("comm=")) stdout = owner.executablePath + "\n"
-    else if (cmd === "codesign" && values.includes("-dv")) {
+    else if (cmd === owner.executablePath && values[0] === "--version") {
+      stdout =
+        scenario === "alacritty-version-mismatch" ? "alacritty 0.16.0 (abc1234)\n" : "alacritty 0.17.0 (abc1234)\n"
+    } else if (alacritty && cmd === "/usr/libexec/PlistBuddy") {
+      stdout = values[1] === "Print :CFBundleIdentifier" ? "org.alacritty\n" : "0.17.0\n"
+    } else if (cmd === "codesign" && values.includes("-dv")) {
       displays++
       stdout =
         scenario === "unsigned"
@@ -361,28 +370,39 @@ test.each([
                 ? ""
                 : "CDHash=" + (scenario === "changed-facts" && displays > 1 ? "34" : "12").repeat(20) + "\n")
     } else stdout = commandOutput(cmd === "/bin/ps" ? "ps" : cmd, values)
-    const status =
-      cmd !== "codesign"
-        ? 0
-        : values.includes("-R")
-          ? scenario === "not-developer-id"
-            ? 3
-            : scenario === "unexpected-exit"
-              ? 2
-              : 0
-          : values.includes("--verify") && ["unsigned", "ad-hoc", "modified"].includes(scenario)
-            ? 1
-            : 0
+    let status = 0
+    if (cmd === "codesign" && values.includes("-R")) {
+      if (scenario === "not-developer-id" || alacritty) status = 3
+      if (scenario === "unexpected-exit") status = 2
+    } else if (
+      cmd === "codesign" &&
+      values.includes("--verify") &&
+      ["unsigned", "ad-hoc", "modified"].includes(scenario)
+    ) {
+      status = 1
+    }
     return { status, stdout, stderr: cmd === "codesign" ? stdout : "", error: undefined } as ReturnType<
       typeof spawnSync
     >
   })
+  const invocation = alacritty
+    ? [owner.executablePath, owner.marker.flag, owner.marker.value, "-e", "/bin/bash", "-p", "/private/run/serve.sh"]
+    : [
+        "/invoked/ghostty",
+        "--token=private",
+        scenario === "sensitive-marker" ? "--session=public-run-marker" : "--config-file=/private/public-config",
+      ]
   const capture = () =>
-    captureTerminalAppReceipt(owner, 555, scenario === "bundle-version-differs" ? "cli-build-tag" : "2.15", [
-      "/invoked/ghostty",
-      "--token=private",
-      scenario === "sensitive-marker" ? "--session=public-run-marker" : "--config-file=/private/public-config",
-    ])
+    captureTerminalAppReceipt(
+      owner,
+      555,
+      alacritty ? "0.17.0" : scenario === "bundle-version-differs" ? "cli-build-tag" : "2.15",
+      invocation,
+    )
+  if (scenario === "alacritty-version-mismatch") {
+    expect(capture).toThrow(/Alacritty.*version.*0\.16\.0.*0\.17\.0/i)
+    return
+  }
   const failure = {
     "missing-tool": /strict verification failed/,
     modified: /invalid or modified/,
@@ -404,6 +424,19 @@ test.each([
     ownerBirthObservedByUid: 501,
     ownerBirthObservedOnHost: "owned-mac",
   })
+  if (scenario === "alacritty") {
+    const sha256 = createHash("sha256").update(executableBytes).digest("hex")
+    expect(result.receipt).toMatchObject({
+      bundlePath: ownerBundlePath,
+      executablePath: owner.executablePath,
+      executableSha256: sha256,
+      sourceArtifact: { path: owner.executablePath, sha256 },
+      argv: invocation,
+      launchDeviation: expect.stringMatching(/collector.*directly/i),
+    })
+    expect(result.trace.versionStdout).toBe("alacritty 0.17.0 (abc1234)\n")
+    return
+  }
   const commands = JSON.parse(String(result.trace.codesignCommandsRaw)) as { argv: string[] }[]
   expect(commands[0]).toMatchObject({
     command: "codesign",
