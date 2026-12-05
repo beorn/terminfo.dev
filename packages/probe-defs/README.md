@@ -1509,7 +1509,9 @@ grades only what its own shape evidence supports. Bold needs thicker ink with no
 needs lower contrast, italic a slanted first glyph at unchanged ink. Underline styles read the line
 rows below the glyphs: one is single, two are double, three or more partial rows are a wave, and one
 partial row is dotted or dashed by its run lengths — a pattern the reader cannot separate stays
-PROBE TODO with that measurement named. Strikethrough and overline need exactly one full-width line
+PROBE TODO with that measurement named. These three style readers also consult their same-run
+single-underline control when the target has no underline ink, retaining background and ink changes
+in the reason; their exact negative criteria live in the callbacks and catalogue rows. Strikethrough and overline need exactly one full-width line
 through or above the glyphs; a line below them is Unsupported as `drawn as underline`. Inverse needs
 the swapped background and ink. Hidden needs a target with no ink while the plain sample carries
 some, and a blank control that is itself blank. A target equal to plain reads Unsupported as

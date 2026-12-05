@@ -39,9 +39,9 @@ type Painter = { ink: (x: number, y: number) => void; line: (y: number, from?: n
 
 /** A glyph-ish raster: four inked columns per cell over nine rows plus a crossbar. It is a shape
  * stand-in, not a font: the predicates read bands, rows, centroids and run lengths, never glyphs. */
-function glyph(paint: Painter, options: { slant?: number; bold?: boolean } = {}) {
+function glyph(paint: Painter, options: { slant?: number; bold?: boolean; cellWidth?: number } = {}) {
   for (let cell = 0; cell < CELLS; cell++) {
-    const origin = cell * CELL_WIDTH
+    const origin = cell * (options.cellWidth ?? CELL_WIDTH)
     for (let row = 3; row <= 11; row++) {
       const shift = options.slant === undefined ? 0 : Math.round((11 - row) * options.slant)
       const left = origin + 2 + shift
@@ -56,34 +56,42 @@ function glyph(paint: Painter, options: { slant?: number; bold?: boolean } = {})
 
 function draw(
   paint: (tool: Painter) => void,
-  options: { background?: number; ink?: number; role?: ObservationFrame["role"]; label?: string } = {},
+  options: {
+    background?: number
+    ink?: number
+    role?: ObservationFrame["role"]
+    label?: string
+    cellWidth?: number
+    cellHeight?: number
+  } = {},
 ): PixelObservationFrame {
   const background = options.background ?? BACKGROUND
   const inkColour = options.ink ?? INK
-  const height = CELL_HEIGHT
-  const rgb = new Uint8Array(WIDTH * height * 3)
-  for (let index = 0; index < WIDTH * height; index++) {
+  const height = options.cellHeight ?? CELL_HEIGHT
+  const width = CELLS * (options.cellWidth ?? CELL_WIDTH)
+  const rgb = new Uint8Array(width * height * 3)
+  for (let index = 0; index < width * height; index++) {
     rgb[index * 3] = (background >> 16) & 0xff
     rgb[index * 3 + 1] = (background >> 8) & 0xff
     rgb[index * 3 + 2] = background & 0xff
   }
   const put = (x: number, y: number) => {
-    if (x < 0 || x >= WIDTH || y < 0 || y >= height) return
-    const offset = (y * WIDTH + x) * 3
+    if (x < 0 || x >= width || y < 0 || y >= height) return
+    const offset = (y * width + x) * 3
     rgb[offset] = (inkColour >> 16) & 0xff
     rgb[offset + 1] = (inkColour >> 8) & 0xff
     rgb[offset + 2] = inkColour & 0xff
   }
   const tool: Painter = {
     ink: put,
-    line: (y, from = 0, to = WIDTH) => {
+    line: (y, from = 0, to = width) => {
       for (let x = from; x < to; x++) put(x, y)
     },
   }
   paint(tool)
   drawn += 1
   let inkCount = 0
-  for (let index = 0; index < WIDTH * height; index++) {
+  for (let index = 0; index < width * height; index++) {
     const packed = (rgb[index * 3]! << 16) | (rgb[index * 3 + 1]! << 8) | rgb[index * 3 + 2]!
     if (packed !== background) inkCount++
   }
@@ -101,7 +109,7 @@ function draw(
     ref: `sha256:${options.label ?? "sample"}-${drawn}`,
     regionDigest: `digest:${options.label ?? "sample"}-${drawn}`,
     pixelsDigest: "whole",
-    regionRectangle: { x: 0, y: 0, width: WIDTH, height },
+    regionRectangle: { x: 0, y: 0, width, height },
     rendering: {
       background: hex(background),
       inkColour: hex(inkCount === 0 ? background : inkColour),
@@ -239,6 +247,65 @@ describe("an SGR attribute row's own pixel predicate", () => {
       status: "unsupported",
       note: "drawn as a solid underline",
     })
+  })
+
+  test("7x15 underline samples distinguish no line from an unqualified measurement", () => {
+    // #40702: Terminal.app 324b283efb6a tinted the curly target gold, with no underline ink.
+    // Digest inequality alone left this open despite its visible same-run single-underline control.
+    const size = { cellWidth: 7, cellHeight: 15 }
+    const smallGlyph = (tool: Painter) => {
+      glyph(tool, size)
+      // The real crop has sparse glyph antialiasing on row 12, below the 20% line-reading floor.
+      tool.ink(0, 12)
+    }
+    const base = draw(smallGlyph, { ...size, background: 0x20232d })
+    const target = draw(smallGlyph, { ...size, background: 0xb6a35b })
+    const single = draw((tool) => {
+      smallGlyph(tool)
+      tool.line(14)
+    }, size)
+    const wave = draw((tool) => {
+      smallGlyph(tool)
+      for (let x = 0; x < CELLS * size.cellWidth; x++) tool.ink(x, 12 + (Math.floor((x % 7) / 2) % 3))
+    }, size)
+    const dots = draw((tool) => {
+      smallGlyph(tool)
+      for (let x = 0; x < CELLS * size.cellWidth; x += 4) tool.ink(x, 14)
+    }, size)
+    const dashes = draw((tool) => {
+      smallGlyph(tool)
+      for (let x = 0; x < CELLS * size.cellWidth; x += 8) tool.line(14, x, x + 5)
+    }, size)
+    const references = { "single underline": single }
+    const throughGlyph = draw((tool) => {
+      smallGlyph(tool)
+      tool.line(12)
+    }, size)
+    for (const [predicate, positive] of [
+      [underlineCurlyPixels, wave],
+      [underlineDottedPixels, dots],
+      [underlineDashedPixels, dashes],
+    ] as const) {
+      expect(judge(predicate, positive, { base, references }).status).toBe("supported")
+      expect(judge(predicate, single, { base, references }).status).toBe("unsupported")
+      const absent = judge(predicate, target, { base, references })
+      expect(absent.status).toBe("unsupported")
+      expect(absent.note).toContain("no underline drawn")
+      expect(absent.note).toContain("#20232d to #b6a35b")
+      expect(judge(predicate, target, { base }).status).toBe("probe-todo")
+      expect(judge(predicate, target, { base, references: { "single underline": base } }).status).toBe("probe-todo")
+      expect(judge(predicate, target, { base, references: { "single underline": throughGlyph } }).status).toBe(
+        "probe-todo",
+      )
+      const residual = draw(
+        (tool) => {
+          smallGlyph(tool)
+          tool.ink(0, 14)
+        },
+        { ...size, background: 0xb6a35b },
+      )
+      expect(judge(predicate, residual, { base, references }).status).toBe("probe-todo")
+    }
   })
 
   // #39295 follow-up (@dev/2, Alacritty 0609031b): the dash reader demanded a 4 px mean mark, and the

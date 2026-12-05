@@ -365,6 +365,39 @@ function drawnAsSingleUnderline(reading: SgrPixelReading): SgrPixelVerdict | und
   return reading.sameAs("single underline") ? { status: "unsupported", note: "drawn as single underline" } : undefined
 }
 
+/** A visible same-run underline qualifies an empty underline area, even when the target changed colour. */
+function noUnderlineDrawn(reading: SgrPixelReading): SgrPixelVerdict | undefined {
+  const { plain, target } = reading
+  const single = reading.reference("single underline")
+  // Absence starts below every plain glyph pixel, including sparse antialiasing the positive
+  // line reader excludes. Otherwise that same glyph fringe would hide an empty underline area.
+  const bottom = plain.rows.findLastIndex((count) => count > 0)
+  if (
+    single === null ||
+    single.width !== target.width ||
+    single.height !== target.height ||
+    plain.width !== target.width ||
+    plain.height !== target.height ||
+    bottom < 0 ||
+    bottom >= target.height - 1 ||
+    target.contrast <= NO_INK_CONTRAST ||
+    target.inkCount === 0 ||
+    sgrLines(single).filter((line) => line.centre > bottom).length !== 1 ||
+    target.rows.slice(bottom + 1).some((count) => count !== 0)
+  ) {
+    return undefined
+  }
+  const colour = (value: number) => `#${value.toString(16).padStart(6, "0")}`
+  const background =
+    plain.background === target.background
+      ? `background unchanged ${colour(target.background)}`
+      : `background tinted ${colour(plain.background)} to ${colour(target.background)}`
+  return {
+    status: "unsupported",
+    note: `no underline drawn in rows ${bottom + 1}-${target.height - 1}; same-run single underline visible; ${background}; ink colour ${colour(plain.ink)} to ${colour(target.ink)}; ink pixels ${plain.inkCount} to ${target.inkCount}`,
+  }
+}
+
 export const boldPixels: SgrPixelPredicate = (reading) => {
   const { unchanged, plain, target } = reading
   if (unchanged) return drewNothing
@@ -414,8 +447,9 @@ export const underlineSinglePixels: SgrPixelPredicate = (reading) => {
   const inverse = drawnAsInverse(reading)
   if (inverse) return inverse
   const below = linePlacement(target, plain).below
-  if (below.length === 1)
+  if (below.length === 1) {
     return { status: "supported", note: `one line below the glyphs (${below[0]?.thick} px thick)` }
+  }
   if (below.length >= 2) return { status: "unsupported", note: "drawn as a double underline" }
   return { status: "probe-todo", note: "no full-width line below the glyphs" }
 }
@@ -448,7 +482,12 @@ export const underlineCurlyPixels: SgrPixelPredicate = (reading) => {
   if (placement.below.length >= 1) return { status: "unsupported", note: "drawn as a straight underline" }
   const partial = partialBelowGlyphs(target, plain).rows
   if (partial.length >= 3) return { status: "supported", note: `a wave across ${partial.length} rows below the glyphs` }
-  return { status: "probe-todo", note: `${partial.length} partial rows below the glyphs: no wave measured` }
+  return (
+    noUnderlineDrawn(reading) ?? {
+      status: "probe-todo",
+      note: `${partial.length} partial rows below the glyphs: no wave measured`,
+    }
+  )
 }
 
 export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
@@ -463,7 +502,12 @@ export const underlineDottedPixels: SgrPixelPredicate = (reading) => {
   }
   const groups = partialBelowGlyphs(target, plain).groups
   if (groups.length !== 1) {
-    return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dot pattern measured` }
+    return (
+      noUnderlineDrawn(reading) ?? {
+        status: "probe-todo",
+        note: `${groups.length} partial lines below the glyphs: no dot pattern measured`,
+      }
+    )
   }
   const period = markPeriod(target.pattern)
   if (period === null) {
@@ -491,7 +535,12 @@ export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
   }
   const groups = partialBelowGlyphs(target, plain).groups
   if (groups.length !== 1) {
-    return { status: "probe-todo", note: `${groups.length} partial lines below the glyphs: no dash pattern measured` }
+    return (
+      noUnderlineDrawn(reading) ?? {
+        status: "probe-todo",
+        note: `${groups.length} partial lines below the glyphs: no dash pattern measured`,
+      }
+    )
   }
   const period = markPeriod(target.pattern)
   if (period !== null && dashShape(period)) {
