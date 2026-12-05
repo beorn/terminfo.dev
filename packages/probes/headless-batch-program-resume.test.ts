@@ -296,7 +296,7 @@ function silent(id: string) {
 }
 
 test.each(["extensions.osc7577-silent", "extensions.osc88-silent"])(
-  "%s: swallowed reports read Supported, printed ones Unsupported, a blind reader no result",
+  "%s: swallowed reports read Supported (lib) or ungraded from a cursor alone (app), printed ones Unsupported, a blind reader no result",
   async (id) => {
     const row = silent(id)
     for (const [arm, run] of [
@@ -304,14 +304,18 @@ test.each(["extensions.osc7577-silent", "extensions.osc88-silent"])(
       ["term", async (mode: Mode) => row.term(appScreen(mode))],
     ] as const) {
       const consumed = await run("consume")
-      expect(consumed.observation, `${arm} consume`).toMatchObject({ outcome: "supported" })
+      // The app arm grades Supported only from a screen-cell reading (d6e1166b3); this fake answers the cursor alone,
+      // so a swallowed report stays ungraded, as extensions-contract.test.ts pins for a cursor-only app.
+      if (arm === "lib") expect(consumed.observation, `${arm} consume`).toMatchObject({ outcome: "supported" })
+      else expect(consumed.observation, `${arm} consume`).toBeUndefined()
       const leaked = await run("leak")
       expect(leaked.observation, `${arm} leak`).toMatchObject({ outcome: "unsupported" })
-      expect(leaked.note).toContain("visible")
+      // osc-silence.ts names each report after which the compared screen state changed (d6e1166b3).
+      expect(leaked.note).toMatch(/: state changed after \S/)
       const blind = await run("dead")
       expect(blind.observation, `${arm} dead`).toBeUndefined()
       // The run parser admits both outcomes: a JSON state snapshot that is the retained response.
-      for (const result of [consumed, leaked]) {
+      for (const result of arm === "lib" ? [consumed, leaked] : [leaked]) {
         const assertions = (result.assertions ?? []).map((assertion) => ({
           ...assertion,
           featureId: id,
