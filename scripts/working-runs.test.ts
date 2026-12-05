@@ -26,7 +26,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { LoadedRun } from "@terminfo/run-parser"
 import type { ProbeStatus } from "@terminfo/probe-defs"
 import { loadFeatures } from "@terminfo/catalog"
@@ -156,6 +156,24 @@ function boundedContentRoot(...subjects: ReadonlyArray<readonly [string, string]
   }
   boundedRoots.set(key, dir)
   return dir
+}
+
+/**
+ * The live store's selection names each cell placed because its probe changed, on console.error, and the root runner
+ * fails any test that prints (34925). Only the first test in a run to project the store prints those lines, so a test
+ * that passes in the whole file fails when run alone. A test that projects the store captures them, accepts only that
+ * record, and calls the returned check at its end; any other error line still fails it.
+ */
+function capturePlacedLines(): () => void {
+  const placed = vi.spyOn(console, "error").mockImplementation(() => {})
+  onTestFinished(() => placed.mockRestore())
+  return () => {
+    const lines = placed.mock.calls.map((call) => call.map(String).join(" "))
+    expect(
+      lines.filter((line) => !/^placed \S+ \S+ harness \S+ because the probe changed$/.test(line)),
+      lines.join("\n"),
+    ).toEqual([])
+  }
 }
 
 /** The one bounded content root this file's live reads share (#34927): real committed runs, a few subjects. */
@@ -1356,6 +1374,7 @@ describe("raw cells never enter an accepted rollup (requirement 3)", () => {
     expect(JSON.stringify({ projection, selected, working })).toBe(retained)
   })
   it("leaves the accepted projection and every accepted api/v3 field unchanged when a working run is added", async () => {
+    const assertOnlyPlacedLines = capturePlacedLines()
     const contentDir = join(import.meta.dirname, "..", "content")
     const { projection } = await loadCurrentResults(contentDir)
     const compat = compatibilitySubjects(projection, contentDir)
@@ -1486,6 +1505,7 @@ describe("raw cells never enter an accepted rollup (requirement 3)", () => {
         .update(`${JSON.stringify(withRaw)}\n`)
         .digest("hex"),
     ).toBe(createHash("sha256").update(plain).digest("hex"))
+    assertOnlyPlacedLines()
   }, 300_000)
 })
 
@@ -1517,6 +1537,7 @@ describe("an hourly run on a suite this build cannot trust", () => {
   const root = join(import.meta.dirname, "..")
 
   it("builds with a loud banner and stamp, and leaves every accepted api/v3 byte unchanged", async () => {
+    const assertOnlyPlacedLines = capturePlacedLines()
     const suite = "000000000000"
     const loaded = await loadWorkingRun(
       untrustedRun(JSON.stringify({ runId: "r", probeHash: suite, suiteId: suite, sourceRevision: "s" })),
@@ -1557,6 +1578,7 @@ describe("an hourly run on a suite this build cannot trust", () => {
         .update(`${JSON.stringify(banner)}\n`)
         .digest("hex"),
     ).toBe(createHash("sha256").update(plain).digest("hex"))
+    assertOnlyPlacedLines()
   }, 300_000)
 
   it("keeps every other capture error a hard failure", async () => {
