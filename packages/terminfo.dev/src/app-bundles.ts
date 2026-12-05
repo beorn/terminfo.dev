@@ -10,6 +10,7 @@
  * a caller that needs one refuses by name rather than guessing (§ the ordinary-open start refusals).
  */
 export const APP_BUNDLE_IDS = {
+  alacritty: "org.alacritty",
   ghostty: "com.mitchellh.ghostty",
   iterm2: "com.googlecode.iterm2",
   "terminal-app": "com.apple.Terminal",

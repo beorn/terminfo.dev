@@ -18,6 +18,7 @@ import type { ProbeCapture } from "./probes/unified.ts"
  * as the app's bare SIGKILL in 71 rows of run 44267909484.
  */
 const DARWIN_CENSUS_TIMEOUT_MS = 10_000
+const DARWIN_TITLE_SETTLE_TIMEOUT_MS = 2_000
 
 /**
  * The window image owns its own budget too (#35043). Giving the census its own 10 s (#34892) let the
@@ -103,6 +104,7 @@ export function censusDarwinWindows(
   /** The window id the launch receipt recorded for THIS run, when the arm has one. */
   expectedWindowId?: number,
   windowSelection: "largest" | "unique" = "largest",
+  windowTitleToken?: string,
 ): DarwinWindowCensus {
   if (!Number.isSafeInteger(appPid) || appPid < 2 || !Array.isArray(rows)) {
     throw new Error("Darwin owned window census requires a measured app PID and window list")
@@ -199,7 +201,31 @@ export function censusDarwinWindows(
     }
     return row
   }
-  const expected = expectedWindowId === undefined ? undefined : named(expectedWindowId)
+  let expected = expectedWindowId === undefined ? undefined : named(expectedWindowId)
+  if (windowTitleToken !== undefined) {
+    const matches = visible.filter(
+      (row) =>
+        row.onscreen === true &&
+        row.alpha !== null &&
+        row.alpha > 0 &&
+        row.name.present &&
+        row.name.value?.includes(windowTitleToken),
+    )
+    const [match] = matches
+    if (matches.length !== 1 || !match) {
+      const error = new Error(
+        `Darwin capture requires one owned visible window with title token ${JSON.stringify(windowTitleToken)} for app PID ${appPid}; found ${matches.length} matches; owned layer-0 windows: ${JSON.stringify(owned)}`,
+      )
+      if (matches.length === 0) error.name = "DarwinWindowTitleMissing"
+      throw error
+    }
+    if (expected !== undefined && expected !== match) {
+      throw new Error(
+        `Darwin capture title token matched window ${match.window.id}, but the owner named window ${expectedWindowId}`,
+      )
+    }
+    expected = match
+  }
   const best = expected ?? visible[0]
   // Two equal windows are indistinguishable only when nothing named one of them.
   const tied =
@@ -312,6 +338,7 @@ export async function createDarwinCapture(
     appPid,
     expectedWindowId,
     windowSelection,
+    windowTitleToken,
     ownedHost,
     onRetained,
   }: {
@@ -325,10 +352,12 @@ export async function createDarwinCapture(
     expectedWindowId?: number
     /** PID-only routes that cannot prove one launch window require a unique visible owned window. */
     windowSelection?: "largest" | "unique"
+    /** The title written by this run before installation, for a PTY whose window id was unavailable at launch. */
+    windowTitleToken?: string
     onRetained: Parameters<typeof finishCapture>[0]["onRetained"]
   },
 ) {
-  const targetWindowId = expectedWindowId
+  let targetWindowId = expectedWindowId
   /**
    * `windowId` pins the selection to one identity instead of re-selecting by size: a measurement poll
    * that re-ran the size rule could follow a rival window that grew after install and record ITS name
@@ -337,6 +366,7 @@ export async function createDarwinCapture(
   const census = async (
     step: "window census" | "restore confirmation",
     windowId: number | undefined = targetWindowId,
+    titleToken?: string,
   ) => {
     const measured: unknown = JSON.parse(
       (
@@ -367,7 +397,7 @@ export async function createDarwinCapture(
     ) {
       throw new Error("Darwin census returned invalid inner elapsed time")
     }
-    const { selected, ownedWindows } = censusDarwinWindows(measured.rows, appPid, windowId, windowSelection)
+    const { selected, ownedWindows } = censusDarwinWindows(measured.rows, appPid, windowId, windowSelection, titleToken)
     const { window, alpha, onscreen, sharingState, memoryUsage, name } = selected
     return {
       window,
@@ -379,7 +409,21 @@ export async function createDarwinCapture(
       ownedWindows,
     }
   }
-  const installed = await census("window census")
+  const initialCensus = async () => {
+    const deadline = Date.now() + DARWIN_TITLE_SETTLE_TIMEOUT_MS
+    while (true) {
+      try {
+        return await census("window census", expectedWindowId, windowTitleToken)
+      } catch (error) {
+        // The window server can still have the pre-write title. Ambiguity and read errors refuse immediately.
+        if (!(error instanceof Error) || error.name !== "DarwinWindowTitleMissing" || Date.now() >= deadline)
+          throw error
+        await Bun.sleep(50)
+      }
+    }
+  }
+  const installed = await initialCensus()
+  if (windowTitleToken !== undefined) targetWindowId = installed.window.id
   const { name: _installedName, innerMs: _installedInnerMs, ...installedCensus } = installed
   const installCensus: DarwinInstallCensus = {
     ...installedCensus,
