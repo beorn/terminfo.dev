@@ -1074,12 +1074,14 @@ it("explains an Untestable mode reply without grading the effect", () => {
       untestableCause: "no-readback-surface",
       exchange: { events: [{ kind: "query", sequence: "\x1b[?2004$p\x1b[c", match: [reply] }] },
     })
-  const observed = card("\x1b[?2004;2$y")
-  expect(observed).toMatchObject({
-    measured: false,
-    closing: "The terminal recognized mode 2004. This run could not verify its effect. Not a no.",
-  })
-  expect(validateUntestableCard(observed, "alacritty-bracketed-paste")).toEqual([])
+  for (const state of ["1", "2", "3", "4"]) {
+    const observed = card(`\x1b[?2004;${state}$y`)
+    expect(observed).toMatchObject({
+      measured: false,
+      closing: "The terminal recognized mode 2004. This run could not verify its effect. Not a no.",
+    })
+    expect(validateUntestableCard(observed, `alacritty-bracketed-paste-state-${state}`)).toEqual([])
+  }
   expect(card("\x1b[?2005;2$y").closing).not.toContain("recognized mode")
   expect(card("\x1b[?2004;0$y").closing).not.toContain("recognized mode")
 })

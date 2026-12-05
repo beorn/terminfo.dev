@@ -1405,7 +1405,7 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
   const reported = DEC_MODE_REPORT.exec(reply)
   if (!asked || !reported || asked[1] !== reported[1] || asked[2] !== reported[2]) return undefined
   const state = reported[3]
-  return state === "1" || state === "2" || state === "3" ? asked[2] : undefined
+  return state === "1" || state === "2" || state === "3" || state === "4" ? asked[2] : undefined
 }
 
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
