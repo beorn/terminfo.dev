@@ -1859,12 +1859,28 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       if (!nativeEditorRead && terminal.textRecipe && (kind === "darwinHosted" || kind === "terminalApp")) {
         installTextCapture(terminal)
       }
+      const owner = kind === "process" ? options.processOwner : undefined
+      const windowTitleToken =
+        owner?.basis.kind === "marker" && owner.basis.marker.value === `warp://launch/terminfo-${owner.launchRunId}`
+          ? `tfi-${owner.launchRunId}`
+          : undefined
+      if (windowTitleToken !== undefined) {
+        // Ownership and the worker's output TTY have already been verified by createOwnedTerminal.
+        if (out.errored) throw out.errored
+        await new Promise<void>((resolve, reject) => {
+          out.write(`\x1b]2;${windowTitleToken}\x07`, (error) => {
+            if (error) reject(out.errored ?? error)
+            else resolve()
+          })
+        })
+      }
       const darwinCapture = await createDarwinCapture(captureDirectory, {
         appPid,
         // The owned-app arm (34107) names its own window: it is not on OwnedTerminal yet, so it comes
         // from the owner assertion here; every other kind reads the field main sets on the receipt.
         expectedWindowId: kind === "ownedApp" ? options.ownedAppOwner?.windowId : terminal.expectedWindowId,
         windowSelection: terminal.captureWindowSelection ?? "unique",
+        windowTitleToken,
         // Only a hosted runner's disposable VM may fall back to a region capture.
         ownedHost: kind !== "darwinHosted",
         // The title callback shares this exact owner. Hosted declaration refusals are checked by

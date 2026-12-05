@@ -19,6 +19,8 @@ when the recorded GUI arguments carry that override; padding-like child argument
 The shared run parser preserves this optional Mac receipt field in `origin.appLaunch`.
 Unchanged columns/rows and clean pixel calibration remain fresh-run requirements, not receipt claims.
 
+On an owned Mac, the Warp worker writes a run-specific OSC 2 title to its verified terminal output before installing pixel capture. The Darwin census requires one visible window owned by the verified Warp PID whose title contains that token. Zero or multiple matching titles refuse with the owned window census before measuring a probe. Later reads keep the resolved window ID even if the probe changes its title.
+
 ## Vocabulary and current code
 
 For libvterm, vt100 and vt220 underline-colour probes, optional `nativeCellKeys(row, col)`
