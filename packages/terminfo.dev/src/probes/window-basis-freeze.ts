@@ -101,7 +101,10 @@ export function selectWindowTraces(
       byPath.get(rule.witnessPath) ?? refuse(rule.witnessPath, "witness is missing from the committed trace corpus")
     const result = (
       Array.isArray(selectedWitness.results)
-        ? selectedWitness.results.find((entry) => entry?.featureId === rule.cell)
+        ? selectedWitness.results.find(
+            (entry) =>
+              typeof entry === "object" && entry !== null && (entry as { featureId?: unknown }).featureId === rule.cell,
+          )
         : undefined
     ) as { status?: unknown; harnessOutcome?: unknown; attempt?: { scope?: unknown } } | undefined
     if (
