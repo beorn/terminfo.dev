@@ -62,14 +62,16 @@ describe("window basis table (#34148)", () => {
     for (const source of frozen.sources) expect(source.path).toMatch(/^content\/probes-apps\/.+\.json$/)
   })
 
-  test("an unchanged copy of the frozen inputs derives the same table", () => {
-    expect(
-      check(
-        "--inputs",
-        alteredCopy(() => {}),
-      ).status,
-    ).toBe(0)
-  }, 30_000)
+  test("re-freezing the retained corpus reproduces its inputs and table", () => {
+    // Selector fixtures supply their write eligibility. Re-read the real native trace keys here
+    // so an eligible callback stored at rawReplies[cell] cannot be mistaken for an empty trace.
+    const original = readFileSync(FROZEN, "utf8")
+    const frozen = JSON.parse(original) as Frozen
+    const path = alteredCopy(() => {})
+    const run = check("--freeze", frozen.revision, "--inputs", path)
+    expect(run.status, run.stderr).toBe(0)
+    expect(readFileSync(path, "utf8")).toBe(original)
+  }, 120_000)
 
   test("an edited entry whose digest no longer matches is refused, never read (34682)", () => {
     const run = check(
