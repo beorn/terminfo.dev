@@ -131,7 +131,9 @@ function freeze(revision: string): FrozenInputs {
         notWrites++
         continue
       }
-      if (key === `${cell}.trace` && writes.some((write) => write.length > 0)) nonemptyWriteCells.add(cell)
+      if ((key === cell || key === `${cell}.trace`) && writes.some((write) => write.length > 0)) {
+        nonemptyWriteCells.add(cell)
+      }
       entries.push({ key, sha256: sha256(raw), raw })
       cells.set(cell, [...(cells.get(cell) ?? []), key])
     }
