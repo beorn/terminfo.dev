@@ -350,6 +350,7 @@ export async function probeDigests(
   const registry = join(src, "index.ts")
   const native = join(repoRoot, "packages/terminfo.dev/src/serve.ts")
   const headless = join(repoRoot, "packages/probes/collect-headless.ts")
+  const collector = kind === "lib" ? headless : native
   const { ALL_PROBES: probes, PROBE_FAMILIES: families } = (await import(
     registry
   )) as typeof import("@terminfo/probe-defs")
@@ -358,7 +359,7 @@ export async function probeDigests(
     metafile: graph,
     logs,
   } = await Bun.build({
-    entrypoints: [registry, native, headless],
+    entrypoints: [registry, collector],
     root: repoRoot,
     target: "bun",
     format: "esm",
@@ -460,7 +461,7 @@ export async function probeDigests(
       .update(JSON.stringify([...named].sort(([a], [b]) => a.localeCompare(b))))
       .digest("hex")
   }
-  const common = closureOf(kind === "lib" ? headless : native, true)
+  const common = closureOf(collector, true)
   for (const path of closureOf(registry, true)) common.add(path)
   // This family also owns the aggregate's withD2LibraryObservation wrapper. Until that owner is split,
   // its full closure is shared; skipping it would miss changes to captured declaration tables.
