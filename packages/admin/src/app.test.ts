@@ -1483,6 +1483,7 @@ test.each([
         "workbench.welcomePage.experimentalOnboarding": false,
         "workbench.panel.opensMaximized": "always",
         "terminal.integrated.tabs.title": "${sequence}",
+        "terminal.integrated.env.osx": { TERM_FEATURES: "TERMINFO_CONTROL_41107" },
       })
       expect(DatabaseSync).not.toHaveBeenCalled()
     } else {
@@ -1492,6 +1493,7 @@ test.each([
         "update.mode": "none",
         "workbench.panel.opensMaximized": "always",
         "terminal.integrated.tabs.title": "${sequence}",
+        "terminal.integrated.env.osx": { TERM_FEATURES: "TERMINFO_CONTROL_41107" },
       })
       // Application storage records the command-line prompt as dismissed, so it never schedules.
       expect(DatabaseSync).toHaveBeenCalledWith("/private/run/cursor-private-run/User/globalStorage/state.vscdb")

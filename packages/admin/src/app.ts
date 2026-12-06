@@ -507,6 +507,8 @@ const APPS: AppDef[] = [
             "workbench.panel.opensMaximized": "always",
             // Keep this disposable fixture's tab on the process's OSC title, not a fixed launch name.
             "terminal.integrated.tabs.title": "${sequence}",
+            // CONTROL-ONLY #41107: the editor's own documented terminal env setting.
+            "terminal.integrated.env.osx": { TERM_FEATURES: "TERMINFO_CONTROL_41107" },
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -556,6 +558,8 @@ const APPS: AppDef[] = [
             "workbench.welcomePage.experimentalOnboarding": false,
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}",
+            // CONTROL-ONLY #41107: the editor's own documented terminal env setting.
+            "terminal.integrated.env.osx": { TERM_FEATURES: "TERMINFO_CONTROL_41107" },
           }),
           { flag: "wx", mode: 0o600 },
         )
