@@ -31,7 +31,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { selectAppProbes } from "../packages/terminfo.dev/src/probes/unified.ts"
-import { afterAll, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { parse, stringify } from "yaml"
 import * as catalog from "@terminfo/catalog"
 import { parseJsonStrict, parseRun, parseSuiteManifest } from "@terminfo/run-parser"
@@ -69,38 +69,6 @@ import {
 /** The publisher's factual checks and its write, without placement-checks.ts's downgrade and index checks (#37256). */
 const placeCollectedRun = async (...args: Parameters<typeof prepareCollectedRun>): Promise<string> =>
   writePreparedRun(await prepareCollectedRun(...args)).destination
-
-// Standalone checkouts have no superproject inputs; retain real hashing over private fixture bytes.
-const fingerprintFixture = await vi.hoisted(async () => {
-  const fs = await import("node:fs")
-  const { join, resolve, dirname } = await import("node:path")
-  const { tmpdir } = await import("node:os")
-  const { fileURLToPath } = await import("node:url")
-  const directory = fs.mkdtempSync(join(tmpdir(), "collection-fingerprint-"))
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-  const files = Object.fromEntries(
-    ["bun.lock", "flake.lock", "flake.nix"].map((name) => {
-      const fixture = join(directory, name)
-      fs.writeFileSync(fixture, `private collection fingerprint fixture: ${name}\n`)
-      return [resolve(root, "../..", name), fixture]
-    }),
-  )
-  return { directory, files }
-})
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>()
-  return {
-    ...actual,
-    readFileSync: ((
-      path: Parameters<typeof actual.readFileSync>[0],
-      options?: Parameters<typeof actual.readFileSync>[1],
-    ) => {
-      const input = typeof path === "string" ? (fingerprintFixture.files[path] ?? path) : path
-      return options === undefined ? actual.readFileSync(input) : actual.readFileSync(input, options)
-    }) as typeof actual.readFileSync,
-  }
-})
-afterAll(() => rmSync(fingerprintFixture.directory, { recursive: true, force: true }))
 
 // Replace only the external terminal process owner; parsing and classification remain real.
 vi.mock("../packages/probes/collect-headless.ts", () => ({ collectHeadlessRuns: vi.fn() }))
@@ -1062,15 +1030,21 @@ it.each([
       expect(engine?.rawRun && readFileSync(engine.rawRun, "utf8")).toBe(bytes)
       expect(JSON.parse(readFileSync(join(pass.directory, "pass.json"), "utf8"))).toEqual(pass)
       if (suite === "matching" && inputChange === "none") {
-        // Catalog scope and executed launcher/flake bytes must be reproducible from the private receipt.
+        // Catalog scope and executed launcher/lockfile bytes must be reproducible from the private receipt.
         for (const path of [
           join(CONTENT, "features.json"),
           join(CONTENT, "../scripts/linux-container-run.sh"),
-          join(CONTENT, "../../../flake.nix"),
+          join(CONTENT, "../bun.lock"),
         ]) {
           expect(pass.inputSha256[path], path).toBe(createHash("sha256").update(readFileSync(path)).digest("hex"))
         }
       }
+      // #41594: every hashed input is a file of this checkout. A standalone checkout has no superproject, so an
+      // input outside the repository (the old ../../bun.lock, flake.lock, flake.nix) refuses every --collect.
+      const outside = Object.keys(pass.inputSha256).filter(
+        (path) => path !== input && relative(dirname(CONTENT), path).startsWith(".."),
+      )
+      expect(outside).toEqual([])
       if (inputChange === "rewrite" || inputChange === "remove") {
         expect(pass.errors.some((error) => error.includes(input) && /changed|ENOENT/.test(error))).toBe(true)
       }
@@ -1495,7 +1469,7 @@ it("fails collection by name and exit 1 for a required null route", () => {
 import { mock } from "bun:test";
 const fs = await import("node:fs");
 const readFingerprintFile = fs.readFileSync;
-const fingerprintFiles = ${JSON.stringify({ ...fingerprintFixture.files, [macosWorkflowPath]: missingRoutePath })};
+const fingerprintFiles = ${JSON.stringify({ [macosWorkflowPath]: missingRoutePath })};
 mock.module("node:fs", () => ({...fs, readFileSync: (path, ...args) => readFingerprintFile(typeof path === "string" ? fingerprintFiles[path] ?? path : path, ...args)}));
 const processes = await import("node:child_process");
 const readSourceGit = processes.spawnSync;
