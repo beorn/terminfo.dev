@@ -1335,6 +1335,10 @@ it.each([
       rmSync(directory, { recursive: true, force: true })
     }
   },
+  // 41607: the matching-suite "none" row reads the whole content corpus twice and measured 5.2 s alone, past
+  // vitest's 5 s default. A timed-out row's collectPass kept running into the next row, called that row's
+  // module-wide collector mock and removed that row's own suite input (ENOENT), plus vitest's EISDIR report.
+  60_000,
 )
 
 describe("release 1 collection census", () => {
