@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "vitest"
+import { BUILD_RECEIPT, writeBuildReceipts } from "./termless-root.ts"
 
 const ENGINE = "vt100.js"
 const ADAPTER = "@termless/vt100"
@@ -127,6 +128,8 @@ function siblingFixture({ engineOrigin = "https://github.com/beorn/vterm.git" } 
   const writeManifest = () =>
     writeFileSync(join(root, "source-siblings.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   writeManifest()
+  // The CI step right after the source-siblings action receipts each pack it built.
+  writeBuildReceipts(root)
   return {
     root,
     identityHref: pathToFileURL(join(probes, "headless-identity.ts")).href,
@@ -242,7 +245,28 @@ function addBuiltFile(f: SiblingFixture, rel: string, content: string, inCheckou
     mkdirSync(dirname(join(checkout, "packages", "vt100", rel)), { recursive: true })
     writeFileSync(join(checkout, "packages", "vt100", rel), content)
   }
+  // The rebuilt pack is receipted again, as the CI step after the action would.
+  writeBuildReceipts(f.root)
 }
+
+test("a pack without a build receipt is refused by name: a hand-made .ci-siblings is not graded", () => {
+  fixture = siblingFixture()
+  // raw-delete-allow: the receipt is inside this test's own mkdtemp fixture
+  rmSync(join(fixture.root, ".ci-siblings", "0-packed", BUILD_RECEIPT))
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toContain("vt100.js: no build receipt beside")
+})
+
+test("a pack whose bytes moved after its receipt is refused, naming the field", () => {
+  fixture = siblingFixture()
+  const path = join(fixture.root, ".ci-siblings", "0-packed", BUILD_RECEIPT)
+  const receipt = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>
+  writeFileSync(path, JSON.stringify({ ...receipt, sha256: "0".repeat(64) }))
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toMatch(/vt100\.js: build receipt .* records sha256 "0{64}", not "[0-9a-f]{64}"/)
+})
 
 test("a pack's built output that its sibling checkout holds is accepted, and the tree oid stays the source's", () => {
   fixture = siblingFixture()

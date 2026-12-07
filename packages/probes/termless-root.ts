@@ -5,7 +5,7 @@
 
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync, readdirSync, realpathSync } from "node:fs"
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -121,6 +121,75 @@ function lockOverride(root: string, name: string): string | undefined {
  * `.ci-siblings/<index>-packed/` that bun.lock's override installs. Undefined when the manifest does not name it.
  */
 export function sourceSibling(packageName: string, root: string = TERMINFO_ROOT): SourceSibling | undefined {
+  const sibling = locateSibling(packageName, root)
+  if (sibling?.pack === undefined) return sibling
+  // #41708 (@cto f3273225): the pack's dist/ is git-ignored, so cleanTree cannot see a stale or foreign build in a
+  // reused checkout. Only a pack the CI job receipted right after the source-siblings action built it is accepted;
+  // a hand-made seat-local .ci-siblings has no receipt and is refused by name.
+  const receiptPath = join(dirname(sibling.pack.tarball), BUILD_RECEIPT)
+  let recorded: unknown
+  try {
+    recorded = JSON.parse(readFileSync(receiptPath, "utf8"))
+  } catch (cause) {
+    throw new Error(
+      `source sibling ${packageName}: no build receipt beside ${sibling.pack.tarball} (${receiptPath}); only a pack the source-siblings job receipted is accepted`,
+      { cause },
+    )
+  }
+  const expected = buildReceipt(sibling)
+  for (const key of Object.keys(expected) as (keyof BuildReceipt)[]) {
+    const value = record(recorded) ? recorded[key] : undefined
+    if (value !== expected[key]) {
+      throw new Error(
+        `source sibling ${packageName}: build receipt ${receiptPath} records ${key} ${JSON.stringify(value)}, not ${JSON.stringify(expected[key])}`,
+      )
+    }
+  }
+  return sibling
+}
+
+/** Written beside each packed sibling's tarball by the CI step that follows the source-siblings action. */
+export const BUILD_RECEIPT = "build-receipt.json"
+
+export interface BuildReceipt {
+  readonly schema: "terminfo/source-sibling-build-receipt/v1"
+  readonly name: string
+  readonly commit: string
+  /** The package directory's tree at the commit: the content key declarations match. */
+  readonly tree: string
+  readonly sha256: string
+}
+
+function buildReceipt(sibling: SourceSibling & { pack: NonNullable<SourceSibling["pack"]> }): BuildReceipt {
+  const spec = sibling.directory === "." ? `${sibling.commit}^{tree}` : `${sibling.commit}:${sibling.directory}`
+  return {
+    schema: "terminfo/source-sibling-build-receipt/v1",
+    name: sibling.name,
+    commit: sibling.commit,
+    tree: git(sibling.checkout, "rev-parse", spec),
+    sha256: sibling.pack.sha256,
+  }
+}
+
+/**
+ * The CI step after the source-siblings action: receipt every packed sibling it just built, beside its tarball.
+ * Returns the receipt paths. Each pack is located and checked exactly as identity reads it, minus the receipt.
+ */
+export function writeBuildReceipts(root: string = TERMINFO_ROOT): string[] {
+  const written: string[] = []
+  for (const entry of readManifest(root)) {
+    if (!record(entry) || entry.pack !== true || typeof entry.name !== "string") continue
+    const sibling = locateSibling(entry.name, root)
+    if (sibling?.pack === undefined)
+      throw new Error(`source sibling ${entry.name} is packed but has no pack to receipt`)
+    const path = join(dirname(sibling.pack.tarball), BUILD_RECEIPT)
+    writeFileSync(path, `${JSON.stringify(buildReceipt({ ...sibling, pack: sibling.pack }), null, 2)}\n`)
+    written.push(path)
+  }
+  return written
+}
+
+function locateSibling(packageName: string, root: string): SourceSibling | undefined {
   const siblings = readManifest(root)
   const index = siblings.findIndex((entry) => record(entry) && entry.name === packageName)
   if (index < 0) return undefined
