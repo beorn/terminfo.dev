@@ -149,6 +149,26 @@ function listed(cells: readonly CellChange[]): string {
   return shown.join("; ") + (rest > 0 ? `; and ${rest} more` : "")
 }
 
+/** The admin CLI as a checkout runs it; `bun terminfo` is the npm CLI and has no place verb. */
+const ADMIN = "bun packages/admin/src/index.ts"
+
+/**
+ * The routes the rulings allow past a downgrade refusal, one line each with its exact command (#40888). Text only:
+ * the guard refuses the same runs either way. The author of #40818 stopped at a refusal that named no route.
+ */
+export function downgradeRoutes(source: string, count: number): string[] {
+  return [
+    "Allowed routes (pick the one that matches this run):",
+    "- A witness on a different OS context: keep it freeze-only (trace replacement), with no served placement: " +
+      "bun scripts/generate-window-basis-table.ts --freeze <git revision> (@cto 179ac183, #40818)",
+    "- An observation that contradicts a published verdict, with a visible control: retire it through the override, " +
+      `with the cause and control in the reason: ${ADMIN} place ${source} --accept-downgrades ${count} --reason "<why>" ` +
+      "(@cto 6615611e, #40702)",
+    "- Otherwise: rerun the whole suite on the new context and place that run whole: " +
+      `${ADMIN} probe <app|mux> <terminal> --output <dir>, then ${ADMIN} place <dir>/<run>.json`,
+  ]
+}
+
 /** Refuse unless the downgrades are none, or accepted at exactly their count and with a reason. */
 export function checkDowngrades(source: string, report: DowngradeReport, accept?: AcceptDowngrades): void {
   const count = report.downgrades.length
@@ -156,8 +176,8 @@ export function checkDowngrades(source: string, report: DowngradeReport, accept?
   if (accept === undefined) {
     if (count === 0) return
     throw new Error(
-      `${source}: placing it would turn ${count} decided cell(s) of ${report.subject} undecided (${DOWNGRADE_DEFINITION})${named}. ` +
-        `To place it anyway: terminfo place ${source} --accept-downgrades ${count} --reason "<why>"`,
+      `${source}: placing it would turn ${count} decided cell(s) of ${report.subject} undecided (${DOWNGRADE_DEFINITION})${named}.\n` +
+        downgradeRoutes(source, count).join("\n"),
     )
   }
   if (accept.reason.trim() === "") {

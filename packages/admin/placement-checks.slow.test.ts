@@ -125,7 +125,7 @@ test("a hosted Warp run that would turn 78 served decided cells undecided is ref
     { featureId: "charsets.dec-special", was: "supported", now: "probe-invalid" },
   ])
   expect(() => checkDowngrades("warp-run.json", report)).toThrow(
-    /would turn 78 decided cell\(s\) of term:warp@macos undecided .*--accept-downgrades 78 --reason/,
+    /would turn 78 decided cell\(s\) of term:warp@macos undecided .*--accept-downgrades 78 --reason/s,
   )
   expect(() =>
     checkDowngrades("warp-run.json", report, { count: 78, reason: "probe rework under review" }),
