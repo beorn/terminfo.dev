@@ -54,6 +54,14 @@ export const WINDOW_BASIS_RULING_EXCLUSIONS: Readonly<Record<string, string>> = 
     "DECSTR clears the saved cursor and the charset tables as well as the modes; neither has a readback, so the restore cannot be proven and reading the defaults back after the reset proves the reset, not the restore",
   "modes.application-cursor":
     "no retained trace: the collector recorded no write events for this cell, so the attributes it touches cannot be derived and there is nothing to pre-seed",
+  // #41691: the OSC silence rows took a window footprint when their missing declaration was found; no App run has
+  // retained their writes yet, so they refuse here exactly as the other untraced cells do until one does.
+  "extensions.osc7501-silent":
+    "no retained trace: the collector recorded no write events for this cell, so the attributes it touches cannot be derived and there is nothing to pre-seed",
+  "extensions.osc7577-silent":
+    "no retained trace: the collector recorded no write events for this cell, so the attributes it touches cannot be derived and there is nothing to pre-seed",
+  "extensions.osc88-silent":
+    "no retained trace: the collector recorded no write events for this cell, so the attributes it touches cannot be derived and there is nothing to pre-seed",
   "modes.mouse-all":
     "no retained trace: the collector recorded no write events for this cell, so the attributes it touches cannot be derived and there is nothing to pre-seed",
   "modes.mouse-sgr":

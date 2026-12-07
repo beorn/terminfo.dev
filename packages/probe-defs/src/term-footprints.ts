@@ -70,6 +70,13 @@ export const TERM_FOOTPRINTS: Readonly<Record<string, TermFootprint>> = {
   // restored window 1. Other Terminal.app versions do not inherit without their own reading.
   "extensions.osc117-reset-highlight-bg": "window",
 
+  // Window-confined OSC silence rows (#41691): each clears its own grid, prints its unknown OSC reports and reads its
+  // own cells back (osc-silence.ts silentOscProbe). Its disposal grant (d690f486) covers the grid it overwrites; no
+  // report is a control the terminal is known to apply beyond that window.
+  "extensions.osc7501-silent": "window",
+  "extensions.osc7577-silent": "window",
+  "extensions.osc88-silent": "window",
+
   // App-instance: pointer/highlight tables that may be shared across windows.
   "extensions.osc113-reset-pointer-fg": "app-instance",
   "extensions.osc114-reset-pointer-bg": "app-instance",
