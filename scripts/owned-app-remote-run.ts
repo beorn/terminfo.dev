@@ -684,7 +684,16 @@ function sshRun(
   const timeoutMs = extra.timeoutMs ?? options.sshTimeoutMs
   const result = spawnSync(
     "ssh",
-    [...sshOptions(options), ...(extra.verbose ? ["-v"] : []), "--", options.transport.slice(4), command],
+    // #41594: ssh hands its command string to the host's login shell, which on codimac is zsh: a POSIX script parsed
+    // there fails (an unmatched glob is an error under zsh's nomatch). Every script here is POSIX sh, so the login shell
+    // only unquotes one single-quoted word and /bin/sh runs the exact script. stdin stays free for `extra.input`.
+    [
+      ...sshOptions(options),
+      ...(extra.verbose ? ["-v"] : []),
+      "--",
+      options.transport.slice(4),
+      `/bin/sh -c ${shq(command)}`,
+    ],
     // A wedged connection must fail the run by name rather than hang a collector forever. Killing
     // the local ssh does not stop a remote command started without a tty, so the refusal says so.
     { encoding: "utf8", input: extra.input, maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs },

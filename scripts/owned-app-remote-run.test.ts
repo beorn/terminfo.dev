@@ -123,7 +123,12 @@ function fixture(): void {
     join(shims, "ssh"),
     [
       "#!/bin/sh",
-      "{ printf 'SSH'; for a in \"$@\"; do printf '\\t%s' \"$(printf '%s' \"$a\" | tr '\\n' ' ')\"; done; printf '\\n'; } >> \"${SHIM_SSH_LOG:-/dev/null}\"",
+      // #41594: the driver hands the host `/bin/sh -c '<script>'`. The log records that as `/bin/sh`, `-c` and the
+      // script as /bin/sh receives it, unquoted the way the host's shell unquotes it, so a spawn reads as its script.
+      'last=""; for a in "$@"; do last="$a"; done',
+      'logged="$last"',
+      'case "$last" in "/bin/sh -c "*) logged="$(eval "set -- $last"; printf \'/bin/sh\\t-c\\t%s\' "$3")" ;; esac',
+      '{ printf \'SSH\'; i=0; for a in "$@"; do i=$((i+1)); [ "$i" -eq "$#" ] && a="$logged"; printf \'\\t%s\' "$(printf \'%s\' "$a" | tr \'\\n\' \' \')"; done; printf \'\\n\'; } >> "${SHIM_SSH_LOG:-/dev/null}"',
       "if [ \"${SHIM_SSH_UNTRUSTED:-}\" = 1 ]; then echo 'Host key verification failed.' >&2; exit 255; fi",
       "verbose=0",
       'for a in "$@"; do [ "$a" = "-v" ] && verbose=1; done',
@@ -142,6 +147,9 @@ function fixture(): void {
       // #34834: a real ssh death leaves the remote command running. Here the shim dies with its ssh
       // but the command it started does not, so a re-attach is proven against a probe still running.
       'if [ "${SHIM_SSH_LEAVE_REMOTE:-}" = 1 ]; then case "$command" in *probe*) /bin/sh -c "$command" & wait $!; exit $? ;; esac; fi',
+      // #41594: ssh hands the command string to the host's LOGIN shell. SHIM_SSH_LOGIN_SHELL stands in for one that is
+      // not POSIX sh, as codimac's zsh is (nomatch on: an unmatched glob is an error, not the pattern itself).
+      'if [ -n "${SHIM_SSH_LOGIN_SHELL:-}" ]; then HOME="${SHIM_SSH_HOME:-$HOME}" exec "$SHIM_SSH_LOGIN_SHELL" -f -o nomatch -c "$command"; fi',
       'HOME="${SHIM_SSH_HOME:-$HOME}" exec /bin/sh -c "$command"',
     ].join("\n"),
   )
@@ -1540,6 +1548,30 @@ describe("run identity on the output path, per-call rsync counters, phase interv
  * @level   l1 — exercises the real driver cleanup mode against owned temporary stage trees and ssh shims.
  */
 describe("remove a stage or runs created by an earlier run (#34303)", () => {
+  /** @failure #41594: codimac's login shell is zsh, so a POSIX script ssh hands it as a command string fails there:
+   *   the listing's `..?*` matched nothing and zsh refused it ("no matches found"), and the un-standalone stage that
+   *   blocked every checkout could not be removed by its own removal mode. Every other test's host shell is /bin/sh.
+   */
+  it("removes an un-standalone stage through a zsh login shell, running its script under /bin/sh (#41594)", () => {
+    const zsh = spawnSync("/bin/sh", ["-c", "command -v zsh"], { encoding: "utf8" }).stdout.trim()
+    if (zsh === "") throw new Error("this test needs zsh on PATH: it stands in for codimac's login shell (#41594)")
+    mkdirSync(stage, { recursive: true })
+    writeFileSync(join(stage, ".owned-app-transport-stage"), "owned-app-transport stage v1\n")
+    for (const file of ["bun.lock", "package.json", "tsconfig.json"]) writeFileSync(join(stage, file), "{}\n")
+    mkdirSync(join(stage, "node_modules", "dep"), { recursive: true })
+    writeFileSync(join(stage, "node_modules", "dep", "index.js"), "x\n")
+    mkdirSync(join(stage, "vendor", "lib"), { recursive: true })
+    writeFileSync(join(stage, "vendor", "lib", "a.ts"), "y\n")
+
+    const result = runCleanup(["--remove-existing-stage"], stage, { SHIM_SSH_LOGIN_SHELL: zsh })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain(`owned-app transport: listing for stage removal at ${stage}: 6 files,`)
+    expect(existsSync(stage)).toBe(false)
+    const spawns = lines(sshLog)
+    expect(spawns.length).toBeGreaterThan(0)
+    for (const spawn of spawns) expect(spawn.split("\t").slice(-3, -1), spawn).toEqual(["/bin/sh", "-c"])
+  })
+
   it("lists count and bytes and removes an earlier run's whole stage when runs/ holds only empty dirs", () => {
     mkdirSync(join(stage, "source", "pkg"), { recursive: true })
     mkdirSync(join(stage, "runs", "252110ebd717-cmux"), { recursive: true })
