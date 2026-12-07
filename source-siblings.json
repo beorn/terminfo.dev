@@ -57,16 +57,44 @@
     {
       "name": "@termless/vterm",
       "repository": "beorn/termless",
-      "commit": "545ab534eb03dd84af8e3f4bd87e3d590987502d",
+      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
       "pack": true,
       "directory": "packages/vterm"
     },
     {
+      "name": "@termless/vt100",
+      "repository": "beorn/termless",
+      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
+      "pack": true,
+      "directory": "packages/vt100"
+    },
+    {
+      "name": "@termless/vt220",
+      "repository": "beorn/termless",
+      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
+      "pack": true,
+      "directory": "packages/vt220"
+    },
+    {
       "name": "vterm.js",
       "repository": "beorn/vterm",
-      "commit": "0280cd15c5ea4e6c9cddb90af430bc20600c3ee4",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
       "pack": true,
       "directory": "packages/vterm"
+    },
+    {
+      "name": "vt100.js",
+      "repository": "beorn/vterm",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
+      "pack": true,
+      "directory": "packages/vt100"
+    },
+    {
+      "name": "vt220.js",
+      "repository": "beorn/vterm",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
+      "pack": true,
+      "directory": "packages/vt220"
     }
   ]
 }
