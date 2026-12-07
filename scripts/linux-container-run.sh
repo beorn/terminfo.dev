@@ -1924,8 +1924,12 @@ raw="$run_dir/raw"
   bun install --frozen-lockfile --ignore-scripts &&
   bun scripts/build-cli.ts &&
   mkdir -p "$prep/bundle" &&
+  # playwright-core (an optional dependency of @termless/core) requires chromium-bidi only on its lazy BiDi-over-CDP
+  # path and declares no dependency on it, so this checkout's install never links it there (#41606). Left external, a
+  # run that ever reaches that path fails loudly on the missing module.
   bun build \
     packages/terminfo.dev/dist/terminfo.bundle.mjs \
+    --external chromium-bidi --external 'chromium-bidi/*' \
     --target=bun --outdir "$prep/bundle" &&
   mv "$prep/bundle/terminfo.bundle.js" "$prep/bundle/index.js"
 ) > "$prep/bundle-build.log" 2>&1 || {
