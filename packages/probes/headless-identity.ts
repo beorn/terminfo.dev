@@ -12,6 +12,7 @@ import {
   canonicalRepository,
   siblingBytesMustMatch,
   sourceSibling,
+  TERMINFO_ROOT,
   type SourceSibling,
 } from "./termless-root.ts"
 
@@ -85,7 +86,6 @@ export function verifyAdapterSources(backend: string, runtime: HeadlessProbeRunt
 }
 
 const MODULE_PATH = fileURLToPath(import.meta.url)
-const TERMINFO_ROOT = realpathSync(resolve(dirname(MODULE_PATH), "../.."))
 const VENDOR_ROOT = resolve(TERMINFO_ROOT, "..")
 
 // An owned vterm checkout beside Terminfo, when a seat has one; standalone runs take source siblings (#41708).

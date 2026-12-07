@@ -193,6 +193,26 @@ export function siblingBytesMustMatch(installedDirectory: string, sibling: Sourc
         `Installed ${sibling.name} file ${rel} differs from its ${sibling.pack ? `pack ${sibling.pack.tarball}` : `checkout ${sibling.packageDirectory}`}`,
       )
     }
+    // #41708 (@dev/22 PASS 3156ed41 nit 2): a pack carries built output (dist), which no tree oid names. The
+    // source-siblings action builds inside the sibling checkout and packs that build, so each packed file must still be
+    // the checkout's own file: the pack is then the build of the checkout whose treeOid is recorded. package.json is
+    // exempt, since packing may rewrite it.
+    if (sibling.pack && rel !== "package.json") {
+      let built: Buffer
+      try {
+        built = readFileSync(join(sibling.packageDirectory, rel))
+      } catch (cause) {
+        throw new Error(
+          `${sibling.name} pack file ${rel} is not in its checkout ${sibling.packageDirectory}, so the pack was not built there`,
+          { cause },
+        )
+      }
+      if (createHash("sha256").update(built).digest("hex") !== installed) {
+        throw new Error(
+          `${sibling.name} pack file ${rel} differs from its checkout ${sibling.packageDirectory}, so the pack was not built from that tree`,
+        )
+      }
+    }
   }
 }
 

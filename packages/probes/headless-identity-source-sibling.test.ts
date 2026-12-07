@@ -12,9 +12,9 @@
  */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "vitest"
 
@@ -217,6 +217,47 @@ test("a sibling checkout whose HEAD is not the manifest commit is refused", () =
   expect(body.id).toBeUndefined()
   expect(body.error).toContain(fixture.engineCommit)
   expect(body.error).toContain("1".repeat(40))
+})
+
+/**
+ * Add a built file (as `bun run build` writes dist/) to the engine's pack and its installed copy; with `inCheckout`, also
+ * leave it in the sibling checkout where the action built it, git-ignored as dist/ is upstream.
+ */
+function addBuiltFile(f: SiblingFixture, rel: string, content: string, inCheckout: boolean): void {
+  const packed = join(f.root, ".ci-siblings", "0-packed")
+  const tgz = join(
+    packed,
+    readdirSync(packed).find((name) => name.endsWith(".tgz"))!,
+  )
+  const stage = mkdtempSync(join(f.root, "restage-"))
+  run(stage, "tar", "-xzf", tgz)
+  mkdirSync(dirname(join(stage, "package", rel)), { recursive: true })
+  writeFileSync(join(stage, "package", rel), content)
+  run(stage, "tar", "-czf", tgz, "package")
+  mkdirSync(dirname(join(f.root, "node_modules", ENGINE, rel)), { recursive: true })
+  writeFileSync(join(f.root, "node_modules", ENGINE, rel), content)
+  if (inCheckout) {
+    const checkout = join(f.root, ".ci-siblings", "0")
+    writeFileSync(join(checkout, ".git", "info", "exclude"), "dist/\n")
+    mkdirSync(dirname(join(checkout, "packages", "vt100", rel)), { recursive: true })
+    writeFileSync(join(checkout, "packages", "vt100", rel), content)
+  }
+}
+
+test("a pack's built output that its sibling checkout holds is accepted, and the tree oid stays the source's", () => {
+  fixture = siblingFixture()
+  addBuiltFile(fixture, "dist/index.mjs", "export const engine = 'built'\n", true)
+  const body = identity(fixture)
+  expect(body.error).toBeUndefined()
+  expect(body.id?.integrity).toMatchObject({ treeOid: fixture.engineTree, cleanTree: true })
+})
+
+test("a pack file its sibling checkout does not hold is refused: the pack was not built there", () => {
+  fixture = siblingFixture()
+  addBuiltFile(fixture, "dist/index.mjs", "export const engine = 'built elsewhere'\n", false)
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toContain("vt100.js pack file dist/index.mjs is not in its checkout")
 })
 
 test("installed bytes that differ from the recorded pack are refused", () => {
