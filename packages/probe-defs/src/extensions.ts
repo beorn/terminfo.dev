@@ -277,6 +277,11 @@ export function hasAuditedOscInterfaceAbsence(
         // so each audited absence holds.
         (identity.engineVersion === "0.15.0" &&
           identity.integrity.treeOid === "077db6829a322150b5ec197eec028b7ec6f01791") ||
+        // #41591: 0.16.0 changes only tab stops over 0.15.0. vterm.js's own tab-stop code moved, unchanged, to the
+        // repository's shared/tab-stops.ts; HTS/TBC were already honoured. No OSC path changed, so each audited
+        // absence holds. The tree covers packages/vterm only, not shared/ (named on #41591).
+        (identity.engineVersion === "0.16.0" &&
+          identity.integrity.treeOid === "3626701d45583fd422546e8eedbe6147d61a999c") ||
         (identity.engineVersion === "0.13.1" &&
           (identity.integrity.treeOid === "3d58d29a8265aafd928e0736dde6723e2bac2007" ||
             identity.integrity.treeOid === "656da900d83e7c41af13b7ca679f8e1e31481537")) ||
@@ -335,7 +340,11 @@ export function hasAuditedOscInterfaceAbsence(
     (identity.engineVersion === "0.15.0" &&
       // #38966: the vt100 and vt220 package trees only. Their src is identical to 0.14.0 (README and version
       // changed), so the audited absence carries over. vterm.js 0.15.0 changed screen.ts and is not re-read here.
-      (tree === "506d9de4a8dc144d72c99cbef2333abd64fd1b54" || tree === "2f873a308a3751f7c021580ec3b97b6340113416"))
+      (tree === "506d9de4a8dc144d72c99cbef2333abd64fd1b54" || tree === "2f873a308a3751f7c021580ec3b97b6340113416")) ||
+    (identity.engineVersion === "0.16.0" &&
+      // #41591: the vt100 and vt220 package trees only. 0.16.0 adds HTS/TBC tab stops (and vt220's snapshot v2
+      // tabStops) and touches no OSC or image surface, so the audited absence carries over. vterm.js is not re-read.
+      (tree === "c091ab1d825649c02314320a47f9a796e57e1eed" || tree === "723ec7e65bf02c3dad97cf03c57aed097676d9a1"))
   )
 }
 
@@ -10794,7 +10803,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
             ctx.runtimeIdentity?.engineVersion === "0.13.2" ||
             ctx.runtimeIdentity?.engineVersion === "0.14.0" ||
             // #38966: vt100 and vt220 0.15.0 change only README and version over 0.14.0 (identical src).
-            ctx.runtimeIdentity?.engineVersion === "0.15.0"
+            ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
+            // #41591: 0.16.0 adds only HTS/TBC tab stops; no DECSACE state or reader.
+            ctx.runtimeIdentity?.engineVersion === "0.16.0"
             ? declaredUntestableResult(
                 `${ctx.backendName} exposes no DECSACE extent state or effect reader through its public Screen API.`,
                 { backend: ctx.backendName, engineVersion: ctx.runtimeIdentity.engineVersion },

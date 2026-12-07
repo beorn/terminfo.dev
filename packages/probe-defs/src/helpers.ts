@@ -1822,7 +1822,9 @@ export function sgrProbe(
                 ctx.runtimeIdentity?.engineVersion === "0.13.2" ||
                 ctx.runtimeIdentity?.engineVersion === "0.14.0" ||
                 // #38966: vt100 and vt220 0.15.0 src is identical to 0.14.0.
-                ctx.runtimeIdentity?.engineVersion === "0.15.0") &&
+                ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
+                // #41591: 0.16.0 adds only HTS/TBC tab stops; SGR parsing is unchanged.
+                ctx.runtimeIdentity?.engineVersion === "0.16.0") &&
               cell.underline === false &&
               styleControl.char === "D" &&
               styleControl.underline === false

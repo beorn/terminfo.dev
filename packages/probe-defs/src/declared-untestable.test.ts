@@ -75,6 +75,21 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
     }),
   ).toBe(true)
   expect(matches({ ...identity, engineVersion: "0.15.0" })).toBe(false)
+  // #41591: 0.16.0 joins at its own tree only.
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: { ...identity.integrity, treeOid: "3626701d45583fd422546e8eedbe6147d61a999c" },
+    }),
+  ).toBe(true)
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: { ...identity.integrity, treeOid: "077db6829a322150b5ec197eec028b7ec6f01791" },
+    }),
+  ).toBe(false)
   expect(matches({ ...identity, engineVersion: "0.13.2" })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, treeOid: "f".repeat(40) } })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, cleanTree: false } })).toBe(false)
