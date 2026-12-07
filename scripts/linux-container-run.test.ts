@@ -1176,7 +1176,7 @@ describe("explicit Linux image selection", () => {
   it.runIf(OWNED_LAYOUT).each(["alacritty-visual-default-image", "kitty-visual-current-image"])(
     "%s gives different frozen bundles different image tags",
     (attribute) => {
-      const codeRoot = fileURLToPath(new URL("../../../", import.meta.url))
+      const codeRoot = fileURLToPath(new URL("../", import.meta.url))
       const nixEnv = { ...process.env, XDG_CACHE_HOME: join(dir, "nix-cache") }
       const tags = ["first", "second"].map((bytes) => {
         const bundle = join(dir, bytes)
@@ -1214,10 +1214,10 @@ describe("explicit Linux image selection", () => {
   // reference may choose the immutable ID used by the host receipt and create.
   it("selects the frozen producer image when the old preset alias also resolves", () => {
     const root = join(dir, "code")
-    const scripts = join(root, "vendor/terminfo.dev/scripts")
-    const dist = join(root, "vendor/terminfo.dev/packages/terminfo.dev/dist")
-    const cliBin = join(root, "vendor/terminfo.dev/packages/terminfo.dev/bin")
-    const source = join(root, "vendor/terminfo.dev/packages/terminfo.dev/src")
+    const scripts = join(root, "scripts")
+    const dist = join(root, "packages/terminfo.dev/dist")
+    const cliBin = join(root, "packages/terminfo.dev/bin")
+    const source = join(root, "packages/terminfo.dev/src")
     const bins = join(dir, "bin")
     const output = join(dir, "runs")
     const calls = join(dir, "calls.log")
@@ -1284,9 +1284,9 @@ describe("explicit Linux image selection", () => {
       )
     }
     const doubles: Record<string, string> = {
-      "@in": `if [[ "$2 $3" == "bun build" ]]; then
+      bun: `if [[ "$1" == build ]]; then
   while [[ "$1" != --outdir ]]; do shift; done
-  cp "$FIXTURE_ROOT/vendor/terminfo.dev/packages/terminfo.dev/dist/terminfo.bundle.mjs" "$2/terminfo.bundle.js"
+  cp "$FIXTURE_ROOT/packages/terminfo.dev/dist/terminfo.bundle.mjs" "$2/terminfo.bundle.js"
 fi`,
       git: `case "$*" in *rev-parse*) echo '${revision}';; *status*) ;; *) exit 81;; esac`,
       nix: `case "$1" in
@@ -1297,9 +1297,9 @@ fi`,
        "$TERMINFO_LINUX_RUNNER_SHA256" == sha256-fixture-bundle &&
        "$4" == "$(cat "$FIXTURE_HOME/build-attribute")" &&
        "$4" == '.#kitty-visual-current-image' ]]
-    cmp "$TERMINFO_LINUX_RUNNER_DIR/index.js" "$FIXTURE_ROOT/vendor/terminfo.dev/packages/terminfo.dev/dist/terminfo.bundle.mjs"
-    cmp "$TERMINFO_LINUX_RUNNER_DIR/linux-notify-recorder.ts" "$FIXTURE_ROOT/vendor/terminfo.dev/packages/terminfo.dev/src/linux-notify-recorder.ts"
-    cmp "$TERMINFO_LINUX_RUNNER_DIR/linux-subreaper-exec.ts" "$FIXTURE_ROOT/vendor/terminfo.dev/packages/terminfo.dev/src/linux-subreaper-exec.ts"
+    cmp "$TERMINFO_LINUX_RUNNER_DIR/index.js" "$FIXTURE_ROOT/packages/terminfo.dev/dist/terminfo.bundle.mjs"
+    cmp "$TERMINFO_LINUX_RUNNER_DIR/linux-notify-recorder.ts" "$FIXTURE_ROOT/packages/terminfo.dev/src/linux-notify-recorder.ts"
+    cmp "$TERMINFO_LINUX_RUNNER_DIR/linux-subreaper-exec.ts" "$FIXTURE_ROOT/packages/terminfo.dev/src/linux-subreaper-exec.ts"
     echo '${freshReference}';;
   build)
     printf '%s' "$TERMINFO_LINUX_RUNNER_DIR" > "$FIXTURE_HOME/build-runner-dir"
@@ -1386,25 +1386,47 @@ esac`,
 
 /** The real launcher must stop after a failed frozen dependency prerequisite, even inside its checked group. */
 describe("Linux runner prerequisite failure", () => {
+  // #41606: the run builds from the Terminfo checkout itself; a superproject's flake must never stand in for it.
+  it("refuses a Terminfo checkout without its own flake.lock, naming the Terminfo root", () => {
+    const root = join(dir, "code")
+    const scripts = join(root, "scripts")
+    mkdirSync(scripts, { recursive: true })
+    writeFileSync(join(root, "flake.nix"), "{}")
+    writeFileSync(join(root, "bun.lock"), "{}")
+    const fixtureLauncher = join(scripts, "linux-container-run.sh")
+    copyFileSync(launcher, fixtureLauncher)
+    const output = join(dir, "runs")
+    const result = spawnSync("bash", [fixtureLauncher, "--target", "xterm", "--clipboard-profile", "default", output], {
+      encoding: "utf8",
+      timeout: 5_000,
+    })
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain(
+      `Expected the Terminfo checkout root ${realpathSync(root)} to hold flake.nix, flake.lock and bun.lock`,
+    )
+    expect(existsSync(output)).toBe(false)
+  })
+
   it("retains the failed install and never invokes CLI build, Nix or Docker afterwards", () => {
     const root = join(dir, "code")
-    const scripts = join(root, "vendor/terminfo.dev/scripts")
+    const scripts = join(root, "scripts")
     const bins = join(dir, "bin")
     const output = join(dir, "runs")
     const calls = join(dir, "calls.log")
     mkdirSync(scripts, { recursive: true })
     mkdirSync(bins)
     writeFileSync(join(root, "flake.nix"), "{}")
+    writeFileSync(join(root, "flake.lock"), "{}")
     writeFileSync(join(root, "bun.lock"), "{}")
     const fixtureLauncher = join(scripts, "linux-container-run.sh")
     copyFileSync(launcher, fixtureLauncher)
-    for (const name of ["@in", "nix", "docker"]) {
+    for (const name of ["bun", "nix", "docker"]) {
       const path = join(bins, name)
       writeFileSync(
         path,
         `#!/usr/bin/env bash
 printf '%s %s\n' "$(basename "$0")" "$*" >> "$CALL_LOG"
-if [[ "$1 $2 $3" == "-- bun install" ]]; then
+if [[ "$1" == install ]]; then
   echo "fixture frozen install failed (exit 41)" >&2
   exit 41
 fi
@@ -1430,9 +1452,7 @@ exit 0
     expect(readFileSync(join(output, run[0]!, "prep/bundle-build.log"), "utf8")).toContain(
       "fixture frozen install failed (exit 41)",
     )
-    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
-      "@in -- bun install --frozen-lockfile --ignore-scripts",
-    ])
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(["bun install --frozen-lockfile --ignore-scripts"])
     expect(existsSync(join(output, run[0]!, "prep/bundle"))).toBe(false)
     expect(existsSync(join(output, run[0]!, "prep/nix-build.log"))).toBe(false)
     expect(existsSync(join(output, run[0]!, "raw/run-receipt.json"))).toBe(false)
