@@ -235,9 +235,35 @@ function installedFiles(directory: string, prefix = ""): string[] {
   return out.sort()
 }
 
+/** bun install writes this into a copy it extracted from a tarball: the sha512 integrity of that tarball. */
+const BUN_TAG = ".bun-tag"
+
+/**
+ * #41708: the action restores bun.lock after its install, so the install's own .bun-tag is what names the tarball it came
+ * from. It must be this pack's integrity; it is then left out of the per-file match, being Bun's file and not the pack's.
+ */
+function bunTagMustNamePack(installedDirectory: string, name: string, tarball: string): void {
+  let tag: string
+  try {
+    tag = readFileSync(join(installedDirectory, BUN_TAG), "utf8").trim()
+  } catch (cause) {
+    throw new Error(
+      `Installed ${name} has no ${BUN_TAG} at ${installedDirectory}, so nothing says bun installed it from ${tarball}`,
+      {
+        cause,
+      },
+    )
+  }
+  const expected = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`
+  if (tag !== expected) {
+    throw new Error(`Installed ${name} ${BUN_TAG} records ${tag}, not ${expected} of its pack ${tarball}`)
+  }
+}
+
 /** Every file the install holds must be the same bytes as the sibling's tarball (packed) or its checkout (unpacked). */
 export function siblingBytesMustMatch(installedDirectory: string, sibling: SourceSibling): void {
-  const files = installedFiles(installedDirectory)
+  if (sibling.pack) bunTagMustNamePack(installedDirectory, sibling.name, sibling.pack.tarball)
+  const files = installedFiles(installedDirectory).filter((rel) => !(sibling.pack && rel === BUN_TAG))
   if (files.length === 0) throw new Error(`Installed ${sibling.name} at ${installedDirectory} has no files to bind`)
   for (const rel of files) {
     const installed = createHash("sha256")

@@ -110,6 +110,7 @@ function siblingFixture({ engineOrigin = "https://github.com/beorn/vterm.git" } 
     rmSync(stage, { recursive: true, force: true })
     tarballs.push(tgz)
     cpSync(directory, join(root, "node_modules", sibling.name), { recursive: true })
+    bunTag(join(root, "node_modules", sibling.name), tgz)
   })
   // The action restores the committed bun.lock and package.json after its install, so the file: overrides that named each
   // tarball are gone by the time anything reads them: the fixture leaves the lock as CI does (#41708).
@@ -222,6 +223,14 @@ test("a sibling checkout whose HEAD is not the manifest commit is refused", () =
   expect(body.error).toContain("1".repeat(40))
 })
 
+/** As `bun install` does for a tarball: .bun-tag in the installed copy holds the sha512 integrity of the tarball it came from. */
+function bunTag(installed: string, tgz: string): void {
+  writeFileSync(
+    join(installed, ".bun-tag"),
+    `sha512-${createHash("sha512").update(readFileSync(tgz)).digest("base64")}`,
+  )
+}
+
 /**
  * Add a built file (as `bun run build` writes dist/) to the engine's pack and its installed copy; with `inCheckout`, also
  * leave it in the sibling checkout where the action built it, git-ignored as dist/ is upstream.
@@ -245,7 +254,8 @@ function addBuiltFile(f: SiblingFixture, rel: string, content: string, inCheckou
     mkdirSync(dirname(join(checkout, "packages", "vt100", rel)), { recursive: true })
     writeFileSync(join(checkout, "packages", "vt100", rel), content)
   }
-  // The rebuilt pack is receipted again, as the CI step after the action would.
+  // The rebuilt pack is installed and receipted again, as bun install and the CI step after the action would.
+  bunTag(join(f.root, "node_modules", ENGINE), tgz)
   writeBuildReceipts(f.root)
 }
 
@@ -257,6 +267,23 @@ test("a pack directory holding two tarballs is refused: which one was installed 
   const body = identity(fixture)
   expect(body.id).toBeUndefined()
   expect(body.error).toContain(`vt100.js is packed, but ${packed} holds 2 tarballs`)
+})
+
+test("an install whose .bun-tag names another tarball is refused: it was not installed from this pack", () => {
+  fixture = siblingFixture()
+  writeFileSync(join(fixture.root, "node_modules", ENGINE, ".bun-tag"), `sha512-${"A".repeat(86)}==`)
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toContain(`Installed ${ENGINE} .bun-tag records sha512-${"A".repeat(86)}==`)
+})
+
+test("an install without .bun-tag is refused: nothing says which tarball bun installed", () => {
+  fixture = siblingFixture()
+  // raw-delete-allow: the tag is inside this test's own mkdtemp fixture
+  rmSync(join(fixture.root, "node_modules", ENGINE, ".bun-tag"))
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toContain(`Installed ${ENGINE} has no .bun-tag`)
 })
 
 test("a pack without a build receipt is refused by name: a hand-made .ci-siblings is not graded", () => {
