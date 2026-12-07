@@ -168,12 +168,18 @@ test("#38933: the open carries this run's marker, and a running cmux or a malfor
   // The refusal restores the operator's config: our line never outlives a launch that did not happen.
   expect(readFileSync(running.configPath, "utf8")).toBe(OPERATOR_CONFIG)
 
-  const malformed = fixture(OPERATOR_CONFIG)
-  await expect(launchCmuxInitialCommand({ ...baseOpts(malformed), runId: "workflow-123" }, deps({}))).rejects.toThrow(
-    "cmux clean-launch marker: no receipt run id",
-  )
-  expect(readFileSync(malformed.configPath, "utf8")).toBe(OPERATOR_CONFIG)
-  expect(existsSync(malformed.commandPath)).toBe(false)
+  // A malformed id and an empty one (the hosted step passes `?? ""` when TERMINFO_LAUNCH_RUN_ID is unset) both refuse
+  // before any open, any config write or any command file.
+  for (const runId of ["workflow-123", ""]) {
+    const malformed = fixture(OPERATOR_CONFIG)
+    let openedMalformed = false
+    await expect(
+      launchCmuxInitialCommand({ ...baseOpts(malformed), runId }, deps({ openApp: () => (openedMalformed = true) })),
+    ).rejects.toThrow("cmux clean-launch marker: no receipt run id")
+    expect(openedMalformed, JSON.stringify(runId)).toBe(false)
+    expect(readFileSync(malformed.configPath, "utf8")).toBe(OPERATOR_CONFIG)
+    expect(existsSync(malformed.commandPath)).toBe(false)
+  }
 })
 
 test("a key whose command file is gone is refused by name and left in place, whatever its file name (34302 finding 2, @cto 7a21b97a)", async () => {
