@@ -11,7 +11,7 @@
  * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  */
-import { basename, dirname, join, relative } from "node:path"
+import { basename, dirname, isAbsolute, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync, spawnSync } from "node:child_process"
 import * as childProcesses from "node:child_process"
@@ -153,6 +153,41 @@ it("refuses repository output before creating any directory", async () => {
   }
 })
 
+// 41607: vi.spyOn replaces the one module-wide collectHeadlessRuns, so a pass that outlives its
+// row (a timeout) calls the NEXT row's mock — whose "remove" branch deletes that row's own suite
+// input. Each foreign-attempt row's mock therefore answers only output under its own directory.
+function assertOwnRowOutput(row: string, directory: string, output: string): void {
+  const inside = relative(directory, output)
+  if (inside.startsWith("..") || isAbsolute(inside)) {
+    throw new Error(
+      `row "${row}": collector called for ${output}, outside this row's ${directory}; an earlier row's pass outlived its row`,
+    )
+  }
+}
+
+it("refuses a leaked earlier row's collector call by name and leaves the next row's input intact", async () => {
+  const earlier = mkdtempSync(join(tmpdir(), "terminfo-development-pass-"))
+  const next = mkdtempSync(join(tmpdir(), "terminfo-development-pass-"))
+  const nextInput = join(next, "suite-input.ts")
+  writeFileSync(nextInput, "next row's private suite input")
+  // The next row's mock, shaped like the "remove" row: it deletes its own input once it runs.
+  const nextRowCollector = async (output: string) => {
+    assertOwnRowOutput("matching-suite after remove", next, output)
+    rmSync(nextInput)
+  }
+  try {
+    await expect(nextRowCollector(join(earlier, "first-pass"))).rejects.toThrow(
+      `row "matching-suite after remove": collector called for ${join(earlier, "first-pass")}, outside this row's ${next}`,
+    )
+    expect(readFileSync(nextInput, "utf8")).toBe("next row's private suite input")
+    await nextRowCollector(join(next, "first-pass"))
+    expect(existsSync(nextInput)).toBe(false)
+  } finally {
+    rmSync(earlier, { recursive: true, force: true })
+    rmSync(next, { recursive: true, force: true })
+  }
+})
+
 // The census-only cases cannot prove that collection preserves its shared owner's resource error.
 it("propagates an unsupported catalog kind from the census owner before dispatch", async () => {
   const terminals = { ...catalog.loadTerminals(CONTENT) }
@@ -281,6 +316,7 @@ it.each([
       .spyOn(headless, "collectHeadlessRuns")
       .mockImplementation(async (_selectors, output, initializations) => {
         if (!output) throw new Error("collection requires a private output directory")
+        assertOwnRowOutput(`${suite}-suite after ${inputChange}`, directory, output)
         mkdirSync(output, { recursive: true })
         const raw = join(output, "xtermjs.json")
         writeFileSync(raw, bytes)
