@@ -118,8 +118,8 @@ export function sourceSibling(packageName: string, root: string = TERMINFO_ROOT)
   const sibling = locateSibling(packageName, root)
   if (sibling?.pack === undefined) return sibling
   // #41708 (@cto f3273225): the pack's dist/ is git-ignored, so cleanTree cannot see a stale or foreign build in a
-  // reused checkout. Only a pack the CI job receipted right after the source-siblings action built it is accepted;
-  // a hand-made seat-local .ci-siblings has no receipt and is refused by name.
+  // reused checkout. Only a pack with a matching receipt is accepted, so an accidental stale or hand-built pack is
+  // refused by name. This guards against accident, not a hostile seat: anyone can run the receipt script (@cto a5714ffc).
   const receiptPath = join(dirname(sibling.pack.tarball), BUILD_RECEIPT)
   let recorded: unknown
   try {
