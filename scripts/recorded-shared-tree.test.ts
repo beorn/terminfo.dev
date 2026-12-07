@@ -60,3 +60,20 @@ test("a recorded sharedTreeOid is kept as recorded, and a malformed one is refus
   expect(read(null)).toBeNull()
   expect(() => read("1d91d20d")).toThrow("sharedTreeOid must be a 40-hex tree oid or null")
 })
+
+test("a source sibling's recorded pack is kept as recorded, and a malformed one is refused (#41708)", () => {
+  const name = "vterm-0.15.0-linux-1d0d07b8-2821-4fe8-9a58-07e50f7a6ae3.json"
+  const raw = JSON.parse(readFileSync(join(CONTENT, "probes-libs", name), "utf8")) as {
+    runtimeIdentity: { integrity: Record<string, unknown> }
+  }
+  const read = (pack: unknown) => {
+    raw.runtimeIdentity.integrity.pack = pack
+    const run = parseStored("probes-libs", name, JSON.stringify(raw))
+    const id = run.runtimeIdentity
+    return id?.kind === "js" && id.integrity.kind === "source" ? id.integrity.pack : "not a source identity"
+  }
+  const pack = { directory: "packages/vterm", sha256: "a".repeat(64) }
+  expect(read(pack)).toEqual(pack)
+  expect(() => read({ directory: "packages/vterm", sha256: "abc" })).toThrow("pack.sha256 must be SHA256")
+  expect(() => read("packages/vterm")).toThrow("pack must be an object")
+})

@@ -4,8 +4,10 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { readFileSync, realpathSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import { createHash } from "node:crypto"
+import { readFileSync, readdirSync, realpathSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -64,4 +66,170 @@ export function owningCheckout(adapterPath: string, packageName: string): string
     )
   }
   return checkout
+}
+
+/** The standalone Terminfo checkout this module belongs to: source-siblings.json, bun.lock and .ci-siblings/ live here. */
+export const TERMINFO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), "../.."))
+
+/**
+ * One spelling for a GitHub origin (@cto d693b9dc): https://github.com/<o>/<r>, with or without .git or a trailing
+ * slash, records as git@github.com:<o>/<r>.git, the form every committed record and declaration carries. The source-
+ * siblings action clones over https. Any other origin passes through unchanged and so matches no declaration.
+ */
+export function canonicalRepository(origin: string): string {
+  const https = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(origin)
+  return https ? `git@github.com:${https[1]}/${https[2]}.git` : origin
+}
+
+/** A package installed from a public sibling commit that source-siblings.json names (#41708, @cto b23c6be4). */
+export interface SourceSibling {
+  readonly name: string
+  /** The manifest commit, which is also the checkout's HEAD. */
+  readonly commit: string
+  /** The package's directory inside its repository, as the manifest names it. */
+  readonly directory: string
+  /** The `.ci-siblings/<n>` clone the source-siblings action made at that commit. */
+  readonly checkout: string
+  readonly packageDirectory: string
+  /** The packed tarball the install came from, when the manifest packs the sibling. */
+  readonly pack?: { readonly tarball: string; readonly sha256: string }
+}
+
+function readManifest(root: string): unknown[] {
+  let manifest: unknown
+  try {
+    manifest = JSON.parse(readFileSync(join(root, "source-siblings.json"), "utf8"))
+  } catch (error) {
+    if (record(error) && error.code === "ENOENT") return []
+    throw error
+  }
+  if (!record(manifest) || !Array.isArray(manifest.siblings)) {
+    throw new Error(`${join(root, "source-siblings.json")} has no siblings list`)
+  }
+  return manifest.siblings
+}
+
+function lockOverride(root: string, name: string): string | undefined {
+  const lock: unknown = Bun.JSONC.parse(readFileSync(join(root, "bun.lock"), "utf8"))
+  const override = record(lock) && record(lock.overrides) ? lock.overrides[name] : undefined
+  return typeof override === "string" ? override : undefined
+}
+
+/**
+ * The sibling source-siblings.json names for `packageName`, checked against what the source-siblings action leaves:
+ * `.ci-siblings/<index>` at the manifest commit, and for a packed sibling the one tarball under
+ * `.ci-siblings/<index>-packed/` that bun.lock's override installs. Undefined when the manifest does not name it.
+ */
+export function sourceSibling(packageName: string, root: string = TERMINFO_ROOT): SourceSibling | undefined {
+  const siblings = readManifest(root)
+  const index = siblings.findIndex((entry) => record(entry) && entry.name === packageName)
+  if (index < 0) return undefined
+  const entry = siblings[index] as Record<string, unknown>
+  const commit = entry.commit
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(`source-siblings.json names ${packageName} without a 40-hex commit`)
+  }
+  const directory = typeof entry.directory === "string" ? entry.directory.replace(/\/$/, "") : "."
+  const checkout = join(root, ".ci-siblings", String(index))
+  let head: string
+  try {
+    head = git(checkout, "rev-parse", "HEAD")
+  } catch (cause) {
+    throw new Error(
+      `source-siblings.json names ${packageName}, but ${checkout} is not its checkout; install it with the source-siblings action`,
+      { cause },
+    )
+  }
+  if (head !== commit) {
+    throw new Error(
+      `source sibling ${packageName} checkout ${checkout} is at ${head}, not the manifest commit ${commit}`,
+    )
+  }
+  const packageDirectory = join(checkout, directory)
+  if (entry.pack !== true) return { name: packageName, commit, directory, checkout, packageDirectory }
+  const override = lockOverride(root, packageName)
+  const packDirectory = join(root, ".ci-siblings", `${index}-packed`)
+  const tarball = override?.startsWith("file:") ? resolve(root, override.slice("file:".length)) : undefined
+  if (tarball === undefined || dirname(tarball) !== packDirectory || !tarball.endsWith(".tgz")) {
+    throw new Error(
+      `source sibling ${packageName} is packed, but bun.lock's override ${JSON.stringify(override)} is not a tarball in ${packDirectory}`,
+    )
+  }
+  const sha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex")
+  return { name: packageName, commit, directory, checkout, packageDirectory, pack: { tarball, sha256 } }
+}
+
+function installedFiles(directory: string, prefix = ""): string[] {
+  const out: string[] = []
+  for (const entry of readdirSync(join(directory, prefix), { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) out.push(...installedFiles(directory, rel))
+    else if (entry.isFile()) out.push(rel)
+  }
+  return out.sort()
+}
+
+/** Every file the install holds must be the same bytes as the sibling's tarball (packed) or its checkout (unpacked). */
+export function siblingBytesMustMatch(installedDirectory: string, sibling: SourceSibling): void {
+  const files = installedFiles(installedDirectory)
+  if (files.length === 0) throw new Error(`Installed ${sibling.name} at ${installedDirectory} has no files to bind`)
+  for (const rel of files) {
+    const installed = createHash("sha256")
+      .update(readFileSync(join(installedDirectory, rel)))
+      .digest("hex")
+    let source: Buffer
+    try {
+      source = sibling.pack
+        ? execFileSync("tar", ["-xzOf", sibling.pack.tarball, `package/${rel}`], { maxBuffer: 1 << 28 })
+        : readFileSync(join(sibling.packageDirectory, rel))
+    } catch (cause) {
+      throw new Error(`Installed ${sibling.name} file ${rel} is not in its ${sibling.pack ? "pack" : "checkout"}`, {
+        cause,
+      })
+    }
+    if (createHash("sha256").update(source).digest("hex") !== installed) {
+      throw new Error(
+        `Installed ${sibling.name} file ${rel} differs from its ${sibling.pack ? `pack ${sibling.pack.tarball}` : `checkout ${sibling.packageDirectory}`}`,
+      )
+    }
+  }
+}
+
+/** Where an adapter's source lives: its tracking checkout, or the manifest sibling an installed copy came from. */
+export interface AdapterSource {
+  readonly checkout: string
+  /** The package's directory in `checkout`. */
+  readonly packageDirectory: string
+  /** Where the loaded package sits: `packageDirectory` itself, or a source sibling's installed copy. */
+  readonly installedDirectory: string
+  readonly sibling?: SourceSibling
+}
+
+/**
+ * An installed copy under Terminfo's node_modules is accepted only as a source-siblings.json sibling whose bytes match
+ * its pack or checkout; anything else installed there is refused by name. Outside node_modules the adapter must belong
+ * to the Git checkout that tracks it (owningCheckout).
+ */
+export function adapterSource(adapterPath: string, packageName: string, root: string = TERMINFO_ROOT): AdapterSource {
+  const path = realpathSync(adapterPath)
+  const directory = packageDirectory(path, packageName)
+  const rel = relative(join(root, "node_modules"), directory)
+  if (rel.startsWith("..") || rel.startsWith("/")) {
+    const checkout = owningCheckout(path, packageName)
+    return { checkout, packageDirectory: directory, installedDirectory: directory }
+  }
+  const sibling = sourceSibling(packageName, root)
+  if (!sibling) {
+    throw new Error(
+      `Termless adapter ${packageName} is an installed copy at ${directory} that source-siblings.json does not name; name its public commit there, or install the owned Termless source workspace`,
+    )
+  }
+  siblingBytesMustMatch(directory, sibling)
+  return {
+    checkout: sibling.checkout,
+    packageDirectory: sibling.packageDirectory,
+    installedDirectory: directory,
+    sibling,
+  }
 }

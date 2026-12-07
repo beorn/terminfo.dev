@@ -53,8 +53,15 @@ function identityFixture({ termlessSubdir = join("vendor", "termless") }: { term
     symlinkSync(adapter, join(root, "node_modules", "@termless", name), "dir")
     overrides[`${name}.js`] = `file:vendor/vterm/packages/${name}`
   }
-  writeFileSync(join(root, "bun.lock"), JSON.stringify({ packages: overrides, overrides }))
-  writeFileSync(join(root, "flake.lock"), "{}\n")
+  // Terminfo is standalone: its own bun.lock and flake.lock, with file: overrides relative to its root (#41708).
+  const terminfoOverrides = Object.fromEntries(
+    Object.entries(overrides).map(([name, path]) => [name, path.replace("file:vendor/", "file:../")]),
+  )
+  writeFileSync(
+    join(root, "vendor", "terminfo.dev", "bun.lock"),
+    JSON.stringify({ packages: terminfoOverrides, overrides: terminfoOverrides }),
+  )
+  writeFileSync(join(root, "vendor", "terminfo.dev", "flake.lock"), "{}\n")
   const kittyAdapter = join(termless, "packages", "kitty")
   mkdirSync(join(kittyAdapter, "src"), { recursive: true })
   writeFileSync(
@@ -234,12 +241,12 @@ for (const [name, pkg] of [
   test.each(["file:", "workspace:*"])(`a locally linked ${name}.js engine via %s binds source bytes`, (protocol) => {
     if (protocol === "workspace:*") {
       // Real workspace lock shape from 30871; the installed copy still has independent bytes.
-      const lockPath = join(fixture.root, "bun.lock")
+      const lockPath = join(fixture.root, "vendor", "terminfo.dev", "bun.lock")
       writeFileSync(
         lockPath,
         JSON.stringify({
           overrides: { [`${name}.js`]: protocol },
-          packages: { [`${name}.js`]: [`${name}.js@workspace:vendor/vterm/packages/${name}`] },
+          packages: { [`${name}.js`]: [`${name}.js@workspace:../vterm/packages/${name}`] },
         }),
       )
     }

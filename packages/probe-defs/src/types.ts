@@ -1220,6 +1220,8 @@ export type EngineIntegrity =
       sharedTreeOid?: string | null
       /** Neither the package directory nor shared/ has uncommitted changes. */
       cleanTree: boolean
+      /** A source-siblings.json sibling's packed install: provenance beside the content key, never matched (#41708). */
+      pack?: { directory: string; sha256: string }
     }
 
 interface HeadlessRuntimeBase {

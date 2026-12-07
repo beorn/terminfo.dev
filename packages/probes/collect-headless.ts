@@ -38,7 +38,7 @@ import { unauditedAdapterSourceDiagnostic } from "../probe-defs/src/helpers.ts"
 import { loadFeatures } from "../catalog/src/index.ts"
 import { collectBatch, errorMessage, finalizeHeadlessAttempt } from "./headless-batch.ts"
 import { HEADLESS_TERMINAL, declaredHostInputs } from "./headless-terminal.ts"
-import { owningCheckout } from "./termless-root.ts"
+import { adapterSource } from "./termless-root.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 // One engine's whole suite. Kitty needs about 110-125 s at nice 10 under host load (31693), so 120 s killed it at
@@ -204,8 +204,9 @@ async function collectOne(name: string, directory: string): Promise<string> {
     } catch (cause) {
       throw new Error(`${name} requires installed ${entry.package} in the owned source workspace`, { cause })
     }
-    // The loaded adapter must belong to the checkout that tracks it; the call refuses otherwise.
-    owningCheckout(adapterPath, entry.package)
+    // The loaded adapter must belong to the checkout that tracks it, or be a source-siblings.json sibling whose bytes
+    // match its pack; the call refuses otherwise.
+    adapterSource(adapterPath, entry.package)
     const mod: unknown = await import(pathToFileURL(adapterPath).href)
     if (!record(mod) || typeof mod.resolve !== "function") {
       throw new Error(`${entry.package} does not export resolve()`)

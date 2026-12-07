@@ -546,6 +546,18 @@ function parseRuntimeIdentity(
     if (typeof value !== "boolean") fail(path, "runtimeIdentity.integrity.cleanTree must be boolean")
     return value
   }
+  // #41708: a source-siblings.json sibling's packed install, recorded beside the content key and never matched.
+  const pack = (integrity: Record<string, unknown>): { pack?: { directory: string; sha256: string } } => {
+    if (!("pack" in integrity)) return {}
+    const recorded = integrity.pack
+    if (!object(recorded)) fail(path, "runtimeIdentity.integrity.pack must be an object")
+    return {
+      pack: {
+        directory: asString(recorded.directory, path, "runtimeIdentity.integrity.pack.directory"),
+        sha256: sha256(recorded.sha256, "runtimeIdentity.integrity.pack.sha256"),
+      },
+    }
+  }
   if (value.kind === "js") {
     if (!object(value.integrity)) fail(path, "runtimeIdentity.integrity is missing")
     const integrity =
@@ -562,6 +574,7 @@ function parseRuntimeIdentity(
               treeOid: asString(value.integrity.treeOid, path, "runtimeIdentity.integrity.treeOid"),
               ...sharedTreeOid(value.integrity, path),
               cleanTree: cleanTree(value.integrity.cleanTree),
+              ...pack(value.integrity),
             }
           : fail(path, "runtimeIdentity.integrity.kind must be registry or source")
     if (integrity.kind === "source") {

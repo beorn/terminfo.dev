@@ -134,7 +134,8 @@ test("a package outside any Git checkout refuses and names the package", () => {
 test("both collection entry points take the checkout from this resolver", () => {
   for (const name of ["collect-headless.ts", "headless-identity.ts"]) {
     const source = readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), "utf8")
-    expect(source, name).toMatch(/owningCheckout\(/)
+    // adapterSource takes owningCheckout's checkout, or a source-siblings.json sibling's (#41708).
+    expect(source, name).toMatch(/adapterSource\(/)
     expect(source, name).not.toMatch(/["']\.\.\/termless["']/)
   }
 })
