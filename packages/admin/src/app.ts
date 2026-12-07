@@ -46,6 +46,10 @@ import { prepareOwnedWarpLaunch, WARP_BINARY_PATH, warpLaunchUri, warpRunName } 
 import { serializeOuterLaunchRecord } from "./outer-launch.ts"
 import { KITTY_BINARY_PATH } from "./kitty-binary.ts"
 import { APP_BUNDLE_IDS } from "../../terminfo.dev/src/app-bundles.ts"
+import {
+  launchCmuxInitialCommand,
+  type CmuxInitialCommandLaunch,
+} from "../../terminfo.dev/src/cmux-initial-command-launch.ts"
 import { assertCursorBundlePinsShipped, dismissCursorCommandLinePrompt } from "./cursor-onboarding.ts"
 import {
   assertIterm2SuiteLive,
@@ -592,6 +596,13 @@ const APPS: AppDef[] = [
       args: (_script, uri) => ["--", uri],
     },
   },
+  {
+    name: "cmux",
+    id: "cmux",
+    appPath: "/Applications/cmux.app",
+    binaryPath: "/Applications/cmux.app/Contents/MacOS/cmux",
+    bundleId: APP_BUNDLE_IDS.cmux,
+  },
 ]
 
 // ── Version detection ──
@@ -640,6 +651,8 @@ export interface AppLaunch {
   terminalAppPlistBefore?: TerminalAppPlistSnapshot
   /** The owned iTerm2 launch record, resolved into its window once the daemon registers. */
   iterm2?: Iterm2Launch
+  /** The cmux initial-command launch record: the started surface pid and the config restore (34302). */
+  cmux?: CmuxInitialCommandLaunch
   identityPath?: string
   /** The run-scoped kitty instance group, and the detached launcher's retained stderr. */
   instanceGroup?: string
@@ -771,7 +784,33 @@ export function launchPreparedCli(prepared: PreparedCliLaunch, diagnosticDirecto
   }
 }
 
-function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+/**
+ * The cmux launch, kept apart from launchWithServe so that function stays synchronous: a caller that
+ * spawns a child (Warp) must attach its spawn listener before anything yields.
+ */
+async function launchOwnedCmux(app: AppDef, run: Run, mode: "probe" | "hand-read"): Promise<AppLaunch> {
+  writeServeScript(app, run, mode)
+  // The one entry into cmux under cmuxOnly: an owned surface started by the shared initial-command
+  // launcher (34302). The typed line is this run's serve script itself, not a new-workspace wrap;
+  // the daemon it starts is a descendant of the cmux surface and so admitted.
+  const cmux = await launchCmuxInitialCommand({
+    configPath: join(homedir(), ".config", "ghostty", "config"),
+    appBundle: app.appPath,
+    cmuxExecutable: app.binaryPath,
+    cmuxConfigDir: run.directory,
+    commandPath: join(run.directory, "cmux-command.sh"),
+    startedMarkerPath: join(run.directory, "cmux-started.txt"),
+    payloadPath: run.scriptPath,
+    runId: run.id,
+  })
+  return { proc: null, cmux }
+}
+
+/**
+ * Write the run's serve script: the one entry every owned Mac launch runs inside the window it opens.
+ * Returns the owner-identity file the script writes, when this app has one.
+ */
+function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): string | undefined {
   // Every owned Mac launch hands its collector the run's artifact directory (31743, @cto 0822). The
   // directory alone captures nothing: the collector installs a capture only for the window the owner
   // proof binds, and refuses a Darwin directory that arrives with no owner claim.
@@ -798,6 +837,11 @@ function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "p
     flag: "wx",
     mode: 0o700,
   })
+  return identityPath
+}
+
+function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+  const identityPath = writeServeScript(app, run, mode)
 
   if (app.cliLaunch) {
     // A CLI-launched GUI app owns its window, not the CLI shim: the shim may exit after handing the
@@ -903,7 +947,8 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
     launch.terminalWindow === undefined &&
     app.id !== "kitty" &&
     launch.marker === undefined &&
-    launch.iterm2 === undefined
+    launch.iterm2 === undefined &&
+    launch.cmux === undefined
   ) {
     throw new Error(
       `${app.name} has no owned-window assertion; refusing to collect a run this probe cannot prove it launched`,
@@ -912,6 +957,16 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
 }
 
 export function stopLaunchedApp(app: Pick<AppDef, "name" | "id">, launch: AppLaunch): string | void {
+  if (launch.cmux !== undefined) {
+    // The launch's started PID is historical, not close authority after the daemon has stopped.
+    // Restore our config line even when no owner was acquired or its close refuses a changed identity.
+    const outcome = launch.cmux.restore()
+    if (launch.terminalWindow === undefined) {
+      return `cmux owner not acquired; no process signaled; surface closure unverified; ghostty config ${outcome}`
+    }
+    const proof = closeOwnedTerminalWindow(launch.terminalWindow)
+    return `cmux owner cleanup: ${proof ?? "owner close returned no surface absence proof"}; ghostty config ${outcome}`
+  }
   if (launch.terminalWindow) {
     return closeOwnedTerminalWindow(launch.terminalWindow)
   }
@@ -1463,7 +1518,7 @@ async function runApp(
   try {
     progress(`  Launching ${app.name} v${version}...`)
     if (app.id === "warp") disposeLaunchFixture = prepareOwnedWarpLaunch(run)
-    launch = launchWithServe(app, run, mode)
+    launch = app.id === "cmux" ? await launchOwnedCmux(app, run, mode) : launchWithServe(app, run, mode)
     if (app.id === "warp" && launch.proc !== null) {
       // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
       // still reaches this run's cleanup and the failed child is never treated as a live owner.

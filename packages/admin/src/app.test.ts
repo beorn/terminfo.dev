@@ -380,6 +380,21 @@ test("the owned-window admission passes an iTerm2 run-scoped launch, with no liv
   ).not.toThrow()
 })
 
+test("the owned-window admission passes a cmux initial-command launch, with no live app", () => {
+  expect(() =>
+    assertOwnedWindowAssertion({ name: "cmux", id: "cmux" }, {
+      proc: null,
+      cmux: {
+        runId: "run-34302-test",
+        commandPath: "/private/run/cmux-command.sh",
+        startedPid: 777,
+        removedStaleKey: false,
+        restore: () => "exact" as const,
+      },
+    } as AppLaunch),
+  ).not.toThrow()
+})
+
 test("the owned-window admission refuses a launch carrying no proof, by the same sentence", () => {
   expect(() => assertOwnedWindowAssertion({ name: "iTerm2", id: "iterm2" }, { proc: null } as AppLaunch)).toThrow(
     "iTerm2 has no owned-window assertion; refusing to collect a run this probe cannot prove it launched",
@@ -1771,6 +1786,52 @@ describe("cli-process stop when the owner was never resolved", () => {
       expect(warning).toContain("never resolved")
     } finally {
       error.mockRestore()
+    }
+  })
+})
+
+describe("cmux stop closes what the arm opened", () => {
+  // The earlier arbitrary-PID case called the host's real kill and could pass solely on ESRCH.
+  // Cleanup must use the acquired owner and preserve its close result after the daemon stops.
+  test.each(["exited", "reused"] as const)("uses the owned close result for an %s surface", (state) => {
+    const restore = vi.fn(() => "line-removed" as const)
+    const owner = {
+      provider: "cli-process" as const,
+      ownerPid: 777,
+      executablePath: "/Applications/cmux.app/Contents/MacOS/cmux",
+      marker: { flag: "--fixture-owner", value: "run-34302-test" },
+      tty: "/dev/ttys009",
+    }
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true)
+    vi.mocked(closeOwnedTerminalWindow).mockImplementationOnce(() => {
+      if (state === "reused") throw new Error("fixture owned identity changed; closing nothing")
+      return "fixture acquired owner already exited; surface closure unverified"
+    })
+    const launch: AppLaunch = {
+      proc: null,
+      terminalWindow: owner,
+      cmux: {
+        runId: "run-34302-test",
+        commandPath: "/private/run/cmux-command.sh",
+        startedPid: 987654,
+        removedStaleKey: true,
+        restore,
+      },
+    }
+    try {
+      if (state === "reused") {
+        expect(() => stopLaunchedApp({ name: "cmux", id: "cmux" }, launch)).toThrow(/identity changed/)
+      } else {
+        const proof = stopLaunchedApp({ name: "cmux", id: "cmux" }, launch)
+        expect(proof).toContain("already exited; surface closure unverified")
+        expect(proof).toContain("line-removed")
+      }
+      expect(kill).not.toHaveBeenCalled()
+      expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+      expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(owner)
+      expect(restore).toHaveBeenCalledOnce()
+    } finally {
+      kill.mockRestore()
     }
   })
 })
