@@ -1862,8 +1862,8 @@ it("forwards owned-app transport timeouts to the remote driver and refuses inval
 // here exactly as the collector classifies a run after transport.
 it("runs the collector's ssh route through the driver and reads the run JSON it wrote", async () => {
   const directory = mkdtempSync(join(tmpdir(), "transport-route-"))
-  const code = join(directory, "code")
-  const source = join(code, "vendor", "terminfo.dev")
+  // A standalone Terminfo checkout: its tracked lock arrives in the bundle, its install tree beside it.
+  const source = join(directory, "terminfo")
   const shims = join(directory, "shims")
   const stage = join(directory, "remote", "stage")
   const knownHosts = join(directory, "known_hosts")
@@ -1876,17 +1876,12 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
   const shim = (name: string, body: string): void => {
     writeFileSync(join(shims, name), body, { mode: 0o755 })
   }
-  for (const path of [
-    source,
-    shims,
-    output,
-    join(code, "vendor", "silvery"),
-    join(code, "vendor", "termless"),
-    join(code, "node_modules"),
-  ]) {
+  for (const path of [source, shims, output]) {
     mkdirSync(path, { recursive: true })
   }
-  writeFileSync(join(source, "package.json"), '{"name":"terminfo.dev","private":true}\n')
+  writeFileSync(join(source, "package.json"), '{"name":"terminfo.dev-root","private":true}\n')
+  writeFileSync(join(source, "bun.lock"), "fixture bun.lock\n")
+  writeFileSync(join(source, ".gitignore"), "node_modules/\n")
   mkdirSync(join(source, "packages", "admin", "src"), { recursive: true })
   writeFileSync(join(source, "packages", "admin", "src", "index.ts"), "export const probe = 'fixture'\n")
   git(source, "init", "-q", "-b", "main")
@@ -1895,11 +1890,8 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
   git(source, "add", "-A")
   git(source, "commit", "-q", "-m", "fixture source")
   const revision = git(source, "rev-parse", "HEAD")
-  for (const entry of ["package.json", "bun.lock", "tsconfig.json"]) {
-    writeFileSync(join(code, entry), `fixture ${entry}\n`)
-  }
-  writeFileSync(join(code, "vendor", "silvery", "index.ts"), "export const silvery = 'fixture'\n")
-  writeFileSync(join(code, "vendor", "termless", "index.ts"), "export const termless = 'fixture'\n")
+  mkdirSync(join(source, "node_modules", "silvery"), { recursive: true })
+  writeFileSync(join(source, "node_modules", "silvery", "index.ts"), "export const silvery = 'fixture'\n")
   writeFileSync(knownHosts, "fixture.invalid ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZpeHR1cmVrZXk=\n")
   shim(
     "ssh",
@@ -1988,7 +1980,6 @@ it("runs the collector's ssh route through the driver and reads the run JSON it 
         ...process.env,
         PATH: `${shims}:/usr/bin:/bin`,
         OWNED_APP_TRANSPORT_SOURCE_ROOT: source,
-        OWNED_APP_TRANSPORT_RESOURCE_ROOT: code,
         OWNED_APP_TRANSPORT_KITTY_PATH: join(shims, "kitty"),
         PRODUCER_RUN: producerRun,
         INBOUND_ID_FILE: join(directory, "inbound-run-id.txt"),

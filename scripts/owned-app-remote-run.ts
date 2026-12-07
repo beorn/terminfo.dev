@@ -22,7 +22,11 @@
  *   stage dirty tree | resource manifest mismatch | broken staged symlink | bun absent |
  *   kitty absent | output collision | rsync incomplete | receipt mismatch |
  *   invalid stage | stage not owned | stage removal failed | invalid context | invalid argv |
- *   owned-app probe failed | link closure exceeds N passes | timeout | invalid timeout
+ *   owned-app probe failed | timeout | invalid timeout
+ *
+ * The stage is a standalone Terminfo checkout: `<stage>/source` IS the repository root, checked out
+ * from the bundle, and the only bytes copied beside it are the ignored install trees the bundle cannot
+ * carry. Nothing is read or staged from above the checkout.
  *
  * The local resource manifest is computed BEFORE anything is staged and the remote recompute must
  * match it byte for byte; that compare is the proof, not the act of re-staging. The source half of
@@ -40,14 +44,11 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  readlinkSync,
-  realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative as relativePath, resolve, sep } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { TRANSPORT_RECEIPT_KIND } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 import {
@@ -59,9 +60,9 @@ import { KITTY_BINARY_PATH } from "../packages/admin/src/kitty-binary.ts"
 import { RESOURCE_EXCLUDES, manifestScan, digestValue, sha256 } from "./owned-app-resource-manifest.ts"
 
 /** Production roots. The two environment names exist so this file's own tests can point at an
- * owned fixture tree. They are honoured only when VITEST=true, which the test runner sets, and a
- * run without it refuses them: that stops an override left in a shell from silently diverting a
- * real run. It is not a security boundary, since VITEST is environment too. */
+ * owned fixture checkout and kitty. They are honoured only when VITEST=true, which the test runner
+ * sets, and a run without it refuses them: that stops an override left in a shell from silently
+ * diverting a real run. It is not a security boundary, since VITEST is environment too. */
 const DEFAULT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 function rootOverride(name: string, fallback: string): string {
   const value = process.env[name]
@@ -74,144 +75,29 @@ function rootOverride(name: string, fallback: string): string {
   return value
 }
 const ROOT = rootOverride("OWNED_APP_TRANSPORT_SOURCE_ROOT", DEFAULT_ROOT)
-const CODE_ROOT = rootOverride("OWNED_APP_TRANSPORT_RESOURCE_ROOT", resolve(ROOT, "../.."))
 /** The kitty the owned-app producer launches; the receipt records this path, never a PATH lookup. */
 const KITTY = rootOverride("OWNED_APP_TRANSPORT_KITTY_PATH", KITTY_BINARY_PATH)
 
-/** Directories copied beside the checkout, and single files. Directory sources are sent with a
- * trailing slash so rsync copies their CONTENTS: a nested copy would duplicate the tree the
- * manifest then compares. */
-const RESOURCE_DIRS = ["node_modules", "vendor/silvery", "vendor/termless"] as const
-const RESOURCE_FILES = ["package.json", "bun.lock", "tsconfig.json"] as const
-const STAGED_FROM_BUNDLE = "vendor/terminfo.dev"
-const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const
-
-function readJsonObject(path: string): Record<string, unknown> | undefined {
-  if (!existsSync(path)) return undefined
-  const raw = readFileSync(path, "utf8").trim()
-  if (!raw.startsWith("{")) return undefined
-  const parsed: unknown = JSON.parse(raw)
-  return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>)
-    : undefined
-}
-
 /**
- * #33797: In a multi-package workspace monorepo (root package.json declares `workspaces`),
- * `CODE_ROOT/node_modules` holds workspace symlinks for every package in the repo (ag, km, tools,
- * yrd, tribe, ...), pulling ~12 unrelated monorepo trees (~32k files / ~2.4 GB) into the staging
- * manifest, rsync transfer, and remote witness. Exclude workspace symlinks (and their `.bin`
- * entries) that are NOT in the transitive dependency closure of `vendor/terminfo.dev` and the
- * declared resource roots (`vendor/silvery`, `vendor/termless`). Broken, absolute, escaping, or
- * non-workspace symlinks are NEVER excluded so `manifestScan` still refuses them loudly.
+ * The ignored install trees staged beside the bundle-owned checkout: the root node_modules, always,
+ * and each packages/<name>/node_modules that exists. The bundle cannot carry them (git never tracks
+ * node_modules), and under bun's isolated install a package's own dependencies resolve only through
+ * its own link directory, never from a hoisted root entry: without them the probe failed at import
+ * with "Cannot find package 'protobufjs'" (33587 run 2). Everything else the host runs, the root
+ * package.json and bun.lock included, is tracked and arrives in the bundle. These trees are the one
+ * exception to "nothing copies over the bundle-owned tree": a checkout never writes an ignored path,
+ * so the clean-tree check still holds. Each is sent with a trailing slash so rsync copies its
+ * CONTENTS: a nested copy would duplicate the tree the manifest then compares.
  */
-export function excludedWorkspaceLinks(codeRoot: string): {
-  readonly excludedRelPaths: ReadonlySet<string>
-  readonly rsyncExcludes: readonly string[]
-} {
-  const rootPkg = readJsonObject(join(codeRoot, "package.json"))
-  if (rootPkg === undefined || !Array.isArray(rootPkg.workspaces)) {
-    return { excludedRelPaths: new Set(), rsyncExcludes: [] }
-  }
-  const nodeModules = join(codeRoot, "node_modules")
-  if (!existsSync(nodeModules) || !lstatSync(nodeModules).isDirectory()) {
-    return { excludedRelPaths: new Set(), rsyncExcludes: [] }
-  }
-  const physicalRoot = realpathSync(codeRoot)
-  const wsByName = new Map<string, { relDir: string; pkg: Record<string, unknown> }>()
-
-  const inspectDir = (dir: string, scopePrefix: string): void => {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith(".")) continue
-      const full = join(dir, name)
-      const info = lstatSync(full)
-      const pkgName = scopePrefix === "" ? name : `${scopePrefix}/${name}`
-      if (info.isSymbolicLink()) {
-        // Broken symlinks return false from existsSync; never exclude them so manifestScan refuses them.
-        if (!existsSync(full)) continue
-        const real = realpathSync(full)
-        if (real === physicalRoot || !real.startsWith(`${physicalRoot}${sep}`)) continue
-        const relDir = relativePath(physicalRoot, real).split(sep).join("/")
-        if (relDir === "" || relDir.startsWith("node_modules/")) continue
-        const pkg = readJsonObject(join(real, "package.json"))
-        if (pkg !== undefined && pkg.name === pkgName) {
-          wsByName.set(pkgName, { relDir, pkg })
-        }
-      } else if (info.isDirectory() && scopePrefix === "" && name.startsWith("@")) {
-        inspectDir(full, name)
-      }
-    }
-  }
-  inspectDir(nodeModules, "")
-
-  if (wsByName.size === 0) return { excludedRelPaths: new Set(), rsyncExcludes: [] }
-
-  const kept = new Set<string>()
-  const queue: Record<string, unknown>[] = []
-  const seedPackageDir = (dir: string): void => {
-    const pkg = readJsonObject(join(dir, "package.json"))
-    if (pkg === undefined) return
-    if (typeof pkg.name === "string") kept.add(pkg.name)
-    queue.push(pkg)
-  }
-  const requiredRoots = [STAGED_FROM_BUNDLE, ...RESOURCE_DIRS.filter((entry) => entry !== "node_modules")]
-  for (const base of requiredRoots) {
-    const baseDir = join(codeRoot, base)
-    seedPackageDir(baseDir)
-    const packagesDir = join(baseDir, "packages")
-    if (existsSync(packagesDir) && lstatSync(packagesDir).isDirectory()) {
-      for (const child of readdirSync(packagesDir)) seedPackageDir(join(packagesDir, child))
-    }
-  }
-  for (const [pkgName, info] of wsByName) {
-    if (requiredRoots.some((base) => info.relDir === base || info.relDir.startsWith(`${base}/`))) {
-      if (!kept.has(pkgName)) {
-        kept.add(pkgName)
-        queue.push(info.pkg)
-      }
-    }
-  }
-  while (queue.length > 0) {
-    const pkg = queue.shift()
-    if (pkg === undefined) break
-    for (const field of DEPENDENCY_FIELDS) {
-      const deps = pkg[field]
-      if (deps === null || typeof deps !== "object" || Array.isArray(deps)) continue
-      for (const depName of Object.keys(deps as Record<string, unknown>)) {
-        if (kept.has(depName)) continue
-        const ws = wsByName.get(depName)
-        if (ws !== undefined) {
-          kept.add(depName)
-          queue.push(ws.pkg)
-        }
-      }
-    }
-  }
-
-  const excludedRelPaths = new Set<string>()
-  const rsyncExcludes: string[] = []
-  for (const pkgName of [...wsByName.keys()].sort()) {
-    if (kept.has(pkgName)) continue
-    excludedRelPaths.add(`node_modules/${pkgName}`)
-    rsyncExcludes.push(`/${pkgName}`)
-  }
-
-  const binDir = join(nodeModules, ".bin")
-  if (excludedRelPaths.size > 0 && existsSync(binDir) && lstatSync(binDir).isDirectory()) {
-    for (const binName of readdirSync(binDir).sort()) {
-      const full = join(binDir, binName)
-      if (!lstatSync(full).isSymbolicLink()) continue
-      const target = readlinkSync(full)
-      const match = /^\.\.\/((?:@[^/]+\/)?[^/]+)(?:\/|$)/.exec(target)
-      const pkgName = match?.[1]
-      if (pkgName !== undefined && excludedRelPaths.has(`node_modules/${pkgName}`)) {
-        excludedRelPaths.add(`node_modules/.bin/${binName}`)
-        rsyncExcludes.push(`/.bin/${binName}`)
-      }
-    }
-  }
-
-  return { excludedRelPaths, rsyncExcludes }
+function resourceDirs(): string[] {
+  const packages = join(ROOT, "packages")
+  const nested = existsSync(packages)
+    ? readdirSync(packages)
+        .sort()
+        .map((name) => `packages/${name}/node_modules`)
+        .filter((entry) => existsSync(join(ROOT, entry)) && lstatSync(join(ROOT, entry)).isDirectory())
+    : []
+  return ["node_modules", ...nested]
 }
 
 /** Written by a run that passed the FULL comparison, and the only thing a light run trusts its
@@ -233,31 +119,6 @@ interface ResourceMarker {
  * stage's resource marker and the tracked source through its git tree id, and its receipt says so. */
 type CheckDepth = "full" | "light"
 
-/**
- * The gitignored dependency-link directories INSIDE the bundle-owned checkout that exist in the code
- * tree: its own node_modules and each packages/<name>/node_modules. The bundle cannot carry them (git
- * never tracks node_modules), and under bun's isolated install a package's own dependencies resolve
- * only through them, never from a hoisted root entry: without them the probe failed at import with
- * "Cannot find package 'protobufjs'" (33587 run 2). They are the one exception to "nothing copies
- * over the bundle-owned tree": a checkout never writes an ignored path, so the clean-tree check still
- * holds, and their links resolve into the declared root node_modules or the link closure.
- */
-function bundleLinkDirs(): string[] {
-  const base = join(CODE_ROOT, STAGED_FROM_BUNDLE)
-  const packages = join(base, "packages")
-  const candidates = [
-    `${STAGED_FROM_BUNDLE}/node_modules`,
-    ...(existsSync(packages)
-      ? readdirSync(packages)
-          .sort()
-          .map((name) => `${STAGED_FROM_BUNDLE}/packages/${name}/node_modules`)
-      : []),
-  ]
-  return candidates.filter((entry) => {
-    const path = join(CODE_ROOT, entry)
-    return existsSync(path) && lstatSync(path).isDirectory()
-  })
-}
 const STAGE_MARKER = ".owned-app-transport-stage"
 const STAGE_MARKER_VALUE = "owned-app-transport stage v1"
 /** Written only when the staged index is proven unreadable; the checkout step reads it. */
@@ -271,8 +132,6 @@ const DEFAULT_SSH_TIMEOUT_MS = DEFAULT_REMOTE_SSH_TIMEOUT_MS
  */
 const DEFAULT_REATTACH_TIMEOUT_MS = DEFAULT_REMOTE_REATTACH_TIMEOUT_MS
 const DEFAULT_RSYNC_TIMEOUT_MS = 30 * 60_000
-/** Link-closure passes before the run refuses: a deeper chain is named, never cut short. */
-const CLOSURE_PASSES = 3
 /** The os this driver's hosts run; the identity sampler is told it, never left to infer it. */
 const OWNED_HOST_OS = "macOS"
 /** The tracked identity sampler, run by path inside the staged checkout with the os as its argument. */
@@ -464,29 +323,40 @@ function rsyncWord(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
-/** Every directory a resolving link reaches must ALSO be staged, or the staged tree holds a link
- * the local tree could resolve and the host cannot. Two segments are kept for vendor/* because the
- * bundle owns vendor/terminfo.dev and must never be rsynced over it; a link to the root, to vendor/
- * or to any other ancestor of that tree is refused here, before anything is staged. */
-function extraRootsFor(targets: readonly string[], declared: readonly string[]): string[] {
-  const extras = new Set<string>()
-  for (const relative of targets) {
-    if (relative.startsWith(`${STAGED_FROM_BUNDLE}/`) || relative === STAGED_FROM_BUNDLE) continue
-    if (relative === "" || STAGED_FROM_BUNDLE.startsWith(`${relative}/`)) {
+/** Every path a staged link reaches must exist on the host too, or the staged tree holds a link the
+ * local tree could resolve and the host cannot. The host holds exactly the named revision's tracked
+ * tree plus the declared install trees, so a target inside a declared tree is staged with it and any
+ * other target must be tracked at the revision. One that is not (an ignored build output, an untracked
+ * directory) is refused here, before anything is staged, never left to dangle on the host. */
+function refuseUnstagedLinkTargets(revision: string, targets: readonly string[], declared: readonly string[]): void {
+  const outside = [...new Set(targets)]
+    .filter((target) => !declared.some((entry) => target === entry || target.startsWith(`${entry}/`)))
+    .sort()
+  if (outside.length === 0) return
+  // The revision itself is asked first: a target cannot be "untracked" at a revision this
+  // repository does not hold, and that is the bundle's refusal, not the link's.
+  const answer = spawnSync("git", ["-C", ROOT, "cat-file", "--batch-check"], {
+    encoding: "utf8",
+    input: [`${revision}^{commit}`, ...outside.map((target) => `${revision}:${target}`)].join("\n") + "\n",
+  })
+  if (answer.error || answer.status !== 0) {
+    fail(
+      "resource manifest mismatch",
+      `git cat-file --batch-check over the link targets: ${answer.error?.message ?? answer.stderr.trim()}`,
+    )
+  }
+  const [commit, ...replies] = answer.stdout.split("\n")
+  if (!/^[0-9a-f]{40,64} commit \d+$/.test(commit ?? "")) {
+    fail("bundle missing objects", `${revision} is not a commit in ${ROOT}: ${JSON.stringify(commit ?? "")}`)
+  }
+  outside.forEach((target, index) => {
+    if (!/^[0-9a-f]{40,64} (?:tree|blob) \d+$/.test(replies[index] ?? "")) {
       fail(
         "resource manifest mismatch",
-        `a staged link reaches ${JSON.stringify(relative || ".")}, which holds the bundle-owned ${STAGED_FROM_BUNDLE}; staging it would copy over the exact-source checkout`,
+        `a staged link reaches ${JSON.stringify(target || ".")}, which ${revision} does not track and no declared install tree holds; only tracked files and the declared install trees are staged`,
       )
     }
-    const parts = relative.split("/").filter(Boolean)
-    const first = parts[0]
-    if (first === undefined) continue
-    const candidate = first === "vendor" && parts[1] !== undefined ? `vendor/${parts[1]}` : first
-    if (candidate === STAGED_FROM_BUNDLE || candidate.startsWith(`${STAGED_FROM_BUNDLE}/`)) continue
-    if (declared.some((entry) => candidate === entry || candidate.startsWith(`${entry}/`))) continue
-    extras.add(candidate)
-  }
-  return [...extras].sort()
+  })
 }
 
 /** The first line the two manifests disagree on, so a mismatch says WHICH byte differed. */
@@ -1027,10 +897,9 @@ function createBundle(options: Parsed, directory: string, baseRevision?: string)
 /** Exactly what the bundle can carry for the source half: the tracked tree at the exact revision.
  * A working-tree walk would count ignored files the staged checkout never receives. */
 function archiveOf(options: Parsed, destination: string): string {
-  // The extraction is rooted where the checkout will be, so every manifest path is the path the
-  // host will hold: vendor/terminfo.dev/... and never a flattened collision with a resource file.
-  const extractRoot = join(destination, STAGED_FROM_BUNDLE)
-  mkdirSync(extractRoot, { recursive: true })
+  // The extraction root stands where the checkout will: every manifest path is the path the host
+  // will hold under its stage's source root.
+  mkdirSync(destination, { recursive: true })
   const archivePath = join(destination, "..", "source.tar")
   const archive = spawnSync("git", ["-C", ROOT, "archive", "--format=tar", "-o", archivePath, options.sourceRevision], {
     encoding: "utf8",
@@ -1041,74 +910,11 @@ function archiveOf(options: Parsed, destination: string): string {
       `git archive ${options.sourceRevision}: ${archive.error?.message ?? archive.stderr.trim()}`,
     )
   }
-  const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", extractRoot], { encoding: "utf8" })
+  const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", destination], { encoding: "utf8" })
   if (extract.error || extract.status !== 0) {
     fail("bundle missing objects", `tar -x: ${extract.error?.message ?? extract.stderr.trim()}`)
   }
   return destination
-}
-
-/** The closure root mirrors CODE_ROOT's top level with links, so a link inside an extracted root
- * can be checked for existence before its own target root is added. Each added root then replaces
- * its mirror link with a tracked extract. */
-function closureMirror(closure: string): void {
-  mkdirSync(join(closure, "vendor"), { recursive: true })
-  for (const entry of readdirSync(CODE_ROOT)) {
-    if (entry !== "vendor" && entry !== ".git") symlinkSync(join(CODE_ROOT, entry), join(closure, entry))
-  }
-  const vendor = join(CODE_ROOT, "vendor")
-  if (!existsSync(vendor)) return
-  for (const entry of readdirSync(vendor)) symlinkSync(join(vendor, entry), join(closure, "vendor", entry))
-}
-
-/** A link-closure root ships ONLY what CODE_ROOT's HEAD tracks for it, at the revision HEAD records:
- * a submodule at its gitlink, a directory at its tree. Untracked and ignored files never reach the
- * host, and a root HEAD does not track as a directory is refused rather than copied from the disk. */
-function trackedExtract(entry: string, closure: string, recorded?: { repository: string; object: string }): void {
-  if (recorded === undefined) {
-    const listed = spawnSync("git", ["-C", CODE_ROOT, "ls-tree", "HEAD", "--", entry], { encoding: "utf8" })
-    const [, type, object] = /^\d{6} (commit|tree) ([0-9a-f]{40,64})\t/.exec(listed.stdout ?? "") ?? []
-    if (listed.error || listed.status !== 0 || type === undefined || object === undefined) {
-      fail(
-        "resource manifest mismatch",
-        `a staged link reaches ${entry}, which ${CODE_ROOT} HEAD does not track as a directory; only tracked files are staged${listed.status === 0 ? "" : ` (${listed.error?.message ?? listed.stderr.trim()})`}`,
-      )
-    }
-    recorded = { repository: type === "commit" ? join(CODE_ROOT, entry) : CODE_ROOT, object }
-    // Only the closure root is a mirror symlink; nested gitlinks are empty archive directories.
-    rmSync(join(closure, entry), { force: true })
-  }
-  const { repository, object } = recorded
-  const destination = join(closure, entry)
-  mkdirSync(destination, { recursive: true })
-  const archivePath = join(dirname(closure), `${entry.replace(/\//g, "_")}.tar`)
-  const archive = spawnSync("git", ["-C", repository, "archive", "--format=tar", "-o", archivePath, object], {
-    encoding: "utf8",
-  })
-  if (archive.error || archive.status !== 0) {
-    fail(
-      "resource manifest mismatch",
-      `git archive ${object} for ${entry} in ${repository}: ${archive.error?.message ?? archive.stderr.trim()}`,
-    )
-  }
-  const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", destination], { encoding: "utf8" })
-  if (extract.error || extract.status !== 0) {
-    fail("resource manifest mismatch", `tar -x for ${entry}: ${extract.error?.message ?? extract.stderr.trim()}`)
-  }
-  // Archive leaves gitlinks empty. Follow the parent's recorded objects, never checkout HEADs.
-  const nested = spawnSync("git", ["-C", repository, "ls-tree", "-r", "-z", object], { encoding: "utf8" })
-  if (nested.error || nested.status !== 0) {
-    fail(
-      "resource manifest mismatch",
-      `git ls-tree ${object} for ${entry} in ${repository}: ${nested.error?.message ?? nested.stderr.trim()}`,
-    )
-  }
-  for (const record of nested.stdout.split("\0")) {
-    const [, nestedObject, nestedPath] = /^160000 commit ([0-9a-f]{40,64})\t([\s\S]+)$/.exec(record) ?? []
-    if (nestedObject === undefined || nestedPath === undefined) continue
-    const child = join(entry, nestedPath)
-    trackedExtract(child, closure, { repository: join(CODE_ROOT, child), object: nestedObject })
-  }
 }
 
 /** Removal renames the stage aside first, so an interrupted delete never leaves a half-deleted
@@ -1385,14 +1191,14 @@ function main(options: Parsed): OwnedAppTransportProof {
   if (stage === home || home.startsWith(`${stage}/`)) {
     fail("invalid stage", `stage ${JSON.stringify(stage)} is the remote home or contains it`)
   }
-  const source = `${stage}/source`
-  const checkout = `${source}/${STAGED_FROM_BUNDLE}`
+  // The staged checkout IS the stage's source root: a standalone Terminfo checkout, nothing above it.
+  const checkout = `${stage}/source`
   if (!existsSync(options.knownHosts)) {
     fail("host key mismatch", `no environment-owned known-hosts file at ${options.knownHosts}; trust is never invented`)
   }
 
   // The local manifest is bound before a single byte is staged: source from git archive, resources
-  // from the code tree that will actually be copied.
+  // from the checkout's own install trees that will actually be copied.
   const scratch = mkdtempSync(join(tmpdir(), "owned-app-transport-"))
   // #33797: named intervals of this run, and each stage rsync's own counters, sealed into the receipt.
   const clock = phaseClock()
@@ -1412,7 +1218,7 @@ function main(options: Parsed): OwnedAppTransportProof {
     // A light run's two trusts are read before any hashing: the stage's resource marker, which
     // names the lock its node_modules trees were installed from, and the local lock's own bytes.
     // Every refusal here sends the run down the full path; none of them shortens a check silently.
-    const lockSha256 = sha256(readFileSync(join(CODE_ROOT, "bun.lock")))
+    const lockSha256 = sha256(readFileSync(join(ROOT, "bun.lock")))
     let light = false
     let trusted: ResourceMarker | undefined
     if (options.check === "light") {
@@ -1428,41 +1234,18 @@ function main(options: Parsed): OwnedAppTransportProof {
     }
     if (light && trusted === undefined) fail("invalid check", "a light run holds no stage marker to trust")
     clock.begin("local manifest")
-    const linkDirs = bundleLinkDirs()
-    const declared = [...RESOURCE_DIRS, ...linkDirs, ...RESOURCE_FILES]
-    const { excludedRelPaths, rsyncExcludes } = excludedWorkspaceLinks(CODE_ROOT)
-    // A light run hashes everything it stages EXCEPT the node_modules trees, which it trusts
-    // through the marker: skipping those hashes is the whole saving. A full run hashes them too,
-    // so a full digest still stands for every staged byte.
-    const checked = light ? declared.filter((entry) => entry !== "node_modules") : declared
-    const scan = manifestScan(CODE_ROOT, checked, "resource manifest mismatch", [], excludedRelPaths)
-    // Roots a link reaches beyond the declared resources ship from tracked extracts only, so the
-    // closure is walked over the extracts, never over a working tree's untracked files.
-    const closure = join(scratch, "closure")
-    closureMirror(closure)
-    let extras: string[] = []
-    const closureLines: string[] = []
-    let targets = scan.linkTargets
-    for (let pass = 0; ; pass += 1) {
-      const added = extraRootsFor(targets, [...declared, ...extras]).filter((root) => !extras.includes(root))
-      if (added.length === 0) break
-      if (pass === CLOSURE_PASSES) {
-        fail(
-          `link closure exceeds ${String(CLOSURE_PASSES)} passes`,
-          `links still reach ${added.join(", ")} after ${String(CLOSURE_PASSES)} rounds of staging their targets; the chain is refused, never cut short`,
-        )
-      }
-      for (const entry of added) trackedExtract(entry, closure)
-      extras = [...extras, ...added]
-      const next = manifestScan(closure, added, "resource manifest mismatch", [CODE_ROOT])
-      closureLines.push(...next.lines)
-      targets = next.linkTargets
-    }
+    const declared = resourceDirs()
+    // A light run hashes every install tree EXCEPT the root node_modules, which it trusts through
+    // the marker: skipping those hashes is the whole saving. It still hashes bun.lock on both sides,
+    // the lock that marker is bound to; the rest of the tracked tree it trusts through its git tree
+    // id. A full run hashes everything, so a full digest still stands for every staged byte.
+    const checked = light ? ["bun.lock", ...declared.filter((entry) => entry !== "node_modules")] : declared
+    const scan = manifestScan(ROOT, checked, "resource manifest mismatch")
+    refuseUnstagedLinkTargets(options.sourceRevision, scan.linkTargets, declared)
     const archive = join(scratch, "archive")
     const localLines = [
       ...(light ? [] : manifestScan(archiveOf(options, archive), [], "resource manifest mismatch").lines),
       ...scan.lines,
-      ...closureLines,
     ]
     localLines.sort()
     const local = digestValue(localLines)
@@ -1613,7 +1396,6 @@ function main(options: Parsed): OwnedAppTransportProof {
           // proven-unreadable index is removed first. The preflight proved git runs and the index
           // alone is what fails, so nothing git could have read is discarded.
           `if [ "$(cat ${shq(rebuildMarker)} 2>/dev/null)" = ${shq(rebuildToken)} ]; then rm -f ${shq(`${checkout}/.git/index`)}; fi`,
-          `mkdir -p ${shq(`${source}/vendor`)}`,
           `if [ ! -d ${shq(`${checkout}/.git`)} ]; then git init -q ${shq(checkout)}; fi`,
           `git -C ${shq(checkout)} fetch --force ${shq(`${stage}/source.bundle`)} 'HEAD:refs/owned-app/source'`,
           `git -C ${shq(checkout)} cat-file -e ${shq(`${options.sourceRevision}^{commit}`)}`,
@@ -1643,49 +1425,31 @@ function main(options: Parsed): OwnedAppTransportProof {
     clock.begin("resource transfer")
 
     if (!light) {
-      // A former closure root is outside every current per-root --delete. Reconcile the owned
-      // source projection against the archived source list, protecting current resources and Git
+      // A path the checkout once held outside every current per-tree --delete (an ignored build
+      // output, an install tree that no longer exists, a projection an earlier layout left) is
+      // reconciled against the archived source list, protecting the current install trees and Git
       // metadata. Existing tracked bytes stay with the verified checkout; runs/ is outside source/.
       // Archive equals the tracked tree here; adding export-ignore attributes breaks that assumption.
       transfers.push(
-        rsync(options, "resource root reconciliation", `${archive}/`, `${userAndHost}:${source}/`, [
+        rsync(options, "resource root reconciliation", `${archive}/`, `${userAndHost}:${checkout}/`, [
           "--delete",
           "--existing",
           "--ignore-existing",
           "--exclude=.git",
-          ...[...RESOURCE_DIRS, ...linkDirs, ...extras, ...RESOURCE_FILES].map((entry) => `--exclude=/${entry}`),
+          ...declared.map((entry) => `--exclude=/${entry}`),
         ]),
       )
     }
 
-    for (const [from, entry] of [
-      ...RESOURCE_DIRS.map((entry) => [CODE_ROOT, entry] as const),
-      ...linkDirs.map((entry) => [CODE_ROOT, entry] as const),
-      ...extras.map((entry) => [closure, entry] as const),
-    ]) {
-      // The node_modules trees are what the marker already stands for; a light run never re-sends
-      // them, which is the other half of the saving beside their hashes.
+    for (const entry of declared) {
+      // The root node_modules tree is what the marker already stands for; a light run never re-sends
+      // it, which is the other half of the saving beside its hashes.
       if (light && entry === "node_modules") continue
-      if (entry === "node_modules" && rsyncExcludes.length > 0) {
-        // macOS openrsync (protocol 29) crashes/hangs on GNU rsync's `--delete-excluded` flag
-        // ("warning: zero-length name in identifier list"). Remove any stale excluded workspace
-        // symlinks left by an older pre-pruning stage explicitly via `test -L` instead (#33797).
-        const unlinkLines = [...excludedRelPaths]
-          .sort()
-          .map((rel) => `test -L ${shq(`${source}/${rel}`)} && rm -f ${shq(`${source}/${rel}`)} || true`)
-        sshRun(options, "prune excluded workspace links", "resource manifest mismatch", unlinkLines.join("\n"))
-      }
       transfers.push(
-        rsync(options, `resource transfer ${entry}`, `${from}/${entry}/`, `${userAndHost}:${source}/${entry}/`, [
+        rsync(options, `resource transfer ${entry}`, `${ROOT}/${entry}/`, `${userAndHost}:${checkout}/${entry}/`, [
           "--delete",
           ...[...RESOURCE_EXCLUDES].map((name) => "--exclude=" + name),
-          ...(entry === "node_modules" ? rsyncExcludes.map((path) => `--exclude=${path}`) : []),
         ]),
-      )
-    }
-    for (const entry of RESOURCE_FILES) {
-      transfers.push(
-        rsync(options, `resource transfer ${entry}`, `${CODE_ROOT}/${entry}`, `${userAndHost}:${source}/${entry}`),
       )
     }
     clock.end("resource transfer")
@@ -1699,7 +1463,7 @@ function main(options: Parsed): OwnedAppTransportProof {
     // Execute trusted LOCAL checker bytes, never a module from the tree being witnessed.
     // Both sides use the same fs/path/crypto walk; no child process is spawned for a file or link.
     const checker = readFileSync(new URL("./owned-app-resource-manifest.ts", import.meta.url), "utf8")
-    const invocation = `\nconsole.log(JSON.stringify(manifestScan(${JSON.stringify(source)}, ${JSON.stringify(light ? [...checked, ...extras] : [])}, "resource manifest mismatch").lines))`
+    const invocation = `\nconsole.log(JSON.stringify(manifestScan(${JSON.stringify(checkout)}, ${JSON.stringify(light ? checked : [])}, "resource manifest mismatch").lines))`
     const witnessed = sshRun(
       options,
       "remote resource witness",

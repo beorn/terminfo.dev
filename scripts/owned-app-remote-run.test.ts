@@ -6,7 +6,7 @@
  * @level l1 — runs the real driver against owned temporary trees and PATH shims for ssh/rsync.
  * @consumer scripts/owned-app-remote-run.ts and the local-owned-app branch of release1-collection.
  * @reach fs-walk <fixture-only: one owned temporary fixture tree per test>
- * @reach fs-walk vendor/terminfo.dev/scripts/**
+ * @reach fs-walk scripts/**
  * @testonly none
  * @source-grep artifact equality, not source semantics: the fixture stages the identity script
  *   (scripts/owned-host-identity.ts) as the remote's own file, and the test compares the emitted
@@ -23,13 +23,14 @@ import {
   readFileSync,
   readlinkSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, isAbsolute, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
@@ -39,7 +40,6 @@ const driver = fileURLToPath(new URL("./owned-app-remote-run.ts", import.meta.ur
 const identityScript = fileURLToPath(new URL("./owned-host-identity.ts", import.meta.url))
 
 let root: string
-let code: string
 let source: string
 let shims: string
 let stage: string
@@ -60,44 +60,12 @@ function git(cwd: string, ...args: string[]): string {
   return result.stdout.trim()
 }
 
-function nestedBinFixture(missingCommit = false): { nested: string; pinned: string } {
-  const parent = join(code, "km")
-  const nested = join(parent, "apps", "maddoc")
-  const payload = join(nested, "payload")
-  for (const repository of [parent, nested, payload]) {
-    mkdirSync(repository, { recursive: true })
-    git(repository, "init", "-q", "-b", "main")
-    git(repository, "config", "user.email", "fixture@example.invalid")
-    git(repository, "config", "user.name", "fixture")
-  }
-  writeFileSync(join(payload, "maddoc.ts"), "export const bin = 'pinned'\n")
-  git(payload, "add", "maddoc.ts")
-  git(payload, "commit", "-q", "-m", "pinned bin")
-  git(nested, "update-index", "--add", "--cacheinfo", `160000,${git(payload, "rev-parse", "HEAD")},payload`)
-  mkdirSync(join(nested, "bin"))
-  symlinkSync(join("..", "payload", "maddoc.ts"), join(nested, "bin", "maddoc.ts"))
-  git(nested, "add", "bin")
-  git(nested, "commit", "-q", "-m", "nested app")
-  const pinned = missingCommit ? "1234567890123456789012345678901234567890" : git(nested, "rev-parse", "HEAD")
-  git(parent, "update-index", "--add", "--cacheinfo", `160000,${pinned},apps/maddoc`)
-  git(parent, "commit", "-q", "-m", "parent records app")
-  git(code, "update-index", "--add", "--cacheinfo", `160000,${git(parent, "rev-parse", "HEAD")},km`)
-  git(code, "commit", "-q", "-m", "root records parent")
-  writeFileSync(join(payload, "maddoc.ts"), "export const bin = 'new HEAD'\n")
-  git(payload, "add", "maddoc.ts")
-  git(payload, "commit", "-q", "-m", "advance checkout past pin")
-  writeFileSync(join(payload, "maddoc.ts"), "export const bin = 'dirty'\n")
-  writeFileSync(join(payload, "untracked.ts"), "untracked\n")
-  symlinkSync(join("..", "km", "apps", "maddoc"), join(code, "node_modules", "maddoc"))
-  mkdirSync(join(code, "node_modules", ".bin"), { recursive: true })
-  symlinkSync(join("..", "maddoc", "bin", "maddoc.ts"), join(code, "node_modules", ".bin", "maddoc"))
-  return { nested, pinned }
-}
-
 function fixture(): void {
   root = mkdtempSync(join(tmpdir(), "owned-app-transport-"))
-  code = join(root, "code")
-  source = join(code, "vendor", "terminfo.dev")
+  // A standalone Terminfo checkout, two levels under the owned root: the old monorepo reach
+  // `<checkout>/../..` lands on this root, which holds no bun.lock, so a transport that still reads
+  // above its checkout fails here instead of finding a stray superproject file.
+  source = join(root, "local", "terminfo")
   shims = join(root, "shims")
   stage = join(root, "remote", "stage")
   output = join(root, "out")
@@ -108,10 +76,14 @@ function fixture(): void {
   mkdirSync(shims, { recursive: true })
   mkdirSync(output, { recursive: true })
 
+  // Tracked, as in the real repository: the root manifest, lock and tsconfig arrive in the bundle.
   writeFileSync(
     join(source, "package.json"),
-    JSON.stringify({ name: "terminfo.dev", private: true, type: "module" }, null, 2),
+    JSON.stringify({ name: "terminfo.dev-root", private: true, type: "module", workspaces: ["packages/*"] }, null, 2),
   )
+  writeFileSync(join(source, "bun.lock"), "fixture bun.lock\n")
+  writeFileSync(join(source, "tsconfig.json"), "fixture tsconfig.json\n")
+  writeFileSync(join(source, ".gitignore"), "node_modules/\npackages/*/dist/\n")
   mkdirSync(join(source, "packages", "admin", "src"), { recursive: true })
   writeFileSync(join(source, "packages", "admin", "src", "index.ts"), "export const probe = 'fixture'\n")
   mkdirSync(join(source, "packages", "run-parser"), { recursive: true })
@@ -125,6 +97,10 @@ function fixture(): void {
   // The real tracked sampler, so the stand-in host runs the very file the driver names.
   mkdirSync(join(source, "scripts"), { recursive: true })
   writeFileSync(join(source, "scripts", "owned-host-identity.ts"), readFileSync(identityScript))
+  // A tracked directory outside packages/ that an install-tree link reaches: the host resolves it
+  // through the checkout, never through a separate copy.
+  mkdirSync(join(source, "extra", "pkg"), { recursive: true })
+  writeFileSync(join(source, "extra", "pkg", "index.ts"), "export const extra = 'fixture'\n")
   git(source, "init", "-q", "-b", "main")
   git(source, "config", "user.email", "fixture@example.invalid")
   git(source, "config", "user.name", "fixture")
@@ -132,29 +108,12 @@ function fixture(): void {
   git(source, "commit", "-q", "-m", "fixture source")
   revision = git(source, "rev-parse", "HEAD")
 
-  for (const entry of ["package.json", "bun.lock", "tsconfig.json"]) {
-    writeFileSync(join(code, entry), `fixture ${entry}\n`)
-  }
-  mkdirSync(join(code, "vendor", "silvery"), { recursive: true })
-  writeFileSync(join(code, "vendor", "silvery", "index.ts"), "export const silvery = 'fixture'\n")
-  mkdirSync(join(code, "vendor", "termless"), { recursive: true })
-  writeFileSync(join(code, "vendor", "termless", "index.ts"), "export const termless = 'fixture'\n")
-  mkdirSync(join(code, "node_modules", "@terminfo"), { recursive: true })
-  symlinkSync(
-    join("..", "..", "vendor", "terminfo.dev", "packages", "run-parser"),
-    join(code, "node_modules", "@terminfo", "run-parser"),
-  )
-  // A second link reaches a directory that is NOT declared as a resource: it exists locally and the
-  // transport must stage its target or the host holds a link it cannot resolve.
-  mkdirSync(join(code, "extra", "pkg"), { recursive: true })
-  writeFileSync(join(code, "extra", "pkg", "index.ts"), "export const extra = 'fixture'\n")
-  symlinkSync(join("..", "..", "extra", "pkg"), join(code, "node_modules", "@terminfo", "extra"))
-  // The code tree is a repository too: a closure root ships only what its HEAD tracks.
-  git(code, "init", "-q", "-b", "main")
-  git(code, "config", "user.email", "fixture@example.invalid")
-  git(code, "config", "user.name", "fixture")
-  git(code, "add", "extra")
-  git(code, "commit", "-q", "-m", "fixture code")
+  // The ignored install tree: silvery from npm, and workspace links into the checkout.
+  mkdirSync(join(source, "node_modules", "silvery"), { recursive: true })
+  writeFileSync(join(source, "node_modules", "silvery", "index.ts"), "export const silvery = 'fixture'\n")
+  mkdirSync(join(source, "node_modules", "@terminfo"), { recursive: true })
+  symlinkSync(join("..", "..", "packages", "run-parser"), join(source, "node_modules", "@terminfo", "run-parser"))
+  symlinkSync(join("..", "..", "extra", "pkg"), join(source, "node_modules", "@terminfo", "extra"))
 
   writeFileSync(knownHosts, "fixture.invalid ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZpeHR1cmVrZXk=\n")
 
@@ -211,9 +170,10 @@ function fixture(): void {
       'case "$dest" in *:*) dest="${dest#*:}" ;; esac',
       '[ -n "${SHIM_RSYNC_SLEEP:-}" ] && sleep "$SHIM_RSYNC_SLEEP"',
       'if [ "${SHIM_RSYNC_SKIP_BACK:-}" = 1 ]; then case "$src" in *remote/*) exit 0 ;; esac; fi',
-      'if [ "${SHIM_RSYNC_SKIP_EXTRA:-}" = 1 ]; then case "$src" in */extra/) exit 0 ;; esac; fi',
+      'if [ "${SHIM_RSYNC_SKIP_ROOT_MODULES:-}" = 1 ]; then case "$src" in */terminfo/node_modules/) exit 0 ;; esac; fi',
+      'if [ "${SHIM_RSYNC_SKIP_PACKAGE_MODULES:-}" = 1 ]; then case "$src" in */packages/*/node_modules/) exit 0 ;; esac; fi',
       '"$REAL_RSYNC" "$@"',
-      'if [ "${SHIM_RSYNC_TAMPER:-}" = 1 ]; then case "$dest" in */source/package.json) printf \'tampered\' >> "$dest" ;; esac; fi',
+      'if [ "${SHIM_RSYNC_TAMPER:-}" = 1 ]; then case "$dest" in */source/node_modules/) printf \'tampered\' >> "$dest/silvery/index.ts" ;; esac; fi',
       'if [ "${SHIM_RSYNC_TAMPER_RECEIPT:-}" = 1 ]; then case "$dest" in */transport/) printf \' \' >> "$dest/transport-receipt.json" ;; esac; fi',
       'if [ "${SHIM_RSYNC_TAMPER_NESTED:-}" = 1 ]; then case "$dest" in */transport/) printf \'tampered\' >> "$dest/nested/extra.log" ;; esac; fi',
       'if [ "${SHIM_RSYNC_TAMPER_ROOT_LINK:-}" = 1 ]; then case "$dest" in */source/node_modules/) ln -sfn ../.. "$dest/@terminfo/run-parser" ;; esac; fi',
@@ -260,7 +220,6 @@ function run(
     ...process.env,
     PATH: `${shims}:/usr/bin:/bin`,
     OWNED_APP_TRANSPORT_SOURCE_ROOT: source,
-    OWNED_APP_TRANSPORT_RESOURCE_ROOT: code,
     OWNED_APP_TRANSPORT_KITTY_PATH: join(root, "app", "kitty"),
     SHIM_SSH_LOG: sshLog,
     SHIM_RSYNC_LOG: rsyncLog,
@@ -304,7 +263,6 @@ function runCleanup(
     ...process.env,
     PATH: `${shims}:/usr/bin:/bin`,
     OWNED_APP_TRANSPORT_SOURCE_ROOT: source,
-    OWNED_APP_TRANSPORT_RESOURCE_ROOT: code,
     OWNED_APP_TRANSPORT_KITTY_PATH: join(root, "app", "kitty"),
     SHIM_SSH_LOG: sshLog,
     SHIM_RSYNC_LOG: rsyncLog,
@@ -419,7 +377,7 @@ describe("owned-app ssh transport", () => {
 
   // Real staging and receipt subprocesses exceeded the 5 s default under fleet load (7.04 s).
   it("stages portable resource modes without source-host privilege bits", () => {
-    const resources = join(code, "node_modules", "portable-modes")
+    const resources = join(source, "node_modules", "portable-modes")
     mkdirSync(resources)
     writeFileSync(join(resources, "executable"), "#!/bin/sh\nprintf 'resource bytes\\n'\n")
     writeFileSync(join(resources, "data"), "unchanged data\n")
@@ -471,7 +429,7 @@ describe("owned-app ssh transport", () => {
     expect(receipt.identity).toMatchObject({ machineIdSha256: "aaaa", productUuidSha256: "bbbb" })
     expect(receipt.host.hostname).not.toBe("")
     expect(readFileSync(join(transport, "launcher.stdout.log"), "utf8")).toContain("fixture probe stdout")
-    expect(git(join(stage, "source", "vendor", "terminfo.dev"), "rev-parse", "HEAD")).toBe(revision)
+    expect(git(join(stage, "source"), "rev-parse", "HEAD")).toBe(revision)
     expect(existsSync(stage)).toBe(true)
 
     // The probe reaches the host as ONE bun: the runtime token is replaced, never prefixed twice.
@@ -550,7 +508,7 @@ describe("owned-app ssh transport", () => {
   it("tells the identity sampler the os explicitly, inventing no hosted-runner variable", () => {
     const result = run()
     expect(result.status, result.stderr).toBe(0)
-    const sampler = join(stage, "source", "vendor", "terminfo.dev", "scripts", "owned-host-identity.ts")
+    const sampler = join(stage, "source", "scripts", "owned-host-identity.ts")
     // The staged checkout carries the tracked sampler, and nothing writes a sampler on the host.
     expect(readFileSync(sampler, "utf8")).toBe(readFileSync(identityScript, "utf8"))
     expect(lines(sshLog).some((spawn) => spawn.includes("cat >") && spawn.includes("identity"))).toBe(false)
@@ -580,30 +538,33 @@ describe("owned-app ssh transport", () => {
     revision = git(source, "rev-parse", "HEAD")
     const again = run({}, [], ["bun", "packages/admin/src/index.ts"], "wezterm")
     expect(again.status, again.stderr).toBe(0)
-    expect(git(join(stage, "source", "vendor", "terminfo.dev"), "rev-parse", "HEAD")).toBe(revision)
-    expect(readFileSync(join(stage, "source", "vendor", "terminfo.dev", "README.md"), "utf8")).toBe("second revision\n")
+    expect(git(join(stage, "source"), "rev-parse", "HEAD")).toBe(revision)
+    expect(readFileSync(join(stage, "source", "README.md"), "utf8")).toBe("second revision\n")
   }, 60_000)
 
-  it.each(["contents", "removed closure root"] as const)(
+  it.each(["contents", "ignored leftover"] as const)(
     "refreshes a persistent stage at the same sha (%s), preserving earlier output",
     (change) => {
       expect(run().status).toBe(0)
       const firstOutput = join(stage, "runs", `${revision.slice(0, 12)}-kitty-${RUN_ID}`, "kitty-1.0-macos-run1.json")
       const firstBytes = readFileSync(firstOutput)
-      const staged = join(stage, "source", "vendor", "silvery")
+      const staged = join(stage, "source", "node_modules", "silvery")
+      const leftover = join(stage, "source", "packages", "admin", "dist", "stale.js")
       if (change === "contents") {
         writeFileSync(join(staged, "index.ts"), "export const silvery = 'drifted on the host'\n")
         writeFileSync(join(staged, "stray.ts"), "export const stray = 'left on the host'\n")
       } else {
-        // 33797: deleting inside current roots cannot retire a former link-closure root.
-        rmSync(join(code, "node_modules", "@terminfo", "extra"))
+        // 33797: an ignored path outside every current install tree is beyond each per-tree --delete,
+        // and the clean-tree check cannot see it; the archive reconciliation must retire it.
+        mkdirSync(dirname(leftover), { recursive: true })
+        writeFileSync(leftover, "left by an earlier build on the host\n")
       }
       const again = run({}, [], ["bun", "packages/admin/src/index.ts"], "wezterm")
       expect(again.status, again.stderr).toBe(0)
-      expect(git(join(stage, "source", "vendor", "terminfo.dev"), "rev-parse", "HEAD")).toBe(revision)
+      expect(git(join(stage, "source"), "rev-parse", "HEAD")).toBe(revision)
       expect(readFileSync(join(staged, "index.ts"), "utf8")).toBe("export const silvery = 'fixture'\n")
       expect(existsSync(join(staged, "stray.ts"))).toBe(false)
-      if (change === "removed closure root") expect(existsSync(join(stage, "source", "extra"))).toBe(false)
+      expect(existsSync(leftover)).toBe(false)
       expect(readFileSync(firstOutput)).toEqual(firstBytes)
     },
     60_000,
@@ -622,12 +583,12 @@ describe("owned-app ssh transport", () => {
         `const result = Bun.spawnSync(["/usr/bin/readlink", ...process.argv.slice(2)], { stdout: "inherit", stderr: "inherit" })\n` +
         `process.exit(result.exitCode)\n`,
     )
-    writeFileSync(join(code, "node_modules", "resource with space.txt"), "same witnessed bytes\n")
-    symlinkSync("resource with space.txt", join(code, "node_modules", "link with space"))
+    writeFileSync(join(source, "node_modules", "resource with space.txt"), "same witnessed bytes\n")
+    symlinkSync("resource with space.txt", join(source, "node_modules", "link with space"))
     // .vite and .vite-temp are the same class: vite writes them into node_modules during dev/build.
     const caches = [".vitest", ".cache", ".vitest-cache", ".vite", ".vite-temp"]
     for (const cache of caches) {
-      const directory = join(code, "node_modules", cache)
+      const directory = join(source, "node_modules", cache)
       mkdirSync(directory, { recursive: true })
       writeFileSync(join(directory, "results.json"), "before\n")
     }
@@ -635,7 +596,7 @@ describe("owned-app ssh transport", () => {
     expect(first.status, first.stderr).toBe(0)
     for (const cache of caches) {
       expect(existsSync(join(stage, "source", "node_modules", cache))).toBe(false)
-      writeFileSync(join(code, "node_modules", cache, "results.json"), "changed while other tests run\n")
+      writeFileSync(join(source, "node_modules", cache, "results.json"), "changed while other tests run\n")
     }
     const again = run({}, [], ["bun", "packages/admin/src/index.ts"], "wezterm")
     expect(again.status, again.stderr).toBe(0)
@@ -662,16 +623,16 @@ describe("owned-app ssh transport", () => {
   it("stages the bundle checkout's own package node_modules links, so a package's dependency resolves on the host", () => {
     // 33587 run 2: under bun's isolated install packages/terminfo.dev resolves protobufjs only
     // through its own gitignored node_modules link, which the bundle cannot carry.
-    const store = join(code, "node_modules", ".bun", "dep@1.0.0", "node_modules", "dep")
+    const store = join(source, "node_modules", ".bun", "dep@1.0.0", "node_modules", "dep")
     mkdirSync(store, { recursive: true })
     writeFileSync(join(store, "index.js"), "export const dep = 'fixture'\n")
     const links = join(source, "packages", "terminfo.dev", "node_modules")
     mkdirSync(links, { recursive: true })
-    const target = join("..", "..", "..", "..", "..", "node_modules", ".bun", "dep@1.0.0", "node_modules", "dep")
+    const target = join("..", "..", "..", "node_modules", ".bun", "dep@1.0.0", "node_modules", "dep")
     symlinkSync(target, join(links, "dep"))
     const result = run()
     expect(result.status, result.stderr).toBe(0)
-    const staged = join(stage, "source", "vendor", "terminfo.dev", "packages", "terminfo.dev", "node_modules", "dep")
+    const staged = join(stage, "source", "packages", "terminfo.dev", "node_modules", "dep")
     expect(readlinkSync(staged)).toBe(target)
     expect(readFileSync(join(staged, "index.js"), "utf8")).toBe("export const dep = 'fixture'\n")
   }, 60_000)
@@ -700,21 +661,26 @@ describe("owned-app ssh transport", () => {
     }
   }, 60_000)
 
-  it("stages the directory a resolving link reaches, so the host can resolve it too", () => {
+  it("resolves on the host a link that reaches a tracked directory, through the checkout itself", () => {
     const result = run()
     expect(result.status, result.stderr).toBe(0)
-    expect(readFileSync(join(stage, "source", "extra", "pkg", "index.ts"), "utf8")).toContain("fixture")
-    expect(existsSync(join(stage, "source", "node_modules", "@terminfo", "extra"))).toBe(true)
+    expect(readFileSync(join(stage, "source", "node_modules", "@terminfo", "extra", "index.ts"), "utf8")).toContain(
+      "fixture",
+    )
   }, 60_000)
 
   it("refuses a staged link the host cannot resolve, even when its target text matches", () => {
-    const result = run({ SHIM_RSYNC_SKIP_EXTRA: "1" })
+    // A package's own link into the root install tree, which this transfer never delivers.
+    const links = join(source, "packages", "terminfo.dev", "node_modules")
+    mkdirSync(links, { recursive: true })
+    symlinkSync(join("..", "..", "..", "node_modules", "silvery"), join(links, "silvery"))
+    const result = run({ SHIM_RSYNC_SKIP_ROOT_MODULES: "1" })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("broken staged symlink")
   }, 60_000)
 
   it("refuses an absolute resource link, whose text would resolve against the host's filesystem", () => {
-    symlinkSync(join(code, "extra", "pkg"), join(code, "node_modules", "@terminfo", "absolute"))
+    symlinkSync(join(source, "extra", "pkg"), join(source, "node_modules", "@terminfo", "absolute"))
     const result = run()
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("broken staged symlink")
@@ -725,8 +691,8 @@ describe("owned-app ssh transport", () => {
   it("refuses a relative link whose real target leaves the tree through another link", () => {
     mkdirSync(join(root, "outside"), { recursive: true })
     writeFileSync(join(root, "outside", "payload.ts"), "export const outside = 'not ours'\n")
-    symlinkSync(join("..", "outside"), join(code, "hop"))
-    symlinkSync(join("..", "..", "hop"), join(code, "node_modules", "@terminfo", "chain"))
+    symlinkSync(join("..", "..", "outside"), join(source, "hop"))
+    symlinkSync(join("..", "..", "hop"), join(source, "node_modules", "@terminfo", "chain"))
     const result = run()
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("escapes the staged tree")
@@ -789,10 +755,10 @@ describe("owned-app ssh transport", () => {
   }, 60_000)
 
   it("refuses a stage whose checkout holds changes no source revision names", () => {
-    mkdirSync(join(stage, "source", "vendor", "terminfo.dev"), { recursive: true })
+    mkdirSync(join(stage, "source"), { recursive: true })
     writeFileSync(join(stage, ".owned-app-transport-stage"), "owned-app-transport stage v1\n")
-    git(stage, "clone", "-q", source, join(stage, "source", "vendor", "terminfo.dev"))
-    writeFileSync(join(stage, "source", "vendor", "terminfo.dev", "untracked.txt"), "not in any revision\n")
+    git(stage, "clone", "-q", source, join(stage, "source"))
+    writeFileSync(join(stage, "source", "untracked.txt"), "not in any revision\n")
     const result = run()
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("stage dirty tree")
@@ -805,8 +771,8 @@ describe("owned-app ssh transport", () => {
   }, 60_000)
 
   it("refuses a broken symlink in the declared resources", () => {
-    rmSync(join(code, "node_modules", "@terminfo", "run-parser"))
-    symlinkSync(join("..", "missing"), join(code, "node_modules", "@terminfo", "run-parser"))
+    rmSync(join(source, "node_modules", "@terminfo", "run-parser"))
+    symlinkSync(join("..", "missing"), join(source, "node_modules", "@terminfo", "run-parser"))
     const result = run()
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("broken staged symlink")
@@ -882,7 +848,6 @@ describe("owned-app ssh transport", () => {
           ...process.env,
           PATH: `${shims}:/usr/bin:/bin`,
           OWNED_APP_TRANSPORT_SOURCE_ROOT: source,
-          OWNED_APP_TRANSPORT_RESOURCE_ROOT: code,
           OWNED_APP_TRANSPORT_KITTY_PATH: join(root, "app", "kitty"),
           SHIM_SSH_LOG: sshLog,
           SHIM_RSYNC_LOG: rsyncLog,
@@ -925,22 +890,23 @@ describe("owned-app ssh transport", () => {
     expect(existsSync(join(root, "real-parent", "stage", "source", "extra", "pkg", "index.ts"))).toBe(true)
   }, 60_000)
 
-  it("accepts a code root reached through a symlink: local containment uses the physical root too", () => {
-    symlinkSync(code, join(root, "code-link"))
-    const result = run({ OWNED_APP_TRANSPORT_RESOURCE_ROOT: join(root, "code-link") })
+  it("accepts a checkout reached through a symlink: local containment uses the physical root too", () => {
+    symlinkSync(source, join(root, "checkout-link"))
+    const result = run({ OWNED_APP_TRANSPORT_SOURCE_ROOT: join(root, "checkout-link") })
     expect(result.status, result.stderr).toBe(0)
   }, 60_000)
 
   it("stages every hop of a link chain, not only its final target", () => {
     // node_modules/@terminfo/bridged -> bridge/pkg -> agx/pkg: the staged first link still needs
-    // bridge, so staging only agx would leave it dangling on the host.
-    mkdirSync(join(code, "agx", "pkg"), { recursive: true })
-    writeFileSync(join(code, "agx", "pkg", "index.ts"), "export const agx = 'bridged'\n")
-    mkdirSync(join(code, "bridge"), { recursive: true })
-    symlinkSync(join("..", "agx", "pkg"), join(code, "bridge", "pkg"))
-    git(code, "add", "agx", "bridge")
-    git(code, "commit", "-q", "-m", "fixture bridge")
-    symlinkSync(join("..", "..", "bridge", "pkg"), join(code, "node_modules", "@terminfo", "bridged"))
+    // bridge, so a host holding only agx would leave it dangling. Both are tracked, so both arrive.
+    mkdirSync(join(source, "agx", "pkg"), { recursive: true })
+    writeFileSync(join(source, "agx", "pkg", "index.ts"), "export const agx = 'bridged'\n")
+    mkdirSync(join(source, "bridge"), { recursive: true })
+    symlinkSync(join("..", "agx", "pkg"), join(source, "bridge", "pkg"))
+    git(source, "add", "agx", "bridge")
+    git(source, "commit", "-q", "-m", "fixture bridge")
+    revision = git(source, "rev-parse", "HEAD")
+    symlinkSync(join("..", "..", "bridge", "pkg"), join(source, "node_modules", "@terminfo", "bridged"))
     const result = run()
     expect(result.status, result.stderr).toBe(0)
     expect(readFileSync(join(stage, "source", "node_modules", "@terminfo", "bridged", "index.ts"), "utf8")).toBe(
@@ -948,21 +914,23 @@ describe("owned-app ssh transport", () => {
     )
   }, 60_000)
 
-  it("refuses a link to vendor/ before any transfer, so nothing copies over the bundle-owned tree", () => {
-    symlinkSync(join("..", "..", "vendor"), join(code, "node_modules", "@terminfo", "vendor-root"))
+  it("refuses a link to an ignored build output before any transfer: the host checkout never holds it", () => {
+    mkdirSync(join(source, "packages", "admin", "dist"), { recursive: true })
+    writeFileSync(join(source, "packages", "admin", "dist", "index.js"), "export const built = 1\n")
+    symlinkSync(join("..", "..", "packages", "admin", "dist"), join(source, "node_modules", "@terminfo", "built"))
     const result = run()
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('reaches "vendor", which holds the bundle-owned vendor/terminfo.dev')
+    expect(result.stderr).toContain(`reaches "packages/admin/dist", which ${revision} does not track`)
     expect(lines(rsyncLog)).toHaveLength(0)
   }, 60_000)
 
-  it("reads a local link to the code root itself as inside the tree, so it is refused as bundle-owned, never as an escape", () => {
-    symlinkSync(join("..", ".."), join(code, "node_modules", "@terminfo", "code-root"))
+  it("reads a local link to the checkout root itself as inside the tree, never as an escape", () => {
+    // The host's checkout root is the tracked tree plus the install trees, so the link resolves there too.
+    symlinkSync(join("..", ".."), join(source, "node_modules", "@terminfo", "checkout-root"))
     const result = run()
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain('reaches ".", which holds the bundle-owned vendor/terminfo.dev')
+    expect(result.status, result.stderr).toBe(0)
     expect(result.stderr).not.toContain("escapes the staged tree")
-    expect(lines(rsyncLog)).toHaveLength(0)
+    expect(readlinkSync(join(stage, "source", "node_modules", "@terminfo", "checkout-root"))).toBe(join("..", ".."))
   }, 60_000)
 
   it("reads a host link to the staged root itself as inside the stage, so the changed target is named, never an escape", () => {
@@ -973,64 +941,25 @@ describe("owned-app ssh transport", () => {
     expect(result.stderr).not.toContain("escaped")
   }, 60_000)
 
-  it("stages a closure root at its tracked revision only, never untracked or modified working files", () => {
-    nestedBinFixture()
-    writeFileSync(join(code, "extra", "pkg", "untracked.ts"), "export const untracked = 1\n")
-    writeFileSync(join(code, "extra", "pkg", "index.ts"), "export const extra = 'modified, uncommitted'\n")
+  it("stages a linked directory at its tracked revision only, never untracked or modified working files", () => {
+    writeFileSync(join(source, "extra", "pkg", "untracked.ts"), "export const untracked = 1\n")
+    writeFileSync(join(source, "extra", "pkg", "index.ts"), "export const extra = 'modified, uncommitted'\n")
     const result = run()
     expect(result.status, result.stderr).toBe(0)
     expect(existsSync(join(stage, "source", "extra", "pkg", "untracked.ts"))).toBe(false)
-    expect(readFileSync(join(stage, "source", "extra", "pkg", "index.ts"), "utf8")).toBe(
+    expect(readFileSync(join(stage, "source", "node_modules", "@terminfo", "extra", "index.ts"), "utf8")).toBe(
       "export const extra = 'fixture'\n",
     )
-    expect(readFileSync(join(stage, "source", "node_modules", ".bin", "maddoc"), "utf8")).toBe(
-      "export const bin = 'pinned'\n",
-    )
-    expect(existsSync(join(stage, "source", "km", "apps", "maddoc", "payload", "untracked.ts"))).toBe(false)
   }, 60_000)
 
-  it("names the nested path, recorded commit and repository when the tracked object is unavailable", () => {
-    const { nested, pinned } = nestedBinFixture(true)
+  it("refuses a link to a directory the revision does not track", () => {
+    mkdirSync(join(source, "loose", "pkg"), { recursive: true })
+    writeFileSync(join(source, "loose", "pkg", "index.ts"), "export const loose = 1\n")
+    symlinkSync(join("..", "..", "loose", "pkg"), join(source, "node_modules", "@terminfo", "loose"))
     const result = run()
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("resource manifest mismatch")
-    expect(result.stderr).toContain("km/apps/maddoc")
-    expect(result.stderr).toContain(pinned)
-    expect(result.stderr).toContain(nested)
-    expect(lines(rsyncLog)).toHaveLength(0)
-  }, 60_000)
-
-  it("refuses a closure root its HEAD does not track", () => {
-    mkdirSync(join(code, "loose", "pkg"), { recursive: true })
-    writeFileSync(join(code, "loose", "pkg", "index.ts"), "export const loose = 1\n")
-    symlinkSync(join("..", "..", "loose", "pkg"), join(code, "node_modules", "@terminfo", "loose"))
-    const result = run()
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("reaches loose, which")
-    expect(result.stderr).toContain("only tracked files are staged")
-    expect(lines(rsyncLog)).toHaveLength(0)
-  }, 60_000)
-
-  it("refuses a link closure deeper than its pass limit by name instead of cutting it short", () => {
-    // Each pass stages one more hop (the final real target, d5, is found at once), so five
-    // directories need a fourth pass.
-    for (const [from, to] of [
-      ["d1", "d2"],
-      ["d2", "d3"],
-      ["d3", "d4"],
-      ["d4", "d5"],
-    ] as const) {
-      mkdirSync(join(code, from, "x"), { recursive: true })
-      symlinkSync(join("..", "..", to, "x"), join(code, from, "x", "next"))
-    }
-    mkdirSync(join(code, "d5", "x"), { recursive: true })
-    writeFileSync(join(code, "d5", "x", "end.ts"), "export const end = 1\n")
-    git(code, "add", "d1", "d2", "d3", "d4", "d5")
-    git(code, "commit", "-q", "-m", "fixture chain")
-    symlinkSync(join("..", "..", "d1", "x"), join(code, "node_modules", "@terminfo", "chain"))
-    const result = run()
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("link closure exceeds 3 passes: links still reach d4")
+    expect(result.stderr).toContain(`reaches "loose/pkg", which ${revision} does not track`)
+    expect(result.stderr).toContain("only tracked files and the declared install trees are staged")
     expect(lines(rsyncLog)).toHaveLength(0)
   }, 60_000)
 
@@ -1189,6 +1118,81 @@ describe("owned-app ssh transport", () => {
   }, 60_000)
 })
 
+/**
+ * @failure #41594: Terminfo left the monorepo, where it lived at vendor/terminfo.dev, and the transport
+ *          still read and staged that layout: it hashed `<checkout>/../../bun.lock`, so every real run
+ *          refused with ENOENT before it touched the host, and it staged the checkout under a vendor/
+ *          path beside superproject resources a standalone checkout does not have.
+ * @level    l1 — the real driver against a standalone fixture checkout, judged by what it spawned.
+ */
+describe("standalone Terminfo checkout (#41594)", () => {
+  it("reads, hashes and stages only paths inside the checkout, and checks it out at the stage's source root", () => {
+    const result = run()
+    expect(result.status, result.stderr).toBe(0)
+    const within = (base: string, path: string): string | undefined => {
+      const rel = relative(base, path)
+      return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)) ? rel : undefined
+    }
+    const stageSource = join(stage, "source")
+
+    // The lock the light-check marker names is the checkout's own bun.lock.
+    const marker = JSON.parse(readFileSync(join(stage, ".owned-app-transport-resources"), "utf8")) as {
+      lockSha256: string
+    }
+    expect(marker.lockSha256).toBe(
+      createHash("sha256")
+        .update(readFileSync(join(source, "bun.lock")))
+        .digest("hex"),
+    )
+
+    // Every declared resource is a path of the checkout: no escape, no vendor/ root.
+    const receipt = JSON.parse(readFileSync(join(output, "transport", "transport-receipt.json"), "utf8")) as {
+      transfers: Array<{ label: string }>
+    }
+    const resources = receipt.transfers
+      .map((transfer) => transfer.label)
+      .filter((label) => label.startsWith("resource transfer "))
+      .map((label) => label.slice("resource transfer ".length))
+    expect(resources).toContain("node_modules")
+    for (const entry of resources) {
+      expect(entry.split("/"), entry).not.toContain("..")
+      expect(entry, entry).not.toMatch(/^(\/|vendor\/)/)
+      expect(existsSync(join(source, entry)), entry).toBe(true)
+    }
+
+    // Every rsync operand: a local one under the fixture root is the checkout or the output, and a
+    // remote one is the bundle, a run output, or a path inside the stage's source root.
+    const remote = "fixture@fixture.invalid:"
+    const transfers = lines(rsyncLog)
+    expect(transfers.length).toBeGreaterThan(1)
+    for (const transfer of transfers) {
+      for (const operand of transfer.split("\t").slice(-2)) {
+        if (operand.startsWith(remote)) {
+          const path = operand.slice(remote.length)
+          const staged = within(stageSource, path)
+          const allowed =
+            path === join(stage, "source.bundle") ||
+            within(join(stage, "runs"), path) !== undefined ||
+            (staged !== undefined && !staged.startsWith("vendor/") && staged !== "vendor")
+          expect(allowed, transfer).toBe(true)
+        } else if (within(root, operand) !== undefined) {
+          expect(within(source, operand) ?? within(output, operand), transfer).toBeDefined()
+        }
+      }
+    }
+
+    // The host checkout is the stage's source root itself, and the probe and sampler run from it.
+    expect(git(stageSource, "rev-parse", "--show-toplevel")).toBe(realpathSync(stageSource))
+    expect(git(stageSource, "rev-parse", "HEAD")).toBe(revision)
+    const spawns = lines(sshLog)
+    expect(spawns.find((spawn) => spawn.includes("--run-id"))).toContain(`cd '${stageSource}' && `)
+    expect(spawns.find((spawn) => spawn.includes("owned-host-identity.ts"))).toContain(
+      `'${join(stageSource, "scripts", "owned-host-identity.ts")}' 'macOS'`,
+    )
+    expect(spawns.filter((spawn) => spawn.includes("vendor/"))).toEqual([])
+  }, 60_000)
+})
+
 describe("default stage", () => {
   it("derives the stage under the home the host answers and names it once", () => {
     const home = join(root, "remote", "home")
@@ -1234,8 +1238,10 @@ describe("default stage", () => {
   // Requirement: an uncounted run must not pay for hashing and re-sending a node_modules tree an
   // earlier full run already hashed, and its receipt must say so; a changed lock must restage it.
   it("reuses a stage a full run hashed, re-sending no node_modules, and names the light check", () => {
-    // A light scan must discover this closure even though it does not scan node_modules.
-    symlinkSync(join("..", "..", "extra", "pkg"), join(code, "vendor", "silvery", "extra"))
+    // A package's own install tree is hashed by a light run even though the root node_modules is not.
+    const ownTree = join(source, "packages", "terminfo.dev", "node_modules")
+    mkdirSync(ownTree, { recursive: true })
+    writeFileSync(join(ownTree, "local.js"), "export const local = 'fixture'\n")
     const first = run()
     expect(first.status, first.stderr).toBe(0)
     expect(proof(first).check).toBe("full")
@@ -1244,7 +1250,7 @@ describe("default stage", () => {
     const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>
     expect(marker.lockSha256).toBe(
       createHash("sha256")
-        .update(readFileSync(join(code, "bun.lock")))
+        .update(readFileSync(join(source, "bun.lock")))
         .digest("hex"),
     )
     expect(marker.manifestSha256).toBe(proof(first).resourceManifestSha256)
@@ -1254,9 +1260,9 @@ describe("default stage", () => {
     expect(second.status, second.stderr).toBe(0)
     const light = proof(second)
     expect(light.check).toBe("light")
-    // The node_modules trees are what the marker stands for: no transfer and no hash this run.
+    // The root node_modules tree is what the marker stands for: no transfer and no hash this run.
     const transferred = lines(rsyncLog).slice(before)
-    expect(transferred.filter((line) => line.includes("node_modules"))).toEqual([])
+    expect(transferred.filter((line) => line.includes(`${join(source, "node_modules")}/`))).toEqual([])
     // The receipt still names the digest those trees last hashed to, and says where it came from.
     const receipt = JSON.parse(readFileSync(join(output, "transport", "transport-receipt.json"), "utf8")) as Record<
       string,
@@ -1269,17 +1275,22 @@ describe("default stage", () => {
     // The marker is not rewritten by a run that did not hash the trees it stands for.
     expect(readFileSync(markerPath, "utf8")).toBe(JSON.stringify(marker, null, 2) + "\n")
     // Keep the altered bytes through transfer so the witness, rather than rsync, must detect them.
-    writeFileSync(join(stage, "source", "extra", "pkg", "index.ts"), "tampered closure\n")
-    const altered = run({ SHIM_RSYNC_SKIP_EXTRA: "1" }, ["--check", "light"], undefined, "kitty-light-altered")
+    writeFileSync(join(stage, "source", "packages", "terminfo.dev", "node_modules", "local.js"), "tampered\n")
+    const altered = run(
+      { SHIM_RSYNC_SKIP_PACKAGE_MODULES: "1" },
+      ["--check", "light"],
+      undefined,
+      "kitty-light-altered",
+    )
     expect(altered.status).not.toBe(0)
     expect(altered.stderr).toContain("resource manifest mismatch")
-    expect(altered.stderr).toContain("extra/pkg/index.ts")
+    expect(altered.stderr).toContain("packages/terminfo.dev/node_modules/local.js")
   }, 60_000)
 
   it("restages fully when the lock is not the one the stage was hashed against", () => {
     const first = run()
     expect(first.status, first.stderr).toBe(0)
-    writeFileSync(join(code, "bun.lock"), "changed lock\n")
+    writeFileSync(join(source, "bun.lock"), "changed lock\n")
     const second = run({}, ["--check", "light"], undefined, "kitty-restage")
     expect(second.status, second.stderr).toBe(0)
     expect(second.stderr).toContain("light check declined")
@@ -1293,7 +1304,7 @@ describe("default stage", () => {
     const first = run()
     expect(first.status, first.stderr).toBe(0)
     expect(proof(first).check).toBe("full")
-    const index = join(stage, "source", "vendor", "terminfo.dev", ".git", "index")
+    const index = join(stage, "source", ".git", "index")
     expect(existsSync(index)).toBe(true)
     writeFileSync(index, "short")
     const second = run({}, ["--check", "light"], undefined, "kitty-unreadable")
@@ -1316,8 +1327,8 @@ describe("default stage", () => {
   it("refuses by name when git cannot read its config in the staged checkout, and keeps the index", () => {
     const first = run()
     expect(first.status, first.stderr).toBe(0)
-    const index = join(stage, "source", "vendor", "terminfo.dev", ".git", "index")
-    const config = join(stage, "source", "vendor", "terminfo.dev", ".git", "config")
+    const index = join(stage, "source", ".git", "index")
+    const config = join(stage, "source", ".git", "config")
     chmodSync(config, 0o000)
     const second = run({}, [], undefined, "kitty-refused-config")
     chmodSync(config, 0o644)
@@ -1333,7 +1344,7 @@ describe("default stage", () => {
   it("never rebuilds on a marker an earlier interrupted run left behind", () => {
     const first = run()
     expect(first.status, first.stderr).toBe(0)
-    const checkout = join(stage, "source", "vendor", "terminfo.dev")
+    const checkout = join(stage, "source")
     const marker = join(stage, ".owned-app-transport-rebuild")
     writeFileSync(marker, "left-behind-by-an-interrupted-run\n")
     const trackedName = spawnSync("git", ["-C", checkout, "ls-files"], { encoding: "utf8" })
@@ -1518,78 +1529,6 @@ describe("run identity on the output path, per-call rsync counters, phase interv
     expect(existsSync(join(stage, "runs", `${revision.slice(0, 12)}-kitty-${RUN_ID}`, "transport-receipt.json"))).toBe(
       true,
     )
-  }, 60_000)
-
-  it("prunes unrelated monorepo workspace links and their .bin entries while keeping transitive required deps (#33797)", () => {
-    // Wire workspace root package.json + one required transitive workspace dep + one unrelated workspace pkg.
-    writeFileSync(
-      join(code, "package.json"),
-      JSON.stringify({ name: "monorepo", private: true, workspaces: ["vendor/*", "needed/*", "unrelated/*"] }, null, 2),
-    )
-    writeFileSync(
-      join(source, "package.json"),
-      JSON.stringify(
-        { name: "terminfo.dev", private: true, type: "module", dependencies: { "@needed/dep": "workspace:*" } },
-        null,
-        2,
-      ),
-    )
-    git(source, "add", "package.json")
-    git(source, "commit", "-q", "-m", "declare required workspace dep")
-    revision = git(source, "rev-parse", "HEAD")
-
-    mkdirSync(join(code, "needed", "dep"), { recursive: true })
-    writeFileSync(
-      join(code, "needed", "dep", "package.json"),
-      JSON.stringify({ name: "@needed/dep", version: "0.0.0" }),
-    )
-    writeFileSync(join(code, "needed", "dep", "index.ts"), "export const needed = true\n")
-
-    mkdirSync(join(code, "unrelated", "pkg"), { recursive: true })
-    writeFileSync(
-      join(code, "unrelated", "pkg", "package.json"),
-      JSON.stringify({ name: "@unrelated/pkg", version: "0.0.0" }),
-    )
-    writeFileSync(join(code, "unrelated", "pkg", "bin.ts"), "#!/usr/bin/env bun\n")
-
-    git(code, "add", "needed", "unrelated", "package.json")
-    git(code, "commit", "-q", "-m", "workspace packages")
-
-    mkdirSync(join(code, "node_modules", "@needed"), { recursive: true })
-    symlinkSync(join("..", "..", "needed", "dep"), join(code, "node_modules", "@needed", "dep"))
-    mkdirSync(join(code, "node_modules", "@unrelated"), { recursive: true })
-    symlinkSync(join("..", "..", "unrelated", "pkg"), join(code, "node_modules", "@unrelated", "pkg"))
-    mkdirSync(join(code, "node_modules", ".bin"), { recursive: true })
-    symlinkSync(join("..", "@unrelated", "pkg", "bin.ts"), join(code, "node_modules", ".bin", "unrelated-cli"))
-
-    const first = run()
-    expect(first.status, first.stderr).toBe(0)
-    expect(existsSync(join(stage, "source", "needed", "dep", "index.ts"))).toBe(true)
-    expect(existsSync(join(stage, "source", "node_modules", "@needed", "dep"))).toBe(true)
-    expect(existsSync(join(stage, "source", "unrelated"))).toBe(false)
-    expect(existsSync(join(stage, "source", "node_modules", "@unrelated", "pkg"))).toBe(false)
-    expect(existsSync(join(stage, "source", "node_modules", ".bin", "unrelated-cli"))).toBe(false)
-
-    // Pre-existing legacy stage with stale unrelated symlink + root is cleaned up automatically on warm run.
-    mkdirSync(join(stage, "source", "unrelated", "pkg"), { recursive: true })
-    writeFileSync(join(stage, "source", "unrelated", "pkg", "stale.ts"), "stale\n")
-    mkdirSync(join(stage, "source", "node_modules", "@unrelated"), { recursive: true })
-    symlinkSync(join("..", "..", "unrelated", "pkg"), join(stage, "source", "node_modules", "@unrelated", "pkg"))
-    const second = run({}, [], undefined, "kitty", stage, OTHER_RUN)
-    expect(second.status, second.stderr).toBe(0)
-    expect(existsSync(join(stage, "source", "unrelated"))).toBe(false)
-    expect(existsSync(join(stage, "source", "node_modules", "@unrelated", "pkg"))).toBe(false)
-  }, 60_000)
-
-  it("refuses a broken required symlink even in workspace pruning mode (#33797)", () => {
-    writeFileSync(
-      join(code, "package.json"),
-      JSON.stringify({ name: "monorepo", private: true, workspaces: ["vendor/*"] }, null, 2),
-    )
-    symlinkSync(join("..", "..", "does-not-exist"), join(code, "node_modules", "@terminfo", "dangling"))
-    const result = run()
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("broken staged symlink")
   }, 60_000)
 })
 
