@@ -182,10 +182,14 @@ test("hosted WezTerm selects its own text recipe while preserving the measured h
       // eager read of the launch parent's values would not retain this explicit current binding.
       process.env.WEZTERM_PANE = "42"
       process.env.WEZTERM_UNIX_SOCKET = "owned-child-socket"
+      globalThis.consoleTitle = "probe title"
       const read = await owner.readCells()
       assert.equal(read.status, "refused") // The Windows sibling CLI is absent in this Linux fixture.
-      assert.match(read.reason, /"pane":"42"/)
-      assert.match(read.reason, /"socket":"owned-child-socket"/)
+      // #41648: the fence asks WezTerm's own pane list first and refuses there, never falling through to get-text,
+      // and the console title the probe left is written back.
+      assert.match(read.reason, /^WezTerm text fence on pane 42 via socket owned-child-socket: WezTerm owned pane list unavailable: /)
+      assert.match(globalThis.titleWrites[0], /^terminfo-text-fence-/)
+      assert.equal(globalThis.consoleTitle, "probe title")
       await owner.dispose()
       await assert.rejects(() => owner.readCells(), /no live bound capture/)
     `,
@@ -225,7 +229,12 @@ function spawnHostedOwner(receiptPath: string, table: readonly TableRow[], asser
       mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
         ...ffi,
         readWindowsConsoleIdentity: () => "hwnd:0x100",
-        readWindowsConsoleGeometry: () => ({ cols: 80, rows: 24 })
+        readWindowsConsoleGeometry: () => ({ cols: 80, rows: 24 }),
+        readConsoleTitle: () => globalThis.consoleTitle ?? "",
+        writeConsoleTitle: (title) => {
+          globalThis.consoleTitle = title
+          ;(globalThis.titleWrites ??= []).push(title)
+        }
       }))
       mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
         ...tty,

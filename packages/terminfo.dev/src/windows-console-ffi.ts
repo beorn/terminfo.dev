@@ -275,3 +275,38 @@ export async function readWindowsConsoleGeometry(kernel?: Kernel32): Promise<Con
     return decodeConsoleScreenBufferInfo(info)
   }, kernel)
 }
+
+/** The longest console title the host keeps, in UTF-16 units (GetConsoleTitleW documents 64 KB). */
+export const CONSOLE_TITLE_UNITS = 32_768
+
+/**
+ * The console host's own title: what a probe left there before the WezTerm text fence borrows it
+ * (#41648). An empty title and a failed read both return 0, so the last error is cleared first and a
+ * nonzero error after a 0 is the failure, named, never an empty title.
+ */
+export function readConsoleTitle(kernel?: Kernel32): string {
+  const { symbols, ptr } = kernel ?? loadKernel32()
+  const units = Buffer.alloc(CONSOLE_TITLE_UNITS * 2)
+  symbols.SetLastError(0 as never)
+  const length = symbols.GetConsoleTitleW(ptr(units) as never, CONSOLE_TITLE_UNITS as never)
+  if (length === 0) {
+    const error = symbols.GetLastError()
+    if (error !== 0) throw new Error(`GetConsoleTitleW failed with error ${String(error)}`)
+    return ""
+  }
+  if (length >= CONSOLE_TITLE_UNITS) {
+    throw new Error(
+      `GetConsoleTitleW returned ${String(length)} units, the whole ${String(CONSOLE_TITLE_UNITS)}-unit buffer`,
+    )
+  }
+  return units.toString("utf16le", 0, length * 2)
+}
+
+/** Set the console host's title; ConPTY forwards it to the hosting terminal as a title sequence. */
+export function writeConsoleTitle(title: string, kernel?: Kernel32): void {
+  const { symbols, ptr } = kernel ?? loadKernel32()
+  const units = Buffer.from(`${title}\0`, "utf16le")
+  if (symbols.SetConsoleTitleW(ptr(units) as never) === 0) {
+    throw new Error(`SetConsoleTitleW failed with error ${String(symbols.GetLastError())}`)
+  }
+}
