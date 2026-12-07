@@ -328,3 +328,62 @@ test("installed bytes that differ from the recorded pack are refused", () => {
   expect(body.id).toBeUndefined()
   expect(body.error).toMatch(/vt100\.js.*src\/index\.ts.*pack|pack.*vt100\.js.*src\/index\.ts/)
 })
+
+/** verifyAdapterSources on the fixture's adapter, imported from `entry` in its installed copy. */
+function verifyAdapter(f: SiblingFixture, entry: string, sources: { path: string; blobOid: string }[]) {
+  const runtime = {
+    identity: { adapterSources: sources, termlessRevision: f.adapterCommit },
+    adapterPath: join(f.root, "node_modules", ADAPTER, entry),
+    adapterPackage: ADAPTER,
+    adapterType: "js",
+  }
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `const { verifyAdapterSources } = await import(${JSON.stringify(f.identityHref)});
+       try { verifyAdapterSources("vt100", ${JSON.stringify(runtime)}); process.stdout.write("{}") }
+       catch (e) { process.stdout.write(JSON.stringify({ error: e.message })) }`,
+    ],
+    { encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: join(f.root, "no-global-gitconfig") } },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  return JSON.parse(result.stdout) as { error?: string }
+}
+
+test("a packed adapter imports its built entry, bound through the pack; its declared sources are still checked (#41708)", () => {
+  fixture = siblingFixture()
+  const f = fixture
+  // As the action leaves it: the adapter's build (git-ignored dist/) in its checkout, packed, and installed by bun.
+  const rel = "dist/index.mjs"
+  const content = "export {}\n"
+  const packed = join(f.root, ".ci-siblings", "1-packed")
+  const tgz = join(
+    packed,
+    readdirSync(packed).find((name) => name.endsWith(".tgz"))!,
+  )
+  const stage = mkdtempSync(join(f.root, "restage-"))
+  run(stage, "tar", "-xzf", tgz)
+  mkdirSync(join(stage, "package", "dist"), { recursive: true })
+  writeFileSync(join(stage, "package", rel), content)
+  run(stage, "tar", "-czf", tgz, "package")
+  const installed = join(f.root, "node_modules", ADAPTER)
+  mkdirSync(join(installed, "dist"), { recursive: true })
+  writeFileSync(join(installed, rel), content)
+  bunTag(installed, tgz)
+  const checkout = join(f.root, ".ci-siblings", "1")
+  writeFileSync(join(checkout, ".git", "info", "exclude"), "dist/\n")
+  mkdirSync(join(checkout, "packages", "vt100", "dist"), { recursive: true })
+  writeFileSync(join(checkout, "packages", "vt100", rel), content)
+  writeBuildReceipts(f.root)
+
+  const declared = {
+    path: "packages/vt100/src/index.ts",
+    blobOid: run(checkout, "git", "hash-object", "packages/vt100/src/index.ts"),
+  }
+  expect(verifyAdapter(f, rel, [declared]).error).toBeUndefined()
+  // The declared sources are still the checkout's: a stale blob is refused as before.
+  expect(verifyAdapter(f, rel, [{ ...declared, blobOid: "1".repeat(40) }]).error).toContain(
+    `adapter source declaration stale for vt100: adapterSources.packages/vt100/src/index.ts declared ${"1".repeat(40)}`,
+  )
+})

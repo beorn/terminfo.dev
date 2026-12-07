@@ -54,7 +54,10 @@ export function verifyAdapterSources(backend: string, runtime: HeadlessProbeRunt
     }
     // A source sibling loads from its installed copy; its declared sources name files in the sibling checkout.
     const entryPath = relative(checkout, join(source.packageDirectory, relative(source.installedDirectory, entry)))
-    if (!sources.some((source) => source.path === entryPath)) {
+    // A packed sibling imports its build (dist/), which no declared source names and git does not track (#41708).
+    // adapterSource already bound every installed byte to the pack (.bun-tag included), the pack to that checkout's own
+    // build, and the build receipt to the manifest commit; the declared sources are still checked in the checkout below.
+    if (!source.sibling?.pack && !sources.some((source) => source.path === entryPath)) {
       throw new Error(`adapterSources does not bind the imported entry ${entryPath}`)
     }
     for (const source of sources) {
