@@ -176,7 +176,9 @@ export function registryIntegrity(name: string, version: string): { kind: "regis
     typeof entry[3] !== "string" ||
     !/^sha(256|512)-/.test(entry[3])
   ) {
-    throw new Error(`Installed ${name}@${version} has no matching registry integrity in root bun.lock`)
+    throw new Error(
+      `Installed ${name}@${version} has no matching registry integrity in root bun.lock, and source-siblings.json names no ${name}: install the locked registry version, or name it there and install it with the source-siblings action`,
+    )
   }
   return { kind: "registry", lockIntegrity: entry[3] }
 }

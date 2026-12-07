@@ -50,8 +50,8 @@ afterEach(() => {
 
 /**
  * What the source-siblings action leaves on a hosted runner (action.yml:159-288): `.ci-siblings/<n>` is a clone at the
- * manifest commit with its hosted origin, `.ci-siblings/<n>-packed/<one>.tgz` is the packed package, bun.lock's
- * overrides name that tarball, and `bun install` copied it into node_modules.
+ * manifest commit with its hosted origin, `.ci-siblings/<n>-packed/<one>.tgz` is the packed package, and `bun install`
+ * copied it into node_modules; the action then restored bun.lock, so no override names the tarball any more.
  */
 function siblingFixture({ engineOrigin = "https://github.com/beorn/vterm.git" } = {}): SiblingFixture {
   const root = mkdtempSync(join(tmpdir(), "headless-sibling-"))
@@ -78,7 +78,6 @@ function siblingFixture({ engineOrigin = "https://github.com/beorn/vterm.git" } 
   ]
   const commits: string[] = []
   const tarballs: string[] = []
-  const overrides: Record<string, string> = {}
   siblings.forEach((sibling, index) => {
     const checkout = join(root, ".ci-siblings", String(index))
     const directory = join(checkout, "packages", "vt100")
@@ -110,10 +109,11 @@ function siblingFixture({ engineOrigin = "https://github.com/beorn/vterm.git" } 
     // raw-delete-allow: the staging copy is inside this test's own mkdtemp fixture
     rmSync(stage, { recursive: true, force: true })
     tarballs.push(tgz)
-    overrides[sibling.name] = `file:${tgz}`
     cpSync(directory, join(root, "node_modules", sibling.name), { recursive: true })
   })
-  writeFileSync(join(root, "bun.lock"), JSON.stringify({ packages: {}, overrides }))
+  // The action restores the committed bun.lock and package.json after its install, so the file: overrides that named each
+  // tarball are gone by the time anything reads them: the fixture leaves the lock as CI does (#41708).
+  writeFileSync(join(root, "bun.lock"), JSON.stringify({ packages: {} }))
 
   const manifest = {
     schema: "vendor-kit/source-siblings/v1",
@@ -248,6 +248,16 @@ function addBuiltFile(f: SiblingFixture, rel: string, content: string, inCheckou
   // The rebuilt pack is receipted again, as the CI step after the action would.
   writeBuildReceipts(f.root)
 }
+
+test("a pack directory holding two tarballs is refused: which one was installed is unknown", () => {
+  fixture = siblingFixture()
+  const packed = join(fixture.root, ".ci-siblings", "0-packed")
+  const tgz = readdirSync(packed).find((name) => name.endsWith(".tgz"))!
+  cpSync(join(packed, tgz), join(packed, `second-${tgz}`))
+  const body = identity(fixture)
+  expect(body.id).toBeUndefined()
+  expect(body.error).toContain(`vt100.js is packed, but ${packed} holds 2 tarballs`)
+})
 
 test("a pack without a build receipt is refused by name: a hand-made .ci-siblings is not graded", () => {
   fixture = siblingFixture()

@@ -5,7 +5,7 @@
 
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -109,16 +109,10 @@ function readManifest(root: string): unknown[] {
   return manifest.siblings
 }
 
-function lockOverride(root: string, name: string): string | undefined {
-  const lock: unknown = Bun.JSONC.parse(readFileSync(join(root, "bun.lock"), "utf8"))
-  const override = record(lock) && record(lock.overrides) ? lock.overrides[name] : undefined
-  return typeof override === "string" ? override : undefined
-}
-
 /**
  * The sibling source-siblings.json names for `packageName`, checked against what the source-siblings action leaves:
  * `.ci-siblings/<index>` at the manifest commit, and for a packed sibling the one tarball under
- * `.ci-siblings/<index>-packed/` that bun.lock's override installs. Undefined when the manifest does not name it.
+ * `.ci-siblings/<index>-packed/`. Undefined when the manifest does not name it.
  */
 export function sourceSibling(packageName: string, root: string = TERMINFO_ROOT): SourceSibling | undefined {
   const sibling = locateSibling(packageName, root)
@@ -216,14 +210,16 @@ function locateSibling(packageName: string, root: string): SourceSibling | undef
   }
   const packageDirectory = join(checkout, directory)
   if (entry.pack !== true) return { name: packageName, commit, directory, checkout, packageDirectory }
-  const override = lockOverride(root, packageName)
+  // The action installs the one tarball it packed here, then restores bun.lock and package.json, so no override is left
+  // to name it (#41708). siblingBytesMustMatch binds the installed copy to this tarball's bytes.
   const packDirectory = join(root, ".ci-siblings", `${index}-packed`)
-  const tarball = override?.startsWith("file:") ? resolve(root, override.slice("file:".length)) : undefined
-  if (tarball === undefined || dirname(tarball) !== packDirectory || !tarball.endsWith(".tgz")) {
+  const tarballs = existsSync(packDirectory) ? readdirSync(packDirectory).filter((name) => name.endsWith(".tgz")) : []
+  if (tarballs.length !== 1) {
     throw new Error(
-      `source sibling ${packageName} is packed, but bun.lock's override ${JSON.stringify(override)} is not a tarball in ${packDirectory}`,
+      `source sibling ${packageName} is packed, but ${packDirectory} holds ${tarballs.length} tarballs, not the one the source-siblings action packs`,
     )
   }
+  const tarball = join(packDirectory, tarballs[0]!)
   const sha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex")
   return { name: packageName, commit, directory, checkout, packageDirectory, pack: { tarball, sha256 } }
 }

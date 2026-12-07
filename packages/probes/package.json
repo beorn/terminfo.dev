@@ -23,6 +23,8 @@
     "@termless/xtermjs": "0.11.0",
     "loggily": "0.14.0",
     "viprobe": "workspace:*",
+    "vt100.js": "0.17.0",
+    "vt220.js": "0.17.0",
     "vterm.js": "0.17.0"
   },
   "devDependencies": {

@@ -5,7 +5,7 @@
  * sha256). Headless identity accepts a packed sibling only with a matching receipt, so a hand-made or reused seat-local
  * .ci-siblings, whose git-ignored dist/ no tree oid covers, is refused by name instead of graded.
  *
- * Reads source-siblings.json, bun.lock's overrides and .ci-siblings/ at the Terminfo root; fails loud on any packed
+ * Reads source-siblings.json and .ci-siblings/ at the Terminfo root (the action has already restored bun.lock, so no override is read); fails loud on any packed
  * entry it cannot locate; prints each receipt it wrote.
  */
 import { writeBuildReceipts } from "../packages/probes/termless-root.ts"
