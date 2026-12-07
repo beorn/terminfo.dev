@@ -1206,7 +1206,21 @@ export interface LoadedEngineBinary {
 
 export type EngineIntegrity =
   | { kind: "registry"; lockIntegrity: string }
-  | { kind: "source"; repository: string; revision: string; treeOid: string; cleanTree: boolean }
+  | {
+      kind: "source"
+      repository: string
+      revision: string
+      /** The loaded package directory's tree at revision. */
+      treeOid: string
+      /**
+       * The repository's shared/ tree at revision, which the vterm engines import from outside their package
+       * trees (#41684); null when the repository has no shared/. Absent only in a recorded result whose revision
+       * run-parser cannot derive it for: unknown, so no exact declaration matches it.
+       */
+      sharedTreeOid?: string | null
+      /** Neither the package directory nor shared/ has uncommitted changes. */
+      cleanTree: boolean
+    }
 
 interface HeadlessRuntimeBase {
   /** Verified by current collectors; absent in historical captures. */

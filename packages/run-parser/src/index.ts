@@ -48,6 +48,28 @@ import {
   type TextCellsObservationFrame,
 } from "@terminfo/probe-defs"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
+
+/**
+ * shared/ tree at each source commit recorded before #41684: `git rev-parse <commit>:shared` in beorn/vterm or
+ * beorn/termless, null where the repository had no shared/. These are the commits of every committed source
+ * identity under content/; results recorded since carry the field, so this list never grows.
+ */
+export const RECORDED_SHARED_TREES: Readonly<Record<string, string | null>> = {
+  // beorn/termless: no shared/ at any commit.
+  "2f73fc28027b7d483e504e08edc64d1837935816": null,
+  "343c2e5df74d918fc625943203ba521c48a3d1d6": null,
+  "3a632b070628c1c068deef9bbc857f6986e1bd29": null,
+  "598cee59a7534b764ee64ebd13b804b06f2ab946": null,
+  d54912b60c4b237b993ee3a797235cd24f00a090: null,
+  // beorn/vterm
+  "1cfc325f3aedd4617e437ee76e6a03fc2cc16438": null,
+  "67dd3960746766ed47e2bb4b2ced6503a78549cc": null,
+  "9e99e4d23cdc606fca258b1863aa2be7ae79eed3": null,
+  "2f6541ab84b69ae9e1830160a1b8ca9f092b12bd": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+  "800eddd07cbeebca6d479e0dfc784e73aec06c0f": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+  "93248451adec7c250c1fc967baf10ab11d032b82": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+}
+
 export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
 import { COLLECTOR_RUNTIME_KEY, PROBE_DIGESTS_KEY, readCollectorRuntime, readProbeDigests } from "./harness-records.ts"
@@ -505,6 +527,21 @@ function parseRuntimeIdentity(
       sha256: sha256(binary.sha256, "runtimeIdentity.loadedBinary.sha256"),
     }
   }
+  const sharedTreeOid = (integrity: Record<string, unknown>, at: string): { sharedTreeOid?: string | null } => {
+    if ("sharedTreeOid" in integrity) {
+      const recorded = integrity.sharedTreeOid
+      if (recorded !== null && (typeof recorded !== "string" || !/^[0-9a-f]{40}$/.test(recorded))) {
+        fail(at, "runtimeIdentity.integrity.sharedTreeOid must be a 40-hex tree oid or null")
+      }
+      return { sharedTreeOid: recorded }
+    }
+    // A result recorded before #41684 carries no sharedTreeOid. Its source commit fixes it: derive it from
+    // that commit, the value a run would have recorded; an unlisted commit leaves it unknown (absent).
+    const revision = integrity.revision
+    return typeof revision === "string" && Object.hasOwn(RECORDED_SHARED_TREES, revision)
+      ? { sharedTreeOid: RECORDED_SHARED_TREES[revision] }
+      : {}
+  }
   const cleanTree = (value: unknown): boolean => {
     if (typeof value !== "boolean") fail(path, "runtimeIdentity.integrity.cleanTree must be boolean")
     return value
@@ -523,6 +560,7 @@ function parseRuntimeIdentity(
               repository: asString(value.integrity.repository, path, "runtimeIdentity.integrity.repository"),
               revision: asString(value.integrity.revision, path, "runtimeIdentity.integrity.revision"),
               treeOid: asString(value.integrity.treeOid, path, "runtimeIdentity.integrity.treeOid"),
+              ...sharedTreeOid(value.integrity, path),
               cleanTree: cleanTree(value.integrity.cleanTree),
             }
           : fail(path, "runtimeIdentity.integrity.kind must be registry or source")

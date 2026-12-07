@@ -2089,6 +2089,7 @@ test.each(geometryReplies)(
         ...geometryRuntime.integrity,
         revision: "7b39f49e8a6bc03ce695c5ab7c143c2cc7379eb0",
         treeOid: "3d58d29a8265aafd928e0736dde6723e2bac2007",
+        sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
         cleanTree: true,
       },
     } as const

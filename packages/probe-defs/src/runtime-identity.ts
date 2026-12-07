@@ -39,6 +39,7 @@ export function evidenceRuntimeIdentity(identity: HeadlessRuntimeIdentity | unde
             kind: "source" as const,
             repository: identity.integrity.repository,
             treeOid: identity.integrity.treeOid,
+            sharedTreeOid: identity.integrity.sharedTreeOid,
             cleanTree: identity.integrity.cleanTree,
           }
         : { kind: "registry" as const, lockIntegrity: identity.integrity.lockIntegrity },

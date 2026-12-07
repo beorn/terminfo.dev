@@ -5364,6 +5364,7 @@ describe("parsed-toast store grading", () => {
             repository: "git@github.com:beorn/vterm.git",
             revision: "5e17657b7806e88b3370b86dc000e26b3d3c7301",
             treeOid: "c7c4dd7c37882a37ae336490eb42ef784c0b7045",
+            sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
             cleanTree: true,
           },
         },

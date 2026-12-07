@@ -140,6 +140,56 @@ import {
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
+// #41684: vt100.js, vt220.js and vterm.js import ../../../shared/*.ts, outside the package tree a declaration's
+// treeOid names. Each audited beorn/vterm package tree is valid only with a shared/ tree it was read with: every
+// shared/ tree vterm's history carries beside it. 936076a1 holds shared/paste.ts, 21e7fd29 an earlier paste.ts,
+// and 1d91d20d adds shared/tab-stops.ts (0.16.0).
+const AUDITED_SHARED_TREES: Readonly<Record<string, readonly string[]>> = {
+  "077db6829a322150b5ec197eec028b7ec6f01791": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "0db06083bfe1f65e53f556469c45983789e0d272": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "12283b14668a92872f97bd8eecffe5307fc1cab8": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "232e7bd71913340475d283b313f67a4e624057be": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "2a2536134a2a45982cfd27f892fe71e5078a8730": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "2f873a308a3751f7c021580ec3b97b6340113416": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "3626701d45583fd422546e8eedbe6147d61a999c": ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vterm
+  "3cca402276f5d6b3e4ee9030f7b5e6d5be75667e": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "3d58d29a8265aafd928e0736dde6723e2bac2007": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "4c490d55a36aea132819d38c09a305a765720ffb": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "4c946bbce73a95093ed16bab183b17032c622e21": [
+    "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+    "21e7fd293eef57cded8b01665ed2d94fc4604def",
+  ], // vterm/vt220
+  "506d9de4a8dc144d72c99cbef2333abd64fd1b54": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "5162719d063ab59d2905d588df3e127d38b110d1": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "5486c34f7fc6bbd10284ea68a504eec2c38a061f": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "60088603eff12a69d1c810fa2ee699a821e29d0f": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "656da900d83e7c41af13b7ca679f8e1e31481537": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "6b22dcb3365f8ee2045c5cdb5fc0b4f41990ee1d": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  "723ec7e65bf02c3dad97cf03c57aed097676d9a1": ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vt220
+  "72b03cdc69980e98fe83eb9ecd51a5b01bbc4ccb": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "89dac5839077e57249405ab6673b996918c03f04": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "8e082c695f238ec87dd22a496b836e5b1ef56458": [
+    "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+    "21e7fd293eef57cded8b01665ed2d94fc4604def",
+  ], // vterm/vt100
+  "8eae12c15ce34e7e3b6c86a005990f1bb0f53af5": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  "96b1a890bf64164af924b48e7d84d3d5f6e91617": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  c091ab1d825649c02314320a47f9a796e57e1eed: ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vt100
+  c7c4dd7c37882a37ae336490eb42ef784c0b7045: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  ce4a64f5517083815ce02892d3f6458ef1128906: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  d0d81c90794d45e51d4f5c9e70d5556b02ed5067: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+  d0e3d3fe4e893b70bd3f7d95725b4e10c1f6d99d: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  dee664e0e0554a5465a0c78cf760f437a360b0f2: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  e94b7948e9ad7871d57addfb23f0e9cc57dc6928: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  f11c935e06882887a41a9cc8e7bbb0fc6aa7b209: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  fbee854e249c4046bd8800ff3c8ead25381a8977: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
+}
+
+function auditedSharedTree(integrity: { treeOid: string; sharedTreeOid?: string | null }): boolean {
+  const shared = integrity.sharedTreeOid
+  return typeof shared === "string" && (AUDITED_SHARED_TREES[integrity.treeOid]?.includes(shared) ?? false)
+}
+
 // The OSC 7/9 public-interface census qualifies these exact sources, not every
 // version carrying the same backend name. Real readers take precedence at each caller.
 export function hasAuditedOscInterfaceAbsence(
@@ -189,6 +239,8 @@ export function hasAuditedOscInterfaceAbsence(
       identity.integrity.kind === "source" &&
       identity.integrity.repository === "git@github.com:beorn/termless.git" &&
       identity.integrity.treeOid === "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4" &&
+      // #41684: beorn/termless has never had a shared/ tree.
+      identity.integrity.sharedTreeOid === null &&
       identity.integrity.cleanTree
     )
   }
@@ -269,6 +321,7 @@ export function hasAuditedOscInterfaceAbsence(
       identity.runtimeFormat === "js" &&
       identity.integrity.kind === "source" &&
       identity.integrity.cleanTree &&
+      auditedSharedTree(identity.integrity) &&
       identity.integrity.repository === "git@github.com:beorn/vterm.git" &&
       ((identity.engineVersion === "0.14.0" &&
         identity.integrity.treeOid === "89dac5839077e57249405ab6673b996918c03f04") ||
@@ -279,7 +332,7 @@ export function hasAuditedOscInterfaceAbsence(
           identity.integrity.treeOid === "077db6829a322150b5ec197eec028b7ec6f01791") ||
         // #41591: 0.16.0 changes only tab stops over 0.15.0. vterm.js's own tab-stop code moved, unchanged, to the
         // repository's shared/tab-stops.ts; HTS/TBC were already honoured. No OSC path changed, so each audited
-        // absence holds. The tree covers packages/vterm only, not shared/ (named on #41591).
+        // absence holds. Its shared/ tree is checked above (#41684).
         (identity.engineVersion === "0.16.0" &&
           identity.integrity.treeOid === "3626701d45583fd422546e8eedbe6147d61a999c") ||
         (identity.engineVersion === "0.13.1" &&
@@ -311,6 +364,7 @@ export function hasAuditedOscInterfaceAbsence(
     return false
   }
   const tree = identity.integrity.treeOid
+  if (!auditedSharedTree(identity.integrity)) return false
   return (
     (identity.engineVersion === "0.10.1" &&
       (tree === "8e082c695f238ec87dd22a496b836e5b1ef56458" ||

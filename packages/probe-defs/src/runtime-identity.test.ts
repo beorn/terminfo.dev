@@ -68,10 +68,14 @@ test("accounts explicitly for every runtime identity and native provenance field
     loadedBinary: true,
     provenance: true,
   } satisfies Record<keyof Native, boolean>
-  const source = { kind: true, repository: true, revision: false, treeOid: true, cleanTree: true } satisfies Record<
-    keyof Extract<JS["integrity"], { kind: "source" }>,
-    boolean
-  >
+  const source = {
+    kind: true,
+    repository: true,
+    revision: false,
+    treeOid: true,
+    sharedTreeOid: true,
+    cleanTree: true,
+  } satisfies Record<keyof Extract<JS["integrity"], { kind: "source" }>, boolean>
   const binary = { path: false, sha256: true } satisfies Record<keyof Native["loadedBinary"], boolean>
   const registry = { kind: true, lockIntegrity: true } satisfies Record<
     keyof Extract<JS["integrity"], { kind: "registry" }>,

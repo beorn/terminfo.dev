@@ -269,6 +269,7 @@ function sourceIntegrity(
   repository: string
   revision: string
   treeOid: string
+  sharedTreeOid: string | null
   cleanTree: boolean
 } {
   const repo = inside(path, VTERM_ROOT) ? VTERM_ROOT : termlessRoot
@@ -278,7 +279,11 @@ function sourceIntegrity(
   const packagePath = relative(repo, directory)
   const revision = git(repo, "rev-parse", "HEAD")
   const treeOid = git(repo, "rev-parse", `HEAD:${packagePath}`)
-  const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath)
+  // #41684: the vterm engines import ../../../shared/*.ts, outside the package tree, so that tree is part of
+  // the source. A repository without shared/ records null.
+  const sharedTreeOid =
+    /^040000 tree ([0-9a-f]{40})\tshared$/m.exec(git(repo, "ls-tree", "HEAD", "shared"))?.[1] ?? null
+  const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath, "shared")
   const repository = git(repo, "remote", "get-url", "origin")
   // 34537: a local path or file URL is where a clone was borrowed from, not the hosted repository
   // the identity names. Recording it made every exact-identity declaration silently stop matching
@@ -293,6 +298,7 @@ function sourceIntegrity(
     repository,
     revision,
     treeOid,
+    sharedTreeOid,
     cleanTree,
   }
 }

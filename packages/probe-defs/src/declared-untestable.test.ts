@@ -60,6 +60,7 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
       kind: "source",
       repository: "git@github.com:beorn/vterm.git",
       treeOid: "89dac5839077e57249405ab6673b996918c03f04",
+      sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
       cleanTree: true,
     },
   } as const
@@ -71,7 +72,11 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
     matches({
       ...identity,
       engineVersion: "0.15.0",
-      integrity: { ...identity.integrity, treeOid: "077db6829a322150b5ec197eec028b7ec6f01791" },
+      integrity: {
+        ...identity.integrity,
+        treeOid: "077db6829a322150b5ec197eec028b7ec6f01791",
+        sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+      },
     }),
   ).toBe(true)
   expect(matches({ ...identity, engineVersion: "0.15.0" })).toBe(false)
@@ -80,16 +85,33 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
     matches({
       ...identity,
       engineVersion: "0.16.0",
-      integrity: { ...identity.integrity, treeOid: "3626701d45583fd422546e8eedbe6147d61a999c" },
+      integrity: {
+        ...identity.integrity,
+        treeOid: "3626701d45583fd422546e8eedbe6147d61a999c",
+        sharedTreeOid: "1d91d20d0b15fb9dfba76206e4852dbb0fa51351",
+      },
     }),
   ).toBe(true)
   expect(
     matches({
       ...identity,
       engineVersion: "0.16.0",
-      integrity: { ...identity.integrity, treeOid: "077db6829a322150b5ec197eec028b7ec6f01791" },
+      integrity: {
+        ...identity.integrity,
+        treeOid: "077db6829a322150b5ec197eec028b7ec6f01791",
+        sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+      },
     }),
   ).toBe(false)
+  // #41684: the package tree alone is not the source. The 0.16.0 tree beside 0.15.0's shared/ (no tab-stops.ts),
+  // a repository without shared/, or a recorded result whose shared/ is unknown never matches.
+  const v0160 = { ...identity, engineVersion: "0.16.0" }
+  const tree0160 = "3626701d45583fd422546e8eedbe6147d61a999c"
+  for (const sharedTreeOid of ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9", null, undefined]) {
+    expect(matches({ ...v0160, integrity: { ...identity.integrity, treeOid: tree0160, sharedTreeOid } })).toBe(false)
+  }
+  const { sharedTreeOid: _absent, ...unrecorded } = identity.integrity
+  expect(matches({ ...identity, integrity: unrecorded })).toBe(false)
   expect(matches({ ...identity, engineVersion: "0.13.2" })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, treeOid: "f".repeat(40) } })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, cleanTree: false } })).toBe(false)
@@ -166,6 +188,7 @@ describe("app-job handoffs", () => {
           kind: "source",
           repository: "git@github.com:beorn/vterm.git",
           treeOid: "3d58d29a8265aafd928e0736dde6723e2bac2007",
+          sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
           cleanTree: true,
         },
       },
@@ -733,6 +756,7 @@ describe("H-4 exact host-effect declarations", () => {
       repository: "git@github.com:beorn/termless.git",
       revision: "10dbfe015d27357bac7f2337e2a828a5afe0ad97",
       treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+      sharedTreeOid: null,
       cleanTree: true,
     },
     runtimeFormat: "wasm",
@@ -1079,6 +1103,8 @@ describe("audited OSC interface absence", () => {
       treeOid:
         treeOid ??
         (backend === "vt100" ? "c7c4dd7c37882a37ae336490eb42ef784c0b7045" : "4c946bbce73a95093ed16bab183b17032c622e21"),
+      // #41684: every audited vterm package tree up to 0.15.0 was read beside this shared/ tree.
+      sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
       cleanTree: true,
     },
   })
@@ -1274,6 +1300,7 @@ describe("audited OSC interface absence", () => {
               repository: "git@github.com:beorn/termless.git",
               revision: "2f73fc28027b7d483e504e08edc64d1837935816",
               treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+              sharedTreeOid: null,
               cleanTree: true,
             },
           },
