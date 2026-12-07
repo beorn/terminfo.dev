@@ -143,13 +143,15 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 // #41684: vt100.js, vt220.js and vterm.js import ../../../shared/*.ts, outside the package tree a declaration's
 // treeOid names. Each audited beorn/vterm package tree is valid only with a shared/ tree it was read with: every
 // shared/ tree vterm's history carries beside it. 936076a1 holds shared/paste.ts, 21e7fd29 an earlier paste.ts,
-// and 1d91d20d adds shared/tab-stops.ts (0.16.0).
+// and 1d91d20d adds shared/tab-stops.ts (0.16.0; 0.17.0 keeps it).
 const AUDITED_SHARED_TREES: Readonly<Record<string, readonly string[]>> = {
   "077db6829a322150b5ec197eec028b7ec6f01791": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
   "0db06083bfe1f65e53f556469c45983789e0d272": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
   "12283b14668a92872f97bd8eecffe5307fc1cab8": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "210825efc543075a62ebab58bae338a76ea2d0af": ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vt220
   "232e7bd71913340475d283b313f67a4e624057be": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
   "2a2536134a2a45982cfd27f892fe71e5078a8730": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
+  "2be318e95259ec0a116eb8869a4264a5f8fe8787": ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vterm
   "2f873a308a3751f7c021580ec3b97b6340113416": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
   "3626701d45583fd422546e8eedbe6147d61a999c": ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vterm
   "3cca402276f5d6b3e4ee9030f7b5e6d5be75667e": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
@@ -174,6 +176,7 @@ const AUDITED_SHARED_TREES: Readonly<Record<string, readonly string[]>> = {
   ], // vterm/vt100
   "8eae12c15ce34e7e3b6c86a005990f1bb0f53af5": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
   "96b1a890bf64164af924b48e7d84d3d5f6e91617": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
+  b65220f6ad55a2ff5c1cb94b73bf2c701980c097: ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vt100
   c091ab1d825649c02314320a47f9a796e57e1eed: ["1d91d20d0b15fb9dfba76206e4852dbb0fa51351"], // vterm/vt100
   c7c4dd7c37882a37ae336490eb42ef784c0b7045: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
   ce4a64f5517083815ce02892d3f6458ef1128906: ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
@@ -335,6 +338,10 @@ export function hasAuditedOscInterfaceAbsence(
         // absence holds. Its shared/ tree is checked above (#41684).
         (identity.engineVersion === "0.16.0" &&
           identity.integrity.treeOid === "3626701d45583fd422546e8eedbe6147d61a999c") ||
+        // #41643: vterm.js 0.17.0 changes only its version over 0.16.0 (the release is vt100.js and vt220.js's),
+        // and shared/ is the same tree, so each audited absence holds.
+        (identity.engineVersion === "0.17.0" &&
+          identity.integrity.treeOid === "2be318e95259ec0a116eb8869a4264a5f8fe8787") ||
         (identity.engineVersion === "0.13.1" &&
           (identity.integrity.treeOid === "3d58d29a8265aafd928e0736dde6723e2bac2007" ||
             identity.integrity.treeOid === "656da900d83e7c41af13b7ca679f8e1e31481537")) ||
@@ -398,7 +405,12 @@ export function hasAuditedOscInterfaceAbsence(
     (identity.engineVersion === "0.16.0" &&
       // #41591: the vt100 and vt220 package trees only. 0.16.0 adds HTS/TBC tab stops (and vt220's snapshot v2
       // tabStops) and touches no OSC or image surface, so the audited absence carries over. vterm.js is not re-read.
-      (tree === "c091ab1d825649c02314320a47f9a796e57e1eed" || tree === "723ec7e65bf02c3dad97cf03c57aed097676d9a1"))
+      (tree === "c091ab1d825649c02314320a47f9a796e57e1eed" || tree === "723ec7e65bf02c3dad97cf03c57aed097676d9a1")) ||
+    (identity.engineVersion === "0.17.0" &&
+      // #41643: the vt100 and vt220 package trees only. 0.17.0 keeps no host history and ignores characters outside
+      // the DEC repertoire in ground state; the OSC parser and the public surface are unchanged, so the audited
+      // absence carries over.
+      (tree === "b65220f6ad55a2ff5c1cb94b73bf2c701980c097" || tree === "210825efc543075a62ebab58bae338a76ea2d0af"))
   )
 }
 
@@ -10859,7 +10871,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
             // #38966: vt100 and vt220 0.15.0 change only README and version over 0.14.0 (identical src).
             ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
             // #41591: 0.16.0 adds only HTS/TBC tab stops; no DECSACE state or reader.
-            ctx.runtimeIdentity?.engineVersion === "0.16.0"
+            ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
+            // #41643: 0.17.0 drops host history and prints only the DEC repertoire; no DECSACE state or reader.
+            ctx.runtimeIdentity?.engineVersion === "0.17.0"
             ? declaredUntestableResult(
                 `${ctx.backendName} exposes no DECSACE extent state or effect reader through its public Screen API.`,
                 { backend: ctx.backendName, engineVersion: ctx.runtimeIdentity.engineVersion },

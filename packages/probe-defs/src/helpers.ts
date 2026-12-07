@@ -1824,7 +1824,9 @@ export function sgrProbe(
                 // #38966: vt100 and vt220 0.15.0 src is identical to 0.14.0.
                 ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
                 // #41591: 0.16.0 adds only HTS/TBC tab stops; SGR parsing is unchanged.
-                ctx.runtimeIdentity?.engineVersion === "0.16.0") &&
+                ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
+                // #41643: 0.17.0 drops host history and prints only the DEC repertoire; SGR parsing is unchanged.
+                ctx.runtimeIdentity?.engineVersion === "0.17.0") &&
               cell.underline === false &&
               styleControl.char === "D" &&
               styleControl.underline === false

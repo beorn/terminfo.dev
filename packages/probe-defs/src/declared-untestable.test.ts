@@ -103,6 +103,30 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
       },
     }),
   ).toBe(false)
+  // #41643: 0.17.0 joins at its own tree only, beside the unchanged shared/.
+  const tree0170 = "2be318e95259ec0a116eb8869a4264a5f8fe8787"
+  const shared0160 = "1d91d20d0b15fb9dfba76206e4852dbb0fa51351"
+  const v0170 = { ...identity, engineVersion: "0.17.0" }
+  expect(
+    matches({ ...v0170, integrity: { ...identity.integrity, treeOid: tree0170, sharedTreeOid: shared0160 } }),
+  ).toBe(true)
+  expect(
+    matches({
+      ...v0170,
+      integrity: {
+        ...identity.integrity,
+        treeOid: "3626701d45583fd422546e8eedbe6147d61a999c",
+        sharedTreeOid: shared0160,
+      },
+    }),
+  ).toBe(false)
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: { ...identity.integrity, treeOid: tree0170, sharedTreeOid: shared0160 },
+    }),
+  ).toBe(false)
   // #41684: the package tree alone is not the source. The 0.16.0 tree beside 0.15.0's shared/ (no tab-stops.ts),
   // a repository without shared/, or a recorded result whose shared/ is unknown never matches.
   const v0160 = { ...identity, engineVersion: "0.16.0" }
@@ -1109,6 +1133,10 @@ describe("audited OSC interface absence", () => {
     },
   })
   const vt100 = vtIdentity("vt100")
+  const at0160Shared = (id: ReturnType<typeof vtIdentity>) => ({
+    ...id,
+    integrity: { ...id.integrity, sharedTreeOid: "1d91d20d0b15fb9dfba76206e4852dbb0fa51351" },
+  })
   const vt100Release = vtIdentity("vt100", "72b03cdc69980e98fe83eb9ecd51a5b01bbc4ccb", "0.11.0")
   const vt220Release = vtIdentity("vt220", "6b22dcb3365f8ee2045c5cdb5fc0b4f41990ee1d", "0.11.0")
   // R6: ignored-command numbers expose neither completed CWD metadata nor ordered notification payloads.
@@ -1131,6 +1159,9 @@ describe("audited OSC interface absence", () => {
     // image cells fell back to PROBE TODO.
     ["vt100", vtIdentity("vt100", "12283b14668a92872f97bd8eecffe5307fc1cab8", "0.14.0")],
     ["vt220", vtIdentity("vt220", "4c490d55a36aea132819d38c09a305a765720ffb", "0.14.0")],
+    // #41643: 0.17.0 (no host history, DEC repertoire only) at its own trees, beside the 0.16.0 shared/ it keeps.
+    ["vt100", at0160Shared(vtIdentity("vt100", "b65220f6ad55a2ff5c1cb94b73bf2c701980c097", "0.17.0"))],
+    ["vt220", at0160Shared(vtIdentity("vt220", "210825efc543075a62ebab58bae338a76ea2d0af", "0.17.0"))],
   ] as const
   const readerSubjects = [["vt100", vt100], ...current] as const
   const alacritty = {
