@@ -1202,6 +1202,8 @@ describe("standalone Terminfo checkout (#41594)", () => {
 })
 
 describe("default stage", () => {
+  // 41626: the row drives ssh and rsync for real — measured 1.7-1.9 s at host load 20 and 9.2 s with one core
+  // contended — so it declares the same bound as its subprocess-heavy neighbours instead of the 5 s default.
   it("derives the stage under the home the host answers and names it once", () => {
     const home = join(root, "remote", "home")
     mkdirSync(home, { recursive: true })
@@ -1220,7 +1222,7 @@ describe("default stage", () => {
     expect(readFileSync(join(defaultStage, ".owned-app-transport-stage"), "utf8").trim()).toBe(
       "owned-app-transport stage v1",
     )
-  })
+  }, 60_000)
 
   it("refuses a default stage that exists without the marker and leaves it untouched", () => {
     const home = join(root, "remote", "home")
