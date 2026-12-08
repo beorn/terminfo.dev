@@ -1521,6 +1521,11 @@ export interface LibProbeSource {
     reflow: boolean
     /** Audited library-interface absence; undefined is undeclared. Retain the reason in capture state. */
     productViewport?: { available: false; reason: string }
+    /**
+     * Audited absence: the engine keeps no host history (vt100.js and vt220.js from 0.17.0; hh #34453, #41708). Undefined
+     * is undeclared. A probe grades from what it measures; this only names a measured empty history as the engine's own.
+     */
+    hostHistory?: { available: false; reason: string }
     unicode: string
     extensions: Set<string>
   }

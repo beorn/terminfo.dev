@@ -64,7 +64,7 @@
     {
       "name": "@termless/vt100",
       "repository": "beorn/termless",
-      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
+      "commit": "7d6d22b24386f42c1fa8377ef05f24f271ea4f1d",
       "pack": true,
       "directory": "packages/vt100"
     },

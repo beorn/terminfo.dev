@@ -6169,7 +6169,7 @@ function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
     reason: string
   }
   type HistoryPhase = Omit<Phase, "outcome"> & {
-    outcome: Phase["outcome"] | "not-retained"
+    outcome: Phase["outcome"] | "not-retained" | "no-host-history"
     status: "supported" | "unsupported" | "probe-todo" | "probe-invalid"
   }
   type AlternatePhase = NonNullable<ReturnType<typeof measureAlternateReflow>["measurement"]>
@@ -6381,6 +6381,10 @@ function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
       if (retained < requiredHistory) {
         if (!matchesCells(before, beforeLines.slice(-before.scrollback.totalLines))) {
           record("invalid", "Retained buffer does not match the fed tail; target retention is unresolved")
+        } else if (retained === 0 && ctx.capabilities.hostHistory !== undefined) {
+          // A measured empty history is a read gap or the engine's own limit; only the source's audited declaration
+          // tells them apart, and a declaring source that retains rows grades by its rows (@cto f5c8857d, #41708).
+          record("no-host-history", "engine keeps no host history")
         } else {
           record(
             "not-retained",

@@ -1033,7 +1033,10 @@ hard witnesses, without a final newline. Coherent counts bound every absolute-bu
 fed rows plus screen height; invalid extents retain their counts without allocating from them.
 Before resize, all target rows must remain in history and the complete seeded layout must match.
 No retained history and an evicted or incompletely retained target have distinct named PROBE TODO reasons
-without assertions, after the surviving rows match the expected fed tail. A corrupt short buffer
+without assertions, after the surviving rows match the expected fed tail. No retained history on a source whose
+capabilities declare `hostHistory` absent (vt100.js and vt220.js from 0.17.0 keep none, #34453) is the engine's own
+limit: Unsupported, reason `engine keeps no host history`, without an assertion (#41708). The declaration never
+overrides measurement: a declaring source that retains rows grades by its rows. A corrupt short buffer
 is invalid evidence, not unavailable coverage. After resize, complete reflow supplies a positive assertion; exact physical-row
 preservation/clipping supplies a negative only with every hard witness and blank tail conserved.
 Neither complete model is a named invalid phase, including ambiguous loss or eviction. The destructive

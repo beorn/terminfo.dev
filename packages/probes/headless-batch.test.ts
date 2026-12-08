@@ -1312,6 +1312,18 @@ test.each([
     ])
     expect(mainAndHistoryAssertions(batch)).toHaveLength(4)
     expect(reflowEvidence(batch).reflowSetting).toEqual({ enabled: true })
+  } else if ((await producer()).capabilities.hostHistory !== undefined) {
+    // vt100.js from 0.17.0 keeps no host history (#34453) and its adapter declares that, so the measured empty
+    // history is the engine's own limit and grades unsupported without a buffer assertion (@cto f5c8857d, #41708).
+    expect(history).toMatchObject(
+      ["history-grow", "history-shrink"].map((id) => ({
+        id,
+        outcome: "no-host-history",
+        reason: "engine keeps no host history",
+        status: "unsupported",
+      })),
+    )
+    expect(batch.assertions.map((assertion) => assertion.kind)).toEqual(["negative", "negative"])
   } else {
     expect(history).toMatchObject([
       { outcome: "preserved-wraps", status: "unsupported" },
