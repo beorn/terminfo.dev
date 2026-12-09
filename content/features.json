@@ -1610,7 +1610,7 @@
     "slug": "combining-characters",
     "tags": ["unicode"],
     "body": "Combining characters (like accents, diacritical marks) attach to the preceding base character and should occupy zero additional columns. For example, é can be written as e + U+0301 (combining acute accent) — the cursor should advance by 1 column, not 2.\n\nCombining marks are central to Unicode normalization: the same visible glyph may be precomposed or represented as a base character plus one or more marks. Terminals need to attach those marks to the previous cell without advancing the cursor. Failure shows up as stray accents, cursor drift, or broken search/highlight alignment.",
-    "probe": "Write a base character followed by a combining accent (e.g., e + U+0301), verify the combined character occupies 1 column, not 2.",
+    "probe": "Write a base character followed by a combining accent (e.g., e + U+0301), verify the combined character occupies 1 column, not 2, and that the accent is kept rather than dropped.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr29/"
   },

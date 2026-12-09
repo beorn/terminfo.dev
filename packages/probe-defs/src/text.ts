@@ -408,6 +408,16 @@ function emojiWidthResult(
       controlCursor.x === controlIndex + 1 &&
       controlTarget.some((char) => char !== "" && !isLoneSurrogate(char)) &&
       !controlTarget.some(isLoneSurrogate)
+    // #41761 (@cto 5d781149 Q2a): calibration passed, so a sentinel at home with the scalar gone is a measured drop.
+    // probe-todo stays for "can't tell"; an engine that drops a supplementary-plane scalar draws no emoji at all.
+    if (controlIndex === 0 && controlCursor.y === 0 && controlCursor.x === 1) {
+      return parserStateResult(
+        false,
+        expected,
+        { control, controlCursor, controlIndex },
+        "The engine dropped the supplementary-plane scalar after ASCII calibration passed, so no emoji was drawn",
+      )
+    }
     if (!controlQualified) {
       return parserStateResult(
         null,
@@ -486,6 +496,16 @@ function emojiWidthResult(
         expected,
         { ...state, width },
         "The sample split into one-column cells, each scalar in its own cell, so no two-column glyph was drawn",
+      )
+    }
+    // #41761 (@cto 5d781149 Q1): two one-column cells never pass as one two-column grapheme, on any engine.
+    const wide = ctx.getCell(0, 0).wide
+    if (width === 2 && !wide) {
+      return parserStateResult(
+        false,
+        expected,
+        { ...state, width, wide },
+        "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn",
       )
     }
     return parserStateResult(
@@ -1190,11 +1210,20 @@ export const textProbes: ProbeDefinition[] = [
         const first = ctx.getCell(0, 0)
         const second = ctx.getCell(0, 1)
         const ready = ascii[0]?.char === "A" && ascii[1]?.char === "B" && first.char.includes("e")
+        // #41761 (@cto 5d781149 Q2): an engine that drops the mark also keeps X next, so the accent must be kept.
+        // The row text is read too: an adapter cell may expose only its first scalar (Termless libvterm's screen cell).
+        const row = ctx.getText().split("\n")[0] ?? ""
+        const combined =
+          first.char.normalize("NFC").includes("\u00e9") || row.normalize("NFC").startsWith("\u00e9X")
         return parserStateResult(
-          ready ? second.char === "X" : null,
-          "Combining accent keeps X in the next parser cell",
-          { ascii, first, second },
-          ready ? undefined : "ASCII control or combining sample was not measured",
+          ready ? second.char === "X" && combined : null,
+          "Combining accent joins e in one cell and keeps X in the next parser cell",
+          { ascii, first, second, row, combined },
+          !ready
+            ? "ASCII control or combining sample was not measured"
+            : second.char === "X" && !combined
+              ? "The engine dropped the combining accent: the base cell holds e alone, so nothing combined"
+              : undefined,
         )
       },
       async (ctx) => {
