@@ -32,7 +32,6 @@ import { storedDocument } from "./generate-api.ts"
 import { loadAnalysis } from "../docs/data/load-probes.ts"
 import terminalPaths from "../docs/terminals/[id].paths.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
-import { publicResults } from "../docs/data/public-results.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { loadFeatures } from "@terminfo/catalog"
 import type { PublicVersion, PublicContextSummary } from "../docs/data/public-results.ts"
@@ -457,15 +456,39 @@ describe("consumer selection", () => {
       const contentDir = join(import.meta.dirname, "..", "content")
       // #33556: generateApi holds every expected document at once while it writes. In-process it piled that on the
       // retained projection below and the worker peaked 1.8-2.7 GiB against the 3 GiB root watchdog line. Generate in
-      // a child, as consumer-parity's corpus case does, so the two peaks are sequential and the selection log is still
-      // read back into the same admission filter.
+      // a child, as consumer-parity's corpus case does, and the selection log is still read back into the same
+      // admission filter. The child then publishes the expected projection from its OWN corpus read: the read is
+      // memoized per process and each run's trace on it, so the expected side costs no second corpus parse or trace
+      // reread (reading the corpus again here cost ~220 of the case's ~520 s alone, and timed it out at 605 s under
+      // the main-tests runner). The worker receives the published projection as JSON (tens of MB, results included)
+      // and never holds a corpus projection, so its own reads need no forced collection.
+      const expectedPath = join(out, "expected-projection.json")
+      const source = (path: string) => JSON.stringify(join(import.meta.dirname, "..", path))
       const generation = spawnSync(
         process.execPath,
         [
           "--eval",
           `
-          import { generateApi } from ${JSON.stringify(join(import.meta.dirname, "generate-api.ts"))};
-          const { dataPath } = await generateApi(${JSON.stringify(out)}, { contentDir: ${JSON.stringify(contentDir)} });
+          import { writeFileSync } from "node:fs";
+          import { generateApi } from ${source("scripts/generate-api.ts")};
+          import { compatibilitySubjects, loadCurrentResults } from ${source("docs/data/current-results.ts")};
+          import { publicResults } from ${source("docs/data/public-results.ts")};
+          import { collectGarbage } from ${source("packages/admin/corpus-placement.ts")};
+          const contentDir = ${JSON.stringify(contentDir)};
+          const { dataPath } = await generateApi(${JSON.stringify(out)}, { contentDir });
+          collectGarbage();
+          const { projection } = await loadCurrentResults(contentDir);
+          const expected = publicResults(projection, compatibilitySubjects(projection, contentDir)).projection;
+          writeFileSync(${JSON.stringify(expectedPath)}, JSON.stringify({
+            contexts: Object.fromEntries(Object.entries(expected.contexts).map(([key, context]) => [key, {
+              featureResults: context.featureResults,
+              catalogIds: context.catalogIds,
+              contributingRunIds: context.contributingRunIds,
+            }])),
+            versions: expected.versions,
+            history: expected.history,
+            exclusions: expected.exclusions,
+          }));
           console.log(JSON.stringify({ dataPath }));
         `,
         ],
@@ -474,9 +497,12 @@ describe("consumer selection", () => {
       stderr.push(...generation.stderr.split("\n").filter((line) => line !== ""))
       expect(generation.status).toBe(0)
       const { dataPath } = JSON.parse(generation.stdout) as { dataPath: string }
-      const projection = (await loadCurrentResults(contentDir)).projection
-      const expected = publicResults(projection, compatibilitySubjects(projection, contentDir)).projection
-      collectGarbage()
+      const expected = JSON.parse(readFileSync(expectedPath, "utf8")) as {
+        contexts: Record<string, Pick<PublicContextSummary, "featureResults" | "catalogIds" | "contributingRunIds">>
+        versions: Record<string, PublicVersion[]>
+        history: Record<string, PublicVersion[]>
+        exclusions: unknown[]
+      }
       const v3 = JSON.parse(readFileSync(dataPath, "utf8")) as {
         features: Record<string, unknown>
         catalogIds: string[]
@@ -490,16 +516,9 @@ describe("consumer selection", () => {
       expect(v3.catalogIds).toEqual(publicIds)
       expect(Object.keys(v3.features).sort()).toEqual(publicIds)
       expect(v3.catalogIds.filter((id) => id.startsWith("device.env-"))).toEqual([])
-      // Contexts, versions and history reference the same immutable documents. Check every
-      // reference's digest, but parse each expected version only once (#33804).
-      const documentDigests = new Map<string, string>()
-      const comparedVersions = new WeakSet<PublicVersion>()
-      // 33549/#33556: each re-read parse is garbage once compared; collect as the reads go so the loop's transient
-      // parses never sit on the retained projection.
-      let referencesRead = 0
-      const collectEveryFewReferences = () => {
-        if (++referencesRead % 5 === 0) collectGarbage()
-      }
+      // Contexts, versions and history reference the same immutable documents. Read and digest each document once
+      // (#33804), and compare it with every expected version that references it.
+      const documents = new Map<string, { bytes: Buffer; sha256: string }>()
       const assertGroup = (
         actual: Record<string, RunReference> | Record<string, RunReference[]>,
         // The expected side is the published projection itself: it has no url/documentSha256 yet.
@@ -527,21 +546,19 @@ describe("consumer selection", () => {
               counts: storedDocument({ counts: version.counts }, `api/v3/runs/${version.sha256}.json`).counts,
               url: `/api/v3/runs/${version.sha256}.json`,
             })
-            let bytes: Buffer | undefined
-            if (!documentDigests.has(ref.url)) {
-              bytes = readFileSync(join(out, ref.url))
-              documentDigests.set(ref.url, createHash("sha256").update(bytes).digest("hex"))
+            let document = documents.get(ref.url)
+            if (!document) {
+              const bytes = readFileSync(join(out, ref.url))
+              document = { bytes, sha256: createHash("sha256").update(bytes).digest("hex") }
+              documents.set(ref.url, document)
             }
-            expect(documentDigests.get(ref.url)).toBe(ref.documentSha256)
-            if (!comparedVersions.has(version)) {
-              bytes ??= readFileSync(join(out, ref.url))
-              expect(JSON.parse(bytes.toString("utf8"))).toEqual(storedDocument(version, ref.url))
-              comparedVersions.add(version)
-            }
-            collectEveryFewReferences()
+            expect(document.sha256).toBe(ref.documentSha256)
+            expect(JSON.parse(document.bytes.toString("utf8"))).toEqual(storedDocument(version, ref.url))
           })
         }
       }
+      const originals = new Map<string, PublicVersion>()
+      for (const run of Object.values(expected.history).flat()) if (!originals.has(run.runId)) originals.set(run.runId, run)
       expect(Object.keys(v3.contexts).sort()).toEqual(Object.keys(expected.contexts).sort())
       for (const [key, context] of Object.entries(expected.contexts)) {
         const actual = v3.contexts[key]
@@ -554,9 +571,7 @@ describe("consumer selection", () => {
           actual!.sources,
           Object.fromEntries(
             context.contributingRunIds.map((runId) => {
-              const original = Object.values(expected.history)
-                .flat()
-                .find((run) => run.runId === runId)
+              const original = originals.get(runId)
               if (!original) throw new Error(`Missing original run ${runId}`)
               return [runId, original]
             }),
