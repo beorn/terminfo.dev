@@ -73,7 +73,6 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/wezterm-linux-reviewed.ts",
   "packages/terminfo.dev/src/alacritty-sync-output-reviewed.ts",
   "packages/terminfo.dev/src/owned-process.ts",
-  "packages/terminfo.dev/src/darwin-owned-app.ts",
   "packages/terminfo.dev/src/owned-history-receipt.ts",
   "packages/terminfo.dev/src/windows-console-ffi.ts",
   "packages/terminfo.dev/src/windows-console-cells.ts",

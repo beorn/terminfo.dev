@@ -18,18 +18,14 @@ import { decodeCollectorDraft, decodeExactUtf8 } from "@terminfo/run-parser"
 import { getTrustedSuiteReceipt } from "./serve.ts"
 import {
   parseProcessOwnerAssertion,
-  parseOwnedAppOwnerAssertion,
   parseTerminalAppOwner,
-  type OwnedAppOwnerAssertion,
+  RETIRED_OWNED_APP_REFUSAL,
   type ProcessOwnerAssertion,
   type TerminalAppOwnerAssertion,
 } from "./owned-terminal.ts"
 
-/** Exactly one owner claim: Terminal.app's window assertion, the shared process proof, or an owned app launch. */
-export type DaemonOwnerRequest =
-  | { terminalApp: TerminalAppOwnerAssertion }
-  | { process: ProcessOwnerAssertion }
-  | { ownedApp: OwnedAppOwnerAssertion }
+/** Exactly one owner claim: Terminal.app's window assertion or the shared process proof. */
+export type DaemonOwnerRequest = { terminalApp: TerminalAppOwnerAssertion } | { process: ProcessOwnerAssertion }
 
 export interface DaemonRegistration {
   pid: number
@@ -246,18 +242,14 @@ export async function requestDaemonProbe(
     throw new Error(`Daemon on port ${daemon.port} has no authorization token; restart it with the current CLI`)
   }
   let body: Record<string, unknown> | undefined
+  // A caller still built for the retired arm is told so by name, not given a process-owner parse error.
+  if (request && "ownedApp" in request) throw new Error(RETIRED_OWNED_APP_REFUSAL)
   if (request && "terminalApp" in request) {
     const owner = parseTerminalAppOwner(request.terminalApp)
     if (owner.launchRunId !== daemon.runId || owner.workerPid !== daemon.pid || daemon.terminal !== "terminal-app") {
       throw new Error("Terminal.app owner assertion differs from the selected daemon")
     }
     body = { terminalAppOwner: owner }
-  } else if (request && "ownedApp" in request) {
-    const owner = parseOwnedAppOwnerAssertion(request.ownedApp)
-    if (owner.launchRunId !== daemon.runId || owner.workerPid !== daemon.pid) {
-      throw new Error("owned-app owner assertion differs from the selected daemon")
-    }
-    body = { ownedAppOwner: owner }
   } else if (request) {
     const owner = parseProcessOwnerAssertion(request.process)
     if (owner.launchRunId !== daemon.runId || owner.workerPid !== daemon.pid) {

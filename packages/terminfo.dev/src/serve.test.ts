@@ -1941,6 +1941,27 @@ describe("daemon HTTP boundary", () => {
     }
   })
 
+  // #34107 retired the owned-Mac app arm: a client still sending its claim must be told so by name,
+  // neither a generic shape/parse error nor a silently ignored key.
+  it("refuses a retired ownedApp owner claim by name, on the wire and in the client", async () => {
+    const refusal = "ownedApp owner assertions were retired in #34107; use the process-owner assertion"
+    const { registration } = await startTestDaemon()
+    const headers = { Authorization: `Bearer ${registration.token}`, "Content-Type": "application/json" }
+    const claim = { asserter: "terminfo-admin", launchRunId: registration.runId, workerPid: registration.pid }
+    for (const body of [{ ownedAppOwner: claim }, { ownedApp: claim }]) {
+      const response = await fetch(`http://127.0.0.1:${registration.port}/probe`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: refusal })
+    }
+    const { requestDaemonProbe } = await import("./daemon-client.ts")
+    const daemon = { terminal: "test", terminalVersion: "0", ...registration, token: String(registration.token) }
+    await expect(requestDaemonProbe(daemon, { ownedApp: claim } as never)).rejects.toThrow(refusal)
+  })
+
   it("refuses v2 collection without a declared source suite", async () => {
     const { registration } = await startTestDaemon()
     const response = await fetch(`http://127.0.0.1:${registration.port}/probe`, {
