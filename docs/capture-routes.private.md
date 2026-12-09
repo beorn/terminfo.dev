@@ -184,11 +184,9 @@ reading them does not establish admission, a capability verdict or publication a
 
 ## Headless runtime prerequisites
 
-In the owned hh layout, the existing `placeArtifacts` in root
-`tools/terminfo-remeasure.ts` places retained addons whose receipt `nativeTreeOid`
-matches the selected Termless native tree, including Ghostty's recorded lock.
-Use the matching retained artifact before rebuilding; the checks below still apply.
-When none matches, build from the selected Termless source using its declared package scripts.
+A registry install (`bun install`) loads the published `@termless/*` packages, which carry their native addons; the hourly re-measure (#42791) runs that way.
+The root `tools/terminfo-remeasure.ts` and its `placeArtifacts` were deleted on 2026-12-05 (#40993).
+For an owned source layout, build from the selected Termless source using its declared package scripts.
 From that checkout's [packages/alacritty](https://github.com/beorn/termless/blob/main/packages/alacritty/package.json),
 [packages/wezterm](https://github.com/beorn/termless/blob/main/packages/wezterm/package.json) and
 [packages/vt100-rust](https://github.com/beorn/termless/blob/main/packages/vt100-rust/package.json) directories,
