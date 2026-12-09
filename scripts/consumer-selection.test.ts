@@ -206,116 +206,127 @@ describe("consumer selection", () => {
     }
   })
 
-  it("tests freshness without changing inventory and retains current captures", async () => {
-    const root = mkdtempSync(join(tmpdir(), "terminfo-freshness-"))
+  /**
+   * The freshness cases' content: an unverified current kitty capture and a nonempty selected lib run beside a copy
+   * of the site-file script. Each case builds its own, because the inventory case writes the site-file lock.
+   */
+  function freshnessFixture(root: string) {
     const source = join(import.meta.dirname, "..")
-    try {
-      mkdirSync(join(root, "scripts"))
-      mkdirSync(join(root, "content"))
-      copyFileSync(join(source, "scripts", "sitefile.ts"), join(root, "scripts", "sitefile.ts"))
-      symlinkSync(join(source, "docs"), join(root, "docs"), "dir")
-      symlinkSync(join(source, "node_modules"), join(root, "node_modules"), "dir")
-      for (const dir of ["probes-apps", "probes-mux", "probes-libs"]) mkdirSync(join(root, "content", dir))
-      writeCatalog(join(root, "content"))
-      writeFileSync(join(root, "content", "features.json"), featureCatalog("sgr.bold"))
-      writeSuite(join(root, "content"), "deadbeefcafe")
-      // The archived refusals are required content since #30759 AC3; an empty list is a real state.
-      writeFileSync(join(root, "content", "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
-      // A current unverified TODO capture remains a recorded run, not a support claim.
-      const kittyManifestPath = join(root, "content", "suites", "deadbeefcafe.json")
-      const kittyManifest = parseSuiteManifest(kittyManifestPath, readFileSync(kittyManifestPath, "utf8"))
-      const kittyDraft = initializeRunDraft({
-        runId: "unreviewed-kitty",
-        sourceRevision: "a".repeat(40),
-        manifest: { ...kittyManifest, schemaVersion: 4 },
-        source: { kind: "live" },
-        intendedSubject: { kind: "term", id: "kitty" },
-      })
-      kittyDraft.subject = {
-        kind: "term",
-        id: "kitty",
-        version: "0.46.2",
-        os: "linux",
-        osVersion: null,
-        outerTerminal: null,
-        mux: null,
-        config: null,
-        permissions: null,
-      }
-      kittyDraft.identity = "unverified"
-      kittyDraft.measuredAt = new Date().toISOString()
-      kittyDraft.origin = { kind: "collector" }
-      writeFileSync(
-        join(root, "content", "probes-apps", "kitty-current-todo.json"),
-        JSON.stringify(finalizeCollectedDraft(kittyDraft as Parameters<typeof finalizeCollectedDraft>[0])),
-      )
-      // A nonempty selected lib run exposes an inventory join that still compares old headless kinds.
-      const libSubject = {
-        kind: "lib" as const,
-        id: "xtermjs",
-        version: "6.0.0",
-        os: "linux",
-        osVersion: null,
-        outerTerminal: null,
-        mux: null,
-        config: null,
-        permissions: null,
-      }
-      const libMeasuredAt = new Date().toISOString()
-      const libAttempt = { scope: "probe", startedAt: libMeasuredAt }
-      // Retained measured runtime identity only; no old result is upgraded.
-      const libFixture = {
-        runtimeIdentity: {
-          kind: "js",
-          adapterVersion: "0.10.2",
-          termlessRevision: "4b39770c169ec393cfd6ec7f59110e91c9c9d0c5",
-          resolvedPath:
-            "node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
-          integrity: {
-            kind: "registry",
-            lockIntegrity:
-              "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
-          },
-          runtimeFormat: "js",
-          engineVersion: "6.0.0",
+    mkdirSync(join(root, "scripts"))
+    mkdirSync(join(root, "content"))
+    copyFileSync(join(source, "scripts", "sitefile.ts"), join(root, "scripts", "sitefile.ts"))
+    symlinkSync(join(source, "docs"), join(root, "docs"), "dir")
+    symlinkSync(join(source, "node_modules"), join(root, "node_modules"), "dir")
+    for (const dir of ["probes-apps", "probes-mux", "probes-libs"]) mkdirSync(join(root, "content", dir))
+    writeCatalog(join(root, "content"))
+    writeFileSync(join(root, "content", "features.json"), featureCatalog("sgr.bold"))
+    writeSuite(join(root, "content"), "deadbeefcafe")
+    // The archived refusals are required content since #30759 AC3; an empty list is a real state.
+    writeFileSync(join(root, "content", "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    // A current unverified TODO capture remains a recorded run, not a support claim.
+    const kittyManifestPath = join(root, "content", "suites", "deadbeefcafe.json")
+    const kittyManifest = parseSuiteManifest(kittyManifestPath, readFileSync(kittyManifestPath, "utf8"))
+    const kittyDraft = initializeRunDraft({
+      runId: "unreviewed-kitty",
+      sourceRevision: "a".repeat(40),
+      manifest: { ...kittyManifest, schemaVersion: 4 },
+      source: { kind: "live" },
+      intendedSubject: { kind: "term", id: "kitty" },
+    })
+    kittyDraft.subject = {
+      kind: "term",
+      id: "kitty",
+      version: "0.46.2",
+      os: "linux",
+      osVersion: null,
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+    }
+    kittyDraft.identity = "unverified"
+    kittyDraft.measuredAt = new Date().toISOString()
+    kittyDraft.origin = { kind: "collector" }
+    writeFileSync(
+      join(root, "content", "probes-apps", "kitty-current-todo.json"),
+      JSON.stringify(finalizeCollectedDraft(kittyDraft as Parameters<typeof finalizeCollectedDraft>[0])),
+    )
+    // A nonempty selected lib run exposes an inventory join that still compares old headless kinds.
+    const libSubject = {
+      kind: "lib" as const,
+      id: "xtermjs",
+      version: "6.0.0",
+      os: "linux",
+      osVersion: null,
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+    }
+    const libMeasuredAt = new Date().toISOString()
+    const libAttempt = { scope: "probe", startedAt: libMeasuredAt }
+    // Retained measured runtime identity only; no old result is upgraded.
+    const libFixture = {
+      runtimeIdentity: {
+        kind: "js",
+        adapterVersion: "0.10.2",
+        termlessRevision: "4b39770c169ec393cfd6ec7f59110e91c9c9d0c5",
+        resolvedPath:
+          "node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+        integrity: {
+          kind: "registry",
+          lockIntegrity:
+            "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
         },
-      }
-      const libBytes = JSON.stringify({
-        schemaVersion: 4,
-        source: { kind: "live" },
-        runId: "freshness-library-run",
-        suiteId: "deadbeefcafe",
-        probeHash: "deadbeefcafe",
-        sourceRevision: "a".repeat(40),
-        intendedSubject: libSubject,
-        subject: libSubject,
-        identity: "verified",
-        runtimeIdentity: libFixture.runtimeIdentity,
-        measuredAt: libMeasuredAt,
-        origin: { kind: "collector" },
-        rawReplies: { "sgr.bold": "retained fixture failure" },
-        assertions: [],
-        screenshotRefs: [],
-        results: [
-          {
-            featureId: "sgr.bold",
-            status: "probe-invalid",
-            reason: "Fixture oracle failed",
-            attempt: libAttempt,
-            rawReplyRef: "sgr.bold",
-            tests: [{ id: "criterion", status: "probe-invalid", attempt: libAttempt, reason: "Fixture oracle failed" }],
-          },
-        ],
-      })
-      writeFileSync(join(root, "content", "probes-libs", "xtermjs-current.json"), libBytes)
-      const suitePath = join(root, "content", "suites", "deadbeefcafe.json")
-      const libSuite = JSON.parse(readFileSync(suitePath, "utf8")) as {
-        catalogIds?: string[]
-        probes: { lib: string[] }
-      }
-      libSuite.catalogIds = ["sgr.bold"]
-      libSuite.probes.lib = ["sgr.bold"]
-      writeFileSync(suitePath, JSON.stringify(libSuite))
+        runtimeFormat: "js",
+        engineVersion: "6.0.0",
+      },
+    }
+    const libBytes = JSON.stringify({
+      schemaVersion: 4,
+      source: { kind: "live" },
+      runId: "freshness-library-run",
+      suiteId: "deadbeefcafe",
+      probeHash: "deadbeefcafe",
+      sourceRevision: "a".repeat(40),
+      intendedSubject: libSubject,
+      subject: libSubject,
+      identity: "verified",
+      runtimeIdentity: libFixture.runtimeIdentity,
+      measuredAt: libMeasuredAt,
+      origin: { kind: "collector" },
+      rawReplies: { "sgr.bold": "retained fixture failure" },
+      assertions: [],
+      screenshotRefs: [],
+      results: [
+        {
+          featureId: "sgr.bold",
+          status: "probe-invalid",
+          reason: "Fixture oracle failed",
+          attempt: libAttempt,
+          rawReplyRef: "sgr.bold",
+          tests: [{ id: "criterion", status: "probe-invalid", attempt: libAttempt, reason: "Fixture oracle failed" }],
+        },
+      ],
+    })
+    writeFileSync(join(root, "content", "probes-libs", "xtermjs-current.json"), libBytes)
+    const suitePath = join(root, "content", "suites", "deadbeefcafe.json")
+    const libSuite = JSON.parse(readFileSync(suitePath, "utf8")) as {
+      catalogIds?: string[]
+      probes: { lib: string[] }
+    }
+    libSuite.catalogIds = ["sgr.bold"]
+    libSuite.probes.lib = ["sgr.bold"]
+    writeFileSync(suitePath, JSON.stringify(libSuite))
+    return { libSubject, libMeasuredAt, libBytes }
+  }
+
+  // One case per independent check: in one test the two selection loads, two site-file runs and three refresh flows
+  // took up to 4.7 s of the 5 s default test timeout and timed out under host load (main-tests a4876105).
+  it("tests freshness without changing inventory and retains current captures: unreferenced artifacts", async () => {
+    const root = mkdtempSync(join(tmpdir(), "terminfo-freshness-"))
+    try {
+      freshnessFixture(root)
       // 33964: unreferenced placements must leave the canonical selection unchanged. The existing
       // freshness fixture never varied artifact population; use fresh cache keys for both real reads.
       const emptyArtifacts = join(root, "empty-artifacts")
@@ -346,6 +357,15 @@ describe("consumer selection", () => {
           rssDelta: memoryAfter.rss - memoryBefore.rss,
         }) + "\n",
       )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("tests freshness without changing inventory and retains current captures: site-file inventory", () => {
+    const root = mkdtempSync(join(tmpdir(), "terminfo-freshness-"))
+    try {
+      const { libSubject, libMeasuredAt, libBytes } = freshnessFixture(root)
       const lock = join(root, "scripts", "sitefile.lock.json")
       const before = '{"unchanged":"a check does not regenerate inventory"}\n'
       writeFileSync(lock, before)
@@ -388,10 +408,21 @@ describe("consumer selection", () => {
         ],
         lastProbedVersions: ["6.0.0"],
       })
-      // The refresh command must preserve its child check's failure status. The real check's own status is proven
-      // above; here a failing stand-in takes its place, because each of the three refresh flows below would otherwise
-      // rerun the real site-file loader in two more Bun processes, which put the case over its 5 s budget on a loaded
-      // host (main-tests at a4876105f: 5019 ms; alone at load ~67, a median 4.2 s before and 2.8 s after).
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("tests freshness without changing inventory and retains current captures: refresh check status", () => {
+    const root = mkdtempSync(join(tmpdir(), "terminfo-freshness-"))
+    const source = join(import.meta.dirname, "..")
+    try {
+      mkdirSync(join(root, "scripts"))
+      // The refresh command must preserve its child check's failure status. The real check's own status is proven in
+      // the site-file inventory case; here a failing stand-in takes its place, because each of the three refresh flows
+      // below would otherwise rerun the real site-file loader in two more Bun processes, which put the case over its 5 s
+      // budget on a loaded host (main-tests at a4876105f: 5019 ms; alone at load ~67, a median 4.2 s before and 2.8 s
+      // after).
       copyFileSync(join(source, "scripts", "update.ts"), join(root, "scripts", "update.ts"))
       writeFileSync(
         join(root, "scripts", "staleness.ts"),
