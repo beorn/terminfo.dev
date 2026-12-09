@@ -307,6 +307,15 @@ export const resetProbes: ProbeDefinition[] = [
         return {
           pass: setup && home,
           response: JSON.stringify(measured),
+          ...(!setup && {
+            tests: [
+              {
+                id: "criterion",
+                status: "probe-todo" as const,
+                reason: `RIS cursor setup reached ${before.row};${before.col} instead of 5;5`,
+              },
+            ],
+          }),
           observation: {
             outcome: setup ? (home ? "supported" : "unsupported") : "inconclusive",
             ...(setup ? {} : { reason: "insufficient-evidence" as const }),
@@ -377,13 +386,13 @@ export const resetProbes: ProbeDefinition[] = [
           const { input, readInput } = ctx
           if (!input || !readInput) {
             const reason = "Soft-reset effect needs owned key injection and input readback"
-            if (before === null) return replyFailure(reason)
-            // Ps 0 is a complete reply; missing actuation is not a failed reply window.
+            if (before === null) return methodUnavailable(reason)
+            // Ps 0 is a complete reply; missing actuation is a read-method gap (probe-todo, @cto 91ec1211).
             return {
               pass: false,
               response: JSON.stringify({ before }),
               note: `DECRPM mode 1 returned Ps 0; ${reason}`,
-              tests: [{ id: "criterion", status: "probe-invalid", reason }],
+              tests: [{ id: "criterion", status: "probe-todo", reason }],
             }
           }
           const readUp = async () =>

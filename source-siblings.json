@@ -4,20 +4,20 @@
     {
       "name": "silvery",
       "repository": "beorn/silvery",
-      "commit": "c375b961de8f8cb8ada240e929a72c646fb20145",
+      "commit": "a42d9ba870e63df3b2452f481366f15ea4ec8903",
       "pack": true
     },
     {
       "name": "@silvery/ansi",
       "repository": "beorn/silvery",
-      "commit": "c375b961de8f8cb8ada240e929a72c646fb20145",
+      "commit": "a42d9ba870e63df3b2452f481366f15ea4ec8903",
       "pack": true,
       "directory": "packages/ansi"
     },
     {
       "name": "@silvery/commander",
       "repository": "beorn/silvery",
-      "commit": "c375b961de8f8cb8ada240e929a72c646fb20145",
+      "commit": "a42d9ba870e63df3b2452f481366f15ea4ec8903",
       "pack": true,
       "directory": "packages/commander"
     },
@@ -57,16 +57,37 @@
     {
       "name": "@termless/vterm",
       "repository": "beorn/termless",
-      "commit": "545ab534eb03dd84af8e3f4bd87e3d590987502d",
+      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
       "pack": true,
       "directory": "packages/vterm"
     },
     {
+      "name": "@termless/vt100",
+      "repository": "beorn/termless",
+      "commit": "7d6d22b24386f42c1fa8377ef05f24f271ea4f1d",
+      "pack": true,
+      "directory": "packages/vt100"
+    },
+    {
       "name": "vterm.js",
       "repository": "beorn/vterm",
-      "commit": "0280cd15c5ea4e6c9cddb90af430bc20600c3ee4",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
       "pack": true,
       "directory": "packages/vterm"
+    },
+    {
+      "name": "vt100.js",
+      "repository": "beorn/vterm",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
+      "pack": true,
+      "directory": "packages/vt100"
+    },
+    {
+      "name": "vt220.js",
+      "repository": "beorn/vterm",
+      "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
+      "pack": true,
+      "directory": "packages/vt220"
     }
   ]
 }

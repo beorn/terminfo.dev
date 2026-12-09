@@ -54,7 +54,7 @@ test("a refusal states its definition, names the first 20 cells and the rest by 
   expect(refusal).toContain("decided (supported, unsupported, untestable)")
   expect(refusal).toContain("feature.19 supported -> probe-invalid; and 54 more")
   expect(refusal).not.toContain("feature.20 ")
-  expect(refusal).toContain('terminfo place run.json --accept-downgrades 74 --reason "<why>"')
+  expect(refusal).toContain('bun packages/admin/src/index.ts place run.json --accept-downgrades 74 --reason "<why>"')
 })
 
 test.each([
@@ -79,6 +79,72 @@ test("flips are listed, never refused, and an exact accepted count places", () =
   expect(() => checkDowngrades("run.json", report(0, [flip]))).not.toThrow()
   expect(() => checkDowngrades("run.json", report(74), { count: 74, reason: "suite rework" })).not.toThrow()
 })
+
+// #40888: the #40818 author stopped at a refusal that named no allowed route. The refusal now ends with one line per
+// route the rulings allow, each with its exact command and the ruling that allows it.
+const ROUTES = (source: string, count: number) => [
+  "Allowed routes (pick the one that matches this run):",
+  "- A witness on a different OS context: keep it freeze-only (trace replacement), with no served placement: " +
+    "bun scripts/generate-window-basis-table.ts --freeze <git revision> (@cto 179ac183, #40818)",
+  "- An observation that contradicts a published verdict, with a visible control: retire it through the override, " +
+    `with the cause and control in the reason: bun packages/admin/src/index.ts place ${source} --accept-downgrades ${count} --reason "<why>" ` +
+    "(@cto 6615611e, #40702)",
+  "- Otherwise: rerun the whole suite on the new context and place that run whole: " +
+    "bun packages/admin/src/index.ts probe <app|mux> <terminal> --output <dir>, then bun packages/admin/src/index.ts place <dir>/<run>.json",
+]
+
+test.each([
+  [
+    // The #40818 specimen's shape: a single-probe Alacritty witness on macOS 26.7.3 that would unseat decided cells.
+    "a witness on a new OS context",
+    "alacritty-run.json",
+    {
+      subject: "term:alacritty@macos 26.7.3",
+      before: "term:alacritty@macos 26.7.2",
+      after: "term:alacritty@macos 26.7.3",
+      downgrades: Array.from({ length: 252 }, (_, n) => ({
+        featureId: `feature.${n}`,
+        was: "supported",
+        now: "probe-todo",
+      })),
+      flips: [],
+    },
+  ],
+  [
+    // The #40702 shape: a published supported that a corrected reader and a visible control now contradict.
+    "a contradicting observation",
+    "terminal-app-run.json",
+    {
+      subject: "term:terminal-app@macos 26.7.3",
+      before: "term:terminal-app@macos 26.7.3",
+      after: "term:terminal-app@macos 26.7.3",
+      downgrades: [
+        {
+          featureId: "sgr.underline-curly",
+          was: "supported",
+          now: "untestable",
+          reason: "no wave with a visible control",
+        },
+      ],
+      flips: [],
+    },
+  ],
+] satisfies [string, string, DowngradeReport][])(
+  "the refusal for %s ends with each allowed route",
+  (_label, source, report) => {
+    const refusal = (() => {
+      try {
+        checkDowngrades(source, report)
+      } catch (error) {
+        return (error as Error).message
+      }
+      throw new Error("downgrades placed without an override")
+    })()
+    const lines = refusal.split("\n")
+    expect(lines.slice(1)).toEqual(ROUTES(source, report.downgrades.length))
+    expect(lines[0]).toContain(`would turn ${report.downgrades.length} decided cell(s) of ${report.subject} undecided`)
+  },
+)
 
 // #39206: iTerm2 3.7.9 run ba314701 (no Mac input helper) turned these five served supported cells untestable, and
 // placement only listed them as changed values. The reasons are that run's own.
@@ -127,7 +193,7 @@ test("a served verdict replaced by untestable is a downgrade naming the run's re
   for (const [id, reason] of Object.entries(ITERM2_LOST)) {
     expect(refusal).toContain(`${id} supported -> untestable (${reason})`)
   }
-  expect(refusal).toContain('terminfo place run.json --accept-downgrades 5 --reason "<why>"')
+  expect(refusal).toContain('bun packages/admin/src/index.ts place run.json --accept-downgrades 5 --reason "<why>"')
   expect(() => checkDowngrades("run.json", iterm2, { count: 5, reason: "no Mac input helper (#39120)" })).not.toThrow()
   expect(placementCommitMessage(placementOf(iterm2, { count: 5, reason: "no helper" }))).toContain(
     `- modes.mouse-sgr: supported -> untestable (${ITERM2_LOST["modes.mouse-sgr"]})`,

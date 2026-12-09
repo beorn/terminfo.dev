@@ -3,7 +3,6 @@
  *   unreadable probes dir passes a contract that had nothing to measure.
  * @level l0
  * @consumer 28453 group harness adopters (28454); 2026-10-09 @dev/10 review.
- * @reach fs-walk vendor/terminfo.dev/content/probes-apps/** vendor/terminfo.dev/content/probes-mux/**
  * @reach fs-walk <fixture-only: /tmp/group-harness-*>
  * @testonly none
  */
@@ -67,15 +66,7 @@ test("a declared optional directory is excluded with its path and cause, never d
   }
 })
 
-// The retained App and mux fixtures totaled 2.1 GB and took 9–12 s to read and parse in serial runs.
-test("the repo's own content loads every default source, and every exclusion is a NAMED non-v2 run", () => {
-  const root = join(import.meta.dirname, "../../../..")
-  const read = loadGroupRows(join(root, "content"))
-  // The round is empty between the Friday delete and Saturday's admission (#30764 M4 P1), so this
-  // guard no longer demands rows; it still proves no required source was absent or unreadable.
-  expect(read.excluded.every((entry) => entry.cause.includes("schemaVersion"))).toBe(true)
-  expect(read.excluded.every((entry) => entry.cause.includes("not 2"))).toBe(true)
-}, 30_000)
+// The repo's own whole-corpus read lives in group-harness.slow.test.ts (#34731): about 4.4 GB, 21.4 s alone.
 
 test("a non-v2 run is NAMED in excluded, never skipped in silence", () => {
   const { root, cleanup } = fixture()

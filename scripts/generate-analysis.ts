@@ -234,8 +234,10 @@ function joinedStatus(app: JoinedApp, featureId: string, key: string): AnalysisS
   return cell.status
 }
 
-function buildTerminalResultMap(progress?: AnalysisProgressReporter): Map<string, SelectedAnalysisInput> {
-  const { projection } = loadCurrentResults(contentDir, progress ? { progress } : undefined)
+async function buildTerminalResultMap(
+  progress?: AnalysisProgressReporter,
+): Promise<Map<string, SelectedAnalysisInput>> {
+  const { projection } = await loadCurrentResults(contentDir, progress ? { progress } : undefined)
   progress?.phase("build-result-map")
   const selected = compatibilitySubjects(projection, contentDir)
   // The page header counts the app's joined cells (33587), so the prose under it reads the same cells (33994).
@@ -1208,7 +1210,7 @@ function escapeHtmlAttr(s: string): string {
 
 // --- Main ---
 
-function loadAllData(progress?: AnalysisProgressReporter) {
+async function loadAllData(progress?: AnalysisProgressReporter) {
   const catalog = loadFeatures()
   // Q2: the analysis counts, lists and links the public catalogue; the cross-check below reads the whole one.
   const features = publicFeatures(catalog)
@@ -1220,7 +1222,7 @@ function loadAllData(progress?: AnalysisProgressReporter) {
   const frameworks = loadFrameworks()
   const glossary = loadGlossary()
 
-  const resultMap = buildTerminalResultMap(progress)
+  const resultMap = await buildTerminalResultMap(progress)
 
   // Cross-validate
   crossValidate(catalog, terminals, resultMap)
@@ -1228,9 +1230,9 @@ function loadAllData(progress?: AnalysisProgressReporter) {
   return { features, terminals, categories, standards, baselines, annotations, frameworks, glossary, resultMap }
 }
 
-export function generateAnalysis(progress?: AnalysisProgressReporter): Record<string, AnalysisEntry> {
+export async function generateAnalysis(progress?: AnalysisProgressReporter): Promise<Record<string, AnalysisEntry>> {
   const { features, terminals, categories, standards, baselines, frameworks, glossary, resultMap } =
-    loadAllData(progress)
+    await loadAllData(progress)
   const baselineFeatures = buildBaselineFeatureMap(features)
   const output: Record<string, AnalysisEntry> = {}
 
@@ -1421,7 +1423,7 @@ export async function writeAnalysisSnapshots(
 }> {
   const ownsProgress = progressInput === undefined
   const progress = progressInput ?? createAnalysisProgress()
-  const analysis = analysisInput ?? generateAnalysis(progress)
+  const analysis = analysisInput ?? (await generateAnalysis(progress))
   const outputPath = siteAnalysisPath(targetRoot)
   const entryCount = Object.keys(analysis).length
   const terminalCount = Object.keys(analysis).filter((k) => k.startsWith("terminals/")).length
@@ -1442,7 +1444,7 @@ export async function writeAnalysisSnapshots(
     ;(globalThis as unknown as Record<symbol, unknown>)[Symbol.for("terminfo.dev/loadAnalysis")] = analysis
   }
   const { loadClientProbesWithHistory } = await import("../docs/data/probes.data.ts")
-  const { client, workingHistoryPayload } = loadClientProbesWithHistory(progress)
+  const { client, workingHistoryPayload } = await loadClientProbesWithHistory(progress)
   progress.phase("write-snapshots", workingHistoryPayload !== null ? 3 : 2)
   const probesPath = siteProbesPath(targetRoot)
   const workingRunId = selectedSiteWorkingRun()?.id ?? null
@@ -1495,7 +1497,7 @@ if (import.meta.main) {
 
   try {
     const progress = createAnalysisProgress()
-    const analysis = generateAnalysis(progress)
+    const analysis = await generateAnalysis(progress)
 
     const outputPath = siteAnalysisPath(root)
     const entryCount = Object.keys(analysis).length

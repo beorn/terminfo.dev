@@ -5,11 +5,17 @@
  * @consumer composeContextSummaries and publicResults, through applyHeld and publicHeldReason (33034).
  * @testonly none
  */
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
-import type { LoadedRun } from "@terminfo/run-parser"
+import type { LoadedRun, ProbeDigest } from "@terminfo/run-parser"
 import { KITTY_FRAME_TWO_ONLY_BRANCH } from "../packages/probe-defs/src/kitty-capture.ts"
 import { applyHeld, HELD_NEGATIVES, publicHeldReason, supportedSuites } from "../docs/data/held-negatives.ts"
 import type { SelectedContextCell } from "../docs/data/selected-results.ts"
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const CONTENT_DIR = join(REPO_ROOT, "content")
 
 const ANIMATION = "extensions.kitty-graphics.animation"
 
@@ -116,4 +122,104 @@ test("a witness is a Supported reading decided by a positive screenshot on the p
     const held = applyHeld(cells, HELD_NEGATIVES, supportedSuites([wezterm, witness], HELD_NEGATIVES))
     expect([label, held]).toEqual([label, counts ? [] : [ANIMATION]])
   }
+})
+
+/**
+ * @failure WezTerm macOS run c167a106 (suite a9fe4087ad83) records extensions.kitty-graphics.animation as
+ *   unsupported (kitty-frame-two-only), yet placement grades it probe-invalid because no Kitty/Ghostty run
+ *   shared whole-suite SHA a9fe4087ad83 even though Kitty 0.51.1 (539844bd, suite 3a29b67b1bda) read
+ *   supported by positive screenshot with the exact same Kitty animation protocol bytes (#39372).
+ * @level l1
+ * @consumer docs/data/held-negatives.ts supportedSuites + applyHeld on retained corpus records
+ * @testonly none
+ */
+test("retained WezTerm c167a106 grades unsupported beside retained Kitty 539844bd across different whole-suite SHAs (#39372)", () => {
+  const weztermPath = join(
+    CONTENT_DIR,
+    "probes-apps/wezterm-20240203-110809-5046fc22-macos-c167a1063784ca074bc719d3b7842101.json",
+  )
+  const kittyPath = join(CONTENT_DIR, "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json")
+  const wezterm = JSON.parse(readFileSync(weztermPath, "utf8")) as LoadedRun
+  const kitty = JSON.parse(readFileSync(kittyPath, "utf8")) as LoadedRun
+  expect(wezterm.suiteId).toBe("a9fe4087ad83")
+  expect(kitty.suiteId).toBe("3a29b67b1bda")
+  const wezResult = wezterm.results?.find((entry) => entry.featureId === ANIMATION)
+  expect(wezResult).toMatchObject({ status: "unsupported", criterionBranch: KITTY_FRAME_TWO_ONLY_BRANCH })
+
+  const cells: Record<string, SelectedContextCell> = {
+    [ANIMATION]: {
+      origin: { runId: wezterm.runId, resultId: ANIMATION },
+      run: wezterm,
+      result: wezResult!,
+      featureResult: {
+        featureId: ANIMATION,
+        status: "unsupported",
+        strength: 3,
+        probeId: ANIMATION,
+        conflictingProbes: [],
+      },
+    } as unknown as SelectedContextCell,
+  }
+  const held = applyHeld(cells, HELD_NEGATIVES, supportedSuites([wezterm, kitty], HELD_NEGATIVES))
+  expect(held).toEqual([])
+  expect(cells[ANIMATION]?.featureResult?.status).toBe("unsupported")
+  expect(cells[ANIMATION]?.held).toBeUndefined()
+})
+
+test("a per-probe own digest witnesses across different suites, and altered protocol bytes stay held (#39372)", () => {
+  const withOwn = (run: LoadedRun, own: string): LoadedRun & { probeDigests: ReadonlyMap<string, ProbeDigest> } => ({
+    ...run,
+    probeDigests: new Map([[ANIMATION, { own, closure: "0".repeat(64) }]]),
+  })
+  const sameOwnNeg = withOwn(
+    loaded("wez-own", "suite-b", "unsupported", { criterionBranch: KITTY_FRAME_TWO_ONLY_BRANCH }),
+    "0123456789abcdef",
+  )
+  const sameOwnPos = withOwn(loaded("kitty-own", "suite-a", "supported"), "0123456789abcdef")
+  const diffOwnPos = withOwn(loaded("kitty-diff", "suite-a", "supported"), "fedcba9876543210")
+
+  const witnessedCells = { [ANIMATION]: cell(sameOwnNeg) }
+  expect(applyHeld(witnessedCells, HELD_NEGATIVES, supportedSuites([sameOwnNeg, sameOwnPos], HELD_NEGATIVES))).toEqual(
+    [],
+  )
+  expect(witnessedCells[ANIMATION]?.featureResult?.status).toBe("unsupported")
+
+  const unwitnessedCells = { [ANIMATION]: cell(sameOwnNeg) }
+  expect(
+    applyHeld(unwitnessedCells, HELD_NEGATIVES, supportedSuites([sameOwnNeg, diffOwnPos], HELD_NEGATIVES)),
+  ).toEqual([ANIMATION])
+  expect(unwitnessedCells[ANIMATION]?.featureResult?.status).toBe("probe-invalid")
+
+  // Mutating an animation protocol parameter (z=250 -> z=500) must NOT match Kitty 539844bd's bytes.
+  const weztermPath = join(
+    CONTENT_DIR,
+    "probes-apps/wezterm-20240203-110809-5046fc22-macos-c167a1063784ca074bc719d3b7842101.json",
+  )
+  const kittyPath = join(CONTENT_DIR, "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json")
+  const wezterm = JSON.parse(readFileSync(weztermPath, "utf8")) as LoadedRun
+  const kitty = JSON.parse(readFileSync(kittyPath, "utf8")) as LoadedRun
+  const alteredTrace = (wezterm.rawReplies[ANIMATION] ?? "").replace("z=250", "z=500")
+  const alteredWezterm: LoadedRun = {
+    ...wezterm,
+    rawReplies: { ...wezterm.rawReplies, [ANIMATION]: alteredTrace },
+  }
+  const wezResult = alteredWezterm.results?.find((entry) => entry.featureId === ANIMATION)
+  const alteredCells: Record<string, SelectedContextCell> = {
+    [ANIMATION]: {
+      origin: { runId: alteredWezterm.runId, resultId: ANIMATION },
+      run: alteredWezterm,
+      result: wezResult!,
+      featureResult: {
+        featureId: ANIMATION,
+        status: "unsupported",
+        strength: 3,
+        probeId: ANIMATION,
+        conflictingProbes: [],
+      },
+    } as unknown as SelectedContextCell,
+  }
+  expect(applyHeld(alteredCells, HELD_NEGATIVES, supportedSuites([alteredWezterm, kitty], HELD_NEGATIVES))).toEqual([
+    ANIMATION,
+  ])
+  expect(alteredCells[ANIMATION]?.featureResult?.status).toBe("probe-invalid")
 })

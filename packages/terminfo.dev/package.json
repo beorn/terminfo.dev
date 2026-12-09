@@ -41,14 +41,14 @@
     "prepack": "bun run build"
   },
   "dependencies": {
-    "@silvery/ansi": "0.29.3",
-    "@silvery/commander": "0.29.3",
+    "@silvery/ansi": "0.30.0",
+    "@silvery/commander": "0.30.0",
     "commander": "15.1.0",
     "protobufjs": "8.8.1",
     "react": "19.3.1",
-    "silvery": "0.29.3",
+    "silvery": "0.30.0",
     "undici": "7.30.2",
-    "ws": "8.22.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",

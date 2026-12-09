@@ -16,6 +16,7 @@ import {
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { dirname, isAbsolute, join } from "node:path"
 import {
   createProbeRun,
@@ -41,9 +42,14 @@ import {
   writeCollectedRun,
 } from "./collected-run.ts"
 import { serveCommand, witnessCommand } from "./serve-command.ts"
+import { prepareOwnedWarpLaunch, WARP_BINARY_PATH, warpLaunchUri, warpRunName } from "./warp-launch.ts"
 import { serializeOuterLaunchRecord } from "./outer-launch.ts"
 import { KITTY_BINARY_PATH } from "./kitty-binary.ts"
 import { APP_BUNDLE_IDS } from "../../terminfo.dev/src/app-bundles.ts"
+import {
+  launchCmuxInitialCommand,
+  type CmuxInitialCommandLaunch,
+} from "../../terminfo.dev/src/cmux-initial-command-launch.ts"
 import { assertCursorBundlePinsShipped, dismissCursorCommandLinePrompt } from "./cursor-onboarding.ts"
 import {
   assertIterm2SuiteLive,
@@ -66,7 +72,7 @@ import {
   type TerminalAppWindow,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
 import type { ProcessOwnerAssertion, TerminalAppWitnessAssertion } from "../../terminfo.dev/src/owned-terminal.ts"
-import { runScopedMarker, tty, type ProcessMarker } from "../../terminfo.dev/src/owned-process.ts"
+import { run, runScopedMarker, tty, type ProcessMarker } from "../../terminfo.dev/src/owned-process.ts"
 import {
   parseWitnessRegistration,
   stopWitnessResponder,
@@ -388,6 +394,8 @@ const vscodeAdditionalStatePaths = [
   ["--crash-reporter-directory", "vscode-crash"],
 ] as const
 
+const alacrittyBinaryPath = "/Applications/Alacritty.app/Contents/MacOS/alacritty"
+
 const APPS: AppDef[] = [
   {
     name: "Ghostty",
@@ -406,6 +414,24 @@ const APPS: AppDef[] = [
         writeFileSync(markerValue, ghosttyRunFile(run), { flag: "wx", mode: 0o600 })
       },
       args: (_script, markerValue) => ghosttyLaunchArgv(markerValue),
+    },
+  },
+  {
+    name: "Alacritty",
+    id: "alacritty",
+    appPath: "/Applications/Alacritty.app",
+    binaryPath: alacrittyBinaryPath,
+    bundleId: APP_BUNDLE_IDS.alacritty,
+    cliLaunch: {
+      spawnPath: alacrittyBinaryPath,
+      executablePath: alacrittyBinaryPath,
+      markerFlag: "--config-file",
+      markerValue: (run) => join(run.directory, `alacritty-${run.id}.toml`),
+      prepare: (_run, markerValue) => {
+        // Match the padding used by the calibrated hosted Alacritty launch.
+        writeFileSync(markerValue, "[window.padding]\nx = 1\ny = 1\n", { flag: "wx", mode: 0o600 })
+      },
+      args: (script, markerValue) => ["--config-file", markerValue, "-e", "/bin/bash", "-p", script],
     },
   },
   {
@@ -570,8 +596,22 @@ const APPS: AppDef[] = [
     name: "Warp",
     id: "warp",
     appPath: "/Applications/Warp.app",
-    binaryPath: "", // Warp doesn't support direct command launch
+    binaryPath: WARP_BINARY_PATH,
     bundleId: APP_BUNDLE_IDS.warp,
+    cliLaunch: {
+      spawnPath: WARP_BINARY_PATH,
+      executablePath: WARP_BINARY_PATH,
+      markerFlag: "--",
+      markerValue: (run) => warpLaunchUri(warpRunName(run.id)),
+      args: (_script, uri) => ["--", uri],
+    },
+  },
+  {
+    name: "cmux",
+    id: "cmux",
+    appPath: "/Applications/cmux.app",
+    binaryPath: "/Applications/cmux.app/Contents/MacOS/cmux",
+    bundleId: APP_BUNDLE_IDS.cmux,
   },
 ]
 
@@ -621,6 +661,8 @@ export interface AppLaunch {
   terminalAppPlistBefore?: TerminalAppPlistSnapshot
   /** The owned iTerm2 launch record, resolved into its window once the daemon registers. */
   iterm2?: Iterm2Launch
+  /** The cmux initial-command launch record: the started surface pid and the config restore (34302). */
+  cmux?: CmuxInitialCommandLaunch
   identityPath?: string
   /** The run-scoped kitty instance group, and the detached launcher's retained stderr. */
   instanceGroup?: string
@@ -752,11 +794,37 @@ export function launchPreparedCli(prepared: PreparedCliLaunch, diagnosticDirecto
   }
 }
 
-function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+/**
+ * The cmux launch, kept apart from launchWithServe so that function stays synchronous: a caller that
+ * spawns a child (Warp) must attach its spawn listener before anything yields.
+ */
+async function launchOwnedCmux(app: AppDef, run: Run, mode: "probe" | "hand-read"): Promise<AppLaunch> {
+  writeServeScript(app, run, mode)
+  // The one entry into cmux under cmuxOnly: an owned surface started by the shared initial-command
+  // launcher (34302). The typed line is this run's serve script itself, not a new-workspace wrap;
+  // the daemon it starts is a descendant of the cmux surface and so admitted.
+  const cmux = await launchCmuxInitialCommand({
+    configPath: join(homedir(), ".config", "ghostty", "config"),
+    appBundle: app.appPath,
+    cmuxExecutable: app.binaryPath,
+    cmuxConfigDir: run.directory,
+    commandPath: join(run.directory, "cmux-command.sh"),
+    startedMarkerPath: join(run.directory, "cmux-started.txt"),
+    payloadPath: run.scriptPath,
+    runId: run.id,
+  })
+  return { proc: null, cmux }
+}
+
+/**
+ * Write the run's serve script: the one entry every owned Mac launch runs inside the window it opens.
+ * Returns the owner-identity file the script writes, when this app has one.
+ */
+function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): string | undefined {
   // Every owned Mac launch hands its collector the run's artifact directory (31743, @cto 0822). The
   // directory alone captures nothing: the collector installs a capture only for the window the owner
   // proof binds, and refuses a Darwin directory that arrives with no owner claim.
-  const serveCmd = serveCommand(run, join(run.directory, "artifacts"))
+  const serveCmd = serveCommand(run, join(run.directory, "artifacts"), { bindCaptureRunId: app.id === "terminal-app" })
   const identityPath =
     app.id === "kitty"
       ? join(run.directory, "owner-identity.txt")
@@ -779,6 +847,11 @@ function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "p
     flag: "wx",
     mode: 0o700,
   })
+  return identityPath
+}
+
+function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+  const identityPath = writeServeScript(app, run, mode)
 
   if (app.cliLaunch) {
     // A CLI-launched GUI app owns its window, not the CLI shim: the shim may exit after handing the
@@ -884,7 +957,8 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
     launch.terminalWindow === undefined &&
     app.id !== "kitty" &&
     launch.marker === undefined &&
-    launch.iterm2 === undefined
+    launch.iterm2 === undefined &&
+    launch.cmux === undefined
   ) {
     throw new Error(
       `${app.name} has no owned-window assertion; refusing to collect a run this probe cannot prove it launched`,
@@ -893,6 +967,16 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
 }
 
 export function stopLaunchedApp(app: Pick<AppDef, "name" | "id">, launch: AppLaunch): string | void {
+  if (launch.cmux !== undefined) {
+    // The launch's started PID is historical, not close authority after the daemon has stopped.
+    // Restore our config line even when no owner was acquired or its close refuses a changed identity.
+    const outcome = launch.cmux.restore()
+    if (launch.terminalWindow === undefined) {
+      return `cmux owner not acquired; no process signaled; surface closure unverified; ghostty config ${outcome}`
+    }
+    const proof = closeOwnedTerminalWindow(launch.terminalWindow)
+    return `cmux owner cleanup: ${proof ?? "owner close returned no surface absence proof"}; ghostty config ${outcome}`
+  }
   if (launch.terminalWindow) {
     return closeOwnedTerminalWindow(launch.terminalWindow)
   }
@@ -940,6 +1024,30 @@ interface ProbeOptions {
   beforeSave?: (run: Parameters<typeof writeCollectedRun>[0]) => Promise<void>
 }
 
+/** The daemon writes to fd 1. List all holders of that exact slave PTY, without a PID filter. */
+function readAlacrittyTtyCustody(tabTty: string, workerPid: number, when: "before" | "after"): string {
+  const diagnostic = `Alacritty exclusive TTY custody ${when} probing ${tabTty}`
+  let listing: ReturnType<typeof run>
+  try {
+    listing = run("/usr/sbin/lsof", ["-nP", "-Fpf", "--", tabTty], { timeoutMs: 5000 })
+  } catch (cause) {
+    throw new Error(`${diagnostic}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+  const { stdout, stderr } = listing
+  const [holder, ...descriptors] = stdout.trimEnd().split("\n")
+  if (
+    stderr.trim() ||
+    holder !== `p${workerPid}` ||
+    !descriptors.includes("f1") ||
+    descriptors.some((fd) => !/^f\d+$/.test(fd))
+  ) {
+    throw new Error(
+      `${diagnostic}: expected stdout fd 1 under only worker PID ${workerPid}; lsof returned ${JSON.stringify(stdout)} ${stderr.trim()}`,
+    )
+  }
+  return stdout
+}
+
 async function probeDaemon(
   daemon: DaemonRegistration,
   options: ProbeOptions,
@@ -951,6 +1059,8 @@ async function probeDaemon(
       ? captureTerminalAppReceipt(ownedWindow, daemon.pid, version)
       : captureTerminalAppReceipt(ownedWindow, daemon.pid, version, invocation)
   assertOwnedTerminalWindow(ownedWindow, daemon.pid)
+  const custodyTty = appId === "alacritty" ? tty(ownedWindow.tty) : undefined
+  const ttyBefore = custodyTty && readAlacrittyTtyCustody(custodyTty, daemon.pid, "before")
   // One owner claim per request, never two: Terminal.app sends its window assertion, while kitty and
   // cli-process send the shared process proof's own observables so the worker can re-verify them.
   const res = await requestDaemonProbe(
@@ -986,6 +1096,15 @@ async function probeDaemon(
   }
   console.log(`  Retained private HTTP response ${retained.path}; SHA256 ${retained.sha256}`)
   if (retained.kind === "empty-selection") throw new Error("Empty selection where a capture was required")
+  let ttyCustody: Record<string, string> | undefined
+  if (custodyTty !== undefined && ttyBefore !== undefined) {
+    assertOwnedTerminalWindow(ownedWindow, daemon.pid)
+    ttyCustody = {
+      tty: custodyTty,
+      ttyBefore,
+      ttyAfter: readAlacrittyTtyCustody(custodyTty, daemon.pid, "after"),
+    }
+  }
   const data = retained.run
   const identityCheck = verifyTerminalIdentity(appId, data.rawReplies)
   const run = {
@@ -995,7 +1114,7 @@ async function probeDaemon(
       ...data.rawReplies,
       ...(outerLaunch !== undefined && { "collector.outerLaunch": outerLaunch }),
       "collector.identityCheck": JSON.stringify(identityCheck),
-      "collector.appLaunchTrace": JSON.stringify(appLaunch.trace),
+      "collector.appLaunchTrace": JSON.stringify({ ...appLaunch.trace, ...ttyCustody }),
       ...(launcherStderr !== undefined && {
         "collector.kittyLauncher": JSON.stringify({ exitStatus: 0, stderr: launcherStderr }),
       }),
@@ -1023,11 +1142,8 @@ async function probeDaemon(
     )
     console.log(`  Retained private development run ${retainedRun}`)
   } else {
-    retainedRun = writeCollectedRun(
-      run,
-      retained.path,
-      { kind: "term", id: appId, version },
-      options.captureBundleRoot,
+    retainedRun = (
+      await writeCollectedRun(run, retained.path, { kind: "term", id: appId, version }, options.captureBundleRoot)
     ).retained
   }
   // #30932 S2: once, for either path, from the saved private run.
@@ -1367,8 +1483,11 @@ async function runApp(
 ): Promise<{ success: boolean; skipped?: boolean; error?: string }> {
   if (!existsSync(app.appPath)) return { success: false, error: "not installed" }
   const version = getAppVersion(app)
-  if (app.id === "warp" && !app.binaryPath) {
-    return { success: false, error: "Run `terminfo probe server --start` in Warp manually, then use `probe server`" }
+  if (app.id === "warp") {
+    if (!opts.output) {
+      return { success: false, error: "Owned Warp collection requires a private --output directory" }
+    }
+    assertPrivateCollectionOutput(opts.output)
   }
 
   // #34018: a run identity handed in must be free before anything is launched. A daemon already
@@ -1397,6 +1516,7 @@ async function runApp(
         }
       : undefined
   let launch: AppLaunch | undefined
+  let disposeLaunchFixture: (() => void) | undefined
   let daemon: OwnedDaemon | null = null
   let witnessReg: WitnessRegistration | null = null
   let daemonStopAttempted = false
@@ -1407,7 +1527,18 @@ async function runApp(
   let outcome: { success: boolean; error?: string } = { success: false, error: "probe did not complete" }
   try {
     progress(`  Launching ${app.name} v${version}...`)
-    launch = launchWithServe(app, run, mode)
+    if (app.id === "warp") disposeLaunchFixture = prepareOwnedWarpLaunch(run)
+    launch = app.id === "cmux" ? await launchOwnedCmux(app, run, mode) : launchWithServe(app, run, mode)
+    if (app.id === "warp" && launch.proc !== null) {
+      // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
+      // still reaches this run's cleanup and the failed child is never treated as a live owner.
+      try {
+        await once(launch.proc, "spawn")
+      } catch (cause) {
+        launch = undefined
+        throw new Error(`Warp could not start ${app.binaryPath}: ${String(cause)}`, { cause })
+      }
+    }
     assertOwnedWindowAssertion(app, launch)
     progress(`  Waiting for owned daemon...`)
     daemon = await findOwnedDaemon(run.id, DAEMON_DIR, app.id)
@@ -1578,6 +1709,18 @@ async function runApp(
           cleanupErrors.push(`window: could not adopt the launched kitty window for close: ${String(err)}`)
         }
       }
+      if (
+        app.id === "warp" &&
+        launch.terminalWindow === undefined &&
+        launch.identityPath &&
+        existsSync(launch.identityPath)
+      ) {
+        try {
+          launch.terminalWindow = ownedCliProcessWindow(launch)
+        } catch (err) {
+          cleanupErrors.push(`window: could not resolve the launched Warp owner for close: ${String(err)}`)
+        }
+      }
       const iterm2Launch = launch.iterm2
       if (iterm2Launch !== undefined && launch.terminalWindow === undefined) {
         try {
@@ -1615,6 +1758,11 @@ async function runApp(
           cleanupErrors.push(`iterm2-teardown: ${String(err)}`)
         }
       }
+    }
+    try {
+      disposeLaunchFixture?.()
+    } catch (err) {
+      cleanupErrors.push(`launch fixture: ${String(err)}`)
     }
     if (outcome.success && cleanupErrors.length === 0 && !hand) {
       try {
@@ -1670,7 +1818,7 @@ export async function handleApp(
     for (const app of APPS) {
       const installed = existsSync(app.appPath)
       const version = installed ? getAppVersion(app) : ""
-      const method = app.binaryPath ? "binary" : app.id === "warp" ? "manual" : "applescript"
+      const method = app.binaryPath ? "binary" : "applescript"
       console.log(`  ${installed ? "+" : "-"} ${app.name.padEnd(16)} ${version.padEnd(10)} (${method})`)
     }
     console.log("\nProbe all:  terminfo probe app --all")

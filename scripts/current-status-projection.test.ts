@@ -6,11 +6,25 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
  * @testonly none
  * @reach fs-read vendor/terminfo.dev/test-fixtures/probes-apps/** vendor/terminfo.dev/content/features.json vendor/terminfo.dev/content/suites/**
  */
-import { describe, expect, it } from "vitest"
-import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
-import { readFileSync } from "node:fs"
+import { describe, expect, it, vi } from "vitest"
+import {
+  COLLECTOR_RUNTIME_KEY,
+  collectorRuntimeReply,
+  PROBE_DIGESTS_KEY,
+  ROW_TIMING_KEY,
+  parseRun,
+  parseSuiteManifest,
+  probeDigestsReply,
+  rowTimingReply,
+} from "@terminfo/run-parser"
+import { NO_INPUT_ROUTE } from "../packages/probe-defs/src/helpers.ts"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import * as versions from "../packages/admin/versions.ts"
+import { loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicCounts, publicResults } from "../docs/data/public-results.ts"
+import { selectionFile } from "../docs/data/write-selection.ts"
 import type { ProbeResult, ProbeSuiteManifest, TextQualification } from "@terminfo/probe-defs"
 import { ENVIRONMENT_GROUP_IDS, initializeRunDraft } from "@terminfo/probe-defs"
 import {
@@ -21,7 +35,12 @@ import {
   originalRunFor,
   projectedContextKey,
 } from "../docs/data/selected-results.ts"
-import { aggregateCurrentResults, currentCoverageSentence, rollupInputs } from "../docs/data/release-scope.ts"
+import {
+  aggregateCurrentResults,
+  currentCoverageSentence,
+  hasCurrentSource,
+  rollupInputs,
+} from "../docs/data/release-scope.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
 import {
   candidateFromSelected,
@@ -109,6 +128,262 @@ function supportedBaseline() {
     rawReplies: { ...value.rawReplies, ...Object.fromEntries(ids.slice(0, 4).map((id) => [id, UNANSWERED_QUERY])) },
   })
 }
+
+// The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
+// Assert the shipping API and selection document, while keeping the immutable older-suite provenance.
+function sourceComparisonFixture(change: string) {
+  const before = "7".repeat(12)
+  const current = "8".repeat(12)
+  const measured = ids.slice(0, 4)
+  const entries = Object.fromEntries(ids.map((id) => [id, "a".repeat(64)]))
+  const byProbe = Object.fromEntries(measured.map((id) => [id, "b".repeat(64)]))
+  const manifest: ProbeSuiteManifest & { schemaVersion: 4 } = {
+    ...suite,
+    probeHash: before,
+    catalogEntrySha256: entries,
+    probes: { term: measured, lib: [], mux: measured },
+    probeExecution: {
+      version: 1,
+      sha256: {
+        term: { state: "recorded", byProbe },
+        mux: { state: "recorded", byProbe },
+        lib: { state: "unknown", reason: "Native resource not accounted", evidence: "fixture-evidence" },
+      },
+    },
+  }
+  const baseline = supportedBaseline()
+  const rawReplies = {
+    ...baseline.rawReplies,
+    ...(change !== "record not captured" && {
+      [PROBE_DIGESTS_KEY]: probeDigestsReply(
+        new Map(
+          measured.map((id) => [
+            id,
+            { own: "a".repeat(16), closure: "b".repeat(64), closureVersion: 2, execution: "b".repeat(64) },
+          ]),
+        ),
+      ),
+    }),
+  }
+  const document = { ...raw(baseline.results!, manifest), assertions: baseline.assertions, rawReplies }
+  const original = parseRun(
+    "/fixture/content/probes-apps/older-source.json",
+    JSON.stringify(document),
+    ids,
+    new Map([[before, manifest]]),
+  )
+  const currentManifest: ProbeSuiteManifest = {
+    ...manifest,
+    probeHash: current,
+    catalogEntrySha256: change === "criterion changed" ? { ...entries, [ids[0]!]: "d".repeat(64) } : entries,
+    probeExecution: {
+      version: 1,
+      sha256: {
+        ...manifest.probeExecution!.sha256,
+        term:
+          change === "kind unaccounted"
+            ? { state: "unknown", reason: "Native resource not accounted", evidence: "fixture-evidence" }
+            : {
+                state: "recorded",
+                byProbe: change === "execution changed" ? { ...byProbe, [ids[0]!]: "c".repeat(64) } : byProbe,
+              },
+      },
+    },
+  }
+  return { original, currentManifest, manifest, document }
+}
+
+// Direct projection tests cannot prove the production reader supplies the live declaration or isolates cache targets.
+it("loads per-probe declarations once per production result cache target", async () => {
+  const { currentManifest, manifest, document } = sourceComparisonFixture("unchanged")
+  const content = mkdtempSync(join(tmpdir(), "terminfo-source-current-"))
+  const runtime = {
+    v: 1 as const,
+    name: "bun" as const,
+    version: "1.4.4",
+    revision: "abc",
+    platform: "linux",
+    arch: "x64",
+  }
+  const declaration = vi.spyOn(versions, "derivedSuiteManifest").mockResolvedValue(currentManifest as typeof manifest)
+  const snapshot = vi.spyOn(versions, "probeSuiteSnapshot").mockReturnValue({
+    ...currentManifest,
+    catalogIds: ids,
+    catalogEntrySha256: currentManifest.catalogEntrySha256!,
+    sourcePaths: [],
+  })
+  try {
+    for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(content, name))
+    writeFileSync(join(content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    writeFileSync(
+      join(content, "features.json"),
+      JSON.stringify(
+        Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              name: id,
+              slug: id.replaceAll(".", "-"),
+              body: "fixture",
+              probe: "fixture",
+              baseline: "supported",
+            },
+          ]),
+        ),
+      ),
+    )
+    writeFileSync(join(content, "suites", manifest.probeHash + ".json"), JSON.stringify(manifest))
+    writeFileSync(
+      join(content, "probes-apps", "older-source.json"),
+      JSON.stringify({
+        ...document,
+        rawReplies: { ...document.rawReplies, [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply(runtime) },
+      }),
+    )
+    const first = loadCurrentResults(content)
+    expect(loadCurrentResults(content)).toBe(first)
+    const withoutTarget = await first
+    const cell = Object.values(withoutTarget.projection.contexts)[0]!.cells[ids[0]!]!
+    expect(cell).toMatchObject({ sourceComparison: { state: "current" }, runtimeComparison: { state: "unknown" } })
+    expect(declaration).toHaveBeenCalledOnce()
+    const target = {
+      name: runtime.name,
+      version: runtime.version,
+      revision: runtime.revision,
+      platform: runtime.platform,
+      arch: runtime.arch,
+      receiptPath: "/fixture/receipt.json",
+      receiptSha256: "a".repeat(64),
+    }
+    const matching = loadCurrentResults(content, { collectorRuntimeTarget: target })
+    expect(
+      loadCurrentResults(content, {
+        collectorRuntimeTarget: {
+          receiptSha256: target.receiptSha256,
+          receiptPath: target.receiptPath,
+          arch: target.arch,
+          platform: target.platform,
+          revision: target.revision,
+          version: target.version,
+          name: target.name,
+        },
+      }),
+    ).toBe(matching)
+    expect(Object.values((await matching).projection.contexts)[0]!.cells[ids[0]!]!).toMatchObject({
+      sourceComparison: { state: "current" },
+      runtimeComparison: { state: "match", target },
+    })
+    const changedReceipt = await loadCurrentResults(content, {
+      collectorRuntimeTarget: { ...target, receiptSha256: "b".repeat(64) },
+    })
+    expect(changedReceipt).not.toBe(await matching)
+    expect(declaration).toHaveBeenCalledTimes(3)
+  } finally {
+    declaration.mockRestore()
+    snapshot.mockRestore()
+    // raw-delete-allow: only this test's isolated mkdtempSync fixture.
+    rmSync(content, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  ["unchanged", "current"],
+  ["execution changed", "changed"],
+  ["criterion changed", "changed"],
+  ["record not captured", "unknown"],
+  ["kind unaccounted", "unknown"],
+] as const)("compares per-probe source through public consumers: %s", (change, state) => {
+  const { original, currentManifest } = sourceComparisonFixture(change)
+  const projection = projectResults(
+    [original],
+    ids,
+    { currentProbeHash: currentManifest.probeHash, currentManifest },
+    [],
+  )
+  const context = Object.values(projection.contexts)[0]!
+  const cell = context.cells[ids[0]!]!
+  expect(cell.sourceComparison).toMatchObject({ state })
+  expect(cell.runtimeComparison).toMatchObject({
+    state: "unknown",
+    detail: "Collector runtime: unknown (not recorded)",
+  })
+  expect(cell.featureResult?.status).toBe("supported")
+  expect(originalRunFor(projection, context.contextKey, cell.origin.runId).suiteRelation).toBe("older")
+  const published = publicResults(projection, new Map()).projection.contexts[context.contextKey]!
+  expect(published.featureResults[ids[0]!]).toMatchObject({
+    sourceComparison: { state },
+    suiteRelation: "older",
+    status: "supported",
+  })
+  // The shipping freshness reader must consume the cell comparison, not its older-suite receipt.
+  expect(hasCurrentSource([published.featureResults[ids[0]!]!])).toBe(state === "current")
+  expect(
+    selectionFile(projection, new Set(), "/fixture/content").cells.find((row) => row.featureId === ids[0]),
+  ).toMatchObject({ sourceComparison: { state }, suiteRelation: "older", status: "supported" })
+  // An unrelated row stays current when just the first row's declared execution or criterion changes.
+  if (state === "changed") expect(context.cells[ids[1]!]!.sourceComparison).toMatchObject({ state: "current" })
+})
+
+// Source equality cannot establish interpreter equality. Version-only receipts must not create a full match.
+it.each([
+  ["no target", undefined, "unknown", "no target set"],
+  ["version only", { version: "1.4.4" }, "unknown", "not fully recorded"],
+  ["version differs", { version: "1.4.3" }, "differs", "1.4.3"],
+  ["all measured", { version: "1.4.4", revision: "abc", platform: "linux", arch: "x64" }, "match", "matches target"],
+  ["revision differs", { version: "1.4.4", revision: "def", platform: "linux", arch: "x64" }, "differs", "revision"],
+  ["platform differs", { version: "1.4.4", revision: "abc", platform: "darwin", arch: "x64" }, "differs", "platform"],
+  ["arch differs", { version: "1.4.4", revision: "abc", platform: "linux", arch: "arm64" }, "differs", "arch"],
+] as const)("compares an explicit collector runtime independently of source: %s", (_case, fields, state, detail) => {
+  const { original, currentManifest } = sourceComparisonFixture("unchanged")
+  const runtime = {
+    v: 1 as const,
+    name: "bun" as const,
+    version: "1.4.4",
+    revision: "abc",
+    platform: "linux",
+    arch: "x64",
+  }
+  const recorded = {
+    ...original,
+    rawReplies: { ...original.rawReplies, [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply(runtime) },
+  }
+  const collectorRuntimeTarget = fields && {
+    name: "bun" as const,
+    ...fields,
+    receiptPath: "/fixture/transport-receipt.json",
+    receiptSha256: "d".repeat(64),
+  }
+  const projection = projectResults(
+    [recorded],
+    ids,
+    {
+      currentProbeHash: currentManifest.probeHash,
+      currentManifest,
+      collectorRuntimeTarget,
+    },
+    [],
+  )
+  const context = Object.values(projection.contexts)[0]!
+  const expected = {
+    state,
+    detail: expect.stringContaining(detail),
+    ...(collectorRuntimeTarget && { target: collectorRuntimeTarget }),
+  }
+  const published = publicResults(projection, new Map()).projection.contexts[context.contextKey]!
+  expect(published.featureResults[ids[0]!]).toMatchObject({
+    sourceComparison: { state: "current" },
+    runtimeComparison: expected,
+    status: "supported",
+    suiteRelation: "older",
+  })
+  expect(
+    selectionFile(projection, new Set(), "/fixture/content").cells.find((row) => row.featureId === ids[0]),
+  ).toMatchObject({
+    sourceComparison: { state: "current" },
+    runtimeComparison: expected,
+    status: "supported",
+  })
+})
 // Gate 1: independent current methods combine; reruns replace only their method, never another version.
 it.each([false, true])("composes current methods without losing conflicts (selected=%s)", (selected) => {
   const featureId = ids[0]!
@@ -1093,12 +1368,14 @@ it("retains the recorded live source on selected current metadata", () => {
   expect(selected?.source).toEqual({ kind: "live" })
 })
 
-// Gate 2: a newer suite replaces historical methods; independent methods within one suite still combine.
+// Matching v3 source and Bun facts still cannot bind loaded external resources (#33589, CTO42b6e8b6).
+// Keep the existing same-suite control, and name the missing fact when cross-suite methods are not reused.
 it.each([true, false])("reselects current methods at the suite boundary (differentSuite=%s)", (differentSuite) => {
   const featureId = ids[0]
   if (!featureId) {
     throw new Error("The current-status fixture requires a catalogue feature")
   }
+  const { manifest: executionManifest } = sourceComparisonFixture("unchanged")
   const measured = (
     runId: string,
     probeHash: string,
@@ -1106,7 +1383,7 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
     status: "probe-invalid" | "probe-todo",
     startedAt: string,
   ) => {
-    const manifest = { ...suite, probeHash }
+    const manifest = { ...executionManifest, probeHash }
     const attempt = { scope: "probe" as const, startedAt }
     const results = todos()
     results[0] = {
@@ -1126,6 +1403,27 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
         measuredAt: startedAt,
         rawReplies: {
           ...value.rawReplies,
+          [PROBE_DIGESTS_KEY]: probeDigestsReply(
+            new Map([
+              [
+                featureId,
+                {
+                  own: "a".repeat(16),
+                  closure: "b".repeat(64),
+                  closureVersion: 2,
+                  execution: "b".repeat(64),
+                },
+              ],
+            ]),
+          ),
+          [COLLECTOR_RUNTIME_KEY]: collectorRuntimeReply({
+            v: 1,
+            name: "bun",
+            version: "1.4.4",
+            revision: "abc",
+            platform: "linux",
+            arch: "x64",
+          }),
           "collector.selection": JSON.stringify({ ids: [featureId] }),
           "collector.collectionAttempt": JSON.stringify({ ids: [featureId], startedAt, result: "completed" }),
         },
@@ -1143,10 +1441,15 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
     "2026-10-21T06:00:00.000Z",
   )
   const original = JSON.stringify([older, newer])
+  const lines: string[] = []
   const projection = projectResults(
     [older, newer],
     ids,
-    { currentProbeHash: differentSuite ? "new-suite" : "old-suite" },
+    {
+      currentProbeHash: differentSuite ? "new-suite" : "old-suite",
+      currentManifest: executionManifest,
+      log: (line) => lines.push(line),
+    },
     [],
   )
   const current = projection.contexts["term:kitty"]?.cells[featureId]
@@ -1154,6 +1457,14 @@ it.each([true, false])("reselects current methods at the suite boundary (differe
   expect(current?.origin.runId).toBe(differentSuite ? newer.runId : older.runId)
   expect(current?.run.probeHash).toBe(differentSuite ? "new-suite" : "old-suite")
   expect(current?.result).toBe(differentSuite ? newer.results?.[0] : older.results?.[0])
+  expect(current?.sourceComparison).toMatchObject({ state: "current" })
+  if (differentSuite) {
+    expect(lines).toContain(
+      `current-output ${featureId}: cannot reuse methods from historical-visual across suites; external resources not recorded`,
+    )
+  } else {
+    expect(lines).toEqual([])
+  }
   expect(JSON.stringify([older, newer])).toBe(original)
 })
 
@@ -1836,5 +2147,159 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
     const published = publicResults(projection, new Map()).projection
     expect(published.contexts["term:kitty"]!.featureResults[featureId]).toBeUndefined()
     expect(JSON.stringify(published)).not.toContain("The criterion was wrong")
+  })
+})
+
+// @failure A cell the site serves as decided is downgraded by an outcome that names our own instrument's limit (no input
+//   route, or a probe overrun filled by slow captures), or such an outcome holds a cell whose own probe changed (#39690,
+//   @cto a6e0df03, f3daf139, 849f851b).
+// @level l1
+describe("#39690 an instrument-limit outcome holds the prior decided cell only while its own probe is unchanged", () => {
+  const featureId = ids[0]!
+  const digests = (own: string, closure = own) => ({
+    // Retained v2 inputs exercise historical holds; new producers write v3.
+    [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 2, digests: { [featureId]: { own, closure } } }),
+  })
+  const limitRun = (
+    result: Partial<ProbeResult>,
+    extraReplies: Record<string, string>,
+    probeHash = "other-probe-hash",
+  ) => {
+    const results = todos()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-21T07:00:00.000Z" }
+    results[0] = {
+      featureId,
+      status: "probe-todo",
+      attempt,
+      tests: [{ id: "criterion", status: "probe-todo", attempt: { scope: "none" }, reason: result.reason ?? "" }],
+      ...result,
+    } as ProbeResult
+    const next = raw(results)
+    const latest = parse({
+      ...next,
+      runId: "limit-run",
+      measuredAt: "2026-10-21T07:00:00.000Z",
+      rawReplies: {
+        ...next.rawReplies,
+        ...extraReplies,
+        "collector.selection": JSON.stringify({ ids: [featureId] }),
+        "collector.collectionAttempt": JSON.stringify({
+          ids: [featureId],
+          startedAt: "2026-10-21T07:00:00.000Z",
+          result: "completed",
+        }),
+      },
+    })
+    latest.probeHash = probeHash
+    return latest
+  }
+  const baselineWith = (replies: Record<string, string>) => {
+    const prior = supportedBaseline()
+    return { ...prior, rawReplies: { ...prior.rawReplies, ...replies } }
+  }
+  const cellOf = (prior: ReturnType<typeof supportedBaseline>, latest: ReturnType<typeof supportedBaseline>) =>
+    projectResults([prior, latest], ids, { currentProbeHash: suite.probeHash }, []).contexts["term:kitty"]?.cells[
+      featureId
+    ]
+  const overrun = { reason: "Probe exceeded 45000ms after 24 captures", harnessOutcome: "probe-exceeded" as const }
+  const timing = (captures: number, medianGapMs: number) => ({
+    [ROW_TIMING_KEY]: rowTimingReply(new Map([[featureId, { wallMs: 45_000, captures, medianGapMs, lastAtMs: 0 }]])),
+  })
+
+  it("no input route holds the decided cell across a moved suite and names the limit publicly", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa"))
+    const cell = cellOf(prior, latest)
+    expect(cell?.origin.runId).toBe(prior.runId)
+    expect(cell?.result.status).toBe("supported")
+    expect(cell?.refusedAttempt).toMatchObject({
+      runId: "limit-run",
+      harnessOutcome: "never-started",
+      instrumentLimit: "no-input-route",
+    })
+  })
+
+  it("a capture-bound overrun holds; one whose captures stopped short, or with no timing record, is a real result", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const held = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1850) }))
+    expect(held?.origin.runId).toBe(prior.runId)
+    expect(held?.refusedAttempt?.instrumentLimit).toBe("capture-bound")
+    // 24 x 1600 = 38.4 s is under 90% of 45 s: the captures do not account for the wall.
+    const short = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1600) }))
+    expect(short?.origin.runId).toBe("limit-run")
+    expect(short?.result.harnessOutcome).toBe("probe-exceeded")
+    const untimed = cellOf(prior, limitRun(overrun, digests("aaaaaaaaaaaaaaaa")))
+    expect(untimed?.origin.runId).toBe("limit-run")
+  })
+
+  it("a cell whose own probe changed reads unmeasured, and so does a run without digests", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    const changed = cellOf(prior, limitRun({ reason: NO_INPUT_ROUTE }, digests("bbbbbbbbbbbbbbbb")))
+    expect(changed?.origin.runId).toBe("limit-run")
+    expect(changed?.result.status).toBe("probe-todo")
+    expect(changed?.refusedAttempt).toBeUndefined()
+    const undigested = cellOf(supportedBaseline(), limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa")))
+    expect(undigested?.origin.runId).toBe("limit-run")
+  })
+
+  it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+    expect(() => {
+      const latest = limitRun(
+        { reason: NO_INPUT_ROUTE },
+        { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) },
+      )
+      return cellOf(prior, latest)
+    }).toThrow(/collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/)
+  })
+
+  it("holds on the own-definition digest and lists a hold whose shared helpers changed (@cto 997e1fcc)", () => {
+    const prior = baselineWith(digests("aaaaaaaaaaaaaaaa", "cccccccccccccccc"))
+    const lines: string[] = []
+    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa", "dddddddddddddddd"))
+    const cell = projectResults(
+      [prior, latest],
+      ids,
+      { currentProbeHash: suite.probeHash, log: (l) => lines.push(l) },
+      [],
+    ).contexts["term:kitty"]?.cells[featureId]
+    expect(cell?.origin.runId).toBe(prior.runId)
+    expect(lines.filter((l) => l.startsWith("held across helper change"))).toEqual([
+      `held across helper change kitty ${featureId} closure cccccccccccccccc at ${prior.sourceRevision} -> dddddddddddddddd at ${latest.sourceRevision}`,
+    ])
+    // A native graph is a different closure algorithm, not proof that a shared helper changed.
+    const native = limitRun(
+      { reason: NO_INPUT_ROUTE },
+      {
+        [PROBE_DIGESTS_KEY]: probeDigestsReply(
+          new Map([
+            [
+              featureId,
+              {
+                own: "aaaaaaaaaaaaaaaa",
+                closure: "d".repeat(64),
+                closureVersion: 2,
+                execution: "e".repeat(64),
+              },
+            ],
+          ]),
+        ),
+      },
+    )
+    lines.length = 0
+    const held = projectResults(
+      [prior, native],
+      ids,
+      { currentProbeHash: suite.probeHash, log: (l) => lines.push(l) },
+      [],
+    ).contexts["term:kitty"]?.cells[featureId]
+    expect(held?.origin.runId).toBe(prior.runId)
+    expect(lines.filter((l) => l.startsWith("held across helper change"))).toEqual([])
+    expect(lines.filter((l) => l.startsWith("held with unknown helper comparison"))).toEqual([
+      `held with unknown helper comparison kitty ${featureId} closure algorithm 1 -> 2`,
+    ])
+    // A v1 record (closure only) carries no own digest: it holds nothing.
+    const v1 = { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { [featureId]: "aaaaaaaaaaaaaaaa" } }) }
+    expect(cellOf(baselineWith(v1), limitRun({ reason: NO_INPUT_ROUTE }, v1))?.origin.runId).toBe("limit-run")
   })
 })

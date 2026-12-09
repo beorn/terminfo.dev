@@ -28,7 +28,6 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   classifyProjectionSetups,
-  collectGarbage,
   compatibilitySubjects,
   loadCurrentResults,
 } from "../docs/data/current-results.ts"
@@ -297,23 +296,23 @@ function writeEvidence(
   )
 }
 
-export function generateApi(
+export async function generateApi(
   outDir?: string,
   options: {
     contentDir?: string
     /** The hourly working run to show beside reviewed answers; undefined reads TERMINFO_SITE_WORKING_RUNS_DIR. */
     working?: LoadedWorkingRun | null
   } = {},
-): {
+): Promise<{
   dataPath: string
   fileCount: number
   fileLimit: number
   fileHeadroom: number
-} {
+}> {
   // Tests pass a checked-in content root (#30764); the site always uses the repository's own content/.
   const resultsDir = options.contentDir ?? contentDir
   const featuresJson = loadFeaturesJson()
-  const { projection } = loadCurrentResults(resultsDir)
+  const { projection } = await loadCurrentResults(resultsDir)
   const reviewed = compatibilitySubjects(projection, resultsDir)
   const published = publicResults(projection, reviewed)
   // One classification, shared with the preview: a context is its app group's newest setup or strictly behind it, and
@@ -321,7 +320,7 @@ export function generateApi(
   const setups = classifyProjectionSetups(projection)
   // The internal preview's hourly raw view: read beside the accepted projection, never folded into it, so every
   // accepted field below is byte-identical with or without it, and an unset variable emits no `working` key at all.
-  const working = options.working === undefined ? siteWorkingRun() : options.working
+  const working = options.working === undefined ? await siteWorkingRun() : options.working
   const workingView = working ? composeWorkingView(projection, reviewed, working) : null
   const runDocuments = new Map<string, Buffer>()
   // #37341 D6 (@cto 97ba8eea): the API lists the public catalogue, as every public page does; the nine environment
@@ -346,17 +345,25 @@ export function generateApi(
 
   // Original immutable run documents remain separate from composed context summaries.
   type CurrentVersion = (typeof published.projection.versions)[string][number]
-  // Each reference re-serializes a ~9 MB run document; collect as they go (33549: the build crossed the 3 GiB test cap).
-  let serialized = 0
-  const currentRef = (version: CurrentVersion) => {
+  // A published run document is ~60 KB (303 documents, 18 MB, 2026-12-08), not the ~9 MB this once assumed: serializing
+  // all 512 references takes 0.7 s, while the forced collection every five references that 33549/#33556 added cost
+  // 37-106 s and saved only 0.09-0.16 GiB of peak (2.14 vs 2.23-2.30 GiB, under the 3 GiB line). So no collection here.
+  // Each version object is serialized once (375 of 512 references); a distinct object for an already-written url is
+  // still serialized and compared, so the conflict refusal below keeps its reach.
+  const refs = new Map<CurrentVersion, ReturnType<typeof serializeRef>>()
+  const serializeRef = (version: CurrentVersion) => {
     const url = `/api/v3/runs/${version.sha256}.json`
     const bytes = Buffer.from(JSON.stringify(storedDocument(version, url)) + "\n")
-    if (++serialized % 5 === 0) collectGarbage()
     const prior = runDocuments.get(url)
     if (prior && !prior.equals(bytes)) throw new Error(`Conflicting current run document ${url}`)
     runDocuments.set(url, bytes)
     const { results: _results, ...metadata } = version
     return { ...metadata, url, documentSha256: createHash("sha256").update(bytes).digest("hex") }
+  }
+  const currentRef = (version: CurrentVersion) => {
+    let ref = refs.get(version)
+    if (!ref) refs.set(version, (ref = serializeRef(version)))
+    return ref
   }
   const currentGroups = (groups: Record<string, CurrentVersion[]>) =>
     Object.fromEntries(Object.entries(groups).map(([key, versions]) => [key, versions.map(currentRef)]))
@@ -370,9 +377,9 @@ export function generateApi(
     // #37341 Q4, D2, D6: the published statuses are the decided ones; a result we haven't decided is absent.
     methodology: {
       revision: "2026-11-21-decided-results",
-      statuses: ["supported", "unsupported", "untestable"],
+      statuses: ["supported", "unsupported", "untestable", "app-only"],
       score:
-        "score.supported counts Supported results of score.all graded catalog positions. Tested is the sum of the decided counts: supported, unsupported and untestable.",
+        "score.supported counts Supported results of score.all graded catalog positions. Tested is the sum of the decided counts: supported, unsupported and untestable. Library cells for features that require an app window publish status app-only outside the graded denominator.",
       completion:
         "A context is complete when every graded feature has a decided result. Absent required contexts remain incomplete.",
       historical: { v1: "/api/v1/data.json" },
@@ -509,7 +516,7 @@ export function generateApi(
 
 // Allow standalone execution
 if (import.meta.main) {
-  const { dataPath } = generateApi()
+  const { dataPath } = await generateApi()
   const data = JSON.parse(readFileSync(dataPath, "utf-8")) as {
     contexts: Record<string, unknown>
     features: Record<string, unknown>

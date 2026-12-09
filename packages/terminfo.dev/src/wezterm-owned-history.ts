@@ -266,17 +266,24 @@ export function socketHeldByPid(input: {
 }
 
 /**
- * One pane-list parse for history and CWD. History retains its first matching row and TTY policy;
+ * One pane-list parse for history, CWD and the Windows text fence's title (#41648). History retains its first matching row and TTY policy;
  * CWD additionally requires a unique match and validates the raw public URI in its own consumer.
  * Callers bracket the command with their live owner check; parsing alone proves no ownership.
  */
 export function readOwnedWezTermPane(
-  options: Pick<OwnedWezTermPaneOptions, "executable"> & { readonly socket: string; readonly pane: string },
+  options: Pick<OwnedWezTermPaneOptions, "executable"> & {
+    readonly socket: string
+    readonly pane: string
+    // The Windows text fence caps the spawn at what is left of its deadline (#41648, @cto b7532a53).
+    readonly timeoutMs?: number
+  },
 ):
   | {
       readonly status: "listed"
       readonly tty: string | undefined
       readonly cwd: unknown
+      // The pane title in WezTerm's own model, as a string or undefined: the Windows text fence's readback (#41648).
+      readonly title: string | undefined
       readonly matchingPanes: number
       readonly privateTranscript: string
     }
@@ -286,7 +293,8 @@ export function readOwnedWezTermPane(
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
-    timeout: 5000,
+    // Never 0, which spawnSync reads as no timeout at all.
+    timeout: Math.max(1, Math.ceil(Math.min(5000, options.timeoutMs ?? 5000))),
     env: { ...process.env, WEZTERM_UNIX_SOCKET: options.socket, WEZTERM_PANE: options.pane },
   })
   if (result.error || result.signal || result.status !== 0 || typeof result.stdout !== "string") {
@@ -308,7 +316,7 @@ export function readOwnedWezTermPane(
   if (!Array.isArray(parsed)) return refused("WezTerm owned pane list is not a pane array")
   const wanted = Number(options.pane)
   const matches = parsed.filter(
-    (candidate): candidate is { pane_id: number; tty_name?: unknown; cwd?: unknown } =>
+    (candidate): candidate is { pane_id: number; tty_name?: unknown; cwd?: unknown; title?: unknown } =>
       typeof candidate === "object" && candidate !== null && (candidate as { pane_id?: unknown }).pane_id === wanted,
   )
   const row = matches[0]
@@ -324,6 +332,7 @@ export function readOwnedWezTermPane(
     status: "listed",
     tty: typeof row.tty_name === "string" ? row.tty_name : undefined,
     cwd: row.cwd,
+    title: typeof row.title === "string" ? row.title : undefined,
     matchingPanes: matches.length,
     privateTranscript: failure(options.executable, args, result),
   }

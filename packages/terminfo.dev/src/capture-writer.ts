@@ -38,6 +38,8 @@ function consoleHostHold(
   status: string,
 ): string | undefined {
   if (run.subject.kind !== "term" || run.subject.os?.toLowerCase() !== "windows") return undefined
+  // #39518: conhost.exe IS the Windows console host, so its own query replies are the terminal's replies.
+  if (run.subject.id.toLowerCase() === "conhost") return undefined
   if (status !== "supported" && status !== "unsupported") return undefined
   if (cell.assertionType !== "query_reply" || cell.rawReplyRef === undefined) {
     return undefined

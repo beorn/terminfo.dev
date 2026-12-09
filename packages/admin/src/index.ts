@@ -202,7 +202,7 @@ program
   .option("--reason <text>", "Why the downgrades are accepted; recorded in the commit message")
   .action(async (run: string, opts: { acceptDowngrades?: string; reason?: string }) => {
     const { handlePlace } = await import("./place.ts")
-    handlePlace(run, opts)
+    await handlePlace(run, opts)
   })
 
 // ── submit ──

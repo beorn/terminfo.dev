@@ -60,6 +60,7 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
       kind: "source",
       repository: "git@github.com:beorn/vterm.git",
       treeOid: "89dac5839077e57249405ab6673b996918c03f04",
+      sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
       cleanTree: true,
     },
   } as const
@@ -71,10 +72,70 @@ test("Vterm 0.14.0 keeps the shared identity cohort exact", () => {
     matches({
       ...identity,
       engineVersion: "0.15.0",
-      integrity: { ...identity.integrity, treeOid: "077db6829a322150b5ec197eec028b7ec6f01791" },
+      integrity: {
+        ...identity.integrity,
+        treeOid: "077db6829a322150b5ec197eec028b7ec6f01791",
+        sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+      },
     }),
   ).toBe(true)
   expect(matches({ ...identity, engineVersion: "0.15.0" })).toBe(false)
+  // #41591: 0.16.0 joins at its own tree only.
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: {
+        ...identity.integrity,
+        treeOid: "3626701d45583fd422546e8eedbe6147d61a999c",
+        sharedTreeOid: "1d91d20d0b15fb9dfba76206e4852dbb0fa51351",
+      },
+    }),
+  ).toBe(true)
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: {
+        ...identity.integrity,
+        treeOid: "077db6829a322150b5ec197eec028b7ec6f01791",
+        sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+      },
+    }),
+  ).toBe(false)
+  // #41643: 0.17.0 joins at its own tree only, beside the unchanged shared/.
+  const tree0170 = "2be318e95259ec0a116eb8869a4264a5f8fe8787"
+  const shared0160 = "1d91d20d0b15fb9dfba76206e4852dbb0fa51351"
+  const v0170 = { ...identity, engineVersion: "0.17.0" }
+  expect(
+    matches({ ...v0170, integrity: { ...identity.integrity, treeOid: tree0170, sharedTreeOid: shared0160 } }),
+  ).toBe(true)
+  expect(
+    matches({
+      ...v0170,
+      integrity: {
+        ...identity.integrity,
+        treeOid: "3626701d45583fd422546e8eedbe6147d61a999c",
+        sharedTreeOid: shared0160,
+      },
+    }),
+  ).toBe(false)
+  expect(
+    matches({
+      ...identity,
+      engineVersion: "0.16.0",
+      integrity: { ...identity.integrity, treeOid: tree0170, sharedTreeOid: shared0160 },
+    }),
+  ).toBe(false)
+  // #41684: the package tree alone is not the source. The 0.16.0 tree beside 0.15.0's shared/ (no tab-stops.ts),
+  // a repository without shared/, or a recorded result whose shared/ is unknown never matches.
+  const v0160 = { ...identity, engineVersion: "0.16.0" }
+  const tree0160 = "3626701d45583fd422546e8eedbe6147d61a999c"
+  for (const sharedTreeOid of ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9", null, undefined]) {
+    expect(matches({ ...v0160, integrity: { ...identity.integrity, treeOid: tree0160, sharedTreeOid } })).toBe(false)
+  }
+  const { sharedTreeOid: _absent, ...unrecorded } = identity.integrity
+  expect(matches({ ...identity, integrity: unrecorded })).toBe(false)
   expect(matches({ ...identity, engineVersion: "0.13.2" })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, treeOid: "f".repeat(40) } })).toBe(false)
   expect(matches({ ...identity, integrity: { ...identity.integrity, cleanTree: false } })).toBe(false)
@@ -151,6 +212,7 @@ describe("app-job handoffs", () => {
           kind: "source",
           repository: "git@github.com:beorn/vterm.git",
           treeOid: "3d58d29a8265aafd928e0736dde6723e2bac2007",
+          sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
           cleanTree: true,
         },
       },
@@ -718,6 +780,7 @@ describe("H-4 exact host-effect declarations", () => {
       repository: "git@github.com:beorn/termless.git",
       revision: "10dbfe015d27357bac7f2337e2a828a5afe0ad97",
       treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+      sharedTreeOid: null,
       cleanTree: true,
     },
     runtimeFormat: "wasm",
@@ -1064,10 +1127,16 @@ describe("audited OSC interface absence", () => {
       treeOid:
         treeOid ??
         (backend === "vt100" ? "c7c4dd7c37882a37ae336490eb42ef784c0b7045" : "4c946bbce73a95093ed16bab183b17032c622e21"),
+      // #41684: every audited vterm package tree up to 0.15.0 was read beside this shared/ tree.
+      sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
       cleanTree: true,
     },
   })
   const vt100 = vtIdentity("vt100")
+  const at0160Shared = (id: ReturnType<typeof vtIdentity>) => ({
+    ...id,
+    integrity: { ...id.integrity, sharedTreeOid: "1d91d20d0b15fb9dfba76206e4852dbb0fa51351" },
+  })
   const vt100Release = vtIdentity("vt100", "72b03cdc69980e98fe83eb9ecd51a5b01bbc4ccb", "0.11.0")
   const vt220Release = vtIdentity("vt220", "6b22dcb3365f8ee2045c5cdb5fc0b4f41990ee1d", "0.11.0")
   // R6: ignored-command numbers expose neither completed CWD metadata nor ordered notification payloads.
@@ -1090,6 +1159,9 @@ describe("audited OSC interface absence", () => {
     // image cells fell back to PROBE TODO.
     ["vt100", vtIdentity("vt100", "12283b14668a92872f97bd8eecffe5307fc1cab8", "0.14.0")],
     ["vt220", vtIdentity("vt220", "4c490d55a36aea132819d38c09a305a765720ffb", "0.14.0")],
+    // #41643: 0.17.0 (no host history, DEC repertoire only) at its own trees, beside the 0.16.0 shared/ it keeps.
+    ["vt100", at0160Shared(vtIdentity("vt100", "b65220f6ad55a2ff5c1cb94b73bf2c701980c097", "0.17.0"))],
+    ["vt220", at0160Shared(vtIdentity("vt220", "210825efc543075a62ebab58bae338a76ea2d0af", "0.17.0"))],
   ] as const
   const readerSubjects = [["vt100", vt100], ...current] as const
   const alacritty = {
@@ -1259,6 +1331,7 @@ describe("audited OSC interface absence", () => {
               repository: "git@github.com:beorn/termless.git",
               revision: "2f73fc28027b7d483e504e08edc64d1837935816",
               treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+              sharedTreeOid: null,
               cleanTree: true,
             },
           },

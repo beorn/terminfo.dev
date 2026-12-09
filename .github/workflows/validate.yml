@@ -50,6 +50,9 @@ jobs:
 
       - uses: ./.github/actions/source-siblings
 
+      # #41708 (@cto f3273225): receipt each pack the action just built; headless identity refuses a pack without one.
+      - run: bun scripts/source-sibling-receipts.ts
+
       # Bootstrap Nix itself; a flake cannot supply the executable that evaluates it.
       # The identity suite hashes local source trees without a daemon or VM support.
       - uses: cachix/install-nix-action@448cde739abec1eaf0646249e3d25bb8d9bc7702 # v31
@@ -74,6 +77,9 @@ jobs:
           bun-version-file: package.json
 
       - uses: ./.github/actions/source-siblings
+
+      # #41708 (@cto f3273225): receipt each pack the action just built; headless identity refuses a pack without one.
+      - run: bun scripts/source-sibling-receipts.ts
 
       # Bootstrap Nix itself; a flake cannot supply the executable that evaluates it.
       # The identity suite hashes local source trees without a daemon or VM support.

@@ -4,9 +4,9 @@
  * tmux forwards bytes or drops them, and nothing inside its pane shows which. So on a tmux subject these rows do not
  * grade the inner reply at all: the callback writes the row's target and then the shared title forwarding control,
  * returns a criterion branch, and the collector's one outer command reader decides from the outer terminal's trace —
- * the control line present, and the target line present or absent inside that invocation's window. tmux only: the
- * collector has no qualified outer command reader for any other mux, so every other subject (Screen included) keeps
- * the callback it had.
+ * the control line present, and the target line present or absent inside that invocation's window. tmux and Screen
+ * only: Screen also answers DA1 inside its window and forwards the OSC 2 title, so the same arm reads it (@cto
+ * 54b531b4). Every other mux keeps the callback it had.
  *
  * The line shapes are the ones a direct outer kitty 0.49.2 run produced for each row
  * (`/hh/var/@dev2/33630/gate-table.md`), never a reading of terminal source. `editing.decrqcra` has no entry here:
@@ -73,6 +73,150 @@ export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     label: "OSC 7770",
     write: "\u001b]7770;?\u0007",
   },
+}
+
+/**
+ * #33630 Slice B (@cto 04909b3f): the four underline-colour rows read the outer record on Screen 5.0.3 only. Screen's
+ * outer kitty record (run 0eede3773e7c) carried no SGR 58 or 59 line anywhere, and only the indexed row has a paint
+ * witness window, so each row takes this arm: its own 58 target (59 for the reset row, after a 58 to reset), then the
+ * shared title control. tmux and every other engine keep the colour capture they had.
+ */
+export const MUX_OUTER_UNDERLINE_COLOUR_ROWS: Readonly<Record<string, MuxOuterRow>> = {
+  "sgr.underline-color-indexed": {
+    branch: "underline-color-indexed-mux-outer-command",
+    label: "SGR 58 (indexed underline colour)",
+    write: "\u001b[4m\u001b[58:5:2m",
+  },
+  "sgr.underline-color-rgb": {
+    branch: "underline-color-rgb-mux-outer-command",
+    label: "SGR 58 (RGB underline colour)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m",
+  },
+  "sgr.underline.color": {
+    branch: "underline-color-mux-outer-command",
+    label: "SGR 58 (underline colour)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m",
+  },
+  "sgr.underline-color-reset": {
+    branch: "underline-color-reset-mux-outer-command",
+    label: "SGR 59 (underline colour reset)",
+    write: "\u001b[4m\u001b[58:2::255:0:128m\u001b[59m",
+  },
+}
+
+/**
+ * #33630 (@cto a084041a GO 7cacdfb5, @cpo/term 2bbd1a0c): `modes.reverse-video` on Screen 5.0.3. The pixel arm keeps its
+ * capture; on Screen it writes title control A right after the target frame and `ESC[?5l` then control B at the start
+ * of its expected frame, so A closes the window that shows how Screen applied `ESC[?5h` and B closes the one that
+ * shows the restore. The reading is the matcher's `findings`; the grade joins it with the arm's own pixels.
+ */
+export const MUX_OUTER_REVERSE_VIDEO_ROW: MuxOuterRow = {
+  branch: "reverse-video-mux-outer-command",
+  label: "DEC mode 5 (reverse video)",
+  write: "\u001b[?5h",
+}
+
+/** What the reverse-video matcher read between the row's start, control A and control B. */
+export type MuxReverseVideoFindings = {
+  /** A `set_mode 5` reached the outer terminal and was still set at control A (a flash pair is not held). */
+  held: boolean
+  /** Screen redrew the blank seed cells in SGR 7 before control A. */
+  blankReversed: boolean
+  /** Screen redrew drawn (non-blank) cells in SGR 7 before control A, and no blank cell. */
+  drawnOnly: boolean
+  /** Between A and B: a `reset_mode 5` reached the outer terminal, or Screen redrew the blank cells unreversed. */
+  restored: boolean
+  /** Screen passed `set_mode 5` on only between A and B: after the pixels were read, never while they were. */
+  lateSet: boolean
+}
+
+function reverseVideoFindings(
+  read: Extract<OuterCommandRead, { status: "measured" }>,
+): MuxReverseVideoFindings | undefined {
+  const found = (read as { findings?: Partial<MuxReverseVideoFindings> }).findings
+  if (
+    typeof found?.held !== "boolean" ||
+    typeof found.blankReversed !== "boolean" ||
+    typeof found.drawnOnly !== "boolean" ||
+    typeof found.restored !== "boolean" ||
+    typeof found.lateSet !== "boolean"
+  ) {
+    return undefined
+  }
+  return found as MuxReverseVideoFindings
+}
+
+/**
+ * Grades Screen's reverse video from the outer record and the arm's own pixels, which must agree (@cto 7cacdfb5).
+ * Supported needs a route (a held mode passed to the outer terminal, or Screen's reversed redraw of blank cells) plus
+ * the restore, and names every route the record shows. A route with no reversed pixels, or reversed pixels with no
+ * route, is a named invalid; neither route with unchanged pixels is Unsupported.
+ */
+export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_OUTER_REVERSE_VIDEO_ROW
+  if (read.status !== "measured") return muxOuterRowGrade(row)(read)
+  // The pixel outcome is stored beside the record, so a stored run replays against its own pixels.
+  const state = { outerCommands: read, pixels: callback?.observation?.outcome ?? null }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  const found = reverseVideoFindings(read)
+  if (found === undefined) {
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The reverse-video reading carries no findings.`)
+  }
+  const routes = [
+    ...(found.held ? ["passed to the outer terminal"] : []),
+    ...(found.blankReversed ? ["Screen redraws the screen reversed"] : []),
+  ]
+  const route = routes.join(" and ")
+  const pixels = callback?.observation?.outcome
+  if (pixels !== "supported" && pixels !== "unsupported") {
+    return open(
+      "probe-todo",
+      "Open: the reverse-video pixel read did not decide, so the outer record has nothing to agree with.",
+    )
+  }
+  const reversed = pixels === "supported"
+  if (reversed !== routes.length > 0) {
+    return open(
+      "probe-invalid",
+      reversed
+        ? "Record-pixel disagreement: the blank cells read reversed, but the outer record shows neither a held DEC mode 5 nor a reversed redraw before control A."
+        : `Record-pixel disagreement: the outer record shows reverse video ${route}, but the blank cells did not read reversed before control A.`,
+    )
+  }
+  const decided = (pass: boolean, reason: string): ProbeCallbackResult => ({
+    ...parserStateResult(
+      pass,
+      "reverse video over the whole screen, blank cells included, restored by ESC[?5l",
+      state,
+      reason,
+    ),
+    criterionBranch: row.branch,
+  })
+  if (routes.length === 0) {
+    return decided(
+      false,
+      found.drawnOnly
+        ? "Unsupported: Screen reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
+        : found.lateSet
+          ? "Unsupported: Screen passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
+          : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
+    )
+  }
+  if (!found.restored) {
+    return decided(
+      false,
+      `Unsupported: reverse video ${route}, but ESC[?5l did not restore the original colours in the outer record.`,
+    )
+  }
+  return decided(
+    true,
+    `Supported: reverse video ${route}; the blank cells read reversed and ESC[?5l restored the original colours.`,
+  )
 }
 
 /** The gate's finding for `editing.decrqcra`, in plain words: no line on either channel, so no reader can decide it. */
@@ -148,6 +292,8 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
 /** A mux arm for one row: send the target, then the shared title control, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,
+  /** The multiplexers whose subject takes the arm; every other subject keeps the row's own callback. */
+  muxes: readonly string[] = ["tmux", "screen"],
 ): (definition: ProbeDefinition) => ProbeDefinition {
   return (definition) => {
     const row = rows[definition.id]
@@ -156,7 +302,7 @@ export function withMuxOuterRows(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux !== "tmux") return term(ctx)
+        if (ctx.mux === undefined || ctx.mux === null || !muxes.includes(ctx.mux)) return term(ctx)
         ctx.write(row.write)
         ctx.write(muxTitleControlWrite(muxTitleControlNonce(ctx)))
         return {
@@ -177,9 +323,11 @@ export function withMuxOuterRows(
 }
 
 /**
- * `editing.decrqcra` on a tmux subject: the same bytes as every other run, and the gate's finding as the row's reason.
- * No outer command read is registered for it, because the qualified run showed the record cannot carry it. Every other
- * subject, Screen included, keeps the callback it had.
+ * `editing.decrqcra` on a tmux or Screen subject: the same bytes as every other run, and the gate's finding as the row's
+ * reason. No outer command read is registered for it, because the qualified run showed the record cannot carry it.
+ * Screen answers DA1 itself, so its old "DA1 answered, no reply" silence proved nothing about Screen's DECRQCRA; the
+ * outer trace decides, and it cannot separate dropped from forwarded (#33630, @cpo/term 72d33911). Every other subject
+ * keeps the callback it had.
  */
 export function withMuxOuterUnreadableRow(
   featureId: string,
@@ -191,7 +339,7 @@ export function withMuxOuterUnreadableRow(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux !== "tmux") return term(ctx)
+        if (ctx.mux !== "tmux" && ctx.mux !== "screen") return term(ctx)
         ctx.write(write)
         ctx.write(MUX_OUTER_ROW_CONTROL_WRITE)
         return {

@@ -7,7 +7,14 @@ import { basename, dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { HeadlessRuntimeIdentity } from "@terminfo/probe-defs"
 import type { AdapterSourcesExtension } from "@termless/core"
-import { owningCheckout } from "./termless-root.ts"
+import {
+  adapterSource,
+  canonicalRepository,
+  siblingBytesMustMatch,
+  sourceSibling,
+  TERMINFO_ROOT,
+  type SourceSibling,
+} from "./termless-root.ts"
 
 /** The already measured module/engine used by this worker's backend factory. */
 export interface HeadlessProbeRuntime {
@@ -40,12 +47,17 @@ export function verifyAdapterSources(backend: string, runtime: HeadlessProbeRunt
   }
   try {
     const entry = realpathSync(runtime.adapterPath)
-    const checkout = owningCheckout(entry, runtime.adapterPackage)
+    const source = adapterSource(entry, runtime.adapterPackage)
+    const checkout = source.checkout
     if (git(checkout, "rev-parse", "HEAD") !== runtime.identity.termlessRevision) {
       throw new Error("adapter revision differs from the measured runtime")
     }
-    const entryPath = relative(checkout, entry)
-    if (!sources.some((source) => source.path === entryPath)) {
+    // A source sibling loads from its installed copy; its declared sources name files in the sibling checkout.
+    const entryPath = relative(checkout, join(source.packageDirectory, relative(source.installedDirectory, entry)))
+    // A packed sibling imports its build (dist/), which no declared source names and git does not track (#41708).
+    // adapterSource already bound every installed byte to the pack (.bun-tag included), the pack to that checkout's own
+    // build, and the build receipt to the manifest commit; the declared sources are still checked in the checkout below.
+    if (!source.sibling?.pack && !sources.some((source) => source.path === entryPath)) {
       throw new Error(`adapterSources does not bind the imported entry ${entryPath}`)
     }
     for (const source of sources) {
@@ -77,19 +89,10 @@ export function verifyAdapterSources(backend: string, runtime: HeadlessProbeRunt
 }
 
 const MODULE_PATH = fileURLToPath(import.meta.url)
-const TERMINFO_ROOT = realpathSync(resolve(dirname(MODULE_PATH), "../.."))
 const VENDOR_ROOT = resolve(TERMINFO_ROOT, "..")
 
-function ownedCheckout(path: string, name: string): string {
-  try {
-    return realpathSync(path)
-  } catch (cause) {
-    throw new Error(`Local headless v2 collection requires the owned ${name} checkout at ${path}`, { cause })
-  }
-}
-
+// An owned vterm checkout beside Terminfo, when a seat has one; standalone runs take source siblings (#41708).
 const VTERM_ROOT = join(VENDOR_ROOT, "vterm")
-const CODE_ROOT = resolve(VENDOR_ROOT, "..")
 const UPSTREAM_PACKAGES: Record<string, string> = {
   xtermjs: "@xterm/headless",
   ghostty: "ghostty-web",
@@ -157,8 +160,8 @@ function resolvedPackage(specifier: string, importer: string): { path: string; d
 }
 
 function readLock(): Record<string, unknown> {
-  const lock: unknown = Bun.JSONC.parse(readFileSync(join(CODE_ROOT, "bun.lock"), "utf8"))
-  if (!record(lock) || !record(lock.packages)) throw new Error("Root bun.lock has no packages map")
+  const lock: unknown = Bun.JSONC.parse(readFileSync(join(TERMINFO_ROOT, "bun.lock"), "utf8"))
+  if (!record(lock) || !record(lock.packages)) throw new Error("Terminfo bun.lock has no packages map")
   return lock
 }
 
@@ -176,7 +179,9 @@ export function registryIntegrity(name: string, version: string): { kind: "regis
     typeof entry[3] !== "string" ||
     !/^sha(256|512)-/.test(entry[3])
   ) {
-    throw new Error(`Installed ${name}@${version} has no matching registry integrity in root bun.lock`)
+    throw new Error(
+      `Installed ${name}@${version} has no matching registry integrity in root bun.lock, and source-siblings.json names no ${name}: install the locked registry version, or name it there and install it with the source-siblings action`,
+    )
   }
   return { kind: "registry", lockIntegrity: entry[3] }
 }
@@ -194,9 +199,11 @@ function fileLinkWorkspace(name: string, termlessRoot: string): string | undefin
         ? entry[0].slice(prefix.length)
         : undefined
   if (sourcePath === undefined) return undefined
-  const workspace = realpathSync(resolve(CODE_ROOT, sourcePath))
+  const workspace = realpathSync(resolve(TERMINFO_ROOT, sourcePath))
   if (!inside(workspace, VTERM_ROOT) && !inside(workspace, termlessRoot)) {
-    throw new Error(`file: ${name} at ${workspace} is outside owned Termless/vterm checkouts`)
+    throw new Error(
+      `file: ${name} at ${workspace} is outside owned Termless/vterm checkouts and is not a sibling source-siblings.json names`,
+    )
   }
   return workspace
 }
@@ -260,6 +267,37 @@ export function fileLinkIntegrity(
   return sourceIntegrity(join(workspace, "package.json"), workspace, termlessRoot)
 }
 
+/**
+ * An engine installed from a source-siblings.json sibling: the installed bytes must be its pack's (or its checkout's),
+ * and the identity is the sibling checkout's, so declarations keep matching repository and treeOid while the commit
+ * and the pack hash ride beside them (@cto b23c6be4).
+ */
+function siblingIntegrity(
+  upstream: { path: string; directory: string; version: string },
+  sibling: SourceSibling,
+): ReturnType<typeof sourceIntegrity> & { pack?: { directory: string; sha256: string } } {
+  const manifest: unknown = JSON.parse(readFileSync(join(sibling.packageDirectory, "package.json"), "utf8"))
+  if (!record(manifest) || manifest.name !== sibling.name || manifest.version !== upstream.version) {
+    throw new Error(
+      `Installed ${sibling.name}@${upstream.version} is not the package at ${sibling.packageDirectory} (source sibling ${sibling.commit})`,
+    )
+  }
+  siblingBytesMustMatch(upstream.directory, sibling)
+  const integrity = sourceIntegrity(
+    join(sibling.packageDirectory, "package.json"),
+    sibling.packageDirectory,
+    sibling.checkout,
+  )
+  if (integrity.revision !== sibling.commit) {
+    throw new Error(
+      `source sibling ${sibling.name} measured ${integrity.revision}, not the manifest commit ${sibling.commit}`,
+    )
+  }
+  return sibling.pack
+    ? { ...integrity, pack: { directory: sibling.directory, sha256: sibling.pack.sha256 } }
+    : integrity
+}
+
 function sourceIntegrity(
   path: string,
   directory: string,
@@ -269,6 +307,7 @@ function sourceIntegrity(
   repository: string
   revision: string
   treeOid: string
+  sharedTreeOid: string | null
   cleanTree: boolean
 } {
   const repo = inside(path, VTERM_ROOT) ? VTERM_ROOT : termlessRoot
@@ -278,21 +317,28 @@ function sourceIntegrity(
   const packagePath = relative(repo, directory)
   const revision = git(repo, "rev-parse", "HEAD")
   const treeOid = git(repo, "rev-parse", `HEAD:${packagePath}`)
-  const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath)
-  const repository = git(repo, "remote", "get-url", "origin")
+  // #41684: the vterm engines import ../../../shared/*.ts, outside the package tree, so that tree is part of
+  // the source. A repository without shared/ records null.
+  const sharedTreeOid =
+    /^040000 tree ([0-9a-f]{40})\tshared$/m.exec(git(repo, "ls-tree", "HEAD", "shared"))?.[1] ?? null
+  const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath, "shared")
+  const origin = git(repo, "remote", "get-url", "origin")
   // 34537: a local path or file URL is where a clone was borrowed from, not the hosted repository
   // the identity names. Recording it made every exact-identity declaration silently stop matching
   // (13:04Z run, 32 cells to PROBE TODO), so this backend's identity is unmeasured and it is not graded.
-  if (!HOSTED_ORIGIN.test(repository)) {
+  if (!HOSTED_ORIGIN.test(origin)) {
     throw new Error(
-      `Engine identity unmeasured: source checkout ${recordedPath(repo)} has origin ${JSON.stringify(repository)}, a local path or file URL rather than its hosted repository; this backend is not graded. Restore the checkout's hosted origin (submodule materializer, 34531).`,
+      `Engine identity unmeasured: source checkout ${recordedPath(repo)} has origin ${JSON.stringify(origin)}, a local path or file URL rather than its hosted repository; this backend is not graded. Restore the checkout's hosted origin (submodule materializer, 34531).`,
     )
   }
+  // @cto d693b9dc: the source-siblings action clones over https; declarations carry the SSH spelling.
+  const repository = canonicalRepository(origin)
   return {
     kind: "source",
     repository,
     revision,
     treeOid,
+    sharedTreeOid,
     cleanTree,
   }
 }
@@ -462,7 +508,7 @@ function kittyIdentity(adapterVersion: string, termlessRevision: string): Headle
         "headless identity needs a build that records it, such as nix build .#kitty-official",
     )
   }
-  const lockSha256 = sha256(readFileSync(join(CODE_ROOT, "flake.lock")))
+  const lockSha256 = sha256(readFileSync(join(TERMINFO_ROOT, "flake.lock")))
   const buildHash = sha256(
     JSON.stringify({ storePath, narHash: storeInfo.narHash, sourceProof, binarySha256, lockSha256 }),
   )
@@ -506,17 +552,21 @@ export async function headlessRuntimeIdentity(
   adapterSpecifier: string,
   adapterType: string,
 ): Promise<HeadlessRuntimeIdentity> {
-  // Identity measurement needs the owned resources; importing the comparer does not.
-  ownedCheckout(VTERM_ROOT, "vterm")
-  ownedCheckout(CODE_ROOT, "CODE workspace")
   const adapter = resolvedPackage(adapterSpecifier, MODULE_PATH)
-  const termlessRoot = owningCheckout(adapter.path, adapterSpecifier)
-  const adapterRelative = relative(termlessRoot, adapter.directory)
+  // The adapter's tracking checkout, or the source-siblings.json sibling an installed copy came from (#41708).
+  const source = adapterSource(adapter.path, adapterSpecifier)
+  const termlessRoot = source.checkout
+  const adapterRelative = relative(termlessRoot, source.packageDirectory)
   const dirtyAdapter = git(termlessRoot, "status", "--porcelain", "--", adapterRelative)
   if (dirtyAdapter) throw new Error(`${adapterSpecifier} has uncommitted adapter source:\n${dirtyAdapter}`)
   const termlessRevision = git(termlessRoot, "rev-parse", "HEAD")
   if (name === "kitty") return kittyIdentity(adapter.version, termlessRevision)
   if (adapterType === "native") {
+    if (source.sibling) {
+      throw new Error(
+        `${adapterSpecifier} is a source sibling, and a native adapter's receipt is not yet bound to a sibling pack; collect it from an owned Termless checkout (#41708)`,
+      )
+    }
     return sidecarIdentity(adapter.directory, adapter.version, termlessRevision, termlessRoot)
   }
 
@@ -527,6 +577,10 @@ export async function headlessRuntimeIdentity(
     if (inside(upstream.path, termlessRoot) || inside(upstream.path, VTERM_ROOT)) {
       return sourceIntegrity(upstream.path, upstream.directory, termlessRoot)
     }
+    const sibling = inside(upstream.directory, join(TERMINFO_ROOT, "node_modules"))
+      ? sourceSibling(upstreamSpecifier)
+      : undefined
+    if (sibling) return siblingIntegrity(upstream, sibling)
     const workspace = fileLinkWorkspace(upstreamSpecifier, termlessRoot)
     if (!workspace) return registryIntegrity(upstreamSpecifier, upstream.version)
     return fileLinkIntegrity(upstream, workspace, upstreamSpecifier, termlessRoot)

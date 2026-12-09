@@ -92,8 +92,8 @@ export interface ProbeData {
   /** category -> FeatureResult[] */
   categories: Record<string, FeatureResult[]>
   /**
-   * Current terminal id -> feature id -> the published (decided) feature status, which may read differs-by-context. A
-   * feature with no decided result is absent (#37341 Q1).
+   * Current terminal id -> feature id -> the published (decided) feature status (`supported`, `unsupported`,
+   * `untestable`, or `app-only`). A feature with no decided result is absent (#37341 Q1).
    */
   results: Record<string, Record<string, AppCellStatus>>
   /** backend name -> feature id -> published reason */
@@ -127,7 +127,7 @@ export interface ProbeData {
   releaseCatalogIds: string[]
   /** Backend name -> the bar's SUPPORTED share label, the front page's secondary readout beside the D3 verdict. */
   releaseShares: Record<string, string>
-  /** Default-run stale caption when suiteFreshness is not current; null when current. */
+  /** Source comparison caption when no published cell is source-current; runtime is independent. */
   releaseStale: Record<string, string | null>
   /**
    * The reader's classified table for every run a terminal page can pick, keyed by run id: one
@@ -314,9 +314,11 @@ export type ClientWorkingView = Omit<WorkingView, "contexts"> & { contexts: Clie
 declare const data: ClientProbeData
 export { data }
 
-export function loadFullProbes(progress?: import("./analysis-progress.ts").AnalysisProgressReporter): ProbeData {
+export async function loadFullProbes(
+  progress?: import("./analysis-progress.ts").AnalysisProgressReporter,
+): Promise<ProbeData> {
   const categoryCatalog = loadCategories(contentDir)
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const subjects = compatibilitySubjects(projection, contentDir)
   const joined = joinedAppCells(projection, subjects, contentDir)
   const published = publicResults(projection, subjects, joined, undefined, progress)
@@ -448,8 +450,9 @@ export function loadFullProbes(progress?: import("./analysis-progress.ts").Analy
     releaseBars[key] = bar
     releaseShares[key] = currentSupportedShare(bar)
     const sources = Object.values(selected.sources)
-    releaseStale[key] = !hasCurrentSource(sources)
-      ? sources.map((source) => `${source.runId}: ${staleCaption(source.measuredAt)}`).join("; ")
+    const cells = Object.values(selected.featureResults)
+    releaseStale[key] = !hasCurrentSource(cells)
+      ? `${cells.some((cell) => cell.sourceComparison?.state === "changed") ? "Source changed" : "Source comparison unknown"}; ${sources.map((source) => `${source.runId}: ${staleCaption(source.measuredAt)}`).join("; ")}`
       : null
   }
   const releaseTable: Record<string, Readonly<Record<string, ProbeStatus>>> = {}
@@ -545,18 +548,20 @@ function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"
 }
 
 /** #30759 + #38451: build the compact client payload and optional lazy working-history sidecar in one pass. */
-export function loadClientProbesWithHistory(progress?: import("./analysis-progress.ts").AnalysisProgressReporter): {
+export async function loadClientProbesWithHistory(
+  progress?: import("./analysis-progress.ts").AnalysisProgressReporter,
+): Promise<{
   client: ClientProbeData
   workingHistoryPayload: WorkingHistoryPayload | null
-} {
-  const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = loadFullProbes(progress)
+}> {
+  const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = await loadFullProbes(progress)
   progress?.phase("compact-client-probes", 1)
   const compactClient: ClientProbeData = {
     ...rawClient,
     selectedByBackend: compactClientSelection(rawClient.selectedByBackend),
   }
   progress?.tick(1, 1)
-  const workingHistory = siteWorkingHistory(contentDir, process.env, progress)
+  const workingHistory = await siteWorkingHistory(contentDir, process.env, progress)
   if (!workingHistory) return { client: compactClient, workingHistoryPayload: null }
   // Reuse the projection already built once; emit to /assets/working-history.json instead of theme.*.js.
   // Normalize undecided internal statuses ("probe-todo", "probe-invalid", "probe-conflict") to "no-result"
@@ -608,8 +613,8 @@ export function loadClientProbesWithHistory(progress?: import("./analysis-progre
 }
 
 /** #30759: the full projection stays behind at build time; the client payload omits it. */
-export function loadClientProbes(): ClientProbeData {
-  return loadClientProbesWithHistory().client
+export async function loadClientProbes(): Promise<ClientProbeData> {
+  return (await loadClientProbesWithHistory()).client
 }
 
 export default {

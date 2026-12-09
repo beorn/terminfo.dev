@@ -18,7 +18,7 @@ interface VersionInfo {
 }
 
 /** Versions displayed on a terminal page come only from reviewed, exact-context runs. */
-export function versionsForBackend(data: ReturnType<typeof loadProbes>, backendName: string): VersionInfo[] {
+export function versionsForBackend(data: Awaited<ReturnType<typeof loadProbes>>, backendName: string): VersionInfo[] {
   const current = data.selectedByBackend[backendName]
   if (!current?.selected.subject) return []
   const subject = current.selected.subject
@@ -38,9 +38,9 @@ export function versionsForBackend(data: ReturnType<typeof loadProbes>, backendN
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
-    const allAnalysis = loadAnalysis()
+  async paths() {
+    const data = await loadProbes()
+    const allAnalysis = await loadAnalysis()
     const terminalsData: Record<string, TerminalRecord> = loadTerminalCatalog(contentDir)
     const compareOptions = comparisonTerminals(data)
     const compareByKey = new Map(compareOptions.map((terminal) => [terminal.key, terminal]))

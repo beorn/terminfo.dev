@@ -1492,3 +1492,33 @@ test("the unhandled SGR report leaves a declared Untestable reason unchanged and
     `${openReason}; Open: no qualified unhandled report for the selected codes; a handled SGR 1 must apply without a report and the target must add exactly the expected codes, with no missing, different or extra entries`,
   )
 })
+
+// #39486 item 3: when unhandledSequenceVerdict decides Unsupported, never prepend stale "Open: ... cannot tell" text.
+test("withUnhandledSgrReport emits only the decisive unhandled-sequence reason on Unsupported (#39486)", () => {
+  const target = { feed: "\x1b[58:5:196m", code: { kind: "csi" as const, code: "58:5:196m" } }
+  const openReason =
+    "Open: we set an underline colour (SGR 58), but the screen cell shows none, so we cannot tell whether SGR 59 reset it"
+  const unhandled: Array<{ kind: "csi"; code: string }> = []
+  let bold = false
+  const ctx = headless({
+    feed(data: string) {
+      if (data === "\x1b[0m") bold = false
+      else if (data.includes("\x1b[1m")) bold = true
+      if (data.includes("\x1b[58:5:196m")) unhandled.push({ kind: "csi", code: "58:5:196m" })
+    },
+    getCell: () => ({ ...baseCell, bold }),
+    getCursor: () => ({ x: 0, y: 0, visible: true, style: "block" }),
+    getUnhandledSequences: () => [...unhandled],
+  })
+
+  const decided = withUnhandledSgrReport(
+    "sgr.underline-color-indexed",
+    "\x1b[58:5:196m",
+    () => notTestedResult(openReason, {}),
+    target,
+  )(ctx)
+  expect(decided.observation?.outcome).toBe("unsupported")
+  expect(decided.note).toContain("measured: library reported the code unhandled")
+  expect(decided.note).not.toContain("Open:")
+  expect(decided.observation?.note).not.toContain("Open:")
+})

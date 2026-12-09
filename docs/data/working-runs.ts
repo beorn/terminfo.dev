@@ -134,10 +134,10 @@ function* completeRunSelections(runsDir: string, latestId?: string): Generator<W
 }
 
 /** Load the current hourly collection and verify its recorded rollups through the one raw-capture reader. */
-export function loadWorkingRun(
+export async function loadWorkingRun(
   selection: WorkingRunSelection,
   options: { root: string; catalogIds: readonly string[] },
-): LoadedWorkingRun {
+): Promise<LoadedWorkingRun> {
   const summaryPath = join(selection.dir, "summary.json")
   const summary = parseJsonStrict(summaryPath, readFileSync(summaryPath, "utf8"))
   const collectionPath = join(selection.dir, "headless", "collection.json")
@@ -234,7 +234,7 @@ export function loadWorkingRun(
   for (const rawPath of rawPaths) {
     let run: LoadedRun
     try {
-      run = loadRawCapture(rawPath, { root: options.root, catalogIds: options.catalogIds, manifestPath })
+      run = await loadRawCapture(rawPath, { root: options.root, catalogIds: options.catalogIds, manifestPath })
     } catch (error) {
       if (!(error instanceof UntrustedSuiteError)) throw error
       return {
@@ -327,18 +327,18 @@ export function pinSiteWorkingRun(id: string | null, env: NodeJS.ProcessEnv = pr
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..")
 
-export function siteWorkingRun(env: NodeJS.ProcessEnv = process.env): LoadedWorkingRun | null {
+export async function siteWorkingRun(env: NodeJS.ProcessEnv = process.env): Promise<LoadedWorkingRun | null> {
   const selection = selectedSiteWorkingRun(env)
   if (selection === null) return null
   return loadedSiteWorkingRun(selection)
 }
 
-function loadedSiteWorkingRun(selection: WorkingRunSelection, retain = true): LoadedWorkingRun {
+async function loadedSiteWorkingRun(selection: WorkingRunSelection, retain = true): Promise<LoadedWorkingRun> {
   const cache = (host[LOADED_CACHE] ??= new Map())
   const known = cache.get(selection.dir) as LoadedWorkingRun | undefined
   if (known) return known
   const catalogIds = Object.keys(loadFeatures(join(REPO_ROOT, "content")))
-  const loaded = loadWorkingRun(selection, { root: REPO_ROOT, catalogIds })
+  const loaded = await loadWorkingRun(selection, { root: REPO_ROOT, catalogIds })
   // Once per process (memoized): the unit log carries the reason beside the banner the page shows.
   if (loaded.unreadable) {
     console.warn(`terminfo-site: WARNING ${loaded.unreadable.banner} (${loaded.unreadable.reason})`)
@@ -629,10 +629,13 @@ function composeWorkingViewMode(
 }
 
 /** The site's hourly view from the default accepted reading, or null when the variable is unset. */
-export function siteWorkingView(contentDir: string, env: NodeJS.ProcessEnv = process.env): WorkingView | null {
-  const working = siteWorkingRun(env)
+export async function siteWorkingView(
+  contentDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<WorkingView | null> {
+  const working = await siteWorkingRun(env)
   if (working === null) return null
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   return composeWorkingView(projection, compatibilitySubjects(projection, contentDir), working)
 }
 
@@ -682,12 +685,12 @@ export function readCollectionPassRow(
  * App passes retain their own index; capture decoding and status folding keep their existing owners. Exported for the
  * preview's own reader test (33987); the site reaches it through `siteWorkingHistory` and no other caller exists.
  */
-export function loadAppWorkingRun(
+export async function loadAppWorkingRun(
   selection: WorkingRunSelection,
   context: CensusContext,
   librariesDir: string,
   catalogIds: readonly string[],
-): LoadedWorkingRun {
+): Promise<LoadedWorkingRun> {
   const passes = readdirSync(selection.dir).filter(
     (name) => name.startsWith("pass-") && statSync(join(selection.dir, name)).isDirectory(),
   )
@@ -713,7 +716,7 @@ export function loadAppWorkingRun(
     suiteManifest === undefined ? undefined : retainedSuiteManifestPath(dirname(path), suiteManifest, path)
   let run: LoadedRun
   try {
-    run = loadRawCapture(rawPath, retained === undefined ? options : { ...options, manifestPath: retained })
+    run = await loadRawCapture(rawPath, retained === undefined ? options : { ...options, manifestPath: retained })
   } catch (error) {
     if (!(error instanceof UntrustedSuiteError)) throw error
     // A pass written before the field existed (33987) keeps the custody it had: an exact retained declaration in the
@@ -742,7 +745,7 @@ export function loadAppWorkingRun(
     if (!realpathSync(manifestPath).startsWith(realpathSync(libraryRun) + sep)) {
       throw new Error(`${manifestPath}: suite manifest outside its retained library run`)
     }
-    run = loadRawCapture(rawPath, { ...options, manifestPath })
+    run = await loadRawCapture(rawPath, { ...options, manifestPath })
   }
   if (run.subject.id !== context.terminalId || run.subject.kind !== context.kind || run.subject.os !== context.os) {
     throw new Error(`${rawPath}: captured subject disagrees with ${context.context}`)
@@ -766,11 +769,11 @@ function unappliedSupplements(supplements: unknown): string | undefined {
 }
 
 /** Private page history uses the same raw reader and view; public API generation remains newest-only. */
-export function siteWorkingHistory(
+export async function siteWorkingHistory(
   contentDir: string,
   env: NodeJS.ProcessEnv = process.env,
   progress?: AnalysisProgressReporter,
-): WorkingView[] | null {
+): Promise<WorkingView[] | null> {
   const newest = selectedSiteWorkingRun(env)
   if (newest === null) return null
   const dir = dirname(newest.dir)
@@ -800,17 +803,18 @@ export function siteWorkingHistory(
       gaps.push({ engine: context.context, status: "unavailable", reason: `${appDir}: ${error.message}` })
     }
   }
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const reviewed = compatibilitySubjects(projection, contentDir)
   const earlier = new Map<string, WorkingView>()
   const runtimeReceipts = new Map<string, Map<string, string | undefined>>()
   // Keep the small page views across loaders, not every historical capture's full evidence payload.
   progress?.phase("working-history", selections.length)
-  const views = selections.map(({ selection, context: app }, index): WorkingView => {
+  const views: WorkingView[] = []
+  for (const [index, { selection, context: app }] of selections.entries()) {
     try {
       const loaded = app
-        ? loadAppWorkingRun(selection, app, dir, Object.keys(loadFeatures(contentDir)))
-        : loadedSiteWorkingRun(selection, selection.id === newest.id)
+        ? await loadAppWorkingRun(selection, app, dir, Object.keys(loadFeatures(contentDir)))
+        : await loadedSiteWorkingRun(selection, selection.id === newest.id)
       const view = composeWorkingViewMode(projection, reviewed, loaded, false)
       if (app) view.run.id = `apps/${app.context}/${selection.id}`
       else if (selection.id === newest.id) view.unmeasured = [...view.unmeasured, ...gaps]
@@ -883,7 +887,7 @@ export function siteWorkingHistory(
         }
       }
       progress?.tick(index + 1, selections.length)
-      return view
+      views.push(view)
     } catch (error) {
       // A reader diagnostic naming this older collection is an input gap, not zero results.
       // Newest-run failures and errors outside that input still propagate unchanged.
@@ -905,7 +909,7 @@ export function siteWorkingHistory(
       const banner = `Retained collection ${app ? app.context + "/" : ""}${selection.id} has unreadable input; results and counts are unavailable.`
       console.warn(`terminfo-site: WARNING ${banner} (${reason})`)
       progress?.tick(index + 1, selections.length)
-      return {
+      views.push({
         label: RAW_LABEL,
         rule: "Missing retained inputs are not zero results and do not change accepted answers.",
         run: {
@@ -917,9 +921,9 @@ export function siteWorkingHistory(
         contexts: [],
         unmeasured: [],
         unreadable: { banner, reason },
-      }
+      })
     }
-  })
+  }
   views.sort(
     (left, right) => left.run.startedAt.localeCompare(right.run.startedAt) || left.run.id.localeCompare(right.run.id),
   )

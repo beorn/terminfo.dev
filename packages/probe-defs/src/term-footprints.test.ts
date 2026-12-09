@@ -35,6 +35,9 @@ const WINDOW = [
   "extensions.osc111-reset-bg",
   "extensions.osc112-reset-cursor",
   "extensions.osc117-reset-highlight-bg",
+  "extensions.osc7501-silent",
+  "extensions.osc7577-silent",
+  "extensions.osc88-silent",
 ] as const
 
 const APP_INSTANCE = [
@@ -64,14 +67,14 @@ describe("term footprints (#34148)", () => {
     }
   })
 
-  test("the split is 23 window / 3 app-instance / 1 machine = 27", () => {
-    expect(WINDOW.length).toBe(23)
+  test("the split is 26 window / 3 app-instance / 1 machine = 30", () => {
+    expect(WINDOW.length).toBe(26)
     expect(APP_INSTANCE.length).toBe(3)
     expect(MACHINE.length).toBe(1)
-    expect(WINDOW.length + APP_INSTANCE.length + MACHINE.length).toBe(27)
+    expect(WINDOW.length + APP_INSTANCE.length + MACHINE.length).toBe(30)
   })
 
-  test("a window basis admits the 23 and refuses the 3 + 1 by name", () => {
+  test("a window basis admits the 26 and refuses the 3 + 1 by name", () => {
     for (const id of WINDOW) expect(basisScopeAdmits("window", id), `${id} is admitted`).toBe(true)
     for (const id of [...APP_INSTANCE, ...MACHINE]) {
       expect(basisScopeAdmits("window", id), `${id} is refused`).toBe(false)

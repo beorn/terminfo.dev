@@ -53,8 +53,15 @@ function identityFixture({ termlessSubdir = join("vendor", "termless") }: { term
     symlinkSync(adapter, join(root, "node_modules", "@termless", name), "dir")
     overrides[`${name}.js`] = `file:vendor/vterm/packages/${name}`
   }
-  writeFileSync(join(root, "bun.lock"), JSON.stringify({ packages: overrides, overrides }))
-  writeFileSync(join(root, "flake.lock"), "{}\n")
+  // Terminfo is standalone: its own bun.lock and flake.lock, with file: overrides relative to its root (#41708).
+  const terminfoOverrides = Object.fromEntries(
+    Object.entries(overrides).map(([name, path]) => [name, path.replace("file:vendor/", "file:../")]),
+  )
+  writeFileSync(
+    join(root, "vendor", "terminfo.dev", "bun.lock"),
+    JSON.stringify({ packages: terminfoOverrides, overrides: terminfoOverrides }),
+  )
+  writeFileSync(join(root, "vendor", "terminfo.dev", "flake.lock"), "{}\n")
   const kittyAdapter = join(termless, "packages", "kitty")
   mkdirSync(join(kittyAdapter, "src"), { recursive: true })
   writeFileSync(
@@ -234,12 +241,12 @@ for (const [name, pkg] of [
   test.each(["file:", "workspace:*"])(`a locally linked ${name}.js engine via %s binds source bytes`, (protocol) => {
     if (protocol === "workspace:*") {
       // Real workspace lock shape from 30871; the installed copy still has independent bytes.
-      const lockPath = join(fixture.root, "bun.lock")
+      const lockPath = join(fixture.root, "vendor", "terminfo.dev", "bun.lock")
       writeFileSync(
         lockPath,
         JSON.stringify({
           overrides: { [`${name}.js`]: protocol },
-          packages: { [`${name}.js`]: [`${name}.js@workspace:vendor/vterm/packages/${name}`] },
+          packages: { [`${name}.js`]: [`${name}.js@workspace:../vterm/packages/${name}`] },
         }),
       )
     }
@@ -466,6 +473,56 @@ test("a Nix store path is recorded as is; a path outside the workspace is refuse
   expect(body.refused).toMatch(/outside the workspace's vendor\/ and node_modules\/ trees and the Nix store/)
   expect(body.refused).toContain("Cannot record engine.wasm ")
   expect(body.refused).not.toContain("/opt/elsewhere")
+})
+
+// #41684: vt100.js, vt220.js and vterm.js import ../../../shared/*.ts, outside their package trees.
+function sourceIntegrity(name: string, pkg: string) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `import { headlessRuntimeIdentity } from ${JSON.stringify(fixture.identityHref)};
+       const id = await headlessRuntimeIdentity(${JSON.stringify(name)}, ${JSON.stringify(pkg)}, "js");
+       process.stdout.write(JSON.stringify(id.integrity))`,
+    ],
+    { encoding: "utf8" },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  return JSON.parse(result.stdout) as Record<string, unknown>
+}
+
+function commitShared(content: string) {
+  mkdirSync(join(fixture.vterm, "shared"), { recursive: true })
+  writeFileSync(join(fixture.vterm, "shared", "tab-stops.ts"), content)
+  for (const args of [
+    ["add", "shared"],
+    ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "shared"],
+  ]) {
+    const result = spawnSync("git", ["-C", fixture.vterm, ...args], { encoding: "utf8" })
+    if (result.status !== 0) throw new Error(`fixture git ${args.join(" ")}: ${result.stderr}`)
+  }
+}
+
+test("a change under the engine repository's shared/ changes the source identity (#41684)", () => {
+  const before = sourceIntegrity("vt100", "@termless/vt100")
+  commitShared("export const stops = [8]\n")
+  const withShared = sourceIntegrity("vt100", "@termless/vt100")
+  commitShared("export const stops = [4]\n")
+  const changed = sourceIntegrity("vt100", "@termless/vt100")
+  // The package tree is the same in all three; only shared/ moved.
+  expect(withShared.treeOid).toBe(before.treeOid)
+  expect(changed.treeOid).toBe(before.treeOid)
+  expect(before.sharedTreeOid).toBeNull()
+  expect(withShared.sharedTreeOid).toMatch(/^[0-9a-f]{40}$/)
+  expect(changed.sharedTreeOid).toMatch(/^[0-9a-f]{40}$/)
+  expect(changed.sharedTreeOid).not.toBe(withShared.sharedTreeOid)
+})
+
+test("an uncommitted edit under shared/ makes the source tree unclean (#41684)", () => {
+  commitShared("export const stops = [8]\n")
+  expect(sourceIntegrity("vt100", "@termless/vt100").cleanTree).toBe(true)
+  writeFileSync(join(fixture.vterm, "shared", "tab-stops.ts"), "export const stops = [2]\n")
+  expect(sourceIntegrity("vt100", "@termless/vt100").cleanTree).toBe(false)
 })
 
 test("a Termless checkout outside the sibling path is used, and its own revision is recorded", () => {

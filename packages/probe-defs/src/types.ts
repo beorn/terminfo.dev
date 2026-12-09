@@ -1086,6 +1086,14 @@ export interface ProbeSuiteManifest {
   /** Whole raw catalogue entries at collection time; absent only in historical declarations. */
   catalogEntrySha256?: Record<string, string>
   probes: Record<ProbeSubject["kind"], string[]>
+  /** Source execution facts. Missing historical facts and explicitly unaccounted kinds never match. */
+  probeExecution?: {
+    version: 1
+    sha256: Record<
+      ProbeSubject["kind"],
+      { state: "recorded"; byProbe: Record<string, string> } | { state: "unknown"; reason: string; evidence: string }
+    >
+  }
   textClaims?: string[]
   textQualification?: TextQualificationSpec
 }
@@ -1198,7 +1206,23 @@ export interface LoadedEngineBinary {
 
 export type EngineIntegrity =
   | { kind: "registry"; lockIntegrity: string }
-  | { kind: "source"; repository: string; revision: string; treeOid: string; cleanTree: boolean }
+  | {
+      kind: "source"
+      repository: string
+      revision: string
+      /** The loaded package directory's tree at revision. */
+      treeOid: string
+      /**
+       * The repository's shared/ tree at revision, which the vterm engines import from outside their package
+       * trees (#41684); null when the repository has no shared/. Absent only in a recorded result whose revision
+       * run-parser cannot derive it for: unknown, so no exact declaration matches it.
+       */
+      sharedTreeOid?: string | null
+      /** Neither the package directory nor shared/ has uncommitted changes. */
+      cleanTree: boolean
+      /** A source-siblings.json sibling's packed install: provenance beside the content key, never matched (#41708). */
+      pack?: { directory: string; sha256: string }
+    }
 
 interface HeadlessRuntimeBase {
   /** Verified by current collectors; absent in historical captures. */
@@ -1497,6 +1521,11 @@ export interface LibProbeSource {
     reflow: boolean
     /** Audited library-interface absence; undefined is undeclared. Retain the reason in capture state. */
     productViewport?: { available: false; reason: string }
+    /**
+     * Audited absence: the engine keeps no host history (vt100.js and vt220.js from 0.17.0; hh #34453, #41708). Undefined
+     * is undeclared. A probe grades from what it measures; this only names a measured empty history as the engine's own.
+     */
+    hostHistory?: { available: false; reason: string }
     unicode: string
     extensions: Set<string>
   }
@@ -2059,9 +2088,16 @@ export interface ProbeDefinition {
   wallMs?: number
   /**
    * A multiplexer arm that returns `branch` asks the collector's outer command reader, and `grade`
-   * decides from that reading alone (@cto 1818f9ec). No terminal or multiplexer name enters `grade`.
+   * decides from that reading (@cto 1818f9ec). No terminal or multiplexer name enters `grade`. `callback` is the
+   * arm's own result, for a row whose record must agree with its own pixels (#33630 reverse video, @cto 7cacdfb5).
+   * `callback` may only make a grade invalid (record and pixels disagree); it never chooses or upgrades a route, which
+   * comes from the record alone (@cto c8d99c61). Pinned by the record-pixel disagreement cases, both ways, in
+   * packages/terminfo.dev/src/outer-command-reverse-video.test.ts.
    */
-  outerCommands?: { branch: string; grade: (read: OuterCommandRead) => ProbeCallbackResult }
+  outerCommands?: {
+    branch: string
+    grade: (read: OuterCommandRead, callback?: ProbeCallbackResult) => ProbeCallbackResult
+  }
   /** Only an explicitly reviewed report request may run without a disposable terminal. */
   termWrites?: "query"
   /**

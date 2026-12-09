@@ -4,7 +4,7 @@
  * @level l2
  * @consumer docs/data/evidence-messages.ts, read through currentTrace, readCellTrace and describeTracePanes (the
  *   evidence pane of a card)
- * @reach fs-walk vendor/terminfo.dev/content/probes-apps/*.json vendor/terminfo.dev/content/probes-libs/*.json
+ * @reach fs-walk vendor/terminfo.dev/content/probes-apps/*.json vendor/terminfo.dev/content/probes-libs/*.json vendor/terminfo.dev/content/probes-mux/screen-5.0.2-linux-0e8cba22ab70bee4199764afc304b87a.json
  * @testonly none
  *
  * #37341: every served Unsupported card words its evidence in one or two plain sentences built from the
@@ -175,6 +175,13 @@ describe("one real record per evidence kind (#37341)", () => {
       KITTY,
       "extensions.osc2-title",
       'Set the window title 4 times and read it back each time: 4 of 4 readings matched. A made-up command then left it at "terminfo-title-target-B".',
+    ],
+    [
+      "app-state read (multiplexer history)",
+      "probes-mux",
+      "0e8cba22ab70bee4199764afc304b87a",
+      "erase.screen.scrollback",
+      "Counted the multiplexer's lines of history: 1000 before the erase and 1000 after it.",
     ],
     [
       "notification",
@@ -728,5 +735,89 @@ describe("a library colour-reset card keeps its readback (#38799)", () => {
       }),
     )
     expect(cell.parserState).toEqual({ changed: "rgb:aaaa/bbbb/cccc", restored: "rgb:ffff/ffff/ffff" })
+  })
+})
+
+// #33630: Screen 5.0.3 decides these nine rows from the outer terminal's command record. A decided row with no
+// declared reading failed the site build ("no declared reading for this feature", run 2501efdaa246).
+describe("rows decided from the outer terminal's command record (#33630)", () => {
+  const record = (featureId: string): StoredEvidence => ({
+    runId: "2501efdaa24609bc3eef3fef2a33a847",
+    featureId,
+    subjectKind: "mux",
+    os: "linux",
+    status: "unsupported",
+    assertionType: "buffer_state",
+    frameKinds: [],
+    writes: ["\x1b]2;tdv-title-0123456789abcdef01234567\x1b\\"],
+    queries: [],
+    exchangeExtra: {},
+    callback: {
+      outerCommands: {
+        status: "measured",
+        targetSent: false,
+        detail: {
+          nonce: "0123456789abcdef01234567",
+          commands: { control: 120 },
+          unknown: { count: 1, lines: ["screen_linefeed"] },
+        },
+      },
+    },
+    assertions: [{ kind: "negative", expected: "forwarded", observed: "{}" }],
+  })
+  test.each([
+    ["extensions.kitty-graphics", "The Kitty graphics query"],
+    ["extensions.osc701-locale", "The OSC 701 locale query"],
+    ["extensions.osc702-version", "The OSC 702 version query"],
+    ["extensions.osc776-cell-size", "The OSC 776 cell-size query"],
+    ["extensions.osc7770-font-size", "The OSC 7770 font-size query"],
+    ["sgr.underline-color-indexed", "The SGR 58 indexed underline-colour command"],
+    ["sgr.underline-color-rgb", "The SGR 58 RGB underline-colour command"],
+    ["sgr.underline.color", "The SGR 58 RGB underline-colour command"],
+    ["sgr.underline-color-reset", "The SGR 59 underline-colour reset"],
+  ])("%s words the outer log: the command did not reach it, the title change did", (featureId, command) => {
+    expect(evidenceSentences(featureId, evidenceFacts(record(featureId)))).toEqual([
+      "Read the outer terminal's own log of the commands it got.",
+      `${command} did not reach it, but the title change sent after it did.`,
+    ])
+  })
+})
+
+// #33630: Screen's reverse video words its card from the outer record's findings and the row's own pixel outcome.
+describe("Screen reverse video read from the outer record (#33630)", () => {
+  const record = (findings: Record<string, boolean>, pixels: "supported" | "unsupported"): StoredEvidence => ({
+    runId: "ea09a78d22940000000000000000000a",
+    featureId: "modes.reverse-video",
+    subjectKind: "mux",
+    os: "linux",
+    status: pixels,
+    assertionType: "buffer_state",
+    frameKinds: [],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback: { outerCommands: { status: "measured", targetSent: findings.held, findings }, pixels },
+    assertions: [{ kind: pixels === "supported" ? "positive" : "negative", expected: "reverse video", observed: "{}" }],
+  })
+  const base = { held: false, blankReversed: false, drawnOnly: false, restored: true, lateSet: false }
+  test("a late pass-on with unchanged pixels names it", () => {
+    expect(
+      evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, lateSet: true }, "unsupported"))),
+    ).toEqual([
+      "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+      "Screen passed ESC[?5h on only after the next control, so not while the screen was read; the blank cells read unchanged, and ESC[?5l restored the original colours.",
+    ])
+  })
+  test("a held mode with reversed pixels names the pass-on route", () => {
+    expect(
+      evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, held: true }, "supported")))[1],
+    ).toBe("Screen passed ESC[?5h on to it; the blank cells read reversed, and ESC[?5l restored the original colours.")
+  })
+  test("a record without the pixel outcome fails the build by name", () => {
+    const stored = record(base, "unsupported")
+    stored.callback = { outerCommands: { status: "measured", targetSent: false, findings: base } }
+    expect(() => evidenceFacts(stored)).toThrow(
+      /reverse-video outer read without its findings and the pixel outcome|no declared reading/,
+    )
   })
 })

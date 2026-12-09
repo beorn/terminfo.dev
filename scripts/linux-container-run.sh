@@ -1885,9 +1885,11 @@ elif [[ "$preset" != default ]]; then
 fi
 script_dir=$(cd "$(dirname "$0")" && pwd -P)
 vendor_root=$(cd "$script_dir/.." && pwd -P)
-code_root=$(cd "$vendor_root/../.." && pwd -P)
-[[ -f "$code_root/flake.nix" && -f "$code_root/bun.lock" ]] || {
-  echo "Expected owned CODE root with flake.nix and bun.lock" >&2; exit 2;
+# Terminfo builds from its own checkout (#41606): the image flake, its lock and bun.lock sit at this root, so the
+# run records this checkout's pins and never a superproject's.
+code_root=$vendor_root
+[[ -f "$code_root/flake.nix" && -f "$code_root/flake.lock" && -f "$code_root/bun.lock" ]] || {
+  echo "Expected the Terminfo checkout root $code_root to hold flake.nix, flake.lock and bun.lock" >&2; exit 2;
 }
 mkdir -p "$output_parent"
 output_parent=$(cd "$output_parent" && pwd -P)
@@ -1916,13 +1918,18 @@ raw="$run_dir/raw"
 
 # Resolve the declared workspace, then freeze the single CLI producer's output
 # with its public package imports into the content-addressed image input.
+# Plain bun, not hh's `@in --`: that wrapper only resolves a checkout that carries tools/@in, which Terminfo does not.
 (
   cd "$code_root" &&
-  @in -- bun install --frozen-lockfile --ignore-scripts &&
-  @in -- bun vendor/terminfo.dev/scripts/build-cli.ts &&
+  bun install --frozen-lockfile --ignore-scripts &&
+  bun scripts/build-cli.ts &&
   mkdir -p "$prep/bundle" &&
-  @in -- bun build \
-    vendor/terminfo.dev/packages/terminfo.dev/dist/terminfo.bundle.mjs \
+  # playwright-core (an optional dependency of @termless/core) requires chromium-bidi only on its lazy BiDi-over-CDP
+  # path and declares no dependency on it, so this checkout's install never links it there (#41606). Left external, a
+  # run that ever reaches that path fails loudly on the missing module.
+  bun build \
+    packages/terminfo.dev/dist/terminfo.bundle.mjs \
+    --external chromium-bidi --external 'chromium-bidi/*' \
     --target=bun --outdir "$prep/bundle" &&
   mv "$prep/bundle/terminfo.bundle.js" "$prep/bundle/index.js"
 ) > "$prep/bundle-build.log" 2>&1 || {
@@ -2236,9 +2243,8 @@ TERMINFO_CAPTURE_RAW="$raw/v3-capture.json" TERMINFO_CAPTURE_OUTPUT="$raw" bun -
   import {readFileSync,writeFileSync} from "node:fs";
   import {join} from "node:path";
   import {readRetainedDaemonProbeResponse,finalizeCollectedDraft} from "./packages/terminfo.dev/src/daemon-client.ts";
-  import {getTrustedSuiteReceipt} from "./packages/terminfo.dev/src/serve.ts";
   const directory=process.env.TERMINFO_CAPTURE_OUTPUT;
-  const retained=await readRetainedDaemonProbeResponse(new Response(readFileSync(process.env.TERMINFO_CAPTURE_RAW)),{directory:join(directory,"http-responses"),get receipt(){return getTrustedSuiteReceipt();}});
+  const retained=await readRetainedDaemonProbeResponse(new Response(readFileSync(process.env.TERMINFO_CAPTURE_RAW)),{directory:join(directory,"http-responses")});
   if(retained.kind==="empty-selection") throw new Error("Empty selection where a capture was required");
   const run=finalizeCollectedDraft(retained.run);
   const path=join(directory,"v3-run.draft.json");

@@ -12,7 +12,7 @@ import { describeTracePanes, readCellTrace, type LoadedCellTrace } from "../../d
 import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
-import { DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
+import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -39,7 +39,13 @@ const props = withDefaults(
       | PublicProbeResult
       | (PublicFeatureResult & {
           joined?: { status: AppCellStatus; from: Array<{ context: string; status: FeatureResultStatus }> }
-          derived?: { parent: string; parentRunId: string; reason?: string } | { parts: readonly unknown[] }
+          derived?:
+            | { parent: string; parentRunId: string; reason?: string }
+            | {
+                parts: readonly { feature: string; name: string; status?: string }[]
+                words: string
+              }
+          outerAbsent?: { terminalId: string; version: string; runId: string; measured: string; reason: string }
         })
     /** compact: the mark alone (matrices); text: mark and word; label: the word alone, for a list whose bullet is the mark (#37761). */
     display?: "compact" | "text" | "label"
@@ -113,6 +119,27 @@ const derivedParentHref = computed(() => {
   return cat ? withBase(`/${cat}/${slug}`) : undefined
 })
 
+const derivedPartsInfo = computed(() =>
+  props.cell && "derived" in props.cell && props.cell.derived && "parts" in props.cell.derived
+    ? props.cell.derived
+    : undefined,
+)
+const isDerivedParts = computed(() => Boolean(derivedPartsInfo.value))
+const isOuterAbsent = computed(() => Boolean(props.cell && "outerAbsent" in props.cell && props.cell.outerAbsent))
+const derivedPartLinks = computed(() =>
+  (derivedPartsInfo.value?.parts ?? []).map((part) => {
+    const cat = part.feature.split(".")[0]
+    const slug = data.featureDescriptions[part.feature]?.slug ?? part.feature.replaceAll(".", "-")
+    const statusWord = part.status ? (STATUS_WORD[part.status] ?? part.status) : undefined
+    return {
+      feature: part.feature,
+      name: part.name,
+      href: cat ? withBase(`/${cat}/${slug}`) : undefined,
+      statusWord,
+    }
+  }),
+)
+
 const joined = computed(() => (props.cell && "joined" in props.cell ? props.cell.joined : undefined))
 const effectiveStatus = computed(() => joined.value?.status ?? currentResult.value?.status)
 const status = computed(() =>
@@ -121,14 +148,15 @@ const status = computed(() =>
 const blank = computed(() => status.value === NO_RESULT_STATUS)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
+const isAppOnly = computed(
+  () => effectiveStatus.value === APP_ONLY || Boolean(props.cell && "appOnly" in props.cell && props.cell.appOnly),
+)
 
 const STATUS_WORD: Record<string, string> = {
   supported: "Supported",
   unsupported: "Unsupported",
   untestable: "Untestable",
-  "probe-todo": "To do",
-  "probe-invalid": "Invalid",
-  "probe-conflict": "Conflicting",
+  [APP_ONLY]: "App only",
 }
 const joinedGrades = computed(() =>
   contextLine(
@@ -193,6 +221,7 @@ const showShots = computed(
   () =>
     !blank.value &&
     !isUntestable.value &&
+    !isAppOnly.value &&
     !derived.value &&
     (hasObservedPicture.value || Boolean(expectedIllustration.value)),
 )
@@ -209,7 +238,7 @@ const cardModel = computed(() => {
   if (blank.value) {
     return buildCardModel({ status: undefined, featureId: props.featureId, featureName: props.featureName })
   }
-  const reason = readerSafeExplanation(currentResult.value?.reason ?? currentResult.value?.hold)
+  const reason = readerSafeExplanation(currentResult.value?.reason)
   return buildCardModel({
     status: effectiveStatus.value,
     featureId: props.featureId,
@@ -220,6 +249,7 @@ const cardModel = computed(() => {
     declaredSequence: featureMeta.value?.sequence,
     expectedSentence: expectedSentence.value,
     derived: derived.value,
+    derivedParts: derivedPartsInfo.value,
     reason,
     untestableCause: cellTrace.value?.cell.untestableCause,
     traceEvidence: cellTrace.value?.cell.evidence,
@@ -300,7 +330,7 @@ const hasDetails = computed(() =>
 const pillClass = computed(() => {
   if (blank.value) return "rc-pill--none"
   if (status.value.tone === "yes") return "rc-pill--ok"
-  if (status.value.tone === "no" || status.value.tone === "error") return "rc-pill--no"
+  if (status.value.tone === "no") return "rc-pill--no"
   if (status.value.tone === "ungraded") return "rc-pill--unt"
   if (status.value.tone === "differs") return "rc-pill--diff"
   return "rc-pill--none"
@@ -315,6 +345,7 @@ const pillLabel = computed(() => {
 
 const pillIcon = computed(() => {
   if (blank.value) return "◌"
+  if (isAppOnly.value) return status.value.icon
   if (status.value.tone === "no") return "✕"
   if (status.value.tone === "ungraded") return "!"
   return status.value.icon
@@ -322,14 +353,14 @@ const pillIcon = computed(() => {
 
 const verdictMark = computed(() => {
   if (status.value.tone === "yes") return "✓"
-  if (status.value.tone === "no" || status.value.tone === "error") return "✕"
+  if (status.value.tone === "no") return "✕"
   if (status.value.tone === "differs") return "≠"
   return ""
 })
 
 const verdictMarkClass = computed(() => {
   if (status.value.tone === "yes") return "rc-mk--ok"
-  if (status.value.tone === "no" || status.value.tone === "error") return "rc-mk--no"
+  if (status.value.tone === "no") return "rc-mk--no"
   if (status.value.tone === "differs") return "rc-mk--diff"
   return ""
 })
@@ -393,7 +424,8 @@ async function loadEvidence(): Promise<void> {
   if (evidenceLoading.value || cellTrace.value) return
   const version = sourceRun.value
   const cell = props.cell
-  if (!version || !cell || ("declared" in cell && cell.declared)) return
+  if (!version || !cell || ("declared" in cell && cell.declared) || isAppOnly.value) return
+  if (isOuterAbsent.value || isDerivedParts.value) return
   const traceReceipt = version.trace
   if (!traceReceipt) {
     if (!props.inline) repositionPreview()
@@ -718,13 +750,25 @@ onBeforeUnmount(() => {
       <span v-for="detail in who.details" :key="detail">· {{ detail }}</span>
     </div>
 
-    <p v-if="blank || isUntestable || isDiffers" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
+    <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
+      {{ evidenceError || cardModel.closing }}
+    </p>
     <p v-else-if="derived" class="rc-answer">
       Unsupported because
       <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
       <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
       is unsupported here.
     </p>
+    <div v-else-if="isDerivedParts" class="rc-answer">
+      <p>{{ cardModel.closing }}</p>
+      <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
+        <li v-for="part in derivedPartLinks" :key="part.feature">
+          <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
+          <span v-else>{{ part.name }}</span
+          ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+        </li>
+      </ul>
+    </div>
 
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
@@ -1051,13 +1095,23 @@ onBeforeUnmount(() => {
           <span v-for="detail in who.details" :key="detail">· {{ detail }}</span>
         </div>
 
-        <p v-if="isUntestable || isDiffers" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
+        <p v-if="isUntestable || isDiffers || isAppOnly" class="rc-answer">{{ evidenceError || cardModel.closing }}</p>
         <p v-else-if="derived" class="rc-answer">
           Unsupported because
           <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
           <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
           is unsupported here.
         </p>
+        <div v-else-if="isDerivedParts" class="rc-answer">
+          <p>{{ cardModel.closing }}</p>
+          <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
+            <li v-for="part in derivedPartLinks" :key="part.feature">
+              <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
+              <span v-else>{{ part.name }}</span
+              ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+            </li>
+          </ul>
+        </div>
 
         <template v-else>
           <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>

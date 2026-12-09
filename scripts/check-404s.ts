@@ -102,6 +102,8 @@ function normalizeHref(href: string): string | null {
   try {
     path = decodeURI(path)
   } catch {
+    // silent-fallback-allow: an unparseable link path is checked as written, so the report names the operator's
+    // link rather than an encoder failure; there is nothing a reader could act on in a URIError here.
     // leave as-is if it's not valid URI-encoded
   }
 

@@ -123,6 +123,14 @@ export interface OuterAbsentMarker {
 }
 
 /**
+ * Reader-safe public explanation for a mux input cell demoted because its outer terminal also read Unsupported
+ * (#39484): names the outer terminal and version without leaking raw private assertion JSON or 32-char run hashes.
+ */
+export function publicOuterAbsentReason(marker: Pick<OuterAbsentMarker, "terminalId" | "version">): string {
+  return `Outer terminal ${marker.terminalId} ${marker.version} also read Unsupported on this input feature, so the multiplexer’s own handling could not be isolated.`
+}
+
+/**
  * The placed outer terminal run a mux run's input rows lean on: among placed bare runs of that terminal on the same OS,
  * the newest one at the version the mux run recorded; with none at that version, the newest of any version, so the
  * demotion refuses by naming both versions. Only placed observable results are read (@cto 0f1274ed condition 4).

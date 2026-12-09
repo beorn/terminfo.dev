@@ -123,6 +123,8 @@ export interface ExchangeInput {
 }
 
 const MAX_CODE_CHARS = 40
+const DEC_MODE_QUERY = /^\x1b\[(\??)(\d+)\$p$/
+const DEC_MODE_REPORT = /^\x1b\[(\??)(\d+);(\d+)\$y$/
 
 /** Truncate long inline escape payloads with "…" so every ESC stays aligned in the byte column. */
 export function truncateCode(code: string, max = MAX_CODE_CHARS): { text: string; truncated: boolean } {
@@ -617,7 +619,7 @@ export function explainSentCommand(
   if (raw === "\r") return { words: "Carriage return", fallback: false }
   if (raw === "\t") return { words: "Tab", fallback: false }
 
-  const decrqm = /^\x1b\[(\??)(\d+)\$p$/.exec(raw)
+  const decrqm = DEC_MODE_QUERY.exec(raw)
   if (decrqm) return { words: `Ask: do you know mode ${decrqm[2]}?`, fallback: false }
 
   const decset = /^\x1b\[\?(\d+)([hl])$/.exec(raw)
@@ -875,7 +877,7 @@ export function explainSentCommand(
 
 /** Decode one reply command into plain words (never empty; falls back to family name). */
 export function explainReplyCommand(raw: string): { words: string; fallback: boolean } {
-  const decrpm = /^\x1b\[(\??)(\d+);(\d+)\$y$/.exec(raw)
+  const decrpm = DEC_MODE_REPORT.exec(raw)
   if (decrpm) {
     const pm = decrpm[3]!
     if (pm === "0") return { words: "“Not recognized”", fallback: false }
@@ -1387,7 +1389,26 @@ function formatShortNonce(nonce: string): string {
   return nonce.length > 24 ? `${nonce.slice(0, 23)}…` : nonce
 }
 
-function untestableNoReadbackWords(featureId: string): string {
+function recordedQueries(exchange?: ExchangeInput): readonly (TraceQuery | TraceEvent)[] {
+  return exchange?.events?.length
+    ? exchange.events.filter((event) => event.kind === "query")
+    : (exchange?.queries ?? [])
+}
+
+function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
+  const [query, other] = recordedQueries(exchange)
+  const reply = query?.match?.[0]
+  if (other || !query?.sequence || !reply) return undefined
+  const [command, extra] = splitRawCommands(query.sequence).filter(({ raw }) => !isDa1Fence(raw))
+  if (!command || extra) return undefined
+  const asked = DEC_MODE_QUERY.exec(command.raw)
+  const reported = DEC_MODE_REPORT.exec(reply)
+  if (!asked || !reported || asked[1] !== reported[1] || asked[2] !== reported[2]) return undefined
+  const state = reported[3]
+  return state === "1" || state === "2" || state === "3" || state === "4" ? asked[2] : undefined
+}
+
+function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
     return "OSC 8 hyperlinks have no query reply, and this terminal exposes no API to read link metadata from cells."
   }
@@ -1430,10 +1451,44 @@ function untestableNoReadbackWords(featureId: string): string {
   if (featureId === "extensions.osc555-flash") {
     return "A screen flash lasts ~100 ms; our screenshots can’t catch it."
   }
-  return "This sequence has no query reply, and this terminal exposes no public state or log surface to read its effect."
+  const mode = recognizedModeFromQuery(exchange)
+  if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
+  return "This terminal exposes no public state, reply, or log surface to verify this feature’s effect automatically."
 }
 
-function untestableCauseExplanation(featureId: string, subjectKind: string | undefined, cause: string): string {
+function modeRecognizedEffectUntestedWords(featureId: string): string {
+  switch (featureId) {
+    case "modes.bracketed-paste":
+      return "The terminal recognized mode 2004 in its DECRPM reply, but verifying bracketed paste requires owned clipboard and paste injection."
+    case "modes.application-cursor":
+      return "The terminal recognized mode 1 in its DECRPM reply, but verifying application cursor keys requires owned key injection."
+    case "modes.mouse-all":
+      return "The terminal recognized mode 1003 in its DECRPM reply, but verifying all-motion mouse tracking requires owned pointer-move injection."
+    case "modes.mouse-sgr":
+      return "The terminal recognized mode 1006 in its DECRPM reply, but verifying SGR mouse reporting requires owned click injection."
+    case "modes.mouse-tracking":
+      return "The terminal recognized mode 1000 in its DECRPM reply, but verifying mouse tracking requires owned click injection."
+    case "extensions.osc5522-clipboard":
+      return "The terminal recognized mode 5522 in its DECRPM reply, but verifying its clipboard effect requires an OSC 5522 write read back through OSC 52."
+    case "modes.alt-screen.enter":
+      return "The terminal recognized the alternate-screen mode in its DECRPM reply, but verifying the screen switch requires owned marker readback."
+    case "modes.insert-replace":
+      return "The terminal recognized insert/replace mode (mode 4) in its DECRPM reply, but verifying character insertion requires owned cell readback."
+    case "cursor.visibility":
+      return "The terminal recognized cursor visibility (mode 25) in its DECRPM reply, but verifying the cursor effect requires a measured cursor screenshot."
+    case "modes.deccolm":
+      return "The terminal recognized 132-column mode in its DECRPM reply, but verifying the width change requires a size reply or owned width capture."
+    default:
+      return "The terminal recognized the mode in its DECRPM reply, but this run lacked the input or screen readback needed to verify its effect."
+  }
+}
+
+function untestableCauseExplanation(
+  featureId: string,
+  subjectKind: string | undefined,
+  cause: string,
+  exchange?: ExchangeInput,
+): string {
   switch (cause) {
     case "permission":
       return "The test needed an OS permission that this run did not have."
@@ -1458,6 +1513,27 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "A terminal multiplexer tracks no separate window icon label; the outer terminal owns icon titles."
     case "renderer-ligatures-only":
       return "Font ligature shaping happens in the terminal’s renderer, not in a headless parser or multiplexer."
+    case "font-without-ligatures":
+      return "This capture used a monospace font without programming-ligature glyphs, so ligature shaping could not be observed."
+    case "mode-recognized-effect-untested":
+      return modeRecognizedEffectUntestedWords(featureId)
+    case "needs-screenshot-route":
+      if (featureId === "text.wide.emoji-flags") {
+        return "Checking flag emoji rendering requires a screenshot route; cursor advance alone cannot tell a rendered flag from two narrow letters."
+      }
+      return "Verifying this visual effect requires a screenshot route that this run did not have."
+    case "no-pane-read":
+      return "This terminal exposes no pane or scrollback text-readback API, so scrollback contents could not be inspected."
+    case "missing-run-locale":
+      return "This run did not record a locale, so the expected width for East Asian Ambiguous characters could not be determined."
+    case "non-utf8-locale":
+      return "This run used a non-UTF-8 locale, where wcwidth gives no defined width for East Asian Ambiguous characters."
+    case "cjk-ambiguous-locale":
+      return "This run used a CJK locale, where C libraries disagree on East Asian Ambiguous character widths."
+    case "sync-output-no-reply-or-hold":
+      return "DECRPM mode 2026 got no reply, and the paint-timing control showed no frame hold to distinguish buffered output from immediate drawing."
+    case "no-separate-icon-label":
+      return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
     case "backend-api-only":
       return "reset.method tests a library API call, not an escape sequence; running terminals are tested via RIS instead."
     case "progress-outside-grid":
@@ -1477,16 +1553,22 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "Entering the alternate screen did not work here, so exiting it could not be tested."
     case "prereq-alt-screen-capture":
       return "This capture route did not retain alternate-screen contents, so clearing on exit could not be verified."
+    case "lib-prereq-setup-unhandled":
+      return "The library reported this test’s prerequisite setup sequence as unhandled, so the dependent effect could not be observed."
     case "lib-no-child-env":
       return "A headless library does not launch a shell process, so it exports no environment variables."
     case "lib-no-window-pixels":
       return "A headless library has no window, so it has no pixel dimensions to report."
+    case "lib-no-font-metrics":
+      return "A headless library has no rendered font or physical cell pixel dimensions to report."
     case "lib-delegates-da1":
       return "The library delegates terminal ID (DA1) replies to the host app."
     case "lib-no-pixel-renderer":
       return "A headless library does not render pixels, so image output cannot be verified visually."
     case "lib-mouse-cells-only":
       return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
+    case "lib-no-os-surface":
+      return "OS-level key, click, or wheel input requires a live app window; a headless library has no window surface to receive OS input."
     case "lib-no-input-encoder":
       return "This headless library exposes no input encoder to test how it encodes key, paste, or mouse events."
     case "lib-no-clipboard":
@@ -1497,6 +1579,10 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "This headless library starts with no default theme colors until a host app sets them."
     case "lib-no-viewport":
       return "This headless library has no interactive viewport to hold or scroll."
+    case "lib-delegated-to-app":
+      return "This library delegates handling of this sequence to the host app through a generic callback rather than storing its own state."
+    case "lib-wasm-omits-reply":
+      return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":
       return "This library’s public cell API does not expose that style attribute for readback."
     case "lib-no-icon":
@@ -1509,10 +1595,12 @@ function untestableCauseExplanation(featureId: string, subjectKind: string | und
       return "Command-finish notifications are disabled in the terminal’s default configuration, leaving no default readback."
     case "outer-terminal-unsupported":
       return "The outer terminal did not support this feature, so the multiplexer’s own handling could not be isolated."
+    case "mux-or-outer-no-change":
+      return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
     case "no-readback-surface":
       return subjectKind === "lib"
         ? "This headless library exposes no public state, reply, or rejection hook for this sequence."
-        : untestableNoReadbackWords(featureId)
+        : untestableNoReadbackWords(featureId, exchange)
     default:
       return ""
   }
@@ -1527,11 +1615,7 @@ function unansweredColorQueryCode(exchange: ExchangeInput | undefined, parserSta
     const asked = /"query":"(?:\\u001b|\x1b)\](4|5|1[0-9])[;?]/.exec(state.body)?.[1]
     if (asked) return asked
   }
-  const queries: Array<{ sequence?: string; match?: string[] | null }> =
-    exchange?.events && exchange.events.length > 0
-      ? exchange.events.filter((e) => e.kind === "query")
-      : [...(exchange?.queries ?? [])]
-  for (const q of queries) {
+  for (const q of recordedQueries(exchange)) {
     const m = /^\x1b\]((?:4|5);\d+|1[0-9]);\?/.exec(q.sequence ?? "")
     if (!m?.[1]) continue
     const answered = typeof q.match?.[0] === "string" && q.match[0].length > 0
@@ -2604,6 +2688,10 @@ export function buildCardModel(input: {
   readonly declaredSequence?: string
   readonly expectedSentence?: string
   readonly derived?: boolean
+  readonly derivedParts?: {
+    readonly parts: ReadonlyArray<{ readonly feature: string; readonly name: string; readonly status?: string }>
+    readonly words: string
+  }
   readonly reason?: string
   readonly untestableCause?: string
   readonly traceEvidence?: readonly string[]
@@ -2626,6 +2714,7 @@ export function buildCardModel(input: {
     declaredSequence,
     expectedSentence,
     derived,
+    derivedParts,
     reason,
     untestableCause,
     traceEvidence,
@@ -2677,7 +2766,7 @@ export function buildCardModel(input: {
       : unansweredColorQuery
         ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
         : causeSlug
-          ? untestableCauseExplanation(featureId, subjectKind, causeSlug)
+          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange)
           : ""
     return {
       measured: false,
@@ -2695,6 +2784,20 @@ export function buildCardModel(input: {
       steps: [],
       readouts: [],
       closing: "Unsupported because its required parent feature is unsupported here.",
+      truncated: false,
+    }
+  }
+
+  // Non-measured: Graded from constituent parts (#39484, e.g. extensions.osc52-clipboard from osc52-write + osc52-read)
+  if (derivedParts && derivedParts.parts.length > 0) {
+    const composite =
+      reason?.trim() ||
+      `Graded from ${derivedParts.parts.map((part) => part.name).join(" and ")} in this context: ${derivedParts.words}.`
+    return {
+      measured: false,
+      steps: [],
+      readouts: [],
+      closing: /[.!?]$/.test(composite) ? composite : `${composite}.`,
       truncated: false,
     }
   }
@@ -3239,10 +3342,10 @@ export function buildCardModel(input: {
       }
       sentCommands.push(raw)
       if (isQuery) queryCommands.push(raw)
-      const decrqmMatch = /^\x1b\[\??(\d+)\$p$/.exec(raw)
+      const decrqmMatch = DEC_MODE_QUERY.exec(raw)
       if (decrqmMatch) {
         sawDecrqm = true
-        decrqmMode = decrqmMatch[1]
+        decrqmMode = decrqmMatch[2]
       }
 
       const newLines = (raw.match(/\n/g) ?? []).length
@@ -3293,9 +3396,9 @@ export function buildCardModel(input: {
       const stepFirstReply = replyParts.length
       for (const part of splitRawCommands(step.match[0])) {
         if (!da1Feature && isDa1Reply(part.raw)) continue
-        const decrpmMatch = /^\x1b\[\??(\d+);(\d+)\$y$/.exec(part.raw)
+        const decrpmMatch = DEC_MODE_REPORT.exec(part.raw)
         if (decrpmMatch) {
-          decrqmMode ??= decrpmMatch[1]
+          decrqmMode ??= decrpmMatch[2]
         }
         const rawCode = part.isText ? part.raw : formatControlBytes(part.raw)
         if (!rawCode) continue

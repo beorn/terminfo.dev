@@ -6,11 +6,20 @@
 
 This describes the implemented system. The private viprobe package supplies the ordered record/read/replay core with zero dependency on Terminfo or Termless. Both production collectors — `packages/probes/headless-batch.ts` (library/headless) and `packages/terminfo.dev/src/probes/unified.ts` (app, mux, server, here, native-batch) — record a complete ordered canonical `viprobe.call-log` v1 artifact for every executed probe (including second-pass `collector.repeatCallLog.<id>` on headless repeats), discard the live callback return value, and derive each row's domain result strictly from offline replay of that canonical log (#30932 AC1–AC4, #30933 live grading deleted). Both TTY recording owners derive their legacy display events from validated call logs with full TTY field retention. The selected eleven-probe erase runner captures actual xterm.js effects once and reasserts them twice offline with task-owned checks, bound artifact provenance and domain reporting under the fixed private `~/.terminfo-dev/replays` root. `terminfo report --reassert <run.json...> [--json]` replays retained library, app and mux runs offline through the bound reader, the row's own callback and the one grader, reporting agreement, disagreement, incomplete and not-comparable rows; a row without its log is incomplete, never excluded, and live-only apparatus inputs are named not comparable (#30932 AC5). Deleting unused result helpers (#30935) stays a separate follow-up. No stored results change.
 
+Window-basis admission reads a deliberately frozen trace selection, independent of corpus placement.
+Ordinary selection keeps the newest completed run per exact subject and cell. A reviewed entry in
+`window-basis-rulings.ts` may replace named historical paths for one cell with one exact newer witness.
+Every explicit replacement must resolve in the committed corpus and retain a completed probe attempt
+with nonempty callback writes; an invalid replacement rejects the entire batch. Original run files,
+other cells and unrelated subjects remain intact. The frozen inputs and generated table change together.
+
 The hosted Mac Alacritty launcher explicitly sets one pixel of window padding on both axes.
 Its measured launch receipt retains the actual invocation and a plain `launchDeviation` sentence
 when the recorded GUI arguments carry that override; padding-like child arguments do not qualify.
 The shared run parser preserves this optional Mac receipt field in `origin.appLaunch`.
 Unchanged columns/rows and clean pixel calibration remain fresh-run requirements, not receipt claims.
+
+On an owned Mac, the Warp worker writes a run-specific OSC 2 title to its verified terminal output before installing pixel capture. The Darwin census requires one visible window owned by the verified Warp PID whose title contains that token. Zero or multiple matching titles refuse with the owned window census before measuring a probe. Later reads keep the resolved window ID even if the probe changes its title.
 
 ## Vocabulary and current code
 
@@ -145,7 +154,7 @@ uses OSC 116's tektronix-background warning as its independent control. Only the
 `resetting` warning counts; a `reporting` query warning does not. Without the target warning,
 the existing no-setup result stands; a failed control is PROBE INVALID. Kitty retains its unknown-OSC controls.
 
-The five probe-result labels are Supported, Unsupported, Untestable, PROBE TODO and PROBE INVALID. Their code values are `supported`, `unsupported`, `untestable`, `probe-todo` and `probe-invalid`. Immutable stored runs retain their original `test-todo` and `test-failure` words; the run reader decodes those as `probe-todo` and `probe-invalid` without rewriting the stored bytes. A missing same-run control is a reason under PROBE TODO, not an additional status.
+The six probe-result labels are Supported, Unsupported, Untestable, PROBE TODO, PROBE INVALID and PROBE CONFLICT. Their code values are `supported`, `unsupported`, `untestable`, `probe-todo`, `probe-invalid` and `probe-conflict`. Immutable stored runs retain their original `test-todo` and `test-failure` words; the run reader decodes those as `probe-todo` and `probe-invalid` without rewriting the stored bytes. A missing same-run control is a reason under PROBE TODO, not an additional status.
 
 The OSC22 image arm uses the existing owned Linux capture and input adapters only for xterm411 and
 WezTerm0-unstable-2026-10-10. Their pre-batch measured XTVERSION selects the exact tuple in the
@@ -471,6 +480,29 @@ must wrap E to2;3; only E at1;7 with2;3 blank gives the calibrated negative.
 Other outcomes stay PROBE TODO. Cleanup resets margins and DECLRMM and restores
 the incoming reported DECAWM state, or the explicitly established on state.
 
+## Per-probe source and runtime comparisons
+
+A cell's `sourceComparison` is `current`, `changed` or `unknown`; its original `suiteRelation` continues to say which whole suite the run measured.
+An unchanged probe can therefore remain source-current when another family's source changes.
+The current implementation conservatively hashes each declaring module's closure: changing another probe in that same module still invalidates it.
+
+Source-current requires the captured v3 `collector.probeDigests` execution digest, the same digest in the cited schema-4 manifest, and matching current execution and catalogue-criterion digests.
+Missing historical execution facts stay unknown; catalogue equality or an old own-definition digest cannot supply them.
+The single `probeDigests()` owner derives source closures from Bun's native graph, and compiled collectors embed its output.
+Historical v1/v2 records stay unchanged, and closures from different algorithms are not compared as equal.
+
+`runtimeComparison` is independent: `match`, `differs` or `unknown`.
+The collector records its executing Bun name, version, revision, platform and architecture before callbacks.
+Only an explicit measured target with all five fields can establish a match; a version-only receipt can establish a difference but not a full match.
+Public reads select no runtime target. Runtime uncertainty or mismatch changes no support verdict, source-current badge or release count.
+
+**Library input accounting:** the headless graph reaches optional resvg/canvas native resources that this source declaration does not account for completely.
+Its Library execution entry is therefore explicitly unknown.
+An engine's existing runtime identity does not attest to every dynamically loaded collector dependency.
+Cross-suite method retention remains unavailable without both matching static declarations and complete measured runtime and external-resource coverage; unknown never matches unknown.
+The existing same-suite method join is unchanged. When source and Bun facts match, a cross-suite replacement names `external resources not recorded` in the projection diagnostic.
+Historical missing source or runtime facts retain their explicit comparison reasons without emitting that additional diagnostic for every replaced cell.
+
 ## From definition to recorded result
 
 Linux and Darwin pixel collectors share the complete-raster calibration in
@@ -486,6 +518,9 @@ The post-hoc layout check that runs after an undecided pixel read reads the witn
 before painting calibration's sentinel there, and paints nothing when the cell holds ink (34243): a refused check
 costs a reason clause, never the probe's own glyph. The same crop is read once more after the clearing write, and a
 cell that did not come back byte-identical is named rather than assumed.
+Ordinary region captures explicitly return the cursor to the fixture's parked cell after collector sentinel paint.
+The layout check measures CPR before its first capture and supplies that position on every capture and direct paint.
+Neither path needs ESC 7/ESC 8; saved-rendition rows keep their phase-specific restoration.
 Every confirmation compares consecutive complete frames under one fixed deadline.
 Calibration tries basic background colors, then reverse-video spaces if basic paint is not observed;
 the chosen form and attempt outcomes are retained, and stripe colors come from the captured pixels.
@@ -971,6 +1006,13 @@ no reply is invented. Other libraries and every terminal arm retain their existi
 
 ## Evidence, capture and assertion
 
+OSC 7501, OSC 7577 and OSC 88 share the report-silence evaluator. Libraries read text and cursor.
+App and multiplexer runs retain the cursor-position check, then compare each report against the
+same-run screen reference through the qualified pixel or text-cell reader. A printed control
+restores the cursor and still has to change the comparison region. Cursor movement can make the
+required cursor condition fail. When the cursor stays in place and the screen is unavailable,
+the result stays PROBE TODO. OSC 7577 also retains its DA1-fenced no-reply condition.
+
 The library reflow callback uses the optional `LibProbeSource.resize` control; every production
 source forwards it directly to the existing required backend operation, regardless of the declared
 reflow capability. A hand-built source without the member keeps the named no-I/O PROBE TODO. Initialized
@@ -991,7 +1033,10 @@ hard witnesses, without a final newline. Coherent counts bound every absolute-bu
 fed rows plus screen height; invalid extents retain their counts without allocating from them.
 Before resize, all target rows must remain in history and the complete seeded layout must match.
 No retained history and an evicted or incompletely retained target have distinct named PROBE TODO reasons
-without assertions, after the surviving rows match the expected fed tail. A corrupt short buffer
+without assertions, after the surviving rows match the expected fed tail. No retained history on a source whose
+capabilities declare `hostHistory` absent (vt100.js and vt220.js from 0.17.0 keep none, #34453) is the engine's own
+limit: Unsupported, reason `engine keeps no host history`, without an assertion (#41708). The declaration never
+overrides measurement: a declaring source that retains rows grades by its rows. A corrupt short buffer
 is invalid evidence, not unavailable coverage. After resize, complete reflow supplies a positive assertion; exact physical-row
 preservation/clipping supplies a negative only with every hard witness and blank tail conserved.
 Neither complete model is a named invalid phase, including ambiguous loss or eviction. The destructive
@@ -1375,7 +1420,7 @@ The headless collector keeps the existing typed query outcome in its private que
 fresh-CPR selection uses those facts together with an Unsupported query-reply result,
 independently of the human explanation. Conclusive observations carry no unknown-cause reason.
 
-Observation outcomes are `supported`, `unsupported`, `inconclusive` and `error`. Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-todo` and `probe-invalid`.
+Observation outcomes are `supported`, `unsupported`, `inconclusive` and `error`. Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-todo`, `probe-invalid` and `probe-conflict`.
 
 The Kitty 0.49.2 Linux App prompt reader uses the launch's private Unix socket and
 collector window ID. `kitten @ ls` must identify that collector and supply prompt,
@@ -1467,7 +1512,9 @@ grades only what its own shape evidence supports. Bold needs thicker ink with no
 needs lower contrast, italic a slanted first glyph at unchanged ink. Underline styles read the line
 rows below the glyphs: one is single, two are double, three or more partial rows are a wave, and one
 partial row is dotted or dashed by its run lengths — a pattern the reader cannot separate stays
-PROBE TODO with that measurement named. Strikethrough and overline need exactly one full-width line
+PROBE TODO with that measurement named. These three style readers also consult their same-run
+single-underline control when the target has no underline ink, retaining background and ink changes
+in the reason; their exact negative criteria live in the callbacks and catalogue rows. Strikethrough and overline need exactly one full-width line
 through or above the glyphs; a line below them is Unsupported as `drawn as underline`. Inverse needs
 the swapped background and ink. Hidden needs a target with no ink while the plain sample carries
 some, and a blank control that is itself blank. A target equal to plain reads Unsupported as
@@ -1528,9 +1575,17 @@ Selection changes the callback schedule, while initialized drafts retain the ful
 The existing `collector.selection` and `collector.collectionAttempt` records retain intent, actual start and outcome.
 `recordCollectorSelection` also labels untouched PROBE TODO rows outside that schedule as not selected; selected rows retain
 their not-started reason. Repeated selection updates preserve attempted results and restore still-unstarted selected rows.
-The canonical draft decoder distinguishes captured runs from explicitly empty initialized drafts; empty drafts contain no measured identity or emitted result.
-It accepts the original initialized empty draft or that same draft annotated by the selection writer, without normalizing
-either stored form. Any other changed row remains invalid; historical captures are not rewritten.
+The canonical draft decoder distinguishes captured runs from explicitly empty initialized drafts; empty drafts contain no measured subject identity or emitted result.
+It accepts the original initialized empty draft, the selection writer's annotations and a valid `collector.probeDigests`
+record, without normalizing stored forms. Any other changed row remains invalid; historical captures are not rewritten.
+
+The ordered `PROBE_FAMILIES` registration owns each probe's declaring module and preserves callback and wrapper order.
+`packages/admin/versions.ts` derives v3 `collector.probeDigests` from Bun's resolved module graph: the existing
+definition-only `own` digest, a versioned declaring-module `closure`, and kind-specific static `execution` facts.
+Native terminal and multiplexer collectors record these before callbacks; the compiled CLI embeds the same source
+facts. Unknown external inputs refuse by name. Library derivation still refuses unaccounted optional native inputs;
+this slice does not change the library collector. v1/v2 history has unknown execution identity, and closures from
+different algorithms are not compared. These facts do not yet change whole-suite freshness or prove runtime equality.
 
 Text observers share the recipe/context table in [text-qualification.ts](src/text-qualification.ts).
 New suites declare version 2 and their recipe list; each run records one recipe and its witnesses.

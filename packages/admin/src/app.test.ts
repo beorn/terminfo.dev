@@ -6,7 +6,22 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { EventEmitter } from "node:events"
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 import type { AppLaunchReceipt } from "@terminfo/probe-defs"
 import {
@@ -81,12 +96,19 @@ vi.mock("node:fs", () => ({
   closeSync: vi.fn(),
   existsSync: vi.fn(() => true),
   lstatSync: vi.fn(() => ({})),
+  fstatSync: vi.fn(),
   realpathSync: vi.fn((path: string) => path),
   mkdirSync: vi.fn(),
   openSync: vi.fn(),
   readFileSync: vi.fn(() => "/dev/ttys009\n"),
+  rmdirSync: vi.fn(),
+  unlinkSync: vi.fn(),
   writeFileSync: vi.fn(),
 }))
+vi.mock("node:os", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:os")>()
+  return { ...original, homedir: vi.fn(original.homedir) }
+})
 // Cursor's prepare seeds application storage; the real round trip lives in cursor-onboarding.test.ts.
 const sqlite = vi.hoisted(() => ({ exec: vi.fn(), run: vi.fn(), close: vi.fn() }))
 vi.mock("node:sqlite", () => ({
@@ -383,6 +405,21 @@ test("the owned-window admission passes an iTerm2 run-scoped launch, with no liv
   ).not.toThrow()
 })
 
+test("the owned-window admission passes a cmux initial-command launch, with no live app", () => {
+  expect(() =>
+    assertOwnedWindowAssertion({ name: "cmux", id: "cmux" }, {
+      proc: null,
+      cmux: {
+        runId: "run-34302-test",
+        commandPath: "/private/run/cmux-command.sh",
+        startedPid: 777,
+        removedStaleKey: false,
+        restore: () => "exact" as const,
+      },
+    } as AppLaunch),
+  ).not.toThrow()
+})
+
 test("the owned-window admission refuses a launch carrying no proof, by the same sentence", () => {
   expect(() => assertOwnedWindowAssertion({ name: "iTerm2", id: "iterm2" }, { proc: null } as AppLaunch)).toThrow(
     "iTerm2 has no owned-window assertion; refusing to collect a run this probe cannot prove it launched",
@@ -617,6 +654,163 @@ test("an iTerm2 run whose operator prefs sha256 changed refuses to save and stil
   expect(saveDaemonProbeRun).not.toHaveBeenCalled()
   expect(teardownIterm2Suite).toHaveBeenCalledWith(launch)
 })
+
+test("prepares Alacritty with a run-owned config and starts the collector command", () => {
+  const prepared = prepareCliLaunch("alacritty", {
+    id: "private-run",
+    directory: "/private/run",
+    scriptPath: "/private/run/serve.sh",
+  })
+  const binary = "/Applications/Alacritty.app/Contents/MacOS/alacritty"
+  const config = "/private/run/alacritty-private-run.toml"
+  expect(prepared.spawnPath).toBe(binary)
+  expect(prepared.executablePath).toBe(binary)
+  expect(prepared.marker).toEqual({ flag: "--config-file", value: config })
+  expect(prepared.args).toEqual(["--config-file", config, "-e", "/bin/bash", "-p", "/private/run/serve.sh"])
+  expect(writeFileSync).toHaveBeenCalledWith(config, "[window.padding]\nx = 1\ny = 1\n", {
+    flag: "wx",
+    mode: 0o600,
+  })
+})
+
+// A second process on the same PTY can invalidate the witness even when the terminal owner is proven.
+test.each(["exclusive", "foreign-before", "foreign-after"] as const)(
+  "Alacritty's retained launch trace brackets the probe request with exclusive TTY custody: %s",
+  async (custody) => {
+    const path = "/dev/ttys009"
+    vi.mocked(resolveOwnedProcessByMarker).mockReturnValue({
+      provider: "cli-process",
+      ownerPid: 777,
+      ownerBirth: {
+        pid: 777,
+        startedAtEpochSeconds: 1792678806,
+        rawLstart: "Thu Oct 22 14:20:06 2026\n",
+        observedAt: "2026-10-22T14:21:00.000Z",
+        observedByUid: 501,
+        observedOnHost: "owned-mac",
+      },
+      executablePath: "/Applications/Alacritty.app/Contents/MacOS/alacritty",
+      marker: { flag: "--config-file", value: "/private/run/alacritty-private-run.toml" },
+      tty: path,
+    })
+    vi.mocked(findOwnedDaemon).mockResolvedValue({
+      filepath: "/private/registration",
+      registration: { ...registration, terminal: "alacritty" },
+    })
+    const worker = "p555\nf0\nf1\nf2\n"
+    const foreign = "p801\nf4\n"
+    const command = vi.mocked(spawnSync).getMockImplementation()!
+    vi.mocked(spawnSync).mockImplementation((file, args, options) => {
+      if (file !== "/usr/sbin/lsof") return command(file, args, options)
+      expect(args).toContain(path)
+      const started = vi.mocked(requestDaemonProbe).mock.calls.length !== 0
+      const stdout = worker + ((started ? custody === "foreign-after" : custody === "foreign-before") ? foreign : "")
+      return { pid: 1, status: 0, signal: null, stdout, stderr: "", output: [null, stdout, ""] }
+    })
+    const retained = vi.spyOn(collectedRun, "retainCollectedRun").mockReturnValue("/private/out/alacritty.json")
+    const shadow = vi.spyOn(collectedRun, "shadowCollectedRun").mockResolvedValue()
+    try {
+      if (custody !== "exclusive") {
+        await expect(handleApp("alacritty", { output: "/private/out" })).rejects.toThrow(/exclusive.*tty.*801/i)
+        expect(requestDaemonProbe).toHaveBeenCalledTimes(custody === "foreign-before" ? 0 : 1)
+        expect(retained).not.toHaveBeenCalled()
+        expect(stopOwnedDaemon).toHaveBeenCalledOnce()
+        expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+        return
+      }
+      await handleApp("alacritty", { output: "/private/out" })
+      const trace = retained.mock.calls[0]?.[0].rawReplies["collector.appLaunchTrace"]
+      expect(trace && JSON.parse(trace)).toMatchObject({ tty: path, ttyBefore: worker, ttyAfter: worker })
+    } finally {
+      retained.mockRestore()
+      shadow.mockRestore()
+    }
+  },
+)
+
+// The owned Warp route must leave its launch directory as it found it even if no worker registers.
+test.each(["no-daemon", "spawn-error", "collision", "running-app"] as const)(
+  "Warp launch preserves profile custody: %s",
+  async (scenario) => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs")
+    const home = fs.mkdtempSync(join(tmpdir(), "terminfo-warp-home-"))
+    const directory = join(home, ".warp", "launch_configurations")
+    const configuration = join(directory, "terminfo-private-run.yaml")
+    const binary = "/Applications/Warp.app/Contents/MacOS/stable"
+    vi.mocked(homedir).mockReturnValue(home)
+    vi.mocked(lstatSync).mockImplementation(fs.lstatSync)
+    vi.mocked(mkdirSync).mockImplementation(fs.mkdirSync)
+    vi.mocked(openSync).mockImplementation(fs.openSync)
+    vi.mocked(fstatSync).mockImplementation(fs.fstatSync)
+    vi.mocked(closeSync).mockImplementation(fs.closeSync)
+    vi.mocked(rmdirSync).mockImplementation(fs.rmdirSync)
+    vi.mocked(unlinkSync).mockImplementation(fs.unlinkSync)
+    vi.mocked(writeFileSync).mockImplementation((file, content, options) => {
+      if (typeof file === "number" || String(file).startsWith(home)) fs.writeFileSync(file, content, options)
+    })
+    const defaultCommands = vi.mocked(spawnSync).getMockImplementation()!
+    vi.mocked(spawnSync).mockImplementation((command, args, options) => {
+      if (command !== "/bin/ps" || !args?.includes("pid=,comm=")) return defaultCommands(command, args, options)
+      const stdout = scenario === "running-app" ? `987 ${binary}\n` : "1 /sbin/launchd\n"
+      return { pid: 1, status: 0, signal: null, stdout, stderr: "", output: [null, stdout, ""] }
+    })
+    vi.mocked(findOwnedDaemon).mockResolvedValue(null)
+    const ownedWarp = {
+      provider: "cli-process" as const,
+      ownerPid: 777,
+      ownerBirth: {
+        pid: 777,
+        startedAtEpochSeconds: 1792678806,
+        rawLstart: "Thu Oct 22 14:20:06 2026\n",
+        observedAt: "2026-10-22T14:21:00.000Z",
+        observedByUid: 501,
+        observedOnHost: "owned-mac",
+      },
+      tty: "/dev/ttys009",
+      executablePath: binary,
+      marker: { flag: "--", value: "warp://launch/terminfo-private-run" },
+    }
+    vi.mocked(resolveOwnedProcessByMarker).mockReturnValue(ownedWarp)
+    vi.mocked(spawn).mockImplementation((file, args) => {
+      expect(file).toBe(binary)
+      expect(args).toEqual(["--", "warp://launch/terminfo-private-run"])
+      expect(Bun.YAML.parse(fs.readFileSync(configuration, "utf8"))).toEqual({
+        name: "terminfo-private-run",
+        windows: [
+          { tabs: [{ layout: { cwd: "/private/run", commands: [{ exec: "/bin/bash '/private/run/serve.sh'" }] } }] },
+        ],
+      })
+      const child = Object.assign(new EventEmitter(), { unref: vi.fn() })
+      queueMicrotask(() => {
+        if (scenario === "spawn-error") child.emit("error", new Error("EACCES Warp binary"))
+        else child.emit("spawn")
+      })
+      return child as unknown as ReturnType<typeof spawn>
+    })
+    try {
+      if (scenario === "collision") {
+        fs.mkdirSync(directory, { recursive: true })
+        fs.writeFileSync(configuration, "keep this configuration")
+      }
+      const failure = {
+        "no-daemon": /Owned daemon did not register/,
+        "spawn-error": /Warp.*EACCES/,
+        collision: /EEXIST/,
+        "running-app": /Warp.*already running.*987/,
+      }[scenario]
+      await expect(handleApp("warp", { output: "/private/out" })).rejects.toThrow(failure)
+      expect(requestDaemonProbe).not.toHaveBeenCalled()
+      expect(spawn).toHaveBeenCalledTimes(scenario === "no-daemon" || scenario === "spawn-error" ? 1 : 0)
+      if (scenario === "no-daemon") expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(ownedWarp)
+      else expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
+      if (scenario === "collision") expect(fs.readFileSync(configuration, "utf8")).toBe("keep this configuration")
+      else expect(fs.existsSync(join(home, ".warp"))).toBe(false)
+    } finally {
+      vi.mocked(homedir).mockReset()
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  },
+)
 
 describe("WezTerm cli-process arm", () => {
   const ownedWindow = {
@@ -1617,6 +1811,52 @@ describe("cli-process stop when the owner was never resolved", () => {
       expect(warning).toContain("never resolved")
     } finally {
       error.mockRestore()
+    }
+  })
+})
+
+describe("cmux stop closes what the arm opened", () => {
+  // The earlier arbitrary-PID case called the host's real kill and could pass solely on ESRCH.
+  // Cleanup must use the acquired owner and preserve its close result after the daemon stops.
+  test.each(["exited", "reused"] as const)("uses the owned close result for an %s surface", (state) => {
+    const restore = vi.fn(() => "line-removed" as const)
+    const owner = {
+      provider: "cli-process" as const,
+      ownerPid: 777,
+      executablePath: "/Applications/cmux.app/Contents/MacOS/cmux",
+      marker: { flag: "--fixture-owner", value: "run-34302-test" },
+      tty: "/dev/ttys009",
+    }
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true)
+    vi.mocked(closeOwnedTerminalWindow).mockImplementationOnce(() => {
+      if (state === "reused") throw new Error("fixture owned identity changed; closing nothing")
+      return "fixture acquired owner already exited; surface closure unverified"
+    })
+    const launch: AppLaunch = {
+      proc: null,
+      terminalWindow: owner,
+      cmux: {
+        runId: "run-34302-test",
+        commandPath: "/private/run/cmux-command.sh",
+        startedPid: 987654,
+        removedStaleKey: true,
+        restore,
+      },
+    }
+    try {
+      if (state === "reused") {
+        expect(() => stopLaunchedApp({ name: "cmux", id: "cmux" }, launch)).toThrow(/identity changed/)
+      } else {
+        const proof = stopLaunchedApp({ name: "cmux", id: "cmux" }, launch)
+        expect(proof).toContain("already exited; surface closure unverified")
+        expect(proof).toContain("line-removed")
+      }
+      expect(kill).not.toHaveBeenCalled()
+      expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+      expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(owner)
+      expect(restore).toHaveBeenCalledOnce()
+    } finally {
+      kill.mockRestore()
     }
   })
 })

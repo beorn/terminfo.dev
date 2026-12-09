@@ -184,8 +184,35 @@ export async function withConsoleOutputHandle<T>(
 }
 
 /** ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING: with both clear, the host stores
- * each UTF-16 unit as a cell instead of executing it. */
+ * each UTF-16 unit as a cell instead of executing it; with both set, ConPTY/conhost executes VT
+ * sequences written to CONOUT$. */
 const RAW_OUTPUT_CLEARED = 0x0001 | 0x0004
+
+/**
+ * Ensure ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING are set on this process's
+ * CONOUT$ handle (matching the hosted Alacritty Win32 capture spike, run 46296222836) and return
+ * the measured before/after console mode for collector diagnostics (#39551).
+ */
+export async function ensureWindowsVirtualTerminalOutput(
+  kernel?: Kernel32,
+): Promise<{ readonly before: number; readonly after: number; readonly changed: boolean }> {
+  return withConsoleOutputHandle((handle, { symbols, ptr }) => {
+    const mode = Buffer.alloc(4)
+    if (symbols.GetConsoleMode(handle as never, ptr(mode) as never) === 0) {
+      throw new Error(`GetConsoleMode failed with error ${String(symbols.GetLastError())}`)
+    }
+    const before = mode.readUInt32LE(0)
+    const after = (before | RAW_OUTPUT_CLEARED) >>> 0
+    if (after !== before) {
+      if (symbols.SetConsoleMode(handle as never, after as never) === 0) {
+        throw new Error(
+          `SetConsoleMode could not enable VT output processing (0x${before.toString(16)} -> 0x${after.toString(16)}): error ${String(symbols.GetLastError())}`,
+        )
+      }
+    }
+    return { before, after, changed: after !== before }
+  }, kernel)
+}
 
 /**
  * Write `text` into the console host's buffer at its cursor as raw cells: processed output and VT
@@ -247,4 +274,39 @@ export async function readWindowsConsoleGeometry(kernel?: Kernel32): Promise<Con
     }
     return decodeConsoleScreenBufferInfo(info)
   }, kernel)
+}
+
+/** The longest console title the host keeps, in UTF-16 units (GetConsoleTitleW documents 64 KB). */
+export const CONSOLE_TITLE_UNITS = 32_768
+
+/**
+ * The console host's own title: what a probe left there before the WezTerm text fence borrows it
+ * (#41648). An empty title and a failed read both return 0, so the last error is cleared first and a
+ * nonzero error after a 0 is the failure, named, never an empty title.
+ */
+export function readConsoleTitle(kernel?: Kernel32): string {
+  const { symbols, ptr } = kernel ?? loadKernel32()
+  const units = Buffer.alloc(CONSOLE_TITLE_UNITS * 2)
+  symbols.SetLastError(0 as never)
+  const length = symbols.GetConsoleTitleW(ptr(units) as never, CONSOLE_TITLE_UNITS as never)
+  if (length === 0) {
+    const error = symbols.GetLastError()
+    if (error !== 0) throw new Error(`GetConsoleTitleW failed with error ${String(error)}`)
+    return ""
+  }
+  if (length >= CONSOLE_TITLE_UNITS) {
+    throw new Error(
+      `GetConsoleTitleW returned ${String(length)} units, the whole ${String(CONSOLE_TITLE_UNITS)}-unit buffer`,
+    )
+  }
+  return units.toString("utf16le", 0, length * 2)
+}
+
+/** Set the console host's title; ConPTY forwards it to the hosting terminal as a title sequence. */
+export function writeConsoleTitle(title: string, kernel?: Kernel32): void {
+  const { symbols, ptr } = kernel ?? loadKernel32()
+  const units = Buffer.from(`${title}\0`, "utf16le")
+  if (symbols.SetConsoleTitleW(ptr(units) as never) === 0) {
+    throw new Error(`SetConsoleTitleW failed with error ${String(symbols.GetLastError())}`)
+  }
 }

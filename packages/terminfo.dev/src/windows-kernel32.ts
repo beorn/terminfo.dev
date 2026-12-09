@@ -43,6 +43,9 @@ export interface Kernel32Symbols {
   OpenProcess: Kernel32HandleSymbol
   QueryFullProcessImageNameW: Kernel32Symbol
   GetProcessTimes: Kernel32Symbol
+  GetConsoleTitleW: Kernel32Symbol
+  SetConsoleTitleW: Kernel32Symbol
+  SetLastError: Kernel32Symbol
   GetLastError: Kernel32Symbol
   CloseHandle: Kernel32Symbol
 }
@@ -121,6 +124,13 @@ export function kernel32Declaration(types: {
       args: [types.u64, types.ptr, types.ptr, types.ptr, types.ptr],
       returns: types.i32,
     },
+    // lpConsoleTitle ptr, nSize u32 (UTF-16 units) -> the title length in units, 0 on failure or an empty title;
+    // SetLastError(0) first is what tells the two apart (#41648).
+    GetConsoleTitleW: { args: [types.ptr, types.u32], returns: types.u32 },
+    // lpConsoleTitle ptr (NUL-terminated UTF-16) -> BOOL.
+    SetConsoleTitleW: { args: [types.ptr], returns: types.i32 },
+    // dwErrCode u32 -> void: declared u32 because the injected types carry no void; the return is never read.
+    SetLastError: { args: [types.u32], returns: types.u32 },
     GetLastError: { args: [], returns: types.u32 },
     CloseHandle: { args: [types.u64], returns: types.i32 },
   }

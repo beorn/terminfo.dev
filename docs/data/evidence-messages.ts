@@ -88,6 +88,13 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "sequence"; surface: string; set: number; matched: number; after: CardValue }
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
+  | {
+      kind: "app-state"
+      read: "outer-reverse"
+      route: "held" | "redrawn" | "both" | "late" | "drawn-only" | "none"
+      restored: boolean
+      reversed: boolean
+    }
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
@@ -634,6 +641,8 @@ export type AppStateRead =
   | { read: "sequence"; surface: string; set: string; readings: string; after: string }
   | { read: "counts"; surface: string; counts: ReadonlyArray<readonly [label: string, path: string]> }
   | { read: "outer-log"; command: string; control: string }
+  /** #33630: Screen's reverse video, read from the outer record's findings beside the row's own pixel outcome. */
+  | { read: "outer-reverse" }
   /** A command that must print nothing: a printed control moves the cursor, then each report must leave it. */
   | { read: "cursor"; command: string }
 
@@ -708,8 +717,50 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
+  "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
     { read: "outer-log", command: "The pointer-shape command", control: "the title change sent after it" },
+  ],
+  // #33630: rows a multiplexer subject decides from the outer terminal's command record (Screen 5.0.3, @cto 54b531b4,
+  // 04909b3f). Only a record carrying outerCommands takes this read; every other subject keeps its own evidence.
+  "extensions.kitty-graphics": [
+    { read: "outer-log", command: "The Kitty graphics query", control: "the title change sent after it" },
+  ],
+  "extensions.osc701-locale": [
+    { read: "outer-log", command: "The OSC 701 locale query", control: "the title change sent after it" },
+  ],
+  "extensions.osc702-version": [
+    { read: "outer-log", command: "The OSC 702 version query", control: "the title change sent after it" },
+  ],
+  "extensions.osc776-cell-size": [
+    { read: "outer-log", command: "The OSC 776 cell-size query", control: "the title change sent after it" },
+  ],
+  "extensions.osc7770-font-size": [
+    { read: "outer-log", command: "The OSC 7770 font-size query", control: "the title change sent after it" },
+  ],
+  "sgr.underline-color-indexed": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 indexed underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline-color-rgb": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 RGB underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline.color": [
+    {
+      read: "outer-log",
+      command: "The SGR 58 RGB underline-colour command",
+      control: "the title change sent after it",
+    },
+  ],
+  "sgr.underline-color-reset": [
+    { read: "outer-log", command: "The SGR 59 underline-colour reset", control: "the title change sent after it" },
   ],
 }
 
@@ -993,6 +1044,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "sequence") return [read.set, read.readings, read.after]
     if (read.read === "counts") return read.counts.map(([, path]) => path).filter((path) => !optional(path))
     if (read.read === "cursor") return ["control", "readings"]
+    if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
   }
   return APP_STATE_READS[stored.featureId]?.find((read) =>
@@ -1065,6 +1117,40 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       control: control.replace(/^cursor /, ""),
       reports: readings.length,
       unchanged: readings.filter((reading) => at(reading, "shown") === left).length,
+    }
+  }
+  if (read.read === "outer-reverse") {
+    const [held, blankReversed, drawnOnly, restored, lateSet] = [
+      "held",
+      "blankReversed",
+      "drawnOnly",
+      "restored",
+      "lateSet",
+    ].map((key) => at(stored.callback, `outerCommands.findings.${key}`))
+    const pixels = at(stored.callback, "pixels")
+    if (
+      [held, blankReversed, drawnOnly, restored, lateSet].some((value) => typeof value !== "boolean") ||
+      (pixels !== "supported" && pixels !== "unsupported")
+    ) {
+      fail(stored, "app-state", "a reverse-video outer read without its findings and the pixel outcome")
+    }
+    return {
+      kind: "app-state",
+      read: "outer-reverse",
+      route:
+        held && blankReversed
+          ? "both"
+          : held
+            ? "held"
+            : blankReversed
+              ? "redrawn"
+              : drawnOnly
+                ? "drawn-only"
+                : lateSet
+                  ? "late"
+                  : "none",
+      restored: restored as boolean,
+      reversed: pixels === "supported",
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
@@ -1228,6 +1314,11 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
+  // A declared count can decide a buffer-state assertion even when setup also captured the screen.
+  if (stored.assertionType === "buffer_state" && "captures" in stored.exchangeExtra) {
+    const read = declaredRead(stored)
+    if (read?.read === "counts") return declaredFacts(stored, read)
+  }
   if (stored.frameKinds.includes("text-cells")) {
     const result = screenResult(stored, "text-readback")
     return {
@@ -1498,6 +1589,20 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       const counts = facts.counts.map(({ label, lines }) => `${lines} ${label}`)
       return [
         `Counted ${facts.surface}: ${counts.slice(0, -1).join(", ")}${counts.length > 1 ? " and " : ""}${counts.at(-1)}.`,
+      ]
+    }
+    if (facts.read === "outer-reverse") {
+      const route = {
+        both: "Screen passed ESC[?5h on to it and redrew the screen reversed",
+        held: "Screen passed ESC[?5h on to it",
+        redrawn: "Screen redrew the screen reversed itself",
+        "drawn-only": "Screen reversed drawn cells only",
+        late: "Screen passed ESC[?5h on only after the next control, so not while the screen was read",
+        none: "Screen neither passed ESC[?5h on nor redrew the screen reversed",
+      }[facts.route]
+      return [
+        "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+        `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
       ]
     }
     if (facts.read === "outer-log") {

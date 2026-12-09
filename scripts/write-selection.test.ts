@@ -319,8 +319,8 @@ test("--run-reads takes a file of {name, drafts} rows and no --working-run or --
   expect(() => readRunReadInputs(badDraft)).toThrow(/draft\.json: row 0 \(x\) has a draft that is not a path/)
 })
 
-test("runReads refuses a run with no drafts before reading any", () => {
-  expect(() => runReads({ content: CONTENT_DIR, runs: [{ name: "empty", drafts: [] }] })).toThrow(
+test("runReads refuses a run with no drafts before reading any", async () => {
+  await expect(runReads({ content: CONTENT_DIR, runs: [{ name: "empty", drafts: [] }] })).rejects.toThrow(
     /empty: --run-reads names a run with no drafts/,
   )
 })
@@ -329,7 +329,7 @@ test("runReads refuses a run with no drafts before reading any", () => {
 // sameRunEntryHashes rather than JSON.stringify — one raw run read twice through retained manifests whose
 // catalogEntrySha256 keys differ only in order must build, while a different entry hash must refuse naming
 // --working-run.
-test("writeSelection builds when one working run is read twice through reordered retained manifests, and refuses a hash difference", () => {
+test("writeSelection builds when one working run is read twice through reordered retained manifests, and refuses a hash difference", async () => {
   const base = mkdtempSync(join(tmpdir(), "write-selection-35011-"))
   try {
     const content = join(base, "content")
@@ -346,7 +346,7 @@ test("writeSelection builds when one working run is read twice through reordered
     }
 
     const suiteId = "112233445566"
-    const liveManifest = derivedSuiteManifest(probeSuiteSnapshot())
+    const liveManifest = await derivedSuiteManifest(probeSuiteSnapshot())
     const entryHashes = liveManifest.catalogEntrySha256
     if (entryHashes === undefined) throw new Error("live suite manifest is missing catalogEntrySha256")
     const reversedHashes = Object.fromEntries(Object.entries(entryHashes).reverse())
@@ -420,7 +420,7 @@ test("writeSelection builds when one working run is read twice through reordered
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {})
     let cellCount: number
     try {
-      cellCount = writeSelection({ out: outOk, content, workingRuns: [rawA, rawB] })
+      cellCount = await writeSelection({ out: outOk, content, workingRuns: [rawA, rawB] })
       expect(cellCount).toBeGreaterThan(0)
       expect(logSpy).toHaveBeenCalledWith(`wrote ${cellCount} cells`)
     } finally {
@@ -431,7 +431,7 @@ test("writeSelection builds when one working run is read twice through reordered
     expect(Object.keys(written.apps).length).toBeGreaterThan(0)
 
     const outBad = join(base, "selection-bad.json")
-    expect(() => writeSelection({ out: outBad, content, workingRuns: [rawA, rawC] })).toThrow(
+    await expect(writeSelection({ out: outBad, content, workingRuns: [rawA, rawC] })).rejects.toThrow(
       /working run 35011-reordered-run was read twice through different retained manifests.*--working-run/,
     )
   } finally {

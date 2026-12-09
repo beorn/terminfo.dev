@@ -43,8 +43,8 @@ import { describeTracePanes, readCellTrace } from "../docs/data/evidence-reader.
 import { currentTrace } from "../docs/data/run-trace.ts"
 
 /** The publisher's factual checks and its write, without placement-checks.ts's downgrade and index checks (#37256). */
-const placeCollectedRun = (...args: Parameters<typeof prepareCollectedRun>): string =>
-  writePreparedRun(prepareCollectedRun(...args)).destination
+const placeCollectedRun = async (...args: Parameters<typeof prepareCollectedRun>): Promise<string> =>
+  writePreparedRun(await prepareCollectedRun(...args)).destination
 
 const dirs: string[] = []
 afterEach(() => {
@@ -82,14 +82,14 @@ function record(value: unknown): value is Record<string, unknown> {
  * `decided` gives the run one Supported cell (sgr.bold, a query reply): since #37341 D5 a public trace holds decided
  * entries only, so a test that reads a trace entry needs one.
  */
-function fixture(runId = "fixture-run", { decided = false }: { decided?: boolean } = {}) {
+async function fixture(runId = "fixture-run", { decided = false }: { decided?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-placement-"))
   dirs.push(dir)
   const content = join(dir, "content")
   mkdirSync(content)
   copyFileSync(join(import.meta.dirname, "../content/features.json"), join(content, "features.json"))
   for (const name of ["probes-apps", "probes-libs", "probes-mux"]) mkdirSync(join(content, name))
-  const currentManifest = { ...derivedSuiteManifest(probeSuiteSnapshot()), schemaVersion: 4 as const }
+  const currentManifest = { ...(await derivedSuiteManifest(probeSuiteSnapshot())), schemaVersion: 4 as const }
   const subject = {
     kind: "lib" as const,
     id: "xtermjs",
@@ -173,19 +173,19 @@ function fixture(runId = "fixture-run", { decided = false }: { decided?: boolean
 // #34018: the composed owned route hands the run its identity, so the record the host produced and
 // the record the pass asked for are one run. The place path must accept that identity unchanged —
 // if placement only worked for a locally minted id, the handoff would be fixed and uncounted anyway.
-test("places a run whose identity the composer handed down", () => {
+test("places a run whose identity the composer handed down", async () => {
   const handed = "0123456789abcdef0123456789abcdef"
-  const f = fixture(handed)
-  const destination = placeCollectedRun(f.source, f.manifest, f.content)
+  const f = await fixture(handed)
+  const destination = await placeCollectedRun(f.source, f.manifest, f.content)
   expect(destination).toBe(join(f.content, "probes-libs", "xtermjs-6.0.0-linux-" + handed + ".json"))
   expect(loadStoredRuns(f.content, f.manifest.catalogIds!)).toMatchObject([{ runId: handed }])
 })
 
 // #34868: the suites map handed to a projection is the read of `suites/` a caller must use. Proof at
 // this seam keeps a second directory scan from creeping back into a consumer like selected-results.ts.
-test("hands the projection the suites it already parsed", () => {
-  const f = fixture()
-  placeCollectedRun(f.source, f.manifest, f.content)
+test("hands the projection the suites it already parsed", async () => {
+  const f = await fixture()
+  await placeCollectedRun(f.source, f.manifest, f.content)
   const cohorts = loadStoredRuns(
     f.content,
     f.manifest.catalogIds!,
@@ -194,10 +194,10 @@ test("hands the projection the suites it already parsed", () => {
   expect(cohorts).toEqual([f.manifest.probes])
 })
 
-test("persists and reloads exact bytes, idempotently, refusing conflicts", () => {
-  const f = fixture()
+test("persists and reloads exact bytes, idempotently, refusing conflicts", async () => {
+  const f = await fixture()
   const bytes = readFileSync(f.source)
-  const destination = placeCollectedRun(f.source, f.manifest, f.content)
+  const destination = await placeCollectedRun(f.source, f.manifest, f.content)
   expect(destination).toBe(join(f.content, "probes-libs", "xtermjs-6.0.0-linux-fixture-run.json"))
   expect(readFileSync(destination)).toEqual(bytes)
   expect(readFileSync(join(f.content, "suites", `${f.manifest.probeHash}.json`), "utf8")).toBe(
@@ -206,18 +206,18 @@ test("persists and reloads exact bytes, idempotently, refusing conflicts", () =>
   expect(loadStoredRuns(f.content, f.manifest.catalogIds!)).toMatchObject([
     { runId: "fixture-run", sha256: hash(bytes) },
   ])
-  expect(placeCollectedRun(f.source, f.manifest, f.content)).toBe(destination)
+  expect(await placeCollectedRun(f.source, f.manifest, f.content)).toBe(destination)
   writeFileSync(destination, "different")
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/different collected run/)
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/different collected run/)
   expect(readFileSync(destination, "utf8")).toBe("different")
 })
 
 // A projection must publish the exact run it admitted, even when evidence is read later.
 // Existing placement conflicts happen before projection; they cannot catch a subsequent file change.
-test("publication names a stored run changed after projection loaded", () => {
-  const f = fixture()
+test("publication names a stored run changed after projection loaded", async () => {
+  const f = await fixture()
   writeFileSync(join(f.content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
-  const destination = placeCollectedRun(f.source, f.manifest, f.content)
+  const destination = await placeCollectedRun(f.source, f.manifest, f.content)
   const projection = loadSelectedResults(f.content, f.manifest.probeHash)
   expect(Object.values(projection.contexts).flatMap((context) => context.contributingRunIds)).toContain(f.run.runId)
 
@@ -237,10 +237,10 @@ test("publication names a stored run changed after projection loaded", () => {
 })
 
 // A stored run's trace is shared across readers. Equal bytes alone miss a mutable shared document.
-test("publication reuses a deeply frozen trace for a stored run", () => {
-  const f = fixture(undefined, { decided: true })
+test("publication reuses a deeply frozen trace for a stored run", async () => {
+  const f = await fixture(undefined, { decided: true })
   writeFileSync(join(f.content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
-  placeCollectedRun(f.source, f.manifest, f.content)
+  await placeCollectedRun(f.source, f.manifest, f.content)
   const projection = loadSelectedResults(f.content, f.manifest.probeHash)
   const first = publicResults(projection, new Map())
   const [entry] = first.documents
@@ -269,8 +269,8 @@ test("publication reuses a deeply frozen trace for a stored run", () => {
 })
 
 // Stored suite filenames must identify their actual manifest; valid content under a wrong name is not trustworthy.
-test("stored corpus refuses a suite filed under another hash", () => {
-  const f = fixture()
+test("stored corpus refuses a suite filed under another hash", async () => {
+  const f = await fixture()
   mkdirSync(join(f.content, "suites"))
   writeFileSync(join(f.content, "suites", "wrong.json"), JSON.stringify(f.manifest))
   expect(() => loadStoredRuns(f.content, f.manifest.catalogIds!)).toThrow(/suite filename does not match/)
@@ -280,8 +280,8 @@ test("stored corpus refuses a suite filed under another hash", () => {
 // alone cannot detect an altered adapter version supplied by a corrupted receipt.
 test.each(["adapter", "catalog", "entry-hash", "term", "lib", "mux", "text-claims", "text-qualification"] as const)(
   "refuses a trusted suite with altered %s before writing",
-  (field) => {
-    const f = fixture()
+  async (field) => {
+    const f = await fixture()
     const altered = structuredClone(f.manifest)
     if (field === "adapter") altered.adapterVersion = "999.0.0"
     if (field === "catalog") altered.catalogIds = [...altered.catalogIds!].reverse()
@@ -291,7 +291,7 @@ test.each(["adapter", "catalog", "entry-hash", "term", "lib", "mux", "text-claim
     }
     if (field === "text-claims") altered.textClaims = []
     if (field === "text-qualification") altered.textQualification = { version: 1, recipe: "other" }
-    expect(() => placeCollectedRun(f.source, altered, f.content)).toThrow(/Suite .* mismatch|textQualification/)
+    await expect(placeCollectedRun(f.source, altered, f.content)).rejects.toThrow(/Suite .* mismatch|textQualification/)
     expect(existsSync(join(f.content, "suites"))).toBe(false)
     expect(existsSync(join(f.content, "probes-libs", "xtermjs-6.0.0-linux-fixture-run.json"))).toBe(false)
   },
@@ -299,8 +299,8 @@ test.each(["adapter", "catalog", "entry-hash", "term", "lib", "mux", "text-claim
 
 // Existing library identity validation must reject dirty source provenance at the actual writer;
 // term-side dirty-provenance cases do not reach this library-specific refusal.
-test.each([true, false])("library source cleanTree=%s", (cleanTree) => {
-  const f = fixture()
+test.each([true, false])("library source cleanTree=%s", async (cleanTree) => {
+  const f = await fixture()
   const identity = f.run.runtimeIdentity
   if (!identity || identity.kind !== "js") throw new Error("Expected JavaScript runtime fixture")
   identity.integrity = {
@@ -312,17 +312,17 @@ test.each([true, false])("library source cleanTree=%s", (cleanTree) => {
   }
   f.save()
   if (cleanTree) {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/runtime-identity-unverified/)
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/runtime-identity-unverified/)
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
 })
 
 // The default corpus writer must refuse a detached or default branch before it writes.
 // Isolated content-dir tests do not exercise the checkout that owns the default corpus.
-test.each(["main", "detached", "task"] as const)("default corpus checks %s checkout", (branch) => {
-  const f = fixture()
+test.each(["main", "detached", "task"] as const)("default corpus checks %s checkout", async (branch) => {
+  const f = await fixture()
   const repo = join(f.dir, "checkout")
   mkdirSync(repo)
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" })
@@ -350,7 +350,7 @@ test.each(["main", "detached", "task"] as const)("default corpus checks %s check
         : branch === "detached"
           ? /HEAD is detached/
           : /Current collection requires TERMINFO_/
-    expect(() => writeCollectedRun(f.run, f.source)).toThrow(expected)
+    await expect(writeCollectedRun(f.run, f.source)).rejects.toThrow(expected)
   } finally {
     output.mockRestore()
     if (previousGitDir === undefined) delete process.env.GIT_DIR
@@ -368,8 +368,8 @@ test.each(["main", "detached", "task"] as const)("default corpus checks %s check
 // Existing parser tests cannot observe placement's ordering and filesystem side effects.
 test.each(["malformed", "invalid-utf8", "foreign-suite", "conflicting-suite", "identity"] as const)(
   "refuses %s before placement",
-  (fault) => {
-    const f = fixture()
+  async (fault) => {
+    const f = await fixture()
     if (fault === "malformed") writeFileSync(f.source, "{")
     if (fault === "invalid-utf8") writeFileSync(f.source, Buffer.from([0xff]))
     if (fault === "foreign-suite") {
@@ -384,7 +384,7 @@ test.each(["malformed", "invalid-utf8", "foreign-suite", "conflicting-suite", "i
       mkdirSync(join(f.content, "suites"))
       writeFileSync(join(f.content, "suites", `${f.manifest.probeHash}.json`), "different")
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow()
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow()
     expect(existsSync(join(f.content, "probes-libs", "xtermjs-6.0.0-linux-fixture-run.json"))).toBe(false)
     expect(existsSync(join(f.content, "artifacts"))).toBe(false)
   },
@@ -403,8 +403,8 @@ test.each([
   "invalid-utf8",
   "bom-text",
   "conflict",
-] as const)("retained artifacts: %s", (fault) => {
-  const f = fixture()
+] as const)("retained artifacts: %s", async (fault) => {
+  const f = await fixture()
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1])
   const text = Buffer.from(
     fault === "invalid-utf8" ? [0xff] : fault === "bom-text" ? [0xef, 0xbb, 0xbf, 0x68] : [0x68, 0x69],
@@ -442,12 +442,12 @@ test.each([
     writeFileSync(join(f.content, "artifacts", `${textHash}.txt`), "different")
   }
   if (fault === "valid" || fault === "comparison-digest") {
-    const destination = placeCollectedRun(f.source, f.manifest, f.content)
+    const destination = await placeCollectedRun(f.source, f.manifest, f.content)
     expect(existsSync(join(f.content, "artifacts", `${"c".repeat(64)}.png`))).toBe(false)
     expect(readFileSync(join(f.content, "artifacts", `${pngHash}.png`))).toEqual(png)
     expect(readFileSync(join(f.content, "artifacts", `${textHash}.txt`))).toEqual(text)
     expect(readFileSync(destination)).toEqual(readFileSync(f.source))
-    expect(placeCollectedRun(f.source, f.manifest, f.content)).toBe(destination)
+    expect(await placeCollectedRun(f.source, f.manifest, f.content)).toBe(destination)
   } else {
     const errors = {
       missing: new RegExp(`screenshot sha256:${pngHash}, but .*${pngHash}\\.png does not exist beside the run`),
@@ -457,7 +457,7 @@ test.each([
       "bom-text": /not exact UTF-8/,
       conflict: /different text-snapshot/,
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
     expect(existsSync(join(f.content, "probes-libs", "xtermjs-6.0.0-linux-fixture-run.json"))).toBe(false)
     expect(existsSync(join(f.content, "artifacts", `${pngHash}.png`))).toBe(false)
@@ -474,8 +474,8 @@ test.each([
   "missing-receipt",
   "receipt-hash",
   "uncited-receipt",
-] as const)("terminal identity and receipt: %s", (fault) => {
-  const f = fixture()
+] as const)("terminal identity and receipt: %s", async (fault) => {
+  const f = await fixture()
   const subject = {
     kind: "term" as const,
     id: "kitty",
@@ -526,7 +526,7 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(run))
   if (fault === "valid") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
     const errors = {
       "wrong-version": /identity-replies-mismatch/,
@@ -536,7 +536,7 @@ test.each([
       "receipt-hash": /hashes to/,
       "uncited-receipt": /no sha256 receiptSha256/,
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
 })
@@ -560,8 +560,8 @@ test.each([
   "changed-capture",
   "missing-http",
   "changed-http",
-] as const)("Linux completion custody: %s", (fault) => {
-  const f = fixture()
+] as const)("Linux completion custody: %s", async (fault) => {
+  const f = await fixture()
   const base = join(import.meta.dirname, "../test-fixtures")
   const specimen = muxSpecimen()
   const alacritty = fault === "alacritty-clean" || fault === "alacritty-dirty"
@@ -647,10 +647,10 @@ test.each([
   if (fault === "missing-http") rmSync(join(f.dir, "http-responses", captureHash))
   if (fault === "changed-http") writeFileSync(join(f.dir, "http-responses", captureHash), "changed")
   if (fault === "valid" || fault === "alacritty-clean") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(bytes)
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(bytes)
   } else {
     if (fault === "missing-completion") {
-      expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/remain private until Phase 3/)
+      await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/remain private until Phase 3/)
     }
     const errors = {
       "placeholder-receipt": /imageId is a placeholder/,
@@ -668,7 +668,7 @@ test.each([
       "missing-http": /retained HTTP bytes/,
       "changed-http": /retained HTTP bytes/,
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
 })
@@ -677,8 +677,8 @@ test.each([
 // The old assessor-only cases cannot prove the actual writer refuses before writing.
 test.each(["missing-outer", "wrong-outer", "missing-attachment", "invalid-attachment"] as const)(
   "mux custody: %s",
-  (fault) => {
-    const f = fixture()
+  async (fault) => {
+    const f = await fixture()
     const subject = {
       kind: "mux" as const,
       id: "tmux",
@@ -737,7 +737,7 @@ test.each(["missing-outer", "wrong-outer", "missing-attachment", "invalid-attach
       "missing-attachment": /mux-attachment-missing/,
       "invalid-attachment": /mux-attachment-invalid/,
     }
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   },
 )
@@ -753,8 +753,8 @@ test.each([
   ["screen", "valid"],
   ["screen", "wrong-version"],
   ["screen", "missing-outer-launch"],
-] as const)("Darwin %s attachment join: %s", (mux, fault) => {
-  const f = fixture()
+] as const)("Darwin %s attachment join: %s", async (mux, fault) => {
+  const f = await fixture()
   const launchRunId = "12".repeat(16)
   const executablePath = "/Applications/kitty.app/Contents/MacOS/kitty"
   const bootId = "A1B2C3D4-1111-2222-3333-444455556666"
@@ -900,9 +900,9 @@ test.each([
   }
   writeFileSync(f.source, JSON.stringify(finalizeCollectedDraft(draft as CapturedRunDraft)))
   if (fault === "valid") {
-    expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+    expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
   } else {
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
       fault === "missing-outer-launch"
         ? /has no collector\.outerLaunch reply/
         : /mux-attachment-invalid|Darwin mux receipt refused/,
@@ -913,8 +913,8 @@ test.each([
 
 // Accepted: filenames must come from safe subject/run components and only current records are placed.
 // Parser tests cannot observe the writer's destination check and no-write guarantee.
-test.each(["unsafe-run-id", "unsafe-version", "old-schema"] as const)("refuses %s", (fault) => {
-  const f = fixture()
+test.each(["unsafe-run-id", "unsafe-version", "old-schema"] as const)("refuses %s", async (fault) => {
+  const f = await fixture()
   if (fault === "unsafe-run-id") f.run.runId = "../escape"
   if (fault === "unsafe-version") {
     f.run.subject.version = "../escape"
@@ -923,7 +923,7 @@ test.each(["unsafe-run-id", "unsafe-version", "old-schema"] as const)("refuses %
   }
   if (fault === "old-schema") Object.assign(f.run, { schemaVersion: 3 })
   f.save()
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
     fault === "old-schema" ? /schema-4/ : /unsafe collected|intendedSubject/,
   )
   expect(existsSync(join(f.content, "suites"))).toBe(false)
@@ -952,7 +952,7 @@ const hostedMacApps = [
 
 // Accepted: embedded-engine replies require the cited hosted Mac launch, matching app and version.
 // Existing app path parser tests cannot witness placement's join with run and receipt.
-test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact version", (app) => {
+test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact version", async (app) => {
   for (const fault of [
     "valid",
     "darwin",
@@ -966,7 +966,7 @@ test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact 
     "unknown-app",
     "runner-os",
   ] as const) {
-    const f = fixture()
+    const f = await fixture()
     const digest = (s: string) => hash(Buffer.from(s))
     const subject = {
       kind: "term" as const,
@@ -1056,7 +1056,7 @@ test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact 
     })
     writeFileSync(f.source, JSON.stringify(finalizeCollectedDraft(draft as CapturedRunDraft)))
     if (fault === "valid" || fault === "darwin") {
-      expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+      expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
     } else {
       const errors = {
         "no-receipt": /requires a cited github-hosted-runner/,
@@ -1069,7 +1069,7 @@ test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact 
         "unknown-app": /executable/,
         "runner-os": /Darwin runner/,
       }
-      expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(errors[fault])
+      await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
       expect(existsSync(join(f.content, "suites"))).toBe(false)
     }
   }
@@ -1088,8 +1088,8 @@ test.each([
   ["herdr", "version"],
   ["zellij", "valid"],
   ["zellij", "version"],
-] as const)("Linux %s mux custody join: %s", (mux, fault) => {
-  const f = fixture()
+] as const)("Linux %s mux custody join: %s", async (mux, fault) => {
+  const f = await fixture()
   const base = join(import.meta.dirname, "../test-fixtures")
   const specimen = muxSpecimen(mux)
   const draft = initializeRunDraft({
@@ -1148,10 +1148,10 @@ test.each([
       receiptInputs: { hostSha256: hash(host), containerSha256: hash(container) },
     }),
   )
-  if (fault === "valid") expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(bytes)
+  if (fault === "valid") expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(bytes)
   else {
     const refusal = fault === "version" ? /identity-replies-mismatch/ : /mux-attachment-invalid/
-    expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(refusal)
+    await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(refusal)
     expect(existsSync(join(f.content, "suites"))).toBe(false)
   }
 })
@@ -1166,9 +1166,9 @@ test.each([
     reply: "Warp(v0.2026.10.14.08.27.stable_01)",
   },
   { id: "iterm2", version: "3.6.11", da1: "\u001b[?64;1;2c", reply: "iTerm2 3.6.11" },
-] as const)("shared $id requires its own measured version", (app) => {
+] as const)("shared $id requires its own measured version", async (app) => {
   for (const fault of ["absent", "shared", "wrong-version", "unknown-id"] as const) {
-    const f = fixture()
+    const f = await fixture()
     const subject = {
       kind: "term" as const,
       id: fault === "unknown-id" ? "unknown-host" : app.id,
@@ -1200,9 +1200,9 @@ test.each([
     })
     writeFileSync(f.source, JSON.stringify(finalizeCollectedDraft(draft as CapturedRunDraft)))
     if (fault === "absent" || fault === "shared") {
-      expect(readFileSync(placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
+      expect(readFileSync(await placeCollectedRun(f.source, f.manifest, f.content))).toEqual(readFileSync(f.source))
     } else {
-      expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(
+      await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
         fault === "unknown-id" ? /identity-no-profile/ : /identity-replies-mismatch/,
       )
       expect(existsSync(join(f.content, "suites"))).toBe(false)
@@ -1214,7 +1214,7 @@ test.each([
 // retained identity evidence matched this build's identity rule, and the panel reads that object back through
 // the real serialize -> readCellTrace -> describeTracePanes path. Pure reader tests cannot prove the producer
 // gives it only to stored runs, so this goes through the stored-run loader and the public documents.
-function storedTracePanes(f: ReturnType<typeof fixture>, workingRuns: ReturnType<typeof parseRun>[] = []) {
+function storedTracePanes(f: Awaited<ReturnType<typeof fixture>>, workingRuns: ReturnType<typeof parseRun>[] = []) {
   writeFileSync(join(f.content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
   const projection = loadSelectedResults(f.content, f.manifest.probeHash, { workingRuns })
   const published = publicResults(projection, new Map())
@@ -1237,9 +1237,9 @@ function storedTracePanes(f: ReturnType<typeof fixture>, workingRuns: ReturnType
   return { projection, document, bytes, expectation, loaded, panes: describeTracePanes(loaded) }
 }
 
-test("a stored run's trace names this build's identity-rule match; a working run of the same bytes gets none", () => {
-  const f = fixture(undefined, { decided: true })
-  placeCollectedRun(f.source, f.manifest, f.content)
+test("a stored run's trace names this build's identity-rule match; a working run of the same bytes gets none", async () => {
+  const f = await fixture(undefined, { decided: true })
+  await placeCollectedRun(f.source, f.manifest, f.content)
   const working = parseRun(
     f.source,
     readFileSync(f.source, "utf8"),
@@ -1277,13 +1277,13 @@ test("a stored run's trace names this build's identity-rule match; a working run
   expect(publicVersion).not.toHaveProperty("identityRuleCheck")
 })
 
-test("a disputed stored run gets no identity-rule object and no panel line, and its selection is unchanged", () => {
-  const verified = fixture(undefined, { decided: true })
-  placeCollectedRun(verified.source, verified.manifest, verified.content)
+test("a disputed stored run gets no identity-rule object and no panel line, and its selection is unchanged", async () => {
+  const verified = await fixture(undefined, { decided: true })
+  await placeCollectedRun(verified.source, verified.manifest, verified.content)
   const before = storedTracePanes(verified)
 
-  const f = fixture(undefined, { decided: true })
-  const destination = placeCollectedRun(f.source, f.manifest, f.content)
+  const f = await fixture(undefined, { decided: true })
+  const destination = await placeCollectedRun(f.source, f.manifest, f.content)
   const stored = JSON.parse(readFileSync(destination, "utf8")) as Record<string, unknown>
   writeFileSync(destination, JSON.stringify({ ...stored, identity: "disputed" }))
   const errors = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -1306,9 +1306,9 @@ test.each([
   ["a non-string XTVERSION", { xtversion: 7 }],
   ["a receipt without its version", { receipt: {} }],
   ["an unknown key", { verifiedAt: "admission" }],
-])("a trace whose identity-rule object has %s is the existing structure error, never a claim", (_name, patch) => {
-  const f = fixture(undefined, { decided: true })
-  placeCollectedRun(f.source, f.manifest, f.content)
+])("a trace whose identity-rule object has %s is the existing structure error, never a claim", async (_name, patch) => {
+  const f = await fixture(undefined, { decided: true })
+  await placeCollectedRun(f.source, f.manifest, f.content)
   const { bytes, expectation } = storedTracePanes(f)
   const parsed = JSON.parse(bytes) as { identity: { currentRuleCheck?: unknown } }
   parsed.identity.currentRuleCheck = JSON.parse(
@@ -1352,8 +1352,8 @@ test("the rule revision covers every identity-rule source and is deterministic f
 // harnessOutcome capture-refused ("this run refused capture geometry ... osascript") and 162 screenshots
 // against 1,481-2,319 for every other context in the same run, yet its selection covered the suite. It was
 // placed as a complete reading, took the primary from a complete run, and reopened 83 decided cells.
-test("refuses a record carrying rows that refused capture geometry", () => {
-  const f = fixture()
+test("refuses a record carrying rows that refused capture geometry", async () => {
+  const f = await fixture()
   const results = f.run.results ?? []
   for (const result of results.slice(0, 71)) {
     result.harnessOutcome = "capture-refused"
@@ -1361,7 +1361,7 @@ test("refuses a record carrying rows that refused capture geometry", () => {
       "Cursor pixel fixture needs capture; this run refused capture geometry: Capture calibration restore failed"
   }
   f.save()
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
     /71 of \d+ rows refused capture geometry \(first /,
   )
   expect(readdirSync(join(f.content, "probes-libs"))).toEqual([])
@@ -1370,15 +1370,15 @@ test("refuses a record carrying rows that refused capture geometry", () => {
 // #34885, the real shape: the wezterm/macos run of 44267909484 declared a selection of 264 ids while 71
 // rows refused capture geometry, and a selection is what the site counts, so coverage cannot carry the
 // refusal. Placement must refuse the record whatever it declares.
-test("refuses capture-refused rows even when the record declares a selection", () => {
-  const f = fixture()
+test("refuses capture-refused rows even when the record declares a selection", async () => {
+  const f = await fixture()
   const results = f.run.results ?? []
   results[0]!.harnessOutcome = "capture-refused"
   results[0]!.reason = "this run refused capture geometry: Capture calibration restore failed"
   const raw = f.run.rawReplies
   raw["collector.selection"] = JSON.stringify({ ids: [results[0]!.featureId] })
   f.save()
-  expect(() => placeCollectedRun(f.source, f.manifest, f.content)).toThrow(/refused capture geometry/)
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/refused capture geometry/)
 })
 
 // The exact record @cpo/term withdrew (terminfo 4f2c8f216ac): the wezterm/macos context of hosted run

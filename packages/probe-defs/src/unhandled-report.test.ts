@@ -843,6 +843,7 @@ describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
     kind: "source" as const,
     revision: "7b39f49e8a6bc03ce695c5ab7c143c2cc7379eb0",
     treeOid: "3d58d29a8265aafd928e0736dde6723e2bac2007",
+    sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
     cleanTree: true,
     repository: "git@github.com:beorn/vterm.git",
   }
@@ -900,7 +901,11 @@ describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
           vtermSource({
             runtimeIdentity: {
               ...identity,
-              integrity: { ...sourceIntegrity, treeOid: "656da900d83e7c41af13b7ca679f8e1e31481537" },
+              integrity: {
+                ...sourceIntegrity,
+                treeOid: "656da900d83e7c41af13b7ca679f8e1e31481537",
+                sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+              },
             },
           }),
         ),
@@ -945,7 +950,11 @@ describe("vterm 0.13.1 D2 nine-cell interface-absence declarations", () => {
       {
         runtimeIdentity: {
           ...identity,
-          integrity: { ...sourceIntegrity, treeOid: "d0e3d3fe4e893b70bd3f7d95725b4e10c1f6d99d" },
+          integrity: {
+            ...sourceIntegrity,
+            treeOid: "d0e3d3fe4e893b70bd3f7d95725b4e10c1f6d99d",
+            sharedTreeOid: "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+          },
         },
       },
       {

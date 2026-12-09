@@ -364,7 +364,12 @@ jobs:
             exit 1
           }
 
-          & "$COLLECTOR_BUN" "$COLLECTOR" test --output "$WIN_OUT\\run.json"$PROBE_IDS_ARGS *>&1 | Out-File -FilePath "$WIN_OUT\\collector.log" -Encoding utf8
+          # Keep stdout directly attached to the terminal's ConPTY console (matching macOS `2>> collector.log`
+          # and the working Alacritty capture spike, run 46296222836): `--output` writes JSON to a file and all
+          # collector diagnostics go to stderr, whereas piping stdout through `*>&1 | Out-File` detaches bun's
+          # STD_OUTPUT_HANDLE from ConPTY (run 46305797677: 541 identical unupdated frames on conhost.exe).
+          \$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
+          & "$COLLECTOR_BUN" "$COLLECTOR" test --output "$WIN_OUT\\run.json"$PROBE_IDS_ARGS 2> "$WIN_OUT\\collector.log"
           \$exitCode = \$LASTEXITCODE
           if (\$null -eq \$exitCode) { \$exitCode = 0 }
           Set-Content -Path "$WIN_OUT\\collector-exit" -Value \$exitCode -Encoding ascii

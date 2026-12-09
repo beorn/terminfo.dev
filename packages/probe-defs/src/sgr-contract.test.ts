@@ -101,7 +101,6 @@ const SGR_CONTRACT_SPEC: GroupContractSpec = {
   tests: [
     "packages/probe-defs/src/sgr-contract.test.ts",
     "packages/probe-defs/src/helper-observations.test.ts",
-    "packages/probe-defs/src/readback.test.ts",
   ],
 }
 

@@ -48,11 +48,16 @@ import { measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
   captureAdapterEligible,
   createTermProbeSource,
+  effectiveProbeWallMs,
+  MAX_CAPTURE_BUDGET_SCALE,
+  REFERENCE_CAPTURE_MS,
   runProbeBatch,
   syncOutputRenderedSubject,
-  wallExceededReason,
+  rowTimingOf,
+  wallExceededReasonOf,
   type HeldViewportReaderFor,
   type ProbeCapture,
+  type ProbeWallBudget,
 } from "./unified.ts"
 import { saveDaemonProbeRun } from "../capture-writer.ts"
 import { retainCollectedRun } from "../../../admin/src/collected-run.ts"
@@ -4344,15 +4349,18 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
 
   // @failure A text-claimed cell row keeps the run's pixel reader (or a pixel row gets text) because the route is
   //   chosen per run, so Terminal.app's DEC-glyph and margin rows stay a pixel "third distinct frame" forever.
-  it("routes each text-claimed cell-readback row to text cells and every other row to pixels", async () => {
+  it("routes admitted text-claimed rows to text cells and retains the disposable-receipt refusal", async () => {
     verifiedBatchFixture()
     process.stdout.write = (() => true) as typeof process.stdout.write
     // The manifest's textClaims are every app probe declaring textClaim "characters" (admin/versions.ts).
     const claims = ALL_PROBES.filter((p) => p.term !== null && p.textClaim === "characters").map((p) => p.id)
-    expect(claims).toHaveLength(40)
+    expect(claims).toHaveLength(43)
     const textRows = claims.filter((id) => ALL_PROBES.find((p) => p.id === id)!.cellReadback === true)
     const ids = [...claims, "erase.el-with-attrs", "cursor.shape"]
     const definitions = ids.map((id) => ALL_PROBES.find((p) => p.id === id)!)
+    const needsDisposable = new Set(
+      definitions.filter((definition) => definition.termNeedsDisposable).map(({ id }) => id),
+    )
     const originals = definitions.map(({ term }) => term)
     const seen: Record<string, { kind: string | undefined; cells: boolean; pixels: boolean }> = {}
     try {
@@ -4379,9 +4387,21 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
           ownedTerminal: geometryOwner(measured(24, 80)),
         })
       const pixelRoute = { kind: undefined, cells: false, pixels: true }
-      await run(true, subject)
+      const batch = await run(true, subject)
       expect(textRows.length).toBeGreaterThan(0)
       for (const id of claims) {
+        if (needsDisposable.has(id)) {
+          expect(seen[id], id).toBeUndefined()
+          expect(
+            batch.results.find((row) => row.featureId === id),
+            id,
+          ).toMatchObject({
+            status: "probe-todo",
+            attempt: { scope: "none" },
+            reason: "Required grant missing: no verified disposable-ownership receipt was presented",
+          })
+          continue
+        }
         expect(seen[id], id).toEqual(
           textRows.includes(id) ? { kind: "text-cells", cells: true, pixels: false } : pixelRoute,
         )
@@ -4393,7 +4413,9 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
         [true, { ...subject, id: "iterm2", version: "3.6.11" }],
       ] as const) {
         await run(withText, runSubject)
-        for (const id of ids) expect(seen[id], `${runSubject.id} ${id}`).toEqual(pixelRoute)
+        for (const id of ids) {
+          expect(seen[id], `${runSubject.id} ${id}`).toEqual(needsDisposable.has(id) ? undefined : pixelRoute)
+        }
       }
       expect(pixelCalls).toEqual([])
     } finally {
@@ -5621,7 +5643,7 @@ it("retains SGR capture source shape and pixel-geometry refusal for strict offli
     const record = await runEraseReplay(context, { directory, source, expected, featureId: "sgr.reset" })
     expect(record.assertions).toHaveLength(2)
     expect(new Set(record.assertions.map(({ runId }) => runId)).size).toBe(2)
-    const executingManifest = derivedSuiteManifest()
+    const executingManifest = await derivedSuiteManifest()
     const executingSourceRevision = sourceSuiteEnvironment().TERMINFO_SOURCE_REVISION
     for (const assertion of record.assertions) {
       expect(assertion.runId).not.toBe(draft.runId)
@@ -6302,7 +6324,7 @@ describe("#30932 S2 stored-run shadow (scripted recordings prove source determin
   it("keeps the collection's report private beside the run, where a reader of the run directory never sees it", async () => {
     const recorded = await recordBoundSgrRun()
     const before = readFileSync(recorded.path)
-    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockReturnValue({ manifest, collectorRevision: sourceRevision })
+    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockResolvedValue({ manifest, collectorRevision: sourceRevision })
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     await shadowCollectedRun(recorded.path)
     const path = shadowReportPath(recorded.path)
@@ -6351,7 +6373,7 @@ describe("#30932 S2 stored-run shadow (scripted recordings prove source determin
     const path = shadowReportPath(recorded.path)
     mkdirSync(join(recorded.directory, "shadow"), { mode: 0o700 })
     writeFileSync(path, "earlier report\n")
-    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockReturnValue({ manifest, collectorRevision: sourceRevision })
+    vi.spyOn(serveModule, "getTrustedSuiteReceipt").mockResolvedValue({ manifest, collectorRevision: sourceRevision })
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     await expect(shadowCollectedRun(recorded.path)).resolves.toBeUndefined()
     expect(String(error.mock.calls.at(-1)?.[0])).toMatch(/Shadow report for .* NOT WRITTEN to .* \(EEXIST\)/)
@@ -6681,14 +6703,25 @@ async function retainsSameCallbackFrames(sourceFormat: "png" | "xwd", context: T
   const expected = { manifest, sourceRevision, subject: draft.subject }
   expect(readProbeCapture(finalRoot, source, expected).files.length).toBeGreaterThan(1)
   const beforeOffline = writes.length
-  const replayed = await withFakeTimers(() =>
-    runEraseReplay(context, {
-      directory: finalRoot,
-      source,
-      expected,
-      featureId: "sgr.blink",
-    }),
-  )
+  // Derive the real declaration before the fake clock: native build I/O schedules the replay's
+  // first timer after runAllTimersAsync has already found an empty timer queue.
+  const currentManifest = await derivedSuiteManifest()
+  const declaration = vi
+    .spyOn(await import("../../../admin/versions.ts"), "derivedSuiteManifest")
+    .mockResolvedValue(currentManifest)
+  let replayed: Awaited<ReturnType<typeof runEraseReplay>>
+  try {
+    replayed = await withFakeTimers(() =>
+      runEraseReplay(context, {
+        directory: finalRoot,
+        source,
+        expected,
+        featureId: "sgr.blink",
+      }),
+    )
+  } finally {
+    declaration.mockRestore()
+  }
   expect(replayed.assertions).toHaveLength(2)
   expect(structuredClone(replayed)).toEqual(replayed)
   const live = batch.results.find(({ featureId }) => featureId === "sgr.blink")!
@@ -7485,9 +7518,9 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
   },
 )
 
-// 32670: disposal must leave the five fixture reads intact even when prior modes are unavailable,
-// then end with the unchanged shared normalization. The diagnostic-only cases above never paint,
-// so cannot catch accidental measured-mode restoration or the default ending changing with this arm.
+// A disposable window can still show a wrapped launcher command at qualification time. Prepare its
+// visible page, retain all five fixture reads even if prior modes are unavailable, and use the
+// disposal ending. The restoration path still measures its original state.
 it.each([
   { disposal: false, priorAvailable: true },
   { disposal: false, priorAvailable: false },
@@ -7500,8 +7533,10 @@ it.each([
     vi.useFakeTimers()
     const writes: string[] = []
     const da1 = "\x1b[?62;4c"
+    let startupTextVisible = disposal
     vi.spyOn(process.stdout, "write").mockImplementation(((text: string) => {
       writes.push(text)
+      if (text.includes("\x1b[2J")) startupTextVisible = false
       for (const mode of [25, 7]) {
         if (text === `\x1b[?${mode}$p\x1b[c`) {
           process.stdin.emit("data", Buffer.from(`\x1b[?${mode};${priorAvailable ? 2 : 0}$y${da1}`))
@@ -7515,16 +7550,19 @@ it.each([
       .update(Array.from({ length: 24 }, () => " ".repeat(80)).join("\n"))
       .digest("hex")}`
     const capture = vi.fn(
-      async ({ role, label }: { role: ObservationFrame["role"]; label: string }): Promise<ObservationFrame> => ({
-        kind: "text-cells",
-        role,
-        label,
-        capturedAt: 1,
-        ref: blank,
-        frameDigest: blank,
-        cellDigest: blank,
-        cellRectangle: { top: 1, left: 1, bottom: 24, right: 80 },
-      }),
+      async ({ role, label }: { role: ObservationFrame["role"]; label: string }): Promise<ObservationFrame> => {
+        if (startupTextVisible) throw new Error("Terminal.app returned 28 logical lines for a 30-row startup screen")
+        return {
+          kind: "text-cells",
+          role,
+          label,
+          capturedAt: 1,
+          ref: blank,
+          frameDigest: blank,
+          cellDigest: blank,
+          cellRectangle: { top: 1, left: 1, bottom: 24, right: 80 },
+        }
+      },
     )
     let qualification: TextQualification | undefined
     let endingWrites: string[] = []
@@ -8206,12 +8244,341 @@ it("a row stopped by its wall says how many captures it took, the last one's off
 })
 
 it("the wall reason counts from the row's first capture; one capture has no gap and none keeps the bare text", () => {
-  expect(wallExceededReason(120_000, [])).toBe("Probe exceeded 120000ms")
-  expect(wallExceededReason(120_000, [5_000])).toBe("Probe exceeded 120000ms after 1 capture, last at +0ms")
+  expect(wallExceededReasonOf(rowTimingOf(120_000, []))).toBe("Probe exceeded 120000ms")
+  expect(wallExceededReasonOf(rowTimingOf(120_000, [5_000]))).toBe(
+    "Probe exceeded 120000ms after 1 capture, last at +0ms",
+  )
   // Out of order on input, and an even count of gaps (900, 1000, 1100, 2000): the median is the mean of the middle two.
-  expect(wallExceededReason(60_000, [4_000, 1_000, 6_000, 1_900, 2_900])).toBe(
+  expect(wallExceededReasonOf(rowTimingOf(60_000, [4_000, 1_000, 6_000, 1_900, 2_900]))).toBe(
     "Probe exceeded 60000ms after 5 captures, last at +5000ms (median gap 1050ms)",
   )
+})
+
+/**
+ * @failure On a host whose screenshots are slower than the hosted macOS baseline (~1s, e.g. codimac ~1.85s),
+ *   fixed probe.wallMs budgets cut capture-bound sgr/mode/extension rows mid-capture instead of scaling with
+ *   the host's measured capture time (#39689).
+ * @level l1
+ * @consumer runProbeBatch per-probe wall budget calculation (effectiveProbeWallMs)
+ * @testonly none
+ */
+it("scales capture-eligible probe budgets from the named host capture measurement without shrinking fast hosts or removing hang bounds (#39689)", () => {
+  expect(REFERENCE_CAPTURE_MS).toBe(1_000)
+  expect(MAX_CAPTURE_BUDGET_SCALE).toBe(4)
+
+  // Non-capture probes never scale even when pixel captures are slow.
+  expect(
+    effectiveProbeWallMs(45_000, {
+      servedAnchoredPixelMs: [1_850, 1_900, 1_820],
+      servedCaptureMs: [1_850, 1_900, 1_820],
+      calibrationRawGapsMs: [900, 950],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    source: "declared",
+    samples: 0,
+  })
+
+  // Fast host (Linux alacritty ~486ms): keeps declared floor (never shrinks).
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [470, 486, 510],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    measuredCaptureMs: 486,
+    source: "served-anchored-captures",
+    samples: 3,
+  })
+
+  // Slow host (codimac 058ae2575d43 ~1850ms): scales sgr/mode/extension walls proportionally,
+  // and non-anchored single-frame pixel captures (osc555-flash ~890ms) never dilute anchored pixel timing.
+  const codimacTiming = {
+    captureKind: "pixels" as const,
+    servedAnchoredPixelMs: [1_820, 1_850, 1_900],
+    servedCaptureMs: [890, 893, 900, 885, 895],
+    calibrationRawGapsMs: [700, 702],
+  }
+  expect(effectiveProbeWallMs(undefined, codimacTiming)).toEqual({
+    wallMs: 55_500,
+    baseWallMs: 30_000,
+    scale: 1.85,
+    measuredCaptureMs: 1_850,
+    source: "served-anchored-captures",
+    samples: 3,
+  })
+  expect(effectiveProbeWallMs(45_000, codimacTiming).wallMs).toBe(83_250)
+  expect(effectiveProbeWallMs(60_000, codimacTiming).wallMs).toBe(111_000)
+  expect(effectiveProbeWallMs(105_000, codimacTiming).wallMs).toBe(194_250)
+  expect(effectiveProbeWallMs(120_000, codimacTiming).wallMs).toBe(222_000)
+
+  // Before two served captures exist (e.g. single-probe run), pixel probes fall back to calibration raw frame gaps (2x raw).
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [1_850],
+      servedCaptureMs: [1_850],
+      calibrationRawGapsMs: [700, 701, 705],
+    }),
+  ).toEqual({
+    wallMs: 63_090,
+    baseWallMs: 45_000,
+    scale: 1.402,
+    measuredCaptureMs: 1_402,
+    source: "collector.captureCalibration",
+    samples: 3,
+  })
+
+  // Text-cells probes use only text-cells served captures and never inherit pixel anchored or calibration timing.
+  expect(
+    effectiveProbeWallMs(45_000, {
+      captureKind: "text-cells",
+      servedAnchoredPixelMs: [1_850, 1_900],
+      servedCaptureMs: [120, 140],
+      calibrationRawGapsMs: [700, 710],
+    }),
+  ).toEqual({
+    wallMs: 45_000,
+    baseWallMs: 45_000,
+    scale: 1,
+    measuredCaptureMs: 130,
+    source: "served-captures",
+    samples: 2,
+  })
+
+  // Stalled captures clamp at MAX_CAPTURE_BUDGET_SCALE so hang detection stays bounded.
+  expect(
+    effectiveProbeWallMs(30_000, {
+      captureKind: "pixels",
+      servedAnchoredPixelMs: [20_000, 22_000],
+    }),
+  ).toEqual({
+    wallMs: 120_000,
+    baseWallMs: 30_000,
+    scale: 4,
+    measuredCaptureMs: 21_000,
+    source: "served-anchored-captures",
+    samples: 2,
+  })
+})
+
+/**
+ * @failure Single-probe or first-pixel-probe runs on a slow host have no prior served captures yet; without
+ *   falling back to collector.captureCalibration gaps, the first slow capture-bound probe still hits its
+ *   unscaled wall (#39689).
+ * @level l1
+ * @consumer runProbeBatch calibration capture gap -> effectiveProbeWallMs -> wall timer & row trace
+ * @testonly none
+ */
+it("scales the first pixel probe from collector.captureCalibration before served captures exist (#39689)", async () => {
+  verifiedBatchFixture()
+  const probe = ALL_PROBES.find((entry) => entry.id === "sgr.bold")!
+  const original = {
+    term: probe.term,
+    termWrites: probe.termWrites,
+    wallMs: probe.wallMs,
+    termNeedsDisposable: probe.termNeedsDisposable,
+  }
+  try {
+    probe.termWrites = "query"
+    delete probe.termNeedsDisposable
+    probe.wallMs = 100
+    probe.term = async (source) => {
+      await source.capture!({ role: "control", label: "cal-scaled" })
+      if (source.kind === "live") {
+        // Exceeds the declared 100ms wall, fits comfortably inside the 2x calibration-scaled 200ms wall.
+        await new Promise((resolve) => setTimeout(resolve, 140))
+      }
+      return {
+        pass: false,
+        tests: [{ id: "criterion", status: "probe-todo", reason: "completed inside calibration-scaled wall" }],
+      }
+    }
+    const batch = await runProbeBatch({
+      ids: [probe.id],
+      subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+      out: { write: () => true } as unknown as NodeJS.WriteStream,
+      ownedTerminal: geometryOwner(measured(30, 100)),
+      prepareCapture: async ({ source, recordCapture }) => {
+        for (const [index, at] of [1_000, 2_000, 3_000].entries()) {
+          recordCapture({
+            frame: {
+              role: "control",
+              ref: `sha256:${String(index + 1).repeat(64)}`,
+              capturedAt: at,
+              label: `cal-${index}`,
+            },
+            trace: { captureCommand: "fixture-cal" },
+          })
+        }
+        source.captureGeometry = {
+          geometry: { cellWidth: 7, cellHeight: 15, textWidth: 700, textHeight: 450 },
+          source: "measured by complete raster calibration" as const,
+        }
+      },
+      capture: async (checkpoint) => ({
+        frame: { role: checkpoint.role, ref: `sha256:${"a".repeat(64)}`, capturedAt: 4_000, label: checkpoint.label },
+        trace: {},
+      }),
+    })
+    const row = batch.results.find((result) => result.featureId === probe.id)!
+    expect.soft(row.harnessOutcome).toBeUndefined()
+    expect.soft(row.tests).toEqual([
+      expect.objectContaining({
+        id: "criterion",
+        status: "probe-todo",
+        reason: "completed inside calibration-scaled wall",
+      }),
+    ])
+    const trace = JSON.parse(batch.rawReplies[probe.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(trace.wallBudget).toEqual({
+      wallMs: 200,
+      baseWallMs: 100,
+      scale: 2,
+      measuredCaptureMs: 2_000,
+      source: "collector.captureCalibration",
+      samples: 2,
+    })
+  } finally {
+    Object.assign(probe, original)
+  }
+})
+
+/**
+ * @failure Once earlier probes establish the host's anchored pixel capture duration, later capture-bound probes
+ *   must scale from served-anchored-captures (not be diluted by non-anchored captures), while query-only probes
+ *   keep their declared wall and truly hung capture probes still fail at their scaled wall (#39689).
+ * @level l1
+ * @consumer runProbeBatch servedCapture caller.totalMs -> effectiveProbeWallMs -> wall timer, collector.rowTiming
+ * @testonly none
+ */
+it("scales later capture probes from served-anchored-captures while keeping non-capture walls unscaled and hangs bounded (#39689)", async () => {
+  verifiedBatchFixture()
+  const seed = ALL_PROBES.find((entry) => entry.id === "sgr.bold")!
+  const scaled = ALL_PROBES.find((entry) => entry.id === "sgr.italic")!
+  const hung = ALL_PROBES.find((entry) => entry.id === "sgr.faint")!
+  const queryOnly = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
+  const originals = [seed, scaled, hung, queryOnly].map((probe) => ({
+    probe,
+    term: probe.term,
+    termWrites: probe.termWrites,
+    wallMs: probe.wallMs,
+    termNeedsDisposable: probe.termNeedsDisposable,
+  }))
+  let releaseHang!: () => void
+  const hang = new Promise<void>((resolve) => {
+    releaseHang = resolve
+  })
+  let fakeNow = 10_000
+  const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => fakeNow)
+  try {
+    for (const probe of [seed, scaled, hung, queryOnly]) {
+      probe.termWrites = "query"
+      delete probe.termNeedsDisposable
+    }
+    seed.wallMs = 5_000
+    seed.term = async (source) => {
+      await source.capture!({ role: "control", label: "anchored-1" })
+      await source.capture!({ role: "control", label: "anchored-2" })
+      // Single-frame non-anchored capture (no prePaint) must not dilute anchored pixel timing.
+      await source.capture!({ role: "control", label: "plain-fast" })
+      await source.capture!({ role: "control", label: "plain-fast-2" })
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "seeded" }] }
+    }
+    scaled.wallMs = 100
+    scaled.term = async (source) => {
+      await source.capture!({ role: "control", label: "scaled-pass" })
+      if (source.kind === "live") {
+        // Exceeds declared 100ms, finishes inside 1.85x scaled 185ms wall.
+        await new Promise((resolve) => setTimeout(resolve, 135))
+      }
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "decided under scaled wall" }] }
+    }
+    queryOnly.wallMs = 60
+    queryOnly.term = async (source) => {
+      if (source.kind === "live") {
+        // Exceeds unscaled 60ms wall; proves slow screenshots do not loosen query-only walls.
+        await hang
+      }
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "late" }] }
+    }
+    hung.wallMs = 60
+    hung.term = async (source) => {
+      await source.capture!({ role: "control", label: "before-hang" })
+      if (source.kind === "live") await hang
+      return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "late" }] }
+    }
+
+    let captureIndex = 0
+    const batch = await runProbeBatch({
+      ids: [seed.id, scaled.id, queryOnly.id, hung.id],
+      subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+      out: { write: () => true } as unknown as NodeJS.WriteStream,
+      ownedTerminal: geometryOwner(measured(30, 100)),
+      capture: async (checkpoint) => {
+        const isPlain = checkpoint.label.startsWith("plain-")
+        // Simulate 1,850ms anchored pixel captures vs 890ms non-anchored pixel captures.
+        fakeNow += isPlain ? 890 : 1_850
+        return {
+          frame: {
+            role: checkpoint.role,
+            ref: `sha256:${"b".repeat(64)}`,
+            capturedAt: 10_000 + ++captureIndex * 1_850,
+            label: checkpoint.label,
+          },
+          trace: isPlain ? {} : { prePaint: { calls: 1, elapsedMs: 700 } },
+        }
+      },
+    })
+
+    const scaledRow = batch.results.find((result) => result.featureId === scaled.id)!
+    expect.soft(scaledRow.harnessOutcome).toBeUndefined()
+    expect
+      .soft(scaledRow.tests)
+      .toEqual([
+        expect.objectContaining({ id: "criterion", status: "probe-todo", reason: "decided under scaled wall" }),
+      ])
+    const scaledTrace = JSON.parse(batch.rawReplies[scaled.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(scaledTrace.wallBudget).toEqual({
+      wallMs: 185,
+      baseWallMs: 100,
+      scale: 1.85,
+      measuredCaptureMs: 1_850,
+      source: "served-anchored-captures",
+      samples: 2,
+    })
+
+    const queryRow = batch.results.find((result) => result.featureId === queryOnly.id)!
+    expect.soft(queryRow.harnessOutcome).toBe("probe-exceeded")
+    expect.soft(queryRow.reason).toBe("Probe exceeded 60ms")
+
+    const hungRow = batch.results.find((result) => result.featureId === hung.id)!
+    expect.soft(hungRow.harnessOutcome).toBe("probe-exceeded")
+    expect.soft(hungRow.reason).toBe("Probe exceeded 111ms after 1 capture, last at +0ms")
+    const hungTrace = JSON.parse(batch.rawReplies[hung.id] ?? "{}") as { wallBudget?: ProbeWallBudget }
+    expect(hungTrace.wallBudget).toEqual({
+      wallMs: 111,
+      baseWallMs: 60,
+      scale: 1.85,
+      measuredCaptureMs: 1_850,
+      source: "served-anchored-captures",
+      samples: 3,
+    })
+  } finally {
+    nowSpy.mockRestore()
+    releaseHang()
+    for (const { probe, term, termWrites, wallMs, termNeedsDisposable } of originals) {
+      probe.term = term
+      probe.termWrites = termWrites
+      probe.wallMs = wallMs
+      probe.termNeedsDisposable = termNeedsDisposable
+    }
+  }
 })
 
 /**
@@ -8551,32 +8918,34 @@ it("refuses by name when the pre-read went unanswered, and keeps running", async
 //   or admitted on a terminal that never answered its colour query, so the restore it claims is unproven
 //   (#39207, @cto 5034aa6f).
 // @level l1
-// @consumer A window-scoped batch running extensions.osc110-reset-fg.
+// The OSC 110 foreground twin is refused by the frozen window-basis table since b7fdcf084 (ESC 7/ESC 8 writes),
+// so this proves the same pre-read admission on its still-admitted OSC 111 background twin.
+// @consumer A window-scoped batch running extensions.osc111-reset-bg.
 it("admits a reset cell whose target is its own pre-read when the colour query answers, and refuses it by name when silent (#39207)", async () => {
   verifiedBatchFixture()
   vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
     basis: "window basis under test",
     scope: "window",
   })
-  const cell = ALL_PROBES.find((item) => item.id === "extensions.osc110-reset-fg")!
+  const cell = ALL_PROBES.find((item) => item.id === "extensions.osc111-reset-bg")!
   const original = cell.term
   let ran = 0
   cell.term = async (ctx) => {
     ran += 1
-    ctx.write("\x1b]10;rgb:aa/bb/cc\x07")
-    ctx.write("\x1b]110\x07")
+    ctx.write("\x1b]11;rgb:aa/bb/cc\x07")
+    ctx.write("\x1b]111\x07")
     return { pass: true, response: "ok", observation: { outcome: "supported", assertionType: "query_reply" } }
   }
-  const run = async (answersOsc10: boolean) => {
+  const run = async (answersOsc11: boolean) => {
     process.stdout.write = ((text: string) => {
       if (typeof text !== "string") return true
-      if (answersOsc10 && /\x1b\]10;\?\x07\x1b\[c$/.test(text)) {
-        process.stdin.emit("data", Buffer.from("\x1b]10;rgb:e6ce/e6ce/e6ce\x07\x1b[?62c"))
+      if (answersOsc11 && /\x1b\]11;\?\x07\x1b\[c$/.test(text)) {
+        process.stdin.emit("data", Buffer.from("\x1b]11;rgb:e6ce/e6ce/e6ce\x07\x1b[?62c"))
       } else if (text.includes("\x1b[c")) process.stdin.emit("data", Buffer.from("\x1b[?62c"))
       return true
     }) as typeof process.stdout.write
     return runProbeBatch({
-      ids: ["extensions.osc110-reset-fg"],
+      ids: ["extensions.osc111-reset-bg"],
       subject: { kind: "term", id: "terminal-app", os: "darwin" },
       ownedTerminal: geometryOwner(measured(24, 80)),
       witnessWindow: { app: "terminal-app", read: async () => "2" },
@@ -8586,15 +8955,15 @@ it("admits a reset cell whose target is its own pre-read when the colour query a
     const answered = await run(true)
     expect(ran, "an answered pre-read admits the cell").toBeGreaterThan(0)
     const ranWhenAnswered = ran
-    const ledger = JSON.parse(answered.rawReplies["extensions.osc110-reset-fg.ledger"] ?? "{}") as {
+    const ledger = JSON.parse(answered.rawReplies["extensions.osc111-reset-bg.ledger"] ?? "{}") as {
       omega?: { status?: string; touched?: string[] }
     }
-    expect(ledger.omega).toEqual({ status: "restored", touched: ["osc:10"] })
+    expect(ledger.omega).toEqual({ status: "restored", touched: ["osc:11"] })
 
     const silent = await run(false)
     expect(ran, "a silent colour query never lets the cell run").toBe(ranWhenAnswered)
-    const refused = silent.results.find((result) => result.featureId === "extensions.osc110-reset-fg")
-    expect(refused?.reason).toContain("did not answer the pre-read for osc:10")
+    const refused = silent.results.find((result) => result.featureId === "extensions.osc111-reset-bg")
+    expect(refused?.reason).toContain("did not answer the pre-read for osc:11")
     expect(refused?.tests?.[0]?.status).toBe("probe-todo")
   } finally {
     cell.term = original

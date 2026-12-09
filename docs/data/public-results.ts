@@ -33,6 +33,7 @@ import {
   type PartReading,
 } from "./derived-cells.ts"
 import { publicHeldReason } from "./held-negatives.ts"
+import { publicOuterAbsentReason, type OuterAbsentMarker } from "./mux-outer-demotion.ts"
 import {
   type SelectedCell,
   type SelectedContextCell,
@@ -167,11 +168,6 @@ export interface PublicProbeResult extends Pick<
   "featureId" | "status" | "attempt" | "tests" | "assertionType"
 > {
   reason?: string
-  /**
-   * The Windows console-host hold this reader applied (#30720): it names the host that answered the queries. Read
-   * from a decided console-host test only, so no undecided test's words reach a card (@cto 760e9219).
-   */
-  hold?: string
   record?: PublicImages
   presentation: PublicPresentation
 }
@@ -243,13 +239,15 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
     PublicFeatureResult & {
       /**
        * The joined verdict across every context that measured the same release (@cto d321729a). Present
-       * only when more than one context joined; its `status` alone may read "differs by context".
+       * only when more than one context joined; disagreements read open `probe-conflict` and stay unpublished.
        */
       joined?: { status: AppCellStatus; from: PublicFeatureGradeSource[] }
       origin: { runId: string; resultId: string }
       measuredAt: string
       suiteId: string
       suiteRelation: CurrentSelectedVersion["suiteRelation"]
+      sourceComparison?: SelectedContextCell["sourceComparison"]
+      runtimeComparison?: SelectedContextCell["runtimeComparison"]
       /** Present only when a context supplement read this cell; the qualifier and declared default show beside it. */
       supplement?: SelectedContextCell["supplement"]
       /** Present only when a reopened-cells row withdrew this cell's grade (#33164); `reason` says so in words. */
@@ -262,6 +260,8 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       derived?: PublishedDerived
       /** Present only when a held negative waits for a Supported reading in its suite (#33034); `reason` says so. */
       held?: SelectedContextCell["held"]
+      /** Present only when a mux input row was demoted because its outer terminal also read Unsupported (#33665, #39484). */
+      outerAbsent?: OuterAbsentMarker
       /** Present only when a reviewed declaration made this open cell untestable (@cto 82a54984); `reason` says so. */
       declared?: SelectedContextCell["declared"]
       /**
@@ -481,7 +481,6 @@ export function publicResults(
   // decided result carries no reason of its own here: a cell's reason comes from the marker that decided it.
   const mapResult = (result: ProbeResult): PublicProbeResult => {
     const tests = result.tests.filter((check) => isPublishedStatus(check.status))
-    const hold = tests.find((check) => check.id === "console-host")?.reason
     return {
       featureId: result.featureId,
       status: result.status,
@@ -493,7 +492,6 @@ export function publicResults(
         ...(check.assertionRefs && { assertionRefs: [...check.assertionRefs] }),
       })),
       ...(result.assertionType && { assertionType: result.assertionType }),
-      ...(hold !== undefined && { hold }),
       presentation: { state: "not-reviewed" },
     }
   }
@@ -573,6 +571,8 @@ export function publicResults(
               measuredAt: original.measuredAt,
               suiteId: original.suiteId,
               suiteRelation: original.suiteRelation,
+              sourceComparison: cell.sourceComparison,
+              runtimeComparison: cell.runtimeComparison,
               ...(cell.supplement && { supplement: cell.supplement }),
               ...(cell.reopened && {
                 reopened: cell.reopened,
@@ -583,7 +583,13 @@ export function publicResults(
                 derived: publishedDerived(cell.derived),
                 reason: publicDerivedReason(cell.derived),
               }),
-              ...(cell.outerAbsent && { outerAbsent: cell.outerAbsent, reason: cell.outerAbsent.reason }),
+              ...(cell.outerAbsent && {
+                outerAbsent: {
+                  ...cell.outerAbsent,
+                  reason: publicOuterAbsentReason(cell.outerAbsent),
+                },
+                reason: publicOuterAbsentReason(cell.outerAbsent),
+              }),
               ...(cell.declared && { declared: cell.declared, reason: publicDeclaredReason(cell.declared) }),
               ...(cell.appOnly && {
                 status: APP_ONLY,

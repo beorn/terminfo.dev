@@ -402,8 +402,12 @@ it.each(["tmux", "screen", "darwin-screen"])(
     const unified=await import("./packages/terminfo.dev/src/probes/unified.ts")
     const tty=await import("./packages/terminfo.dev/src/tty.ts")
     const owned=await import("./packages/terminfo.dev/src/owned-terminal.ts")
-    const hash="a".repeat(12),revision="b".repeat(40)
-    globalThis.__TERMINFO_BUNDLED_SUITE__={manifest: { schemaVersion: 4, catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(), probeHash:hash,probes: { term:unified.ALL_PROBES.map(p=>p.id).sort(),mux:unified.ALL_PROBES.map(p=>p.id).sort(),lib:[]}},collectorRevision:revision}
+    // The real manifest makes the decoder check execution against the captured subject kind.
+    // The old fixture omitted those declarations, hiding terminal digests on mux runs.
+    const {derivedSuiteManifest,probeSuiteSnapshot}=await import("./packages/admin/versions.ts")
+    const manifest=await derivedSuiteManifest(probeSuiteSnapshot(process.cwd()),process.cwd())
+    const hash=manifest.probeHash,revision="b".repeat(40)
+    globalThis.__TERMINFO_BUNDLED_SUITE__={manifest,collectorRevision:revision}
     const darwin=process.env.TERMINFO_TEST_MUX==="darwin-screen"
     const mux=darwin?"screen":process.env.TERMINFO_TEST_MUX, version=mux==="screen"?(darwin?"4.00.03":"4.09.01"):"3.6"
     if(darwin)Object.defineProperty(process,"platform",{value:"darwin"})
@@ -528,6 +532,7 @@ it.each(["tmux", "screen", "darwin-screen"])(
     if(darwin){
       preflightOnly=true;writeFileSync(path,JSON.stringify(outerApp.provenance))
       const outer=await collect()
+      assert.equal(decodeCollectorDraft("outer terminal fixture",JSON.stringify(outer),manifest,revision).kind,"captured")
       assert.deepEqual(JSON.parse(outer.rawReplies["collector.preflightIdentity"]),{...preflight,launchRunId:"a".repeat(32)})
       // F2: collect through serve.ts's own record construction and read what the collector persists, so
       // deleting the assignment at serve.ts:1319 fails here instead of leaving a helper test green.
@@ -2728,7 +2733,8 @@ describe("private finite daemon startup", () => {
   // refusal that names itself in the row note. Both DA1-only shapes complete; both timeout shapes
   // abort. (Sites: region-readback.ts 358, 375, 398, 405, 415, 421.)
   it("classifies every geometry refusal by cause, and aborts only on a timeout", () => {
-    const result = runHostedDarwinFixture(`
+    const result = runHostedDarwinFixture(
+      `
       import { mock } from "bun:test"
       import assert from "node:assert/strict"
       Object.defineProperty(process, "platform", { value: "darwin" })
@@ -2849,10 +2855,13 @@ describe("private finite daemon startup", () => {
       // No geometry was ever installed, in any shape: nothing captured and nothing calibrated.
       assert.equal(frames, 0)
       assert.equal(calibrations, shapes.filter(s => s.expect === "refused").length)
-    `)
+    `,
+      60_000,
+    )
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status, result.error?.message ?? result.signal ?? result.stderr).toBe(0)
-  })
+    // Hang protection only: the child runs every refusal shape, 8.5 s idle and past 10 s under a loaded host.
+  }, 60_000)
 
   it("measures owned subset identity independently, retains feature replies and disposes on refusal", () => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-identity-"))
@@ -2993,9 +3002,13 @@ describe("private finite daemon startup", () => {
   it.each([
     // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
     { arm: "process", app: "ghostty", route: "title", retained: true, pid: true },
+    { arm: "process", app: "warp", route: "title", retained: true, pid: true },
     { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
     { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
     { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
+    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
     { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
     { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
     { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
@@ -3045,6 +3058,15 @@ describe("private finite daemon startup", () => {
       let captureKind = "absent"
       let reads = 0, drains = 0
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
+      const launchRunId = "a".repeat(32)
+      const warpOwner = arm === "process" && app === "warp"
+      const titleToken = "tfi-" + launchRunId
+      const stdout = process.stdout.write.bind(process.stdout)
+      let markerWritten = false
+      process.stdout.write = (chunk, ...args) => {
+        if (chunk === "\\x1b]2;" + titleToken + "\\x07") markerWritten = true
+        return stdout(chunk, ...args)
+      }
       globalThis.__TERMINFO_BUNDLED_SUITE__ = {
         manifest: { schemaVersion: 4, catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(), probeHash: "a".repeat(12), probes: { term: unified.ALL_PROBES.map(p => p.id).sort() } },
         collectorRevision: "b".repeat(40)
@@ -3068,6 +3090,7 @@ describe("private finite daemon startup", () => {
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
+          readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
           ...(arm === "terminalApp" && { expectedWindowId: options.terminalApp.windowId }),
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
@@ -3103,12 +3126,27 @@ describe("private finite daemon startup", () => {
           if (route === "title-install-refused") throw new Error("capture owner install refused")
           assert.equal(options.appPid, 5705)
           assert.equal(options.windowSelection, app === "terminal-app" || app === "iterm2" ? "largest" : "unique")
+          assert.equal(options.windowTitleToken, warpOwner ? titleToken : undefined)
+          assert.equal(markerWritten, warpOwner, "Only verified Warp writes the title before capture installation")
           if (arm === "terminalApp") {
             assert.equal(options.expectedWindowId, 791, "Pixels must come from the asserted Terminal.app window")
             assert.equal(options.ownedHost, true, "An owned Mac must retain window-only capture")
           }
           return {
             readTitle: async () => "fresh installed title " + titleReads++,
+            captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
+          }
+        }
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
+        createWindowsCapture: async (_directory, options) => {
+          captureOwners++
+          assert.equal(options.appPid, 5705)
+          await options.assertTerminalOwned?.()
+          return {
+            windowId: "0x301cc",
+            writesDuringSettle: false,
+            capture: async () => { pixelFrames++; throw new Error("pixel frame fixture") },
             captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
           }
         }
@@ -3133,7 +3171,8 @@ describe("private finite daemon startup", () => {
             await assert.rejects(options.ownedTerminal.readTitle(), /no installed capture owner/)
             assert.equal(captureOwners, 0)
           }
-          if (!retained && arm !== "windowsHosted") {
+          const windowsPixelApp = arm === "windowsHosted" && app === "alacritty"
+          if (!retained && (arm !== "windowsHosted" || windowsPixelApp)) {
             assert.equal(capture, undefined)
             assert.match(options.captureGeometryRefusal, /screenshot capture requires TERMINFO_CAPTURE_DIRECTORY/)
             assert.equal(reads, 0, "Missing pixel retention must not select text")
@@ -3157,7 +3196,9 @@ describe("private finite daemon startup", () => {
                 source: {
                   rows: 4, cols: 12, queryMode: async () => "unknown",
                   queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
-                  write: () => { throw new Error("Paint before known mode state") }
+                  // The owned-window baseline clears a wrapped launcher command before its first read (becf6ed5a);
+                  // any other write is a paint before the mode state is known.
+                  write: (data) => { if (data !== "\\x1b[2J\\x1b[H") throw new Error("Paint before known mode state") }
                 },
                 featureId,
                 recordCapture: () => { throw new Error("Capture before known mode state") }
@@ -3177,9 +3218,11 @@ describe("private finite daemon startup", () => {
         ? collectProbeRun({ ids: ["device.xtversion"], terminalAppOwner: { windowId: 791, tabTty: "/dev/ttys004" } })
         : arm === "process"
           ? collectProbeRun({ ids: ["device.xtversion"], processOwner: {
-              asserter: "terminfo-admin", launchRunId: "a".repeat(32), workerPid: process.pid,
-              provider: "cli-process", ownerPid: 5705, executablePath: "/fixture/ghostty",
-              basis: { kind: "marker", marker: { flag: "--run", value: "a".repeat(32) } },
+              asserter: "terminfo-admin", launchRunId, workerPid: process.pid,
+              provider: "cli-process", ownerPid: 5705, executablePath: "/fixture/" + app,
+              basis: { kind: "marker", marker: warpOwner
+                ? { flag: "--", value: "warp://launch/terminfo-" + launchRunId }
+                : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
           : collectProbeRun({ ids: ["device.xtversion"] })
@@ -3198,7 +3241,12 @@ describe("private finite daemon startup", () => {
         process.exit(0)
       }
       if (retained && process.env.FIXTURE_PID !== "yes") {
-        await assert.rejects(collect(), /Verified darwinHosted terminal has no measured app PID for capture/)
+        await assert.rejects(
+          collect(),
+          arm === "windowsHosted"
+            ? /Verified windowsHosted terminal has no measured app PID for capture/
+            : /Verified darwinHosted terminal has no measured app PID for capture/,
+        )
         assert.equal(reads, 0)
         assert.equal(pixelFrames, 0)
         process.exit(0)
@@ -3218,7 +3266,10 @@ describe("private finite daemon startup", () => {
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.
-      if (route === "text-cells" || (route === "pixels" && !["cursor", "com.microsoft.VSCode"].includes(app))) {
+      if (
+        route === "text-cells" ||
+        (route === "pixels" && arm !== "windowsHosted" && !["cursor", "com.microsoft.VSCode"].includes(app))
+      ) {
         assert.ok(run.textQualification, "hosted pixel capture skipped text qualification")
         assert.equal(run.textQualification.shapes.length, 5)
         assert.ok(run.textQualification.shapes.every(shape => typeof shape.reason === "string" && !shape.frames))
@@ -3250,7 +3301,8 @@ describe("private finite daemon startup", () => {
       )
       const lines = stderrWithoutInputInstall(result.stderr)
       expect(result.status, result.stderr).toBe(0)
-      expect(lines, result.stderr).toHaveLength(!retained && arm === "windowsHosted" ? 1 : 0)
+      const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
+      expect(lines, result.stderr).toHaveLength(windowsTextAbsent ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
       if (retained && arm === "terminalApp" && pid && (route === "absent" || route === "text-cells")) {
@@ -3261,13 +3313,17 @@ describe("private finite daemon startup", () => {
       // @cto 75732b9d P2-3: a hosted runner installs no input in this head, so it has no input line - except
       // hosted Windows, whose SendInput route (#30723, @cto r2 PROCEED) is off without the opt-in and says so.
       if (arm === "windowsHosted") {
-        expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual([
-          "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
-        ])
+        expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual(
+          retained && !pid
+            ? []
+            : [
+                "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
+              ],
+        )
       } else if (arm !== "terminalApp") {
         expect(result.stderr).not.toContain("collector.inputInstall")
       }
-      if (!retained && arm === "windowsHosted") {
+      if (windowsTextAbsent) {
         expect(lines[0]).toMatch(new RegExp(`^${arm}: this arm can read cells from the terminal's own text`, "u"))
         expect(lines[0]).toMatch(/no TERMINFO_CAPTURE_DIRECTORY to retain a snapshot in/u)
         expect(lines[0]).toMatch(/no-capture branch$/u)
@@ -3513,6 +3569,7 @@ describe("private finite daemon startup", () => {
           // Existing retention tests omit nested bindings; this production bundle supplies their positive control.
           const { readProbeCapture } = await import("./packages/probes/erase-capture.ts")
           const { getTrustedSuiteReceipt } = await import("./packages/terminfo.dev/src/serve.ts")
+          const receipt = await getTrustedSuiteReceipt()
           const root = join(process.env.HOME, "launch")
           const open = (candidate, label) => {
             const path = label + ".json", bytes = Buffer.from(JSON.stringify(candidate))
@@ -3520,7 +3577,7 @@ describe("private finite daemon startup", () => {
             return readProbeCapture(root, {
               kind: "trace", trace: { path, sha256: createHash("sha256").update(bytes).digest("hex") },
               captureRunId: run.runId, captureSuiteId: run.suiteId, captureSourceRevision: run.sourceRevision
-            }, { manifest: getTrustedSuiteReceipt().manifest, sourceRevision: run.sourceRevision, subject: run.subject })
+            }, { manifest: receipt.manifest, sourceRevision: run.sourceRevision, subject: run.subject })
           }
           const result = run.results.find(row => row.featureId === "erase.character")
           const qualification = run.textQualification?.shapes.find(shape => shape.frames?.length)
@@ -3583,8 +3640,9 @@ describe("private finite daemon startup", () => {
           const originalBytes = Buffer.from(JSON.stringify(run))
           const { readRetainedDaemonProbeResponse } = await import("./packages/terminfo.dev/src/daemon-client.ts")
           const { getTrustedSuiteReceipt } = await import("./packages/terminfo.dev/src/serve.ts")
+          const receipt = await getTrustedSuiteReceipt()
           const original = await readRetainedDaemonProbeResponse(new Response(originalBytes), {
-            directory: join(process.env.HOME, "responses"), receipt: getTrustedSuiteReceipt()
+            directory: join(process.env.HOME, "responses"), receipt
           })
           assert.equal(original.kind, "captured")
           const { retainCollectedRun } = await import("./packages/admin/src/collected-run.ts")
@@ -3597,7 +3655,7 @@ describe("private finite daemon startup", () => {
           const reopened = readProbeCapture(finalRoot, {
             kind: "trace", trace: { path: basename(original.path), sha256: original.sha256 },
             captureRunId: run.runId, captureSuiteId: run.suiteId, captureSourceRevision: run.sourceRevision
-          }, { manifest: getTrustedSuiteReceipt().manifest, sourceRevision: run.sourceRevision, subject: run.subject })
+          }, { manifest: receipt.manifest, sourceRevision: run.sourceRevision, subject: run.subject })
           assert.equal(reopened.capture.rawReplies["collector.traceManifest"], manifestBytes)
           for (const blob of manifest.blobs) {
             assert.ok(reopened.files.includes(join(finalRoot, blob.path)))
@@ -3664,14 +3722,19 @@ describe("private finite daemon startup", () => {
         ownedTerminalVerifiedFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
+          readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
+          ...(fixture.platform === "win32" && { appPid: 4684 }),
           hostedAppId: receiptAppId,
           summary: "owned " + fixture.id + " fixture",
-          readCells: fixture.platform === "win32" ? async () => ({
-            status: "read",
-            grid: { cols: 80, rows: 24, text: ["hello"], attributes: [[0, 0, 0, 0, 0]] },
-            bufferOwner: { image: "conhost.exe", pid: 7216, ppid: 4684, executablePath: "C:\\\\Windows\\\\System32\\\\conhost.exe", executableSha256: "sha256:" + "b".repeat(64) }
-          }) : undefined,
           dispose: async () => {}
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
+        createWindowsCapture: async () => ({
+          windowId: "0x301cc",
+          writesDuringSettle: false,
+          capture: async () => { throw new Error("unexpected capture in identity fixture") },
+          captureRaw: async () => { throw new Error("unexpected raw capture in identity fixture") },
         })
       }))
       mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,

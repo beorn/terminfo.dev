@@ -19,11 +19,12 @@ const CLI_ENTRY = join(ROOT, "packages", "admin", "src", "index.ts")
  * nothing, as the mux route does, keeps that route's behaviour exactly: the arm names the absent
  * adapter rather than retaining a frame it cannot keep.
  */
-export function serveCommand(run: Run, captureDirectory?: string): string {
+export function serveCommand(run: Run, captureDirectory?: string, options?: { bindCaptureRunId?: boolean }): string {
   const suite = sourceSuiteEnvironment()
   const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]
   return [
     `TERMINFO_RUN_ID=${run.id}`,
+    ...(options?.bindCaptureRunId ? [`TERMINFO_CAPTURE_RUN_ID=${run.id}`] : []),
     `TERMINFO_PROBE_HASH=${suite.TERMINFO_PROBE_HASH}`,
     `TERMINFO_SOURCE_REVISION=${suite.TERMINFO_SOURCE_REVISION}`,
     ...(captureDirectory === undefined ? [] : [`TERMINFO_CAPTURE_DIRECTORY=${shellQuote(captureDirectory)}`]),

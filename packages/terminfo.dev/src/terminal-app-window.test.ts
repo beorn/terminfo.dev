@@ -19,6 +19,7 @@ import {
   readTerminalAppTabTitle,
   recordedOwnerTty,
   resolveOwnedProcessByMarker,
+  runningTerminal,
   TERMINAL_APP_TAB_TITLE_SCRIPT,
   type OwnedTerminalWindow,
 } from "./terminal-app-window.ts"
@@ -27,33 +28,115 @@ import { argvCarriesMarker, descendToOwner, runScopedMarker } from "./owned-proc
 vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }))
 vi.mock("node:fs", () => ({ realpathSync: vi.fn() }))
 
+const terminalBundle = "/System/Applications/Utilities/Terminal.app"
+const terminalExecutable = `${terminalBundle}/Contents/MacOS/Terminal`
+
 describe("Terminal.app launch ownership", () => {
   const owner = { provider: "terminal-app", windowId: 41, tty: "/dev/ttys008" } as const
 
   test.each([
-    { otherTty: "/dev/ttys006", duplicate: false },
-    { otherTty: "/dev/ttys008", duplicate: true },
-  ])("checks the owned TTY across windows with another tab on $otherTty", ({ otherTty, duplicate }) => {
-    const windows = { id: () => [41, 25], tabs: { tty: () => [[owner.tty], [otherTty]] } }
-    vi.mocked(spawnSync).mockImplementationOnce(((_command: string, args: readonly string[]) => {
-      const scriptAt = args.indexOf("-e") + 1
-      const stdout = args.includes("JavaScript")
-        ? String(
-            runInNewContext(`${args[scriptAt]}\nrun(scriptArgs)`, {
-              Application: () => ({ running: () => true, windows }),
-              scriptArgs: args.slice(scriptAt + 1),
-            }),
-          )
-        : "true"
-      return { status: 0, stdout, stderr: "" } as ReturnType<typeof spawnSync>
-    }) as typeof spawnSync)
+    { case: "the exact owned window", windowId: 41, ttys: [[owner.tty], ["/dev/ttys006"]], refusal: null },
+    { case: "a duplicate TTY", windowId: 41, ttys: [[owner.tty], [owner.tty]], refusal: /owned TTY.*2 Terminal tabs/ },
+    {
+      case: "the wrong window ID",
+      windowId: 25,
+      ttys: [[owner.tty], ["/dev/ttys006"]],
+      refusal: /window 41, expected 25/,
+    },
+    {
+      case: "an absent TTY",
+      windowId: 41,
+      ttys: [["/dev/ttys003"], ["/dev/ttys006"]],
+      refusal: /owned TTY.*0 Terminal tabs/,
+    },
+  ])("checks $case over SSH when JXA cannot see the process", ({ windowId, ttys, refusal }) => {
+    const windows = { id: () => [41, 25], tabs: { tty: () => ttys } }
+    const spawn = vi.mocked(spawnSync).mockClear()
+    vi.mocked(realpathSync).mockReturnValueOnce(terminalExecutable)
+    spawn.withImplementation(
+      ((command: string, args: readonly string[]) => {
+        if (command === "/usr/bin/pgrep") {
+          return { status: 0, stdout: "76893\n", stderr: "" } as ReturnType<typeof spawnSync>
+        }
+        if (command === "/bin/ps") {
+          return { status: 0, stdout: `${terminalExecutable}\n`, stderr: "" } as ReturnType<typeof spawnSync>
+        }
+        const scriptAt = args.indexOf("-e") + 1
+        const stdout = String(
+          runInNewContext(`${args[scriptAt]}\nrun(scriptArgs)`, {
+            // From an SSH login, the running registry is empty even though the Apple event succeeds.
+            Application: () => ({ running: () => false, windows }),
+            scriptArgs: args.slice(scriptAt + 1),
+          }),
+        )
+        return { status: 0, stdout, stderr: "" } as ReturnType<typeof spawnSync>
+      }) as typeof spawnSync,
+      () => {
+        const assertOwner = () => assertOwnedTerminalWindow({ ...owner, windowId }, 141)
+        if (refusal === null) expect(assertOwner).not.toThrow()
+        else expect(assertOwner).toThrow(refusal)
+        expect(spawn).toHaveBeenNthCalledWith(
+          1,
+          "/usr/bin/pgrep",
+          ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+          expect.anything(),
+        )
+      },
+    )
+  })
 
-    const assertOwner = () => assertOwnedTerminalWindow(owner, 141)
-    if (duplicate) {
-      expect(assertOwner).toThrow(/Terminal\.app.*owned TTY.*2 Terminal tabs/)
-    } else {
-      expect(assertOwner).not.toThrow()
-    }
+  test("refuses an absent Terminal for this user without sending an Apple event", () => {
+    const spawn = vi
+      .mocked(spawnSync)
+      .mockClear()
+      .mockReturnValueOnce({ status: 1, stdout: "", stderr: "" } as ReturnType<typeof spawnSync>)
+    expect(() => assertOwnedTerminalWindow(owner, 141)).toThrow(
+      "Terminal is not running for this user. No probes started.",
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn).toHaveBeenCalledWith(
+      "/usr/bin/pgrep",
+      ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+      expect.anything(),
+    )
+  })
+})
+
+describe("Terminal.app process identity", () => {
+  test("uses the live same-user PID to record the executable and bundle over SSH", () => {
+    const spawn = vi.mocked(spawnSync).mockClear()
+    spawn.mockReturnValueOnce({ status: 0, stdout: "76893\n", stderr: "" } as ReturnType<typeof spawnSync>)
+    spawn.mockReturnValueOnce({
+      status: 0,
+      stdout: `${terminalExecutable}\n`,
+      stderr: "",
+    } as ReturnType<typeof spawnSync>)
+    vi.mocked(realpathSync).mockReturnValueOnce(terminalExecutable)
+
+    const { app, raw } = runningTerminal()
+    expect(app).toEqual({ pid: 76893, bundlePath: terminalBundle, executablePath: terminalExecutable })
+    expect(JSON.parse(raw)).toEqual([app])
+    expect(spawn).toHaveBeenNthCalledWith(2, "/bin/ps", ["-p", "76893", "-o", "comm="], expect.anything())
+  })
+
+  test.each([
+    ["capture", runningTerminal],
+    [
+      "ownership preflight",
+      () => assertOwnedTerminalWindow({ provider: "terminal-app", windowId: 41, tty: "/dev/ttys008" }, 141),
+    ],
+  ])("refuses two same-user Terminal PIDs in %s before choosing an executable", (_caller, check) => {
+    const spawn = vi
+      .mocked(spawnSync)
+      .mockClear()
+      .mockReturnValueOnce({ status: 0, stdout: "76893\n76894\n", stderr: "" } as ReturnType<typeof spawnSync>)
+    expect(check).toThrow(/Expected exactly one running Terminal process for this user, found 2/u)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn).toHaveBeenCalledWith(
+      "/usr/bin/pgrep",
+      ["-a", "-x", "-U", expect.stringMatching(/^\d+$/u), "Terminal"],
+      expect.anything(),
+    )
   })
 })
 

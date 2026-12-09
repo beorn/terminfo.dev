@@ -48,9 +48,48 @@ import {
   type TextCellsObservationFrame,
 } from "@terminfo/probe-defs"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
+
+/**
+ * shared/ tree at each source commit recorded before #41684: `git rev-parse <commit>:shared` in beorn/vterm or
+ * beorn/termless, null where the repository had no shared/. These are the commits of every committed source
+ * identity under content/; results recorded since carry the field, so this list never grows.
+ */
+export const RECORDED_SHARED_TREES: Readonly<Record<string, string | null>> = {
+  // beorn/termless: no shared/ at any commit.
+  "2f73fc28027b7d483e504e08edc64d1837935816": null,
+  "343c2e5df74d918fc625943203ba521c48a3d1d6": null,
+  "3a632b070628c1c068deef9bbc857f6986e1bd29": null,
+  "598cee59a7534b764ee64ebd13b804b06f2ab946": null,
+  d54912b60c4b237b993ee3a797235cd24f00a090: null,
+  // beorn/vterm
+  "1cfc325f3aedd4617e437ee76e6a03fc2cc16438": null,
+  "67dd3960746766ed47e2bb4b2ced6503a78549cc": null,
+  "9e99e4d23cdc606fca258b1863aa2be7ae79eed3": null,
+  "2f6541ab84b69ae9e1830160a1b8ca9f092b12bd": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+  "800eddd07cbeebca6d479e0dfc784e73aec06c0f": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+  "93248451adec7c250c1fc967baf10ab11d032b82": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
+}
+
 export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
+import { COLLECTOR_RUNTIME_KEY, PROBE_DIGESTS_KEY, readCollectorRuntime, readProbeDigests } from "./harness-records.ts"
 export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeatureEntry } from "./json.ts"
+export {
+  ROW_TIMING_KEY,
+  PROBE_DIGESTS_KEY,
+  COLLECTOR_RUNTIME_KEY,
+  readCollectorRuntime,
+  collectorRuntimeReply,
+  type CollectorRuntime,
+  readRowTiming,
+  readProbeDigests,
+  rowTimingReply,
+  probeDigestsReply,
+  isCaptureBound,
+  CAPTURE_BOUND_SHARE,
+  type ProbeDigest,
+  type RowTiming,
+} from "./harness-records.ts"
 // The catalogue loader validates a row's declared silence rule against the recorder's own rule list (#33165).
 export { SILENCE_RULES, KNOWN_OBSERVERS, type SilenceDeclaration, type KnownObserver } from "@terminfo/probe-defs"
 import { KNOWN_OBSERVERS } from "@terminfo/probe-defs"
@@ -96,6 +135,9 @@ interface LoadedRunFields {
   legacy: boolean
   results?: ProbeResult[]
   catalogIds?: string[]
+  /** Facts from the cited trusted manifest, never reconstructed from the reader's current source. */
+  catalogEntrySha256?: ProbeSuiteManifest["catalogEntrySha256"]
+  probeExecution?: ProbeSuiteManifest["probeExecution"]
   intendedSubject?: Partial<ProbeSubject>
 }
 
@@ -485,9 +527,36 @@ function parseRuntimeIdentity(
       sha256: sha256(binary.sha256, "runtimeIdentity.loadedBinary.sha256"),
     }
   }
+  const sharedTreeOid = (integrity: Record<string, unknown>, at: string): { sharedTreeOid?: string | null } => {
+    if ("sharedTreeOid" in integrity) {
+      const recorded = integrity.sharedTreeOid
+      if (recorded !== null && (typeof recorded !== "string" || !/^[0-9a-f]{40}$/.test(recorded))) {
+        fail(at, "runtimeIdentity.integrity.sharedTreeOid must be a 40-hex tree oid or null")
+      }
+      return { sharedTreeOid: recorded }
+    }
+    // A result recorded before #41684 carries no sharedTreeOid. Its source commit fixes it: derive it from
+    // that commit, the value a run would have recorded; an unlisted commit leaves it unknown (absent).
+    const revision = integrity.revision
+    return typeof revision === "string" && Object.hasOwn(RECORDED_SHARED_TREES, revision)
+      ? { sharedTreeOid: RECORDED_SHARED_TREES[revision] }
+      : {}
+  }
   const cleanTree = (value: unknown): boolean => {
     if (typeof value !== "boolean") fail(path, "runtimeIdentity.integrity.cleanTree must be boolean")
     return value
+  }
+  // #41708: a source-siblings.json sibling's packed install, recorded beside the content key and never matched.
+  const pack = (integrity: Record<string, unknown>): { pack?: { directory: string; sha256: string } } => {
+    if (!("pack" in integrity)) return {}
+    const recorded = integrity.pack
+    if (!object(recorded)) fail(path, "runtimeIdentity.integrity.pack must be an object")
+    return {
+      pack: {
+        directory: asString(recorded.directory, path, "runtimeIdentity.integrity.pack.directory"),
+        sha256: sha256(recorded.sha256, "runtimeIdentity.integrity.pack.sha256"),
+      },
+    }
   }
   if (value.kind === "js") {
     if (!object(value.integrity)) fail(path, "runtimeIdentity.integrity is missing")
@@ -503,7 +572,9 @@ function parseRuntimeIdentity(
               repository: asString(value.integrity.repository, path, "runtimeIdentity.integrity.repository"),
               revision: asString(value.integrity.revision, path, "runtimeIdentity.integrity.revision"),
               treeOid: asString(value.integrity.treeOid, path, "runtimeIdentity.integrity.treeOid"),
+              ...sharedTreeOid(value.integrity, path),
               cleanTree: cleanTree(value.integrity.cleanTree),
+              ...pack(value.integrity),
             }
           : fail(path, "runtimeIdentity.integrity.kind must be registry or source")
     if (integrity.kind === "source") {
@@ -731,7 +802,14 @@ export function parseSuiteManifest(path: string, source: string): ParsedSuiteMan
   // corruption, so it refuses by name. Unknown fields are refused rather than silently accepted.
   const derivedKeys = ["adapterVersion", "probeHash", "probes"]
   const legacyKeys = ["generatedAt", "sourceRevision"]
-  const pointerKeys = ["schemaVersion", "textClaims", "textQualification", "catalogIds", "catalogEntrySha256"]
+  const pointerKeys = [
+    "schemaVersion",
+    "textClaims",
+    "textQualification",
+    "catalogIds",
+    "catalogEntrySha256",
+    "probeExecution",
+  ]
   const known = new Set([...derivedKeys, ...legacyKeys, ...pointerKeys])
   const unknown = Object.keys(value)
     .filter((key) => !known.has(key))
@@ -822,6 +900,55 @@ export function parseSuiteManifest(path: string, source: string): ParsedSuiteMan
   }
   const textQualification =
     "textQualification" in value ? parseTextQualificationDeclaration(value.textQualification, path) : undefined
+  let probeExecution: ProbeSuiteManifest["probeExecution"]
+  if ("probeExecution" in value) {
+    const execution = value.probeExecution
+    if (
+      !object(execution) ||
+      execution.version !== 1 ||
+      !object(execution.sha256) ||
+      Object.keys(execution).sort().join(",") !== "sha256,version"
+    ) {
+      fail(path, "invalid probeExecution version or shape")
+    }
+    const kindFacts = execution.sha256
+    const parseKind = (
+      kind: "term" | "lib" | "mux",
+    ): NonNullable<ProbeSuiteManifest["probeExecution"]>["sha256"][typeof kind] => {
+      const entry = kindFacts[kind]
+      if (!object(entry)) fail(path, `missing or invalid probeExecution.${kind}`)
+      if (entry.state === "unknown") {
+        if (!nonempty(entry.reason)) fail(path, `probeExecution.${kind} unknown requires a reason`)
+        if (!nonempty(entry.evidence)) fail(path, `probeExecution.${kind} unknown requires evidence`)
+        if (Object.keys(entry).sort().join(",") !== "evidence,reason,state") {
+          fail(path, `invalid probeExecution.${kind} unknown shape`)
+        }
+        return { state: "unknown", reason: entry.reason, evidence: entry.evidence }
+      }
+      if (
+        entry.state !== "recorded" ||
+        !object(entry.byProbe) ||
+        Object.keys(entry).sort().join(",") !== "byProbe,state"
+      ) {
+        fail(path, `invalid probeExecution.${kind} recorded shape`)
+      }
+      const byProbe: Record<string, string> = {}
+      for (const id of probes[kind]) {
+        const digest = entry.byProbe[id]
+        if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+          fail(path, `probeExecution.${kind}.${id} requires a SHA256 digest`)
+        }
+        byProbe[id] = digest
+      }
+      for (const id of Object.keys(entry.byProbe)) {
+        if (!probes[kind].includes(id)) fail(path, `probeExecution.${kind}.${id} is outside suite membership`)
+      }
+      return { state: "recorded", byProbe }
+    }
+    const sha256 = { term: parseKind("term"), lib: parseKind("lib"), mux: parseKind("mux") }
+    if (Object.keys(execution.sha256).sort().join(",") !== "lib,mux,term") fail(path, "invalid probeExecution kinds")
+    probeExecution = { version: 1, sha256 }
+  }
   return {
     ...(value.schemaVersion === 4 ? { schemaVersion: 4 as const } : {}),
     probeHash,
@@ -829,6 +956,7 @@ export function parseSuiteManifest(path: string, source: string): ParsedSuiteMan
     probes,
     ...(catalogIds === undefined ? {} : { catalogIds }),
     ...(catalogEntrySha256 === undefined ? {} : { catalogEntrySha256 }),
+    ...(probeExecution === undefined ? {} : { probeExecution }),
     ...(textClaims === undefined ? {} : { textClaims }),
     ...(textQualification === undefined ? {} : { textQualification }),
     ...(sourceRevision === undefined ? {} : { sourceRevision }),
@@ -1578,6 +1706,10 @@ export function parseRun(
   if (!object(raw.rawReplies) || !Object.values(raw.rawReplies).every((v) => typeof v === "string")) {
     fail(path, "invalid rawReplies")
   }
+  const records = raw.rawReplies as Record<string, string>
+  readCollectorRuntime(records)
+  const declaration = suites.get(String(raw.probeHash))
+  readProbeDigests(records, declaration && { manifest: declaration, kind: subject.kind })
   if (
     schemaVersion === 4 &&
     runtimeIdentity?.kind === "native" &&
@@ -1743,6 +1875,8 @@ export function parseRun(
     source: parseCurrentSource(raw.source, path),
     results,
     catalogIds: [...expected],
+    ...(manifest.catalogEntrySha256 && { catalogEntrySha256: manifest.catalogEntrySha256 }),
+    ...(manifest.probeExecution && { probeExecution: manifest.probeExecution }),
     intendedSubject: normalizeIntendedSubject(raw.intendedSubject, schemaVersion, path),
     runId,
     subject: subject,
@@ -1855,10 +1989,21 @@ export function decodeCollectorDraft(
         }
       }
       for (const key of Object.keys(records)) {
-        if (!["collector.selection", "collector.collectionAttempt", "collector.httpResponseSha256"].includes(key)) {
+        if (
+          ![
+            "collector.selection",
+            "collector.collectionAttempt",
+            "collector.httpResponseSha256",
+            PROBE_DIGESTS_KEY,
+            COLLECTOR_RUNTIME_KEY,
+          ].includes(key)
+        ) {
           refuse(`rawReplies.${key}`)
         }
       }
+      // Source declarations are recorded before callbacks, including a selection that executes none.
+      readProbeDigests(records, { manifest, kind: intended.kind as ProbeSubject["kind"] })
+      readCollectorRuntime(records)
       const initialized = initializeRunDraft({
         runId: value.runId as string,
         sourceRevision: collectorRevision,

@@ -10,6 +10,7 @@
  * a caller that needs one refuses by name rather than guessing (§ the ordinary-open start refusals).
  */
 export const APP_BUNDLE_IDS = {
+  alacritty: "org.alacritty",
   ghostty: "com.mitchellh.ghostty",
   iterm2: "com.googlecode.iterm2",
   "terminal-app": "com.apple.Terminal",
@@ -19,6 +20,8 @@ export const APP_BUNDLE_IDS = {
   // VSCode's admin id is its bundle id (298); the entry is correct even though the two strings coincide.
   "com.microsoft.VSCode": "com.microsoft.VSCode",
   warp: "dev.warp.Warp-Stable",
+  // Read from the app bundle on codimac (CFBundleIdentifier, cmux 0.65.2).
+  cmux: "com.cmuxterm.app",
 } as const satisfies Record<string, string>
 
 /** The bundle id for `id`, or undefined when the table has no row — never a fallback string. */

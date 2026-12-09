@@ -18,21 +18,21 @@ import { RESULT_CATEGORIES } from '../data/result-categories.ts'
 
 # How to read a result
 
-A result is Supported, Unsupported or Untestable. It states the outcome, then the evidence or the reason, as in "Supported: verified in screenshot" or "Unsupported: verified in terminal response". A page that shows a single result may name what was checked: "Supported: underline shows in screenshot", "Supported: bracketed paste reported in terminal response". A result we haven't decided is left blank: the cell shows "—" with no label, and its hover reads "No result yet". A blank is not Unsupported, and it is left out of the support counts.
+A result is **Supported**, **Unsupported**, **Untestable**, or (for headless libraries on features that require an app window) **App only**. Each measured card shows the status badge, a two-column **Expected / Received** evidence table with the sent sequence and what the terminal returned or changed, and a plain closing line naming the method and limit of the claim. A result we haven't decided is left blank: the cell shows "—" with no label, and its hover reads "No result yet". A blank is not Unsupported, and it is left out of the support counts.
 
-## Supported and Unsupported: verified in …
+## Supported and Unsupported cards
 
-Supported: the effect happened. Unsupported: the same kind of test showed it did not. The second half names the evidence and the limit of the claim.
+Supported: the effect happened. Unsupported: the same kind of test showed it did not. Each card shows the exact probe evidence and names the limit of the claim:
 
-- **… verified in screenshot** — before-and-after screenshots of the real app, compared by a pixel check in the same run. Only that moment, version and configuration; nothing outside the frames.
-- **… verified in terminal response** — the terminal's reply to our query. Not how the feature looks or behaves.
-- **… verified in measured behavior** — a measured effect, such as the cursor moving two cells after one emoji. Not how it looked.
-- **… verified in engine state** — the cells, cursor or modes of a terminal engine run without a window. Not what a desktop app draws.
-- **… verified in input test** — an input action during the test and what followed. Only what that input tried.
+- **Screenshot** — before-and-after screenshots of the real app, compared by a pixel check in the same run. Only that moment, version and configuration; nothing outside the frames.
+- **Terminal response** — the exact sequence sent and the reply the terminal returned. Not how the feature looks or behaves outside that reply.
+- **Measured behavior** — a measured effect, such as cursor movement or clipboard readback. Not how it looked visually.
+- **Engine state** — the cells, cursor, title or modes of a terminal engine run without a window. Not what a desktop app draws.
+- **Input test** — an input action during the test and the bytes or state change that followed. Only what that input tried.
 
 ## Assertion types and decisions
 
-An observation's **assertion type** says what kind of evidence the probe read: `query_reply`, `buffer_state`, `screenshot`, `input_bytes`, `clipboard` or `process_environment`. The last reads an allowlisted export in the terminal's child with matching launch, run, process and TTY controls; it does not describe the collector parent's environment. The decision rule says what that evidence establishes. A query reply, an engine-state reader, a terminal text-buffer readback and a screen capture answer different questions; they are not a ranked ladder. For example, reading a changed and restored color value can decide a color-reset claim, while a claim about the rendered color needs appropriate image evidence.
+An observation's **assertion type** says what kind of evidence the probe read: `query_reply`, `buffer_state`, `screenshot`, `input_bytes`, `clipboard`, `process_environment` or `notification`. `process_environment` reads an allowlisted export in the terminal's child with matching launch, run, process and TTY controls; it does not describe the collector parent's environment. `notification` observes desktop notification delivery through an owned host observer. The decision rule says what that evidence establishes. A query reply, an engine-state reader, a terminal text-buffer readback and a screen capture answer different questions; they are not a ranked ladder. For example, reading a changed and restored color value can decide a color-reset claim, while a claim about the rendered color needs appropriate image evidence.
 
 A successful capture does not itself establish the visual effect; only a same-run pixel check decides it. Missing authorization or a tool we have not built yet can leave a required test unstarted; other evidence does not turn that missing measurement into Unsupported or Untestable.
 

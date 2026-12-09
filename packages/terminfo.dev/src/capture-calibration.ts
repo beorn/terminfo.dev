@@ -1200,6 +1200,11 @@ export async function calibrateCaptureOrigin({
   // #37678 (@cto 5dd7b425 + c6b4ce8c): witnessed post-DECSCNM return frame and the outside-grid pixels it settled.
   let reverseReturnSettledFrame: CapturedFrame | undefined
   let reverseReturnNormalSolid: CapturedFrame | undefined
+  // #40673: the frame accepted after leaving an alternate screen, and the normal paint it was compared with, when
+  // pixels outside the grid settled to new values. Cleanup then requires those settled pixels and nothing else.
+  let alternateReturnSettledFrame: CapturedFrame | undefined
+  let alternateReturnNormalSolid: CapturedFrame | undefined
+  let alternateSettledPixels = 0
   const excused: Array<{ stage: string; changed: number }> = []
   let result:
     | (NamedTextOrigin & {
@@ -1586,6 +1591,14 @@ export async function calibrateCaptureOrigin({
     // #37701 (@cto be5f14e5): live in-session alternate-screen origin/paint calibration.
     // Never cached across runs; any pitch/grid/witness failure leaves the mode unavailable so the
     // alt-screen rows stay probe-todo naming "alternate screen not calibrated: <reason>".
+    // The authored extent is the interior extended by the admitted leading line, so crops, the text
+    // origin and the reported-geometry comparison all use the grid the terminal actually painted.
+    const authored = {
+      x: grid.x - columnLead,
+      y: grid.y - rowLead,
+      width: grid.width + columnLead,
+      height: grid.height + rowLead,
+    }
     const alternateScreens: Partial<Record<AlternateScreenMode, AlternateScreenWitness>> = {}
     let alternateTrace = ""
     for (const altMode of ["alternate-1049", "alternate-47"] as const) {
@@ -1643,12 +1656,7 @@ export async function calibrateCaptureOrigin({
             }
           }
           const altFillets = dilateFilletMask(altShrunk.fillets, altShrunk.grid, altSolid.width)
-          const altBackground = findBackgroundPaintClass(
-            altBlank,
-            altShrunk.grid,
-            altFillets,
-            altMeasured.witnessClass,
-          )
+          const altBackground = findBackgroundPaintClass(altBlank, altShrunk.grid, altFillets, altMeasured.witnessClass)
           const [altR, altG, altB] = altMeasured.witness
           alternateTrace += `; ${altMode} origin ${altOrigin.x},${altOrigin.y} sentinel ${altForm} rgb ${altR},${altG},${altB}`
           return {
@@ -1671,9 +1679,14 @@ export async function calibrateCaptureOrigin({
       activeAlternateLeave = undefined
       paintGrid("solid", form)
       const normalSolid = reverseReturnSettledFrame ?? solidFrame
+      // #40673 (@cpo/term 02098599): leaving an alternate screen must restore the authored grid exactly, leading
+      // lines included. Window chrome outside it may settle to new values (Terminal.app 2.15 repaints 114 px by
+      // its right corner): two consecutive whole frames must still be identical, and the accepted frame is kept
+      // so cleanup can require exactly those settled pixels.
+      let returned: CapturedFrame
       try {
-        await confirmedFrame(`${altMode} screen return`, (frame) =>
-          bandClearOfGrid ? bandDifference(frame, normalSolid).equalOutside : equal(frame, normalSolid),
+        returned = await confirmedFrame(`${altMode} screen return`, (frame) =>
+          bandClearOfGrid ? bandDifference(frame, normalSolid).equalOutside : equalInside(frame, normalSolid, authored),
         )
       } catch (cause) {
         if (!(cause instanceof Error) || cause.name !== "CapturePaintTimeout") throw cause
@@ -1697,7 +1710,36 @@ export async function calibrateCaptureOrigin({
           },
         )
       }
-      lastPaintedFrame = normalSolid
+      if (!bandClearOfGrid) {
+        let changed = 0
+        let left = returned.width
+        let right = -1
+        let top = returned.height
+        let bottom = -1
+        for (let offset = 0; offset < returned.rgba.length; offset += 4) {
+          if ([0, 1, 2, 3].every((channel) => returned.rgba[offset + channel] === normalSolid.rgba[offset + channel])) {
+            continue
+          }
+          const x = (offset / 4) % returned.width
+          const y = Math.floor(offset / 4 / returned.width)
+          changed++
+          left = Math.min(left, x)
+          right = Math.max(right, x)
+          top = Math.min(top, y)
+          bottom = Math.max(bottom, y)
+        }
+        if (changed > 0) {
+          alternateReturnSettledFrame = returned
+          alternateReturnNormalSolid = normalSolid
+          alternateSettledPixels = changed
+          alternateTrace += `; ${altMode} return restored the grid identically, ${changed} px outside the grid settled within x=${left}..${right} y=${top}..${bottom}`
+        } else {
+          alternateReturnSettledFrame = undefined
+          alternateReturnNormalSolid = undefined
+          alternateSettledPixels = 0
+        }
+      }
+      lastPaintedFrame = returned
     }
     const filletTrace =
       fillets.length === 0
@@ -1708,14 +1750,6 @@ export async function calibrateCaptureOrigin({
     const clipTrace = `${columnClip > 0 ? `; columns clipped ${columnClip} px at the far edge` : ""}${
       rowClip > 0 ? `; rows clipped ${rowClip} px at the far edge` : ""
     }`
-    // The authored extent is the interior extended by the admitted leading line, so crops, the text
-    // origin and the reported-geometry comparison all use the grid the terminal actually painted.
-    const authored = {
-      x: grid.x - columnLead,
-      y: grid.y - rowLead,
-      width: grid.width + columnLead,
-      height: grid.height + rowLead,
-    }
     const leadTrace = [columnLine, rowLine]
       .filter((line): line is EdgeBlend => line !== null)
       .map(
@@ -1738,7 +1772,11 @@ export async function calibrateCaptureOrigin({
             )
             .join(", ")}`
     const classTrace = `; paint classes R<=${CLASS_RADIUS_MAX} G>=${CLASS_SEPARATION_MIN} (solid ${witnessClass.members.size}, columns ${columnClasses[0].members.size}/${columnClasses[1].members.size}, rows ${rowClasses[0].members.size}/${rowClasses[1].members.size} occupied triples)`
-    const restoreTrace = chromeBand ? "restore identical outside the declared chrome band" : "identical restore"
+    const restoreTrace = chromeBand
+      ? "restore identical outside the declared chrome band"
+      : alternateSettledPixels > 0
+        ? `restore identical apart from the ${alternateSettledPixels} settled px`
+        : "identical restore"
     // Last, so the restore stage's own excused count (added after the restore is confirmed) reads in sequence.
     const bandTrace = chromeBand
       ? `; declared chrome band ${chromeBandExtent(chromeBand)} (${chromeBand.reason}), changed px excused: ${excused.map(({ stage, changed }) => `${stage} ${changed} px`).join(", ")}`
@@ -1790,15 +1828,27 @@ export async function calibrateCaptureOrigin({
             const settled = [0, 1, 2, 3].some(
               (channel) => returned.rgba[offset + channel] !== normal.rgba[offset + channel],
             )
-            const expected = settled ? returned : before
+            // #40673: a pixel that settled again after an alternate screen is required at that later value.
+            const settledLater =
+              alternateSettled !== undefined &&
+              [0, 1, 2, 3].some(
+                (channel) =>
+                  alternateSettled.returned.rgba[offset + channel] !== alternateSettled.normal.rgba[offset + channel],
+              )
+            const expected = settledLater ? alternateSettled.returned : settled ? returned : before
             if ([0, 1, 2, 3].some((channel) => frame.rgba[offset + channel] !== expected.rgba[offset + channel])) {
               return false
             }
           }
           return true
         }
-        const settledReturn = reverseReturnSettledFrame
-        const settledNormal = reverseReturnNormalSolid
+        const alternateSettled =
+          alternateReturnSettledFrame !== undefined && alternateReturnNormalSolid !== undefined
+            ? { returned: alternateReturnSettledFrame, normal: alternateReturnNormalSolid }
+            : undefined
+        // With no reverse return witnessed, "returned" and "normal" are the same frame: nothing settled there.
+        const settledReturn = reverseReturnSettledFrame ?? alternateSettled?.normal
+        const settledNormal = reverseReturnNormalSolid ?? alternateSettled?.normal
         const restored = await confirmedFrame(
           "restore grid paint",
           (frame) =>

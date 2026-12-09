@@ -29,8 +29,8 @@ interface BaselineMeta {
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
+  async paths() {
+    const data = await loadProbes()
 
     // Load frameworks.json
     const frameworksPath = join(__dirname, "..", "..", "content", "frameworks.json")
@@ -47,7 +47,7 @@ export default {
         a.name.localeCompare(b.name),
     )
 
-    const allAnalysis = loadAnalysis()
+    const allAnalysis = await loadAnalysis()
 
     return Object.entries(frameworks).map(([id, fw]) => {
       const bl = baselines[fw.baseline]

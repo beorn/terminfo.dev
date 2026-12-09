@@ -48,7 +48,6 @@ const buildMetadata = createBuildMetadata(join(docsDir, ".."))
 // The hourly run this build shows beside reviewed answers (TERMINFO_SITE_WORKING_RUNS_DIR), chosen once per process so
 // the stamp names the run every page read (and why it could not be read, when its suite has no trusted manifest);
 // landed-serve compares it with the newest complete run. Unset: null, and build.json carries no workingRun field.
-const workingRun = siteWorkingRun()
 
 // --- Load data for sidebar generation ---
 
@@ -308,439 +307,442 @@ const {
   platformItems,
 } = buildSidebar()
 
-export default defineConfig({
-  title: "Terminfo.dev",
-  description:
-    "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
-  cleanUrls: true,
-  // 28268 AC4: `TERMINFO_SITE_OUT_DIR` moves the build output and the incremental cache out of the source tree so a
-  // build can run from a read-only hab landing; unset, VitePress's own defaults are used unchanged.
-  outDir: siteDistDir(join(docsDir, "..")),
-  cacheDir: siteCacheDir(),
-  vite: {
-    server: {
-      allowedHosts: [".ts.net"],
+export default async () => {
+  const workingRun = await siteWorkingRun()
+  return defineConfig({
+    title: "Terminfo.dev",
+    description:
+      "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+    cleanUrls: true,
+    // 28268 AC4: `TERMINFO_SITE_OUT_DIR` moves the build output and the incremental cache out of the source tree so a
+    // build can run from a read-only hab landing; unset, VitePress's own defaults are used unchanged.
+    outDir: siteDistDir(join(docsDir, "..")),
+    cacheDir: siteCacheDir(),
+    vite: {
+      server: {
+        allowedHosts: [".ts.net"],
+      },
     },
-  },
-  // Privacy guard (defense-in-depth): never let internal artifacts become routes.
-  // Internal AI reviews, design notes, and drafts must never publish as pages on
-  // this public site. Keep this in sync with scripts/check-private-leak.ts.
-  srcExclude: [
-    "reviews/**",
-    "**/reviews/**",
-    "internal/**",
-    "**/internal/**",
-    "drafts/**",
-    "**/drafts/**",
-    "**/*.private.md",
-    "**/*.draft.md",
-    // D9 (@cpo/term bfbbc644): the full-273 development preview prints the internal states; it is not built.
-    "release/full-273.md",
-  ],
-  head: [
-    ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
-    ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:site_name", content: "Terminfo.dev" }],
-    ["meta", { property: "og:image", content: "https://terminfo.dev/og-image.png" }],
-    ["meta", { name: "twitter:card", content: "summary_large_image" }],
-    ["meta", { name: "twitter:site", content: "@AskTerminfo" }],
-    [
-      "script",
-      { type: "application/ld+json" },
-      JSON.stringify({
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        name: "Terminfo.dev",
-        url: "https://terminfo.dev",
-        description:
-          "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
-      }),
+    // Privacy guard (defense-in-depth): never let internal artifacts become routes.
+    // Internal AI reviews, design notes, and drafts must never publish as pages on
+    // this public site. Keep this in sync with scripts/check-private-leak.ts.
+    srcExclude: [
+      "reviews/**",
+      "**/reviews/**",
+      "internal/**",
+      "**/internal/**",
+      "drafts/**",
+      "**/drafts/**",
+      "**/*.private.md",
+      "**/*.draft.md",
+      // D9 (@cpo/term bfbbc644): the full-273 development preview prints the internal states; it is not built.
+      "release/full-273.md",
     ],
-    ...(buildMetadata.context === "local"
-      ? []
-      : [
-          [
-            "script",
-            {
-              defer: "",
-              src: "https://static.cloudflareinsights.com/beacon.min.js",
-              "data-cf-beacon": '{"token": "f0f336a13fd042c992dbd2c182759cdb"}',
-            },
-          ] as HeadConfig,
-        ]),
-  ],
-
-  markdown: {
-    config: (md) => {
-      const contentDir = join(docsDir, "..", "content")
-      glossaryLinksPlugin(md, contentDir)
-    },
-  },
-
-  sitemap: {
-    hostname: "https://terminfo.dev",
-    transformItems: (items) => items.filter(({ url }) => url !== "compare"),
-  },
-
-  transformPageData(pageData) {
-    const rel = pageData.relativePath
-
-    // Canonical URL (cleanUrls: true — no .html extension)
-    const cleanPath = rel.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "")
-    const canonicalUrl = `https://terminfo.dev/${cleanPath}`
-    const head = (pageData.frontmatter.head ??= []) as HeadConfig[]
-    head.push(["link", { rel: "canonical", href: canonicalUrl }])
-
-    // --- Step 1: Set page title and description BEFORE breadcrumbs ---
-    // (Breadcrumbs use pageData.title, so it must be resolved first)
-
-    // Homepage
-    if (rel === "index.md") {
-      pageData.title = "Terminfo.dev — Can Your Terminal Do That?"
-      pageData.description =
-        "Terminal feature support, measured results and evidence across terminal emulators and parser backends."
-    }
-
-    // About page
-    if (rel === "about.md") {
-      pageData.title = "About Terminfo.dev — Terminal Feature Testing Methodology"
-      pageData.description =
-        "How terminfo.dev tests terminal emulators. Three data sources: real app probes, headless parser testing via Termless, and multiplexer pass-through tests. Why traditional terminfo falls short."
-    }
-
-    // API page
-    if (rel === "api.md") {
-      pageData.title = "API — Machine-Readable Terminal Compatibility Data"
-      pageData.description =
-        "JSON API and SVG badges for terminal feature support. The terminal equivalent of MDN Browser Compat Data — embeddable badges for terminal README files."
-    }
-
-    // Fundamentals pages
-    if (rel === "fundamentals.md") {
-      pageData.title = "How Terminals Work: Architecture, Control Characters, Detection"
-      pageData.description =
-        "The architecture behind every terminal session — control characters, PTY, kernel TTY discipline, raw mode, and runtime feature detection. Foundational concepts for understanding terminal emulators."
-    }
-    if (rel === "fundamentals/control-characters.md") {
-      pageData.title = "C0 Control Characters: ASCII Control Codes in Terminals"
-      pageData.description =
-        "All 33 ASCII control characters (0x00\u20130x1F, 0x7F) and their terminal behavior. ESC, BS, TAB, LF, CR, BEL \u2014 the bytes that predate escape sequences."
-    }
-    if (rel === "fundamentals/tty-architecture.md") {
-      pageData.title = "TTY Architecture: PTY, Line Discipline, Shell, and Terminal"
-      pageData.description =
-        "How pseudo-terminals connect terminal emulators to shells. The kernel TTY line discipline, PTY master/slave pairs, and why SSH and tmux work."
-    }
-    if (rel === "fundamentals/stty.md") {
-      pageData.title = "stty & Terminal Modes: Raw Mode, Canonical Mode, Signals"
-      pageData.description =
-        "Raw mode vs canonical mode, echo, signal characters, input/output processing flags. How stty controls the kernel TTY line discipline and why TUI apps bypass it."
-    }
-    if (rel === "fundamentals/term-detection.md") {
-      pageData.title = "Terminal Detection: $TERM, DA1, DECRPM, Runtime Probing"
-      pageData.description =
-        "How applications discover terminal features \u2014 $TERM (unreliable), $COLORTERM, DA1, DECRPM mode reports, XTVERSION, and runtime behavioral probing."
-    }
-    if (rel === "fundamentals/security.md") {
-      pageData.title = "Terminal Security: Clipboard, Paste Injection, Escape Attacks"
-      pageData.description =
-        "Terminal attack surfaces \u2014 OSC 52 clipboard exfiltration, OSC 8 hyperlink spoofing, paste injection without bracketed paste, escape sequence injection in logs, and title bar spoofing."
-    }
-    if (rel === "fundamentals/color-fundamentals.md") {
-      pageData.title = "Terminal Color Fundamentals: ANSI 16, 256-Color, Truecolor"
-      pageData.description =
-        "Three generations of terminal color \u2014 ANSI 16 named slots, 256-color indexed cube, 24-bit truecolor hex. SGR vs OSC escape families, the SGR attrs (bold, dim, italic, underline, inverse), and how modern TUIs negotiate tiers."
-    }
-    if (rel === "fundamentals/color-schemes.md") {
-      pageData.title = "Terminal Color Schemes: The 22-Slot User-Configurable Palette"
-      pageData.description =
-        "The 22-slot color scheme every major terminal exposes: 16 ANSI + foreground, background, cursor (\u00d7 2), selection (\u00d7 2). How applications adopt the user's theme via OSC 10/11/4/12/17/19 queries."
-    }
-    if (rel === "fundamentals/color-detection.md") {
-      pageData.title = "Terminal Color Detection: NO_COLOR, COLORTERM, OSC Probes"
-      pageData.description =
-        "The detection stack TUIs use to pick truecolor, 256-color, ANSI 16, or monochrome \u2014 NO_COLOR, COLORTERM, $TERM, OSC 10/11/4 probing, and graceful tier degradation."
-    }
-
-    // Static index pages
-    if (rel === "standards.md") {
-      pageData.title = "Terminal Standards: From VT100 to Kitty"
-      pageData.description =
-        "50 years of terminal protocols \u2014 ECMA-48, VT100, VT220, VT510, xterm, Kitty, OSC, Sixel, and Unicode. History, specs, and feature coverage for each standard."
-    }
-    if (rel === "features.md") {
-      pageData.title = "Terminal Features: How Escape Sequences Work"
-      pageData.description =
-        "Terminal escape sequences \u2014 SGR styling, cursor control, modes, extensions, Unicode. Every feature tested on every major terminal emulator."
-    }
-    if (rel === "multiplexers.md") {
-      pageData.title = "Terminal Multiplexers: tmux, GNU Screen, and the Pass-Through Problem"
-      pageData.description =
-        "How tmux and GNU Screen intercept escape sequences between your terminal and shell. Which features survive, which get dropped, and how to test multiplexer compatibility."
-    }
-    if (rel === "backends.md") {
-      pageData.title = "Parser Backends: Standalone Libraries and App Parser Engines"
-      pageData.description =
-        "Terminal parser backends tested without a GUI \u2014 standalone libraries (xterm.js, vterm.js, vt100.js) and app parser engines (Alacritty, libghostty-vt, Kitty, WezTerm). Escape sequence correctness, independent of rendering."
-    }
-    if (rel === "terminals.md") {
-      pageData.title = "Terminal Emulators: App Terminals, Parser Backends, and Multiplexers"
-      pageData.description =
-        "Every terminal emulator tested by terminfo.dev \u2014 app terminals (Ghostty, Kitty, iTerm2), parser backends (xterm.js, vterm.js), multiplexers (tmux, Screen), and historical terminals (VT100, VT220, xterm)."
-    }
-    if (rel === "os.md") {
-      pageData.title = "Operating System Terminal Support: macOS, Linux, Windows"
-      pageData.description =
-        "Terminal support by operating system. See which terminals are available on macOS, Linux, and Windows, and which scores are app probes, parser probes, inherited engine scores, or reference-only evidence."
-    }
-    if (rel === "glossary.md") {
-      pageData.title = "Terminal Glossary: Acronyms and Technical Terms"
-      pageData.description =
-        "Quick reference for terminal acronyms \u2014 CSI, SGR, OSC, DEC, ECMA-48, and 30+ more. Each term explained with links to detailed feature pages."
-    }
-
-    // Dynamic route pages (titles from params)
-    const params = pageData.params as Record<string, string> | undefined
-    if (params) {
-      if (rel.startsWith("compare/") && params.appPair === "true") {
-        Object.assign(pageData, appComparisonMetadata(params))
-      } else if (rel.startsWith("compare/")) {
-        const multipleSystems = (JSON.parse(params.osBackends ?? "[]") as string[]).length > 2
-        pageData.title = multipleSystems
-          ? `${params.pairTitle} \u2014 Selected Terminal Observations`
-          : `${params.termALabel} ${params.termAVersion} vs ${params.termBLabel} ${params.termBVersion} \u2014 Selected Terminal Observations`
-        if (multipleSystems) {
-          pageData.description = `${params.pairTitle}: selected terminal observations for each operating system, with pairwise differences only where recorded contexts, suites and methods match.`
-        } else if (params.comparableScope !== "true") {
-          pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}) have different or incomplete recorded contexts; inspect their selected observations without a pairwise support claim.`
-        } else if (params.jointConclusive === "0") {
-          pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): no shared features have a recorded Supported or Unsupported result from the same method.`
-        } else {
-          pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): ${params.differ} differences among ${params.jointConclusive} shared features with results from the same method.`
-        }
-      } else if (rel.startsWith("terminals/")) {
-        if (params.historical === "true") {
-          pageData.title = `${params.backendName} (${params.year}) \u2014 Historical Terminal`
-          pageData.description = `${params.backendName}: ${params.significance ?? params.backendDescription ?? "Historical terminal"}`
-        } else if ((JSON.parse(params.osBackends ?? "[]") as string[]).length > 1) {
-          pageData.title = `${params.terminalName} \u2014 Terminal Feature Support`
-          pageData.description = `${params.terminalName} terminal emulator feature support for each operating system. ${params.backendDescription}`
-        } else {
-          pageData.title = `${params.backendName} \u2014 Terminal Feature Support`
-          // #37341 D2: the page's own readout, "S supported · T of N tested", never a percentage. A page with no
-          // selected run has no readout, and its description prints none (no placeholder; @cto f6a09e55).
-          const readout = params.readout ? `: ${params.readout}` : ""
-          pageData.description = `${params.backendName} terminal emulator feature support${readout}. ${params.backendDescription}`
-        }
-      } else if (rel.startsWith("os/")) {
-        pageData.title = `${params.label} Terminal Support \u2014 OS Compatibility Matrix`
-        pageData.description = `${params.label} terminal emulator support: ${params.appCount} app terminals, ${params.measuredAppCount} platform-specific app probes, ${params.parserCount} parser backends, and ${params.gapCount} tracked gaps.`
-      } else if (params.featureName) {
-        pageData.title = `${params.featureName} \u2014 Terminal Support`
-        pageData.description = `Which terminal emulators support ${params.featureName}? Support matrix showing ${params.yesCount} of ${params.totalCount} backends.`
-      } else if (rel.startsWith("framework/")) {
-        pageData.title = `${params.label} \u2014 TUI Framework Terminal Compatibility`
-        pageData.description = `${params.label}: ${params.description} Requires the ${params.baselineLabel} baseline (${params.featureCount} features).`
-      } else if (rel.startsWith("baseline/")) {
-        pageData.title = `${params.label} Baseline \u2014 Terminal Feature Support`
-        pageData.description = `${params.label} Baseline: ${params.tagline}. ${params.featureCount} features \u2014 ${params.description?.slice(0, 120)}...`
-      } else if (params.categoryName) {
-        const type = params.pageType === "tag" ? "Standard" : "Category"
-        pageData.title = `${params.categoryName} \u2014 Terminal Feature ${type}`
-        pageData.description =
-          stripHtml(params.categoryDescription) ||
-          `${params.categoryName}: ${params.featureCount} terminal features compared across backends.`
-      }
-    }
-
-    // --- Step 2: OG meta tags (after title/description are resolved) ---
-    head.push(
-      ["meta", { property: "og:title", content: pageData.title || "Terminfo.dev" }],
+    head: [
+      ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
+      ["meta", { property: "og:type", content: "website" }],
+      ["meta", { property: "og:site_name", content: "Terminfo.dev" }],
+      ["meta", { property: "og:image", content: "https://terminfo.dev/og-image.png" }],
+      ["meta", { name: "twitter:card", content: "summary_large_image" }],
+      ["meta", { name: "twitter:site", content: "@AskTerminfo" }],
       [
-        "meta",
-        {
-          property: "og:description",
-          content: pageData.description || "Feature support tables for terminal emulators.",
-        },
-      ],
-      ["meta", { property: "og:url", content: canonicalUrl }],
-    )
-
-    // --- Step 3: JSON-LD BreadcrumbList (after title is resolved) ---
-    const segments = cleanPath.split("/").filter(Boolean)
-    if (segments.length > 0) {
-      const breadcrumbItems = [{ "@type": "ListItem", position: 1, name: "Home", item: "https://terminfo.dev/" }]
-      for (let i = 0; i < segments.length; i++) {
-        const path = segments.slice(0, i + 1).join("/")
-        const name = segments[i].replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-        breadcrumbItems.push({
-          "@type": "ListItem",
-          position: i + 2,
-          name: pageData.title && i === segments.length - 1 ? pageData.title : name,
-          item: `https://terminfo.dev/${path}`,
-        })
-      }
-      head.push([
         "script",
         { type: "application/ld+json" },
         JSON.stringify({
           "@context": "https://schema.org",
-          "@type": "BreadcrumbList",
-          itemListElement: breadcrumbItems,
-        }),
-      ])
-    }
-
-    // --- Step 4: TechArticle schema for content pages ---
-    if (segments.length > 0) {
-      const article: Record<string, unknown> = {
-        "@context": "https://schema.org",
-        "@type": "TechArticle",
-        headline: pageData.title || "Terminfo.dev",
-        description: pageData.description || "",
-        url: canonicalUrl,
-        author: {
-          "@type": "Person",
-          name: "Bj\u00f8rn Stabell",
-          url: "https://beorn.codes",
-        },
-        publisher: {
-          "@type": "Organization",
+          "@type": "WebSite",
           name: "Terminfo.dev",
           url: "https://terminfo.dev",
-        },
-      }
-      if (pageData.lastUpdated) {
-        const isoDate = new Date(pageData.lastUpdated).toISOString()
-        article.dateModified = isoDate
-        article.datePublished = isoDate
-      }
-      head.push(["script", { type: "application/ld+json" }, JSON.stringify(article)])
-    }
-
-    // --- Step 5: Dataset schema on homepage ---
-    if (rel === "index.md") {
-      head.push([
-        "script",
-        { type: "application/ld+json" },
-        JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "Dataset",
-          name: "Terminal Feature Database",
           description:
-            "Measured terminal feature results with evidence and method details across terminal emulators and parser backends.",
-          url: "https://terminfo.dev",
-          creator: {
+            "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+        }),
+      ],
+      ...(buildMetadata.context === "local"
+        ? []
+        : [
+            [
+              "script",
+              {
+                defer: "",
+                src: "https://static.cloudflareinsights.com/beacon.min.js",
+                "data-cf-beacon": '{"token": "f0f336a13fd042c992dbd2c182759cdb"}',
+              },
+            ] as HeadConfig,
+          ]),
+    ],
+
+    markdown: {
+      config: (md) => {
+        const contentDir = join(docsDir, "..", "content")
+        glossaryLinksPlugin(md, contentDir)
+      },
+    },
+
+    sitemap: {
+      hostname: "https://terminfo.dev",
+      transformItems: (items) => items.filter(({ url }) => url !== "compare"),
+    },
+
+    transformPageData(pageData) {
+      const rel = pageData.relativePath
+
+      // Canonical URL (cleanUrls: true — no .html extension)
+      const cleanPath = rel.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "")
+      const canonicalUrl = `https://terminfo.dev/${cleanPath}`
+      const head = (pageData.frontmatter.head ??= []) as HeadConfig[]
+      head.push(["link", { rel: "canonical", href: canonicalUrl }])
+
+      // --- Step 1: Set page title and description BEFORE breadcrumbs ---
+      // (Breadcrumbs use pageData.title, so it must be resolved first)
+
+      // Homepage
+      if (rel === "index.md") {
+        pageData.title = "Terminfo.dev — Can Your Terminal Do That?"
+        pageData.description =
+          "Terminal feature support, measured results and evidence across terminal emulators and parser backends."
+      }
+
+      // About page
+      if (rel === "about.md") {
+        pageData.title = "About Terminfo.dev — Terminal Feature Testing Methodology"
+        pageData.description =
+          "How terminfo.dev tests terminal emulators. Three data sources: real app probes, headless parser testing via Termless, and multiplexer pass-through tests. Why traditional terminfo falls short."
+      }
+
+      // API page
+      if (rel === "api.md") {
+        pageData.title = "API — Machine-Readable Terminal Compatibility Data"
+        pageData.description =
+          "JSON API and SVG badges for terminal feature support. The terminal equivalent of MDN Browser Compat Data — embeddable badges for terminal README files."
+      }
+
+      // Fundamentals pages
+      if (rel === "fundamentals.md") {
+        pageData.title = "How Terminals Work: Architecture, Control Characters, Detection"
+        pageData.description =
+          "The architecture behind every terminal session — control characters, PTY, kernel TTY discipline, raw mode, and runtime feature detection. Foundational concepts for understanding terminal emulators."
+      }
+      if (rel === "fundamentals/control-characters.md") {
+        pageData.title = "C0 Control Characters: ASCII Control Codes in Terminals"
+        pageData.description =
+          "All 33 ASCII control characters (0x00\u20130x1F, 0x7F) and their terminal behavior. ESC, BS, TAB, LF, CR, BEL \u2014 the bytes that predate escape sequences."
+      }
+      if (rel === "fundamentals/tty-architecture.md") {
+        pageData.title = "TTY Architecture: PTY, Line Discipline, Shell, and Terminal"
+        pageData.description =
+          "How pseudo-terminals connect terminal emulators to shells. The kernel TTY line discipline, PTY master/slave pairs, and why SSH and tmux work."
+      }
+      if (rel === "fundamentals/stty.md") {
+        pageData.title = "stty & Terminal Modes: Raw Mode, Canonical Mode, Signals"
+        pageData.description =
+          "Raw mode vs canonical mode, echo, signal characters, input/output processing flags. How stty controls the kernel TTY line discipline and why TUI apps bypass it."
+      }
+      if (rel === "fundamentals/term-detection.md") {
+        pageData.title = "Terminal Detection: $TERM, DA1, DECRPM, Runtime Probing"
+        pageData.description =
+          "How applications discover terminal features \u2014 $TERM (unreliable), $COLORTERM, DA1, DECRPM mode reports, XTVERSION, and runtime behavioral probing."
+      }
+      if (rel === "fundamentals/security.md") {
+        pageData.title = "Terminal Security: Clipboard, Paste Injection, Escape Attacks"
+        pageData.description =
+          "Terminal attack surfaces \u2014 OSC 52 clipboard exfiltration, OSC 8 hyperlink spoofing, paste injection without bracketed paste, escape sequence injection in logs, and title bar spoofing."
+      }
+      if (rel === "fundamentals/color-fundamentals.md") {
+        pageData.title = "Terminal Color Fundamentals: ANSI 16, 256-Color, Truecolor"
+        pageData.description =
+          "Three generations of terminal color \u2014 ANSI 16 named slots, 256-color indexed cube, 24-bit truecolor hex. SGR vs OSC escape families, the SGR attrs (bold, dim, italic, underline, inverse), and how modern TUIs negotiate tiers."
+      }
+      if (rel === "fundamentals/color-schemes.md") {
+        pageData.title = "Terminal Color Schemes: The 22-Slot User-Configurable Palette"
+        pageData.description =
+          "The 22-slot color scheme every major terminal exposes: 16 ANSI + foreground, background, cursor (\u00d7 2), selection (\u00d7 2). How applications adopt the user's theme via OSC 10/11/4/12/17/19 queries."
+      }
+      if (rel === "fundamentals/color-detection.md") {
+        pageData.title = "Terminal Color Detection: NO_COLOR, COLORTERM, OSC Probes"
+        pageData.description =
+          "The detection stack TUIs use to pick truecolor, 256-color, ANSI 16, or monochrome \u2014 NO_COLOR, COLORTERM, $TERM, OSC 10/11/4 probing, and graceful tier degradation."
+      }
+
+      // Static index pages
+      if (rel === "standards.md") {
+        pageData.title = "Terminal Standards: From VT100 to Kitty"
+        pageData.description =
+          "50 years of terminal protocols \u2014 ECMA-48, VT100, VT220, VT510, xterm, Kitty, OSC, Sixel, and Unicode. History, specs, and feature coverage for each standard."
+      }
+      if (rel === "features.md") {
+        pageData.title = "Terminal Features: How Escape Sequences Work"
+        pageData.description =
+          "Terminal escape sequences \u2014 SGR styling, cursor control, modes, extensions, Unicode. Every feature tested on every major terminal emulator."
+      }
+      if (rel === "multiplexers.md") {
+        pageData.title = "Terminal Multiplexers: tmux, GNU Screen, and the Pass-Through Problem"
+        pageData.description =
+          "How tmux and GNU Screen intercept escape sequences between your terminal and shell. Which features survive, which get dropped, and how to test multiplexer compatibility."
+      }
+      if (rel === "backends.md") {
+        pageData.title = "Parser Backends: Standalone Libraries and App Parser Engines"
+        pageData.description =
+          "Terminal parser backends tested without a GUI \u2014 standalone libraries (xterm.js, vterm.js, vt100.js) and app parser engines (Alacritty, libghostty-vt, Kitty, WezTerm). Escape sequence correctness, independent of rendering."
+      }
+      if (rel === "terminals.md") {
+        pageData.title = "Terminal Emulators: App Terminals, Parser Backends, and Multiplexers"
+        pageData.description =
+          "Every terminal emulator tested by terminfo.dev \u2014 app terminals (Ghostty, Kitty, iTerm2), parser backends (xterm.js, vterm.js), multiplexers (tmux, Screen), and historical terminals (VT100, VT220, xterm)."
+      }
+      if (rel === "os.md") {
+        pageData.title = "Operating System Terminal Support: macOS, Linux, Windows"
+        pageData.description =
+          "Terminal support by operating system. See which terminals are available on macOS, Linux, and Windows, and which scores are app probes, parser probes, inherited engine scores, or reference-only evidence."
+      }
+      if (rel === "glossary.md") {
+        pageData.title = "Terminal Glossary: Acronyms and Technical Terms"
+        pageData.description =
+          "Quick reference for terminal acronyms \u2014 CSI, SGR, OSC, DEC, ECMA-48, and 30+ more. Each term explained with links to detailed feature pages."
+      }
+
+      // Dynamic route pages (titles from params)
+      const params = pageData.params as Record<string, string> | undefined
+      if (params) {
+        if (rel.startsWith("compare/") && params.appPair === "true") {
+          Object.assign(pageData, appComparisonMetadata(params))
+        } else if (rel.startsWith("compare/")) {
+          const multipleSystems = (JSON.parse(params.osBackends ?? "[]") as string[]).length > 2
+          pageData.title = multipleSystems
+            ? `${params.pairTitle} \u2014 Selected Terminal Observations`
+            : `${params.termALabel} ${params.termAVersion} vs ${params.termBLabel} ${params.termBVersion} \u2014 Selected Terminal Observations`
+          if (multipleSystems) {
+            pageData.description = `${params.pairTitle}: selected terminal observations for each operating system, with pairwise differences only where recorded contexts, suites and methods match.`
+          } else if (params.comparableScope !== "true") {
+            pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}) have different or incomplete recorded contexts; inspect their selected observations without a pairwise support claim.`
+          } else if (params.jointConclusive === "0") {
+            pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): no shared features have a recorded Supported or Unsupported result from the same method.`
+          } else {
+            pageData.description = `${params.termALabel} (${params.termAKind}, ${params.termAOs}) and ${params.termBLabel} (${params.termBKind}, ${params.termBOs}): ${params.differ} differences among ${params.jointConclusive} shared features with results from the same method.`
+          }
+        } else if (rel.startsWith("terminals/")) {
+          if (params.historical === "true") {
+            pageData.title = `${params.backendName} (${params.year}) \u2014 Historical Terminal`
+            pageData.description = `${params.backendName}: ${params.significance ?? params.backendDescription ?? "Historical terminal"}`
+          } else if ((JSON.parse(params.osBackends ?? "[]") as string[]).length > 1) {
+            pageData.title = `${params.terminalName} \u2014 Terminal Feature Support`
+            pageData.description = `${params.terminalName} terminal emulator feature support for each operating system. ${params.backendDescription}`
+          } else {
+            pageData.title = `${params.backendName} \u2014 Terminal Feature Support`
+            // #37341 D2: the page's own readout, "S supported · T of N tested", never a percentage. A page with no
+            // selected run has no readout, and its description prints none (no placeholder; @cto f6a09e55).
+            const readout = params.readout ? `: ${params.readout}` : ""
+            pageData.description = `${params.backendName} terminal emulator feature support${readout}. ${params.backendDescription}`
+          }
+        } else if (rel.startsWith("os/")) {
+          pageData.title = `${params.label} Terminal Support \u2014 OS Compatibility Matrix`
+          pageData.description = `${params.label} terminal emulator support: ${params.appCount} app terminals, ${params.measuredAppCount} platform-specific app probes, ${params.parserCount} parser backends, and ${params.gapCount} tracked gaps.`
+        } else if (params.featureName) {
+          pageData.title = `${params.featureName} \u2014 Terminal Support`
+          pageData.description = `Which terminal emulators support ${params.featureName}? Support matrix showing ${params.yesCount} of ${params.totalCount} backends.`
+        } else if (rel.startsWith("framework/")) {
+          pageData.title = `${params.label} \u2014 TUI Framework Terminal Compatibility`
+          pageData.description = `${params.label}: ${params.description} Requires the ${params.baselineLabel} baseline (${params.featureCount} features).`
+        } else if (rel.startsWith("baseline/")) {
+          pageData.title = `${params.label} Baseline \u2014 Terminal Feature Support`
+          pageData.description = `${params.label} Baseline: ${params.tagline}. ${params.featureCount} features \u2014 ${params.description?.slice(0, 120)}...`
+        } else if (params.categoryName) {
+          const type = params.pageType === "tag" ? "Standard" : "Category"
+          pageData.title = `${params.categoryName} \u2014 Terminal Feature ${type}`
+          pageData.description =
+            stripHtml(params.categoryDescription) ||
+            `${params.categoryName}: ${params.featureCount} terminal features compared across backends.`
+        }
+      }
+
+      // --- Step 2: OG meta tags (after title/description are resolved) ---
+      head.push(
+        ["meta", { property: "og:title", content: pageData.title || "Terminfo.dev" }],
+        [
+          "meta",
+          {
+            property: "og:description",
+            content: pageData.description || "Feature support tables for terminal emulators.",
+          },
+        ],
+        ["meta", { property: "og:url", content: canonicalUrl }],
+      )
+
+      // --- Step 3: JSON-LD BreadcrumbList (after title is resolved) ---
+      const segments = cleanPath.split("/").filter(Boolean)
+      if (segments.length > 0) {
+        const breadcrumbItems = [{ "@type": "ListItem", position: 1, name: "Home", item: "https://terminfo.dev/" }]
+        for (let i = 0; i < segments.length; i++) {
+          const path = segments.slice(0, i + 1).join("/")
+          const name = segments[i].replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+          breadcrumbItems.push({
+            "@type": "ListItem",
+            position: i + 2,
+            name: pageData.title && i === segments.length - 1 ? pageData.title : name,
+            item: `https://terminfo.dev/${path}`,
+          })
+        }
+        head.push([
+          "script",
+          { type: "application/ld+json" },
+          JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            itemListElement: breadcrumbItems,
+          }),
+        ])
+      }
+
+      // --- Step 4: TechArticle schema for content pages ---
+      if (segments.length > 0) {
+        const article: Record<string, unknown> = {
+          "@context": "https://schema.org",
+          "@type": "TechArticle",
+          headline: pageData.title || "Terminfo.dev",
+          description: pageData.description || "",
+          url: canonicalUrl,
+          author: {
             "@type": "Person",
             name: "Bj\u00f8rn Stabell",
             url: "https://beorn.codes",
           },
-          license: "https://opensource.org/licenses/MIT",
-        }),
-      ])
-    }
-  },
+          publisher: {
+            "@type": "Organization",
+            name: "Terminfo.dev",
+            url: "https://terminfo.dev",
+          },
+        }
+        if (pageData.lastUpdated) {
+          const isoDate = new Date(pageData.lastUpdated).toISOString()
+          article.dateModified = isoDate
+          article.datePublished = isoDate
+        }
+        head.push(["script", { type: "application/ld+json" }, JSON.stringify(article)])
+      }
 
-  themeConfig: {
-    search: {
-      provider: "local",
+      // --- Step 5: Dataset schema on homepage ---
+      if (rel === "index.md") {
+        head.push([
+          "script",
+          { type: "application/ld+json" },
+          JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Dataset",
+            name: "Terminal Feature Database",
+            description:
+              "Measured terminal feature results with evidence and method details across terminal emulators and parser backends.",
+            url: "https://terminfo.dev",
+            creator: {
+              "@type": "Person",
+              name: "Bj\u00f8rn Stabell",
+              url: "https://beorn.codes",
+            },
+            license: "https://opensource.org/licenses/MIT",
+          }),
+        ])
+      }
     },
-    logo: "/logo.svg",
-    nav: [
-      { text: "How it works", link: "/how-it-works/" },
-      { text: "Matrix", link: "/" },
-      {
-        text: "Features",
-        items: [
-          { text: "All Features", link: "/features" },
-          ...sortedCategories.map((cat) => ({
-            text: categoryLabels[cat] ?? cat.charAt(0).toUpperCase() + cat.slice(1),
-            link: `/${cat}`,
-          })),
-          { text: "Baselines", items: baselineItems },
-        ],
-      },
-      {
-        text: "Standards",
-        items: [
-          { text: "All Standards", link: "/standards" },
-          ...sortedTags.map((tag) => ({
-            text: tagLabels[tag] ?? tag,
-            link: `/${tag}`,
-          })),
-        ],
-      },
-      {
-        text: "Terminals",
-        items: [
-          { text: "All Terminals", link: "/terminals" },
-          { text: "Compare Terminals", link: "/compare" },
-          { text: "App Terminals", items: termAppTerminals },
-          { text: "Parser Backends", link: "/backends", items: termLibraries },
-          { text: "Multiplexers", link: "/multiplexers", items: termMultiplexers },
-          { text: "Historical", items: historicalTerminals.map(({ text, link }) => ({ text, link })) },
-        ],
-      },
-      {
-        text: "OS",
-        items: [{ text: "Overview", link: "/os" }, ...platformItems],
-      },
-      {
-        text: "Fundamentals",
-        items: [
-          { text: "Overview", link: "/fundamentals" },
-          { text: "Control Characters", link: "/fundamentals/control-characters" },
-          { text: "TTY Architecture", link: "/fundamentals/tty-architecture" },
-          { text: "Terminal Modes & stty", link: "/fundamentals/stty" },
-          { text: "Terminal Detection", link: "/fundamentals/term-detection" },
-          { text: "Color Fundamentals", link: "/fundamentals/color-fundamentals" },
-          { text: "Color Schemes", link: "/fundamentals/color-schemes" },
-          { text: "Color Detection", link: "/fundamentals/color-detection" },
-          { text: "Terminal Security", link: "/fundamentals/security" },
-        ],
-      },
-      {
-        text: "About",
-        items: [
-          { text: "About Terminfo.dev", link: "/about" },
-          { text: "Changelog", link: "/changelog" },
-          { text: "API", link: "/api" },
-          { text: "Glossary", link: "/glossary" },
-        ],
-      },
-    ],
 
-    // Sidebar on all pages except home (home uses layout: home, which hides sidebar)
-    sidebar,
+    themeConfig: {
+      search: {
+        provider: "local",
+      },
+      logo: "/logo.svg",
+      nav: [
+        { text: "How it works", link: "/how-it-works/" },
+        { text: "Matrix", link: "/" },
+        {
+          text: "Features",
+          items: [
+            { text: "All Features", link: "/features" },
+            ...sortedCategories.map((cat) => ({
+              text: categoryLabels[cat] ?? cat.charAt(0).toUpperCase() + cat.slice(1),
+              link: `/${cat}`,
+            })),
+            { text: "Baselines", items: baselineItems },
+          ],
+        },
+        {
+          text: "Standards",
+          items: [
+            { text: "All Standards", link: "/standards" },
+            ...sortedTags.map((tag) => ({
+              text: tagLabels[tag] ?? tag,
+              link: `/${tag}`,
+            })),
+          ],
+        },
+        {
+          text: "Terminals",
+          items: [
+            { text: "All Terminals", link: "/terminals" },
+            { text: "Compare Terminals", link: "/compare" },
+            { text: "App Terminals", items: termAppTerminals },
+            { text: "Parser Backends", link: "/backends", items: termLibraries },
+            { text: "Multiplexers", link: "/multiplexers", items: termMultiplexers },
+            { text: "Historical", items: historicalTerminals.map(({ text, link }) => ({ text, link })) },
+          ],
+        },
+        {
+          text: "OS",
+          items: [{ text: "Overview", link: "/os" }, ...platformItems],
+        },
+        {
+          text: "Fundamentals",
+          items: [
+            { text: "Overview", link: "/fundamentals" },
+            { text: "Control Characters", link: "/fundamentals/control-characters" },
+            { text: "TTY Architecture", link: "/fundamentals/tty-architecture" },
+            { text: "Terminal Modes & stty", link: "/fundamentals/stty" },
+            { text: "Terminal Detection", link: "/fundamentals/term-detection" },
+            { text: "Color Fundamentals", link: "/fundamentals/color-fundamentals" },
+            { text: "Color Schemes", link: "/fundamentals/color-schemes" },
+            { text: "Color Detection", link: "/fundamentals/color-detection" },
+            { text: "Terminal Security", link: "/fundamentals/security" },
+          ],
+        },
+        {
+          text: "About",
+          items: [
+            { text: "About Terminfo.dev", link: "/about" },
+            { text: "Changelog", link: "/changelog" },
+            { text: "API", link: "/api" },
+            { text: "Glossary", link: "/glossary" },
+          ],
+        },
+      ],
 
-    footer: {
-      message:
-        'Powered by <a href="https://termless.dev">Termless</a> · Built with <a href="https://silvery.dev">Silvery</a> · <a href="https://beorn.codes/flexily">Flexily</a>' +
-        `<br><a href="/build.json">${buildStamp(buildMetadata)}</a>`,
-      copyright: 'Built by <a href="https://beorn.codes">Bjørn Stabell</a>',
+      // Sidebar on all pages except home (home uses layout: home, which hides sidebar)
+      sidebar,
+
+      footer: {
+        message:
+          'Powered by <a href="https://termless.dev">Termless</a> · Built with <a href="https://silvery.dev">Silvery</a> · <a href="https://beorn.codes/flexily">Flexily</a>' +
+          `<br><a href="/build.json">${buildStamp(buildMetadata)}</a>`,
+        copyright: 'Built by <a href="https://beorn.codes">Bjørn Stabell</a>',
+      },
     },
-  },
 
-  buildEnd(siteConfig) {
-    // Build verification must not rewrite tracked docs/public artifacts.
-    // Standalone `bun scripts/generate-api.ts` refreshes source-public
-    // snapshots; VitePress build owns the ignored deploy artifact.
-    const { dataPath } = generateApi(siteConfig.outDir)
-    console.log(`[API] Generated ${dataPath}`)
-    const redirectsPath = join(siteConfig.outDir, "_redirects")
-    const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
-    writeFileSync(redirectsPath, [redirects, ...comparisonRedirects(loadProbes())].join("\n") + "\n")
-    const whSrc = siteWorkingHistoryPath(join(docsDir, ".."))
-    if (existsSync(whSrc)) {
-      const whDest = join(siteConfig.outDir, "assets", "working-history.json")
-      mkdirSync(dirname(whDest), { recursive: true })
-      copyFileSync(whSrc, whDest)
-      console.log(`[Assets] Emitted lazy ${whDest}`)
-    }
-    const metadataJson =
-      JSON.stringify({ ...buildMetadata, ...(workingRun && { workingRun: workingRunStamp(workingRun) }) }, null, 2) +
-      "\n"
-    writeFileSync(join(siteConfig.outDir, "build.json"), metadataJson)
-    console.log(`[Build] Source ${buildMetadata.sourceCommit.slice(0, 10)} · ${buildMetadata.context}`)
-  },
-})
+    async buildEnd(siteConfig) {
+      // Build verification must not rewrite tracked docs/public artifacts.
+      // Standalone `bun scripts/generate-api.ts` refreshes source-public
+      // snapshots; VitePress build owns the ignored deploy artifact.
+      const { dataPath } = await generateApi(siteConfig.outDir)
+      console.log(`[API] Generated ${dataPath}`)
+      const redirectsPath = join(siteConfig.outDir, "_redirects")
+      const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
+      writeFileSync(redirectsPath, [redirects, ...comparisonRedirects(await loadProbes())].join("\n") + "\n")
+      const whSrc = siteWorkingHistoryPath(join(docsDir, ".."))
+      if (existsSync(whSrc)) {
+        const whDest = join(siteConfig.outDir, "assets", "working-history.json")
+        mkdirSync(dirname(whDest), { recursive: true })
+        copyFileSync(whSrc, whDest)
+        console.log(`[Assets] Emitted lazy ${whDest}`)
+      }
+      const metadataJson =
+        JSON.stringify({ ...buildMetadata, ...(workingRun && { workingRun: workingRunStamp(workingRun) }) }, null, 2) +
+        "\n"
+      writeFileSync(join(siteConfig.outDir, "build.json"), metadataJson)
+      console.log(`[Build] Source ${buildMetadata.sourceCommit.slice(0, 10)} · ${buildMetadata.context}`)
+    },
+  })
+}

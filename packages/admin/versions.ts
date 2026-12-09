@@ -1,12 +1,14 @@
 /** Executable probe suite identity, source environment, and version catalog. */
 
-import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs"
 import { createHash } from "node:crypto"
-import { dirname, join } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
+import { isBuiltin } from "node:module"
 import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
 import { loadFeatures, loadFeatureEntryHashes } from "@terminfo/catalog"
 import { ALL_PROBES, TEXT_QUALIFICATION_SPEC, type ProbeSuiteManifest } from "@terminfo/probe-defs"
+import { PROBE_DIGESTS_KEY, readProbeDigests, type ProbeDigest } from "@terminfo/run-parser"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(__dirname, "..", "..")
@@ -51,6 +53,8 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/probes/window-basis-table.ts",
   "packages/terminfo.dev/src/probes/window-basis-writes.ts",
   "packages/terminfo.dev/src/probes/unified.ts",
+  // #39690: the collector writes collector.rowTiming through this one serializer, so it is in the capture closure.
+  "packages/run-parser/src/harness-records.ts",
   "packages/terminfo.dev/src/tty.ts",
   "packages/terminfo.dev/src/clipboard-config.ts",
   "packages/terminfo.dev/src/darwin-clipboard.ts",
@@ -88,6 +92,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/capture-core.ts",
   "packages/terminfo.dev/src/pre-paint-meter.ts",
   "packages/terminfo.dev/src/darwin-capture.ts",
+  "packages/terminfo.dev/src/windows-capture.ts",
   "packages/terminfo.dev/src/darwin-kernel-exec.ts",
   "packages/terminfo.dev/src/darwin-terminal-text.ts",
   "packages/terminfo.dev/src/single-cell.ts",
@@ -230,9 +235,21 @@ export function probeSuiteSnapshot(repoRoot: string = REPO_ROOT): ProbeSuiteSnap
 /**
  * The factual suite manifest derived from the executable source and catalogue.
  */
-export function derivedSuiteManifest(
+export async function derivedSuiteManifest(
   snapshot: ProbeSuiteSnapshot = probeSuiteSnapshot(),
-): ProbeSuiteManifest & { schemaVersion: 4 } {
+  repoRoot: string = REPO_ROOT,
+): Promise<ProbeSuiteManifest & { schemaVersion: 4 }> {
+  const recorded = async (kind: "term" | "mux") => {
+    const digests = await probeDigests(repoRoot, kind)
+    const byProbe: Record<string, string> = {}
+    for (const id of snapshot.probes[kind]) {
+      const digest = digests.get(id)
+      if (!digest) throw new Error(`probeExecution.${kind}: no source digest for applicable probe ${id}`)
+      byProbe[id] = digest.execution
+    }
+    return { state: "recorded" as const, byProbe }
+  }
+  const [term, mux] = await Promise.all([recorded("term"), recorded("mux")])
   return {
     schemaVersion: 4,
     probeHash: snapshot.probeHash,
@@ -240,6 +257,18 @@ export function derivedSuiteManifest(
     probes: snapshot.probes,
     catalogIds: [...snapshot.catalogIds],
     catalogEntrySha256: { ...snapshot.catalogEntrySha256 },
+    probeExecution: {
+      version: 1,
+      sha256: {
+        term,
+        mux,
+        lib: {
+          state: "unknown",
+          reason: "Library execution reaches unaccounted resvg/canvas optional native resources",
+          evidence: "packages/probe-defs/README.md#per-probe-source-and-runtime-comparisons",
+        },
+      },
+    },
     ...(snapshot.textClaims === undefined ? {} : { textClaims: snapshot.textClaims }),
     ...(snapshot.textQualification === undefined ? {} : { textQualification: snapshot.textQualification }),
   }
@@ -307,4 +336,189 @@ export function loadVersionsCatalog(): VersionsCatalog {
     throw new Error(`Versions catalog not found: ${VERSIONS_PATH}`)
   }
   return JSON.parse(readFileSync(VERSIONS_PATH, "utf-8")) as VersionsCatalog
+}
+
+/**
+ * One native graph owns new execution facts (#33589). Family closures deliberately remain conservative;
+ * legacy own-definition hashes keep their algorithm for the separate instrument-limit hold policy.
+ */
+export async function probeDigests(
+  repoRoot: string = REPO_ROOT,
+  kind: "term" | "lib" | "mux" = "term",
+): Promise<Map<string, Required<ProbeDigest>>> {
+  const src = join(repoRoot, "packages/probe-defs/src")
+  const registry = join(src, "index.ts")
+  const native = join(repoRoot, "packages/terminfo.dev/src/serve.ts")
+  const headless = join(repoRoot, "packages/probes/collect-headless.ts")
+  const collector = kind === "lib" ? headless : native
+  const { ALL_PROBES: probes, PROBE_FAMILIES: families } = (await import(
+    registry
+  )) as typeof import("@terminfo/probe-defs")
+  const {
+    success,
+    metafile: graph,
+    logs,
+  } = await Bun.build({
+    entrypoints: [registry, collector],
+    root: repoRoot,
+    target: "bun",
+    format: "esm",
+    metafile: true,
+    // Retain dependencies of unused exports too: Bun otherwise lists their edges without input rows.
+    treeShaking: false,
+    jsx: { runtime: "automatic", development: false },
+  })
+  if (!success || !graph) {
+    throw new Error(`probeDigests: native graph failed: ${logs.map((log) => log.message).join("; ") || "no metafile"}`)
+  }
+  // Only the graph is needed. Bun's generated artifacts retain native compiler memory outside its JS heap:
+  // ten repeated declarations peaked at 2.23 GB before collection, versus 253 MB with artifacts released.
+  Bun.gc(true)
+  // Metafile names are relative to the build process, not its entrypoint or root option.
+  const inputs = new Map(Object.entries(graph.inputs).map(([path, input]) => [realpathSync(resolve(path)), input]))
+  const registryPath = realpathSync(registry)
+  const definingFile = new Map<string, string>()
+  const familyPaths = new Set<string>()
+  for (const family of families) {
+    const path = realpathSync(join(src, family.module))
+    if (!inputs.has(path)) throw new Error(`probeDigests: declaring module absent from native graph: ${path}`)
+    familyPaths.add(path)
+    for (const probe of family.probes) {
+      if (definingFile.has(probe.id)) throw new Error(`probeDigests: duplicate registration: ${probe.id}`)
+      definingFile.set(probe.id, path)
+    }
+  }
+  // Canonical package names, not checkout or node_modules layout, identify resolved files.
+  const files = new Map<string, { name: string; digest: string; packagePaths: string[] }>()
+  const source = (path: string) => {
+    const known = files.get(path)
+    if (known) return known
+    let directory = dirname(path)
+    const packagePaths: string[] = []
+    let pkg: Record<string, unknown> & { name: string }
+    while (true) {
+      const packagePath = join(directory, "package.json")
+      if (existsSync(packagePath)) {
+        const value: unknown = JSON.parse(readFileSync(packagePath, "utf8"))
+        if (!isRecord(value)) throw new Error(`probeDigests: invalid package metadata: ${packagePath}`)
+        packagePaths.push(packagePath)
+        if (typeof value.name === "string" && value.name.length > 0) {
+          pkg = { ...value, name: value.name }
+          break
+        }
+        if (value.name !== undefined) throw new Error(`probeDigests: invalid package name: ${packagePath}`)
+        // Nested {type: commonjs} scopes have no name; retain them under the named owning package.
+      }
+      const parent = dirname(directory)
+      if (parent === directory) throw new Error(`probeDigests: resolved input has no package identity: ${path}`)
+      directory = parent
+    }
+    const value = {
+      name: `${pkg.name}@${typeof pkg.version === "string" ? pkg.version : "workspace"}/${relative(directory, path).split("\\").join("/")}`,
+      digest: createHash("sha256").update(readFileSync(path)).digest("hex"),
+      packagePaths,
+    }
+    files.set(path, value)
+    return value
+  }
+  const registryName = source(registryPath).name
+  const familyNames = new Set([...familyPaths].map((path) => source(path).name))
+  const closureOf = (entry: string, common = false): Set<string> => {
+    const seen = new Set<string>()
+    const pending = [realpathSync(entry)]
+    for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+      if (seen.has(path)) continue
+      const input = inputs.get(path)
+      if (!input) throw new Error(`probeDigests: native graph has no input: ${path}`)
+      seen.add(path)
+      for (const edge of input.imports) {
+        // Bun's injected bun:wrap has no input row and is not always marked external.
+        if (isBuiltin(edge.path) || edge.path === "bun" || edge.path.startsWith("bun:")) continue
+        if (edge.external) {
+          throw new Error(`probeDigests: unaccounted external ${edge.path} imported by ${path}`)
+        }
+        const dependency = realpathSync(resolve(edge.path))
+        // A collector's barrel import must not make every unrelated family a common input.
+        // A second registry/barrel must declare the same cut here, or its families become common inputs.
+        if (common && source(path).name === registryName && familyNames.has(source(dependency).name)) continue
+        pending.push(dependency)
+      }
+    }
+    return seen
+  }
+  const hashFiles = (paths: Iterable<string>): string => {
+    const named = new Map<string, string>()
+    for (const path of paths) {
+      for (const item of [source(path), ...source(path).packagePaths.map(source)]) {
+        const previous = named.get(item.name)
+        if (previous !== undefined && previous !== item.digest) {
+          throw new Error(`probeDigests: conflicting resolved bytes for ${item.name}`)
+        }
+        named.set(item.name, item.digest)
+      }
+    }
+    return createHash("sha256")
+      .update(JSON.stringify([...named].sort(([a], [b]) => a.localeCompare(b))))
+      .digest("hex")
+  }
+  const common = closureOf(collector, true)
+  for (const path of closureOf(registry, true)) common.add(path)
+  // This family also owns the aggregate's withD2LibraryObservation wrapper. Until that owner is split,
+  // its full closure is shared; skipping it would miss changes to captured declaration tables.
+  for (const path of closureOf(join(src, "extensions.ts"))) common.add(path)
+  // Reuse the existing collector resource declaration for non-module inputs invisible to Bun's graph.
+  for (const path of ADAPTER_SOURCE_PATHS.filter((path) => !/\.[cm]?[jt]sx?$/.test(path))) {
+    common.add(realpathSync(join(repoRoot, path)))
+  }
+  const commonHash = hashFiles(common)
+  const closureHashes = new Map<string, string>()
+  const digests = new Map<string, Required<ProbeDigest>>()
+  for (const probe of probes) {
+    const file = definingFile.get(probe.id)
+    if (file === undefined) throw new Error(`probeDigests: unregistered probe: ${probe.id}`)
+    if (digests.has(probe.id)) throw new Error(`probeDigests: duplicate ALL_PROBES id: ${probe.id}`)
+    const declared = JSON.stringify(probe, (_key, value: unknown) => (typeof value === "function" ? undefined : value))
+    const own = JSON.stringify(probe, (_key, value: unknown) =>
+      typeof value === "function" ? `fn:${String(value)}` : value,
+    )
+    let familyHash = closureHashes.get(file)
+    if (familyHash === undefined) {
+      familyHash = hashFiles(closureOf(file))
+      closureHashes.set(file, familyHash)
+    }
+    const closure = createHash("sha256")
+      .update(JSON.stringify([2, familyHash, declared]))
+      .digest("hex")
+    digests.set(probe.id, {
+      own: createHash("sha256").update(own).digest("hex").slice(0, 16),
+      closure,
+      closureVersion: 2,
+      execution: createHash("sha256")
+        .update(JSON.stringify([1, kind, closure, commonHash]))
+        .digest("hex"),
+    })
+  }
+  if (digests.size !== definingFile.size) throw new Error("probeDigests: registered probes missing from ALL_PROBES")
+  return digests
+}
+
+/** The build embeds source-derived function hashes; bundling must never rehash rewritten function text. */
+declare const __TERMINFO_BUNDLED_PROBE_DIGESTS__: Record<"term" | "mux", string>
+
+export async function collectorProbeDigests(
+  repoRoot: string = REPO_ROOT,
+  kind: "term" | "lib" | "mux" = "term",
+): Promise<Map<string, Required<ProbeDigest>>> {
+  if (typeof __TERMINFO_BUNDLED_PROBE_DIGESTS__ === "undefined") return probeDigests(repoRoot, kind)
+  if (kind === "lib") throw new Error("Compiled native collector cannot execute a library run")
+  const record = readProbeDigests({ [PROBE_DIGESTS_KEY]: __TERMINFO_BUNDLED_PROBE_DIGESTS__[kind] })
+  if (!record) throw new Error("Compiled collector has no source probe digests")
+  const digests = new Map<string, Required<ProbeDigest>>()
+  for (const [id, digest] of record) {
+    if (digest.own === undefined || digest.execution === undefined || digest.closureVersion !== 2) {
+      throw new Error(`Compiled collector lacks v3 execution identity for ${id}`)
+    }
+    digests.set(id, { own: digest.own, closure: digest.closure, closureVersion: 2, execution: digest.execution })
+  }
+  return digests
 }

@@ -71,9 +71,9 @@ function catalogIdsInDisplayOrder(): string[] {
   return ids
 }
 
-export function loadFullProjectData(): FullProjectData {
+export async function loadFullProjectData(): Promise<FullProjectData> {
   const requiredSuiteId = probeHash()
-  const projection = loadCurrentResults(contentDir).projection
+  const projection = (await loadCurrentResults(contentDir)).projection
   const candidates: ContextCandidate[] = Object.entries(projection.contexts).flatMap(([key, selected]) => {
     const candidate = candidateFromSelected(key, selected, statesFor(projection, key), projection)
     return candidate ? [candidate] : []
@@ -103,7 +103,7 @@ export function loadFullProjectData(): FullProjectData {
       observation.reason = context.featureResults[observation.id]?.reason ?? null
     }
   }
-  const working = siteWorkingView(contentDir)
+  const working = await siteWorkingView(contentDir)
   return {
     mode: "development",
     suiteId: requiredSuiteId,
@@ -123,7 +123,7 @@ export function loadFullProjectData(): FullProjectData {
 }
 
 export default {
-  load(): FullProjectData {
+  async load(): Promise<FullProjectData> {
     return loadFullProjectData()
   },
 }

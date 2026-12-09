@@ -6,8 +6,14 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { derivedSuiteManifest, probeSuiteSnapshot, uncommittedCollectorDirt } from "../packages/admin/versions.ts"
+import {
+  derivedSuiteManifest,
+  probeDigests,
+  probeSuiteSnapshot,
+  uncommittedCollectorDirt,
+} from "../packages/admin/versions.ts"
 import { verifySuiteManifest } from "../packages/admin/suite-manifest.ts"
+import { probeDigestsReply } from "../packages/run-parser/src/harness-records.ts"
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -17,8 +23,8 @@ async function main(): Promise<void> {
   if (dirty) throw new Error(`Cannot bundle an uncommitted CLI collector:\n${dirty}`)
   const manifestPath = join(ROOT, "content", "suites", `${snapshot.probeHash}.json`)
   const manifest = existsSync(manifestPath)
-    ? verifySuiteManifest(manifestPath, snapshot)
-    : derivedSuiteManifest(snapshot)
+    ? await verifySuiteManifest(manifestPath, snapshot, undefined, ROOT)
+    : await derivedSuiteManifest(snapshot, ROOT)
   const collectorRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
   const proto = readFileSync(join(ROOT, "packages/terminfo.dev/src/iterm2-api.proto"))
   const lock = Bun.JSONC.parse(readFileSync(join(ROOT, "bun.lock"), "utf8")) as {
@@ -38,6 +44,10 @@ async function main(): Promise<void> {
     codec: dependency("protobufjs"),
     websocket: dependency("ws"),
   }
+  const probeDigestRecords = {
+    term: probeDigestsReply(await probeDigests(ROOT, "term")),
+    mux: probeDigestsReply(await probeDigests(ROOT, "mux")),
+  }
   const result = await Bun.build({
     entrypoints: [join(ROOT, "packages", "terminfo.dev", "src", "index.tsx")],
     target: "bun",
@@ -50,6 +60,7 @@ async function main(): Promise<void> {
     jsx: { runtime: "automatic", development: false },
     define: {
       __TERMINFO_BUNDLED_SUITE__: JSON.stringify({ manifest, collectorRevision }),
+      __TERMINFO_BUNDLED_PROBE_DIGESTS__: JSON.stringify(probeDigestRecords),
       __TERMINFO_ITERM_PROTO__: JSON.stringify(proto.toString("utf8")),
     },
   })

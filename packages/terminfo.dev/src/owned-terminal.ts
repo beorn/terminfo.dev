@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
   closeSync,
   constants,
@@ -87,7 +87,13 @@ import {
   type TextQualificationRecipe,
   type ViewportStep,
 } from "@terminfo/probe-defs"
-import { readWindowsConsoleGeometry, readWindowsConsoleIdentity, writeConsoleCellsRaw } from "./windows-console-ffi.ts"
+import {
+  readConsoleTitle,
+  readWindowsConsoleGeometry,
+  readWindowsConsoleIdentity,
+  writeConsoleCellsRaw,
+  writeConsoleTitle,
+} from "./windows-console-ffi.ts"
 import {
   consoleBufferOwner,
   consoleHostFromTable,
@@ -144,7 +150,12 @@ import {
   readWindowsTerminalRows,
   readWindowsTerminalText,
 } from "./windows-terminal-text.ts"
-import { readWindowsWezTermRows, readWindowsWezTermText } from "./windows-wezterm-text.ts"
+import {
+  fenceWezTermText,
+  paneTitleForFence,
+  readWindowsWezTermRows,
+  readWindowsWezTermText,
+} from "./windows-wezterm-text.ts"
 import {
   hostedWezTermPrerequisites,
   hostedWezTermOwnerProof,
@@ -1509,11 +1520,13 @@ function darwinHostedOutput(out: NodeJS.WriteStream): DarwinBinding {
 }
 
 /** Hosted Windows console bind. There is no fd device to compare on Windows - the collector's own
- * CONOUT$ stream IS the console - so the bind is (a) this is the collector's own controlling output
- * stream and (b) the console window handle the geometry read is checked against. */
+ * CONOUT$ stream or inherited TTY stdout IS the console - so the bind is (a) this is the
+ * collector's own controlling output stream and (b) the console window handle the geometry read
+ * is checked against. */
 function windowsHostedOutput(out: NodeJS.WriteStream, consoleIdentity: string): WindowsBinding {
   if (process.platform !== "win32") throw new Error("Owned Windows hosted terminal requires Windows")
-  if (!wasCollectorOpenedControllingTTY(out)) {
+  const isInheritedConsoleStdout = out === process.stdout && process.stdout.isTTY === true
+  if (!wasCollectorOpenedControllingTTY(out) && !isInheritedConsoleStdout) {
     throw new Error("Owned Windows hosted terminal requires the collector's own CONOUT$ output stream")
   }
   return { platform: "windows", consoleIdentity }
@@ -3387,7 +3400,6 @@ export async function createOwnedTerminal(options: {
         }
         return readBoundGeometry(readCurrentOutputBinding(), windowsKernel)
       },
-      ...(hostedWindowsApp?.id === "alacritty" && { readCells: readConsoleHostCells }),
       ...(wezTermExecutable !== undefined && {
         textRecipe: "wezterm-windows-text-cells-v1" as const,
         async readCells(): Promise<TerminalTextRead> {
@@ -3397,10 +3409,34 @@ export async function createOwnedTerminal(options: {
           if (geometry.status !== "measured") {
             return { status: "refused", reason: `WezTerm owned text needs a measured grid: ${geometry.diagnostic}` }
           }
+          // #41648: the CSI 6n barrier proves only that ConPTY's console host has the writes; this fence proves
+          // WezTerm's own model has drawn them, and refuses the read by name when it cannot.
+          const pane = process.env.WEZTERM_PANE
+          const socket = process.env.WEZTERM_UNIX_SOCKET
+          if (!socket || !pane || !/^\d+$/.test(pane)) {
+            return {
+              status: "refused",
+              reason: "WezTerm owned child has no explicit WEZTERM_UNIX_SOCKET and numeric WEZTERM_PANE",
+            }
+          }
+          const fenced = await fenceWezTermText({
+            pane,
+            readConsoleTitle: () => readConsoleTitle(windowsKernel),
+            writeConsoleTitle: (title) => writeConsoleTitle(title, windowsKernel),
+            readPaneTitle: (timeoutMs) =>
+              paneTitleForFence(
+                { pane, socket },
+                readOwnedWezTermPane({ executable: wezTermExecutable, pane, socket, timeoutMs }),
+              ),
+            nonce: () => randomUUID(),
+            now: () => Date.now(),
+            pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          })
+          if (fenced.status === "refused") return fenced
           return readWindowsWezTermText({
             executable: wezTermExecutable,
-            pane: process.env.WEZTERM_PANE,
-            socket: process.env.WEZTERM_UNIX_SOCKET,
+            pane,
+            socket,
             cols: geometry.cols,
             rows: geometry.rows,
           })

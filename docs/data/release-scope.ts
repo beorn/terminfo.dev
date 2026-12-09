@@ -131,16 +131,18 @@ export function staleCaption(measuredAt: string): string {
 export type SuiteRelation = "tree" | "older" | "partial"
 
 /**
- * A run measured on the live tree suite is current; "older" and "partial" are
- * stale. This is the ONE staleness fact — never re-derive it by re-parsing the display label.
+ * Whole-suite provenance used when selecting a context. A cell's source comparison is
+ * separate: an older suite can retain an unchanged probe, and absent execution facts stay unknown.
  */
 export function isStaleRelation(relation: SuiteRelation): boolean {
   return relation === "older" || relation === "partial"
 }
 
-/** A context remains current when any original evidence source is current; safe for site clients. */
-export function hasCurrentSource(sources: readonly { suiteRelation: SuiteRelation }[]): boolean {
-  return sources.some((source) => !isStaleRelation(source.suiteRelation))
+/** A context has current source when a published cell proves it; missing facts never imply current. */
+export function hasCurrentSource(
+  cells: readonly { sourceComparison?: { state: "current" | "changed" | "unknown" } }[],
+): boolean {
+  return cells.some((cell) => cell.sourceComparison?.state === "current")
 }
 
 /**

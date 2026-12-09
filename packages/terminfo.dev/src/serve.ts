@@ -85,6 +85,8 @@ import {
 } from "./probes/unified.ts"
 import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
 import { createDarwinCapture, type DarwinInstallCensus } from "./darwin-capture.ts"
+import { createWindowsCapture } from "./windows-capture.ts"
+import { encodeRgbaPng } from "./png-decode.ts"
 import {
   calibrateCaptureOrigin,
   type AlternateScreenWitness,
@@ -128,8 +130,22 @@ import type { ConsoleCellRead } from "./windows-console-cells.ts"
 import { installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
-import { parseJsonStrict, parseOuterApp, parseRunProvenance, parseSubject } from "@terminfo/run-parser"
-import { derivedSuiteManifest, probeSuiteSnapshot, uncommittedCollectorDirt } from "../../admin/versions.ts"
+import {
+  PROBE_DIGESTS_KEY,
+  COLLECTOR_RUNTIME_KEY,
+  collectorRuntimeReply,
+  parseJsonStrict,
+  parseOuterApp,
+  parseRunProvenance,
+  parseSubject,
+  probeDigestsReply,
+} from "@terminfo/run-parser"
+import {
+  collectorProbeDigests,
+  derivedSuiteManifest,
+  probeSuiteSnapshot,
+  uncommittedCollectorDirt,
+} from "../../admin/versions.ts"
 
 /**
  * Unwrap a `paint-outside-grid` calibration refusal even when `finally` wrapped it inside a
@@ -496,10 +512,10 @@ export function getCliSuiteProbeHash(): string {
   return probeSuiteSnapshot(SOURCE_ROOT).probeHash
 }
 
-export function getTrustedSuiteReceipt(): {
+export async function getTrustedSuiteReceipt(): Promise<{
   manifest: ProbeSuiteManifest & { schemaVersion: 4 }
   collectorRevision: string
-} {
+}> {
   if (bundledSuite) {
     const { manifest, collectorRevision } = bundledSuite
     if (!/^[0-9a-f]{12}$/.test(manifest.probeHash) || !/^[0-9a-f]{40}$/.test(collectorRevision)) {
@@ -528,7 +544,7 @@ export function getTrustedSuiteReceipt(): {
   const manifestPath = join(SOURCE_ROOT, "content", "suites", `${probeHash}.json`)
   const manifest: ProbeSuiteManifest = existsSync(manifestPath)
     ? (JSON.parse(readFileSync(manifestPath, "utf8")) as ProbeSuiteManifest)
-    : derivedSuiteManifest(snapshot)
+    : await derivedSuiteManifest(snapshot, SOURCE_ROOT)
   assertLoadedAppSuite(manifest, probeHash, existsSync(manifestPath) ? manifestPath : "derived source suite")
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: SOURCE_ROOT, encoding: "utf8" }).trim()
   if (revision !== sourceRevision) throw new Error(`Collector revision differs from TERMINFO_SOURCE_REVISION`)
@@ -752,7 +768,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   const out = options.out ?? process.stdout
   const captureRunId = resolveCaptureRunId(options)
   if (!/^[a-zA-Z0-9._-]+$/.test(captureRunId)) throw new Error("Unsafe capture runId")
-  const { manifest, collectorRevision: sourceRevision } = getTrustedSuiteReceipt()
+  const { manifest, collectorRevision: sourceRevision } = await getTrustedSuiteReceipt()
   const draft = initializeRunDraft({
     source: { kind: "live" },
     runId: captureRunId,
@@ -766,6 +782,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
   })
   let selectedIds = [...(options.ids ?? manifest.probes.term)]
   recordCollectorSelection(draft, selectedIds)
+  draft.rawReplies[COLLECTOR_RUNTIME_KEY] = collectorRuntimeReply()
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })
   writeFileSync(draftPath, `${JSON.stringify(draft)}\n`, { flag: "wx", mode: 0o600 })
@@ -779,6 +796,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     if (serialized.length >= 4 * 1024 * 1024 && typeof Bun !== "undefined") Bun.gc(true)
   }
   if (options.ids?.length === 0) {
+    // No subject is captured on an empty selection, so its identity binds to the intended kind; the draft still
+    // retains the source-derived digests that build-cli's composed-tree check compares across bundle and source.
+    const digests = await collectorProbeDigests(SOURCE_ROOT, options.intendedSubject?.kind ?? "term")
+    draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
     recordCollectorAttempt(draft, { ids: selectedIds, result: "empty" })
     checkpoint()
     return draft
@@ -867,6 +888,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         )
       : undefined
     if (muxSubject && !outerApp?.provenance) throw new Error("Mux runtime provenance lacks outer app provenance")
+    // Bind execution to the captured subject, which daemon callers learn from provenance.
+    // Source and compiled collectors retain these facts before any probe callback.
+    const digests = await collectorProbeDigests(SOURCE_ROOT, muxSubject ? "mux" : "term")
+    draft.rawReplies[PROBE_DIGESTS_KEY] = probeDigestsReply(digests)
     const colourControl =
       muxSubject && outerApp?.provenance
         ? {
@@ -1083,7 +1108,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     ) => {
       // Preflight installs pixels later; preserve the hosted observer's retained text preparation.
       const prepareTextCapture = prepareCapture
-      const platform = process.platform === "linux" ? "Linux" : "Darwin"
+      const platform = process.platform === "linux" ? "Linux" : process.platform === "win32" ? "Windows" : "Darwin"
       let textOrigin: Awaited<ReturnType<typeof calibrateCaptureOrigin>> | undefined
       /**
        * #34932 (@cto 34932-reverse-seam-ruling-2325 item 3): the reverse screen paint the CURRENT origin's calibration witnessed. Its
@@ -1304,8 +1329,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             try {
               mkdirSync(captureDirectory, { recursive: true, mode: 0o700 })
               const deadline = Date.now() + DEFAULT_TIMEOUT_MS
-              const before = await encodeFramePng(frames.before, deadline)
-              const after = await encodeFramePng(frames.after, deadline)
+              const before =
+                process.platform === "win32"
+                  ? encodeRgbaPng(frames.before)
+                  : await encodeFramePng(frames.before, deadline)
+              const after =
+                process.platform === "win32"
+                  ? encodeRgbaPng(frames.after)
+                  : await encodeFramePng(frames.after, deadline)
               retain(captureDirectory, before, "png", (artifact) => {
                 retained.push(artifact)
                 onRetained(artifact)
@@ -1350,6 +1381,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               ...(chromeBand ? { chromeBand } : {}),
               collectorLaunched:
                 kind === "darwinHosted" ||
+                kind === "windowsHosted" ||
                 // NOT terminalApp: that arm's value is unchanged by this head. The collector launches the
                 // owned app and the process arm; Terminal.app is asserted, not launched, here (@cto fa402ac27).
                 ((kind === "process" || kind === "ownedApp") && process.platform === "darwin") ||
@@ -1436,7 +1468,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       cell: { width: cellWidth, height: cellHeight },
                       cols,
                       rows,
-                      window: `${process.platform === "linux" ? "linux" : "darwin"} window ${heldWindow}`,
+                      window: `${process.platform === "linux" ? "linux" : process.platform === "win32" ? "windows" : "darwin"} window ${heldWindow}`,
                     }
                   },
                   captureRaw: async (label, deadline, role = "control") => {
@@ -1487,6 +1519,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(chromeBand ? { chromeBand } : {}),
                 collectorLaunched:
                   kind === "darwinHosted" ||
+                  kind === "windowsHosted" ||
                   ((kind === "process" || kind === "ownedApp") && process.platform === "darwin") ||
                   (process.platform === "linux" && kind === "linux"),
                 // Linux binds a resized window to the feature that requested the resize.
@@ -1826,12 +1859,30 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       if (!nativeEditorRead && terminal.textRecipe && (kind === "darwinHosted" || kind === "terminalApp")) {
         installTextCapture(terminal)
       }
+      const owner = kind === "process" ? options.processOwner : undefined
+      const windowTitleToken =
+        owner?.provider === "cli-process" &&
+        owner.basis?.kind === "marker" &&
+        owner.basis.marker.value === `warp://launch/terminfo-${owner.launchRunId}`
+          ? `tfi-${owner.launchRunId}`
+          : undefined
+      if (windowTitleToken !== undefined) {
+        // Ownership and the worker's output TTY have already been verified by createOwnedTerminal.
+        if (out.errored) throw out.errored
+        await new Promise<void>((resolve, reject) => {
+          out.write(`\x1b]2;${windowTitleToken}\x07`, (error) => {
+            if (error) reject(out.errored ?? error)
+            else resolve()
+          })
+        })
+      }
       const darwinCapture = await createDarwinCapture(captureDirectory, {
         appPid,
         // The owned-app arm (34107) names its own window: it is not on OwnedTerminal yet, so it comes
         // from the owner assertion here; every other kind reads the field main sets on the receipt.
         expectedWindowId: kind === "ownedApp" ? options.ownedAppOwner?.windowId : terminal.expectedWindowId,
         windowSelection: terminal.captureWindowSelection ?? "unique",
+        ...(windowTitleToken !== undefined && { windowTitleToken }),
         // Only a hosted runner's disposable VM may fall back to a region capture.
         ownedHost: kind !== "darwinHosted",
         // The title callback shares this exact owner. Hosted declaration refusals are checked by
@@ -1847,6 +1898,22 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         terminal.captureChromeBand,
         terminal.viewportKeys ? String(darwinCapture.installCensus.window.id) : undefined,
       )
+    }
+    const installWindowsCapture = async (terminal: OwnedTerminal) => {
+      if (!captureDirectory) {
+        captureInstallationRefusal = `Verified ${kind} screenshot capture requires TERMINFO_CAPTURE_DIRECTORY to retain its evidence`
+        return
+      }
+      const appPid = terminal.appPid
+      if (!appPid) throw new Error(`Verified ${kind} terminal has no measured app PID for capture`)
+      const windowsCapture = await createWindowsCapture(captureDirectory, {
+        appPid,
+        assertTerminalOwned: async () => {
+          await terminal.readGeometry()
+        },
+        onRetained,
+      })
+      installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
     if (captureDirectory && process.platform === "linux") {
       if (!executable) throw new Error("Configured Linux capture lacks measured executable")
@@ -1968,9 +2035,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         }
       } else if (kind === "windowsHosted") {
         if (!hostedReceipt) throw new Error("Owned Windows hosted terminal requires a github-hosted-runner receipt")
-        // The Windows arm has no pixel capture (that stays Darwin-only), so it is the geometry-only arm:
-        // the receipt names the launched WindowsTerminal.exe or alacritty.exe, the collector proves it is
-        // an ancestor, and every geometry probe then reads the console it is actually writing to.
         ownedTerminal = await createOwnedTerminal({
           onRetained,
           captureRunId,
@@ -1979,8 +2043,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: { receiptPath: hostedReceipt },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
-        // The hosted Windows arm has no pixels at all, so its only frame source is the console buffer.
-        installTextCapture(ownedTerminal)
+        if (ownedTerminal.hostedAppId === "alacritty") {
+          // #39551 (@cto bc2cf99e): Alacritty on Windows exposes no UIA TextPattern or IPC cell reader;
+          // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam.
+          await installWindowsCapture(ownedTerminal)
+        } else {
+          installTextCapture(ownedTerminal)
+        }
         const windowsInput = await installWindowsHostedInput(ownedTerminal)
         if (windowsInput) input = windowsInput
       }

@@ -94,7 +94,7 @@ export async function handleServer(
         ...data,
         rawReplies: { ...data.rawReplies, "collector.identityCheck": JSON.stringify(identityCheck) },
       }
-      const { retained: retainedRun } = writeCollectedRun(run, retained.path)
+      const { retained: retainedRun } = await writeCollectedRun(run, retained.path)
       saved++
       // #30932 S2: from the saved private run; it never changes what was saved or counted.
       await shadowCollectedRun(retainedRun)

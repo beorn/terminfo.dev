@@ -48,9 +48,9 @@ export class UntrustedSuiteError extends Error {
 }
 
 /** The trusted manifest a capture on `suiteId` is read against, or a loud refusal naming why none exists. */
-function trustedManifest(path: string, root: string, suiteId: string): ProbeSuiteManifest {
+async function trustedManifest(path: string, root: string, suiteId: string): Promise<ProbeSuiteManifest> {
   try {
-    return readExplicitSuiteTarget(root, suiteId).manifest
+    return (await readExplicitSuiteTarget(root, suiteId)).manifest
   } catch (cause) {
     if (cause instanceof MissingSuiteManifestError) {
       throw new UntrustedSuiteError(path, cause.suiteId, cause.treeSuiteId, root)
@@ -63,18 +63,18 @@ function trustedManifest(path: string, root: string, suiteId: string): ProbeSuit
  * Read one raw capture. `bytes` lets a caller that already read the file (to route it) pass the same bytes, so the
  * parsed run is exactly the bytes it routed.
  */
-export function loadRawCapture(
+export async function loadRawCapture(
   path: string,
   options: { root: string; catalogIds: readonly string[]; bytes?: string; manifestPath?: string },
-): LoadedRun {
-  return loadRawCaptureWithManifest(path, options).run
+): Promise<LoadedRun> {
+  return (await loadRawCaptureWithManifest(path, options)).run
 }
 
 /** `loadRawCapture`, also returning the manifest the capture was validated against (34953: its entry hashes). */
-export function loadRawCaptureWithManifest(
+export async function loadRawCaptureWithManifest(
   path: string,
   options: { root: string; catalogIds: readonly string[]; bytes?: string; manifestPath?: string },
-): { run: LoadedRun; manifest: ProbeSuiteManifest } {
+): Promise<{ run: LoadedRun; manifest: ProbeSuiteManifest }> {
   let bytes = options.bytes
   if (bytes === undefined) {
     try {
@@ -96,7 +96,7 @@ export function loadRawCaptureWithManifest(
   }
   const manifest =
     options.manifestPath === undefined
-      ? trustedManifest(path, options.root, header.probeHash)
+      ? await trustedManifest(path, options.root, header.probeHash)
       : readSuiteManifestFile(options.manifestPath, header.probeHash)
   if (header.suiteId !== manifest.probeHash) {
     throw new Error(`${path}: suiteId disagrees with manifest ${manifest.probeHash}`)

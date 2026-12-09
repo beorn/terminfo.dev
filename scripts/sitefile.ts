@@ -15,7 +15,6 @@
 
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { originalRunFor } from "../docs/data/selected-results.ts"
-import { parseJsonStrict } from "@terminfo/run-parser"
 import { loadFeatures, loadTerminals } from "@terminfo/catalog"
 
 // ---------------------------------------------------------------------------
@@ -633,7 +632,7 @@ async function generateLockfile() {
 
   // Reuse the site/API's reviewed context selection; filenames and advertised
   // versions are not measurements. Partial/unreviewed history stays excluded.
-  const { projection } = loadCurrentResults(contentDir)
+  const { projection } = await loadCurrentResults(contentDir)
   const selected = [...compatibilitySubjects(projection, contentDir).values()]
   const catalogPath = path.join(contentDir, "terminals.json")
   const catalog = loadTerminals(contentDir)

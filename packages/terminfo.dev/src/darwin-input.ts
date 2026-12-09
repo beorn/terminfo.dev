@@ -500,8 +500,9 @@ export function keysOnlyMechanism(mechanism: InputMechanism, delivered: () => bo
 function helperMechanism(
   helperPath: string,
   appPid: number,
-  target: { windowId?: number; windowTty?: string; tabTty?: string },
+  target: { windowId?: number; windowTty?: string; tabTty?: string; observe: () => boolean },
   log?: (line: string) => void,
+  observed?: (fact: string) => void,
 ): InputMechanism {
   const run = async (...args: string[]): Promise<string> => {
     const printed = (await command(helperPath, args)).toString().trim()
@@ -566,8 +567,54 @@ function helperMechanism(
       // The helper re-proves the frontmost app, the key window and (with a tab tty) the selected tab
       // in the same call as the post.
       const windowId = target.windowId ?? (await ownedFrame()).id
-      await run("key", String(appPid), String(windowId), keys, ...(target.tabTty === undefined ? [] : [target.tabTty]))
+      const observe = target.observe()
+      const printed = await run(
+        "key",
+        String(appPid),
+        String(windowId),
+        keys,
+        ...(target.tabTty === undefined ? [] : [target.tabTty]),
+        ...(observe ? ["--observe"] : []),
+      )
+      if (observe) observed?.(helperObservation(printed, appPid, keys))
     },
+  }
+}
+
+/** The receiver's tap is a different PID: its control can never qualify target silence. */
+function helperObservation(printed: string, pid: number, key: string): string {
+  const lines = printed.split("\n").filter((line) => line.startsWith("input-observer="))
+  try {
+    const line = lines[0]
+    if (lines.length !== 1 || line === undefined) {
+      throw new Error(`expected one input-observer line, got ${lines.length}`)
+    }
+    const parsed: unknown = JSON.parse(line.slice("input-observer=".length))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("receipt is not an object")
+    const value = parsed as Record<string, unknown>
+    if (!value.control || typeof value.control !== "object" || Array.isArray(value.control)) {
+      throw new Error("receipt has no receiver control")
+    }
+    const control = value.control as Record<string, unknown>
+    const states = ["observed", "unqualified", "unavailable", "disabled"]
+    if (
+      value.pid !== pid ||
+      value.key !== key ||
+      typeof value.target !== "string" ||
+      !states.includes(value.target) ||
+      typeof control.tap !== "string" ||
+      !states.includes(control.tap) ||
+      typeof control.received !== "boolean"
+    ) {
+      throw new Error(`receipt does not describe pid ${pid} key ${JSON.stringify(key)}`)
+    }
+    return (
+      `observer target=${value.target} key=${JSON.stringify(key)}; ` +
+      `receiver tap=${control.tap} received=${control.received}; ` +
+      "receiver control does not qualify target silence"
+    )
+  } catch (error) {
+    throw new Error(`invalid macOS input observer receipt: ${String(error)}`)
   }
 }
 
@@ -593,6 +640,9 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
         "selected tab is the run's (@cto 75732b9d)",
     )
   }
+  let proven = false
+  const observations: string[] = []
+  const observation = () => observations.map((fact) => `; ${fact}`).join("")
   let mechanism = options.mechanism
   if (!mechanism) {
     if (!options.helperPath) {
@@ -613,11 +663,12 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
         ...(options.windowId === undefined ? {} : { windowId: options.windowId }),
         windowTty: options.windowTty,
         ...(options.ownedHost && options.windowTty !== undefined && { tabTty: options.windowTty }),
+        observe: () => !options.ownedHost && !proven,
       },
       options.log,
+      (fact) => observations.push(fact),
     )
   }
-  let proven = false
   if (options.ownedHost) mechanism = ownedHostMechanism(mechanism, () => proven)
   if (options.keysOnly) mechanism = keysOnlyMechanism(mechanism, () => proven)
   const input = createInjectedInput(mechanism, "CGEvent")
@@ -645,7 +696,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       `input not delivered to ${options.appName}: the CGEvent helper posted keysym ` +
         `"${DARWIN_INPUT_SELF_TEST_KEYSYM}" (virtual keycode 0 with a unicode payload) to pid ${options.appPid} ` +
         `and the app's TTY echoed ${echoOf(unicodeEcho)}; ${keycodeRoute}; ` +
-        `refusing to measure input rows through it${access}`,
+        `refusing to measure input rows through it${access}${observation()}`,
     )
   }
   proven = true
@@ -658,7 +709,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
           : ""
     }: ` +
       `pid ${options.appPid}, window ${options.windowId ?? "largest"}, ` +
-      `tty ${options.windowTty ?? "unrecorded"}, self-test echoed ${JSON.stringify(unicodeEcho)}${access}` +
+      `tty ${options.windowTty ?? "unrecorded"}, self-test echoed ${JSON.stringify(unicodeEcho)}${access}${observation()}` +
       // The permission is not ours on an owned host: it belongs to the ssh session's parent, so a
       // rebuilt machine loses it and every input row fails for a reason nothing in the app explains
       // (@cto cbc34e67). Recorded here because this string already reaches the run record.

@@ -1063,6 +1063,29 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
   })
 })
 
+it("explains an Untestable mode reply without grading the effect", () => {
+  // Alacritty 0.17.0, run c2049b254fd8, answered mode 2004 and had no owned paste and input readback.
+  const card = (reply: string) =>
+    buildCardModel({
+      status: "untestable",
+      featureId: "modes.bracketed-paste",
+      featureName: "Bracketed paste",
+      subjectKind: "term",
+      untestableCause: "no-readback-surface",
+      exchange: { events: [{ kind: "query", sequence: "\x1b[?2004$p\x1b[c", match: [reply] }] },
+    })
+  for (const state of ["1", "2", "3", "4"]) {
+    const observed = card(`\x1b[?2004;${state}$y`)
+    expect(observed).toMatchObject({
+      measured: false,
+      closing: "The terminal recognized mode 2004. This run could not verify its effect. Not a no.",
+    })
+    expect(validateUntestableCard(observed, `alacritty-bracketed-paste-state-${state}`)).toEqual([])
+  }
+  expect(card("\x1b[?2005;2$y").closing).not.toContain("recognized mode")
+  expect(card("\x1b[?2004;0$y").closing).not.toContain("recognized mode")
+})
+
 /**
  * #38777: the all-states card sweep (seven card-builder patterns, 1,421 audited cards). Every card here is built from a
  * real recorded run in content/, through the page's own projection (parseRun → projectResults → currentTrace) and the
@@ -1330,5 +1353,292 @@ describe("card-explain #38777 — command under test, deciding values, library s
     for (const id of ["modes.xtpushcolors", "extensions.font-ligatures", "extensions.osc22-pointer"]) {
       expect(JSON.stringify(cardFor(ALACRITTY, id).card)).not.toMatch(/ignored-command control|^Compared the/)
     }
+  })
+})
+
+describe("classifyUntestableCause #39485 — specific causes for every untestable corpus family", () => {
+  const cases: ReadonlyArray<{
+    readonly label: string
+    readonly featureId: string
+    readonly subjectKind: "term" | "mux" | "lib"
+    readonly rawReason: string
+    readonly expectedCause: string
+    readonly expectedText: RegExp
+  }> = [
+    {
+      label: "DECRPM recognized; effect not tested (bracketed paste)",
+      featureId: "modes.bracketed-paste",
+      subjectKind: "term",
+      rawReason:
+        "Recognized; effect not tested: DECRPM mode 2004 returned reset (Ps 2), and bracketed-paste effect needs owned clipboard, key injection and input readback",
+      expectedCause: "mode-recognized-effect-untested",
+      expectedText: /recognized mode 2004.*DECRPM/i,
+    },
+    {
+      label: "DECRQM recognized; effect not tested (insert-replace)",
+      featureId: "modes.insert-replace",
+      subjectKind: "term",
+      rawReason:
+        "Recognized; effect not tested: DECRQM mode 4 reads set (Ps 1) after CSI 4 h and reset (Ps 2) after CSI 4 l, and the IRM effect needs owned cell readback",
+      expectedCause: "mode-recognized-effect-untested",
+      expectedText: /recognized insert\/replace mode.*DECRPM/i,
+    },
+    {
+      label: "emoji-flags needs a screenshot route (app)",
+      featureId: "text.wide.emoji-flags",
+      subjectKind: "term",
+      rawReason:
+        "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters",
+      expectedCause: "needs-screenshot-route",
+      expectedText: /screenshot route/i,
+    },
+    {
+      label: "emoji-flags needs a screenshot route (mux)",
+      featureId: "text.wide.emoji-flags",
+      subjectKind: "mux",
+      rawReason:
+        "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters",
+      expectedCause: "needs-screenshot-route",
+      expectedText: /screenshot route/i,
+    },
+    {
+      label: "scrollback no pane read on this app",
+      featureId: "scrollback.accumulate",
+      subjectKind: "term",
+      rawReason: "no pane read on this app",
+      expectedCause: "no-pane-read",
+      expectedText: /pane or scrollback/i,
+    },
+    {
+      label: "East Asian ambiguous missing run locale",
+      featureId: "unicode.east-asian-ambiguous",
+      subjectKind: "term",
+      rawReason: "The run does not name its locale, so the width a program expects is unknown",
+      expectedCause: "missing-run-locale",
+      expectedText: /locale/i,
+    },
+    {
+      label: "East Asian ambiguous non-UTF-8 locale",
+      featureId: "unicode.east-asian-ambiguous",
+      subjectKind: "term",
+      rawReason: "C is not a UTF-8 locale, so wcwidth gives no width for this sample",
+      expectedCause: "non-utf8-locale",
+      expectedText: /UTF-8 locale/i,
+    },
+    {
+      label: "East Asian ambiguous CJK locale",
+      featureId: "unicode.east-asian-ambiguous",
+      subjectKind: "term",
+      rawReason: "ja_JP.UTF-8 is a CJK locale, where C libraries disagree on ambiguous width",
+      expectedCause: "cjk-ambiguous-locale",
+      expectedText: /CJK locale/i,
+    },
+    {
+      label: "synchronized output mux DECRPM no reply + no paint hold",
+      featureId: "modes.synchronized-output",
+      subjectKind: "mux",
+      rawReason:
+        "Untestable (no way to tell): DECRPM 2026 got no reply, and the same-run paint pair showed no hold (no-set control painted 12 ms after its write)",
+      expectedCause: "sync-output-no-reply-or-hold",
+      expectedText: /DECRPM mode 2026.*paint/i,
+    },
+    {
+      label: "font ligatures launched with non-ligature font",
+      featureId: "extensions.font-ligatures",
+      subjectKind: "term",
+      rawReason:
+        "Untestable on this run: the capture was launched with DejaVu Sans Mono, a face without programming-ligature substitutions; the criterion requires a ligature font",
+      expectedCause: "font-without-ligatures",
+      expectedText: /font without programming-ligature/i,
+    },
+    {
+      label: "OSC 0 keeps no separate icon label",
+      featureId: "extensions.osc0-icon-title",
+      subjectKind: "term",
+      rawReason:
+        "OSC 0 set the window title; this terminal keeps no icon label apart from the title, so the icon half cannot be read",
+      expectedCause: "no-separate-icon-label",
+      expectedText: /no separate icon label/i,
+    },
+    {
+      label: "finalizeVisualResult mux outer-terminal wording",
+      featureId: "modes.xtpushcolors",
+      subjectKind: "mux",
+      rawReason: "no change observed; unchanged effect could have stopped at screen or its outer terminal kitty",
+      expectedCause: "mux-or-outer-no-change",
+      expectedText: /multiplexer or its outer terminal/i,
+    },
+    {
+      label: "library reported setup sequence as unhandled",
+      featureId: "device.xtwinops-22",
+      subjectKind: "lib",
+      rawReason:
+        "device.xtwinops-22: the library reported its setup sequence as unhandled; the dependent effect cannot be observed in this run.",
+      expectedCause: "lib-prereq-setup-unhandled",
+      expectedText: /prerequisite setup sequence as unhandled/i,
+    },
+    {
+      label: "library passes sequence to app via generic hook",
+      featureId: "extensions.osc176-app-id",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
+      expectedCause: "lib-delegated-to-app",
+      expectedText: /delegates handling.*host app/i,
+    },
+    {
+      label: "library sixel has no raster and no cell pixel geometry",
+      featureId: "extensions.sixel",
+      subjectKind: "lib",
+      rawReason:
+        "This run retains the sixel payloads at row/col (0,0 and 2,0) but the subject has no raster and no cell pixel geometry, so rendered sixel pixels cannot be observed.",
+      expectedCause: "lib-no-pixel-renderer",
+      expectedText: /does not render pixels/i,
+    },
+    {
+      label: "library has no font metrics / physical cell pixels",
+      featureId: "device.xtwinops-16",
+      subjectKind: "lib",
+      rawReason:
+        "The subject has no font metrics; its reply ESC[6;0;0t (this run's raw) is a deliberate unknown (#31710). No physical cell pixel size exists.",
+      expectedCause: "lib-no-font-metrics",
+      expectedText: /no rendered font or physical cell/i,
+    },
+    {
+      label: "library requires OS-level XTEST key injection",
+      featureId: "input.modify-other-keys",
+      subjectKind: "lib",
+      rawReason:
+        "For this captured ghostty 1.3.1 library context, input.modify-other-keys requires OS-level XTEST key injection. The frozen library callback selects os-input.",
+      expectedCause: "lib-no-os-surface",
+      expectedText: /live app window.*headless library/i,
+    },
+    {
+      label: "library click handled only in app Surface",
+      featureId: "input.kitty-click-events",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable: Ghostty 1.3.1 core stores click_events, but only Surface acts on a click, and Surface is the app.",
+      expectedCause: "lib-no-os-surface",
+      expectedText: /live app window.*headless library/i,
+    },
+    {
+      label: "library mouse-encoding reader not wired",
+      featureId: "input.button-event-mouse",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable: Ghostty 1.3.1 libghostty-vt exposes encodeMouse, but @termless/ghostty-native does not wire a mouse-encoding reader yet.",
+      expectedCause: "lib-no-input-encoder",
+      expectedText: /no input encoder/i,
+    },
+    {
+      label: "library font ligatures draws no glyphs",
+      featureId: "extensions.font-ligatures",
+      subjectKind: "lib",
+      rawReason: "Ligatures are drawn by the glyph renderer; a library draws no glyphs.",
+      expectedCause: "renderer-ligatures-only",
+      expectedText: /renderer/i,
+    },
+    {
+      label: "library WezTerm owns history but no user viewport",
+      featureId: "scrollback.viewport-hold-output",
+      subjectKind: "lib",
+      rawReason:
+        "WezTerm Screen library subject (tattoy-wezterm-term 0.1.0-fork.1) owns history and stable rows but no user viewport.",
+      expectedCause: "lib-no-viewport",
+      expectedText: /no interactive viewport/i,
+    },
+    {
+      label: "library Ghostty WASM omits host reply",
+      featureId: "device.dsr-996-color-scheme",
+      subjectKind: "lib",
+      rawReason:
+        "Ghostty WASM artifact 1f23e13d: Termless vendor/ghostty-web/ghostty-wasm-api.patch:821-823 keeps .color_scheme a no-op ('Not supported in WASM context').",
+      expectedCause: "lib-wasm-omits-reply",
+      expectedText: /WASM build.*omits/i,
+    },
+  ]
+
+  it("maps every non-fallback corpus reason family to an accurate cause and truthful caption", () => {
+    for (const c of cases) {
+      const cause = classifyUntestableCause(c.featureId, c.subjectKind, c.rawReason)
+      expect(cause, c.label).toBe(c.expectedCause)
+      const card = buildCardModel({
+        status: "untestable",
+        featureId: c.featureId,
+        featureName: c.featureId,
+        subjectKind: c.subjectKind,
+        untestableCause: cause,
+      })
+      expect(card.measured, c.label).toBe(false)
+      expect(card.closing, c.label).toMatch(c.expectedText)
+      expect(card.closing, c.label).not.toMatch(/This sequence has no query reply/i)
+      expect(validateUntestableCard(card, c.label), c.label).toEqual([])
+    }
+  })
+
+  it("never fabricates 'no query reply' when an unknown feature hits no-readback-surface", () => {
+    const card = buildCardModel({
+      status: "untestable",
+      featureId: "unknown.future-feature",
+      featureName: "Future feature",
+      subjectKind: "term",
+      untestableCause: "no-readback-surface",
+    })
+    expect(card.closing).not.toMatch(/This sequence has no query reply/i)
+    expect(validateUntestableCard(card, "unknown-no-readback-surface")).toEqual([])
+  })
+})
+
+describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39484)", () => {
+  it("builds a composite card naming both OSC 52 write and OSC 52 read on Supported and Unsupported cells", () => {
+    const unsupported = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-clipboard",
+      featureName: "OSC 52 clipboard",
+      subjectKind: "term",
+      reason:
+        "Graded from OSC 52 write and OSC 52 read in this context: copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read.",
+      derivedParts: {
+        parts: [
+          { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
+          { feature: "extensions.osc52-read", name: "OSC 52 read", status: "unsupported" },
+        ],
+        words: "copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read",
+      },
+    })
+    expect(unsupported.measured).toBe(false)
+    expect(unsupported.steps).toEqual([])
+    expect(unsupported.closing).toContain("OSC 52 write")
+    expect(unsupported.closing).toContain("OSC 52 read")
+    expect(unsupported.closing).toContain("copy works")
+
+    const supported = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc52-clipboard",
+      featureName: "OSC 52 clipboard",
+      subjectKind: "term",
+      derivedParts: {
+        parts: [
+          { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
+          { feature: "extensions.osc52-read", name: "OSC 52 read", status: "supported" },
+        ],
+        words: "copy and paste-back both work at default settings (OSC 52 write and OSC 52 read)",
+      },
+    })
+    expect(supported.measured).toBe(false)
+    expect(supported.steps).toEqual([])
+    expect(supported.closing).toContain("OSC 52 write")
+    expect(supported.closing).toContain("OSC 52 read")
+    expect(supported.closing).toContain("copy and paste-back both work")
+  })
+
+  it("wires ResultEvidenceCell.vue to render derived.parts in both inline and popover views and skip conflicting traces", () => {
+    const vue = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toMatch(/const derivedPartsInfo = computed\(/)
+    expect(vue).toMatch(/const isDerivedParts = computed\(/)
+    expect(vue).toMatch(/const isOuterAbsent = computed\(/)
+    expect(vue.match(/v-else-if="isDerivedParts"/g)?.length).toBe(2)
+    expect(vue).toMatch(/if \(isOuterAbsent\.value \|\| isDerivedParts\.value\) return/)
   })
 })

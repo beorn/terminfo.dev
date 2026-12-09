@@ -41,8 +41,8 @@ function loadTerminals(): Record<string, TerminalMeta> {
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
+  async paths() {
+    const data = await loadProbes()
     const platforms = loadPlatformsMeta()
     const terminals = loadTerminals()
 

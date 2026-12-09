@@ -51,12 +51,13 @@ const snapshotOf = (probeHash: string): ProbeSuiteSnapshot => ({
   sourcePaths: [],
 })
 
-test("the declared manifest carries only the derived record", () => {
-  const manifest = derivedSuiteManifest(probeSuiteSnapshot())
+test("the declared manifest carries only the derived record", async () => {
+  const manifest = await derivedSuiteManifest(probeSuiteSnapshot())
   expect(Object.keys(manifest).sort()).toEqual([
     "adapterVersion",
     "catalogEntrySha256",
     "catalogIds",
+    "probeExecution",
     "probeHash",
     "probes",
     "schemaVersion",
@@ -67,25 +68,29 @@ test("the declared manifest carries only the derived record", () => {
 
 // Same-hash declarations must not grant character evidence to an attribute-only probe.
 // Parser validity alone cannot establish parity with the executable suite's declarations.
-test("current suite verification rejects altered text declarations", () => {
+test("current suite verification rejects altered text declarations", async () => {
   const snapshot: ProbeSuiteSnapshot = {
     probeHash: "c".repeat(12),
     adapterVersion: "1.0.0",
-    catalogIds: ["attributes", "character"],
-    catalogEntrySha256: { attributes: "a".repeat(64), character: "b".repeat(64) },
-    probes: { term: ["character", "attributes"], lib: [], mux: ["character", "attributes"] },
+    catalogIds: ["sgr.bold", "unicode.east-asian-ambiguous"],
+    catalogEntrySha256: { "sgr.bold": "a".repeat(64), "unicode.east-asian-ambiguous": "b".repeat(64) },
+    probes: {
+      term: ["unicode.east-asian-ambiguous", "sgr.bold"],
+      lib: [],
+      mux: ["unicode.east-asian-ambiguous", "sgr.bold"],
+    },
     sourcePaths: [],
-    textClaims: ["character"],
+    textClaims: ["unicode.east-asian-ambiguous"],
     textQualification: { version: 1, recipe: "macos-text-cells-v1" },
   }
-  const valid = derivedSuiteManifest(snapshot)
+  const valid = await derivedSuiteManifest(snapshot)
   const path = join(temp("terminfo-suite-text-declarations-"), `${snapshot.probeHash}.json`)
   writeFileSync(path, JSON.stringify(valid))
-  expect(verifySuiteManifest(path, snapshot)).toEqual(valid)
+  expect(await verifySuiteManifest(path, snapshot)).toEqual(valid)
   const changes = [
     { textClaims: undefined },
     { textClaims: [] },
-    { textClaims: ["attributes", "character"] },
+    { textClaims: ["sgr.bold", "unicode.east-asian-ambiguous"] },
     { textQualification: undefined },
     { textQualification: { version: 2, recipe: "macos-text-cells-v1" } },
     { textQualification: { version: 1, recipe: "another-recipe" } },
@@ -93,16 +98,16 @@ test("current suite verification rejects altered text declarations", () => {
   for (const change of changes) {
     const altered = { ...valid, ...change }
     writeFileSync(path, JSON.stringify(altered))
-    expect(() => verifySuiteManifest(path, snapshot), JSON.stringify(change)).toThrow(/Suite text .* mismatch/)
+    await expect(verifySuiteManifest(path, snapshot), JSON.stringify(change)).rejects.toThrow(/Suite text .* mismatch/)
   }
   // Old snapshots have no opt-in declarations; they still verify without these optional fields.
   const { textClaims: _claims, textQualification: _spec, ...historical } = snapshot
-  const legacy = derivedSuiteManifest(historical)
+  const legacy = await derivedSuiteManifest(historical)
   writeFileSync(path, JSON.stringify(legacy))
-  expect(verifySuiteManifest(path, historical)).toEqual(legacy)
-  expect(() => verifySuiteManifest(path, snapshot)).toThrow(/Suite text .* mismatch/)
+  expect(await verifySuiteManifest(path, historical)).toEqual(legacy)
+  await expect(verifySuiteManifest(path, snapshot)).rejects.toThrow(/Suite text .* mismatch/)
   writeFileSync(path, JSON.stringify(valid))
-  expect(() => verifySuiteManifest(path, historical)).toThrow(/Suite text .* mismatch/)
+  await expect(verifySuiteManifest(path, historical)).rejects.toThrow(/Suite text .* mismatch/)
 })
 
 /** A manifest is legacy-complete (both) or new-minimal (neither); a half pair refuses by name. */
@@ -145,9 +150,41 @@ test("the parser accepts both provenance shapes and refuses a partial pair", () 
   )
 })
 
-test("the source-tree collector uses the derived manifest", () => {
+// #33589: an omitted kind or incomplete recorded map is a writer error, whereas an explicit
+// unknown kind is retained as evidence. The historical-shape tests above cannot detect this boundary.
+test("execution declarations require every kind and every applicable recorded probe", () => {
+  const base = {
+    schemaVersion: 4,
+    probeHash: "a".repeat(12),
+    adapterVersion: "1.0.0",
+    probes: { term: ["x"], lib: ["x"], mux: ["x"] },
+  }
+  const recorded = { state: "recorded", byProbe: { x: "b".repeat(64) } }
+  const unknown = { state: "unknown", reason: "native resources unaccounted", evidence: "library-resource-accounting" }
+  const sha256 = { term: recorded, lib: unknown, mux: recorded }
+  const parse = (kinds: unknown) =>
+    parseSuiteManifest(
+      "execution.json",
+      JSON.stringify({
+        ...base,
+        probeExecution: { version: 1, sha256: kinds },
+      }),
+    )
+  expect(parse(sha256).probeExecution).toEqual({ version: 1, sha256 })
+  expect(() => parse({ term: recorded, mux: recorded })).toThrow(/probeExecution.*lib/)
+  expect(() => parse({ ...sha256, term: { state: "recorded", byProbe: {} } })).toThrow(/probeExecution.*term.*x/)
+  expect(() => parse({ ...sha256, lib: { state: "unknown", reason: "unaccounted" } })).toThrow(
+    /probeExecution.*lib.*evidence/,
+  )
+  expect(() => parse({ ...sha256, term: { state: "recorded", byProbe: { x: "b".repeat(16) } } })).toThrow(
+    /probeExecution.*term.*x/,
+  )
+  expect(parseSuiteManifest("historical.json", JSON.stringify(base)).probeExecution).toBeUndefined()
+})
+
+test("the source-tree collector uses the derived manifest", async () => {
   const snapshot = probeSuiteSnapshot()
-  const writerManifest = derivedSuiteManifest(snapshot)
+  const writerManifest = await derivedSuiteManifest(snapshot)
 
   const prevHash = process.env.TERMINFO_PROBE_HASH
   const prevRev = process.env.TERMINFO_SOURCE_REVISION
@@ -157,10 +194,10 @@ test("the source-tree collector uses the derived manifest", () => {
       encoding: "utf8",
     }).trim()
     process.env.TERMINFO_PROBE_HASH = "0".repeat(12)
-    expect(() => getTrustedSuiteReceipt()).toThrow(/differs from TERMINFO_PROBE_HASH/)
+    await expect(getTrustedSuiteReceipt()).rejects.toThrow(/differs from TERMINFO_PROBE_HASH/)
 
     process.env.TERMINFO_PROBE_HASH = snapshot.probeHash
-    const receipt = getTrustedSuiteReceipt()
+    const receipt = await getTrustedSuiteReceipt()
     expect(receipt.manifest).toEqual(writerManifest)
   } finally {
     if (prevHash === undefined) delete process.env.TERMINFO_PROBE_HASH
@@ -234,12 +271,12 @@ test("the derived in-development declaration is not uncommitted collector dirt (
  * wording maps it instead of measuring the tree a second time. The registry half and the tree half cannot disagree
  * on which tree they describe, because there is only one call.
  */
-test("an absent suite id refuses as a typed missing-manifest error naming the measured tree (34085)", () => {
+test("an absent suite id refuses as a typed missing-manifest error naming the measured tree (34085)", async () => {
   const directory = temp("terminfo-missing-suite-")
   mkdirSync(join(directory, "content", "suites"), { recursive: true })
   let refusal: unknown
   try {
-    readExplicitSuiteTarget(directory, "deadbeefcafe")
+    await readExplicitSuiteTarget(directory, "deadbeefcafe")
   } catch (error) {
     refusal = error
   }
@@ -251,7 +288,7 @@ test("an absent suite id refuses as a typed missing-manifest error naming the me
   expect(error.message).toContain("names no suite in this registry")
 })
 
-test("the live suite is derived when content/suites has no manifest for it (70719828)", () => {
+test("the live suite is derived when content/suites has no manifest for it (70719828)", async () => {
   const directory = temp("terminfo-live-suite-")
   for (const entry of readdirSync(REPO_ROOT, { withFileTypes: true })) {
     if (entry.name === "content") continue
@@ -264,11 +301,11 @@ test("the live suite is derived when content/suites has no manifest for it (7071
   }
 
   const tree = probeSuiteSnapshot(directory)
-  const derived = derivedSuiteManifest(tree)
-  const target = readExplicitSuiteTarget(directory, tree.probeHash)
+  const derived = await derivedSuiteManifest(tree)
+  const target = await readExplicitSuiteTarget(directory, tree.probeHash)
   expect(target.manifest.probeHash).toBe(tree.probeHash)
   expect(target.manifest).toEqual(derived)
   expect(target.path).toContain("derived from this tree")
 
-  expect(() => readExplicitSuiteTarget(directory, "deadbeefcafe")).toThrow(/names no suite in this registry/)
+  await expect(readExplicitSuiteTarget(directory, "deadbeefcafe")).rejects.toThrow(/names no suite in this registry/)
 })

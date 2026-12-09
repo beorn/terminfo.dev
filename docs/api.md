@@ -27,13 +27,22 @@ Each `featureResults[featureId]` retains `origin: { runId, resultId }`, `measure
 
 Each public attempt is flat: `runId`, optional recorded `startedAt` and `noOutputIds`. Private selection, outcome and error objects remain in the canonical private projection. A later attempt without output does not replace an earlier measured cell.
 
+Each feature cell also carries `sourceComparison: { state, reason }`, where `state` is `current`, `changed` or `unknown`.
+It compares recorded per-probe execution and catalogue-criterion identities with current source, independently of the original whole-suite label.
+Historical records missing execution facts remain unknown; their support verdicts are preserved.
+
+`runtimeComparison: { state, detail }` reports `match`, `differs` or `unknown` separately.
+An explicit target also carries its receipt path and checksum as `target`; public reads select no target and report that in `detail`.
+Equal Bun versions alone cannot establish a full runtime match. Runtime uncertainty or mismatch does not change source freshness or support counts.
+
 ## Published statuses {#five-recorded-statuses}
 
-| Value         | Display label | Meaning                                                   |
-| ------------- | ------------- | --------------------------------------------------------- |
-| `supported`   | Supported     | The recorded criterion was satisfied                      |
-| `unsupported` | Unsupported   | The functioning test obtained the defined negative result |
-| `untestable`  | Untestable    | No current route; no result reaches it                    |
+| Value         | Display label | Meaning                                                                                      |
+| ------------- | ------------- | -------------------------------------------------------------------------------------------- |
+| `supported`   | Supported     | The recorded criterion was satisfied                                                         |
+| `unsupported` | Unsupported   | The functioning test obtained the defined negative result                                    |
+| `untestable`  | Untestable    | Decided by an explicit declared reason (passed to the app, no way, no setup, or no observer) |
+| `app-only`    | App only      | Feature requires an app window; published on library cells outside the graded denominator    |
 
 A result we haven't decided is left blank: it is absent from every published document, and the site shows "—".
 

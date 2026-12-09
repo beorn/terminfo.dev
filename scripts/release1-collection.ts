@@ -683,7 +683,8 @@ export async function collectPass(
   const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
   // 33987 (@cto ruling C): an app, hosted or owned-app pass carries its own declaration, named the same way a
   // headless collection names its own, so every reader of an unplaced run reads the file beside the run.
-  const suiteManifest = retainSuiteManifest(directory, snapshot)
+  const suiteManifest = await retainSuiteManifest(directory, snapshot)
+  const declaration = await derivedSuiteManifest(snapshot)
   const catalogIds = Object.keys(loadFeatures(CONTENT))
   const inputSha256: Record<string, string> = {}
   for (const path of new Set([
@@ -695,9 +696,6 @@ export async function collectPass(
     join(ROOT, "scripts/linux-container-run.sh"),
     join(ROOT, "docs/data/selected-results.ts"),
     join(ROOT, "docs/data/release-scope.ts"),
-    resolve(ROOT, "../../bun.lock"),
-    resolve(ROOT, "../../flake.lock"),
-    resolve(ROOT, "../../flake.nix"),
     join(ROOT, "bun.lock"),
     join(ROOT, ".github/workflows/macos-measurement.yml"),
     join(ROOT, ".github/workflows/windows-measurement.yml"),
@@ -760,7 +758,7 @@ export async function collectPass(
       source: { kind: "live" },
       runId: randomBytes(16).toString("hex"),
       sourceRevision,
-      manifest: derivedSuiteManifest(snapshot),
+      manifest: declaration,
       intendedSubject: {
         kind: context.kind,
         id: context.id,
@@ -784,7 +782,7 @@ export async function collectPass(
     writeFileSync(join(directory, "pass.json"), `${JSON.stringify(pass, null, 2)}\n`, { flag: "wx" })
     return pass
   }
-  const suites = new Map([[snapshot.probeHash, derivedSuiteManifest(snapshot)]])
+  const suites = new Map([[snapshot.probeHash, declaration]])
   const files = new Map<string, string[]>()
   const failures = new Map<string, string>()
   if (census.some((context) => context.kind === "lib")) {
@@ -954,7 +952,7 @@ export async function collectPass(
       const raw = readFileSync(path, "utf8")
       const header = JSON.parse(raw) as { schemaVersion?: unknown }
       if (header.schemaVersion === 4) {
-        const decoded = decodeCollectorDraft(path, raw, derivedSuiteManifest(snapshot), sourceRevision)
+        const decoded = decodeCollectorDraft(path, raw, declaration, sourceRevision)
         if (decoded.kind === "empty-selection") {
           row.status = "not-started"
           row.reason = "Explicit empty probe selection"
@@ -1093,6 +1091,7 @@ export async function collectPass(
         directory,
         sourceRevision,
         snapshot,
+        declaration,
         suites,
         catalogIds,
         probeIds,
@@ -1156,6 +1155,7 @@ function runSupplement(
     directory: string
     sourceRevision: string
     snapshot: ReturnType<typeof probeSuiteSnapshot>
+    declaration: Awaited<ReturnType<typeof derivedSuiteManifest>>
     suites: Parameters<typeof parseRun>[3]
     catalogIds: string[]
     probeIds: string[] | undefined
@@ -1178,7 +1178,7 @@ function runSupplement(
       source: { kind: "live" },
       runId: row.runId,
       sourceRevision: pass.sourceRevision,
-      manifest: derivedSuiteManifest(pass.snapshot),
+      manifest: pass.declaration,
       intendedSubject: { kind: context.kind, id: context.id, os: context.os },
     })
     recordCollectorSelection(draft, ids)

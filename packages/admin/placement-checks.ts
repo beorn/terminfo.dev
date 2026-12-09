@@ -19,9 +19,12 @@ import type { ProbeSuiteManifest } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "../../docs/data/app-cells.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../../docs/data/current-results.ts"
+import { loadProjectionInputs, projectSelectedResults } from "../../docs/data/selected-results.ts"
+import { derivedSuiteManifest } from "./versions.ts"
 import {
   CONTENT_DIR,
   citedArtifacts,
+  collectGarbage,
   prepareCollectedRun,
   writePreparedRun,
   type PreparedRun,
@@ -66,7 +69,7 @@ export const DOWNGRADE_DEFINITION =
   "without this run and as undecided with it, or as supported or unsupported without it and untestable with it"
 
 function served(
-  results: ReturnType<typeof loadCurrentResults>,
+  results: Awaited<ReturnType<typeof loadCurrentResults>>,
   contentDir: string,
   run: LoadedRun,
 ): { key: string; cells: Map<string, string> } | null {
@@ -85,12 +88,20 @@ function served(
 }
 
 /** The served cells of the run's subject, before and after placing it, compared cell by cell. */
-export function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT_DIR): DowngradeReport {
+export async function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT_DIR): Promise<DowngradeReport> {
   // An explicit empty working set is never served from loadCurrentResults' per-process cache: a process that places
   // more than one run (terminfo-remeasure's default, then its supplements; #37256) reads the corpus as the previous
   // placement left it, not as the first read found it.
-  const before = served(loadCurrentResults(contentDir, { workingRuns: [] }), contentDir, run)
-  const after = served(loadCurrentResults(contentDir, { workingRuns: [run] }), contentDir, run)
+  //
+  // #39566: the two projections share ONE corpus read. Explicit working evidence bypasses the per-process cache, so
+  // the old pair parsed the whole corpus twice per placement (180 s and two full parses measured 2026-11-29); the
+  // projection itself is a pure function of the parsed runs, so the parse is paid once and the before projection is
+  // dropped and collected before the after projection is built.
+  const currentManifest = await derivedSuiteManifest()
+  const inputs = loadProjectionInputs(contentDir, currentManifest.probeHash, { currentManifest })
+  const before = served({ projection: projectSelectedResults(inputs, { workingRuns: [] }) }, contentDir, run)
+  collectGarbage()
+  const after = served({ projection: projectSelectedResults(inputs, { workingRuns: [run] }) }, contentDir, run)
   const reasons = new Map((run.results ?? []).map((row) => [row.featureId, row.reason]))
   return {
     subject: `${run.subject.kind}:${run.subject.id}@${run.subject.os ?? "unknown"}`,
@@ -138,6 +149,26 @@ function listed(cells: readonly CellChange[]): string {
   return shown.join("; ") + (rest > 0 ? `; and ${rest} more` : "")
 }
 
+/** The admin CLI as a checkout runs it; `bun terminfo` is the npm CLI and has no place verb. */
+const ADMIN = "bun packages/admin/src/index.ts"
+
+/**
+ * The routes the rulings allow past a downgrade refusal, one line each with its exact command (#40888). Text only:
+ * the guard refuses the same runs either way. The author of #40818 stopped at a refusal that named no route.
+ */
+export function downgradeRoutes(source: string, count: number): string[] {
+  return [
+    "Allowed routes (pick the one that matches this run):",
+    "- A witness on a different OS context: keep it freeze-only (trace replacement), with no served placement: " +
+      "bun scripts/generate-window-basis-table.ts --freeze <git revision> (@cto 179ac183, #40818)",
+    "- An observation that contradicts a published verdict, with a visible control: retire it through the override, " +
+      `with the cause and control in the reason: ${ADMIN} place ${source} --accept-downgrades ${count} --reason "<why>" ` +
+      "(@cto 6615611e, #40702)",
+    "- Otherwise: rerun the whole suite on the new context and place that run whole: " +
+      `${ADMIN} probe <app|mux> <terminal> --output <dir>, then ${ADMIN} place <dir>/<run>.json`,
+  ]
+}
+
 /** Refuse unless the downgrades are none, or accepted at exactly their count and with a reason. */
 export function checkDowngrades(source: string, report: DowngradeReport, accept?: AcceptDowngrades): void {
   const count = report.downgrades.length
@@ -145,8 +176,8 @@ export function checkDowngrades(source: string, report: DowngradeReport, accept?
   if (accept === undefined) {
     if (count === 0) return
     throw new Error(
-      `${source}: placing it would turn ${count} decided cell(s) of ${report.subject} undecided (${DOWNGRADE_DEFINITION})${named}. ` +
-        `To place it anyway: terminfo place ${source} --accept-downgrades ${count} --reason "<why>"`,
+      `${source}: placing it would turn ${count} decided cell(s) of ${report.subject} undecided (${DOWNGRADE_DEFINITION})${named}.\n` +
+        downgradeRoutes(source, count).join("\n"),
     )
   }
   if (accept.reason.trim() === "") {
@@ -168,14 +199,14 @@ export interface CheckedPlacement {
 }
 
 /** Every factual check, then the downgrade check, then the write. A refusal writes nothing. */
-export function placeCheckedRun(
+export async function placeCheckedRun(
   source: string,
   trustedSuite: ProbeSuiteManifest,
   contentDir: string = CONTENT_DIR,
   accept?: AcceptDowngrades,
-): CheckedPlacement {
-  const prepared = prepareCollectedRun(source, trustedSuite, contentDir)
-  const report = placementDowngrades(prepared.loaded, contentDir)
+): Promise<CheckedPlacement> {
+  const prepared = await prepareCollectedRun(source, trustedSuite, contentDir)
+  const report = await placementDowngrades(prepared.loaded, contentDir)
   checkDowngrades(source, report, accept)
   return { prepared, written: writePreparedRun(prepared), report, accepted: accept ?? null }
 }

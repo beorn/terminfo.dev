@@ -442,6 +442,25 @@ export function methodUnavailable(reason: string): ExecutionOnlyProbeCallbackRes
   }
 }
 
+/**
+ * Read the starting window title before a title probe mutates it. When the hosted runner declares no title
+ * reader for this app ("Hosted Darwin title read..."), that is a missing read method (probe-todo), not a
+ * broken fixture (#39486, @cto 91ec1211).
+ */
+export async function readOwnedTitleOrUnavailable(
+  read: () => Promise<string>,
+): Promise<{ ok: true; title: string } | { ok: false; result: ExecutionOnlyProbeCallbackResult }> {
+  try {
+    return { ok: true, title: await read() }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/^Hosted Darwin title read\b/i.test(message)) {
+      return { ok: false, result: methodUnavailable(message) }
+    }
+    throw error
+  }
+}
+
 /** An operational cleanup failure replaces reply intent on the object already being returned. */
 export function cancelReplyFailure(result: ProbeCallbackResult): ProbeCallbackResult {
   const unmarked = result as { replyFailureTestIds?: readonly string[] }
@@ -1682,7 +1701,7 @@ export function withUnhandledSgrReport(
         : reported
           ? `measured: library reported the code unhandled; ${reported.note}`
           : openClause
-    const note = [result.note, reportNote].filter(Boolean).join("; ")
+    const note = reported ? (reportNote ?? "") : [result.note, reportNote].filter(Boolean).join("; ")
     if (selected.notTested) {
       return { ...selected, note, notTested: { ...selected.notTested, noObservable: note } }
     }
@@ -1803,7 +1822,11 @@ export function sgrProbe(
                 ctx.runtimeIdentity?.engineVersion === "0.13.2" ||
                 ctx.runtimeIdentity?.engineVersion === "0.14.0" ||
                 // #38966: vt100 and vt220 0.15.0 src is identical to 0.14.0.
-                ctx.runtimeIdentity?.engineVersion === "0.15.0") &&
+                ctx.runtimeIdentity?.engineVersion === "0.15.0" ||
+                // #41591: 0.16.0 adds only HTS/TBC tab stops; SGR parsing is unchanged.
+                ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
+                // #41643: 0.17.0 drops host history and prints only the DEC repertoire; SGR parsing is unchanged.
+                ctx.runtimeIdentity?.engineVersion === "0.17.0") &&
               cell.underline === false &&
               styleControl.char === "D" &&
               styleControl.underline === false

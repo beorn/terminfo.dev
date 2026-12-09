@@ -6,12 +6,18 @@
  * @consumer docs/data/probes.data.ts (the site) and scripts/generate-api.ts (api/v3 data.json, runs/*.json,
  *   traces/*.json), which both read `publicResults`
  * @testonly none
+ * @source-grep two checks have no runtime interface: a retired field's type shape (public-results.ts) and theme
+ *               code (evidence-status.ts), and the #39487 row proves the reader docs (api.md, how-to-read, the
+ *               probe-defs README) and the API generator name the same statuses, which only their text carries.
  */
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { parseRun } from "@terminfo/run-parser"
+import { ASSERTION_TYPES, PROBE_STATUSES, initializeRunDraft } from "@terminfo/probe-defs"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
-import { initializeRunDraft } from "@terminfo/probe-defs"
+import { RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -265,5 +271,48 @@ describe("publicResults publishes decided results only (Q4)", () => {
       const receipt = Object.values(context.sources).find((source) => source.trace?.url === url)?.trace
       expect(receipt?.sha256).toBe(createHash("sha256").update(document.bytes).digest("hex"))
     }
+  })
+
+  it("never emits the retired PublicProbeResult.hold field (#39487)", () => {
+    for (const cell of Object.values(context.featureResults)) {
+      expect(cell).not.toHaveProperty("hold")
+    }
+    for (const version of Object.values(published.projection.versions).flat()) {
+      for (const result of version.results) {
+        expect(result).not.toHaveProperty("hold")
+      }
+    }
+    const root = join(import.meta.dirname, "..")
+    expect(readFileSync(join(root, "docs/data/public-results.ts"), "utf8")).not.toMatch(/\bhold\?:\s*string\b/)
+    expect(readFileSync(join(root, "docs/.vitepress/theme/evidence-status.ts"), "utf8")).not.toContain('"error"')
+  })
+
+  it("aligns api.md, generate-api.ts, result-categories.ts, how-to-read-a-result.md, and probe-defs README (#39487)", () => {
+    const root = join(import.meta.dirname, "..")
+    const apiMd = readFileSync(join(root, "docs/api.md"), "utf8")
+    const generateApi = readFileSync(join(root, "scripts/generate-api.ts"), "utf8")
+    const howToRead = readFileSync(join(root, "docs/how-it-works/how-to-read-a-result.md"), "utf8")
+    const probeDefsReadme = readFileSync(join(root, "packages/probe-defs/README.md"), "utf8")
+
+    for (const status of ["supported", "unsupported", "untestable", "app-only"]) {
+      expect(apiMd).toContain(`\`${status}\``)
+      expect(generateApi).toContain(`"${status}"`)
+    }
+    expect(apiMd).not.toContain("No current route; no result reaches it")
+    expect(generateApi).toContain('statuses: ["supported", "unsupported", "untestable", "app-only"]')
+
+    expect(RESULT_CATEGORIES.map((category) => category.id)).not.toContain("differs-by-context")
+    expect(howToRead).not.toContain("verified in screenshot")
+    for (const assertionType of ASSERTION_TYPES) {
+      expect(howToRead).toContain(`\`${assertionType}\``)
+    }
+
+    expect(probeDefsReadme).not.toContain("five probe-result labels")
+    for (const status of PROBE_STATUSES) {
+      expect(probeDefsReadme).toContain(`\`${status}\``)
+    }
+    expect(probeDefsReadme).toMatch(
+      /Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-todo`, `probe-invalid` and `probe-conflict`\./,
+    )
   })
 })

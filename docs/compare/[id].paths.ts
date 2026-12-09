@@ -48,11 +48,11 @@ function recordedScope(selected: PublicContextSummary): unknown[] {
   ]
 }
 
-export function comparisonPaths(library = false) {
-  const data = loadProbes()
+export async function comparisonPaths(library = false) {
+  const data = await loadProbes()
   const featuresMeta = loadFeatures(contentDir)
   const catalog = loadTerminals(contentDir)
-  const projection = loadCurrentResults(contentDir).projection
+  const projection = (await loadCurrentResults(contentDir)).projection
   const hashesForSuite = suiteEntryHashes(contentDir)
   const originals = new Map(
     Object.values(projection.history)
@@ -357,5 +357,5 @@ export function comparisonPaths(library = false) {
 }
 
 export default {
-  paths: () => comparisonPaths(),
+  paths: async () => comparisonPaths(),
 }

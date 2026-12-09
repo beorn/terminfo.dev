@@ -43,6 +43,7 @@ import {
   type HistoricalRun,
   type ObservationFrame,
   type ProbeSubject,
+  type ProbeSuiteManifest,
   type RunOrigin,
   type RunDraft,
   type UngradedDiagnostic,
@@ -54,7 +55,19 @@ import {
   isHarnessOutcome,
   type HarnessOutcome,
 } from "@terminfo/probe-defs"
-import { type LoadedRun, type RunTraceFacts, parseJsonStrict } from "@terminfo/run-parser"
+import {
+  type LoadedRun,
+  type ProbeDigest,
+  type CollectorRuntime,
+  type RowTiming,
+  type RunTraceFacts,
+  isCaptureBound,
+  parseJsonStrict,
+  readProbeDigests,
+  readCollectorRuntime,
+  readRowTiming,
+} from "@terminfo/run-parser"
+import { NO_INPUT_ROUTE } from "../../packages/probe-defs/src/helpers.ts"
 import { DECIDED_STATUSES } from "./app-cells.ts"
 import { cellEntryHashes, suiteEntryHashes } from "./legacy-entry-hashes.ts"
 import {
@@ -99,6 +112,8 @@ export type ProjectionRun = Pick<
   | "probeHash"
   | "sourceRevision"
   | "catalogIds"
+  | "catalogEntrySha256"
+  | "probeExecution"
   | "results"
   | "screenshotRefs"
   | "textSnapshotRefs"
@@ -111,6 +126,11 @@ export type ProjectionRun = Pick<
    */
   selectionCoversSuite?: boolean
   attempt: CollectorAttempt | undefined
+  /** #39690: wall-stopped rows' timing (collector.rowTiming); undefined when the run records none. */
+  rowTiming?: ReadonlyMap<string, RowTiming>
+  /** #39690: each feature's probe digests (collector.probeDigests); undefined when the run records none. */
+  probeDigests?: ReadonlyMap<string, ProbeDigest>
+  collectorRuntime?: CollectorRuntime
   screenRecord: string | undefined
   outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
   readRaw: () => RunTraceFacts
@@ -137,6 +157,152 @@ export function selectionCoversCohort(
   return cohort.every((id) => selected.has(id))
 }
 
+/** #39690: the two harness records, absent when the run records none; a malformed one throws by name. */
+function withHarnessRecords(
+  raw: Readonly<Record<string, string>>,
+): Pick<ProjectionRun, "rowTiming" | "probeDigests" | "collectorRuntime"> {
+  const rowTiming = readRowTiming(raw)
+  const probeDigests = readProbeDigests(raw)
+  const collectorRuntime = readCollectorRuntime(raw)
+  return {
+    ...(rowTiming && { rowTiming }),
+    ...(probeDigests && { probeDigests }),
+    ...(collectorRuntime && { collectorRuntime }),
+  }
+}
+
+/** Static source equality is independent of whole-suite provenance and of the interpreter running the reader. */
+function sourceComparisonOf(
+  run: ProjectionRun,
+  featureId: string,
+  currentManifest?: ProbeSuiteManifest,
+): NonNullable<SelectedContextCell["sourceComparison"]> {
+  const execution = run.probeDigests?.get(featureId)?.execution
+  if (execution === undefined) return { state: "unknown", reason: "Collector execution was not recorded" }
+  const cited = run.probeExecution?.sha256[run.subject.kind]
+  if (cited === undefined) return { state: "unknown", reason: "Cited suite execution was not recorded" }
+  if (cited.state === "unknown") return { state: "unknown", reason: cited.reason }
+  if (cited.byProbe[featureId] !== execution) {
+    throw new Error(`${run.runId}: ${featureId} execution disagrees with its cited ${run.subject.kind} manifest`)
+  }
+  const current = currentManifest?.probeExecution?.sha256[run.subject.kind]
+  if (current === undefined) return { state: "unknown", reason: "Current source execution is not declared" }
+  if (current.state === "unknown") return { state: "unknown", reason: current.reason }
+  const target = current.byProbe[featureId]
+  if (target === undefined) return { state: "unknown", reason: "Current suite does not declare this probe's execution" }
+  const before = run.catalogEntrySha256?.[featureId]
+  const after = currentManifest?.catalogEntrySha256?.[featureId]
+  if (before === undefined || after === undefined) {
+    return { state: "unknown", reason: "Catalogue criterion identity was not recorded" }
+  }
+  if (before !== after) return { state: "changed", reason: "Catalogue criterion changed" }
+  if (execution !== target) return { state: "changed", reason: "Probe execution source changed" }
+  return { state: "current", reason: "Recorded probe execution and catalogue criterion match current source" }
+}
+
+/** Explicitly selected measured receipt; partial historical receipts cannot establish a full runtime match. */
+export interface CollectorRuntimeTarget {
+  name: "bun"
+  version: string
+  revision?: string
+  platform?: string
+  arch?: string
+  receiptPath: string
+  receiptSha256: string
+}
+
+const collectorRuntimeFields = ["name", "version", "revision", "platform", "arch"] as const
+
+function runtimeComparisonOf(
+  run: ProjectionRun,
+  target?: CollectorRuntimeTarget,
+): NonNullable<SelectedContextCell["runtimeComparison"]> {
+  const runtime = run.collectorRuntime
+  if (runtime && target) {
+    const differs = collectorRuntimeFields.filter((key) => target[key] !== undefined && runtime[key] !== target[key])
+    if (differs.length) {
+      return {
+        state: "differs",
+        detail: `Collector runtime: Bun ${runtime.version}; target Bun ${target.version}; ${differs.map((key) => `${key} ${runtime[key]} → ${target[key]}`).join(", ")}`,
+        target,
+      }
+    }
+    if (collectorRuntimeFields.some((key) => !target[key])) {
+      return {
+        state: "unknown",
+        detail: `Collector runtime: Bun ${runtime.version}, target not fully recorded`,
+        target,
+      }
+    }
+    return { state: "match", detail: `Collector runtime: Bun ${runtime.version}, matches target`, target }
+  }
+  return {
+    state: "unknown",
+    detail:
+      runtime === undefined
+        ? "Collector runtime: unknown (not recorded)"
+        : `Collector runtime: Bun ${runtime.version}, no target set`,
+    ...(target && { target }),
+  }
+}
+
+/**
+ * #39690 (@cto a6e0df03, f3daf139): an outcome that names our own instrument's limit rather than the terminal's
+ * behaviour. Only explicit codes count: the probe-defs NO_INPUT_ROUTE reason (#30723), and a probe-exceeded row whose
+ * recorded captures, at their median gap, fill at least 90% of its wall (collector.rowTiming). An overrun without that
+ * record, or whose captures stopped short, is a real result: the terminal may have hung.
+ */
+export type InstrumentLimit = "no-input-route" | "capture-bound"
+export function instrumentLimitOf(
+  run: Pick<ProjectionRun, "rowTiming">,
+  result: Pick<ProbeResult, "featureId" | "reason" | "harnessOutcome">,
+): InstrumentLimit | undefined {
+  if (result.reason === NO_INPUT_ROUTE) return "no-input-route"
+  if (result.harnessOutcome === "probe-exceeded" && isCaptureBound(run.rowTiming?.get(result.featureId))) {
+    return "capture-bound"
+  }
+  return undefined
+}
+
+/**
+ * Both runs record this feature's own-definition digest, and they agree (ruling 34691, per probe; @cto 997e1fcc). A v1
+ * record carries no own digest, so it holds nothing.
+ */
+function sameProbeDigest(
+  prior: Pick<ProjectionRun, "probeDigests">,
+  run: Pick<ProjectionRun, "probeDigests">,
+  featureId: string,
+): boolean {
+  const before = prior.probeDigests?.get(featureId)?.own
+  return before !== undefined && before === run.probeDigests?.get(featureId)?.own
+}
+
+/**
+ * Compare closures only within one algorithm. The hold stands on the unchanged own-definition algorithm;
+ * this diagnostic never promotes source freshness and cannot call a version transition a helper change.
+ */
+function helperComparison(
+  prior: ProjectionRun,
+  run: ProjectionRun,
+  featureId: string,
+): { kind: "changed" | "unknown"; detail: string } | undefined {
+  if (prior.probeHash === run.probeHash) return undefined
+  const before = prior.probeDigests?.get(featureId)
+  const after = run.probeDigests?.get(featureId)
+  if (before === undefined || after === undefined) return { kind: "unknown", detail: "closure not recorded" }
+  if (before.closureVersion !== after.closureVersion) {
+    return {
+      kind: "unknown",
+      detail: `closure algorithm ${before.closureVersion ?? 1} -> ${after.closureVersion ?? 1}`,
+    }
+  }
+  if (before.closure === after.closure) return undefined
+  return {
+    kind: "changed",
+    detail: `closure ${before.closure} at ${prior.sourceRevision} -> ${after.closure} at ${run.sourceRevision}`,
+  }
+}
+
 function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun {
   return {
     path: run.path,
@@ -151,12 +317,15 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     probeHash: run.probeHash,
     sourceRevision: run.sourceRevision,
     catalogIds: run.catalogIds,
+    ...(run.catalogEntrySha256 && { catalogEntrySha256: run.catalogEntrySha256 }),
+    ...(run.probeExecution && { probeExecution: run.probeExecution }),
     results: run.results,
     screenshotRefs: run.screenshotRefs,
     textSnapshotRefs: run.textSnapshotRefs,
     assertions: run.assertions.map(({ featureId, kind, assertionType }) => ({ featureId, kind, assertionType })),
     selection: readCollectorSelection(run.rawReplies),
     attempt: readCollectorAttempt(run.rawReplies),
+    ...withHarnessRecords(run.rawReplies),
     screenRecord: run.rawReplies["collector.geometry"],
     readRaw,
     ...(run.outerApp && { outerApp: { subject: run.outerApp.subject } }),
@@ -302,6 +471,10 @@ export interface SelectedContextCell {
   origin: { runId: string; resultId: string }
   run: ProjectionRun
   result: ProbeResult
+  /** Populated after composition; missing historical execution is explicitly unknown, never suite equality. */
+  sourceComparison?: { state: "current" | "changed" | "unknown"; reason: string }
+  /** A separate measured-runtime comparison; never controls source badges or counts. */
+  runtimeComparison?: { state: "match" | "differs" | "unknown"; detail: string; target?: CollectorRuntimeTarget }
   /** Environment groups are retained run metadata, outside the feature-result catalogue. */
   featureResult?: FeatureResult
   /**
@@ -315,7 +488,13 @@ export interface SelectedContextCell {
    * this older decided cell was kept against it. It names the NEWEST such refused row; the cell's own origin, status
    * and reason stay the older decision's. A later real replacement drops it, a later refusal replaces it.
    */
-  refusedAttempt?: { runId: string; resultId: string; measuredAt: string; harnessOutcome: HarnessOutcome }
+  refusedAttempt?: {
+    runId: string
+    resultId: string
+    measuredAt: string
+    harnessOutcome: HarnessOutcome
+    instrumentLimit?: InstrumentLimit
+  }
   /**
    * 34691 (@cto history-reframe-scope-1754): set only when a newer same-version attempt under ANOTHER suite placed a
    * harness outcome over a decided cell. "Another suite" is tested as a different probeHash (priorDecisionOf); the
@@ -571,6 +750,8 @@ export function projectResults(
   catalogIds: readonly string[],
   policy: {
     currentProbeHash: string
+    currentManifest?: ProbeSuiteManifest
+    collectorRuntimeTarget?: CollectorRuntimeTarget
     textSnapshots?: ReadonlyMap<string, Uint8Array>
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]
@@ -749,6 +930,8 @@ export function projectResults(
       policy.onProgress,
       policy.appOnly ?? catalogAppOnly(),
       policy.entryHashes,
+      policy.currentManifest,
+      policy.collectorRuntimeTarget,
     ),
   }
 }
@@ -1007,6 +1190,8 @@ function composeContextSummaries(
   onProgress?: (completed: number, total: number) => void,
   appOnlyRows: ReadonlyMap<string, AppOnlyDeclaration> = catalogAppOnly(),
   entryHashes?: (suiteId: string, runId: string) => Readonly<Record<string, string>> | undefined,
+  currentManifest?: ProbeSuiteManifest,
+  collectorRuntimeTarget?: CollectorRuntimeTarget,
 ): Record<string, SelectedContextSummary> {
   const reopenedApplied = new Set<ReopenedCell>()
   const declaredApplied = new Set<DeclaredUntestableCell>()
@@ -1084,20 +1269,24 @@ function composeContextSummaries(
     const keptStreak = new Map<string, number>()
     let keptCount = 0
     const keptDecidedCell = (run: ProjectionRun, result: ProbeResult): boolean => {
-      if (!isHarnessOutcome(result.harnessOutcome)) {
+      const limit = instrumentLimitOf(run, result)
+      if (!isHarnessOutcome(result.harnessOutcome) && limit === undefined) {
         keptStreak.delete(result.featureId)
         return false
       }
       const prior = cells[result.featureId]
       const priorStatus = prior?.featureResult?.status ?? prior?.result.status
+      // #39690 (@cto f3daf139): an instrument-limit outcome also holds across a moved suite, but only while both runs
+      // record the same digest for this cell's own probe (ruling 34691, per probe). No digest on either run holds nothing.
       const sameProbe =
         prior !== undefined &&
         prior.run.subject.version === run.subject.version &&
-        prior.run.probeHash === run.probeHash
+        (prior.run.probeHash === run.probeHash ||
+          (limit !== undefined && sameProbeDigest(prior.run, run, result.featureId)))
       if (!prior || !sameProbe || priorStatus === undefined || !decided.has(priorStatus)) {
         if (prior && !sameProbe) {
           log?.(
-            `placed ${run.subject.id} ${result.featureId} harness ${result.harnessOutcome} because the probe changed`,
+            `placed ${run.subject.id} ${result.featureId} ${limit === undefined ? `harness ${result.harnessOutcome}` : `unmeasured (${limit})`} because the probe changed`,
           )
         }
         keptStreak.delete(result.featureId)
@@ -1112,8 +1301,18 @@ function composeContextSummaries(
           runId: run.runId,
           resultId: result.featureId,
           measuredAt: run.measuredAt,
-          harnessOutcome: result.harnessOutcome,
+          // No-input-route rows carry no harness outcome: their probe never started (@cto f3daf139 item 2).
+          harnessOutcome: result.harnessOutcome ?? "never-started",
+          ...(limit !== undefined && { instrumentLimit: limit }),
         },
+      }
+      if (limit !== undefined) {
+        log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${limit}: ${result.reason ?? ""})`)
+        const comparison = helperComparison(prior.run, run, result.featureId)
+        if (comparison !== undefined) {
+          const reason = comparison.kind === "changed" ? "across helper change" : "with unknown helper comparison"
+          log?.(`held ${reason} ${run.subject.id} ${result.featureId} ${comparison.detail}`)
+        }
       }
       log?.(
         `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,
@@ -1144,6 +1343,36 @@ function composeContextSummaries(
       const classification = classifyResultMethod(result, run.subject, run.assertions)
       const method = classification.kind === "method" ? classification.method : null
       const prior = currentMethods.get(result.featureId)
+      // Static source and Bun equality cannot attest to packages loaded outside the bundle.
+      // Keep the existing same-suite path until the resource owner binds those bytes to each run.
+      // Missing historical source/runtime facts already have their own per-cell comparison;
+      // report resources only for otherwise matching candidates, not every historical replacement.
+      const runtime = run.collectorRuntime
+      if (
+        prior?.version === run.subject.version &&
+        prior.suite !== run.probeHash &&
+        method !== null &&
+        runtime &&
+        sourceComparisonOf(run, result.featureId, currentManifest).state === "current"
+      ) {
+        const runIds = [
+          ...new Set(
+            [...prior.probes.values()]
+              .filter(
+                (entry) =>
+                  entry.method !== null &&
+                  sourceComparisonOf(entry.run, result.featureId, currentManifest).state === "current" &&
+                  collectorRuntimeFields.every((key) => entry.run.collectorRuntime?.[key] === runtime[key]),
+              )
+              .map((entry) => entry.run.runId),
+          ),
+        ]
+        if (runIds.length > 0) {
+          log?.(
+            `${run.runId} ${result.featureId}: cannot reuse methods from ${runIds.join(", ")} across suites; external resources not recorded`,
+          )
+        }
+      }
       // Unmapped/open attempts, subject-version changes and new suites replace historical methods.
       const probes =
         prior?.version === run.subject.version &&
@@ -1257,6 +1486,10 @@ function composeContextSummaries(
     // Last: App only labels a library cell; it decides no other cell and stays out of the counts (#38772).
     const appOnlyIds = applyAppOnly(cells, candidates[0]?.subject, appOnlyRows, viewIds)
     const appOnlySet = new Set(appOnlyIds)
+    for (const [featureId, cell] of Object.entries(cells)) {
+      cell.sourceComparison = sourceComparisonOf(cell.run, featureId, currentManifest)
+      cell.runtimeComparison = runtimeComparisonOf(cell.run, collectorRuntimeTarget)
+    }
     const contributing = new Set(
       [...currentMethods.values()].flatMap(({ probes }) => [...probes.values()].map(({ run }) => run.runId)),
     )
@@ -1529,16 +1762,30 @@ export function createArtifactReader(
   return (ref: string) => readVerifiedArtifact(contentDir, ref, runPath, kind)
 }
 
-export function loadSelectedResults(
+/** Everything a projection needs from the corpus, read once so several projections can share one parse (#39566). */
+export interface ProjectionInputs {
+  contentDir: string
+  currentProbeHash: string
+  currentManifest?: ProbeSuiteManifest
+  runs: ProjectionRun[]
+  catalog: string[]
+  textSnapshots: Map<string, Uint8Array>
+  reopened: ReturnType<typeof loadReopenedCells>
+  declared: ReturnType<typeof loadDeclaredUntestable>
+  entryHashes: ReturnType<typeof cellEntryHashes>
+  exclusions: ReturnType<typeof loadArchivedExclusions>
+}
+
+/**
+ * Read the corpus and everything a projection derives from it, WITHOUT projecting. A caller that needs the same
+ * evidence under two working-run sets (placement's before/after downgrade comparison, #39566) loads once and calls
+ * projectSelectedResults twice instead of paying two whole-corpus parses for one comparison.
+ */
+export function loadProjectionInputs(
   contentDir: string,
   currentProbeHash: string,
-  options: {
-    artifactDir?: string
-    workingRuns?: readonly LoadedRun[]
-    workingAttempts?: readonly SelectedAttemptInput[]
-    progress?: AnalysisProgressReporter
-  } = {},
-): SelectedProjection {
+  options: { progress?: AnalysisProgressReporter; currentManifest?: ProbeSuiteManifest } = {},
+): ProjectionInputs {
   const featuresPath = join(contentDir, "features.json")
   if (!existsSync(featuresPath)) fail(featuresPath, "missing required catalog")
   const features = loadFeatures(contentDir)
@@ -1591,22 +1838,63 @@ export function loadSelectedResults(
     }
     options.progress?.tick(index + 1, runs.length)
   }
-  options.progress?.phase("project-results")
-  return projectResults(
+  return {
+    contentDir,
+    currentProbeHash,
+    currentManifest: options.currentManifest,
     runs,
     catalog,
+    textSnapshots,
+    reopened: loadReopenedCells(contentDir, features),
+    declared: loadDeclaredUntestable(contentDir),
+    entryHashes: cellEntryHashes(suiteEntryHashes(contentDir), new Map()),
+    exclusions: loadArchivedExclusions(contentDir),
+  }
+}
+
+/** Project inputs already read by loadProjectionInputs; the projection is a pure function of them and the options. */
+export function projectSelectedResults(
+  inputs: ProjectionInputs,
+  options: {
+    collectorRuntimeTarget?: CollectorRuntimeTarget
+    workingRuns?: readonly LoadedRun[]
+    workingAttempts?: readonly SelectedAttemptInput[]
+    progress?: AnalysisProgressReporter
+  } = {},
+): SelectedProjection {
+  options.progress?.phase("project-results")
+  return projectResults(
+    inputs.runs,
+    inputs.catalog,
     {
-      currentProbeHash,
-      textSnapshots,
+      currentProbeHash: inputs.currentProbeHash,
+      currentManifest: inputs.currentManifest,
+      collectorRuntimeTarget: options.collectorRuntimeTarget,
+      textSnapshots: inputs.textSnapshots,
       workingRuns: options.workingRuns,
       workingAttempts: options.workingAttempts,
       // Diagnostics go to stderr: callers such as the VitePress config loader print JSON on stdout.
       log: (line) => console.error(line),
-      reopened: loadReopenedCells(contentDir, features),
-      declared: loadDeclaredUntestable(contentDir),
-      entryHashes: cellEntryHashes(suiteEntryHashes(contentDir), new Map()),
+      reopened: inputs.reopened,
+      declared: inputs.declared,
+      entryHashes: inputs.entryHashes,
       onProgress: (completed, total) => options.progress?.tick(completed, total),
     },
-    loadArchivedExclusions(contentDir),
+    inputs.exclusions,
   )
+}
+
+export function loadSelectedResults(
+  contentDir: string,
+  currentProbeHash: string,
+  options: {
+    currentManifest?: ProbeSuiteManifest
+    collectorRuntimeTarget?: CollectorRuntimeTarget
+    artifactDir?: string
+    workingRuns?: readonly LoadedRun[]
+    workingAttempts?: readonly SelectedAttemptInput[]
+    progress?: AnalysisProgressReporter
+  } = {},
+): SelectedProjection {
+  return projectSelectedResults(loadProjectionInputs(contentDir, currentProbeHash, options), options)
 }

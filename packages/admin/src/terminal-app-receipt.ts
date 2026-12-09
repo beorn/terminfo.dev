@@ -9,8 +9,13 @@ import {
   type TerminalAppWindow,
   type OwnedTerminalWindow,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
-import { transformInvocation } from "../../run-parser/src/app-launch.ts"
-import { run, tty } from "../../terminfo.dev/src/owned-process.ts"
+import {
+  ALACRITTY_VERSION_PATTERN,
+  MAC_ALACRITTY_LAUNCH_DEVIATION,
+  transformInvocation,
+} from "../../run-parser/src/app-launch.ts"
+import { APP_BUNDLE_IDS } from "../../terminfo.dev/src/app-bundles.ts"
+import { argvCarriesMarker, run, tty } from "../../terminfo.dev/src/owned-process.ts"
 
 export interface TerminalAppCapture {
   receipt?: AppLaunchReceipt
@@ -160,10 +165,11 @@ function field(raw: string, name: string): string {
 const DEVELOPER_ID_REQUIREMENT =
   "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
 
-/** The signed-bundle source strategy of this same owned-app measurer. */
-function captureSignedBundle(
+/** Measure the bundle of the verified process owner. */
+function captureProcessBundle(
   window: Exclude<OwnedTerminalWindow, TerminalAppWindow>,
   daemonPid: number,
+  intendedVersion: string,
   invocation?: readonly string[],
 ): TerminalAppCapture {
   assertOwnedTerminalWindow(window, daemonPid)
@@ -237,6 +243,52 @@ function captureSignedBundle(
       ownerBirthObservedOnHost: window.ownerBirth.observedOnHost,
     }),
   }
+  const argv = invocation && transformInvocation(invocation)
+  const argvTrace: Record<string, string> = argv
+    ? {
+        argvRedactedIndexes: JSON.stringify(
+          argv.flatMap((value, index) => (value === invocation?.[index] ? [] : [index])),
+        ),
+      }
+    : { argvAbsentReason: "invocation array was not supplied by the launch owner" }
+  if (window.provider === "cli-process" && executablePath.endsWith("/Contents/MacOS/alacritty")) {
+    if (plist(bundlePath, "CFBundleIdentifier") !== APP_BUNDLE_IDS.alacritty) {
+      throw new Error(`Owned Alacritty bundle ${bundlePath} does not identify itself as ${APP_BUNDLE_IDS.alacritty}`)
+    }
+    if (
+      !argv ||
+      !invocation?.[0] ||
+      realpathSync(invocation[0]) !== executablePath ||
+      !argvCarriesMarker(invocation, window.marker)
+    ) {
+      throw new Error(
+        "Owned Alacritty receipt requires the collector's direct executable invocation and its launch marker",
+      )
+    }
+    // Alacritty's identity is the measured executable and its own version output (40819).
+    const { stdout: versionStdout } = run(executablePath, ["--version"], { timeoutMs: 5000 })
+    const version = ALACRITTY_VERSION_PATTERN.exec(versionStdout.trim())?.[1]
+    if (version !== intendedVersion) {
+      throw new Error(
+        `Measured Alacritty version ${JSON.stringify(versionStdout.trim())} differs from intended ${intendedVersion}`,
+      )
+    }
+    assertOwnedTerminalWindow(window, daemonPid)
+    if (realpathSync(window.executablePath) !== executablePath || JSON.stringify(measure()) !== JSON.stringify(first)) {
+      throw new Error("Owned Alacritty bundle facts changed during receipt capture")
+    }
+    return {
+      receipt: {
+        bundlePath,
+        ...first,
+        executablePath,
+        sourceArtifact: { path: executablePath, sha256: first.executableSha256 },
+        argv,
+        launchDeviation: `The collector directly launched Alacritty with ${MAC_ALACRITTY_LAUNCH_DEVIATION}.`,
+      },
+      trace: { ...ownerTrace, ...argvTrace, versionStdout },
+    }
+  }
   const observed = signature()
   if ("absent" in observed) {
     return {
@@ -259,7 +311,6 @@ function captureSignedBundle(
   ) {
     throw new Error("Owned app bundle facts or signature changed during receipt capture")
   }
-  const argv = invocation && transformInvocation(invocation)
   return {
     receipt: {
       bundlePath,
@@ -273,13 +324,7 @@ function captureSignedBundle(
       codesignDetailsRaw: observed.raw,
       codesignCommandsRaw: JSON.stringify(observed.commands),
       codesignRecheckCommandsRaw: JSON.stringify(checked.commands),
-      ...(argv
-        ? {
-            argvRedactedIndexes: JSON.stringify(
-              argv.flatMap((value, index) => (value === invocation?.[index] ? [] : [index])),
-            ),
-          }
-        : { argvAbsentReason: "invocation array was not supplied by the launch owner" }),
+      ...argvTrace,
     },
   }
 }
@@ -291,7 +336,7 @@ export function captureTerminalAppReceipt(
   intendedVersion: string,
   invocation?: readonly string[],
 ): TerminalAppCapture {
-  if (window.provider !== "terminal-app") return captureSignedBundle(window, daemonPid, invocation)
+  if (window.provider !== "terminal-app") return captureProcessBundle(window, daemonPid, intendedVersion, invocation)
   if (!Number.isSafeInteger(daemonPid) || daemonPid < 1) throw new Error("Invalid owned daemon PID")
   const daemonTtyRaw = run("ps", ["-p", String(daemonPid), "-o", "tty="]).stdout
   const daemonTty = tty(daemonTtyRaw)
@@ -310,7 +355,7 @@ export function captureTerminalAppReceipt(
   }
   const processPathRaw = run("ps", ["-p", String(first.app.pid), "-o", "comm="]).stdout.trim()
   if (realpathSync(processPathRaw) !== executablePath) {
-    throw new Error("Running Terminal process executable differs from NSRunningApplication")
+    throw new Error("Running Terminal process executable changed after the initial lookup")
   }
   if (plist(bundlePath, "CFBundleIdentifier") !== "com.apple.Terminal") {
     throw new Error("Running bundle is not com.apple.Terminal")

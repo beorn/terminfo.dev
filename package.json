@@ -39,12 +39,12 @@
     "fix": "oxfmt --write ."
   },
   "dependencies": {
-    "@silvery/ansi": "0.29.3",
-    "@silvery/commander": "0.29.3",
+    "@silvery/ansi": "0.30.0",
+    "@silvery/commander": "0.30.0",
     "@termless/core": "0.11.0",
     "commander": "15.1.0",
-    "loggily": "0.13.0",
-    "silvery": "0.29.3"
+    "loggily": "0.14.0",
+    "silvery": "0.30.0"
   },
   "devDependencies": {
     "@terminfo/admin": "workspace:*",
@@ -53,15 +53,16 @@
     "@terminfo/probes": "workspace:*",
     "@terminfo/run-parser": "workspace:*",
     "@termless/xtermjs": "0.11.0",
-    "@vue/server-renderer": "3.5.45",
+    "@vue/server-renderer": "3.5.47",
     "lighthouse": "13.6.0",
-    "oxfmt": "0.76.0",
+    "oxfmt": "0.82.0",
     "removely": "0.5.0",
     "terminfo.dev": "workspace:*",
     "vitepress": "1.6.4",
+    "viprobe": "workspace:*",
     "vitepress-enrich": "0.5.0",
-    "vitest": "5.1.0",
-    "vue": "3.5.45",
+    "vitest": "5.1.2",
+    "vue": "3.5.47",
     "yaml": "2.9.1"
   },
   "overrides": {

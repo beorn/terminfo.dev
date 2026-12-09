@@ -23,10 +23,10 @@ const RETAINED_SUITE_RE = /^suites\/[0-9a-f]{12}\.json$/u
  * carry. Refuses an existing file (flag `wx`): a collection directory is written once, and a second declaration
  * under the same suite id would be a second trust source.
  */
-export function retainSuiteManifest(directory: string, snapshot: ProbeSuiteSnapshot): string {
+export async function retainSuiteManifest(directory: string, snapshot: ProbeSuiteSnapshot): Promise<string> {
   const suiteManifest = `suites/${snapshot.probeHash}.json`
   const path = join(directory, suiteManifest)
-  const bytes = `${canonicalJson(derivedSuiteManifest(snapshot))}\n`
+  const bytes = `${canonicalJson(await derivedSuiteManifest(snapshot))}\n`
   const retained = parseSuiteManifest(path, bytes)
   if (retained.probeHash !== snapshot.probeHash) {
     throw new Error(`${path}: retained suite ${retained.probeHash} disagrees with producer suite ${snapshot.probeHash}`)

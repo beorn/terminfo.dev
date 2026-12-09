@@ -1,4 +1,5 @@
 import { sourceNow } from "./source-clock.ts"
+import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
 import type {
   CaptureCells,
   ObservationFrame,
@@ -1590,7 +1591,7 @@ const italicUnderlineReference = { name: "italic underline", sequence: "\x1b[4;3
 // An empty sample leaves the whole measured crop at its background: the run's own no-ink control.
 const blankReference = { name: "blank", sequence: "", sample: "" } as const
 
-export const sgrProbes: ProbeDefinition[] = [
+const sgrProbeDefinitions: ProbeDefinition[] = [
   // ── Attributes ──
 
   {
@@ -2082,7 +2083,15 @@ export const sgrProbes: ProbeDefinition[] = [
   },
 ]
 
+// #33630 Slice B (@cto 04909b3f): on Screen only, the four underline-colour rows read the outer record.
+export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions.map(
+  withMuxOuterRows(MUX_OUTER_UNDERLINE_COLOUR_ROWS, ["screen"]),
+)
+
 const visualSgrIds = new Set(sgrProbes.map(({ id }) => id))
+const UNDERLINE_COLOUR_OUTER_BRANCHES = new Set(
+  Object.values(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(({ branch }) => branch),
+)
 
 /** Why a paint row graded from a DECRQSS status reply alone is not decided (#33165, ruling 4, verbatim). */
 export const SGR_STATUS_REPLY_ONLY = "graded from a status reply only; this row is decided by what is painted"
@@ -2125,9 +2134,14 @@ function finalizeMuxVisualNegative(
 ): ProbeResult {
   const selected = recorded.criterionBranch === undefined ? undefined : muxVisualTests.get(recorded.criterionBranch)
   if (target.kind !== "mux" || recorded.status !== "unsupported" || selected === undefined) return recorded
-  const diagnostic = target.outerTerminal
-    ? `${recorded.reason ? `${recorded.reason}; ` : ""}this capture through outer terminal ${target.outerTerminal} cannot separate the multiplexer from its outer terminal`
-    : `Missing outer terminal identity: this capture cannot separate the multiplexer from its outer terminal${recorded.reason ? `; ${recorded.reason}` : ""}`
+  // #33630 (@cpo/term 2bbd1a0c): the iTerm2 image row stays open under kitty for one named reason. kitty has no OSC 1337
+  // image path (its own direct row reads Unsupported), so neither its screen nor its command record can show a forward.
+  const noImagePath = selected.featureId === "extensions.iterm2-images" && target.outerTerminal === "kitty"
+  const diagnostic = noImagePath
+    ? `${recorded.reason ? `${recorded.reason}; ` : ""}open: kitty, the outer terminal, has no OSC 1337 image path (its own direct row reads Unsupported), so this capture cannot show whether the multiplexer forwarded the image`
+    : target.outerTerminal
+      ? `${recorded.reason ? `${recorded.reason}; ` : ""}this capture through outer terminal ${target.outerTerminal} cannot separate the multiplexer from its outer terminal`
+      : `Missing outer terminal identity: this capture cannot separate the multiplexer from its outer terminal${recorded.reason ? `; ${recorded.reason}` : ""}`
   const reason = encoding && !diagnostic.includes(encoding) ? `Selected ${encoding}; ${diagnostic}` : diagnostic
   return finalizeProbeResult({
     ...recorded,
@@ -2150,6 +2164,20 @@ export function finalizeVisualResult(
    */
   captureRefusal?: string,
 ): ProbeResult {
+  // #33630 Slice B (@cto 04909b3f, e6fa5a2c): on a Screen subject the four underline-colour rows' outer-row arm is
+  // decided by the outer terminal's command record, which takes no frame; their paint criterion is not the evidence
+  // there. Keyed to Screen as well as the branch, so a later widening of the arm cannot silently exempt another mux.
+  // A capture-geometry refusal says only that frames could not be cropped; the command record does not depend on
+  // them, so it does not unmake this result.
+  if (
+    target.kind === "mux" &&
+    "id" in target &&
+    target.id === "screen" &&
+    recorded.criterionBranch !== undefined &&
+    UNDERLINE_COLOUR_OUTER_BRANCHES.has(recorded.criterionBranch)
+  ) {
+    return recorded
+  }
   const encoding = sgrColourEncoding(
     COLOUR_CAPTURE[recorded.featureId]?.edit ??
       RESET_FAMILY_CAPTURE[recorded.featureId]?.seed ??
@@ -2207,6 +2235,8 @@ export function finalizeVisualResult(
   if (
     recorded.featureId === "modes.reverse-video" &&
     target.kind === "mux" &&
+    // #33630 (@cto 7cacdfb5): Screen's outer-record branch is decided by the record and pixels together.
+    recorded.criterionBranch !== MUX_OUTER_REVERSE_VIDEO_ROW.branch &&
     recorded.status === "unsupported" &&
     hasScreenshot
   ) {

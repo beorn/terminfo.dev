@@ -34,8 +34,8 @@ const tagToHistoricalTerminal: Record<string, string> = {
 }
 
 export default {
-  paths() {
-    const data = loadProbes()
+  async paths() {
+    const data = await loadProbes()
     const featuresMeta = loadFeatures(contentDir)
 
     // #37341 D2: rank by Supported count (most first), then by name, never by a share.
@@ -56,7 +56,7 @@ export default {
       platforms: b.platforms ?? [],
     }))
 
-    const allAnalysis = loadAnalysis()
+    const allAnalysis = await loadAnalysis()
 
     // --- Category pages ---
     // Load terminals early so category pages can include historical body

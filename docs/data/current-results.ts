@@ -1,7 +1,7 @@
 /** A single admission point for published result consumers. */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { probeHash } from "../../packages/admin/versions.ts"
+import { derivedSuiteManifest, probeSuiteSnapshot } from "../../packages/admin/versions.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 // Scripts reach the collector through this module: an isolated script copy carries docs/ but not packages/admin.
 export { collectGarbage }
@@ -11,6 +11,7 @@ import {
   type SelectedVersion,
   type SelectedAttemptInput,
   type SelectedContextSummary,
+  type CollectorRuntimeTarget,
   statesFor,
 } from "./selected-results.ts"
 import {
@@ -148,9 +149,9 @@ function compatibilityKey(kind: SubjectKind, id: string, catalog: CatalogKeys): 
  * this cache, since VitePress never watched content/. Nothing goes stale silently.
  */
 const RESULTS_CACHE = Symbol.for("terminfo.dev/currentResultsCache")
-const cacheHost = globalThis as unknown as { [k: symbol]: Map<string, CurrentResults> | undefined }
+const cacheHost = globalThis as unknown as { [k: symbol]: Map<string, Promise<CurrentResults>> | undefined }
 
-function currentResultsCache(): Map<string, CurrentResults> {
+function currentResultsCache(): Map<string, Promise<CurrentResults>> {
   return (cacheHost[RESULTS_CACHE] ??= new Map())
 }
 
@@ -161,19 +162,40 @@ export function loadCurrentResults(
     workingRuns?: readonly LoadedRun[]
     workingAttempts?: readonly SelectedAttemptInput[]
     progress?: AnalysisProgressReporter
+    collectorRuntimeTarget?: CollectorRuntimeTarget
   } = {},
-): CurrentResults {
+): Promise<CurrentResults> {
+  const snapshot = probeSuiteSnapshot()
+  const load = async (): Promise<CurrentResults> => {
+    const currentManifest = await derivedSuiteManifest(snapshot)
+    const projection = loadSelectedResults(contentDir, snapshot.probeHash, { ...options, currentManifest })
+    collectGarbage()
+    return { projection }
+  }
   // Explicit working evidence is not a cached corpus reading, including an explicit empty input.
   if (options.workingRuns !== undefined || options.workingAttempts !== undefined) {
-    return { projection: loadSelectedResults(contentDir, probeHash(), options) }
+    return load()
   }
-  const key = `${contentDir}\u0000${probeHash()}\u0000${options.artifactDir ?? ""}`
+  const target = options.collectorRuntimeTarget
+  const targetKey = target
+    ? [
+        target.name,
+        target.version,
+        target.revision ?? null,
+        target.platform ?? null,
+        target.arch ?? null,
+        target.receiptPath,
+        target.receiptSha256,
+      ]
+    : null
+  const key = `${contentDir}\u0000${snapshot.probeHash}\u0000${options.artifactDir ?? ""}\u0000${JSON.stringify(targetKey)}`
   const cache = currentResultsCache()
   const memoized = cache.get(key)
   if (memoized) return memoized
-  const projection = loadSelectedResults(contentDir, probeHash(), options)
-  collectGarbage()
-  const results: CurrentResults = { projection }
+  const results = load().catch((error: unknown) => {
+    cache.delete(key)
+    throw error
+  })
   cache.set(key, results)
   return results
 }
