@@ -592,6 +592,8 @@ it.each(["tmux", "screen", "darwin-screen"])(
     expect(result.error, result.stderr).toBeUndefined()
     expect(result.status, result.stderr).toBe(0)
   },
+  // Child limit below the outer test, so a slow child leaves its result (default 5s outer timed out at load 100, 2026-12-09).
+  30_000,
 )
 
 // AC1/AC3: the existing capture journeys cannot detect an empty request doing TTY work,
@@ -1960,7 +1962,8 @@ describe("daemon HTTP boundary", () => {
     const { requestDaemonProbe } = await import("./daemon-client.ts")
     const daemon = { terminal: "test", terminalVersion: "0", ...registration, token: String(registration.token) }
     await expect(requestDaemonProbe(daemon, { ownedApp: claim } as never)).rejects.toThrow(refusal)
-  })
+    // A daemon spawn plus a cold client import ran 5.02s against the default 5s outer at load 100 (2026-12-09).
+  }, 15_000)
 
   it("refuses v2 collection without a declared source suite", async () => {
     const { registration } = await startTestDaemon()
@@ -2361,7 +2364,8 @@ describe("private finite daemon startup", () => {
   // cannot be mapped is a run WITHOUT a capture adapter: every probe then takes its own no-capture
   // branch, the suite is complete, and the run records why it could not calibrate.
   it("attempts raster calibration when hosted Darwin window replies do not supply cells", () => {
-    const result = runHostedDarwinFixture(`
+    const result = runHostedDarwinFixture(
+      `
       import { mock } from "bun:test"
       import assert from "node:assert/strict"
       Object.defineProperty(process, "platform", { value: "darwin" })
@@ -2449,10 +2453,13 @@ describe("private finite daemon startup", () => {
       // #30392 C1/C3: a REFUSED calibration records the install census too — that is exactly the run
       // where a reader needs to know which window the app owned before anything was asked.
       assert.deepEqual(fact.installCensus, installCensus)
-    `)
+    `,
+      20_000,
+    )
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status).toBe(0)
-  })
+    // Child limit below the outer test, so a slow child leaves its result (default 5s outer timed out at load 100, 2026-12-09).
+  }, 30_000)
 
   // alacritty answers no CSI 16 t and reports the same text area twice (798x598 over 133x46), which
   // divides into a 6x13 cell — the derived basis the pre-flight must accept. Its rows must decide
@@ -2745,7 +2752,8 @@ describe("private finite daemon startup", () => {
     )
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status).toBe(0)
-  })
+    // Child limit below the outer test, so a slow child leaves its result (default 5s outer timed out at load 100, 2026-12-09).
+  }, 150_000)
 
   // @cto, 28785 REVISE round 2 must 2: pin EVERY classification site of queryPixelGeometry with
   // one table. A timeout - nothing answered at all, DA1 included - is the one transient cause, and
@@ -2882,7 +2890,8 @@ describe("private finite daemon startup", () => {
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status, result.error?.message ?? result.signal ?? result.stderr).toBe(0)
     // Hang protection only: the child runs every refusal shape, 8.5 s idle and past 10 s under a loaded host.
-  }, 60_000)
+    // Child limit below the outer test, so a slow child leaves its result (2026-12-09).
+  }, 90_000)
 
   it("measures owned subset identity independently, retains feature replies and disposes on refusal", () => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-identity-"))
@@ -3014,11 +3023,12 @@ describe("private finite daemon startup", () => {
       assert.deepEqual(winAlacritty.origin.appLaunch,launch)
     `,
       ],
-      { cwd: packageRoot, env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 5000 },
+      { cwd: packageRoot, env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 20_000 },
     )
     expect(stderrWithoutInputInstall(result.stderr)).toEqual([])
     expect(result.status).toBe(0)
-  })
+    // Child limit below the outer test, so a slow child leaves its result (5s child killed at load 100, 2026-12-09).
+  }, 30_000)
 
   it.each([
     // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
