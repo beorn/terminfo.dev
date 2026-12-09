@@ -64,9 +64,9 @@ declaration: it stays PROBE TODO.
 The library-engine counterpart is `noHostHistoryResult`: a headless source whose capabilities declare
 `hostHistory` absent (vt100.js and vt220.js from 0.17.0, #34453) and that measured zero retained rows grades
 `scrollback.accumulate`, `scrollback.total-lines`, `scrollback.viewport-hold-output`, `erase.screen.scrollback`
-and `extensions.osc720-scroll-up` Unsupported, reason `engine keeps no host history` (#43042, extending
-#41708's reflow rule, @cto f5c8857d). An undeclared source keeps its can't-tell grade, and a declaring source
-that retains rows grades by its rows.
+and `extensions.osc720-scroll-up` Unsupported, reason `engine keeps no host history: <the declaration's reason>`
+(#43042, #43083, extending #41708's reflow rule, @cto f5c8857d). An undeclared source keeps its can't-tell grade, and a
+declaring source that retained any count other than zero grades by its rows.
 
 An arm that cannot reach a read the app does expose names its own missing prerequisite instead:
 `scrollbackProbeTodo` on the probe source (copied from `OwnedTerminal.scrollbackProbeTodo`) makes the same

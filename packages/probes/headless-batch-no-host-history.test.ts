@@ -63,7 +63,8 @@ test("a source that declares no host history and keeps none grades the five rows
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(statuses(batch)).toEqual(Object.fromEntries(ROWS.map(({ id }) => [id, "unsupported"])))
   for (const result of batch.results) {
-    expect(result.reason, result.featureId).toContain("engine keeps no host history")
+    // #43083 (@cto 5a6bd322): the row names the engine's own declaration beside the rule's reason.
+    expect(result.reason, result.featureId).toContain(`engine keeps no host history: ${HOST_HISTORY.reason}`)
   }
   for (const { id } of ROWS) {
     expect(
@@ -109,4 +110,41 @@ test.for([
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(statuses(batch)).toEqual(Object.fromEntries(ROWS.map(({ id }) => [id, "unsupported"])))
   for (const result of batch.results) expect(result.reason, result.featureId).toContain("engine keeps no host history")
+})
+
+// @failure A reader that reports fewer total lines than screen lines (a negative history count) grades Unsupported on a
+// declared engine at viewport-hold, so a reader bug reads as the engine's limit (#43083, @dev/27 718d9fca).
+// @level l1
+// @consumer The registered viewport-hold callback through the collector, with only the scrollback reading faulted.
+test("a declared source whose reader reports a negative history count at viewport-hold never grades Unsupported", async () => {
+  const definition = ALL_PROBES.find((probe) => probe.id === "scrollback.viewport-hold-output")!
+  const batch = await collectBatch(vterm({ keep: false, declare: true }), "vterm", [
+    {
+      ...definition,
+      lib(ctx) {
+        // Each phase resets, then reads fresh, then reads seeded: fault only the seeded (second) reading.
+        const scrollback = ctx.getScrollback.bind(ctx)
+        const reset = ctx.reset.bind(ctx)
+        let reads = 0
+        return definition.lib!({
+          ...ctx,
+          capabilities: ctx.capabilities,
+          reset: () => {
+            reads = 0
+            reset()
+          },
+          getScrollback: () => {
+            const reading = scrollback()
+            return ++reads === 2 ? { ...reading, totalLines: reading.screenLines - 1 } : reading
+          },
+        })
+      },
+    },
+  ])
+  expect(batch.results).toHaveLength(1)
+  expect(batch.results[0]!.status).not.toBe("unsupported")
+  expect(batch.results[0]!.reason ?? "").not.toContain("no host history")
+  // The seeded-geometry guard refuses the reading before the history check, so the helper never sees it; the measured
+  // count passed at this site keeps it exactly-zero even if that guard moves.
+  expect(batch.results[0]!.reason).toContain("invalid seeded geometry or readings")
 })

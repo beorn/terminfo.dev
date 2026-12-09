@@ -351,8 +351,14 @@ function viewportHold(ctx: LibProbeSource): ProbeCallbackResult {
     const unqualified = phases.find((name) => state[name].note !== undefined)
     if (unqualified) return parserStateResult(null, expected, state, `${unqualified}: ${state[unqualified].note}`)
     const missing = phases.map((name) => state[name].missing).find((value) => value !== undefined)
-    // Only an empty seeded history names "scrollback history rows" (retained < 1).
-    const noHistory = missing === "scrollback history rows" ? noHostHistoryResult(ctx, expected, 0, state) : undefined
+    // "scrollback history rows" names a seeded history with fewer than one retained row; pass the measured count so
+    // this site, like the other four, requires exactly zero (#43083, @dev/27 718d9fca).
+    const missingPhase = phases.find((name) => state[name].missing !== undefined)
+    const seeded = missingPhase === undefined ? undefined : state.baseline[missingPhase]?.seeded
+    const noHistory =
+      missing === "scrollback history rows" && seeded !== undefined
+        ? noHostHistoryResult(ctx, expected, seeded.totalLines - seeded.screenLines, state)
+        : undefined
     if (missing !== undefined) return noHistory ?? notTestedResult(missing, state)
     const bottomRelative = phases.find((name) => state[name].outcome === "bottom-relative")
     if (bottomRelative) {

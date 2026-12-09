@@ -851,7 +851,8 @@ export function sameRgb(a: { r: number; g: number; b: number }, b: { r: number; 
 /**
  * A history row that measured an empty history on a source declaring it keeps none (vt100.js and vt220.js from 0.17.0):
  * the engine's own limit, so Unsupported with the declaration's reason (#43042, extending #41708's reflow rule,
- * @cto f5c8857d). An undeclared source, or one that retained rows, gets undefined and keeps its own grade.
+ * @cto f5c8857d). The reason names the engine's own declaration (#43083, @cto 5a6bd322). An undeclared source, or one
+ * that retained any other count than zero, gets undefined and keeps its own grade.
  */
 export function noHostHistoryResult(
   ctx: LibProbeSource,
@@ -861,7 +862,12 @@ export function noHostHistoryResult(
 ): ProbeCallbackResult | undefined {
   const declared = ctx.capabilities.hostHistory
   if (declared === undefined || retained !== 0) return undefined
-  return parserStateResult(false, expected, { ...state, hostHistory: declared }, "engine keeps no host history")
+  return parserStateResult(
+    false,
+    expected,
+    { ...state, hostHistory: declared },
+    `engine keeps no host history: ${declared.reason}`,
+  )
 }
 
 /**
