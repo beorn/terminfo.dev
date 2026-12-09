@@ -135,6 +135,31 @@ describe("#42791 hourly re-measure runs", () => {
     expect(existsSync(cut)).toBe(false)
   })
 
+  test("a summary that does not parse is cut short: the next call deletes it, names it, and measures (@dev/30 d2cc0a3c)", async () => {
+    const { runs, kitty } = fixture()
+    const half = runId(new Date("2026-12-09T18:00:00Z"), "a".repeat(40))
+    mkdirSync(join(runs, half, "headless"), { recursive: true })
+    writeFileSync(join(runs, half, "summary.json"), '{"complete": tr')
+    expect(completeRuns(runs)).toEqual([])
+    const call = deps({ kittyBinary: kitty })
+    const result = await remeasure({ runs, keep: 10 }, call)
+    expect(result).toMatchObject({ outcome: "green" })
+    expect(call.collected).toBe(1)
+    expect(existsSync(join(runs, half))).toBe(false)
+    expect(call.lines.join("\n")).toContain(`deleted ${half}, a run cut short`)
+    expect(readdirSync(join(runs, result.run!))).not.toContain("summary.json.tmp")
+  })
+
+  test("a summary.json that cannot be read throws by name and leaves the run in place (@cto 60f82a54)", async () => {
+    const { runs, kitty } = fixture()
+    const kept = runId(new Date("2026-12-09T18:00:00Z"), "a".repeat(40))
+    mkdirSync(join(runs, kept, "summary.json"), { recursive: true })
+    const call = deps({ kittyBinary: kitty })
+    await expect(remeasure({ runs, keep: 10 }, call)).rejects.toThrow(/cannot read \S+\/summary\.json: EISDIR/u)
+    expect(call.collected).toBe(0)
+    expect(existsSync(join(runs, kept, "summary.json"))).toBe(true)
+  })
+
   test("an engine refusal exits red with the refusals, writes complete: false, and is never skipped on", async () => {
     const { runs, kitty } = fixture()
     await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))

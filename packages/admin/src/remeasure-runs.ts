@@ -6,7 +6,8 @@
  * A run is `<dir>/<iso>-<sha12>/` in the layout the preview's reader takes (docs/data/working-runs.ts): `headless/`
  * from the collector, then `cells.json`, then `summary.json` LAST. A run is complete only when its summary says
  * `complete: true`, the reader's own contract; the collector records absolute capture paths, so a finished run is
- * never renamed. A directory with no summary was cut short: it is never complete and the next call deletes it.
+ * never renamed. A directory with no summary, or one that does not parse, was cut short: it is never complete and the next call
+ * deletes it, naming it. summary.json is written beside and renamed into place.
  *
  * One call:
  * - refuses before collecting when KITTY_BINARY is unset or not a file: no run without the engine;
@@ -19,7 +20,7 @@
  * Any thrown error (a refusal or a collector fault) exits non-zero through the CLI, never as a skip.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 export const REMEASURE_RED_EXIT = 4
@@ -62,10 +63,32 @@ interface RunSummary {
   remeasure?: { revision?: unknown; suite?: unknown }
 }
 
+/**
+ * A run's summary, or undefined for a run cut short: no summary.json, or one that does not parse (a write killed on a
+ * filesystem without an atomic rename). The next call deletes such a run and names it, so it never wedges every later hour.
+ */
 function readSummary(run: string): RunSummary | undefined {
   const path = join(run, "summary.json")
   if (!existsSync(path)) return undefined
-  return JSON.parse(readFileSync(path, "utf8")) as RunSummary
+  // A read error (permissions, a directory, I/O) throws, naming the file: only a summary that reads but does not parse
+  // was cut short, so a complete run is never deleted for a fault in reading it.
+  let text: string
+  try {
+    text = readFileSync(path, "utf8")
+  } catch (error) {
+    throw new Error(
+      `terminfo remeasure: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      {
+        cause: error,
+      },
+    )
+  }
+  try {
+    return JSON.parse(text) as RunSummary
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
 }
 
 /** Run directories, newest first. Run ids start with an ISO time, so names sort by age. */
@@ -138,7 +161,9 @@ export async function remeasure(
   }
   // A run cut short has no summary: it is not complete, and only its own call could have finished it.
   for (const name of runDirs(runs)) {
-    if (readSummary(join(runs, name)) === undefined) rmSync(join(runs, name), { recursive: true, force: true })
+    if (readSummary(join(runs, name)) !== undefined) continue
+    rmSync(join(runs, name), { recursive: true, force: true })
+    deps.log(`terminfo remeasure: deleted ${name}, a run cut short (no readable summary.json)`)
   }
   const at = deps.now()
   const id = runId(at, revision)
@@ -149,8 +174,9 @@ export async function remeasure(
   const refused = collection.failures.map(({ backend, error }) => `${backend}: ${error}`)
   const complete = refused.length === 0
   writeFileSync(join(dir, "cells.json"), `${JSON.stringify(present.cells)}\n`)
+  // Written beside and renamed into place, so a killed write never leaves a partial summary.json (@dev/30 d2cc0a3c).
   writeFileSync(
-    join(dir, "summary.json"),
+    join(dir, "summary.json.tmp"),
     `${JSON.stringify(
       {
         expectedEngines: collection.requested,
@@ -165,6 +191,7 @@ export async function remeasure(
       2,
     )}\n`,
   )
+  renameSync(join(dir, "summary.json.tmp"), join(dir, "summary.json"))
   prune(runs, keep, deps.log)
   if (complete) {
     deps.log(`terminfo remeasure: green at ${revision.slice(0, 12)}; ${collection.runs.length} engines in ${dir}`)
