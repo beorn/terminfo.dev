@@ -69,6 +69,13 @@
       "directory": "packages/vt100"
     },
     {
+      "name": "@termless/vt220",
+      "repository": "beorn/termless",
+      "commit": "043d8f015e99287bd1084274fdaa4b31ae9a1f54",
+      "pack": true,
+      "directory": "packages/vt220"
+    },
+    {
       "name": "vterm.js",
       "repository": "beorn/vterm",
       "commit": "fee96c14461d2f60ceac87b612fc75b0c7b99efe",
