@@ -9,6 +9,10 @@ import { collectGarbage } from "../packages/admin/corpus-placement.ts"
  * @reach fs-walk vendor/terminfo.dev/content/probes-apps/** vendor/terminfo.dev/content/probes-mux/** vendor/terminfo.dev/content/probes-libs/**
  * @reach fs-read vendor/terminfo.dev/test-fixtures/** (the checked-in round the v3 run-reference parity case reads)
  */
+// Known test trap: "EISDIR: illegal operation on a directory, read" in vitest getExternalSourceMap (cli-api :12541)
+// with no failing test is a hidden test timeout: Bun's "native:1:11" stack frame resolves to terminfo's native/
+// directory (vitest source-map :1675). Find the slow test with --testTimeout=2500 -t <name>; split it per case, never
+// raise the timeout.
 import { describe, expect, it, vi } from "vitest"
 import { createHash } from "node:crypto"
 import { initializeRunDraft } from "@terminfo/probe-defs"
