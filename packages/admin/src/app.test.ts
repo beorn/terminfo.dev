@@ -487,6 +487,57 @@ describe("cmux owned window (#35161)", () => {
     expect(restore).toHaveBeenCalledOnce()
   })
 
+  // #43068 (@cto fc80bfb4): the receipt says we closed cmux, not that cmux quit by itself. Before this the
+  // owner close ran in the finally block after the save, and its proof was discarded unprinted.
+  const closeProof = JSON.stringify({
+    provider: "cmux",
+    ownerPid: 777,
+    startedAtEpochSeconds: preflight + 1,
+    ended: "SIGTERM",
+    ownerRunning: false,
+    layerZeroWindows: 0,
+  })
+
+  test("a successful cmux run closes its owner before the save and records the close proof in the receipt", async () => {
+    mockCmuxLaunch(() => "exact" as const)
+    vi.mocked(accountProcessesRunning).mockReturnValue([{ pid: 777, startedAtEpochSeconds: preflight + 1 }])
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValue(closeProof)
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      await handleApp("cmux", {})
+      expect(log.mock.calls.flat().join("\n")).toContain(`cmux owner cleanup: ${closeProof}; ghostty config exact`)
+    } finally {
+      log.mockRestore()
+    }
+    expect(saveDaemonProbeRun).toHaveBeenCalledOnce()
+    expect(vi.mocked(saveDaemonProbeRun).mock.calls[0]?.[0].rawReplies["collector.windowDisposal"]).toBe(
+      `cmux owner cleanup: ${closeProof}; ghostty config exact`,
+    )
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+    expect(vi.mocked(stopOwnedDaemon).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(closeOwnedTerminalWindow).mock.invocationCallOrder[0]!,
+    )
+    expect(vi.mocked(closeOwnedTerminalWindow).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(saveDaemonProbeRun).mock.invocationCallOrder[0]!,
+    )
+  })
+
+  test("a cmux run that fails after its owner resolves prints the stop path's close proof", async () => {
+    mockCmuxLaunch(() => "exact" as const)
+    vi.mocked(accountProcessesRunning).mockReturnValue([{ pid: 777, startedAtEpochSeconds: preflight + 1 }])
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValue(closeProof)
+    vi.mocked(requestDaemonProbe).mockRejectedValue(new Error("fixture daemon request failed"))
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await expect(handleApp("cmux", {})).rejects.toThrow(/fixture daemon request failed/)
+      expect(error.mock.calls.flat().join("\n")).toContain(`cmux owner cleanup: ${closeProof}; ghostty config exact`)
+    } finally {
+      error.mockRestore()
+    }
+    expect(saveDaemonProbeRun).not.toHaveBeenCalled()
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+  })
+
   test.each([
     ["zero", [], /cmux owner refused: no \S+ process of this account runs after launch \(found none\)/],
     [
@@ -1963,6 +2014,35 @@ describe("cmux stop closes what the arm opened", () => {
     } finally {
       kill.mockRestore()
     }
+  })
+
+  // #43068 (@cto fc80bfb4): the stop line is recorded as the close proof, so a close with none refuses by name.
+  test("refuses an owner close that returns no proof, after restoring the config", () => {
+    const restore = vi.fn(() => "exact" as const)
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValueOnce(undefined)
+    const launch: AppLaunch = {
+      proc: null,
+      terminalWindow: {
+        provider: "cmux",
+        ownerPid: 777,
+        executablePath: "/Applications/cmux.app/Contents/MacOS/cmux",
+        startedAtEpochSeconds: 1794489721,
+        tty: "/dev/ttys009",
+      },
+      cmux: {
+        runId: "run-34302-test",
+        commandPath: "/private/run/cmux-command.sh",
+        startedPid: 987654,
+        cmuxPid: 777,
+        preflightAtEpochSeconds: 1794489720,
+        removedStaleKey: false,
+        restore,
+      },
+    }
+    expect(() => stopLaunchedApp({ name: "cmux", id: "cmux" }, launch)).toThrow(
+      "cmux owner close returned no surface absence proof; ghostty config exact",
+    )
+    expect(restore).toHaveBeenCalledOnce()
   })
 })
 

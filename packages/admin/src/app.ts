@@ -979,7 +979,11 @@ export function stopLaunchedApp(app: Pick<AppDef, "name" | "id">, launch: AppLau
       return `cmux owner not acquired; no process signaled; surface closure unverified; ghostty config ${outcome}`
     }
     const proof = closeOwnedTerminalWindow(launch.terminalWindow)
-    return `cmux owner cleanup: ${proof ?? "owner close returned no surface absence proof"}; ghostty config ${outcome}`
+    // #43068 (@cto fc80bfb4): this line is the run's recorded close proof, so a close without one refuses.
+    if (proof === undefined) {
+      throw new Error(`cmux owner close returned no surface absence proof; ghostty config ${outcome}`)
+    }
+    return `cmux owner cleanup: ${proof}; ghostty config ${outcome}`
   }
   if (launch.terminalWindow) {
     return closeOwnedTerminalWindow(launch.terminalWindow)
@@ -1024,7 +1028,7 @@ interface ProbeOptions {
   launcherStderr?: string
   /** The Darwin owner launch record's exact text, retained as collector.outerLaunch (#30518 D4.6). */
   outerLaunch?: string
-  /** Only Terminal.app defers the existing writer until its launcher proves disposal. */
+  /** Terminal.app, iTerm2 and cmux defer the existing writer until their launcher proves disposal. */
   beforeSave?: (run: Parameters<typeof writeCollectedRun>[0]) => Promise<void>
 }
 
@@ -1727,6 +1731,23 @@ async function runApp(
               captured.rawReplies["collector.iterm2Teardown"] = JSON.stringify(teardown)
             },
           }),
+        // #43068 (@cto fc80bfb4): close the proven cmux owner before the save, as Terminal.app does, so the
+        // receipt records that this run closed it rather than that cmux quit by itself.
+        ...(ownedWindow.provider === "cmux" && {
+          beforeSave: async (captured: Parameters<typeof writeCollectedRun>[0]) => {
+            daemonStopAttempted = true
+            await stopOwnedDaemon(capturedDaemon)
+            windowCloseAttempted = true
+            const proof = stopLaunchedApp(app, capturedLaunch)
+            if (proof === undefined) {
+              throw Object.assign(new Error("cmux owner close returned no surface absence proof"), {
+                name: "CaptureRestoreFailed",
+              })
+            }
+            console.log(`  ${proof}`)
+            captured.rawReplies["collector.windowDisposal"] = proof
+          },
+        }),
       })
       console.log(`  ${result.summary} (${result.mode})`)
       outcome = { success: true }
@@ -1811,6 +1832,9 @@ async function runApp(
       try {
         if (!windowCloseAttempted) {
           const proof = stopLaunchedApp(app, launch)
+          // #43068 (@cto fc80bfb4): a run that fails before the save has no receipt, so the cmux stop path
+          // records its close (or that no owner was acquired) on the run's own log instead.
+          if (launch.cmux !== undefined && typeof proof === "string") console.error(`  ${proof}`)
           if (hand) {
             hand.cleanup.window = launch.terminalWindow === undefined ? "unresolved" : "closed"
             if (typeof proof === "string") hand.cleanup.proof = proof
