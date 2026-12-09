@@ -950,22 +950,26 @@ const hostedMacApps = [
   },
 ] as const
 
+const hostedMacFaults = [
+  "valid",
+  "darwin",
+  "no-receipt",
+  "shared",
+  "wrong-hash",
+  "copied-launch",
+  "wrong-version",
+  "missing-da",
+  "other-app",
+  "unknown-app",
+  "runner-os",
+] as const
+
 // Accepted: embedded-engine replies require the cited hosted Mac launch, matching app and version.
 // Existing app path parser tests cannot witness placement's join with run and receipt.
-test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact version", async (app) => {
-  for (const fault of [
-    "valid",
-    "darwin",
-    "no-receipt",
-    "shared",
-    "wrong-hash",
-    "copied-launch",
-    "wrong-version",
-    "missing-da",
-    "other-app",
-    "unknown-app",
-    "runner-os",
-  ] as const) {
+// One case per app and fault: eleven placements in one test took up to 4.9s of the 5s default test timeout.
+test.each(hostedMacApps.flatMap((app) => hostedMacFaults.map((fault) => ({ app, id: app.id, fault }))))(
+  "hosted Mac $id binds launch, target, runner and exact version: $fault",
+  async ({ app, fault }) => {
     const f = await fixture()
     const digest = (s: string) => hash(Buffer.from(s))
     const subject = {
@@ -1072,8 +1076,8 @@ test.each(hostedMacApps)("hosted Mac $id binds launch, target, runner and exact 
       await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(errors[fault])
       expect(existsSync(join(f.content, "suites"))).toBe(false)
     }
-  }
-})
+  },
+)
 
 // Accepted: Linux mux custody joins attachment, retained clipboard receipt, outer preflight and provenance.
 // Darwin join and the clipboard adapter's own tests cannot exercise this writer's Linux joins.
