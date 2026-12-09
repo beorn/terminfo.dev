@@ -65,11 +65,23 @@ export type OwnedTerminalWindow =
       /** The run-scoped `-suite dev.terminfo.iterm2.<runId>` argv marker; live owner must still carry it (#34080). */
       marker: ProcessMarker
     }
+  | {
+      /** #35161 (@cto 58097869): cmux's GUI argv carries no marker, so its basis is the sole-instance preflight. */
+      provider: "cmux"
+      /** The one cmux GUI process of this account: the pid the started surface's parent chain reached. */
+      ownerPid: number
+      executablePath: string
+      /** The owner's `ps -o lstart=` start (UTC epoch seconds), strictly later than the launcher's preflight second. */
+      startedAtEpochSeconds: number
+      /** The surface TTY the serve script recorded, verified against ps TTY and daemon ancestry. */
+      tty: string
+    }
 
 export type TerminalAppWindow = Extract<OwnedTerminalWindow, { provider: "terminal-app" }>
 export type KittyWindow = Extract<OwnedTerminalWindow, { provider: "kitty" }>
 export type CliProcessWindow = Extract<OwnedTerminalWindow, { provider: "cli-process" }>
 export type Iterm2Window = Extract<OwnedTerminalWindow, { provider: "iterm2" }>
+export type CmuxWindow = Extract<OwnedTerminalWindow, { provider: "cmux" }>
 
 /** The four fields the kitty serve script records, in order. */
 export interface KittyIdentity {
@@ -224,6 +236,14 @@ export const iterm2OwnedProcess = (window: Iterm2Window): OwnedProcess => ({
   tty: window.tty,
 })
 
+/** cmux's arm is the shared proof on the sole-instance basis: no argv read (#35161, @cto 58097869). */
+export const cmuxOwnedProcess = (window: CmuxWindow): OwnedProcess => ({
+  ownerPid: window.ownerPid,
+  executablePath: window.executablePath,
+  basis: { kind: "sole-instance", preflightAbsent: true },
+  tty: window.tty,
+})
+
 /** One live process of THIS account that runs the named executable, with its start time. */
 export interface AccountProcess {
   pid: number
@@ -287,8 +307,23 @@ export function layerZeroWindowIds(rows: readonly unknown[], pid: number): numbe
 }
 
 /** The recorded owner as the uid-scoped census sees it now: undefined when it no longer runs that binary. */
-function liveIterm2Owner(window: Iterm2Window): AccountProcess | undefined {
-  return accountProcessesRunning(window.executablePath, "iterm2").find((row) => row.pid === window.ownerPid)
+function liveSoleOwner(window: Iterm2Window | CmuxWindow): AccountProcess | undefined {
+  return accountProcessesRunning(window.executablePath, window.provider).find((row) => row.pid === window.ownerPid)
+}
+
+/** The recorded sole-instance owner still runs under this account with the start time the launch recorded. */
+function assertUnchangedStart(window: Iterm2Window | CmuxWindow): void {
+  const live = liveSoleOwner(window)
+  if (live === undefined) {
+    throw new Error(
+      `${window.provider} owner assertion: recorded pid ${window.ownerPid} no longer runs ${window.executablePath} under this account`,
+    )
+  }
+  if (live.startedAtEpochSeconds !== window.startedAtEpochSeconds) {
+    throw new Error(
+      `${window.provider} owner assertion: pid ${window.ownerPid} started at ${live.startedAtEpochSeconds}, not the launched owner's ${window.startedAtEpochSeconds}`,
+    )
+  }
 }
 
 /**
@@ -297,17 +332,7 @@ function liveIterm2Owner(window: Iterm2Window): AccountProcess | undefined {
  */
 function assertIterm2Window(window: Iterm2Window, daemonPid: number): void {
   assertOwnedProcess(iterm2OwnedProcess(window), daemonPid, "iterm2")
-  const live = liveIterm2Owner(window)
-  if (live === undefined) {
-    throw new Error(
-      `iterm2 owner assertion: recorded pid ${window.ownerPid} no longer runs ${window.executablePath} under this account`,
-    )
-  }
-  if (live.startedAtEpochSeconds !== window.startedAtEpochSeconds) {
-    throw new Error(
-      `iterm2 owner assertion: pid ${window.ownerPid} started at ${live.startedAtEpochSeconds}, not the launched owner's ${window.startedAtEpochSeconds}`,
-    )
-  }
+  assertUnchangedStart(window)
   censusDarwinWindows(readDarwinWindowRows(), window.ownerPid, window.windowId)
 }
 
@@ -535,17 +560,19 @@ function markerRecheck(
   }
 }
 
-/** iTerm2's recheck (@cto 11983ea0 condition 3 + @cto d43c34cc): the same pid, binary, start time, AND
- * exact run-scoped `-suite` argv marker, read from this account's processes only. */
-function iterm2Recheck(window: Iterm2Window): OwnerRecheck {
+/** The sole-instance arms' recheck (@cto 11983ea0 condition 3 + @cto d43c34cc): the same pid, binary and start
+ * time, read from this account's processes only; iTerm2 also keeps its exact run-scoped `-suite` argv marker,
+ * and cmux, whose argv carries none, does not (#35161, @cto 58097869). */
+function soleOwnerRecheck(window: Iterm2Window | CmuxWindow): OwnerRecheck {
   return (stage) => {
-    const live = liveIterm2Owner(window)
+    const live = liveSoleOwner(window)
     if (live === undefined) return false
     if (live.startedAtEpochSeconds !== window.startedAtEpochSeconds) {
       throw new Error(
-        `iterm2 owner close: pid ${window.ownerPid} started at ${live.startedAtEpochSeconds}, not the launched owner's ${window.startedAtEpochSeconds}; not ${stage}`,
+        `${window.provider} owner close: pid ${window.ownerPid} started at ${live.startedAtEpochSeconds}, not the launched owner's ${window.startedAtEpochSeconds}; not ${stage}`,
       )
     }
+    if (window.provider === "cmux") return true
     const argv = processCommand(window.ownerPid)?.split(/\s+/) ?? []
     if (!argvCarriesMarker(argv, window.marker)) {
       throw new Error(
@@ -562,21 +589,26 @@ function iterm2Recheck(window: Iterm2Window): OwnerRecheck {
  * with an observed birth mismatch is refused. Native lstart has whole-second resolution, and a
  * check-to-signal interval remains; this is not an atomic process handle. No process group is involved.
  */
-function closeOwnedProcess(ownerPid: number, who: string, recheck: OwnerRecheck, requireKnownState = false): void {
-  if (!recheck("signaling it")) return
+function closeOwnedProcess(
+  ownerPid: number,
+  who: string,
+  recheck: OwnerRecheck,
+  requireKnownState = false,
+): "already-exited" | "SIGTERM" | "SIGKILL" {
+  if (!recheck("signaling it")) return "already-exited"
   process.kill(ownerPid, "SIGTERM")
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (!processAlive(ownerPid, requireKnownState)) return
+    if (!processAlive(ownerPid, requireKnownState)) return "SIGTERM"
     spawnSync("sleep", ["0.1"])
   }
   // SIGTERM is a request, not a guarantee: kitty was measured surviving it for the whole window and
   // exiting only on SIGKILL (run a9710c8a3f4e6abcfd53da1e147d9b4b, 2026-10-19). The pid was verified
   // before SIGTERM, but it may have exited and been REUSED during those 5s, so it is rechecked before
   // escalating. Refuse an observed mismatch before sending that signal.
-  if (!recheck("escalating to SIGKILL")) return
+  if (!recheck("escalating to SIGKILL")) return "SIGTERM"
   process.kill(ownerPid, "SIGKILL")
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (!processAlive(ownerPid, requireKnownState)) return
+    if (!processAlive(ownerPid, requireKnownState)) return "SIGKILL"
     spawnSync("sleep", ["0.1"])
   }
   throw new Error(`${who} owner close: pid ${ownerPid} survived SIGTERM (5000ms) and SIGKILL (5000ms)`)
@@ -584,17 +616,42 @@ function closeOwnedProcess(ownerPid: number, who: string, recheck: OwnerRecheck,
 
 /** After the owner exits, the window server must list no window for its pid. Re-read for up to 5s:
  * the server drops a dead process's windows asynchronously. */
-function requireNoIterm2Windows(window: Iterm2Window): void {
-  let remaining = layerZeroWindowIds(readDarwinWindowRows(), window.ownerPid)
+function requireNoWindowsForPid(pid: number, who: string): void {
+  let remaining = layerZeroWindowIds(readDarwinWindowRows(), pid)
   for (let attempt = 0; remaining.length > 0 && attempt < 50; attempt += 1) {
     spawnSync("sleep", ["0.1"])
-    remaining = layerZeroWindowIds(readDarwinWindowRows(), window.ownerPid)
+    remaining = layerZeroWindowIds(readDarwinWindowRows(), pid)
   }
   if (remaining.length > 0) {
     throw new Error(
-      `iterm2 owner close: the window server still lists layer-0 windows ${JSON.stringify(remaining)} for pid ${window.ownerPid} after its exit`,
+      `${who} owner close: the window server still lists layer-0 windows ${JSON.stringify(remaining)} for pid ${pid} after its exit`,
     )
   }
+}
+
+/**
+ * cmux's close (#35161, @cto 58097869): recheck and signal the recorded pid, prove this account no longer runs
+ * it as cmux and the window server lists no window for it, and return that proof. An owner that already exited
+ * is a normal outcome (cmux quits when its last surface ends) and still yields a proof; anything still running
+ * is a refusal that names it.
+ */
+function closeCmuxOwner(window: CmuxWindow): string {
+  const ended = closeOwnedProcess(window.ownerPid, "cmux", soleOwnerRecheck(window))
+  const still = liveSoleOwner(window)
+  if (still !== undefined) {
+    throw new Error(
+      `cmux owner close: pid ${still.pid} (started ${still.startedAtEpochSeconds}) still runs ${window.executablePath} after close (${ended})`,
+    )
+  }
+  requireNoWindowsForPid(window.ownerPid, "cmux")
+  return JSON.stringify({
+    provider: "cmux",
+    ownerPid: window.ownerPid,
+    startedAtEpochSeconds: window.startedAtEpochSeconds,
+    ended,
+    ownerRunning: false,
+    layerZeroWindows: 0,
+  })
 }
 
 /** Refresh the owner's window assertion before handing the worker a claim. */
@@ -636,6 +693,12 @@ export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid
       return
     case "iterm2":
       assertIterm2Window(window, daemonPid)
+      return
+    case "cmux":
+      // #35161 (@cto 58097869): pid, binary, daemon TTY and ancestry on the sole-instance basis, then the
+      // same start second. There is no CG window id: the capture is by pid, as for kitty and cli-process.
+      assertOwnedProcess(cmuxOwnedProcess(window), daemonPid, "cmux")
+      assertUnchangedStart(window)
       return
     default: {
       const unreachable: never = window
@@ -907,8 +970,9 @@ export function countTerminalAppWindows(windowId: number, run: TerminalAppCloseR
   return Number(text)
 }
 
-/** Recheck and close atomically in the same operation: AppleScript closes Terminal; kitty, cli-process and
- * iTerm2 signal their recorded pid, and iTerm2 then proves the window server lists none of its windows. */
+/** Recheck and close atomically in the same operation: AppleScript closes Terminal; kitty, cli-process, iTerm2
+ * and cmux signal their recorded pid, and iTerm2 and cmux then prove the window server lists none of its
+ * windows; Terminal and cmux return that proof. */
 export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | void {
   switch (window.provider) {
     case "terminal-app": {
@@ -997,10 +1061,12 @@ export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | 
       return
     }
     case "iterm2": {
-      closeOwnedProcess(window.ownerPid, "iterm2", iterm2Recheck(window))
-      requireNoIterm2Windows(window)
+      closeOwnedProcess(window.ownerPid, "iterm2", soleOwnerRecheck(window))
+      requireNoWindowsForPid(window.ownerPid, "iterm2")
       return
     }
+    case "cmux":
+      return closeCmuxOwner(window)
     default: {
       const unreachable: never = window
       throw new Error(`Owned-window close has no provider arm: ${JSON.stringify(unreachable)}`)

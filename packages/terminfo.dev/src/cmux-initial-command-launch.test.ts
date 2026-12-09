@@ -32,6 +32,7 @@ function deps(overrides: Partial<CmuxLaunchDeps>): CmuxLaunchDeps {
     sleep: async () => {},
     parentChain: () => [4242],
     executableOf: () => "/Applications/cmux.app/Contents/MacOS/cmux",
+    now: () => 1_794_489_720_400,
     ...overrides,
   }
 }
@@ -222,4 +223,38 @@ test("restore removes a config the run created, leaving no file behind (34302 fi
   expect(readFileSync(f.configPath, "utf8")).toBe(`initial-command = /bin/bash '${f.commandPath}'\n`)
   expect(launch.restore()).toBe("removed")
   expect(existsSync(f.configPath)).toBe(false)
+})
+
+// #35161 (@cto 58097869): the owner is resolved from what the launch proves, so the launch must hand back the
+// cmux pid its parent-chain walk reached and the second of its not-running preflight, and must open only once the
+// clock is past that second (whole-second lstart then orders the new cmux strictly after the preflight).
+test("#35161: the launch returns the chain's cmux pid and its preflight second, and opens only past that second", async () => {
+  const f = fixture(OPERATOR_CONFIG)
+  const events: string[] = []
+  let clock = 1_794_489_720_400
+  const launch = await launchCmuxInitialCommand(
+    baseOpts(f),
+    deps({
+      now: () => clock,
+      isRunning: () => {
+        events.push(`preflight at ${clock}`)
+        return false
+      },
+      sleep: async (ms) => {
+        if (events.length === 1) events.push(`wait ${ms}`)
+        clock += ms
+      },
+      openApp: () => {
+        events.push(`open at ${clock}`)
+        writeFileSync(f.startedMarkerPath, "777 4242\n")
+      },
+      parentChain: () => [900, 1],
+      executableOf: (pid) => (pid === 900 ? "/Applications/cmux.app/Contents/MacOS/cmux" : "/usr/bin/login"),
+    }),
+  )
+  expect(events).toEqual(["preflight at 1794489720400", "wait 600", "open at 1794489721000"])
+  expect(launch.preflightAtEpochSeconds).toBe(1_794_489_720)
+  expect(launch.cmuxPid).toBe(900)
+  expect(launch.startedPid).toBe(777)
+  launch.restore()
 })

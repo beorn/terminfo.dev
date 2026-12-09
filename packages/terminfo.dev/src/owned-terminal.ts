@@ -215,7 +215,7 @@ export interface TerminalAppOwnerAssertion {
  * The admin's claim for a process-backed Darwin arm, verified by the worker field by field. It names
  * the ONE shared process proof's own observables (owned-process.ts's OwnedProcess): the live pid, its
  * realpath executable, the ownership basis and the window TTY. The basis is the run-scoped argv marker
- * (kitty, cli-process) or, for iTerm2, which takes no marker, the launch preflight that found no
+ * (kitty, cli-process) or, for iTerm2 and cmux (#35161, @cto 58097869), the launch preflight that found no
  * instance (@cto 11983ea0, condition 1). Only iTerm2 names a window id: the CG id the admin's census
  * proved new and owned, which the worker's capture pins its window to.
  */
@@ -223,7 +223,7 @@ export interface ProcessOwnerAssertion {
   asserter: "terminfo-admin"
   launchRunId: string
   workerPid: number
-  provider: "kitty" | "cli-process" | "iterm2"
+  provider: "kitty" | "cli-process" | "iterm2" | "cmux"
   ownerPid: number
   executablePath: string
   basis: ProcessOwnerBasis
@@ -263,8 +263,8 @@ const exactKeys = (object: Record<string, unknown>, keys: readonly string[]): bo
   Object.keys(object).length === keys.length && keys.every((key) => Object.hasOwn(object, key))
 
 /** The basis is a tagged union: kitty, cli-process, and iTerm2 prove a run-scoped marker; legacy iTerm2
- * sole-instance remains parseable without a disposable basis. An unknown kind, or sole-instance on another
- * provider, is invalid. */
+ * sole-instance remains parseable without a disposable basis, and cmux, whose GUI argv carries no marker, proves
+ * sole-instance only (#35161, @cto 58097869). An unknown kind, or sole-instance on another provider, is invalid. */
 function parseProcessOwnerBasis(value: unknown, provider: unknown): ProcessOwnerBasis | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const basis = value as Record<string, unknown>
@@ -293,7 +293,9 @@ function parseProcessOwnerBasis(value: unknown, provider: unknown): ProcessOwner
       return { kind: "marker", marker: { flag: markerObject.flag, value: markerObject.value } }
     }
     case "sole-instance":
-      return exactKeys(basis, ["kind", "preflightAbsent"]) && basis.preflightAbsent === true && provider === "iterm2"
+      return exactKeys(basis, ["kind", "preflightAbsent"]) &&
+        basis.preflightAbsent === true &&
+        (provider === "iterm2" || provider === "cmux")
         ? { kind: "sole-instance", preflightAbsent: true }
         : undefined
     default:
@@ -328,7 +330,10 @@ export function parseProcessOwnerAssertion(value: unknown): ProcessOwnerAssertio
     typeof object.workerPid !== "number" ||
     !Number.isSafeInteger(object.workerPid) ||
     object.workerPid < 1 ||
-    (object.provider !== "kitty" && object.provider !== "cli-process" && object.provider !== "iterm2") ||
+    (object.provider !== "kitty" &&
+      object.provider !== "cli-process" &&
+      object.provider !== "iterm2" &&
+      object.provider !== "cmux") ||
     typeof object.ownerPid !== "number" ||
     !Number.isSafeInteger(object.ownerPid) ||
     object.ownerPid < 1 ||
@@ -2046,7 +2051,7 @@ export async function createOwnedTerminal(options: {
         break
       }
       case "sole-instance":
-        // iTerm2 (@cto 11983ea0): the admin's preflight found no instance, so there is no argv to read;
+        // iTerm2 (@cto 11983ea0) and cmux (#35161, @cto 58097869): the admin's preflight found no instance, so there is no argv to read;
         // the pid, executable, TTY and ancestry below are re-verified here. It runs the operator's own
         // profile, so it makes no disposable-prerequisite claim.
         basis = assertion.basis

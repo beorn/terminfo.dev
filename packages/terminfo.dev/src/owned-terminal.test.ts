@@ -11,6 +11,7 @@ import {
   gatedPrivateWrite,
   linuxViewportKeys,
   parseOwnedAppOwnerAssertion,
+  parseProcessOwnerAssertion,
   parseTerminalAppOwner,
 } from "./owned-terminal.ts"
 import { withRunSignal } from "./tty.ts"
@@ -145,6 +146,32 @@ test("the owned-terminal grant refuses two owner claims, including ownedApp", as
       },
     }),
   ).rejects.toThrow(/exactly one platform receipt/)
+})
+
+// #35161 (@cto 58097869): the cmux claim is the sole-instance basis and nothing else. It never takes the marker
+// basis (its GUI argv carries none) or iTerm2's window id, and sole-instance stays refused on the marker providers.
+test("the process owner claim accepts cmux on the sole-instance basis only", () => {
+  const cmux = {
+    asserter: "terminfo-admin",
+    launchRunId: "d".repeat(32),
+    workerPid: 123,
+    provider: "cmux",
+    ownerPid: 4242,
+    executablePath: "/Applications/cmux.app/Contents/MacOS/cmux",
+    basis: { kind: "sole-instance", preflightAbsent: true },
+    tty: "/dev/ttys004",
+    intendedVersion: "0.61.0",
+  }
+  expect(parseProcessOwnerAssertion(cmux)).toEqual(cmux)
+  for (const assertion of [
+    { ...cmux, basis: { kind: "marker", marker: { flag: "--fixture-owner", value: "d".repeat(32) } } },
+    { ...cmux, basis: { kind: "sole-instance", preflightAbsent: false } },
+    { ...cmux, windowId: 41 },
+    { ...cmux, provider: "kitty" },
+    { ...cmux, provider: "cli-process" },
+  ]) {
+    expect(() => parseProcessOwnerAssertion(assertion)).toThrow("Invalid process owner assertion")
+  }
 })
 
 // @failure The Linux viewport route is claimed for any xterm run, or for an unreviewed build, or while a multiplexer

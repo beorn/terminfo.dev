@@ -50,12 +50,14 @@ import {
   verifyIterm2IsolationAfterClose,
 } from "./iterm2-launch.ts"
 import {
+  accountProcessesRunning,
   assertOwnedTerminalWindow,
   closeOwnedTerminalWindow,
   parseKittyIdentity,
   recordedOwnerTty,
   resolveOwnedProcessByMarker,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
+import { launchCmuxInitialCommand } from "../../terminfo.dev/src/cmux-initial-command-launch.ts"
 import { runScopedMarker } from "../../terminfo.dev/src/owned-process.ts"
 import { parseWitnessRegistration, stopWitnessResponder } from "../../terminfo.dev/src/witness-window.ts"
 import { CURSOR_APPLICATION_USER_STORAGE_KEY, CURSOR_BUNDLE_PINS } from "./cursor-onboarding.ts"
@@ -177,8 +179,13 @@ vi.mock("./terminal-app-receipt.ts", () => ({
   captureTerminalAppReceipt: vi.fn(),
   launchTerminalWindow: vi.fn(),
 }))
+vi.mock("../../terminfo.dev/src/cmux-initial-command-launch.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../terminfo.dev/src/cmux-initial-command-launch.ts")>()),
+  launchCmuxInitialCommand: vi.fn(),
+}))
 vi.mock("../../terminfo.dev/src/terminal-app-window.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../terminfo.dev/src/terminal-app-window.ts")>()),
+  accountProcessesRunning: vi.fn(),
   assertOwnedTerminalWindow: vi.fn(),
   closeOwnedTerminalWindow: vi.fn(),
   parseKittyIdentity: vi.fn(),
@@ -413,11 +420,107 @@ test("the owned-window admission passes a cmux initial-command launch, with no l
         runId: "run-34302-test",
         commandPath: "/private/run/cmux-command.sh",
         startedPid: 777,
+        cmuxPid: 776,
+        preflightAtEpochSeconds: 1794489720,
         removedStaleKey: false,
         restore: () => "exact" as const,
       },
     } as AppLaunch),
   ).not.toThrow()
+})
+
+// #35161 (@cto 58097869): a cmux run resolves its owner from the launcher's own proofs (the not-running
+// preflight second and the parent-chain pid) plus a sole-instance census. Before this, no production code
+// built a cmux owner, so every cmux run died at "cmux produced no owned window for this run".
+describe("cmux owned window (#35161)", () => {
+  const cmuxBinary = "/Applications/cmux.app/Contents/MacOS/cmux"
+  const preflight = 1794489720
+  function mockCmuxLaunch(restore: () => "exact" | "line-removed" | "removed") {
+    vi.mocked(launchCmuxInitialCommand).mockResolvedValue({
+      runId: "private-run",
+      commandPath: "/private/run/cmux-command.sh",
+      startedPid: 4321,
+      removedStaleKey: false,
+      restore,
+      cmuxPid: 777,
+      preflightAtEpochSeconds: preflight,
+    })
+  }
+
+  test("a cmux launch yields its owned window: the probe claims it, stop closes it, and the config is restored", async () => {
+    const restore = vi.fn(() => "exact" as const)
+    mockCmuxLaunch(restore)
+    vi.mocked(accountProcessesRunning).mockReturnValue([{ pid: 777, startedAtEpochSeconds: preflight + 1 }])
+    await handleApp("cmux", {})
+    const owner = {
+      provider: "cmux",
+      ownerPid: 777,
+      executablePath: cmuxBinary,
+      startedAtEpochSeconds: preflight + 1,
+      tty: "/dev/ttys009",
+    }
+    expect(accountProcessesRunning).toHaveBeenCalledWith(cmuxBinary, "cmux")
+    expect(vi.mocked(writeFileSync).mock.calls.find(([path]) => path === "/private/run/serve.sh")?.[1]).toContain(
+      `printf '%s\\n' "$(tty)" > '/private/run/owner-tty.txt'`,
+    )
+    expect(captureTerminalAppReceipt).toHaveBeenCalledWith(owner, 555, "2.15")
+    expect(assertOwnedTerminalWindow).toHaveBeenCalledWith(owner, 555)
+    expect(requestDaemonProbe).toHaveBeenCalledWith(
+      registration,
+      {
+        process: {
+          asserter: "terminfo-admin",
+          launchRunId: "private-run",
+          workerPid: 555,
+          provider: "cmux",
+          ownerPid: 777,
+          executablePath: cmuxBinary,
+          basis: { kind: "sole-instance", preflightAbsent: true },
+          tty: "/dev/ttys009",
+          intendedVersion: "2.15",
+        },
+      },
+      undefined,
+    )
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(owner)
+    expect(restore).toHaveBeenCalledOnce()
+  })
+
+  test.each([
+    ["zero", [], /cmux owner refused: no \S+ process of this account runs after launch \(found none\)/],
+    [
+      "more than one",
+      [
+        { pid: 777, startedAtEpochSeconds: preflight + 1 },
+        { pid: 778, startedAtEpochSeconds: preflight + 2 },
+      ],
+      /cmux owner refused: 2 \S+ processes of this account run after launch \(pid 777 started 1794489721, pid 778 started 1794489722\); exactly one is required/,
+    ],
+    [
+      "an earlier start",
+      [{ pid: 777, startedAtEpochSeconds: preflight }],
+      /cmux owner refused: pid 777 started at second 1794489720, not after the launcher's preflight second 1794489720/,
+    ],
+    [
+      "a pid mismatch",
+      [{ pid: 778, startedAtEpochSeconds: preflight + 1 }],
+      /cmux owner refused: the one \S+ process is pid 778 \(started 1794489721\), but the launch's parent chain reached pid 777/,
+    ],
+  ] as const)("refuses %s by name, probes nothing, and still restores the config", async (_case, rows, message) => {
+    const restore = vi.fn(() => "exact" as const)
+    mockCmuxLaunch(restore)
+    vi.mocked(accountProcessesRunning).mockReturnValue([...rows])
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await expect(handleApp("cmux", {})).rejects.toThrow(message)
+    } finally {
+      error.mockRestore()
+    }
+    expect(requestDaemonProbe).not.toHaveBeenCalled()
+    expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
+    expect(restore).toHaveBeenCalledOnce()
+  })
 })
 
 test("the owned-window admission refuses a launch carrying no proof, by the same sentence", () => {
@@ -1821,10 +1924,10 @@ describe("cmux stop closes what the arm opened", () => {
   test.each(["exited", "reused"] as const)("uses the owned close result for an %s surface", (state) => {
     const restore = vi.fn(() => "line-removed" as const)
     const owner = {
-      provider: "cli-process" as const,
+      provider: "cmux" as const,
       ownerPid: 777,
       executablePath: "/Applications/cmux.app/Contents/MacOS/cmux",
-      marker: { flag: "--fixture-owner", value: "run-34302-test" },
+      startedAtEpochSeconds: 1794489721,
       tty: "/dev/ttys009",
     }
     const kill = vi.spyOn(process, "kill").mockReturnValue(true)
@@ -1839,6 +1942,8 @@ describe("cmux stop closes what the arm opened", () => {
         runId: "run-34302-test",
         commandPath: "/private/run/cmux-command.sh",
         startedPid: 987654,
+        cmuxPid: 777,
+        preflightAtEpochSeconds: 1794489720,
         removedStaleKey: true,
         restore,
       },

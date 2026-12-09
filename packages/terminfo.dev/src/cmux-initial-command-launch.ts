@@ -29,12 +29,24 @@ export interface CmuxLaunchDeps {
   parentChain: (pid: number) => number[]
   /** Executable path of a live pid, or null when it is gone. */
   executableOf: (pid: number) => string | null
+  /** The wall clock in ms; the preflight second is read from it. */
+  now: () => number
 }
 
 export interface CmuxInitialCommandLaunch {
   runId: string
   commandPath: string
   startedPid: number
+  /**
+   * The cmux GUI pid the started pid's parent chain reached (C4). Required, never optional: the owner is
+   * resolved from it, so a launch with no walk result can never become an owner (#35161, @cto 58097869).
+   */
+  cmuxPid: number
+  /**
+   * The epoch second of the not-running preflight read; the open waits until the clock is past it, so the
+   * one cmux this launch starts has a start second strictly greater (#35161, @cto 58097869).
+   */
+  preflightAtEpochSeconds: number
   /** True when a stale key from an earlier run by this launcher was removed first (C2). */
   removedStaleKey: boolean
   /** Remove our line from the config: "exact" when the file was otherwise untouched; "removed" when the run created it. */
@@ -160,6 +172,7 @@ function defaultDeps(): CmuxLaunchDeps {
       const exe = (result.stdout ?? "").trim()
       return exe === "" ? null : exe
     },
+    now: () => Date.now(),
   }
 }
 
@@ -232,9 +245,14 @@ export async function launchCmuxInitialCommand(
   try {
     // #38933 (@cto c743635d): refuse a running cmux immediately before the open that carries the marker;
     // a reused process never reads this run's key or env, and there is no plain-open fallback.
+    const preflightAtEpochSeconds = Math.floor(deps.now() / 1000)
     if (deps.isRunning(opts.appBundle)) {
       throw new Error("cmux is running immediately before open; a reused process cannot carry this run's marker")
     }
+    // #35161 (@cto 58097869): lstart has whole-second resolution, so open only once the clock is past the
+    // preflight's second; the cmux this open starts then has a start second strictly greater than it.
+    const waitMs = (preflightAtEpochSeconds + 1) * 1000 - deps.now()
+    if (waitMs > 0) await deps.sleep(waitMs)
     deps.openApp(opts.appBundle, [`TERMINFO_TERM_FEATURES_LAUNCH=${opts.runId}`, `TERMINFO_RUN_ID=${opts.runId}`])
     const deadline = Date.now() + timeoutMs
     let started: { pid: number; parent: number } | null = null
@@ -254,13 +272,21 @@ export async function launchCmuxInitialCommand(
       )
     }
     const chain = [started.parent, ...deps.parentChain(started.parent)]
-    const reachesCmux = chain.some((pid) => deps.executableOf(pid) === opts.cmuxExecutable)
-    if (!reachesCmux) {
+    const cmuxPid = chain.find((pid) => deps.executableOf(pid) === opts.cmuxExecutable)
+    if (cmuxPid === undefined) {
       throw new Error(
         `cmux-initial-command-parent-mismatch: started pid ${started.pid} (parent ${started.parent}) does not descend from ${opts.cmuxExecutable}; closing nothing`,
       )
     }
-    return { runId: opts.runId, commandPath: opts.commandPath, startedPid: started.pid, removedStaleKey, restore }
+    return {
+      runId: opts.runId,
+      commandPath: opts.commandPath,
+      startedPid: started.pid,
+      cmuxPid,
+      preflightAtEpochSeconds,
+      removedStaleKey,
+      restore,
+    }
   } catch (error) {
     restore()
     throw error

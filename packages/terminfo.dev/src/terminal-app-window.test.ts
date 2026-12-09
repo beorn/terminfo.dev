@@ -825,6 +825,154 @@ describe("iTerm2 run-scoped marker + sole-instance ownership", () => {
   })
 })
 
+// #35161 (@cto 58097869): cmux's GUI argv carries no marker, so its owner is the sole-instance basis plus the
+// start second; close must return a proof that the pid is gone and owns no window, including when it already exited.
+describe("cmux sole-instance ownership", () => {
+  const daemonPid = 7300
+  const ownerPid = 6200
+  const executablePath = "/Applications/cmux.app/Contents/MacOS/cmux"
+  const started = Date.UTC(2026, 10, 12, 13, 22, 1) / 1000
+  const owner: OwnedTerminalWindow = {
+    provider: "cmux",
+    ownerPid,
+    executablePath,
+    startedAtEpochSeconds: started,
+    tty: "/dev/ttys007",
+  }
+  const cgWindow = { id: 41, ownerPid, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 }, alpha: 1 }
+
+  /** One host: the uid-scoped cmux listing (empty once the owner has ended), per-pid reads, and censuses. */
+  function fakeHost(host: { second?: number; tty?: string; running?: () => boolean; censuses?: unknown[][] }) {
+    const reads: string[] = []
+    const censuses = [...(host.censuses ?? [[]])]
+    vi.mocked(spawnSync).mockImplementation(((command: string, args: readonly string[]) => {
+      const ok = (stdout: string) => ({ status: 0, stdout, stderr: "" }) as ReturnType<typeof spawnSync>
+      if (command === "sleep") return ok("")
+      if (command === "/usr/bin/osascript" && args.includes("JavaScript")) {
+        reads.push("census")
+        return ok(JSON.stringify(censuses.length > 1 ? censuses.shift() : censuses[0]))
+      }
+      if (command !== "/bin/ps") throw new Error(`unexpected command ${command}`)
+      if (args.includes("-U")) {
+        const running = host.running?.() ?? true
+        return ok(running ? `${ownerPid} Thu Nov 12 13:22:0${host.second ?? 1} 2026 ${executablePath}\n` : "")
+      }
+      const field = args[args.indexOf("-o") + 1]
+      const pid = Number(args[args.indexOf("-p") + 1])
+      reads.push(`${field}${pid}`)
+      if (field === "tty=" && pid === daemonPid) return ok(`${host.tty ?? "ttys007"}\n`)
+      if (field === "comm=" && pid === ownerPid) return ok(`${executablePath}\n`)
+      if (field === "ppid=" && pid === daemonPid) return ok("7000\n")
+      if (field === "ppid=" && pid === 7000) return ok(`${ownerPid}\n`)
+      return { status: 1, stdout: "", stderr: "" } as ReturnType<typeof spawnSync>
+    }) as unknown as typeof spawnSync)
+    return reads
+  }
+
+  test("assert holds on the same pid, binary, start time, TTY and ancestry, with no argv read", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    const reads = fakeHost({})
+    expect(() => assertOwnedTerminalWindow(owner, daemonPid)).not.toThrow()
+    expect(reads.some((read) => read.startsWith("command="))).toBe(false)
+  })
+
+  test.each([
+    ["a changed start time", { second: 5 }, /cmux owner assertion: pid 6200 started at .*, not the launched owner's/],
+    ["a vanished owner", { running: () => false }, /cmux owner assertion: recorded pid 6200 no longer runs/],
+    ["a daemon TTY that is not the surface's", { tty: "ttys009" }, /daemon TTY \/dev\/ttys009 differs/],
+  ])("assert refuses %s", (_name, host, refusal) => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    fakeHost(host)
+    expect(() => assertOwnedTerminalWindow(owner, daemonPid)).toThrow(refusal)
+  })
+
+  test("close re-asserts the start time and signals nothing when it changed", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    fakeHost({ second: 5 })
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true)
+    try {
+      expect(() => closeOwnedTerminalWindow(owner)).toThrow(
+        /cmux owner close: pid 6200 started at .*; not signaling it/,
+      )
+      expect(kill).not.toHaveBeenCalled()
+    } finally {
+      kill.mockRestore()
+    }
+  })
+
+  test("close SIGTERMs only the recorded pid and returns its proof: ended, not running, zero windows", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    let alive = true
+    fakeHost({ running: () => alive, censuses: [[cgWindow], []] })
+    const signals: Array<[number, string | number | undefined]> = []
+    const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      signals.push([pid, signal])
+      if (signal === "SIGTERM") alive = false
+      if (signal === 0 && !alive) throw Object.assign(new Error("gone"), { code: "ESRCH" })
+      return true
+    })
+    try {
+      const proof = closeOwnedTerminalWindow(owner)
+      expect(JSON.parse(String(proof))).toEqual({
+        provider: "cmux",
+        ownerPid,
+        startedAtEpochSeconds: started,
+        ended: "SIGTERM",
+        ownerRunning: false,
+        layerZeroWindows: 0,
+      })
+      expect(signals[0]).toEqual([ownerPid, "SIGTERM"])
+      expect(signals.every(([pid]) => pid === ownerPid)).toBe(true)
+    } finally {
+      kill.mockRestore()
+    }
+  })
+
+  test("an owner that already exited is a normal outcome: nothing is signaled and the proof still holds", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    fakeHost({ running: () => false })
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true)
+    try {
+      expect(JSON.parse(String(closeOwnedTerminalWindow(owner)))).toMatchObject({
+        ownerPid,
+        ended: "already-exited",
+        ownerRunning: false,
+        layerZeroWindows: 0,
+      })
+      expect(kill).not.toHaveBeenCalled()
+    } finally {
+      kill.mockRestore()
+    }
+  })
+
+  test("close refuses, naming it, when this account still runs the owner pid as cmux after close", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    fakeHost({})
+    const kill = vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+      if (signal === 0) throw Object.assign(new Error("gone"), { code: "ESRCH" })
+      return true
+    })
+    try {
+      expect(() => closeOwnedTerminalWindow(owner)).toThrow(
+        new RegExp(`cmux owner close: pid 6200 \\(started ${started}\\) still runs ${executablePath} after close`),
+      )
+    } finally {
+      kill.mockRestore()
+    }
+  })
+
+  test("close refuses when the window server still lists a window for the exited pid", () => {
+    vi.mocked(realpathSync).mockImplementation((path) => String(path))
+    fakeHost({ running: () => false, censuses: [[cgWindow]] })
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true)
+    try {
+      expect(() => closeOwnedTerminalWindow(owner)).toThrow(/cmux owner close: .*still lists layer-0 windows \[41\]/)
+    } finally {
+      kill.mockRestore()
+    }
+  })
+})
+
 describe("an owned-Mac app claim is re-proved live, never trusted", () => {
   const runId = "0123456789abcdef0123456789abcdef"
   const proof = {

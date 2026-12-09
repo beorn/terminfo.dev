@@ -60,13 +60,16 @@ import {
   type Iterm2Launch,
 } from "./iterm2-launch.ts"
 import {
+  accountProcessesRunning,
   assertOwnedTerminalWindow,
   closeOwnedTerminalWindow,
+  cmuxOwnedProcess,
   kittyOwnedProcess,
   parseKittyIdentity,
   recordedOwnerTty,
   readProcessBirth,
   resolveOwnedProcessByMarker,
+  type CmuxWindow,
   type OwnedTerminalWindow,
   type KittyWindow,
   type TerminalAppWindow,
@@ -799,7 +802,8 @@ export function launchPreparedCli(prepared: PreparedCliLaunch, diagnosticDirecto
  * spawns a child (Warp) must attach its spawn listener before anything yields.
  */
 async function launchOwnedCmux(app: AppDef, run: Run, mode: "probe" | "hand-read"): Promise<AppLaunch> {
-  writeServeScript(app, run, mode)
+  // #35161 (@cto 58097869): the serve script records the surface TTY the owner is resolved with.
+  const identityPath = writeServeScript(app, run, mode)
   // The one entry into cmux under cmuxOnly: an owned surface started by the shared initial-command
   // launcher (34302). The typed line is this run's serve script itself, not a new-workspace wrap;
   // the daemon it starts is a descendant of the cmux surface and so admitted.
@@ -813,7 +817,7 @@ async function launchOwnedCmux(app: AppDef, run: Run, mode: "probe" | "hand-read
     payloadPath: run.scriptPath,
     runId: run.id,
   })
-  return { proc: null, cmux }
+  return { proc: null, cmux, identityPath }
 }
 
 /**
@@ -828,13 +832,13 @@ function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): s
   const identityPath =
     app.id === "kitty"
       ? join(run.directory, "owner-identity.txt")
-      : app.cliLaunch || app.id === "iterm2"
+      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux"
         ? join(run.directory, "owner-tty.txt")
         : undefined
   const identityWrite =
     identityPath === undefined
       ? ""
-      : app.cliLaunch || app.id === "iterm2"
+      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux"
         ? `printf '%s\\n' "$(tty)" > ${shellQuote(identityPath)}\n`
         : `printf '%s\\n' "\${KITTY_WINDOW_ID:-}" "\${KITTY_PID:-}" "$(tty)" "\${TERM:-}" > ${shellQuote(identityPath)}\n`
   const retainedStderr = app.id === "terminal-app" ? ` 2> ${shellQuote(join(run.directory, "worker.stderr.log"))}` : ""
@@ -1195,6 +1199,51 @@ function ownedIterm2Window(launch: AppLaunch & { iterm2: Iterm2Launch }): OwnedT
   return resolveIterm2Window(launch.iterm2, tty(readFileSync(launch.identityPath, "utf8")))
 }
 
+/**
+ * The cmux owner, once the daemon registers (#35161, @cto 58097869). The launcher proved no cmux ran at its
+ * preflight second and that the started surface descends from `cmuxPid`; this census then requires exactly one
+ * cmux of this account, started strictly after that second, with that same pid. Zero, several, an earlier start
+ * or another pid each refuse by name; it never chooses among candidates.
+ */
+function ownedCmuxWindow(app: AppDef, launch: AppLaunch & { cmux: CmuxInitialCommandLaunch }): CmuxWindow {
+  if (launch.identityPath === undefined) throw new Error("cmux launch recorded no owner TTY path")
+  if (app.binaryPath === undefined || app.binaryPath.length === 0) {
+    throw new Error("cmux launch has no binary path to compare the live process against")
+  }
+  const { cmuxPid, preflightAtEpochSeconds } = launch.cmux
+  const processes = accountProcessesRunning(app.binaryPath, "cmux")
+  const found = processes.map((row) => `pid ${row.pid} started ${row.startedAtEpochSeconds}`).join(", ")
+  const [owner] = processes
+  if (owner === undefined) {
+    throw new Error(
+      `cmux owner refused: no ${app.binaryPath} process of this account runs after launch (found none); the launch's parent chain reached pid ${cmuxPid}`,
+    )
+  }
+  if (processes.length !== 1) {
+    throw new Error(
+      `cmux owner refused: ${processes.length} ${app.binaryPath} processes of this account run after launch (${found}); exactly one is required and none is chosen among them`,
+    )
+  }
+  if (owner.startedAtEpochSeconds <= preflightAtEpochSeconds) {
+    throw new Error(
+      `cmux owner refused: pid ${owner.pid} started at second ${owner.startedAtEpochSeconds}, not after the launcher's preflight second ${preflightAtEpochSeconds}; it is not proven this run's instance`,
+    )
+  }
+  if (owner.pid !== cmuxPid) {
+    throw new Error(
+      `cmux owner refused: the one ${app.binaryPath} process is pid ${owner.pid} (started ${owner.startedAtEpochSeconds}), but the launch's parent chain reached pid ${cmuxPid}`,
+    )
+  }
+  return {
+    provider: "cmux",
+    ownerPid: owner.pid,
+    executablePath: app.binaryPath,
+    startedAtEpochSeconds: owner.startedAtEpochSeconds,
+    // The live process assertion checks this against ps TTY and daemon ancestry before every use.
+    tty: recordedOwnerTty(readFileSync(launch.identityPath, "utf8")),
+  }
+}
+
 /** A process-backed window's claim: the shared proof's observables and its ownership basis, kitty's
  * instance group as its marker. Terminal.app's window id is not part of it — the worker cannot check
  * one; iTerm2's CG window id is, because the worker's capture pins that window. */
@@ -1239,6 +1288,19 @@ function processOwnerAssertion(
         windowId: window.windowId,
         intendedVersion,
       }
+    case "cmux": {
+      // #35161 (@cto 58097869): the sole-instance basis; no window id, so the capture is by pid.
+      const owned = cmuxOwnedProcess(window)
+      return {
+        ...claim,
+        provider: "cmux",
+        ownerPid: owned.ownerPid,
+        executablePath: owned.executablePath,
+        basis: owned.basis,
+        tty: owned.tty,
+        intendedVersion,
+      }
+    }
     default: {
       const unreachable: never = window
       throw new Error(`Process owner assertion has no provider arm: ${JSON.stringify(unreachable)}`)
@@ -1544,12 +1606,15 @@ async function runApp(
     daemon = await findOwnedDaemon(run.id, DAEMON_DIR, app.id)
     if (!daemon) throw new Error("Owned daemon did not register within 30s")
     const iterm2Launch = launch.iterm2
+    const cmuxLaunch = launch.cmux
     const ownedWindow =
       app.id === "kitty"
         ? ownedKittyWindow(app, launch)
         : iterm2Launch !== undefined
           ? ownedIterm2Window({ ...launch, iterm2: iterm2Launch })
-          : (launch.terminalWindow ?? ownedCliProcessWindow(launch))
+          : cmuxLaunch !== undefined
+            ? ownedCmuxWindow(app, { ...launch, cmux: cmuxLaunch })
+            : (launch.terminalWindow ?? ownedCliProcessWindow(launch))
     if (ownedWindow === undefined) throw new Error(`${app.name} produced no owned window for this run`)
     launch.terminalWindow = ownedWindow
     let witnessAssertion: TerminalAppWitnessAssertion | undefined
@@ -1727,6 +1792,20 @@ async function runApp(
           launch.terminalWindow = ownedIterm2Window({ ...launch, iterm2: iterm2Launch })
         } catch (err) {
           cleanupErrors.push(`window: could not adopt the launched iTerm2 window for close: ${String(err)}`)
+        }
+      }
+      // #35161 (@cto 58097869): a run that failed before selection still closes the cmux owner it can prove.
+      const cmuxLaunch = launch.cmux
+      if (
+        cmuxLaunch !== undefined &&
+        launch.terminalWindow === undefined &&
+        launch.identityPath !== undefined &&
+        existsSync(launch.identityPath)
+      ) {
+        try {
+          launch.terminalWindow = ownedCmuxWindow(app, { ...launch, cmux: cmuxLaunch })
+        } catch (err) {
+          cleanupErrors.push(`window: could not adopt the launched cmux owner for close: ${String(err)}`)
         }
       }
       try {
