@@ -15,6 +15,7 @@ import {
 import {
   probe,
   parserStateResult,
+  noHostHistoryResult,
   replyFailure,
   notTestedResult,
   declaredUntestableResult,
@@ -350,7 +351,9 @@ function viewportHold(ctx: LibProbeSource): ProbeCallbackResult {
     const unqualified = phases.find((name) => state[name].note !== undefined)
     if (unqualified) return parserStateResult(null, expected, state, `${unqualified}: ${state[unqualified].note}`)
     const missing = phases.map((name) => state[name].missing).find((value) => value !== undefined)
-    if (missing !== undefined) return notTestedResult(missing, state)
+    // Only an empty seeded history names "scrollback history rows" (retained < 1).
+    const noHistory = missing === "scrollback history rows" ? noHostHistoryResult(ctx, expected, 0, state) : undefined
+    if (missing !== undefined) return noHistory ?? notTestedResult(missing, state)
     const bottomRelative = phases.find((name) => state[name].outcome === "bottom-relative")
     if (bottomRelative) {
       const both = phases.every((name) => state[name].outcome === "bottom-relative")
@@ -569,9 +572,14 @@ export const scrollbackProbes: ProbeDefinition[] = [
         for (let i = 0; i < rows + 10; i++) ctx.feed(`line ${i}\r\n`)
         const scroll = ctx.getScrollback()
         if (scroll.totalLines === baseline.totalLines) {
-          return notTestedResult(
-            "retained history count did not change after the overflow lines; no same-path control shows this reader counts history",
-            { baseline, scroll },
+          const retained = scroll.totalLines - scroll.screenLines
+          const state = { baseline, scroll }
+          return (
+            noHostHistoryResult(ctx, "Written lines increase measured scrollback history", retained, state) ??
+            notTestedResult(
+              "retained history count did not change after the overflow lines; no same-path control shows this reader counts history",
+              state,
+            )
           )
         }
         return parserStateResult(
@@ -690,9 +698,15 @@ export const scrollbackProbes: ProbeDefinition[] = [
         for (let i = 0; i < lineCount; i++) ctx.feed(`line ${i}\r\n`)
         const scroll = ctx.getScrollback()
         if (scroll.totalLines === baseline.totalLines) {
-          return notTestedResult(
-            "retained history count did not change after the overflow lines; no same-path control shows this reader counts history",
-            { baseline, lineCount, scroll },
+          const retained = scroll.totalLines - scroll.screenLines
+          const state = { baseline, lineCount, scroll }
+          const expected = "Measured history grows by at least the overflow beyond the screen"
+          return (
+            noHostHistoryResult(ctx, expected, retained, state) ??
+            notTestedResult(
+              "retained history count did not change after the overflow lines; no same-path control shows this reader counts history",
+              state,
+            )
           )
         }
         return parserStateResult(

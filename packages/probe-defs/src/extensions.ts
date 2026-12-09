@@ -36,6 +36,7 @@ import {
   NO_SAME_PATH_CONTROL,
   colorReadbackReviewResult,
   parserStateResult,
+  noHostHistoryResult,
   probe,
   readHyperlinkMetadata,
   readSentinelReply,
@@ -3505,7 +3506,10 @@ function osc720ScrollProbe(): ProbeDefinition["lib"] {
     feedScrollbackHistory(ctx)
     const before = ctx.getScrollback()
     if (before.totalLines <= before.screenLines || before.viewportOffset <= 0) {
-      return parserStateResult(null, OSC720_CLAIM, { before }, "No scrollback viewport available")
+      return (
+        noHostHistoryResult(ctx, OSC720_CLAIM, before.totalLines - before.screenLines, { before }) ??
+        parserStateResult(null, OSC720_CLAIM, { before }, "No scrollback viewport available")
+      )
     }
     // A reading only qualifies the measurement below when the backend's viewport channel can move at
     // all: a row derived as totalLines - screenLines reads the live bottom forever, so an unchanged

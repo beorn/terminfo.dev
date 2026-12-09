@@ -12,6 +12,7 @@ import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts
 import {
   probe,
   parserStateResult,
+  noHostHistoryResult,
   notTestedResult,
   declaredUntestableResult,
   libvtermHistoryReview,
@@ -782,7 +783,11 @@ export function createEraseProbes(
           ctx.feed("\r\n".repeat(rows + 2))
           const before = ctx.getScrollback()
           if (!history.history(before, rows)) {
-            return parserStateResult(null, expected, { initial, before }, "No measured scrollback to erase")
+            const retained = before.totalLines - before.screenLines
+            return (
+              noHostHistoryResult(ctx, expected, retained, { initial, before }) ??
+              parserStateResult(null, expected, { initial, before }, "No measured scrollback to erase")
+            )
           }
           ctx.feed("\x1b[3J")
           const after = ctx.getScrollback()
