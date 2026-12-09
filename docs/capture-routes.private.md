@@ -186,10 +186,10 @@ reading them does not establish admission, a capability verdict or publication a
 
 A registry install (`bun install`) loads the published `@termless/*` packages, but the collector refuses them by identity (`packages/probes/termless-root.ts` `adapterSource`, #41708).
 It measures only from an owned source layout: this checkout with `../termless` and `../vterm` beside it, each adapter resolving into `../termless`.
-`source-siblings.json` declares `core`, `xtermjs`, `libvterm`, `wezterm`, `vterm` and `vt100`; an installed copy of any other adapter (`vt220`, `alacritty`, `ghostty`, `ghostty-native`, `kitty`, `vt100-rust`) is refused by name.
+`source-siblings.json` declares `core`, `xtermjs`, `libvterm`, `wezterm`, `vterm`, `vt100` and `vt220`; an installed copy of any other adapter (`alacritty`, `ghostty`, `ghostty-native`, `kitty`, `vt100-rust`) is refused by name.
 A native adapter installed as a sibling (`wezterm`) is refused at identity too (`packages/probes/headless-identity.ts`, #41708), so the native adapters and every undeclared one come only from the owned Termless checkout.
 No hourly run exists; the unattended re-measure is #43157 (unscheduled).
-The root `tools/terminfo-remeasure.ts` and its `placeArtifacts` were deleted on 2026-12-05 (#40993).
+The root `tools/terminfo-remeasure.ts` was deleted on 2026-12-05 (#40993); `placeArtifacts` now lives in the dev repo's `tools/lib/terminfo-native-artifacts.ts` and takes the dev layout's `vendor/termless` path (#43157 parameterises it).
 For an owned source layout, build from the selected Termless source using its declared package scripts.
 From that checkout's [packages/alacritty](https://github.com/beorn/termless/blob/main/packages/alacritty/package.json),
 [packages/wezterm](https://github.com/beorn/termless/blob/main/packages/wezterm/package.json) and
