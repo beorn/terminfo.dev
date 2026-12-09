@@ -395,7 +395,8 @@ describe("consumer selection", () => {
       copyFileSync(join(source, "scripts", "update.ts"), join(root, "scripts", "update.ts"))
       writeFileSync(
         join(root, "scripts", "staleness.ts"),
-        'console.log("staleness fixture failed")\nprocess.exitCode = 1\n',
+        // It fails only as a check, so a refresh that stopped passing --check would generate, exit 0 and go red.
+        'const check = process.argv.includes("--check")\nconsole.log(check ? "staleness fixture failed" : "staleness fixture generated")\nprocess.exitCode = check ? 1 : 0\n',
       )
       writeFileSync(join(root, "scripts", "radar.ts"), 'console.log("radar fixture completed")\n')
       writeFileSync(join(root, "scripts", "explore.ts"), 'console.log("explore fixture completed")\n')
