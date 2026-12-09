@@ -169,6 +169,26 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/vterm/src/index.ts": "cb5719799dcdd5ae24e6fcf0dcad9965035ce54c",
     "packages/vterm/src/backend.ts": "b22cb3efdb99aaa2a2af390c163b0eefe9752988",
   },
+  // #41852, read against vt100At74b5c9c8 (0368b292..06031ba5, Termless 7d6d22b2 and after): backend.ts moves only
+  // capabilities.version 0.13.1 -> 0.17.0 and declares hostHistory unavailable ("a DEC terminal keeps no lines that
+  // scroll off the top"); no feed, parser, reply or encoding change. index.ts is the audited 99833d73.
+  vt100HostHistory: {
+    "packages/vt100/src/index.ts": "99833d737402f9d1d8e3e257e3a255d8aa1facc3",
+    "packages/vt100/src/backend.ts": "06031ba57339d68d7c6c252c2baaea66df7331ea",
+  },
+  // #41852, read against vt220At74b5c9c8 (1bbbbc6f..ca67d652): the same two lines as vt100HostHistory.
+  vt220HostHistory: {
+    "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
+    "packages/vt220/src/backend.ts": "ca67d652812c593b5210f9d3516631e0ee1b37e4",
+  },
+  // #41852, read against xtermjsAt74b5c9c8 (82aac9a4..3038734b, Termless 642d6de0, which predates 74b5c9c8): the
+  // adapter still declares reply-delivery. backend.ts imports adapterDeclaration and replyDelivery from
+  // reply-delivery.ts (which never binds itself) instead of adapter-sources.ts, adds ReplyDeliveryExtension to its
+  // type, "reply-delivery" to extensions and the replyDelivery field; feed, getCursor and onResponse are unchanged.
+  xtermjsReplyDelivery: {
+    "packages/xtermjs/src/index.ts": "550e10110ec2baaf326d2958319b03ee8208feba",
+    "packages/xtermjs/src/backend.ts": "3038734b7e267c72f5aec90ab5366d2ab995ce6e",
+  },
   ghostty: {
     "packages/ghostty/src/index.ts": "f4b9d9f3e13cc515b23abc739cab21bf971e8585",
     // Historical cohort retained for existing API/reply and source-review consumers.
@@ -280,6 +300,18 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
     "packages/wezterm/src/backend.ts": "f88f15399ccff55caafbdc1f6ec0fb0ed70335a5",
     "packages/wezterm/native/src/lib.rs": "78ee118e3ae1ada92196bceb4c19022cffa9e474",
+    "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
+  },
+  // #41852, read against wezterm (Termless 642d6de0, before the mouse binding): backend.ts (4b376877..6d6b31c9) only
+  // drops encodeMouse, its MouseEvent/MouseEncodingExtension types and "mouse-encoding"; lib.rs (69a9d1eb..a4ef23cf)
+  // drops encode_mouse and inlines key_down and send_paste where the later encode_input helper factored them out,
+  // with the same writer-boundary split (sync replies, take the buffer length, encode, sync, split_off the encoder's
+  // bytes) so queued replies stay in order. index.ts and load-native.ts are the audited blobs. No row bound to the
+  // wezterm cohorts by name accepts this one.
+  weztermNoMouse: {
+    "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
+    "packages/wezterm/src/backend.ts": "6d6b31c9c39ac866140dd704e440b7944e594a91",
+    "packages/wezterm/native/src/lib.rs": "a4ef23cf46fb3d2fb6d554f8952adb3c5dc3293d",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
   vt100Rust: {
@@ -3568,12 +3600,10 @@ export function noSetupResult(result: ProbeCallbackResult, reason: string, state
 /** Shared declared-absent viewport branch; callers retain their actuator contradiction check. */
 export function productViewportAbsenceResult(ctx: LibProbeSource, reason: string, state: object): ProbeCallbackResult {
   const version = ctx.runtimeIdentity?.engineVersion
-  if (
-    !(
-      (ctx.backendName === "libvterm" && version === "0.3.3") ||
-      (ctx.backendName === "wezterm" && version === "0.1.0-fork.5")
-    )
-  ) {
+  if (!(
+    (ctx.backendName === "libvterm" && version === "0.3.3") ||
+    (ctx.backendName === "wezterm" && version === "0.1.0-fork.5")
+  )) {
     return reviewResult(HEADLESS_OBSERVABLE_REVIEW, reason, "scrollback viewport scroll control", state)
   }
   return declaredUntestableResult(`${reason} Library version: ${version}.`, state)

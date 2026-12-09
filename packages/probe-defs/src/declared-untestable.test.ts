@@ -12,6 +12,7 @@ import {
   ADAPTER_SOURCE_AUDITS,
   HEADLESS_OBSERVABLE_REVIEW,
   auditedLibvtermR1Sources,
+  unauditedAdapterSourceDiagnostic,
   declaredUntestableResult,
   isDeclaredUntestable,
   recordExecutedProbe,
@@ -1884,5 +1885,52 @@ describe("libvterm R1 adapter, before and after the write witness (#38825)", () 
     expect(auditedLibvtermR1Sources(identity("libvtermClipboardWrites"))).toBe(true)
     expect(auditedLibvtermR1Sources(identity("libvterm712298af"))).toBe(false)
     expect(auditedLibvtermR1Sources(undefined)).toBe(false)
+  })
+})
+
+// @failure A source sibling's adapter that source-siblings.json pins (#41852) matches no audited cohort, so every
+//   collection from those siblings prints [unaudited-adapter-sources] and nobody reads the blob against its cohort.
+// @level l1
+// @consumer packages/probes/collect-headless.ts's unaudited-adapter-sources diagnostic.
+describe("source-sibling adapters bind an audited cohort (#41852)", () => {
+  const declared = (sources: Record<string, string>) =>
+    ({
+      kind: "js",
+      runtimeFormat: "js",
+      engineVersion: "0.17.0",
+      integrity: { kind: "registry", lockIntegrity: "sha512-test" },
+      adapterSources: Object.entries(sources).map(([path, blobOid]) => ({ path, blobOid })),
+    }) as unknown as LibProbeSource["runtimeIdentity"]
+  // Each adapter's own adapterDeclaration, read at the Termless commit source-siblings.json names for it.
+  const siblings = {
+    "vt100@7d6d22b2": {
+      "packages/vt100/src/index.ts": "99833d737402f9d1d8e3e257e3a255d8aa1facc3",
+      "packages/vt100/src/backend.ts": "06031ba57339d68d7c6c252c2baaea66df7331ea",
+    },
+    "vt220@043d8f01": {
+      "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
+      "packages/vt220/src/backend.ts": "ca67d652812c593b5210f9d3516631e0ee1b37e4",
+    },
+    "xtermjs@642d6de0": {
+      "packages/xtermjs/src/index.ts": "550e10110ec2baaf326d2958319b03ee8208feba",
+      "packages/xtermjs/src/backend.ts": "3038734b7e267c72f5aec90ab5366d2ab995ce6e",
+    },
+    "wezterm@642d6de0": {
+      "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
+      "packages/wezterm/src/backend.ts": "6d6b31c9c39ac866140dd704e440b7944e594a91",
+      "packages/wezterm/native/src/lib.rs": "a4ef23cf46fb3d2fb6d554f8952adb3c5dc3293d",
+      "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
+    },
+  }
+
+  test.each(Object.entries(siblings))("%s prints no unaudited-adapter-sources line", (name, sources) => {
+    expect(unauditedAdapterSourceDiagnostic(name, declared(sources))).toBeUndefined()
+  })
+
+  test("an edited backend still names itself unaudited", () => {
+    const edited = { ...siblings["vt100@7d6d22b2"], "packages/vt100/src/backend.ts": "f".repeat(40) }
+    expect(unauditedAdapterSourceDiagnostic("vt100", declared(edited))).toContain(
+      `[unaudited-adapter-sources] vt100: adapterSources matches no ADAPTER_SOURCE_AUDITS cohort (unmatched blob(s): packages/vt100/src/backend.ts@${"f".repeat(40)})`,
+    )
   })
 })
