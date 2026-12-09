@@ -9,7 +9,7 @@
  */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -663,4 +663,67 @@ test("the native rebuild command names each adapter's own receipt-writing build"
     "nix shell .#native-tools --command bun run --cwd packages/alacritty build:native",
   )
   expect(nativeRebuildCommand("packages/ghostty-native")).toBe("bash packages/ghostty-native/build/build.sh")
+})
+
+// #43043: a seat's run must record the engine it loaded, never a guess.
+function identityWith(env: Record<string, string> = {}) {
+  return spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `import { headlessRuntimeIdentity } from ${JSON.stringify(fixture.identityHref)};
+       const id = await headlessRuntimeIdentity("vt100", "@termless/vt100", "js");
+       process.stdout.write(JSON.stringify({ kind: id.integrity.kind, repository: id.integrity.repository }))`,
+    ],
+    { encoding: "utf8", env: { ...process.env, ...env } },
+  )
+}
+
+// A registry tuple for vt100.js and no file: override, as Terminfo's own lock has for a source-sibling engine.
+function lockVt100AsRegistry() {
+  const lock = { packages: { "vt100.js": ["vt100.js@0.7.1", "", {}, "sha512-AAAA"] }, overrides: {} }
+  writeFileSync(join(fixture.root, "vendor", "terminfo.dev", "bun.lock"), JSON.stringify(lock))
+}
+
+function linkAdapterEngine(target: string) {
+  const link = join(fixture.termless, "packages", "vt100", "node_modules", "vt100.js")
+  rmSync(link, { force: true })
+  symlinkSync(target, link, "dir")
+  // The fixture commits the adapter link, so the relink is committed too: the adapter checkout stays clean.
+  const commit = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "relink"]
+  for (const args of [["add", "-A", "packages"], commit]) {
+    const result = spawnSync("git", ["-C", fixture.termless, ...args], { encoding: "utf8" })
+    if (result.status !== 0) throw new Error(`relink git ${args.join(" ")}: ${result.stderr}`)
+  }
+}
+
+test("a seat's git config that rewrites the origin URL leaves the recorded repository as configured", () => {
+  // Every hab1 seat's GIT_CONFIG_GLOBAL rewrites GitHub URLs to a refusing scheme; `remote get-url` applies it.
+  const config = join(fixture.root, "seat-gitconfig")
+  writeFileSync(config, '[url "github-refused-use-yrd-or-hallo-app://"]\n\tinsteadOf = https://example.invalid/\n')
+  const result = identityWith({ GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" })
+  expect(result.status, result.stderr).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({ kind: "source", repository: "https://example.invalid/vterm.git" })
+})
+
+test("an owned vterm checkout reached through a link is the source identity, never a registry tuple", () => {
+  lockVt100AsRegistry()
+  const real = join(fixture.root, "vendor", "real-vterm")
+  renameSync(fixture.vterm, real)
+  symlinkSync(real, fixture.vterm, "dir")
+  linkAdapterEngine(join(fixture.vterm, "packages", "vt100"))
+  const result = identityWith()
+  expect(result.status, result.stderr).toBe(0)
+  expect(JSON.parse(result.stdout).kind).toBe("source")
+})
+
+test("an engine loaded from outside node_modules and the owned checkouts is refused, not called a registry install", () => {
+  lockVt100AsRegistry()
+  const elsewhere = join(fixture.root, "vendor", "elsewhere", "vt100")
+  cpSync(join(fixture.vterm, "packages", "vt100"), elsewhere, { recursive: true })
+  linkAdapterEngine(elsewhere)
+  const result = identityWith()
+  expect(result.status).not.toBe(0)
+  expect(result.stdout).toBe("")
+  expect(result.stderr).toContain("neither a registry install")
 })

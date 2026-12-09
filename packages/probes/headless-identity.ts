@@ -120,6 +120,15 @@ function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
+/** A root's real path, or the root as given when it does not exist. */
+function realRoot(root: string): string {
+  try {
+    return realpathSync(root)
+  } catch {
+    return root
+  }
+}
+
 function inside(path: string, directory: string): boolean {
   const rel = relative(directory, path)
   return rel !== ".." && !rel.startsWith("../") && !rel.startsWith("/")
@@ -310,7 +319,9 @@ function sourceIntegrity(
   sharedTreeOid: string | null
   cleanTree: boolean
 } {
-  const repo = inside(path, VTERM_ROOT) ? VTERM_ROOT : termlessRoot
+  // #43043: a resolved path is real, so an owned checkout reached through a link is compared by its real path too.
+  const vterm = inside(path, VTERM_ROOT) ? VTERM_ROOT : inside(path, realRoot(VTERM_ROOT)) ? realRoot(VTERM_ROOT) : null
+  const repo = vterm ?? (inside(path, termlessRoot) ? termlessRoot : realRoot(termlessRoot))
   if (!inside(path, repo) || !inside(directory, repo)) {
     throw new Error(`Loaded source ${path} is outside the expected Termless/vterm checkouts`)
   }
@@ -322,7 +333,9 @@ function sourceIntegrity(
   const sharedTreeOid =
     /^040000 tree ([0-9a-f]{40})\tshared$/m.exec(git(repo, "ls-tree", "HEAD", "shared"))?.[1] ?? null
   const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath, "shared")
-  const origin = git(repo, "remote", "get-url", "origin")
+  // #43043: the configured URL, not `remote get-url`, which applies insteadOf. Every hab1 seat's git config
+  // rewrites GitHub URLs to a refusing transport, and that rewritten URL is not the repository.
+  const origin = git(repo, "config", "--get", "remote.origin.url")
   // 34537: a local path or file URL is where a clone was borrowed from, not the hosted repository
   // the identity names. Recording it made every exact-identity declaration silently stop matching
   // (13:04Z run, 32 cells to PROBE TODO), so this backend's identity is unmeasured and it is not graded.
@@ -574,7 +587,8 @@ export async function headlessRuntimeIdentity(
   if (!upstreamSpecifier) throw new Error(`No upstream package identity for ${name}`)
   const upstream = name === "libvterm" ? adapter : resolvedPackage(upstreamSpecifier, adapter.path)
   const integrity = (() => {
-    if (inside(upstream.path, termlessRoot) || inside(upstream.path, VTERM_ROOT)) {
+    const owned = [termlessRoot, VTERM_ROOT].flatMap((root) => [root, realRoot(root)])
+    if (owned.some((root) => inside(upstream.path, root))) {
       return sourceIntegrity(upstream.path, upstream.directory, termlessRoot)
     }
     const sibling = inside(upstream.directory, join(TERMINFO_ROOT, "node_modules"))
@@ -582,7 +596,15 @@ export async function headlessRuntimeIdentity(
       : undefined
     if (sibling) return siblingIntegrity(upstream, sibling)
     const workspace = fileLinkWorkspace(upstreamSpecifier, termlessRoot)
-    if (!workspace) return registryIntegrity(upstreamSpecifier, upstream.version)
+    if (!workspace) {
+      // #43043: a lock tuple names a registry install's bytes only when the engine was loaded from one.
+      if (!/\/node_modules\//.test(upstream.path)) {
+        throw new Error(
+          `${upstreamSpecifier} loaded from ${recordedPath(upstream.path)} is neither a registry install under node_modules nor the owned vterm or Termless checkout, so its identity is unmeasured and it is not graded`,
+        )
+      }
+      return registryIntegrity(upstreamSpecifier, upstream.version)
+    }
     return fileLinkIntegrity(upstream, workspace, upstreamSpecifier, termlessRoot)
   })()
   const base = {
