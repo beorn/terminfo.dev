@@ -388,8 +388,15 @@ describe("consumer selection", () => {
         ],
         lastProbedVersions: ["6.0.0"],
       })
-      // The refresh command must preserve its child check's failure status.
+      // The refresh command must preserve its child check's failure status. The real check's own status is proven
+      // above; here a failing stand-in takes its place, because each of the three refresh flows below would otherwise
+      // rerun the real site-file loader in two more Bun processes, which put the case over its 5 s budget on a loaded
+      // host (main-tests at a4876105f: 5019 ms; alone at load ~67, a median 4.2 s before and 2.8 s after).
       copyFileSync(join(source, "scripts", "update.ts"), join(root, "scripts", "update.ts"))
+      writeFileSync(
+        join(root, "scripts", "staleness.ts"),
+        'console.log("staleness fixture failed")\nprocess.exitCode = 1\n',
+      )
       writeFileSync(join(root, "scripts", "radar.ts"), 'console.log("radar fixture completed")\n')
       writeFileSync(join(root, "scripts", "explore.ts"), 'console.log("explore fixture completed")\n')
       writeFileSync(
@@ -405,7 +412,7 @@ describe("consumer selection", () => {
         join(root, "package.json"),
         JSON.stringify({
           scripts: {
-            sitefile: "bun scripts/sitefile.ts",
+            sitefile: "bun scripts/staleness.ts",
             radar: "bun scripts/radar.ts",
             explore: "bun scripts/explore.ts",
             "watch-releases": "bun scripts/watch-releases.ts",
@@ -416,6 +423,7 @@ describe("consumer selection", () => {
       const update = spawnSync(process.execPath, [join(root, "scripts", "update.ts"), "--status"], { encoding: "utf8" })
       const finished = Date.now()
       expect(update.stdout).toContain("radar fixture completed")
+      expect(update.stdout).toContain("FAIL\u001b[0m  staleness")
       expect(update.stdout).toContain("PASS\u001b[0m  release-watch")
       const watchArgs = JSON.parse(readFileSync(join(root, "watch-args.json"), "utf8")) as string[]
       expect(watchArgs.slice(0, 2)).toEqual(["--json", "--at"])
@@ -568,7 +576,8 @@ describe("consumer selection", () => {
         }
       }
       const originals = new Map<string, PublicVersion>()
-      for (const run of Object.values(expected.history).flat()) if (!originals.has(run.runId)) originals.set(run.runId, run)
+      for (const run of Object.values(expected.history).flat())
+        if (!originals.has(run.runId)) originals.set(run.runId, run)
       expect(Object.keys(v3.contexts).sort()).toEqual(Object.keys(expected.contexts).sort())
       for (const [key, context] of Object.entries(expected.contexts)) {
         const actual = v3.contexts[key]
