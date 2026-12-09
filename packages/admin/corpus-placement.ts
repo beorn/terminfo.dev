@@ -73,12 +73,28 @@ export function readStoredRunText(path: string, contentDir: string): string {
   })
 }
 
-function storedRunReader(path: string, contentDir: string, runId: string, sha256: string): () => RunTraceFacts {
+/**
+ * Rereads between forced collections (#33549/#33556: the 3 GiB test line). Collecting before EVERY reread kept one run
+ * live at a time but cost most of publicResults: 141 rereads on the 303-run corpus of 2026-12-08, 72-73 s at host load
+ * ~90. Measured in generateApi, runs side by side at one load: publicResults time / RSS right after it / process peak
+ * (VmHWM): every 1: 72 s / 1.13 / 2.23 GiB; every 3: 55 s / 1.27 / 2.33 GiB; every 5: 55 s / 1.23 / 2.28 GiB;
+ * every 10: 52 s / 1.31 GiB; every 25: 49 s / 2.03 GiB. Five buys the time for no peak that matters; past ten the
+ * retained parses grow toward the line for ~3 s more.
+ */
+const REREADS_PER_COLLECTION = 5
+
+function storedRunReader(
+  path: string,
+  contentDir: string,
+  runId: string,
+  sha256: string,
+  beforeReread: () => void,
+): () => RunTraceFacts {
   // Capture only immutable references and parser inputs, never the loaded run whose payload can be large.
   return () => {
-    // The previous trace's raw parse is unreachable now; keep only one run live while rereading.
-    // Once per run, never per cell; full-build tradeoff measured 140 to 189 opens and 98.5 to 106.8 seconds.
-    collectGarbage()
+    // Earlier traces' raw parses are unreachable now; at most REREADS_PER_COLLECTION of them are live while rereading.
+    // Per run, never per cell; full-build tradeoff measured 140 to 189 opens and 98.5 to 106.8 seconds.
+    beforeReread()
     let bytes: string
     try {
       bytes = readStoredRunText(path, contentDir)
@@ -139,9 +155,15 @@ export function loadStoredRuns<T>(
     }
   }
   const runs: Array<LoadedRun | T> = []
+  let rereads = 0
+  const beforeReread = () => {
+    if (rereads++ % REREADS_PER_COLLECTION === 0) collectGarbage()
+  }
   for (const runPath of runPaths) {
     const run = parseRun(runPath, readStoredRunText(runPath, contentDir), catalog, suites)
-    runs.push(project ? project(run, storedRunReader(runPath, contentDir, run.runId, run.sha256), suites) : run)
+    runs.push(
+      project ? project(run, storedRunReader(runPath, contentDir, run.runId, run.sha256, beforeReread), suites) : run,
+    )
     onRunLoaded?.(runs.length, runPaths.length)
     if (runs.length % RUNS_PER_COLLECTION === 0) collectGarbage()
   }

@@ -478,7 +478,17 @@ describe("consumer selection", () => {
           const { dataPath } = await generateApi(${JSON.stringify(out)}, { contentDir });
           collectGarbage();
           const { projection } = await loadCurrentResults(contentDir);
-          const expected = publicResults(projection, compatibilitySubjects(projection, contentDir)).projection;
+          // From the memoized traces this call rereads nothing, so no reread collects for it: uncollected, its garbage
+          // took the child from 2.14 to 2.72 GiB (#33556's 3 GiB line). Collecting every 25 runs mapped keeps the peak
+          // at generateApi's own (2.28 GiB, 2026-12-08) for ~4 s.
+          const collecting = {
+            phase() {},
+            tick(count) { if (count % 25 === 0) collectGarbage() },
+            finish: () => ({ totalMs: 0, phases: [] }),
+            formatSummary: () => "",
+          };
+          const subjects = compatibilitySubjects(projection, contentDir);
+          const expected = publicResults(projection, subjects, undefined, undefined, collecting).projection;
           writeFileSync(${JSON.stringify(expectedPath)}, JSON.stringify({
             contexts: Object.fromEntries(Object.entries(expected.contexts).map(([key, context]) => [key, {
               featureResults: context.featureResults,

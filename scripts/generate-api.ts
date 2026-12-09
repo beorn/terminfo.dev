@@ -28,7 +28,6 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   classifyProjectionSetups,
-  collectGarbage,
   compatibilitySubjects,
   loadCurrentResults,
 } from "../docs/data/current-results.ts"
@@ -346,17 +345,25 @@ export async function generateApi(
 
   // Original immutable run documents remain separate from composed context summaries.
   type CurrentVersion = (typeof published.projection.versions)[string][number]
-  // Each reference re-serializes a ~9 MB run document; collect as they go (33549: the build crossed the 3 GiB test cap).
-  let serialized = 0
-  const currentRef = (version: CurrentVersion) => {
+  // A published run document is ~60 KB (303 documents, 18 MB, 2026-12-08), not the ~9 MB this once assumed: serializing
+  // all 512 references takes 0.7 s, while the forced collection every five references that 33549/#33556 added cost
+  // 37-106 s and saved only 0.09-0.16 GiB of peak (2.14 vs 2.23-2.30 GiB, under the 3 GiB line). So no collection here.
+  // Each version object is serialized once (375 of 512 references); a distinct object for an already-written url is
+  // still serialized and compared, so the conflict refusal below keeps its reach.
+  const refs = new Map<CurrentVersion, ReturnType<typeof serializeRef>>()
+  const serializeRef = (version: CurrentVersion) => {
     const url = `/api/v3/runs/${version.sha256}.json`
     const bytes = Buffer.from(JSON.stringify(storedDocument(version, url)) + "\n")
-    if (++serialized % 5 === 0) collectGarbage()
     const prior = runDocuments.get(url)
     if (prior && !prior.equals(bytes)) throw new Error(`Conflicting current run document ${url}`)
     runDocuments.set(url, bytes)
     const { results: _results, ...metadata } = version
     return { ...metadata, url, documentSha256: createHash("sha256").update(bytes).digest("hex") }
+  }
+  const currentRef = (version: CurrentVersion) => {
+    let ref = refs.get(version)
+    if (!ref) refs.set(version, (ref = serializeRef(version)))
+    return ref
   }
   const currentGroups = (groups: Record<string, CurrentVersion[]>) =>
     Object.fromEntries(Object.entries(groups).map(([key, versions]) => [key, versions.map(currentRef)]))
