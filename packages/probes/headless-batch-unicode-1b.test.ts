@@ -8,6 +8,7 @@
  */
 import { resolve as resolveLibvterm } from "@termless/libvterm"
 import type { TerminalBackend } from "@termless/core"
+import { createVt100Backend } from "@termless/vt100"
 import { createVtermBackend } from "@termless/vterm"
 import { ALL_PROBES, type LibProbeSource, type ProbeDefinition } from "@terminfo/probe-defs"
 import { expect, test } from "vitest"
@@ -76,4 +77,49 @@ test.each(EMOJI)("two one-column cells never pass as one two-column grapheme: %s
 test("an engine that keeps the accent passes even when its cell shows only the base: libvterm", async () => {
   const result = await grade("text.combining", undefined, resolveLibvterm)
   expect(result.observation?.outcome, result.note ?? result.response).toBe("supported")
+})
+
+// #43032 (@cto 2df3fe09): the same rule for the single-scalar wide probes. A dropped scalar (no cell written, the cursor
+// still home) is Unsupported and says so; a scalar drawn at width 1 keeps the existing width verdict, never "dropped".
+const WIDE = ["text.wide.emoji", "text.wide.cjk"] as const
+
+test.each(WIDE)("a real wide engine still passes %s", async (id) => {
+  const result = await grade(id)
+  expect(result.observation?.outcome, result.note ?? result.response).toBe("supported")
+})
+
+test.each((["vt100", "vt220"] as const).flatMap((engine) => WIDE.map((id) => ({ engine, id }))))(
+  "$engine's repertoire drops the scalar, so $id grades Unsupported as a drop",
+  async ({ engine, id }) => {
+    const result = await grade(id, decRepertoire(engine))
+    expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
+    expect(result.assertions?.map((assertion) => assertion.kind)).toContain("negative")
+    expect(JSON.stringify(result)).toContain("dropped")
+  },
+)
+
+// vt100.js 0.13.1 (the registry @termless/vt100 0.11.0 engine) writes each scalar to one narrow cell.
+test.each(WIDE)("a scalar drawn at width 1 keeps the width verdict, not a drop: %s", async (id) => {
+  const result = await grade(id, undefined, createVt100Backend)
+  expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
+  expect(JSON.stringify(result)).not.toContain("dropped")
+})
+
+// A cursor that never moves cannot show that the scalar left it home, so a blank cell stays "can't tell" (#43032 review).
+test.each(WIDE)("a cursor that never moves keeps a blank cell inconclusive: %s", async (id) => {
+  const value = await createVtermBackend()
+  try {
+    await value.init({ cols: 80, rows: 24 })
+    const source = createLibProbeSource(value, undefined, undefined, undefined)
+    const frozen: LibProbeSource = {
+      ...source,
+      feed: (text) => source.feed(decRepertoire("vt100")(text)),
+      getCursor: () => ({ ...source.getCursor(), x: 0, y: 0 }),
+    }
+    const result = definition(id).lib!(frozen)
+    expect(result.observation?.outcome, result.note ?? result.response).not.toBe("unsupported")
+    expect(JSON.stringify(result)).not.toContain("dropped")
+  } finally {
+    value.destroy()
+  }
 })

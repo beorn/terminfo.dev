@@ -840,15 +840,28 @@ export const textProbes: ProbeDefinition[] = [
       (ctx) => {
         ctx.feed("AA")
         const ascii = [ctx.getCell(0, 0), ctx.getCell(0, 1)]
+        const asciiCursor = ctx.getCursor()
         ctx.feed("\x1b[1;1H\x1b[2K")
         ctx.feed("\u{1f389}")
         const cell = ctx.getCell(0, 0)
-        const ready = ascii[0]?.char === "A" && ascii[1]?.char === "A" && cell.char === "🎉"
+        const cursor = ctx.getCursor()
+        const asciiReady = ascii[0]?.char === "A" && ascii[1]?.char === "A"
+        // The cursor must be seen to advance over AA, so "stayed home" below is a reading, not a constant (#43032 review).
+        const cursorMeasured = asciiCursor.x === 2 && asciiCursor.y === 0
+        const ready = asciiReady && cell.char === "🎉"
+        // #43032 (@cto 2df3fe09): calibration passed, no cell was written and the cursor stayed home, so the engine
+        // dropped the scalar: a measured Unsupported. A scalar drawn at width 1 keeps the width verdict above.
+        const dropped =
+          !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
         return parserStateResult(
-          ready ? cell.wide === true : null,
+          ready ? cell.wide === true : dropped ? false : null,
           "Emoji occupies a wide parser cell",
-          { ascii, cell },
-          ready ? undefined : "ASCII control or emoji cell was not exposed",
+          { ascii, asciiCursor, cell, cursor },
+          ready
+            ? undefined
+            : dropped
+              ? "The engine dropped the emoji scalar after ASCII calibration passed: no cell was written and the cursor stayed home"
+              : "ASCII control or emoji cell was not exposed",
         )
       },
       async (ctx) => {
@@ -903,15 +916,28 @@ export const textProbes: ProbeDefinition[] = [
       (ctx) => {
         ctx.feed("AA")
         const ascii = [ctx.getCell(0, 0), ctx.getCell(0, 1)]
+        const asciiCursor = ctx.getCursor()
         ctx.feed("\x1b[1;1H\x1b[2K")
         ctx.feed("\u4e2d")
         const cell = ctx.getCell(0, 0)
-        const ready = ascii[0]?.char === "A" && ascii[1]?.char === "A" && cell.char === "中"
+        const cursor = ctx.getCursor()
+        const asciiReady = ascii[0]?.char === "A" && ascii[1]?.char === "A"
+        // The cursor must be seen to advance over AA, so "stayed home" below is a reading, not a constant (#43032 review).
+        const cursorMeasured = asciiCursor.x === 2 && asciiCursor.y === 0
+        const ready = asciiReady && cell.char === "中"
+        // #43032 (@cto 2df3fe09): calibration passed, no cell was written and the cursor stayed home, so the engine
+        // dropped the scalar: a measured Unsupported. A scalar drawn at width 1 keeps the width verdict above.
+        const dropped =
+          !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
         return parserStateResult(
-          ready ? cell.wide === true : null,
+          ready ? cell.wide === true : dropped ? false : null,
           "CJK sample occupies a wide parser cell",
-          { ascii, cell },
-          ready ? undefined : "ASCII control or CJK cell was not exposed",
+          { ascii, asciiCursor, cell, cursor },
+          ready
+            ? undefined
+            : dropped
+              ? "The engine dropped the CJK scalar after ASCII calibration passed: no cell was written and the cursor stayed home"
+              : "ASCII control or CJK cell was not exposed",
         )
       },
       async (ctx) => {
