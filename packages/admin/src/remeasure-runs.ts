@@ -1,0 +1,179 @@
+/**
+ * The hourly library re-measure's runs directory (#42791, @cto 6e9a2e97; operator order 31690: "measuring at least
+ * hourly; no run if nothing changed"). `terminfo probe termless --all --runs <dir> --keep <n>` is the whole instrument;
+ * the habitat's main-leg row keeps a checkout at main, supplies KITTY_BINARY and pages on a non-zero exit.
+ *
+ * A run is `<dir>/<iso>-<sha12>/` in the layout the preview's reader takes (docs/data/working-runs.ts): `headless/`
+ * from the collector, then `cells.json`, then `summary.json` LAST. A run is complete only when its summary says
+ * `complete: true`, the reader's own contract; the collector records absolute capture paths, so a finished run is
+ * never renamed. A directory with no summary was cut short: it is never complete and the next call deletes it.
+ *
+ * One call:
+ * - refuses before collecting when KITTY_BINARY is unset or not a file: no run without the engine;
+ * - skips, with one line, when the newest complete run was measured at this checkout's run revision and live suite
+ *   hash (a dirty checkout's revision ends in +dirty, so it never matches and always measures);
+ * - otherwise collects every headless engine; when any engine refused it writes `complete: false` with the refusals
+ *   and exits REMEASURE_RED_EXIT, naming `stale` when the newest complete run is older than STALE_AFTER_MS;
+ * - keeps the newest `keep` complete runs and the newest incomplete one, and deletes the rest (derivable data).
+ *
+ * Any thrown error (a refusal or a collector fault) exits non-zero through the CLI, never as a skip.
+ */
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+export const REMEASURE_RED_EXIT = 4
+export const STALE_AFTER_MS = 3 * 60 * 60 * 1000
+const RUN_DIR = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-[0-9a-f]{12}$/
+
+export interface RemeasureCollection {
+  requested: string[]
+  runs: string[]
+  failures: Array<{ backend: string; package: string; error: string }>
+}
+
+/** Per engine: the reader's rollup (positions, environmentPositions, counts) and the measured cells. */
+export interface RemeasureSummary {
+  rollups: Record<string, { positions: number; environmentPositions: number; counts: Record<string, number> }>
+  cells: Record<string, Record<string, string>>
+}
+
+export interface RemeasureDeps {
+  /** The checkout's run revision (HEAD, or HEAD+dirty) and live suite hash. */
+  suite(): Promise<{ revision: string; suite: string }>
+  /** Collect every headless engine into the empty directory `headless`. */
+  collect(headless: string): Promise<RemeasureCollection>
+  /** Read the collected captures back through the one raw-capture reader. */
+  summarize(headless: string, collection: RemeasureCollection): Promise<RemeasureSummary>
+  now(): Date
+  log(line: string): void
+  kittyBinary: string | undefined
+}
+
+export interface RemeasureResult {
+  outcome: "skipped" | "green" | "red"
+  run?: string
+  stale?: boolean
+  exitCode: number
+}
+
+interface RunSummary {
+  complete?: unknown
+  remeasure?: { revision?: unknown; suite?: unknown }
+}
+
+function readSummary(run: string): RunSummary | undefined {
+  const path = join(run, "summary.json")
+  if (!existsSync(path)) return undefined
+  return JSON.parse(readFileSync(path, "utf8")) as RunSummary
+}
+
+/** Run directories, newest first. Run ids start with an ISO time, so names sort by age. */
+function runDirs(runs: string): string[] {
+  if (!existsSync(runs)) return []
+  return readdirSync(runs, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && RUN_DIR.test(entry.name))
+    .map((entry) => entry.name)
+    .sort()
+    .reverse()
+}
+
+/** Complete runs, newest first: those whose summary says `complete: true` (runs from before #42791 included). */
+export function completeRuns(runs: string): string[] {
+  return runDirs(runs).filter((name) => readSummary(join(runs, name))?.complete === true)
+}
+
+/** The time a run id names: `2026-12-06T04-34-03-804Z-<sha>` reads back as 2026-12-06T04:34:03.804Z. */
+export function runTime(name: string): Date | undefined {
+  const match = RUN_DIR.exec(name)
+  if (!match) return undefined
+  return new Date(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`)
+}
+
+export function runId(at: Date, revision: string): string {
+  return `${at.toISOString().replace(/[:.]/g, "-")}-${revision.replace(/\+dirty$/, "").slice(0, 12)}`
+}
+
+function prune(runs: string, keep: number, log: (line: string) => void): void {
+  const removed: string[] = []
+  let incompleteKept = false
+  let completeKept = 0
+  for (const name of runDirs(runs)) {
+    const summary = readSummary(join(runs, name))
+    const keepIt =
+      summary === undefined
+        ? false
+        : summary.complete === true
+          ? completeKept++ < keep
+          : !incompleteKept && (incompleteKept = true)
+    if (keepIt) continue
+    rmSync(join(runs, name), { recursive: true, force: true })
+    removed.push(name)
+  }
+  if (removed.length)
+    log(`terminfo remeasure: kept the newest ${Math.min(keep, completeKept)} complete runs; removed ${removed.length}`)
+}
+
+export async function remeasure(
+  options: { runs: string; keep: number },
+  deps: RemeasureDeps,
+): Promise<RemeasureResult> {
+  const { runs, keep } = options
+  if (!Number.isInteger(keep) || keep < 1) throw new Error(`--keep must be a positive integer; got ${keep}`)
+  if (!deps.kittyBinary) {
+    throw new Error(
+      "kitty: KITTY_BINARY is unset; build Terminfo's pinned kitty with `nix build .#kitty-official` and pass <out>/bin/kitty",
+    )
+  }
+  if (!existsSync(deps.kittyBinary) || !statSync(deps.kittyBinary).isFile()) {
+    throw new Error(`kitty: KITTY_BINARY ${deps.kittyBinary} is not a file; no run without the engine`)
+  }
+  mkdirSync(runs, { recursive: true })
+  const { revision, suite } = await deps.suite()
+  const newest = completeRuns(runs)[0]
+  const marked = newest === undefined ? undefined : readSummary(join(runs, newest))?.remeasure
+  if (marked?.revision === revision && marked.suite === suite) {
+    deps.log(`terminfo remeasure: skipped; ${newest} already measured ${revision.slice(0, 12)} with suite ${suite}`)
+    return { outcome: "skipped", run: newest, exitCode: 0 }
+  }
+  // A run cut short has no summary: it is not complete, and only its own call could have finished it.
+  for (const name of runDirs(runs)) {
+    if (readSummary(join(runs, name)) === undefined) rmSync(join(runs, name), { recursive: true, force: true })
+  }
+  const at = deps.now()
+  const id = runId(at, revision)
+  const dir = join(runs, id)
+  const headless = join(dir, "headless")
+  const collection = await deps.collect(headless)
+  const present = collection.runs.length ? await deps.summarize(headless, collection) : { rollups: {}, cells: {} }
+  const refused = collection.failures.map(({ backend, error }) => `${backend}: ${error}`)
+  const complete = refused.length === 0
+  writeFileSync(join(dir, "cells.json"), `${JSON.stringify(present.cells)}\n`)
+  writeFileSync(
+    join(dir, "summary.json"),
+    `${JSON.stringify(
+      {
+        expectedEngines: collection.requested,
+        presentEngines: Object.keys(present.rollups),
+        missingEngines: collection.failures.map(({ backend }) => backend),
+        refused,
+        complete,
+        rollups: present.rollups,
+        remeasure: { revision, suite, at: at.toISOString() },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  prune(runs, keep, deps.log)
+  if (complete) {
+    deps.log(`terminfo remeasure: green at ${revision.slice(0, 12)}; ${collection.runs.length} engines in ${dir}`)
+    return { outcome: "green", run: id, exitCode: 0 }
+  }
+  const newestAt = newest === undefined ? undefined : runTime(newest)
+  const stale = newestAt === undefined || at.getTime() - newestAt.getTime() > STALE_AFTER_MS
+  const age = newest === undefined ? "there is no complete run" : `the newest complete run is ${newest}`
+  deps.log(`terminfo remeasure: RED at ${revision.slice(0, 12)}: ${refused.join("; ")} (${dir})`)
+  if (stale) deps.log(`terminfo remeasure: STALE: main moved to ${revision.slice(0, 12)} and ${age}, over 3 hours old`)
+  return { outcome: "red", run: id, stale, exitCode: REMEASURE_RED_EXIT }
+}

@@ -552,6 +552,8 @@
       in
       {
         packages."kitty-visual-baseline-image" = mkKittyVisualImage "baseline" pkgs.kitty kittyBaselineArchive kittyBaselineArchiveUrl kittyBaselineArchiveHash "kitty-v0.46.2-source.tar.gz";
+        # The pinned upstream Kitty binary for headless collection: KITTY_BINARY=<out>/bin/kitty (#42791 re-measure).
+        packages."kitty-official" = kittyOfficial;
         packages."kitty-visual-current-image" = mkKittyVisualImage "current" kittyOfficial kittyOfficial.src kittyCurrentArchiveUrl kittyCurrentArchiveHash "kitty-0.51.1-x86_64.txz";
         packages."xterm-visual-default-image" = mkVisualImage {
           targetId = "xterm";

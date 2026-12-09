@@ -66,11 +66,26 @@ probe
   .option("--all", "Probe all backends")
   .option("--probe-ids <json>", "Exact probe IDs as a JSON array; [] executes none", json)
   .option("-f, --force", "Re-run even if cached")
-  .actionMerged(async (opts: { selectors: string[]; all?: boolean; force?: boolean; probeIds?: unknown }) => {
-    const { runTermlessProbes } = await import("./termless.ts")
-    const probeIds = opts.probeIds === undefined ? undefined : collectorIds(opts.probeIds, "--probe-ids")
-    await runTermlessProbes(opts.all ? [] : opts.selectors, { ...opts, probeIds })
-  })
+  .option(
+    "--runs <dir>",
+    "Hourly re-measure (#42791): skip when the newest complete run in <dir> measured this revision and suite, else measure every engine into a new run there (needs --all, --keep and KITTY_BINARY; exit 4 when an engine refused)",
+  )
+  .option("--keep <n>", "With --runs: complete runs to keep, newest first", (value: string) => Number(value))
+  .actionMerged(
+    async (opts: {
+      selectors: string[]
+      all?: boolean
+      force?: boolean
+      probeIds?: unknown
+      runs?: string
+      keep?: number
+    }) => {
+      const { runTermlessProbes } = await import("./termless.ts")
+      const probeIds = opts.probeIds === undefined ? undefined : collectorIds(opts.probeIds, "--probe-ids")
+      if (opts.runs !== undefined && !opts.all) throw new Error("--runs needs --all")
+      await runTermlessProbes(opts.all ? [] : opts.selectors, { ...opts, probeIds })
+    },
+  )
 
 // ── probe server ──
 
