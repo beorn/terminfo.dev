@@ -797,7 +797,11 @@ case "key":
     if observe && (keyArguments.count != 5 || !["z", "code:7"].contains(arguments[4])) {
         fail("key --observe requires a hosted fixed self-test (z or code:7), without an owned-host tab tty")
     }
-    let control = observe ? receiverControl(returnTo: pid) : nil
+    // #30723: main.swift top-level code runs on the main thread but is nonisolated (it never awaits), so a call into
+    // the @MainActor receiver is entered with assumeIsolated, checked at run time, never with an await that could
+    // reorder it against the post. Swift 6.3 (codimac, 2026-12-09) refused the bare calls as ActorIsolatedCall.
+    var control: [String: Any]? = nil
+    if observe { MainActor.assumeIsolated { control = receiverControl(returnTo: pid) } }
     let observer = observe ? PassiveKeyTap(pid: pid, code: posted.keyCode) : nil
     // The process, window and tab proofs and the post share one process call, so nothing can take
     // focus between a separate check and the post.
@@ -805,7 +809,7 @@ case "key":
     let tab = keyArguments.count == 6 ? " \(requireSelectedTab(target, arguments[5]))" : ""
     postKey(posted, to: pid, token: observer?.token)
     if let observer, let control {
-        observeUntil({ observer.down && observer.up })
+        MainActor.assumeIsolated { observeUntil({ observer.down && observer.up }) }
         // Silence remains unqualified even if the different receiver tap passed its control.
         let receipt: [String: Any] = ["pid": Int(pid), "key": arguments[4], "control": control, "target": observer.result]
         out("input-observer=\(serialize(receipt))")
