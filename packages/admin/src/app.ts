@@ -106,6 +106,9 @@ interface AppDef {
   appPath: string
   binaryPath: string // direct path to the executable
   bundleId: string
+  /** Where the version a run expects comes from, when not the bundle read before the launch: "session" is the
+   * TERM_PROGRAM_VERSION the launched session's own environment names (#41973, @cto 0c57a949). */
+  versionSource?: "session"
   /** A GUI app whose CLI hands the window to an already-resolved owner process. The owner is proven by
    * the run-scoped marker in its argv, never by the CLI shim's pid, which may exit after the handoff.
    * No recipe lands until its marker is measured on that reviewed head on a real host (28018). */
@@ -631,6 +634,8 @@ const APPS: AppDef[] = [
     appPath: "/Applications/Rex.app",
     binaryPath: REX_GUI_EXECUTABLE_PATH,
     bundleId: APP_BUNDLE_IDS.rex,
+    // Rex 1.0.1 reports 1.0.1 in its sessions while both its bundles read 1.0.0 (build 2275).
+    versionSource: "session",
   },
 ]
 
@@ -664,6 +669,23 @@ function getAppVersion(app: AppDef): string {
     const detail = cause instanceof Error ? cause.message : String(cause)
     throw new Error(`Cannot read ${app.name} version from ${source}: ${detail}`, { cause })
   }
+}
+
+/**
+ * The version a run expects. An app whose entry declares its session as the source expects what that session's
+ * environment named at launch; the measured version stays the terminal's own reply, and the writer still refuses a
+ * capture where the two disagree.
+ */
+export function expectedAppVersion(
+  app: { name: string; versionSource?: "session" },
+  bundleVersion: string,
+  rex: { sessionVersion?: string },
+): string {
+  if (app.versionSource !== "session") return bundleVersion
+  if (rex.sessionVersion === undefined) {
+    throw new Error(`${app.name} declares its session as its version source, but the launch recorded no session version`)
+  }
+  return rex.sessionVersion
 }
 
 // ── Launch terminal with serve daemon ──
@@ -1640,7 +1662,8 @@ async function runApp(
   opts: { force?: boolean; output?: string; probeIds?: string[]; runId?: string; mode?: "probe" | "hand-read" },
 ): Promise<{ success: boolean; skipped?: boolean; error?: string }> {
   if (!existsSync(app.appPath)) return { success: false, error: "not installed" }
-  const version = getAppVersion(app)
+  const bundleVersion = getAppVersion(app)
+  let version = bundleVersion
   if (app.id === "warp") {
     if (!opts.output) {
       return { success: false, error: "Owned Warp collection requires a private --output directory" }
@@ -1709,6 +1732,11 @@ async function runApp(
     const iterm2Launch = launch.iterm2
     const cmuxLaunch = launch.cmux
     const rexLaunch = launch.rex
+    version = expectedAppVersion(app, bundleVersion, rexLaunch ?? {})
+    if (version !== bundleVersion) {
+      progress(`  ${app.name} session reports v${version} (bundle v${bundleVersion}); the run expects v${version}`)
+      if (hand !== undefined) hand.version = version
+    }
     const ownedWindow =
       app.id === "kitty"
         ? ownedKittyWindow(app, launch)

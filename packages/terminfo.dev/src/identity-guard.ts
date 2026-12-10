@@ -105,6 +105,15 @@ export const TERMINAL_IDENTITY_RULES: Record<string, TerminalIdentityRule> = {
     xtversionPattern: /^iTerm2\s+v?(?<version>\d+(?:\.\d+){1,3}(?:[-+][a-zA-Z0-9.-]+)?)$/i,
     requireXtversion: true,
   },
+  // Measured on codimac 2026-12-10 (#41973, S3 run 20261210-0139): Rex answers DA1 "\e[?62;22c" and XTVERSION
+  // "rex 1.0.1" while its bundles read 1.0.0 (build 2275). The reply is the measured version; the session
+  // environment's TERM_PROGRAM_VERSION is the one the run expects (@cto 0c57a949), so the two stay separate reads.
+  rex: {
+    terminal: "rex",
+    da1Pattern: /\?62;/,
+    xtversionPattern: /^rex\s+v?(?<version>\d+(?:\.\d+){1,3}(?:[-+][a-zA-Z0-9.-]+)?)$/,
+    requireXtversion: true,
+  },
   warp: {
     terminal: "warp",
     da1Pattern: /\?62c/,

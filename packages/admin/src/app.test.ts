@@ -26,6 +26,7 @@ import { runInNewContext } from "node:vm"
 import type { AppLaunchReceipt } from "@terminfo/probe-defs"
 import {
   assertOwnedWindowAssertion,
+  expectedAppVersion,
   handleApp,
   launchPreparedCli,
   prepareCliLaunch,
@@ -591,6 +592,7 @@ describe("Rex owned session (#41973)", () => {
     commandPath: "/private/run/rex-command.sh",
     startedPid: 57129,
     preflightAtEpochSeconds: 1794489720,
+    sessionVersion: "1.0.1",
     sessionId: "01a25e37",
     sessionName: "terminfo-rex-private-run",
     tty: "/dev/ttys009",
@@ -649,7 +651,7 @@ describe("Rex owned session (#41973)", () => {
     expect(vi.mocked(writeFileSync).mock.calls.find(([path]) => path === "/private/run/serve.sh")?.[1]).toContain(
       `printf '%s\\n' "$(tty)" > '/private/run/owner-tty.txt'`,
     )
-    expect(captureTerminalAppReceipt).toHaveBeenCalledWith(rexWindow, 555, "2.15")
+    expect(captureTerminalAppReceipt).toHaveBeenCalledWith(rexWindow, 555, "1.0.1") // the session reported 1.0.1; the mocked bundle reads 2.15
     expect(assertOwnedTerminalWindow).toHaveBeenCalledWith(rexWindow, 555)
     expect(requestDaemonProbe).toHaveBeenCalledWith(
       registration,
@@ -664,7 +666,7 @@ describe("Rex owned session (#41973)", () => {
           basis: { kind: "session", name: "terminfo-rex-private-run" },
           tty: "/dev/ttys009",
           windowOwnerPid: 57115,
-          intendedVersion: "2.15",
+          intendedVersion: "1.0.1",
         },
       },
       undefined,
@@ -2741,3 +2743,19 @@ test.each([
     }
   },
 )
+
+describe("the version a run expects (#41973)", () => {
+  test("an app whose entry names its session as the version source expects what the session reported at launch", () => {
+    // Rex 1.0.1 reports 1.0.1 in its session while its bundles read 1.0.0 (S3 run 20261210-0139, @cto 0c57a949).
+    expect(expectedAppVersion({ name: "Rex", versionSource: "session" }, "1.0.0", { sessionVersion: "1.0.1" })).toBe(
+      "1.0.1",
+    )
+    expect(() => expectedAppVersion({ name: "Rex", versionSource: "session" }, "1.0.0", {})).toThrow(
+      /Rex declares its session as its version source/,
+    )
+  })
+
+  test("an app with no declared source keeps the version read before the launch", () => {
+    expect(expectedAppVersion({ name: "Ghostty" }, "1.3.1", { sessionVersion: "9.9.9" })).toBe("1.3.1")
+  })
+})

@@ -395,6 +395,19 @@ describe("verifyTerminalIdentity", () => {
     expect(verifyTerminalIdentity("ghostty", ghostty)).toEqual({ ok: true, checked: true })
   })
 
+  it("measures Rex's version from its own XTVERSION reply, never from the session environment (#41973)", () => {
+    // Measured on codimac, S3 run 20261210-0139: Rex 1.0.1 answers "rex 1.0.1" ahead of the DA1 sentinel.
+    const rex = { "device.xtversion": "\x1bP>|rex 1.0.1\x1b\\\x1b[?62;22c" }
+    expect(resolveMeasuredAppVersion("rex", "", rex)).toBe("1.0.1")
+    expect(resolveMeasuredAppVersion("rex", "1.0.1", rex)).toBe("1.0.1")
+    // The session environment names the expected version; a reply that disagrees with it is a mismatch.
+    expect(() => resolveMeasuredAppVersion("rex", "1.0.0", rex)).toThrow(/version mismatch/)
+    expect(verifyTerminalIdentity("rex", { "device.primary-da": "\x1b[?62;22c", ...rex })).toEqual({
+      ok: true,
+      checked: true,
+    })
+  })
+
   it("captures the measured iTerm2 version from the reply the admitted run answers (28216)", () => {
     const iterm = { "collector.xtversion": "\x1bP>|iTerm2 3.6.11\x1b\\\x1b[?64;1;2;6;9;15;16;17;18;21;22;28;29c" }
     expect(resolveMeasuredAppVersion("iterm2", "", iterm)).toBe("3.6.11")

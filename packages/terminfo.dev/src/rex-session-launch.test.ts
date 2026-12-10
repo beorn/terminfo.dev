@@ -70,15 +70,17 @@ const LIVE: Record<number, RexProcessFacts> = {
   57123: { pid: 57123, ppid: 68127, tty: "/dev/ttys004", startedAtEpochSeconds: STARTED, executable: "/usr/bin/login" },
 }
 
-function launchDeps(f: ReturnType<typeof fixture>, overrides: Partial<RexLaunchDeps> = {}) {
+function launchDeps(f: ReturnType<typeof fixture>, overrides: Partial<RexLaunchDeps> = {}, markerText?: string) {
   const calls = { newSession: [] as [string, string][], closeSession: [] as [string, string][] }
   let started = false
+  // As measured on codimac (S3): the session environment names Rex and its own version.
+  const marker = markerText ?? "57129 57125 /dev/ttys004 rex 1.0.1\n"
   const deps: RexLaunchDeps = {
     appProcesses: () => (started ? [{ pid: 57115, startedAtEpochSeconds: PREFLIGHT + 1 }] : []),
     newSession: (name, commandLine) => {
       calls.newSession.push([name, commandLine])
       started = true
-      writeFileSync(f.startedMarkerPath, "57129 57125 /dev/ttys004\n")
+      writeFileSync(f.startedMarkerPath, marker)
       return { id: "01a25e37", name }
     },
     closeSession: (id, name) => {
@@ -104,7 +106,9 @@ test("the command file carries the literal run id, the clean-launch marker, and 
   expect(content).toContain(`# terminfo-rex-session ${RUN_ID}`)
   expect(content).toContain(`TERMINFO_RUN_ID='${RUN_ID}'`)
   expect(content).toContain(`TERMINFO_TERM_FEATURES_LAUNCH='${RUN_ID}'`)
-  expect(content).toContain(`printf '%s %s %s\\n' "$$" "$PPID" "$(tty)" > '/tmp/runs/x/rex-started.txt'`)
+  expect(content).toContain(
+    `printf '%s %s %s %s %s\\n' "$$" "$PPID" "$(tty)" "\${TERM_PROGRAM:--}" "\${TERM_PROGRAM_VERSION:--}" > '/tmp/runs/x/rex-started.txt'`,
+  )
   expect(content).toContain("set -o noclobber")
   expect(content).toContain("exec /bin/bash -p '/tmp/runs/x/serve.sh'")
 })
@@ -132,8 +136,18 @@ test("a launch names the session with the run, runs the command file, and proves
     worker: { pid: 57129, ppid: 57125, tty: "/dev/ttys004", startedAtEpochSeconds: STARTED },
     shell: { pid: 57125, ppid: 57123, tty: "/dev/ttys004", startedAtEpochSeconds: STARTED },
     loginPid: 57123,
+    sessionVersion: "1.0.1",
   })
   expect(calls.closeSession).toEqual([])
+})
+
+test("a session whose environment names no Rex version refuses and closes the session it opened: the run expects what the session reports (#41973)", async () => {
+  for (const markerText of ["57129 57125 /dev/ttys004 - -\n", "57129 57125 /dev/ttys004 iTerm.app 3.6.11\n", "57129 57125 /dev/ttys004 rex 1.0.1;x\n"]) {
+    const f = fixture()
+    const { deps, calls } = launchDeps(f, {}, markerText)
+    await expect(launchRexSession(opts(f), deps)).rejects.toThrow(/rex-session-version-unread/)
+    expect(calls.closeSession).toEqual([["01a25e37", rexSessionName(RUN_ID)]])
+  }
 })
 
 test("a Rex.app already running before the launch is recorded as not launched by this run", async () => {

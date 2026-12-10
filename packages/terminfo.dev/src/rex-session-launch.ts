@@ -110,6 +110,9 @@ export interface RexSessionLaunch extends RexSessionOwner {
   startedPid: number
   /** The epoch second of the Rex.app census before the session opened. */
   preflightAtEpochSeconds: number
+  /** TERM_PROGRAM_VERSION as the session's environment named it at launch: the version the run expects. Rex 1.0.1
+   * reports 1.0.1 there while its bundles read 1.0.0, and a capture is labelled by what the terminal reports. */
+  sessionVersion: string
 }
 
 /** "closed": Rex listed it and no longer does; "absent": Rex never listed it; "app-not-running": no Apple event sent. */
@@ -164,7 +167,8 @@ export function rexCommandFile(opts: { runId: string; startedMarkerPath: string;
   return [
     "#!/bin/bash -p",
     `${KEY_HEADER}${opts.runId}`,
-    `if ! ( set -o noclobber; printf '%s %s %s\\n' "$$" "$PPID" "$(tty)" > ${shellQuote(opts.startedMarkerPath)} ) 2>/dev/null; then`,
+    // The session's own TERM_PROGRAM and TERM_PROGRAM_VERSION, read at launch: the version this run expects (#41973).
+    `if ! ( set -o noclobber; printf '%s %s %s %s %s\\n' "$$" "$PPID" "$(tty)" "\${TERM_PROGRAM:--}" "\${TERM_PROGRAM_VERSION:--}" > ${shellQuote(opts.startedMarkerPath)} ) 2>/dev/null; then`,
     "  echo 'rex-session-already-started' >&2",
     "  exit 1",
     "fi",
@@ -346,14 +350,18 @@ export function defaultRexStopDeps(): Omit<RexStopDeps, "appProcesses"> {
   }
 }
 
-function parseStartedMarker(text: string): { pid: number; parent: number; tty: string } | null {
-  const [rawPid, rawParent, tty] = text.trim().split(/\s+/)
+function parseStartedMarker(
+  text: string,
+): { pid: number; parent: number; tty: string; program: string; version: string } | null {
+  const [rawPid, rawParent, tty, program = "-", version = "-"] = text.trim().split(/\s+/)
   const pid = Number(rawPid)
   const parent = Number(rawParent)
   if (!Number.isSafeInteger(pid) || pid < 1 || !Number.isSafeInteger(parent) || parent < 1) return null
   if (tty === undefined || !/^\/dev\/tty[A-Za-z0-9._-]+$/.test(tty)) return null
-  return { pid, parent, tty }
+  return { pid, parent, tty, program, version }
 }
+
+const SESSION_VERSION = /^\d+(?:\.\d+){1,3}(?:[-+][a-zA-Z0-9.-]+)?$/
 
 /** A session process read live at launch: it must still have the parent and tty the marker and chain name. */
 function sessionProcess(
@@ -414,7 +422,7 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
       if (existsSync(opts.startedMarkerPath)) {
         started = parseStartedMarker(readFileSync(opts.startedMarkerPath, "utf8"))
         if (started === null) {
-          throw new Error(`rex-session-marker-invalid: ${opts.startedMarkerPath} does not hold "<pid> <ppid> <tty>"`)
+          throw new Error(`rex-session-marker-invalid: ${opts.startedMarkerPath} does not hold "<pid> <ppid> <tty> <TERM_PROGRAM> <TERM_PROGRAM_VERSION>"`)
         }
         break
       }
@@ -422,6 +430,11 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
     }
     if (started === null) {
       throw new Error(`rex-session-not-run: no started marker at ${opts.startedMarkerPath} within ${timeoutMs}ms`)
+    }
+    if (started.program !== "rex" || !SESSION_VERSION.test(started.version)) {
+      throw new Error(
+        `rex-session-version-unread: the session named TERM_PROGRAM ${JSON.stringify(started.program)} and TERM_PROGRAM_VERSION ${JSON.stringify(started.version)}, not rex and a version; the run has no version to expect`,
+      )
     }
     // The session chain the S2 census measured: Rex Server -> /usr/bin/login (rex-login) -> zsh -> our command.
     const chain = [started.parent, ...deps.parentChain(started.parent)]
@@ -473,6 +486,7 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
       commandPath: opts.commandPath,
       startedPid: started.pid,
       preflightAtEpochSeconds,
+      sessionVersion: started.version,
       sessionId: reply.id,
       sessionName,
       tty: started.tty,
