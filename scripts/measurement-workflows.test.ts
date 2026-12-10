@@ -95,6 +95,34 @@ test("Windows qualifications upload only encrypted evidence, even when the quali
   }
 })
 
+// #39478 (@cto da0afd2c): the custody key is hab1's existing ssh-ed25519 key, which age encrypts to natively, so the
+// seal step accepts exactly one native age1 recipient or one ssh-ed25519 line and refuses everything else.
+test("the Windows qualification recipient is one age1 recipient or one ssh-ed25519 line, nothing else", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]
+  const run = steps.find((step) => step.id === "seal-qualification")?.run ?? ""
+  const pattern = /-cnotmatch '([^']+)'/u.exec(run)?.[1]
+  expect(pattern, "the seal step checks the recipient with one -cnotmatch pattern").toBeDefined()
+  // .NET's \A and \z are JavaScript's ^ and $ without the m flag: neither matches before a trailing newline.
+  const accepts = new RegExp(pattern!.replace(/^\\A/u, "^").replace(/\\z$/u, "$"), "u")
+  const key = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"Ab1+/".repeat(8)}xyz`
+  for (const recipient of [`age1${"q".repeat(58)}`, key, `${key} hab1-hh`]) {
+    expect(accepts.test(recipient), recipient).toBe(true)
+  }
+  for (const recipient of [
+    "",
+    `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${"A".repeat(40)} hab1-hh`,
+    `${key}\n${key}`,
+    `${key}\n`,
+    `age1${"q".repeat(58)}\nage1${"q".repeat(58)}`,
+    `AGE-SECRET-KEY-1${"Q".repeat(58)}`,
+  ]) {
+    expect(accepts.test(recipient), JSON.stringify(recipient)).toBe(false)
+  }
+  expect(run).toContain("$null -eq $recipient")
+  expect(run).toMatch(/throw '[^']*age1[^']*ssh-ed25519[^']*'/u)
+})
+
 // #33321: macOS Bash 3.2 failed on unmatched apostrophes in command-substitution JS comments.
 // Paired quotes in ITERM_STARTUP already worked; this checks comment-local imbalance, not all quotes.
 // Local Bash 5 accepts the broken comments, so syntax-only checks here missed the hosted failure.

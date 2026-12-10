@@ -463,8 +463,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $recipient = $env:QUALIFICATION_RECIPIENT
-          if ($recipient -cnotmatch '^age1[0-9a-z]{58}$') {
-            throw 'Configure TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT with one native age public recipient.'
+          # #39478 (@cto da0afd2c): a native age recipient, or exactly one ssh-ed25519 public key line (optional comment),
+          # which age encrypts to natively; the collector decrypts with that key in place. \A and \z: no trailing newline.
+          if ($null -eq $recipient -or $recipient -cnotmatch '\A(?:age1[0-9a-z]{58}|ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[0-9A-Za-z+/]{43}(?: [^\r\n]+)?)\z') {
+            throw 'Configure TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT with one native age recipient (age1...) or one ssh-ed25519 public key line; nothing else.'
           }
           $staging = Join-Path $env:RUNNER_TEMP 'qualification-sealed'
           New-Item -ItemType Directory -Path $staging | Out-Null

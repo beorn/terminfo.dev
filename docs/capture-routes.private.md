@@ -364,9 +364,10 @@ alone never writes to `content/probes-apps/`; placement is an explicit step on a
 ### Retrieving Windows qualification evidence
 
 VS Code, Tabby and ConEmu qualification rows upload `evidence.zip.age` in the same named
-Actions artifact. The workflow requires a native age public recipient in the repository
-variable `TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT`. The matching private identity stays in
-the collector's custody directory with mode `0600`. For a successful or failed qualification
+Actions artifact. The repository variable `TERMINFO_WINDOWS_QUALIFICATION_RECIPIENT` holds exactly one
+native age recipient (`age1...`) or one `ssh-ed25519` public key line, which age encrypts to natively;
+anything else fails the job before encryption. Today it is hab1's `/home/hh/.ssh/id_ed25519.pub`
+(#39478, @cto da0afd2c), so the custody identity is that key, read in place by `age` and never copied. For a successful or failed qualification
 with an artifact, download and decrypt it from a private directory with `umask 077`:
 
 ```sh
