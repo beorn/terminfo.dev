@@ -383,6 +383,28 @@ describe("owned-app ssh transport", () => {
     expect(probe).toContain("app")
   }, 60_000)
 
+  // #30723: the Mac input helper is signed with the certificate this names; the remote probe sees only
+  // what the command line carries, so a codimac run without it refused input on every collection.
+  it("carries the Mac input signing identity on the remote probe line, and refuses a malformed one", () => {
+    const fingerprint = "31ECEF5BDECA0261F29C6A85FF25D994E50E0B84"
+    const signed = run({ TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: fingerprint })
+    expect(signed.status, signed.stderr).toBe(0)
+    const probe = readFileSync(sshLog, "utf8")
+      .split("\n")
+      .find((line) => line.includes("--run-id"))
+    expect(probe).toContain(`TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY=${fingerprint} `)
+
+    writeFileSync(sshLog, "")
+    const argv = ["bun", "packages/admin/src/index.ts", "probe", "app", "kitty"]
+    const unsigned = run({ TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: "" }, [], argv, "kitty", stage, "1".repeat(32))
+    expect(unsigned.status, unsigned.stderr).toBe(0)
+    expect(readFileSync(sshLog, "utf8")).not.toContain("TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY")
+
+    const malformed = run({ TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: "Terminfo Owned Input Helper" }, [], argv, "kitty", stage, "2".repeat(32))
+    expect(malformed.status).not.toBe(0)
+    expect(malformed.stderr).toMatch(/must be a 40-hex certificate SHA-1 fingerprint/)
+  }, 120_000)
+
   // Real staging and receipt subprocesses exceeded the 5 s default under fleet load (7.04 s).
   it("stages portable resource modes without source-host privilege bits", () => {
     const resources = join(source, "node_modules", "portable-modes")
