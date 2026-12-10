@@ -58,6 +58,7 @@ import {
   resolveOwnedProcessByMarker,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
 import { launchCmuxInitialCommand } from "../../terminfo.dev/src/cmux-initial-command-launch.ts"
+import { launchRexSession, type RexSessionLaunch } from "../../terminfo.dev/src/rex-session-launch.ts"
 import { runScopedMarker } from "../../terminfo.dev/src/owned-process.ts"
 import { parseWitnessRegistration, stopWitnessResponder } from "../../terminfo.dev/src/witness-window.ts"
 import { CURSOR_APPLICATION_USER_STORAGE_KEY, CURSOR_BUNDLE_PINS } from "./cursor-onboarding.ts"
@@ -182,6 +183,10 @@ vi.mock("./terminal-app-receipt.ts", () => ({
 vi.mock("../../terminfo.dev/src/cmux-initial-command-launch.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../terminfo.dev/src/cmux-initial-command-launch.ts")>()),
   launchCmuxInitialCommand: vi.fn(),
+}))
+vi.mock("../../terminfo.dev/src/rex-session-launch.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../terminfo.dev/src/rex-session-launch.ts")>()),
+  launchRexSession: vi.fn(),
 }))
 vi.mock("../../terminfo.dev/src/terminal-app-window.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../terminfo.dev/src/terminal-app-window.ts")>()),
@@ -571,6 +576,156 @@ describe("cmux owned window (#35161)", () => {
     expect(requestDaemonProbe).not.toHaveBeenCalled()
     expect(closeOwnedTerminalWindow).not.toHaveBeenCalled()
     expect(restore).toHaveBeenCalledOnce()
+  })
+})
+
+// #41973 (@cto e2a3d54f): Rex's owner is two facts. Rex Server (shared, never signalled) holds the pty, Rex.app holds
+// the window, and the run-named session binds them. Stop closes our session and fails the run red when the tty is still
+// held afterwards.
+describe("Rex owned session (#41973)", () => {
+  const rexApp = "/Applications/Rex.app/Contents/MacOS/Rex"
+  const rexServer =
+    "/Users/codi/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  const rexLaunch: RexSessionLaunch = {
+    runId: "private-run",
+    commandPath: "/private/run/rex-command.sh",
+    startedPid: 57129,
+    preflightAtEpochSeconds: 1794489720,
+    sessionId: "01a25e37",
+    sessionName: "terminfo-rex-private-run",
+    tty: "/dev/ttys009",
+    serverPid: 68127,
+    serverExecutablePath: rexServer,
+    ownerPid: 57115,
+    executablePath: rexApp,
+    startedAtEpochSeconds: 1794489721,
+    appLaunchedByRun: true,
+  }
+  const rexWindow = {
+    provider: "rex",
+    sessionId: "01a25e37",
+    sessionName: "terminfo-rex-private-run",
+    tty: "/dev/ttys009",
+    serverPid: 68127,
+    serverExecutablePath: rexServer,
+    ownerPid: 57115,
+    executablePath: rexApp,
+    startedAtEpochSeconds: 1794489721,
+    appLaunchedByRun: true,
+  }
+  const closeProof = JSON.stringify({
+    provider: "rex",
+    sessionId: "01a25e37",
+    session: "closed",
+    tty: "/dev/ttys009",
+    ttyHolders: [],
+    app: { pid: 57115, launchedByRun: true, ended: "SIGTERM" },
+    server: { pid: 68127, touched: false },
+  })
+
+  test("the owned-window admission passes a Rex session launch, with no live app", () => {
+    expect(() => assertOwnedWindowAssertion({ name: "Rex", id: "rex" }, { proc: null, rex: rexLaunch })).not.toThrow()
+  })
+
+  test("a Rex run claims the server's pty and Rex.app's window, and closes its session before the save", async () => {
+    vi.mocked(launchRexSession).mockResolvedValue(rexLaunch)
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValue(closeProof)
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      await handleApp("rex", {})
+    } finally {
+      log.mockRestore()
+    }
+    expect(vi.mocked(launchRexSession).mock.calls[0]?.[0]).toMatchObject({
+      runId: "private-run",
+      commandPath: "/private/run/rex-command.sh",
+      startedMarkerPath: "/private/run/rex-started.txt",
+      payloadPath: "/private/run/serve.sh",
+      appExecutable: rexApp,
+    })
+    expect(vi.mocked(launchRexSession).mock.calls[0]?.[0].serverExecutable).toMatch(
+      /\/Rex Server\.app\/Contents\/MacOS\/rex$/,
+    )
+    expect(vi.mocked(writeFileSync).mock.calls.find(([path]) => path === "/private/run/serve.sh")?.[1]).toContain(
+      `printf '%s\\n' "$(tty)" > '/private/run/owner-tty.txt'`,
+    )
+    expect(captureTerminalAppReceipt).toHaveBeenCalledWith(rexWindow, 555, "2.15")
+    expect(assertOwnedTerminalWindow).toHaveBeenCalledWith(rexWindow, 555)
+    expect(requestDaemonProbe).toHaveBeenCalledWith(
+      registration,
+      {
+        process: {
+          asserter: "terminfo-admin",
+          launchRunId: "private-run",
+          workerPid: 555,
+          provider: "rex",
+          ownerPid: 68127,
+          executablePath: rexServer,
+          basis: { kind: "session", name: "terminfo-rex-private-run" },
+          tty: "/dev/ttys009",
+          windowOwnerPid: 57115,
+          intendedVersion: "2.15",
+        },
+      },
+      undefined,
+    )
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(rexWindow)
+    expect(vi.mocked(saveDaemonProbeRun).mock.calls[0]?.[0].rawReplies["collector.windowDisposal"]).toBe(
+      `rex session cleanup: ${closeProof}`,
+    )
+    expect(vi.mocked(stopOwnedDaemon).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(closeOwnedTerminalWindow).mock.invocationCallOrder[0]!,
+    )
+    expect(vi.mocked(closeOwnedTerminalWindow).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(saveDaemonProbeRun).mock.invocationCallOrder[0]!,
+    )
+  })
+
+  test("leak check: a tty still held after Close Session ends the run red by name and saves nothing", async () => {
+    vi.mocked(launchRexSession).mockResolvedValue(rexLaunch)
+    vi.mocked(closeOwnedTerminalWindow).mockImplementation(() => {
+      throw new Error(
+        "rex-session-leak: session 01a25e37 (terminfo-rex-private-run) still holds /dev/ttys009 (pids 57123, 57125) after Close Session; Rex Server pid 68127 was not touched",
+      )
+    })
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      await expect(handleApp("rex", {})).rejects.toThrow(
+        /rex-session-leak: session 01a25e37 \(terminfo-rex-private-run\) still holds \/dev\/ttys009/,
+      )
+    } finally {
+      error.mockRestore()
+      log.mockRestore()
+    }
+    expect(saveDaemonProbeRun).not.toHaveBeenCalled()
+    // The close ran once, before the save; the failure path does not run it a second time.
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledOnce()
+  })
+
+  test("a serve-script tty other than the session's refuses by name, probes nothing, and still closes our session", async () => {
+    vi.mocked(launchRexSession).mockResolvedValue({ ...rexLaunch, tty: "/dev/ttys004" })
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValue(closeProof)
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await expect(handleApp("rex", {})).rejects.toThrow(
+        "rex owner refused: the serve script recorded /dev/ttys009, but session 01a25e37 opened /dev/ttys004",
+      )
+      expect(error.mock.calls.flat().join("\n")).toContain(`rex session cleanup: ${closeProof}`)
+    } finally {
+      error.mockRestore()
+    }
+    expect(requestDaemonProbe).not.toHaveBeenCalled()
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledWith({ ...rexWindow, tty: "/dev/ttys004" })
+  })
+
+  test("stop closes the session from the launch record when no owner was adopted", () => {
+    vi.mocked(closeOwnedTerminalWindow).mockReturnValue(closeProof)
+    expect(stopLaunchedApp({ name: "Rex", id: "rex" }, { proc: null, rex: rexLaunch })).toBe(
+      `rex session cleanup: ${closeProof}`,
+    )
+    expect(closeOwnedTerminalWindow).toHaveBeenCalledWith(rexWindow)
   })
 })
 

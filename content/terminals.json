@@ -96,6 +96,16 @@
     "manifestBackend": "ghostty",
     "platforms": ["macos"]
   },
+  "rex": {
+    "label": "Rex",
+    "slug": "rex",
+    "kind": "term",
+    "url": "https://superlogical.com/",
+    "description": "macOS terminal app whose sessions run in its own per-user Rex Server.",
+    "body": "<p><strong>Rex</strong> is a macOS terminal app from Superlogical. Its sessions run in <strong>Rex Server</strong>, a per-user background process; the Rex app shows them in its windows.</p>\n<p>Rex is tracked as its own terminal context when results are available.</p>",
+    "headlessBackends": [],
+    "platforms": ["macos"]
+  },
   "tmux": {
     "label": "tmux",
     "slug": "tmux",

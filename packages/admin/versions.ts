@@ -73,6 +73,8 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/wezterm-linux-reviewed.ts",
   "packages/terminfo.dev/src/alacritty-sync-output-reviewed.ts",
   "packages/terminfo.dev/src/owned-process.ts",
+  // #41973: Rex's owner facts and session close, reached through terminal-app-window.ts and owned-terminal.ts.
+  "packages/terminfo.dev/src/rex-session-launch.ts",
   "packages/terminfo.dev/src/owned-history-receipt.ts",
   "packages/terminfo.dev/src/windows-console-ffi.ts",
   "packages/terminfo.dev/src/windows-console-cells.ts",

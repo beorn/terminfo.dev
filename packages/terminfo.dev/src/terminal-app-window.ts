@@ -18,6 +18,7 @@ import {
   type OwnedProcess,
   type ProcessMarker,
 } from "./owned-process.ts"
+import { defaultRexStopDeps, stopRexSession, type RexSessionOwner } from "./rex-session-launch.ts"
 
 /** A window this process launched and can still prove it owns. One authority, one assert, one close. */
 export type OwnedTerminalWindow =
@@ -73,12 +74,18 @@ export type OwnedTerminalWindow =
       /** The surface TTY the serve script recorded, verified against ps TTY and daemon ancestry. */
       tty: string
     }
+  /**
+   * #41973 (@cto e2a3d54f): two facts. Rex Server holds the pty (serverPid; shared, never signalled) and Rex.app holds
+   * the window (ownerPid, executablePath, startedAtEpochSeconds). The run-named session binds them.
+   */
+  | ({ provider: "rex" } & RexSessionOwner)
 
 export type TerminalAppWindow = Extract<OwnedTerminalWindow, { provider: "terminal-app" }>
 export type KittyWindow = Extract<OwnedTerminalWindow, { provider: "kitty" }>
 export type CliProcessWindow = Extract<OwnedTerminalWindow, { provider: "cli-process" }>
 export type Iterm2Window = Extract<OwnedTerminalWindow, { provider: "iterm2" }>
 export type CmuxWindow = Extract<OwnedTerminalWindow, { provider: "cmux" }>
+export type RexWindow = Extract<OwnedTerminalWindow, { provider: "rex" }>
 
 /** The four fields the kitty serve script records, in order. */
 export interface KittyIdentity {
@@ -241,6 +248,14 @@ export const cmuxOwnedProcess = (window: CmuxWindow): OwnedProcess => ({
   tty: window.tty,
 })
 
+/** Rex's pty arm: Rex Server on the run-named session basis. Rex.app, the window's process, is checked beside it. */
+export const rexOwnedProcess = (window: RexWindow): OwnedProcess => ({
+  ownerPid: window.serverPid,
+  executablePath: window.serverExecutablePath,
+  basis: { kind: "session", name: window.sessionName },
+  tty: window.tty,
+})
+
 /** One live process of THIS account that runs the named executable, with its start time. */
 export interface AccountProcess {
   pid: number
@@ -304,12 +319,12 @@ export function layerZeroWindowIds(rows: readonly unknown[], pid: number): numbe
 }
 
 /** The recorded owner as the uid-scoped census sees it now: undefined when it no longer runs that binary. */
-function liveSoleOwner(window: Iterm2Window | CmuxWindow): AccountProcess | undefined {
+function liveSoleOwner(window: Iterm2Window | CmuxWindow | RexWindow): AccountProcess | undefined {
   return accountProcessesRunning(window.executablePath, window.provider).find((row) => row.pid === window.ownerPid)
 }
 
 /** The recorded sole-instance owner still runs under this account with the start time the launch recorded. */
-function assertUnchangedStart(window: Iterm2Window | CmuxWindow): void {
+function assertUnchangedStart(window: Iterm2Window | CmuxWindow | RexWindow): void {
   const live = liveSoleOwner(window)
   if (live === undefined) {
     throw new Error(
@@ -585,6 +600,12 @@ export function assertOwnedTerminalWindow(window: OwnedTerminalWindow, daemonPid
       // #35161 (@cto 58097869): pid, binary, daemon TTY and ancestry on the sole-instance basis, then the
       // same start second. There is no CG window id: the capture is by pid, as for kitty and cli-process.
       assertOwnedProcess(cmuxOwnedProcess(window), daemonPid, "cmux")
+      assertUnchangedStart(window)
+      return
+    case "rex":
+      // #41973 (@cto e2a3d54f): Rex Server owns the daemon's TTY and ancestry; Rex.app, the window, still runs
+      // with the start second the launch recorded. The capture is by Rex.app's pid.
+      assertOwnedProcess(rexOwnedProcess(window), daemonPid, "rex")
       assertUnchangedStart(window)
       return
     default: {
@@ -954,6 +975,12 @@ export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | 
     }
     case "cmux":
       return closeCmuxOwner(window)
+    case "rex":
+      // Close our session by id, stop Rex.app only if this run started it, never Rex Server; then the leak check.
+      return stopRexSession(window, {
+        ...defaultRexStopDeps(),
+        appProcesses: () => accountProcessesRunning(window.executablePath, "rex"),
+      })
     default: {
       const unreachable: never = window
       throw new Error(`Owned-window close has no provider arm: ${JSON.stringify(unreachable)}`)

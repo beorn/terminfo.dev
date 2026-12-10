@@ -18,6 +18,9 @@ export interface ProcessMarker {
 export type ProcessOwnerBasis =
   | { kind: "marker"; marker: ProcessMarker }
   | { kind: "sole-instance"; preflightAbsent: true }
+  /** Rex (#41973, @cto e2a3d54f): the pty owner is a shared daemon, so the basis is the session this run opened,
+   * named with the run (the worker checks the name against its own run id). */
+  | { kind: "session"; name: string }
 
 /** The one process proof every process-backed arm shares. kitty is this with its instance group as the marker. */
 export interface OwnedProcess {
@@ -246,7 +249,8 @@ export function assertOwnedProcess(owned: OwnedProcess, daemonPid: number, who: 
       break
     }
     case "sole-instance":
-      // The launch preflight is the basis; the pid, binary, TTY and
+    case "session":
+      // The launch preflight, or the run-named session, is the basis; the pid, binary, TTY and
       // ancestry checks around this switch are the live proof.
       break
     default: {

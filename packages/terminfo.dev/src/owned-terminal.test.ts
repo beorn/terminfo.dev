@@ -123,6 +123,41 @@ test("the process owner claim accepts cmux on the sole-instance basis only", () 
   }
 })
 
+// #41973 (@cto e2a3d54f): Rex's claim is two facts. The pty owner is Rex Server on the run-named session basis, and
+// windowOwnerPid, required there and refused everywhere else, is Rex.app. A session basis never fits another provider.
+test("the process owner claim accepts Rex as Rex Server's session plus Rex.app's window pid, and nothing looser", () => {
+  const rex = {
+    asserter: "terminfo-admin",
+    launchRunId: "d".repeat(32),
+    workerPid: 123,
+    provider: "rex",
+    ownerPid: 68127,
+    executablePath:
+      "/Users/codi/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
+    basis: { kind: "session", name: `terminfo-rex-${"d".repeat(32)}` },
+    tty: "/dev/ttys004",
+    windowOwnerPid: 57115,
+    intendedVersion: "1.0.0",
+  }
+  expect(parseProcessOwnerAssertion(rex)).toEqual(rex)
+  const { windowOwnerPid: _windowOwnerPid, ...noWindow } = rex
+  for (const assertion of [
+    noWindow,
+    { ...rex, windowOwnerPid: 68127 },
+    { ...rex, windowOwnerPid: 0 },
+    { ...rex, executablePath: "/Applications/Rex.app/Contents/MacOS/Rex" },
+    { ...rex, basis: { kind: "sole-instance", preflightAbsent: true } },
+    { ...rex, basis: { kind: "session", name: "terminfo rex" } },
+    { ...rex, windowId: 41 },
+    { ...rex, provider: "cmux" },
+    { ...rex, provider: "cmux", windowOwnerPid: undefined },
+  ]) {
+    expect(() => parseProcessOwnerAssertion(assertion), JSON.stringify(assertion)).toThrow(
+      "Invalid process owner assertion",
+    )
+  }
+})
+
 // @failure The Linux viewport route is claimed for any xterm run, or for an unreviewed build, or while a multiplexer
 //   sits between the run and the app: the held rows would then press keys whose bindings nobody measured - xterm
 //   binds shift+Home/End to nothing but a short jump unless the container launch declares the two scroll steps
