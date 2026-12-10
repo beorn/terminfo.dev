@@ -1666,7 +1666,9 @@ export function thirdFrameAxes(
   axis("ink colour", after.inkColour, expected.inkColour, seed.inkColour)
   axis("ink pixel count", after.inkCount, expected.inkCount, seed.inkCount)
   let coverage: string
-  const floor = [after, expected].find((frame) => frame.contrast < INK_CONTRAST_FLOOR || frame.inkCount < INK_PIXEL_FLOOR)
+  const floor = [after, expected].find(
+    (frame) => frame.contrast < INK_CONTRAST_FLOOR || frame.inkCount < INK_PIXEL_FLOOR,
+  )
   if (floor !== undefined) {
     const which = floor === after ? "after" : "expected"
     coverage =
@@ -3441,8 +3443,8 @@ export async function captureRegionReadbackDecision(
         measured !== undefined
           ? `${measured}, which names what differed but still cannot tell an incorrect effect from a rendering difference`
           : assertionType === "screenshot"
-          ? "this exact pixel-region digest cannot say which rendering axis differed — glyph edges, background attributes, and layout all change it — so it cannot tell an incorrect effect from a rendering difference"
-          : "this exact cell digest covers the characters and, only where this arm reports them, the attributes — so it cannot say which of the two differed, and an attribute-only difference this arm does not report is invisible to it"
+            ? "this exact pixel-region digest cannot say which rendering axis differed — glyph edges, background attributes, and layout all change it — so it cannot tell an incorrect effect from a rendering difference"
+            : "this exact cell digest covers the characters and, only where this arm reports them, the attributes — so it cannot say which of the two differed, and an attribute-only difference this arm does not report is invisible to it"
       const note = `${id}: a third distinct frame: the sequence changed the screen (after != seed) but not into the expected frame; ${axes} (compared frames: ${ignored === undefined ? "seed" : "seed, ignored-attribute"}, expected)`
       return review({
         pass: false,
