@@ -6,8 +6,8 @@
  * A run is `<dir>/<iso>-<sha12>/` in the layout the preview's reader takes (docs/data/working-runs.ts): `headless/`
  * from the collector, then `cells.json`, then `summary.json` LAST. A run is complete only when its summary says
  * `complete: true`, the reader's own contract; the collector records absolute capture paths, so a finished run is
- * never renamed. A directory with no summary, or one that does not parse, was cut short: it is never complete and the next call
- * deletes it, naming it. summary.json is written beside and renamed into place.
+ * never renamed. The collector marks its own run before collecting. On the next call it removes its own interrupted
+ * runs, naming each one. summary.json is written beside and renamed into place.
  *
  * One call:
  * - refuses before collecting when KITTY_BINARY is unset or not a file: no run without the engine;
@@ -15,7 +15,7 @@
  *   and exact Termless and vterm pins;
  * - otherwise collects every headless engine; when any engine refused it writes `complete: false` with the refusals
  *   and exits REMEASURE_RED_EXIT, naming `stale` when the newest complete run is older than STALE_AFTER_MS;
- * - keeps the newest `keep` complete runs and the newest incomplete one, and deletes the rest (derivable data).
+ * - keeps the newest `keep` complete runs and the newest incomplete one among the runs this collector marks as its own.
  *
  * Any thrown error (a refusal or a collector fault) exits non-zero through the CLI, never as a skip.
  */
@@ -26,6 +26,7 @@ import { storedCounts } from "../../../docs/data/release-scope.ts"
 
 export const REMEASURE_RED_EXIT = 4
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000
+const MANAGED_RUN = ".hourly-remeasure"
 const RUN_DIR = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-[0-9a-f]{12}$/
 
 export interface RemeasureCollection {
@@ -66,7 +67,7 @@ interface RunSummary {
 
 /**
  * A run's summary, or undefined for a run cut short: no summary.json, or one that does not parse (a write killed on a
- * filesystem without an atomic rename). The next call deletes such a run and names it, so it never wedges every later hour.
+ * filesystem without an atomic rename). The next call only deletes a cut-short run this collector marked as its own.
  */
 function readSummary(run: string): RunSummary | undefined {
   const path = join(run, "summary.json")
@@ -118,12 +119,18 @@ export function runId(at: Date, revision: string): string {
   return `${at.toISOString().replace(/[:.]/g, "-")}-${revision.replace(/\+dirty$/, "").slice(0, 12)}`
 }
 
-function prune(runs: string, keep: number, log: (line: string) => void): void {
-  const removed: string[] = []
+function prune(runs: string, keep: number, removedAtStart: number, log: (line: string) => void): void {
+  let removed = removedAtStart
+  let unmarked = 0
   let incompleteKept = false
   let completeKept = 0
   for (const name of runDirs(runs)) {
-    const summary = readSummary(join(runs, name))
+    const path = join(runs, name)
+    if (!existsSync(join(path, MANAGED_RUN))) {
+      unmarked++
+      continue
+    }
+    const summary = readSummary(path)
     const keepIt =
       summary === undefined
         ? false
@@ -131,11 +138,13 @@ function prune(runs: string, keep: number, log: (line: string) => void): void {
           ? completeKept++ < keep
           : !incompleteKept && (incompleteKept = true)
     if (keepIt) continue
-    rmSync(join(runs, name), { recursive: true, force: true })
-    removed.push(name)
+    rmSync(path, { recursive: true, force: true })
+    log(`terminfo remeasure: deleted ${name}, outside managed run retention`)
+    removed++
   }
-  if (removed.length)
-    log(`terminfo remeasure: kept the newest ${Math.min(keep, completeKept)} complete runs; removed ${removed.length}`)
+  log(
+    `terminfo remeasure: kept ${Math.min(keep, completeKept)} own complete runs, removed ${removed}, left ${unmarked} unmarked`,
+  )
 }
 
 export async function remeasure(
@@ -173,16 +182,21 @@ export async function remeasure(
   if (newest !== undefined && (typeof marked?.termless !== "string" || typeof marked.vterm !== "string")) {
     deps.log(`terminfo remeasure: no library pins in the last summary (${newest}); running`)
   }
-  // A run cut short has no summary: it is not complete, and only its own call could have finished it.
+  // Only this collector's marked runs are disposable. Legacy captures share the directory under a separate hold.
+  let removedAtStart = 0
   for (const name of runDirs(runs)) {
-    if (readSummary(join(runs, name)) !== undefined) continue
-    rmSync(join(runs, name), { recursive: true, force: true })
+    const path = join(runs, name)
+    if (!existsSync(join(path, MANAGED_RUN)) || readSummary(path) !== undefined) continue
+    rmSync(path, { recursive: true, force: true })
     deps.log(`terminfo remeasure: deleted ${name}, a run cut short (no readable summary.json)`)
+    removedAtStart++
   }
   const at = deps.now()
   const id = runId(at, revision)
   const dir = join(runs, id)
   const headless = join(dir, "headless")
+  mkdirSync(dir)
+  writeFileSync(join(dir, MANAGED_RUN), "", { flag: "wx" })
   const collection = await deps.collect(headless)
   const present = collection.runs.length ? await deps.summarize(headless, collection) : { rollups: {}, cells: {} }
   const refused = collection.failures.map(({ backend, error }) => `${backend}: ${error}`)
@@ -213,7 +227,7 @@ export async function remeasure(
     )}\n`,
   )
   renameSync(`${summaryPath}.tmp`, summaryPath)
-  prune(runs, keep, deps.log)
+  prune(runs, keep, removedAtStart, deps.log)
   if (complete) {
     deps.log(`terminfo remeasure: green at ${revision.slice(0, 12)}; ${collection.runs.length} engines in ${dir}`)
     return { outcome: "green", run: id, exitCode: 0 }

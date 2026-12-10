@@ -63,6 +63,7 @@ function deps(
     suite: async () => ({ revision, suite: suiteId, termless, vterm }),
     collect: async (headless) => {
       call.collected++
+      expect(existsSync(join(headless, "..", ".hourly-remeasure"))).toBe(true)
       mkdirSync(headless, { recursive: true })
       writeFileSync(join(headless, "collection.json"), "{}")
       const refused = new Set(failures.map((failure) => failure.backend))
@@ -212,6 +213,7 @@ describe("#42791 hourly re-measure runs", () => {
     const { runs, kitty } = fixture()
     const cut = join(runs, runId(new Date("2026-12-09T18:00:00Z"), "a".repeat(40)))
     mkdirSync(join(cut, "headless"), { recursive: true })
+    writeFileSync(join(cut, ".hourly-remeasure"), "")
     expect(completeRuns(runs)).toEqual([])
     const call = deps({ kittyBinary: kitty })
     expect(await remeasure({ runs, keep: 10 }, call)).toMatchObject({ outcome: "green" })
@@ -223,6 +225,7 @@ describe("#42791 hourly re-measure runs", () => {
     const { runs, kitty } = fixture()
     const half = runId(new Date("2026-12-09T18:00:00Z"), "a".repeat(40))
     mkdirSync(join(runs, half, "headless"), { recursive: true })
+    writeFileSync(join(runs, half, ".hourly-remeasure"), "")
     writeFileSync(join(runs, half, "summary.json"), '{"complete": tr')
     expect(completeRuns(runs)).toEqual([])
     const call = deps({ kittyBinary: kitty })
@@ -302,10 +305,11 @@ describe("#42791 hourly re-measure runs", () => {
     expect(completeRuns(runs)).toEqual([])
   })
 
-  test("keeps the newest N complete runs, older runs included, and the newest incomplete run", async () => {
+  test("keeps the newest N managed complete runs and the newest managed incomplete run", async () => {
     const { runs, kitty } = fixture()
     const write = (name: string, complete: boolean) => {
       mkdirSync(join(runs, name), { recursive: true })
+      writeFileSync(join(runs, name, ".hourly-remeasure"), "")
       writeFileSync(join(runs, name, "summary.json"), JSON.stringify({ complete }))
     }
     for (let day = 1; day <= 5; day++) write(`2026-12-0${day}T04-34-03-804Z-112e23c277f3`, true)
@@ -326,6 +330,23 @@ describe("#42791 hourly re-measure runs", () => {
       ].sort(),
     )
     expect(runTime("2026-12-06T04-34-03-804Z-112e23c277f3")?.toISOString()).toBe("2026-12-06T04:34:03.804Z")
+  })
+
+  test("unmarked complete, partial and interrupted runs survive when they outnumber keep", async () => {
+    const { runs, kitty } = fixture()
+    const legacy = [true, true, false, undefined].map((complete, index) => {
+      const path = join(runs, `2026-12-0${index + 1}T04-34-03-804Z-112e23c277f3`)
+      mkdirSync(path, { recursive: true })
+      if (complete !== undefined) writeFileSync(join(path, "summary.json"), JSON.stringify({ complete }))
+      return path
+    })
+    const first = await remeasure({ runs, keep: 1 }, deps({ kittyBinary: kitty }))
+    const next = deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z", termless: "f".repeat(40) })
+    expect(await remeasure({ runs, keep: 1 }, next)).toMatchObject({ outcome: "green" })
+    expect(legacy.every((path) => existsSync(path))).toBe(true)
+    expect(existsSync(join(runs, first.run!))).toBe(false)
+    expect(next.lines.join("\n")).toContain(`deleted ${first.run}, outside managed run retention`)
+    expect(next.lines.join("\n")).toContain("kept 1 own complete runs, removed 1, left 4 unmarked")
   })
 
   test("refuses by name without kitty, before collecting", async () => {

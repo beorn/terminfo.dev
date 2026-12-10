@@ -190,6 +190,7 @@ It measures only from an owned source layout: this checkout with `../termless` a
 A native adapter installed as a sibling (`wezterm`) is refused at identity too (`packages/probes/headless-identity.ts`, #41708), so the native adapters and every undeclared one come only from the owned Termless checkout.
 The unattended re-measure (#43157) uses three disposable sibling checkouts below `vendor/`. The layout builder installs the locked dependencies and points the adapters at the owned libraries. The dev repo's `tools/lib/terminfo-native-artifacts.ts` places the four builds from the instrument's artifact store.
 The collector reruns if the Terminfo revision, probe suite, Termless pin or vterm pin changes. If a build is missing, it names that engine and its build command, measures the rest, and records an incomplete run. The next attempt after an incomplete run measures again.
+Retention keeps the ten newest complete runs this job marked as its own. Older unmarked captures stay in the preview directory under the existing custody hold.
 For an owned source layout, build from the selected Termless source using its declared package scripts.
 From that checkout's [packages/alacritty](https://github.com/beorn/termless/blob/main/packages/alacritty/package.json),
 [packages/wezterm](https://github.com/beorn/termless/blob/main/packages/wezterm/package.json) and
