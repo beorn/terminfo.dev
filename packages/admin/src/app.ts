@@ -50,6 +50,13 @@ import {
   launchCmuxInitialCommand,
   type CmuxInitialCommandLaunch,
 } from "../../terminfo.dev/src/cmux-initial-command-launch.ts"
+import {
+  defaultRexLaunchDeps,
+  launchRexSession,
+  REX_GUI_EXECUTABLE_PATH,
+  rexServerExecutablePath,
+  type RexSessionLaunch,
+} from "../../terminfo.dev/src/rex-session-launch.ts"
 import { assertCursorBundlePinsShipped, dismissCursorCommandLinePrompt } from "./cursor-onboarding.ts"
 import {
   assertIterm2SuiteLive,
@@ -66,12 +73,14 @@ import {
   cmuxOwnedProcess,
   kittyOwnedProcess,
   parseKittyIdentity,
+  rexOwnedProcess,
   recordedOwnerTty,
   readProcessBirth,
   resolveOwnedProcessByMarker,
   type CmuxWindow,
   type OwnedTerminalWindow,
   type KittyWindow,
+  type RexWindow,
   type TerminalAppWindow,
 } from "../../terminfo.dev/src/terminal-app-window.ts"
 import type { ProcessOwnerAssertion, TerminalAppWitnessAssertion } from "../../terminfo.dev/src/owned-terminal.ts"
@@ -616,6 +625,13 @@ const APPS: AppDef[] = [
     binaryPath: "/Applications/cmux.app/Contents/MacOS/cmux",
     bundleId: APP_BUNDLE_IDS.cmux,
   },
+  {
+    name: "Rex",
+    id: "rex",
+    appPath: "/Applications/Rex.app",
+    binaryPath: REX_GUI_EXECUTABLE_PATH,
+    bundleId: APP_BUNDLE_IDS.rex,
+  },
 ]
 
 // ── Version detection ──
@@ -666,6 +682,8 @@ export interface AppLaunch {
   iterm2?: Iterm2Launch
   /** The cmux initial-command launch record: the started surface pid and the config restore (34302). */
   cmux?: CmuxInitialCommandLaunch
+  /** The Rex session launch record: our session, the Rex Server that holds its pty, and Rex.app (#41973). */
+  rex?: RexSessionLaunch
   identityPath?: string
   /** The run-scoped kitty instance group, and the detached launcher's retained stderr. */
   instanceGroup?: string
@@ -821,6 +839,26 @@ async function launchOwnedCmux(app: AppDef, run: Run, mode: "probe" | "hand-read
 }
 
 /**
+ * The Rex launch (#41973, @cto e2a3d54f): `new session named <run> running <command file>`, the same shape as
+ * cmux's initial command. The session runs under Rex Server, a per-user daemon this run neither starts nor stops.
+ */
+async function launchOwnedRex(app: AppDef, run: Run, mode: "probe" | "hand-read"): Promise<AppLaunch> {
+  const identityPath = writeServeScript(app, run, mode)
+  const rex = await launchRexSession(
+    {
+      runId: run.id,
+      commandPath: join(run.directory, "rex-command.sh"),
+      startedMarkerPath: join(run.directory, "rex-started.txt"),
+      payloadPath: run.scriptPath,
+      serverExecutable: rexServerExecutablePath(homedir()),
+      appExecutable: app.binaryPath,
+    },
+    { ...defaultRexLaunchDeps(), appProcesses: () => accountProcessesRunning(app.binaryPath, "rex") },
+  )
+  return { proc: null, rex, identityPath }
+}
+
+/**
  * Write the run's serve script: the one entry every owned Mac launch runs inside the window it opens.
  * Returns the owner-identity file the script writes, when this app has one.
  */
@@ -832,13 +870,13 @@ function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): s
   const identityPath =
     app.id === "kitty"
       ? join(run.directory, "owner-identity.txt")
-      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux"
+      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux" || app.id === "rex"
         ? join(run.directory, "owner-tty.txt")
         : undefined
   const identityWrite =
     identityPath === undefined
       ? ""
-      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux"
+      : app.cliLaunch || app.id === "iterm2" || app.id === "cmux" || app.id === "rex"
         ? `printf '%s\\n' "$(tty)" > ${shellQuote(identityPath)}\n`
         : `printf '%s\\n' "\${KITTY_WINDOW_ID:-}" "\${KITTY_PID:-}" "$(tty)" "\${TERM:-}" > ${shellQuote(identityPath)}\n`
   const retainedStderr = app.id === "terminal-app" ? ` 2> ${shellQuote(join(run.directory, "worker.stderr.log"))}` : ""
@@ -962,7 +1000,8 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
     app.id !== "kitty" &&
     launch.marker === undefined &&
     launch.iterm2 === undefined &&
-    launch.cmux === undefined
+    launch.cmux === undefined &&
+    launch.rex === undefined
   ) {
     throw new Error(
       `${app.name} has no owned-window assertion; refusing to collect a run this probe cannot prove it launched`,
@@ -971,6 +1010,14 @@ export function assertOwnedWindowAssertion(app: Pick<AppDef, "name" | "id">, lau
 }
 
 export function stopLaunchedApp(app: Pick<AppDef, "name" | "id">, launch: AppLaunch): string | void {
+  if (launch.rex !== undefined) {
+    // #41973 (@cto e2a3d54f): the launch record already names our session (Rex's own id for it, the run-named
+    // title and the tty its command opened), so the session is closed even when no owner was adopted. Rex Server is
+    // never signalled; Rex.app only when this run started it; a tty still held afterwards throws by name.
+    const proof = closeOwnedTerminalWindow(launch.terminalWindow ?? rexWindow(launch.rex))
+    if (proof === undefined) throw new Error("rex session close returned no tty-free proof")
+    return `rex session cleanup: ${proof}`
+  }
   if (launch.cmux !== undefined) {
     // The launch's started PID is historical, not close authority after the daemon has stopped.
     // Restore our config line even when no owner was acquired or its close refuses a changed identity.
@@ -1248,6 +1295,34 @@ function ownedCmuxWindow(app: AppDef, launch: AppLaunch & { cmux: CmuxInitialCom
   }
 }
 
+/** The Rex window record from the launch's own proof; the owner assertion re-reads every live fact before each use. */
+function rexWindow(launch: RexSessionLaunch): RexWindow {
+  return {
+    provider: "rex",
+    sessionId: launch.sessionId,
+    sessionName: launch.sessionName,
+    tty: launch.tty,
+    serverPid: launch.serverPid,
+    serverExecutablePath: launch.serverExecutablePath,
+    ownerPid: launch.ownerPid,
+    executablePath: launch.executablePath,
+    startedAtEpochSeconds: launch.startedAtEpochSeconds,
+    appLaunchedByRun: launch.appLaunchedByRun,
+  }
+}
+
+/** The Rex owner once the daemon registers: the serve script's recorded TTY must be the one the session opened. */
+function ownedRexWindow(launch: AppLaunch & { rex: RexSessionLaunch }): RexWindow {
+  if (launch.identityPath === undefined) throw new Error("rex launch recorded no owner TTY path")
+  const recorded = recordedOwnerTty(readFileSync(launch.identityPath, "utf8"))
+  if (recorded !== launch.rex.tty) {
+    throw new Error(
+      `rex owner refused: the serve script recorded ${recorded}, but session ${launch.rex.sessionId} opened ${launch.rex.tty}`,
+    )
+  }
+  return rexWindow(launch.rex)
+}
+
 /** A process-backed window's claim: the shared proof's observables and its ownership basis, kitty's
  * instance group as its marker. Terminal.app's window id is not part of it — the worker cannot check
  * one; iTerm2's CG window id is, because the worker's capture pins that window. */
@@ -1302,6 +1377,20 @@ function processOwnerAssertion(
         executablePath: owned.executablePath,
         basis: owned.basis,
         tty: owned.tty,
+        intendedVersion,
+      }
+    }
+    case "rex": {
+      // #41973 (@cto e2a3d54f): the pty's owner is Rex Server on the run-named session basis; the window's is Rex.app.
+      const owned = rexOwnedProcess(window)
+      return {
+        ...claim,
+        provider: "rex",
+        ownerPid: owned.ownerPid,
+        executablePath: owned.executablePath,
+        basis: owned.basis,
+        tty: owned.tty,
+        windowOwnerPid: window.ownerPid,
         intendedVersion,
       }
     }
@@ -1594,7 +1683,12 @@ async function runApp(
   try {
     progress(`  Launching ${app.name} v${version}...`)
     if (app.id === "warp") disposeLaunchFixture = prepareOwnedWarpLaunch(run)
-    launch = app.id === "cmux" ? await launchOwnedCmux(app, run, mode) : launchWithServe(app, run, mode)
+    launch =
+      app.id === "cmux"
+        ? await launchOwnedCmux(app, run, mode)
+        : app.id === "rex"
+          ? await launchOwnedRex(app, run, mode)
+          : launchWithServe(app, run, mode)
     if (app.id === "warp" && launch.proc !== null) {
       // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
       // still reaches this run's cleanup and the failed child is never treated as a live owner.
@@ -1611,6 +1705,7 @@ async function runApp(
     if (!daemon) throw new Error("Owned daemon did not register within 30s")
     const iterm2Launch = launch.iterm2
     const cmuxLaunch = launch.cmux
+    const rexLaunch = launch.rex
     const ownedWindow =
       app.id === "kitty"
         ? ownedKittyWindow(app, launch)
@@ -1618,7 +1713,9 @@ async function runApp(
           ? ownedIterm2Window({ ...launch, iterm2: iterm2Launch })
           : cmuxLaunch !== undefined
             ? ownedCmuxWindow(app, { ...launch, cmux: cmuxLaunch })
-            : (launch.terminalWindow ?? ownedCliProcessWindow(launch))
+            : rexLaunch !== undefined
+              ? ownedRexWindow({ ...launch, rex: rexLaunch })
+              : (launch.terminalWindow ?? ownedCliProcessWindow(launch))
     if (ownedWindow === undefined) throw new Error(`${app.name} produced no owned window for this run`)
     launch.terminalWindow = ownedWindow
     let witnessAssertion: TerminalAppWitnessAssertion | undefined
@@ -1732,15 +1829,20 @@ async function runApp(
             },
           }),
         // #43068 (@cto fc80bfb4): close the proven cmux owner before the save, as Terminal.app does, so the
-        // receipt records that this run closed it rather than that cmux quit by itself.
-        ...(ownedWindow.provider === "cmux" && {
+        // receipt records that this run closed it rather than that cmux quit by itself. Rex (#41973) does the same:
+        // the receipt carries the session close, the app stop and the leak check, and a leak fails the save.
+        ...((ownedWindow.provider === "cmux" || ownedWindow.provider === "rex") && {
           beforeSave: async (captured: Parameters<typeof writeCollectedRun>[0]) => {
             daemonStopAttempted = true
             await stopOwnedDaemon(capturedDaemon)
             windowCloseAttempted = true
             const proof = stopLaunchedApp(app, capturedLaunch)
             if (proof === undefined) {
-              throw Object.assign(new Error("cmux owner close returned no surface absence proof"), {
+              const what =
+                ownedWindow.provider === "cmux"
+                  ? "cmux owner close returned no surface absence proof"
+                  : "rex session close returned no tty-free proof"
+              throw Object.assign(new Error(what), {
                 name: "CaptureRestoreFailed",
               })
             }
@@ -1834,7 +1936,9 @@ async function runApp(
           const proof = stopLaunchedApp(app, launch)
           // #43068 (@cto fc80bfb4): a run that fails before the save has no receipt, so the cmux stop path
           // records its close (or that no owner was acquired) on the run's own log instead.
-          if (launch.cmux !== undefined && typeof proof === "string") console.error(`  ${proof}`)
+          if ((launch.cmux !== undefined || launch.rex !== undefined) && typeof proof === "string") {
+            console.error(`  ${proof}`)
+          }
           if (hand) {
             hand.cleanup.window = launch.terminalWindow === undefined ? "unresolved" : "closed"
             if (typeof proof === "string") hand.cleanup.proof = proof

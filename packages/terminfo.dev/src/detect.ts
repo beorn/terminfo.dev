@@ -49,6 +49,7 @@ const BUNDLE_IDS: Record<string, string> = {
   wezterm: "org.wezfurlong.wezterm",
   alacritty: APP_BUNDLE_IDS.alacritty,
   warp: "dev.warp.Warp-Stable",
+  rex: APP_BUNDLE_IDS.rex,
 }
 
 export function detectTerminal(): TerminalInfo {

@@ -140,9 +140,11 @@ import {
   processCommand,
   argvCarriesMarker,
   requireOwnWorker,
+  processExecutable,
   type ProcessOwnerBasis,
   type ProcessMarker,
 } from "./owned-process.ts"
+import { REX_GUI_EXECUTABLE_PATH, REX_SERVER_EXECUTABLE_SUFFIX, rexSessionName } from "./rex-session-launch.ts"
 import {
   createLineRenditionTracker,
   readWindowsTerminalRows,
@@ -215,19 +217,23 @@ export interface TerminalAppOwnerAssertion {
  * realpath executable, the ownership basis and the window TTY. The basis is the run-scoped argv marker
  * (kitty, cli-process) or, for iTerm2 and cmux (#35161, @cto 58097869), the launch preflight that found no
  * instance (@cto 11983ea0, condition 1). Only iTerm2 names a window id: the CG id the admin's census
- * proved new and owned, which the worker's capture pins its window to.
+ * proved new and owned, which the worker's capture pins its window to. Rex (#41973, @cto e2a3d54f) is two facts:
+ * ownerPid is Rex Server, which holds the pty, on the run-named session basis, and windowOwnerPid is Rex.app,
+ * which holds the window the capture reads.
  */
 export interface ProcessOwnerAssertion {
   asserter: "terminfo-admin"
   launchRunId: string
   workerPid: number
-  provider: "kitty" | "cli-process" | "iterm2" | "cmux"
+  provider: "kitty" | "cli-process" | "iterm2" | "cmux" | "rex"
   ownerPid: number
   executablePath: string
   basis: ProcessOwnerBasis
   tty: string
   /** iTerm2 only, and required there: the CG window id. Refused on every other provider. */
   windowId?: number
+  /** Rex only, and required there: Rex.app's pid, the window's process. Refused on every other provider. */
+  windowOwnerPid?: number
   intendedVersion: string
 }
 
@@ -275,6 +281,14 @@ function parseProcessOwnerBasis(value: unknown, provider: unknown): ProcessOwner
         (provider === "iterm2" || provider === "cmux")
         ? { kind: "sole-instance", preflightAbsent: true }
         : undefined
+    case "session":
+      return exactKeys(basis, ["kind", "name"]) &&
+        provider === "rex" &&
+        typeof basis.name === "string" &&
+        basis.name.length > 0 &&
+        !/\s/.test(basis.name)
+        ? { kind: "session", name: basis.name }
+        : undefined
     default:
       return undefined
   }
@@ -295,6 +309,7 @@ export function parseProcessOwnerAssertion(value: unknown): ProcessOwnerAssertio
     "basis",
     "tty",
     ...(object.provider === "iterm2" ? ["windowId"] : []),
+    ...(object.provider === "rex" ? ["windowOwnerPid"] : []),
     "intendedVersion",
   ]
   if (!exactKeys(object, keys)) throw invalid()
@@ -310,7 +325,8 @@ export function parseProcessOwnerAssertion(value: unknown): ProcessOwnerAssertio
     (object.provider !== "kitty" &&
       object.provider !== "cli-process" &&
       object.provider !== "iterm2" &&
-      object.provider !== "cmux") ||
+      object.provider !== "cmux" &&
+      object.provider !== "rex") ||
     typeof object.ownerPid !== "number" ||
     !Number.isSafeInteger(object.ownerPid) ||
     object.ownerPid < 1 ||
@@ -320,6 +336,12 @@ export function parseProcessOwnerAssertion(value: unknown): ProcessOwnerAssertio
     !/^\/dev\/tty[a-zA-Z0-9._-]+$/.test(object.tty) ||
     (object.provider === "iterm2" &&
       (typeof object.windowId !== "number" || !Number.isSafeInteger(object.windowId) || object.windowId < 1)) ||
+    (object.provider === "rex" &&
+      (typeof object.windowOwnerPid !== "number" ||
+        !Number.isSafeInteger(object.windowOwnerPid) ||
+        object.windowOwnerPid < 1 ||
+        object.windowOwnerPid === object.ownerPid ||
+        !object.executablePath.endsWith(REX_SERVER_EXECUTABLE_SUFFIX))) ||
     typeof object.intendedVersion !== "string" ||
     !/^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,79}$/.test(object.intendedVersion)
   ) {
@@ -335,6 +357,7 @@ export function parseProcessOwnerAssertion(value: unknown): ProcessOwnerAssertio
     basis,
     tty: object.tty,
     ...(typeof object.windowId === "number" && { windowId: object.windowId }),
+    ...(typeof object.windowOwnerPid === "number" && { windowOwnerPid: object.windowOwnerPid }),
     intendedVersion: object.intendedVersion,
   }
 }
@@ -1958,6 +1981,16 @@ export async function createOwnedTerminal(options: {
         // profile, so it makes no disposable-prerequisite claim.
         basis = assertion.basis
         break
+      case "session":
+        // Rex (#41973, @cto e2a3d54f): the session this run opened carries this launch's own run id as its name.
+        // Rex Server is shared with the operator, so it makes no disposable-prerequisite claim either.
+        if (assertion.basis.name !== rexSessionName(expectedLaunchRunId)) {
+          throw new Error(
+            `rex owner assertion: session ${JSON.stringify(assertion.basis.name)} is not this launch's ${rexSessionName(expectedLaunchRunId)}`,
+          )
+        }
+        basis = assertion.basis
+        break
       default: {
         const unknown: never = assertion.basis
         throw new Error(`Process owner assertion has an unknown ownership basis: ${JSON.stringify(unknown)}`)
@@ -1973,17 +2006,33 @@ export async function createOwnedTerminal(options: {
       tty: assertion.tty,
     }
     const ownerDaemonPid = darwinAttachment ? darwinAttachment.attachedClient.pid : process.pid
+    // Rex's window is held by Rex.app, not by the pty's owner: it must still run Rex.app's own executable.
+    const windowOwnerPid = assertion.provider === "rex" ? assertion.windowOwnerPid : undefined
+    const assertRexWindowOwner = () => {
+      if (windowOwnerPid === undefined) return
+      const live = processExecutable(windowOwnerPid, "rex")
+      if (live !== realpathSync(REX_GUI_EXECUTABLE_PATH)) {
+        throw new Error(
+          `rex owner assertion: window pid ${windowOwnerPid} runs ${String(live)}, not ${REX_GUI_EXECUTABLE_PATH}`,
+        )
+      }
+    }
     assertOwnedProcess(ownedProcess, ownerDaemonPid, assertion.provider)
+    assertRexWindowOwner()
     if (assertion.provider === "iterm2") expectedWindowId = assertion.windowId
     // A history read that happens later re-runs this same proof rather than trusting the grant: the
     // pid may be reused and the marker may be gone, and a reading must not outlive the ownership it
     // claims (31741).
-    processOwnerRecheck = () => assertOwnedProcess(ownedProcess, ownerDaemonPid, assertion.provider)
+    processOwnerRecheck = () => {
+      assertOwnedProcess(ownedProcess, ownerDaemonPid, assertion.provider)
+      assertRexWindowOwner()
+    }
     processOwnerBasis = disposableBasis
     // This arm started the terminal process and owns its whole instance, which is what the 8 colour
     // resets and the pasteboard cell are admitted under today. Unchanged by #34148.
     processOwnerBasisScope = "process"
-    processOwnerPid = assertion.ownerPid
+    // The capture reads the window's process: Rex.app for Rex, the owner itself for every other arm.
+    processOwnerPid = windowOwnerPid ?? assertion.ownerPid
     binding = darwinAttachment ? darwinHostedOutput(out) : darwinOutput(out, assertion.tty)
     if (darwinPreflight) {
       const collector = readProcessAncestry(process.pid, process.pid)[0]
