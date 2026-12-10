@@ -36,6 +36,7 @@ import { retainedSuiteManifestPath } from "../../packages/admin/suite-retention.
 import { compatibilitySubjects, loadCurrentResults, type CurrentResult } from "./current-results.ts"
 import { admittedContextKeys, originalRunFor, workingSubjectKey, type SelectedProjection } from "./selected-results.ts"
 import { rollupTerminalStatuses, type TerminalStatusRollup } from "./release-scope.ts"
+import { APP_ONLY, DIFFERS_BY_CONTEXT } from "./app-cells.ts"
 import type { AnalysisProgressReporter } from "./analysis-progress.ts"
 import { fullContextCensus, type CensusContext } from "./full-census.ts"
 
@@ -188,6 +189,8 @@ export async function loadWorkingRun(
     }
     const normalized = new Map<FeatureResultStatus, number>()
     for (const [key, count] of Object.entries(counts)) {
+      // Older hourly writers persisted the display rollup's unused buckets. Library captures never populate them.
+      if (count === 0 && (key === DIFFERS_BY_CONTEXT || key === APP_ONLY)) continue
       const decoded = storedProbeStatus(key)
       const status = FEATURE_RESULT_STATUSES.find((status) => status === decoded)
       if (status === undefined) {

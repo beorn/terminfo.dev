@@ -78,7 +78,7 @@ function deps(
       rollups: Object.fromEntries(
         collection.runs.map((path) => [
           path.replace(/^.*\/|\.json$/g, ""),
-          { positions: 1, environmentPositions: 0, counts: { supported: 1 } },
+          { positions: 1, environmentPositions: 0, counts: { supported: 1, "differs-by-context": 0, "app-only": 0 } },
         ]),
       ),
       cells: {},
@@ -114,12 +114,28 @@ describe("#42791 hourly re-measure runs", () => {
         vterm: "d".repeat(40),
       },
     })
+    expect(summary(runs, result.run!).rollups.xtermjs.counts).toEqual({ supported: 1 })
     const second = deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z" })
     expect(await remeasure({ runs, keep: 10 }, second)).toMatchObject({
       outcome: "skipped",
       exitCode: 0,
     })
     expect(second.collected).toBe(0)
+  })
+
+  test("the hourly summary refuses a measured count in the preview-only disagreement bucket", async () => {
+    const { runs, kitty } = fixture()
+    const call = deps({
+      kittyBinary: kitty,
+      summarize: async () => ({
+        cells: {},
+        rollups: { xtermjs: { positions: 1, environmentPositions: 0, counts: { "differs-by-context": 1 } } },
+      }),
+    })
+    await expect(remeasure({ runs, keep: 10 }, call)).rejects.toThrow(
+      /summary\.json: xtermjs: counts\.differs-by-context/u,
+    )
+    expect(completeRuns(runs)).toEqual([])
   })
 
   test("a new revision, suite, or either library pin measures again", async () => {

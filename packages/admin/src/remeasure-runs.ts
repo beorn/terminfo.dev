@@ -22,6 +22,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { storedCounts } from "../../../docs/data/release-scope.ts"
 
 export const REMEASURE_RED_EXIT = 4
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000
@@ -186,10 +187,17 @@ export async function remeasure(
   const present = collection.runs.length ? await deps.summarize(headless, collection) : { rollups: {}, cells: {} }
   const refused = collection.failures.map(({ backend, error }) => `${backend}: ${error}`)
   const complete = refused.length === 0
+  const summaryPath = join(dir, "summary.json")
+  const rollups = Object.fromEntries(
+    Object.entries(present.rollups).map(([engine, rollup]) => [
+      engine,
+      { ...rollup, counts: storedCounts(rollup.counts, `${summaryPath}: ${engine}`) },
+    ]),
+  )
   writeFileSync(join(dir, "cells.json"), `${JSON.stringify(present.cells)}\n`)
   // Written beside and renamed into place, so a killed write never leaves a partial summary.json (@dev/30 d2cc0a3c).
   writeFileSync(
-    join(dir, "summary.json.tmp"),
+    `${summaryPath}.tmp`,
     `${JSON.stringify(
       {
         expectedEngines: collection.requested,
@@ -197,14 +205,14 @@ export async function remeasure(
         missingEngines: collection.failures.map(({ backend }) => backend),
         refused,
         complete,
-        rollups: present.rollups,
+        rollups,
         remeasure: { ...inputs, at: at.toISOString() },
       },
       null,
       2,
     )}\n`,
   )
-  renameSync(join(dir, "summary.json.tmp"), join(dir, "summary.json"))
+  renameSync(`${summaryPath}.tmp`, summaryPath)
   prune(runs, keep, deps.log)
   if (complete) {
     deps.log(`terminfo remeasure: green at ${revision.slice(0, 12)}; ${collection.runs.length} engines in ${dir}`)
