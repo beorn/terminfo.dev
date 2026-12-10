@@ -1308,6 +1308,9 @@ function rexWindow(launch: RexSessionLaunch): RexWindow {
     executablePath: launch.executablePath,
     startedAtEpochSeconds: launch.startedAtEpochSeconds,
     appLaunchedByRun: launch.appLaunchedByRun,
+    worker: launch.worker,
+    shell: launch.shell,
+    loginPid: launch.loginPid,
   }
 }
 

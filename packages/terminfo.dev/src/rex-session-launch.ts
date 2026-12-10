@@ -8,16 +8,25 @@
  * Rex Server -> /usr/bin/login (rex-login) -> zsh -> command; AppleScript `quit` is accepted and does nothing;
  * `lsof -c "Rex Server"` matches nothing because the comm is `rex`.
  *
+ * Measured again on codimac, Rex 1.0.1 over ssh, 2026-12-10 (S3, /hh/var/@dev11/codimac-0045/s3-findings.md):
+ * AppleScript's `application "Rex" is running` is false over ssh while Rex runs (Finder too), so the running check
+ * asks System Events by bundle id; `show` does not bring Rex to the front over ssh, so System Events does; and
+ * `perform "session.close"` unlists the session but leaves its login, shell and command running.
+ *
  * Launch follows cmux's initial-command shape (cmux-initial-command-launch.ts): a run-scoped command file that
  * writes a started marker once and binds the receipt run id, refused before any Apple event when the id is not one.
- * Stop closes OUR session by id, quits and then SIGTERMs Rex.app only when this run started it, never signals Rex
- * Server, and then proves no process still holds this run's tty; a leak ends the run red by name.
+ * It records our command and its shell by pid, parent, tty and start time. Stop closes OUR session by id, then hangs
+ * up that command and shell only when the live processes still match all four facts and the shell's login is Rex
+ * Server's child (Close Session leaves them running), quits and then SIGTERMs Rex.app only when this run started it,
+ * never signals Rex Server or the login, and then proves no process still holds this run's tty; a leak ends the run
+ * red by name (@cto 3c21b2b1).
  *
  * This runs only inside a booked window on that Mac: the chief's booking is the exclusion, as for cmux.
  */
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { parseLstart } from "./disposable-receipt.ts"
 import { shellQuote } from "./shell-quote.ts"
 
 /** Rex.app's GUI executable: the process that holds the window (CFBundleIdentifier com.superlogical.rex). */
@@ -51,6 +60,24 @@ export interface RexAppProcess {
   startedAtEpochSeconds: number
 }
 
+/** Rex.app's CFBundleIdentifier: how System Events finds it, over ssh too. */
+const REX_BUNDLE_ID = "com.superlogical.rex"
+
+/** One process of our session: the four facts stop must find unchanged before it signals it. */
+export interface RexSessionProcess {
+  pid: number
+  ppid: number
+  /** The device path, as the started marker records it: /dev/ttys004. */
+  tty: string
+  /** `ps -o lstart=` in UTC epoch seconds: a reused pid starts at another second. */
+  startedAtEpochSeconds: number
+}
+
+/** A live process as `ps` reads it now. */
+export interface RexProcessFacts extends RexSessionProcess {
+  executable: string
+}
+
 /** What stop needs and what the owner assertion checks: the two owner facts and the session that binds them. */
 export interface RexSessionOwner {
   /** Rex's own id for the session this run created, from its reply to `new session`. */
@@ -68,6 +95,12 @@ export interface RexSessionOwner {
   startedAtEpochSeconds: number
   /** True only when no Rex.app ran before this launch; only then may stop quit or signal it. */
   appLaunchedByRun: boolean
+  /** Our command: the started marker's own pid (the serve script after its exec). */
+  worker: RexSessionProcess
+  /** The shell Rex started our command under: the marker's ppid, whose parent is the session's login. */
+  shell: RexSessionProcess
+  /** The session's /usr/bin/login, Rex Server's child. Its parentage is checked; it is never signalled. */
+  loginPid: number
 }
 
 export interface RexSessionLaunch extends RexSessionOwner {
@@ -94,6 +127,8 @@ export interface RexLaunchDeps {
   parentChain: (pid: number) => number[]
   /** `ps -o comm=` of a live pid, or null when it is gone. */
   executableOf: (pid: number) => string | null
+  /** pid, ppid, tty, start and executable of a live pid; null when it is gone; a throw when ps itself fails. */
+  processFacts: (pid: number) => RexProcessFacts | null
   now: () => number
 }
 
@@ -102,7 +137,8 @@ export interface RexStopDeps {
   /** `tell application "Rex" to quit`, sent only to a Rex.app this run started. */
   quitApp: () => void
   appProcesses: () => RexAppProcess[]
-  signal: (pid: number, signal: "SIGTERM") => void
+  processFacts: (pid: number) => RexProcessFacts | null
+  signal: (pid: number, signal: "SIGTERM" | "SIGHUP") => void
   /** Every pid holding this tty (`lsof -t -- <tty>`); empty when none does, a throw when lsof itself fails. */
   ttyHolders: (tty: string) => number[]
   sleep: (ms: number) => void
@@ -151,14 +187,17 @@ const NEW_SESSION_SCRIPT = [
 
 /**
  * Close one session by id, never another: the id must name exactly one listed session with our name, and after
- * `show` it must be the current session before `perform "Close Session"` acts on it. Rex not running sends no
- * Apple event at all (a `tell` would launch it).
+ * `show` and System Events bringing Rex to the front it must be the current session before
+ * `perform "session.close"` acts on it. Rex not running sends no Apple event to Rex at all (a `tell` would launch it).
+ * The running check and the front both go through System Events by bundle id: over ssh, AppleScript's own
+ * `is running` answers false while Rex runs, and `show` alone leaves Rex behind (S3 probes 3-5).
  */
-const CLOSE_SESSION_SCRIPT = [
+export const REX_CLOSE_SESSION_SCRIPT = [
   "on run argv",
   "  set sid to item 1 of argv",
   "  set sname to item 2 of argv",
-  '  if not (application "Rex" is running) then return "app-not-running"',
+  `  tell application "System Events" to set rexUp to exists (first application process whose bundle identifier is "${REX_BUNDLE_ID}")`,
+  '  if not rexUp then return "app-not-running"',
   '  tell application "Rex"',
   "    set found to {}",
   "    repeat with s in sessions",
@@ -169,8 +208,12 @@ const CLOSE_SESSION_SCRIPT = [
   "    set target to item 1 of found",
   '    if (name of target) is not sname then error "rex-session-close: session " & sid & " is named " & (name of target) & ", not " & sname & "; closing nothing"',
   "    show target",
+  "  end tell",
+  `  tell application "System Events" to set frontmost of (first application process whose bundle identifier is "${REX_BUNDLE_ID}") to true`,
+  "  delay 0.5",
+  '  tell application "Rex"',
   '    if (id of current session) is not sid then error "rex-session-close: after show the current session is " & (id of current session) & ", not " & sid & "; closing nothing"',
-  '    perform "Close Session"',
+  '    perform "session.close"',
   "    repeat 50 times",
   "      set listed to 0",
   "      repeat with s in sessions",
@@ -196,16 +239,43 @@ function osascript(lines: readonly string[], args: readonly string[], what: stri
 }
 
 function closeSessionByOsascript(id: string, name: string): RexSessionCloseStatus {
-  const status = osascript(CLOSE_SESSION_SCRIPT, [id, name], `rex session ${id} close`)
+  const status = osascript(REX_CLOSE_SESSION_SCRIPT, [id, name], `rex session ${id} close`)
   if (status !== "closed" && status !== "absent" && status !== "app-not-running" && status !== "still-listed") {
     throw new Error(`rex session ${id} close: unexpected reply ${JSON.stringify(status)}`)
   }
   return status
 }
 
+/** `LC_ALL=C TZ=UTC ps -o pid=,ppid=,tty=,lstart=,comm= -p <pid>`: null when no such process, a throw on any other shape. */
+function readProcessFacts(pid: number): RexProcessFacts | null {
+  const result = spawnSync("/bin/ps", ["-o", "pid=,ppid=,tty=,lstart=,comm=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    timeout: 15_000,
+  })
+  const stdout = String(result.stdout ?? "").trim()
+  // ps exits 1 with no rows when the pid is gone.
+  if (!result.error && result.status === 1 && stdout === "") return null
+  const match = /^(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3}\s+\d{1,2} \d\d:\d\d:\d\d \d{4})\s+(.+)$/.exec(stdout)
+  if (result.error || result.status !== 0 || !match) {
+    throw new Error(
+      `rex process read: /bin/ps -p ${pid} ${result.error ? `could not run (${result.error.message})` : `exited ${String(result.status)}`}: ${JSON.stringify(stdout)} ${String(result.stderr ?? "").trim()}`,
+    )
+  }
+  const [, rawPid, rawPpid, tty, lstart, executable] = match
+  return {
+    pid: Number(rawPid),
+    ppid: Number(rawPpid),
+    tty: tty === "??" ? "" : `/dev/${tty}`,
+    startedAtEpochSeconds: parseLstart(lstart!.replace(/\s+/g, " ")),
+    executable: executable!.trim(),
+  }
+}
+
 /** Everything but the Rex.app census, which the caller supplies from the one account-process reader. */
 export function defaultRexLaunchDeps(): Omit<RexLaunchDeps, "appProcesses"> {
   return {
+    processFacts: readProcessFacts,
     newSession: (name, commandLine) => {
       const reply = osascript(NEW_SESSION_SCRIPT, [name, commandLine], "rex new session").split("\n")
       const [id, replyName] = reply
@@ -244,6 +314,7 @@ export function defaultRexLaunchDeps(): Omit<RexLaunchDeps, "appProcesses"> {
 export function defaultRexStopDeps(): Omit<RexStopDeps, "appProcesses"> {
   return {
     closeSession: closeSessionByOsascript,
+    processFacts: readProcessFacts,
     quitApp: () => {
       // Only ever sent while this run's Rex.app is running, so the tell cannot launch a fresh one.
       osascript(['tell application "Rex" to quit'], [], "rex quit")
@@ -277,6 +348,24 @@ function parseStartedMarker(text: string): { pid: number; parent: number; tty: s
   if (!Number.isSafeInteger(pid) || pid < 1 || !Number.isSafeInteger(parent) || parent < 1) return null
   if (tty === undefined || !/^\/dev\/tty[A-Za-z0-9._-]+$/.test(tty)) return null
   return { pid, parent, tty }
+}
+
+/** A session process read live at launch: it must still have the parent and tty the marker and chain name. */
+function sessionProcess(
+  deps: Pick<RexLaunchDeps, "processFacts">,
+  role: string,
+  pid: number,
+  ppid: number,
+  tty: string,
+): RexSessionProcess {
+  const facts = deps.processFacts(pid)
+  if (facts === null) throw new Error(`rex-session-process-gone: the session's ${role} pid ${pid} exited during the launch`)
+  if (facts.ppid !== ppid || facts.tty !== tty) {
+    throw new Error(
+      `rex-session-process-mismatch: the session's ${role} pid ${pid} has parent ${facts.ppid} on ${facts.tty || "no tty"}, not parent ${ppid} on ${tty}`,
+    )
+  }
+  return { pid, ppid, tty, startedAtEpochSeconds: facts.startedAtEpochSeconds }
 }
 
 export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchDeps): Promise<RexSessionLaunch> {
@@ -345,6 +434,16 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
         `rex-session-not-login: the hop under Rex Server pid ${serverPid} is pid ${belowServer} (${String(belowExecutable)}), not ${LOGIN}`,
       )
     }
+    // Close Session leaves the command and its shell running (S3), so stop ends them itself; record the four facts it
+    // must find unchanged before it may: the command's own, and the shell's under the session's login.
+    if (serverIndex !== 2) {
+      throw new Error(
+        `rex-session-chain-shape: started pid ${started.pid} runs under ${chain.slice(0, serverIndex + 1).join(" -> ")}, not a shell under ${LOGIN} under Rex Server pid ${serverPid}`,
+      )
+    }
+    const loginPid = chain[1]!
+    const worker = sessionProcess(deps, "command", started.pid, started.parent, started.tty)
+    const shell = sessionProcess(deps, "shell", started.parent, loginPid, started.tty)
     const after = deps.appProcesses()
     const found = after.map((row) => `pid ${row.pid} started ${row.startedAtEpochSeconds}`).join(", ") || "none"
     const [app] = after
@@ -378,6 +477,9 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
       executablePath: opts.appExecutable,
       startedAtEpochSeconds: app.startedAtEpochSeconds,
       appLaunchedByRun: prior === undefined,
+      worker,
+      shell,
+      loginPid,
     }
   } catch (error) {
     // Never leave the session this launch opened: close it by id, and say what that did.
@@ -434,16 +536,77 @@ function stopRexApp(owner: RexSessionOwner, deps: RexStopDeps): AppEnd {
   throw new Error(`rex owner close: Rex.app pid ${owner.ownerPid} survived quit and SIGTERM (5000ms)`)
 }
 
+type ProcessEnd = "gone" | "SIGHUP"
+
+/** Each fact of `want` the live process no longer has; empty when it is the same process. */
+function changedFacts(live: RexProcessFacts, want: RexSessionProcess): string[] {
+  const changed: string[] = []
+  if (live.startedAtEpochSeconds !== want.startedAtEpochSeconds) {
+    changed.push(`started at ${live.startedAtEpochSeconds}, not ${want.startedAtEpochSeconds} (pid reused)`)
+  }
+  if (live.ppid !== want.ppid) changed.push(`has parent ${live.ppid}, not ${want.ppid}`)
+  if (live.tty !== want.tty) changed.push(`is on ${live.tty || "no tty"}, not ${want.tty}`)
+  return changed
+}
+
 /**
- * Close this run's session, stop the Rex.app this run started, and prove the tty is free. Rex Server is never
- * signalled. Every step runs even when an earlier one fails, and any failure, the leak check's included, throws
- * one error naming them all, so a run never ends green with its session left behind.
+ * Hang up our command and shell, which Close Session leaves running (Rex 1.0.1, S3). Every live one must still match
+ * its pid, parent, tty and start time, and a live shell's login must still be Rex Server's child on our tty; any
+ * mismatch signals nothing at all. Rex Server and the login are never signalled.
+ */
+function hangUpSession(owner: RexSessionOwner, deps: RexStopDeps): { worker: ProcessEnd; shell: ProcessEnd } {
+  const refuse = (why: string): never => {
+    throw new Error(
+      `rex-session-leak: ${why}; signalled no session process (session ${owner.sessionId}, ${owner.tty}; Rex Server pid ${owner.serverPid} untouched)`,
+    )
+  }
+  const roles = [
+    ["command", owner.worker],
+    ["shell", owner.shell],
+  ] as const
+  const live = roles.map(([role, want]) => {
+    if (want.pid === owner.serverPid || want.pid === owner.loginPid) refuse(`${role} pid ${want.pid} is Rex Server or the login`)
+    const facts = deps.processFacts(want.pid)
+    if (facts === null) return false
+    const changed = changedFacts(facts, want)
+    if (changed.length > 0) refuse(`${role} pid ${want.pid} ${changed.join(", ")}`)
+    return true
+  })
+  if (live[1]) {
+    const login = deps.processFacts(owner.loginPid)
+    if (login === null) refuse(`the shell's login pid ${owner.loginPid} is gone while the shell runs`)
+    else if (login.ppid !== owner.serverPid || login.executable !== LOGIN || login.tty !== owner.tty) {
+      refuse(
+        `the shell's login pid ${owner.loginPid} is ${login.executable} with parent ${login.ppid} on ${login.tty || "no tty"}, not ${LOGIN} under Rex Server pid ${owner.serverPid} on ${owner.tty}`,
+      )
+    }
+  }
+  // The command first, so its shell does not outlive it as the tty's last holder.
+  roles.forEach(([, want], index) => {
+    if (live[index]) deps.signal(want.pid, "SIGHUP")
+  })
+  return { worker: live[0] ? "SIGHUP" : "gone", shell: live[1] ? "SIGHUP" : "gone" }
+}
+
+/**
+ * Close this run's session, end its command and shell, stop the Rex.app this run started, and prove the tty is free.
+ * Rex Server is never signalled. Every step runs even when an earlier one fails, and any failure, the leak check's
+ * included, throws one error naming them all, so a run never ends green with its session left behind.
  */
 export function stopRexSession(owner: RexSessionOwner, deps: RexStopDeps): string {
   const errors: string[] = []
   let session: RexSessionCloseStatus | "failed" = "failed"
   try {
     session = deps.closeSession(owner.sessionId, owner.sessionName)
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : String(error))
+  }
+  // A measured property of Rex 1.0.1, recorded in the result rather than counted as our failure (@cto 3c21b2b1).
+  let closeLeftSessionRunning: boolean | "unread" = "unread"
+  let sessionProcesses: { worker: ProcessEnd; shell: ProcessEnd } | "failed" = "failed"
+  try {
+    closeLeftSessionRunning = deps.processFacts(owner.shell.pid) !== null || deps.processFacts(owner.worker.pid) !== null
+    sessionProcesses = hangUpSession(owner, deps)
   } catch (error) {
     errors.push(error instanceof Error ? error.message : String(error))
   }
@@ -461,15 +624,15 @@ export function stopRexSession(owner: RexSessionOwner, deps: RexStopDeps): strin
   let holders: number[] | undefined
   try {
     holders = deps.ttyHolders(owner.tty)
-    // A close is a request: the session's login and shell exit a moment after Rex stops listing it. Re-read for up to
-    // 5s before calling it a leak.
-    for (let attempt = 0; holders.length > 0 && attempt < 50; attempt += 1) {
+    // A hang-up is a request: the session's command, shell and login exit a moment after it. Re-read for up to 10 s
+    // before calling it a leak.
+    for (let attempt = 0; holders.length > 0 && attempt < 100; attempt += 1) {
       deps.sleep(100)
       holders = deps.ttyHolders(owner.tty)
     }
     if (holders.length > 0) {
       errors.push(
-        `rex-session-leak: session ${owner.sessionId} (${owner.sessionName}) still holds ${owner.tty} (pids ${holders.join(", ")}) after Close Session; Rex Server pid ${owner.serverPid} was not touched`,
+        `rex-session-leak: session ${owner.sessionId} (${owner.sessionName}) still holds ${owner.tty} (pids ${holders.join(", ")}) 10 s after Close Session and the hang-up; Rex Server pid ${owner.serverPid} was not touched`,
       )
     }
   } catch (error) {
@@ -481,6 +644,8 @@ export function stopRexSession(owner: RexSessionOwner, deps: RexStopDeps): strin
     sessionId: owner.sessionId,
     sessionName: owner.sessionName,
     session,
+    closeLeftSessionRunning,
+    sessionProcesses,
     tty: owner.tty,
     ttyHolders: holders,
     app: { pid: owner.ownerPid, launchedByRun: owner.appLaunchedByRun, ended },
