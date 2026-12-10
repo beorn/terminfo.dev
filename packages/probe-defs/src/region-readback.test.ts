@@ -18,6 +18,7 @@ import {
   colourOnlyAttempts,
   cropPositionRefusal,
   queryPixelGeometry,
+  thirdFrameAxes,
   type CellRegion,
   type PixelGeometry,
   type RegionCapture,
@@ -339,6 +340,52 @@ test("the expected coverage in a different ink colour is graded unsupported and 
   expect(result.observation.note).toContain("paints a third colour")
   expect(result.observation.note).toContain("within 0 of 255")
   expect(result.observation.note).not.toContain("third distinct frame")
+})
+
+// #43295 (@cto d2e449eb): a third distinct frame names the crops' measured axes instead of the bare
+// digest. The values below are the stored axes of Alacritty 0.17.0 on Windows, run 9151a482
+// (windows-measurement 48476054965), extensions.osc110-reset-fg's second attempt: same background and
+// ink pixel count, a different ink colour, and an after-crop contrast (31) under the colour branch's
+// 40 floor, which the old note could only report as "cannot say which rendering axis differed".
+const alacrittyWindows = {
+  seed: { background: "#181818", inkColour: "#d8b878", inkCount: 106, contrast: 192 },
+  after: { background: "#181818", inkColour: "#122f37", inkCount: 106, contrast: 31 },
+  expected: { background: "#181818", inkColour: "#829e70", inkCount: 106, contrast: 134 },
+}
+
+test("the stored Alacritty/Windows osc110 crops name ink colour as the differing axis (#43295)", () => {
+  const named = thirdFrameAxes(alacrittyWindows.seed, alacrittyWindows.after, alacrittyWindows.expected)
+  expect(named).toBe(
+    "the crops' measured axes — differs: ink colour (after #122f37, expected #829e70, seed #d8b878); same: background #181818, ink pixel count 106; glyph coverage not compared: the after crop's ink contrast 31 is below the 40 floor",
+  )
+  // A crop read without axes names nothing, so the caller keeps the digest-only sentence.
+  expect(thirdFrameAxes(alacrittyWindows.seed, undefined, alacrittyWindows.expected)).toBeUndefined()
+})
+
+test("a third distinct frame with measured crops names the differing axis and stays inconclusive (#43295)", async () => {
+  const fake = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: painter({ applied: "other" }),
+    pixelMetadata: true,
+    renderingFor: (label) =>
+      label.endsWith("pre-edit seed")
+        ? axes("#616161")
+        : label.endsWith("post-sequence target")
+          ? axes("#123456", { background: "#202020" })
+          : label.endsWith("expected frame")
+            ? axes("#c1e3fe")
+            : undefined,
+  })
+  const result = await decide(fake)
+  expect(result.observation.outcome).toBe("inconclusive")
+  expect(result.observation.reason).toBe("insufficient-evidence")
+  expect(result.observation.note).toContain("a third distinct frame")
+  expect(result.observation.note).toContain("background (after #202020, expected #050505, seed #050505)")
+  expect(result.observation.note).toContain("ink colour (after #123456, expected #c1e3fe, seed #616161)")
+  expect(result.observation.note).toContain("same: ink pixel count 16")
+  expect(result.observation.note).toContain("glyph coverage agrees within 0 of 255")
+  expect(result.observation.note).toContain("cannot tell an incorrect effect from a rendering difference")
+  expect(result.observation.note).not.toContain("cannot say which rendering axis differed")
 })
 
 test("a target that paints the seed's own colour is named as no change, not as a third colour", async () => {

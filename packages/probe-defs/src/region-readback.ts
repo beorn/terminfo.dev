@@ -1643,6 +1643,54 @@ export function colourOnlyMismatch(
 }
 
 /**
+ * The measured rendering axes of a third distinct frame (#43295, @cto d2e449eb): which of the three
+ * axes a crop carries differ between the target and the expected frame, read from the same crops the
+ * digests came from, or undefined when any of the three crops was read without axes (a text arm, or a
+ * frame the reader could not measure). Naming the differing axis is an observation, never a cause and
+ * never a grade: the verdict stays inconclusive, and a re-run reads the same axes to decide.
+ *
+ * Coverage is compared only under the colour branch's own floors and tolerance; below a floor it is
+ * named as not compared, with the floor, so a dim ink is never reported as matching geometry.
+ */
+export function thirdFrameAxes(
+  seed: CaptureRenderingAxes | undefined,
+  after: CaptureRenderingAxes | undefined,
+  expected: CaptureRenderingAxes | undefined,
+): string | undefined {
+  if (!seed || !after || !expected) return undefined
+  const differ: string[] = []
+  const same: string[] = []
+  const axis = (name: string, a: string | number, e: string | number, s: string | number) =>
+    a === e ? same.push(`${name} ${a}`) : differ.push(`${name} (after ${a}, expected ${e}, seed ${s})`)
+  axis("background", after.background, expected.background, seed.background)
+  axis("ink colour", after.inkColour, expected.inkColour, seed.inkColour)
+  axis("ink pixel count", after.inkCount, expected.inkCount, seed.inkCount)
+  let coverage: string
+  const floor = [after, expected].find((frame) => frame.contrast < INK_CONTRAST_FLOOR || frame.inkCount < INK_PIXEL_FLOOR)
+  if (floor !== undefined) {
+    const which = floor === after ? "after" : "expected"
+    coverage =
+      floor.contrast < INK_CONTRAST_FLOOR
+        ? `glyph coverage not compared: the ${which} crop's ink contrast ${floor.contrast} is below the ${INK_CONTRAST_FLOOR} floor`
+        : `glyph coverage not compared: the ${which} crop's ${floor.inkCount} ink pixels are below the ${INK_PIXEL_FLOOR} floor`
+  } else if (!after.coverage || !expected.coverage || after.coverage.length !== expected.coverage.length) {
+    coverage = "glyph coverage not compared: the per-pixel coverage was not retained for both crops"
+  } else {
+    let worst = 0
+    for (let index = 0; index < after.coverage.length; index++) {
+      worst = Math.max(worst, Math.abs((after.coverage[index] ?? 0) - (expected.coverage[index] ?? 0)))
+    }
+    coverage =
+      worst > COLOUR_COVERAGE_TOLERANCE
+        ? `glyph coverage differs (worst per-pixel delta ${worst} of 255, tolerance ${COLOUR_COVERAGE_TOLERANCE})`
+        : `glyph coverage agrees within ${worst} of 255`
+  }
+  const differs = differ.length === 0 ? "no measured axis differs" : `differs: ${differ.join("; ")}`
+  const sames = same.length === 0 ? "" : `; same: ${same.join(", ")}`
+  return `the crops' measured axes — ${differs}${sames}; ${coverage}`
+}
+
+/**
  * Attempt agreement for the colour branch (@cto 91917ee1): the grade is only given when EVERY attempt
  * that reaches the comparison fires the branch, because a terminal that supports the reset but paints
  * late would otherwise grade Unsupported from one stale frame — the case the retry exists for.
@@ -3387,8 +3435,12 @@ export async function captureRegionReadbackDecision(
       // reports, and an attribute the arm does not report leaves no trace in the digest at all.
       // Naming the axes is not naming a cause — which axis differed is exactly what this oracle
       // cannot decide — so the verdict and its reason stay as they are.
+      const measured =
+        assertionType === "screenshot" ? thirdFrameAxes(renderings[0], renderings[1], renderings[2]) : undefined
       const axes =
-        assertionType === "screenshot"
+        measured !== undefined
+          ? `${measured}, which names what differed but still cannot tell an incorrect effect from a rendering difference`
+          : assertionType === "screenshot"
           ? "this exact pixel-region digest cannot say which rendering axis differed — glyph edges, background attributes, and layout all change it — so it cannot tell an incorrect effect from a rendering difference"
           : "this exact cell digest covers the characters and, only where this arm reports them, the attributes — so it cannot say which of the two differed, and an attribute-only difference this arm does not report is invisible to it"
       const note = `${id}: a third distinct frame: the sequence changed the screen (after != seed) but not into the expected frame; ${axes} (compared frames: ${ignored === undefined ? "seed" : "seed, ignored-attribute"}, expected)`
