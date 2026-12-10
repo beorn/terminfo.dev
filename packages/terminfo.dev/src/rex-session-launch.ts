@@ -323,12 +323,17 @@ export function defaultRexStopDeps(): Omit<RexStopDeps, "appProcesses"> {
       process.kill(pid, signal)
     },
     ttyHolders: (tty) => {
+      // macOS removes a pty's device node once its last holder exits (S3 run 20261210-0124), so a node that is gone
+      // is a tty nobody holds; lsof would call it a status error.
+      if (!existsSync(tty)) return []
       const result = spawnSync("/usr/sbin/lsof", ["-nP", "-t", "--", tty], { encoding: "utf8", timeout: 15_000 })
       const stdout = String(result.stdout ?? "").trim()
       const stderr = String(result.stderr ?? "").trim()
-      // lsof exits 1 with no output when nothing holds the file; any other shape is a failed read, never "free".
+      // lsof exits 1 with no output when nothing holds the file; any other shape is a failed read, never "free",
+      // unless the node went away while lsof read it.
       if (!result.error && result.status === 1 && stdout === "" && stderr === "") return []
       if (result.error || result.status !== 0 || stderr !== "" || !/^[0-9]+(\n[0-9]+)*$/.test(stdout)) {
+        if (!result.error && !existsSync(tty)) return []
         throw new Error(
           `rex tty holder read: /usr/sbin/lsof -nP -t -- ${tty} ${result.error ? `could not run (${result.error.message})` : `exited ${String(result.status)}`}: ${JSON.stringify(stdout)} ${stderr}`,
         )

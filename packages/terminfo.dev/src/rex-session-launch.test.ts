@@ -12,6 +12,7 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import {
   REX_CLOSE_SESSION_SCRIPT,
+  defaultRexStopDeps,
   launchRexSession,
   rexCommandFile,
   rexSessionName,
@@ -355,4 +356,11 @@ test("the close asks System Events, not AppleScript's is-running, whether Rex ru
   expect(script).toContain(`first application process whose bundle identifier is "com.superlogical.rex"`)
   expect(script).toContain("set frontmost of")
   expect(script).toContain(`perform "session.close"`)
+})
+
+test("a session tty whose device no longer exists is held by nobody: macOS removes a pty's node once its last holder exits", () => {
+  // Measured on codimac (S3 run 20261210-0124): after the hang-up, `lsof -- /dev/ttys004` exits 1 with
+  // "status error on /dev/ttys004: No such file or directory"; that is the tty freed, not a failed read.
+  const gone = join(mkdtempSync(join(tmpdir(), "rex-tty-")), "ttys004")
+  expect(defaultRexStopDeps().ttyHolders(gone)).toEqual([])
 })
