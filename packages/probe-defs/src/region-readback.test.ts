@@ -2763,7 +2763,10 @@ test("no combination of a missed cleared attribute and a retained reference attr
       }
     }
   }
-})
+  // Exhaustive: every row x every subset pair x every broken reference, about 4.5 s of work. The 5 s
+  // default fails it on a loaded host (terminfo-main-tests 05:27Z on f8476930; 4535 ms measured there
+  // at load 130), so it carries the same 30 s budget as this file's other long cases.
+}, 30_000)
 
 // Declared visual signals use the same runtime entry and same witnessed planes as legacy rows.
 function declaredWindow(
