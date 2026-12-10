@@ -1,6 +1,7 @@
 /** Collect private v2 headless runs; each engine is resolved through Termless. */
 
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadFeatures } from "@terminfo/catalog"
@@ -11,6 +12,17 @@ import { shadowCollectedRun } from "./collected-run.ts"
 import { remeasure, type RemeasureSummary } from "./remeasure-runs.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+
+function libraryRevision(name: "termless" | "vterm"): string {
+  const checkout = resolve(ROOT, "..", name)
+  if (!existsSync(join(checkout, ".git"))) {
+    throw new Error(`terminfo remeasure: expected the owned ${name} checkout at ${checkout}`)
+  }
+  return execFileSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], {
+    cwd: checkout,
+    encoding: "utf8",
+  }).trim()
+}
 
 /**
  * #42791: a collected run's per-engine rollups and cells, read back through the one raw-capture reader and rolled up
@@ -43,15 +55,30 @@ export async function runTermlessProbes(
     if (selectors.length || opts.probeIds !== undefined)
       throw new Error("--runs measures every engine: pass --all, no selectors and no --probe-ids")
     if (opts.keep === undefined) throw new Error("--runs needs --keep <n>, the number of complete runs to keep")
+    const declaredMissing: unknown = JSON.parse(process.env.TERMINFO_REMEASURE_MISSING_NATIVES ?? "{}")
+    if (
+      typeof declaredMissing !== "object" ||
+      declaredMissing === null ||
+      Array.isArray(declaredMissing) ||
+      Object.values(declaredMissing).some((reason) => typeof reason !== "string" || reason.trim() === "")
+    ) {
+      throw new Error("TERMINFO_REMEASURE_MISSING_NATIVES must map engine names to nonempty reasons")
+    }
+    const missing = new Map<string, string>(Object.entries(declaredMissing))
     const result = await remeasure(
-      { runs: opts.runs, keep: opts.keep },
+      { runs: opts.runs, keep: opts.keep, missingNatives: missing.size > 0 },
       {
         suite: async () => {
           const { suite, runRevision } = await headlessCollectorSuite()
-          return { revision: runRevision, suite: suite.probeHash }
+          return {
+            revision: runRevision,
+            suite: suite.probeHash,
+            termless: libraryRevision("termless"),
+            vterm: libraryRevision("vterm"),
+          }
         },
         collect: async (headless) => {
-          const collection = await collectHeadlessRuns([], headless)
+          const collection = await collectHeadlessRuns([], headless, undefined, undefined, missing)
           for (const run of collection.runs) await shadowCollectedRun(run, headlessReplaySuite)
           return collection
         },

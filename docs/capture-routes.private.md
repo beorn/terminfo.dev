@@ -188,8 +188,8 @@ A registry install (`bun install`) loads the published `@termless/*` packages, b
 It measures only from an owned source layout: this checkout with `../termless` and `../vterm` beside it, each adapter resolving into `../termless`.
 `source-siblings.json` declares `core`, `xtermjs`, `libvterm`, `wezterm`, `vterm`, `vt100` and `vt220`; an installed copy of any other adapter (`alacritty`, `ghostty`, `ghostty-native`, `kitty`, `vt100-rust`) is refused by name.
 A native adapter installed as a sibling (`wezterm`) is refused at identity too (`packages/probes/headless-identity.ts`, #41708), so the native adapters and every undeclared one come only from the owned Termless checkout.
-No hourly run exists; the unattended re-measure is #43157 (unscheduled).
-The root `tools/terminfo-remeasure.ts` was deleted on 2026-12-05 (#40993); `placeArtifacts` now lives in the dev repo's `tools/lib/terminfo-native-artifacts.ts` and takes the dev layout's `vendor/termless` path (#43157 parameterises it).
+The unattended re-measure (#43157) uses three disposable sibling checkouts below `vendor/`. The layout builder installs the locked dependencies and points the adapters at the owned libraries. The dev repo's `tools/lib/terminfo-native-artifacts.ts` places the four builds from the instrument's artifact store.
+The collector reruns if the Terminfo revision, probe suite, Termless pin or vterm pin changes. If a build is missing, it names that engine and its build command, measures the rest, and records an incomplete run. The next attempt after an incomplete run measures again.
 For an owned source layout, build from the selected Termless source using its declared package scripts.
 From that checkout's [packages/alacritty](https://github.com/beorn/termless/blob/main/packages/alacritty/package.json),
 [packages/wezterm](https://github.com/beorn/termless/blob/main/packages/wezterm/package.json) and

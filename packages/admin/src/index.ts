@@ -68,7 +68,7 @@ probe
   .option("-f, --force", "Re-run even if cached")
   .option(
     "--runs <dir>",
-    "Hourly re-measure (#42791): skip when the newest complete run in <dir> measured this revision and suite, else measure every engine into a new run there (needs --all, --keep and KITTY_BINARY; exit 4 when an engine refused)",
+    "Hourly re-measure: skip when the latest run is complete and measured this revision, suite and both library pins, else measure every engine into a new run (needs --all, --keep and KITTY_BINARY; exit 4 when an engine refused)",
   )
   .option("--keep <n>", "With --runs: complete runs to keep, newest first", (value: string) => Number(value))
   .actionMerged(

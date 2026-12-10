@@ -44,6 +44,8 @@ function deps(
     at?: string
     revision?: string
     suiteId?: string
+    termless?: string
+    vterm?: string
   } = {},
 ): Call {
   const {
@@ -51,12 +53,14 @@ function deps(
     at = "2026-12-09T19:00:00.000Z",
     revision = "a".repeat(40),
     suiteId = "suite0000001",
+    termless = "c".repeat(40),
+    vterm = "d".repeat(40),
     ...rest
   } = over
   const call: Call = {
     lines: [],
     collected: 0,
-    suite: async () => ({ revision, suite: suiteId }),
+    suite: async () => ({ revision, suite: suiteId, termless, vterm }),
     collect: async (headless) => {
       call.collected++
       mkdirSync(headless, { recursive: true })
@@ -103,25 +107,89 @@ describe("#42791 hourly re-measure runs", () => {
       presentEngines: ["xtermjs", "kitty"],
       missingEngines: [],
       refused: [],
-      remeasure: { revision: "a".repeat(40), suite: "suite0000001" },
+      remeasure: {
+        revision: "a".repeat(40),
+        suite: "suite0000001",
+        termless: "c".repeat(40),
+        vterm: "d".repeat(40),
+      },
     })
     const second = deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z" })
-    expect(await remeasure({ runs, keep: 10 }, second)).toMatchObject({ outcome: "skipped", exitCode: 0 })
+    expect(await remeasure({ runs, keep: 10 }, second)).toMatchObject({
+      outcome: "skipped",
+      exitCode: 0,
+    })
     expect(second.collected).toBe(0)
   })
 
-  test("a new revision, a new suite, or a dirty checkout measures again", async () => {
+  test("a new revision, suite, or either library pin measures again", async () => {
     const { runs, kitty } = fixture()
-    await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))
+    await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty, at: "2026-12-09T17:00:00.000Z" }))
     for (const [hour, over] of [
-      ["20", { revision: "b".repeat(40) }],
-      ["21", { revision: "b".repeat(40), suiteId: "suite0000002" }],
-      ["22", { revision: `${"b".repeat(40)}+dirty`, suiteId: "suite0000002" }],
+      ["18", { revision: "b".repeat(40) }],
+      ["19", { revision: "b".repeat(40), suiteId: "suite0000002" }],
+      ["20", { revision: "b".repeat(40), suiteId: "suite0000002", termless: "e".repeat(40) }],
+      [
+        "21",
+        {
+          revision: "b".repeat(40),
+          suiteId: "suite0000002",
+          termless: "e".repeat(40),
+          vterm: "f".repeat(40),
+        },
+      ],
+      [
+        "22",
+        {
+          revision: `${"b".repeat(40)}+dirty`,
+          suiteId: "suite0000002",
+          termless: "e".repeat(40),
+          vterm: "f".repeat(40),
+        },
+      ],
     ] as const) {
       const call = deps({ kittyBinary: kitty, at: `2026-12-09T${hour}:00:00.000Z`, ...over })
       expect(await remeasure({ runs, keep: 10 }, call)).toMatchObject({ outcome: "green" })
     }
-    expect(completeRuns(runs)).toHaveLength(4)
+    expect(completeRuns(runs)).toHaveLength(6)
+  })
+
+  test("an unchanged pre-pin summary measures once and records why", async () => {
+    const { runs, kitty } = fixture()
+    const first = await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))
+    const legacy = summary(runs, first.run!)
+    const { termless: _termless, vterm: _vterm, ...previous } = legacy.remeasure
+    writeFileSync(join(runs, first.run!, "summary.json"), JSON.stringify({ ...legacy, remeasure: previous }))
+
+    const next = deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z" })
+    expect(await remeasure({ runs, keep: 10 }, next)).toMatchObject({ outcome: "green" })
+    expect(next.lines.join("\n")).toContain("no library pins in the last summary")
+
+    const unchanged = deps({ kittyBinary: kitty, at: "2026-12-09T21:00:00.000Z" })
+    expect(await remeasure({ runs, keep: 10 }, unchanged)).toMatchObject({ outcome: "skipped" })
+  })
+
+  test("a missing native forces a partial run even at the last complete pins, then recovery measures again", async () => {
+    const { runs, kitty } = fixture()
+    await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))
+    const refused = {
+      backend: "kitty",
+      package: "@termless/kitty",
+      error: "NOT MEASURED kitty: missing native receipt",
+    }
+    const red = await remeasure(
+      { runs, keep: 10, missingNatives: true },
+      deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z", failures: [refused] }),
+    )
+    expect(red).toMatchObject({ outcome: "red", exitCode: REMEASURE_RED_EXIT })
+    expect(summary(runs, red.run!)).toMatchObject({
+      complete: false,
+      presentEngines: ["xtermjs"],
+      missingEngines: ["kitty"],
+      refused: [`kitty: ${refused.error}`],
+    })
+    const restored = deps({ kittyBinary: kitty, at: "2026-12-09T21:00:00.000Z" })
+    expect(await remeasure({ runs, keep: 10 }, restored)).toMatchObject({ outcome: "green" })
   })
 
   test("a run cut short has no summary: it is never complete, never skipped on, and the next call deletes it", async () => {
@@ -164,7 +232,12 @@ describe("#42791 hourly re-measure runs", () => {
     const { runs, kitty } = fixture()
     await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))
     const failures = [{ backend: "kitty", package: "@termless/kitty", error: "no row 0 grid" }]
-    const red = deps({ kittyBinary: kitty, at: "2026-12-09T20:00:00.000Z", revision: "b".repeat(40), failures })
+    const red = deps({
+      kittyBinary: kitty,
+      at: "2026-12-09T20:00:00.000Z",
+      revision: "b".repeat(40),
+      failures,
+    })
     const result = await remeasure({ runs, keep: 10 }, red)
     expect(result).toMatchObject({ outcome: "red", stale: false, exitCode: REMEASURE_RED_EXIT })
     expect(summary(runs, result.run!)).toMatchObject({
@@ -175,7 +248,11 @@ describe("#42791 hourly re-measure runs", () => {
     })
     expect(completeRuns(runs)).toHaveLength(1)
     expect(red.lines.some((line) => line.includes("RED at bbbbbbbbbbbb: kitty: no row 0 grid"))).toBe(true)
-    const again = deps({ kittyBinary: kitty, at: "2026-12-09T21:00:00.000Z", revision: "b".repeat(40) })
+    const again = deps({
+      kittyBinary: kitty,
+      at: "2026-12-09T21:00:00.000Z",
+      revision: "b".repeat(40),
+    })
     expect(await remeasure({ runs, keep: 10 }, again)).toMatchObject({ outcome: "green" })
     expect(again.collected).toBe(1)
   })
@@ -184,8 +261,16 @@ describe("#42791 hourly re-measure runs", () => {
     const { runs, kitty } = fixture()
     await remeasure({ runs, keep: 10 }, deps({ kittyBinary: kitty }))
     const failures = [{ backend: "kitty", package: "@termless/kitty", error: "load failed" }]
-    const late = deps({ kittyBinary: kitty, at: "2026-12-09T22:00:01.000Z", revision: "b".repeat(40), failures })
-    expect(await remeasure({ runs, keep: 10 }, late)).toMatchObject({ outcome: "red", stale: true })
+    const late = deps({
+      kittyBinary: kitty,
+      at: "2026-12-09T22:00:01.000Z",
+      revision: "b".repeat(40),
+      failures,
+    })
+    expect(await remeasure({ runs, keep: 10 }, late)).toMatchObject({
+      outcome: "red",
+      stale: true,
+    })
     expect(late.lines.some((line) => line.includes("STALE: main moved to bbbbbbbbbbbb"))).toBe(true)
   })
 

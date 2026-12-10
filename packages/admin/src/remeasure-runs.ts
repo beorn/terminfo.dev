@@ -11,8 +11,8 @@
  *
  * One call:
  * - refuses before collecting when KITTY_BINARY is unset or not a file: no run without the engine;
- * - skips, with one line, when the newest complete run was measured at this checkout's run revision and live suite
- *   hash (a dirty checkout's revision ends in +dirty, so it never matches and always measures);
+ * - skips, with one line, when the newest complete run was measured at this run revision, live suite hash,
+ *   and exact Termless and vterm pins;
  * - otherwise collects every headless engine; when any engine refused it writes `complete: false` with the refusals
  *   and exits REMEASURE_RED_EXIT, naming `stale` when the newest complete run is older than STALE_AFTER_MS;
  * - keeps the newest `keep` complete runs and the newest incomplete one, and deletes the rest (derivable data).
@@ -40,8 +40,8 @@ export interface RemeasureSummary {
 }
 
 export interface RemeasureDeps {
-  /** The checkout's run revision (HEAD, or HEAD+dirty) and live suite hash. */
-  suite(): Promise<{ revision: string; suite: string }>
+  /** The checkout's run revision, live suite hash, and library checkouts' exact revisions. */
+  suite(): Promise<{ revision: string; suite: string; termless: string; vterm: string }>
   /** Collect every headless engine into the empty directory `headless`. */
   collect(headless: string): Promise<RemeasureCollection>
   /** Read the collected captures back through the one raw-capture reader. */
@@ -60,7 +60,7 @@ export interface RemeasureResult {
 
 interface RunSummary {
   complete?: unknown
-  remeasure?: { revision?: unknown; suite?: unknown }
+  remeasure?: { revision?: unknown; suite?: unknown; termless?: unknown; vterm?: unknown }
 }
 
 /**
@@ -138,7 +138,7 @@ function prune(runs: string, keep: number, log: (line: string) => void): void {
 }
 
 export async function remeasure(
-  options: { runs: string; keep: number },
+  options: { runs: string; keep: number; missingNatives?: boolean },
   deps: RemeasureDeps,
 ): Promise<RemeasureResult> {
   const { runs, keep } = options
@@ -152,12 +152,25 @@ export async function remeasure(
     throw new Error(`kitty: KITTY_BINARY ${deps.kittyBinary} is not a file; no run without the engine`)
   }
   mkdirSync(runs, { recursive: true })
-  const { revision, suite } = await deps.suite()
+  const inputs = await deps.suite()
+  const { revision, suite, termless, vterm } = inputs
   const newest = completeRuns(runs)[0]
   const marked = newest === undefined ? undefined : readSummary(join(runs, newest))?.remeasure
-  if (marked?.revision === revision && marked.suite === suite) {
-    deps.log(`terminfo remeasure: skipped; ${newest} already measured ${revision.slice(0, 12)} with suite ${suite}`)
+  if (
+    !options.missingNatives &&
+    newest === runDirs(runs)[0] &&
+    marked?.revision === revision &&
+    marked.suite === suite &&
+    marked.termless === termless &&
+    marked.vterm === vterm
+  ) {
+    deps.log(
+      `terminfo remeasure: skipped; ${newest} already measured ${revision.slice(0, 12)} with suite ${suite}, Termless ${termless.slice(0, 12)} and vterm ${vterm.slice(0, 12)}`,
+    )
     return { outcome: "skipped", run: newest, exitCode: 0 }
+  }
+  if (newest !== undefined && (typeof marked?.termless !== "string" || typeof marked.vterm !== "string")) {
+    deps.log(`terminfo remeasure: no library pins in the last summary (${newest}); running`)
   }
   // A run cut short has no summary: it is not complete, and only its own call could have finished it.
   for (const name of runDirs(runs)) {
@@ -185,7 +198,7 @@ export async function remeasure(
         refused,
         complete,
         rollups: present.rollups,
-        remeasure: { revision, suite, at: at.toISOString() },
+        remeasure: { ...inputs, at: at.toISOString() },
       },
       null,
       2,

@@ -348,6 +348,7 @@ export async function collectHeadlessRuns(
   outputDirectory?: string,
   initializations?: ReadonlyMap<string, { draft: RunDraft; path: string }>,
   probeIds?: readonly string[],
+  unavailable?: ReadonlyMap<string, string>,
 ): Promise<HeadlessCollection> {
   const backends = manifest().backends
   const osOnly = Object.entries(backends)
@@ -362,6 +363,9 @@ export async function collectHeadlessRuns(
   if (new Set(requested).size !== requested.length) throw new Error("Duplicate headless backend selector")
   const unknown = requested.filter((name) => !headless.includes(name))
   if (unknown.length) throw new Error(`Unknown headless backend selector(s): ${unknown.join(", ")}`)
+  for (const name of unavailable?.keys() ?? []) {
+    if (!requested.includes(name)) throw new Error(`Cannot mark unrequested headless backend ${name} unavailable`)
+  }
   const suite = trustedSuite()
   const ids = probeIds === undefined ? [...suite.probes.lib] : [...probeIds]
   const resolved = resolveProbeIds(ids)
@@ -384,6 +388,11 @@ export async function collectHeadlessRuns(
   for (const name of requested) {
     const entry = backends[name]
     if (!entry) throw new Error(`Manifest lost expected headless backend ${name}`)
+    const unavailableReason = unavailable?.get(name)
+    if (unavailableReason !== undefined) {
+      failures.push({ backend: name, package: entry.package, error: `NOT MEASURED ${name}: ${unavailableReason}` })
+      continue
+    }
     const stdoutPath = join(directory, `${name}.stdout.txt`)
     const stderrPath = join(directory, `${name}.stderr.txt`)
     const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
