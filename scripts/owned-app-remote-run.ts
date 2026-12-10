@@ -78,6 +78,20 @@ const ROOT = rootOverride("OWNED_APP_TRANSPORT_SOURCE_ROOT", DEFAULT_ROOT)
 /** The kitty the owned-app producer launches; the receipt records this path, never a PATH lookup. */
 const KITTY = rootOverride("OWNED_APP_TRANSPORT_KITTY_PATH", KITTY_BINARY_PATH)
 
+/** Owned Mac input signs its helper with the certificate this names (darwin-input.ts, #30723). The
+ * remote probe gets no environment from this shell but what the command line carries, so the
+ * fingerprint is forwarded here; anything but a 40-hex SHA-1 refuses before any host contact. */
+function remoteSigningIdentity(): string {
+  const value = process.env.TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY
+  if (value === undefined || value === "") return ""
+  if (!/^[0-9A-Fa-f]{40}$/u.test(value)) {
+    throw new Error(
+      `TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY must be a 40-hex certificate SHA-1 fingerprint, got ${JSON.stringify(value)}`,
+    )
+  }
+  return `TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY=${value} `
+}
+
 /**
  * The ignored install trees staged beside the bundle-owned checkout: the root node_modules, always,
  * and each packages/<name>/node_modules that exists. The bundle cannot carry them (git never tracks
@@ -1553,7 +1567,7 @@ function main(options: Parsed): OwnedAppTransportProof {
         options,
         "owned-app probe",
         "owned-app probe failed",
-        `cd ${shq(checkout)} && echo $$ > ${shq(probePidFile)} && ${process.env.TERMINFO_CAPTURE_RUN_ID ? `TERMINFO_CAPTURE_RUN_ID=${shq(process.env.TERMINFO_CAPTURE_RUN_ID)} ` : ""}${shq(bun)} ${probeArgs.map(shq).join(" ")} --run-id ${shq(options.runId)} --output ${shq(remoteOutput)}`,
+        `cd ${shq(checkout)} && echo $$ > ${shq(probePidFile)} && ${process.env.TERMINFO_CAPTURE_RUN_ID ? `TERMINFO_CAPTURE_RUN_ID=${shq(process.env.TERMINFO_CAPTURE_RUN_ID)} ` : ""}${remoteSigningIdentity()}${shq(bun)} ${probeArgs.map(shq).join(" ")} --run-id ${shq(options.runId)} --output ${shq(remoteOutput)}`,
       )
     } catch (error) {
       if (!isTimeout(error)) throw error
