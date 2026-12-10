@@ -74,10 +74,7 @@ export function removeProbeRun(run: Run): void {
   rmSync(run.directory, { recursive: true })
 }
 
-/** The launch wrapper can contain paths with shell metacharacters. */
-export function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`
-}
+export { shellQuote } from "./shell-quote.ts"
 
 async function verifyDaemonInfo(daemon: DaemonRegistration): Promise<void> {
   if (!daemon.runId || !Number.isInteger(daemon.pid) || !daemon.terminal) {

@@ -18,7 +18,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { shellQuote } from "./daemon-client.ts"
+import { shellQuote } from "./shell-quote.ts"
 
 /** Rex.app's GUI executable: the process that holds the window (CFBundleIdentifier com.superlogical.rex). */
 export const REX_GUI_EXECUTABLE_PATH = "/Applications/Rex.app/Contents/MacOS/Rex"

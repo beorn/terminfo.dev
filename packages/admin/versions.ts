@@ -128,6 +128,7 @@ const ADAPTER_SOURCE_PATHS = [
   "scripts/owned-app-resource-manifest.ts",
   "scripts/hosted-runner-receipt.ts",
   "packages/terminfo.dev/src/daemon-client.ts",
+  "packages/terminfo.dev/src/shell-quote.ts",
   "packages/terminfo.dev/src/capture-writer.ts",
   "packages/terminfo.dev/src/index.tsx",
   "packages/terminfo.dev/src/submit.ts",
