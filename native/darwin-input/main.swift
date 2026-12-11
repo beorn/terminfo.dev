@@ -158,6 +158,35 @@ func describe(_ rect: CGRect) -> String {
     return "\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))x\(Int(rect.height))"
 }
 
+/// Make the run's own window the app's key window: raise the accessibility window whose frame is
+/// the owned window's frame and make it main. `activate` alone leaves whichever window the app
+/// last raised in front — a witness window launched after the owned one stays key, and every post
+/// then refuses (runs a3880434, 68aea634). The caller proves the raise with requireKeyWindow.
+func raiseOwnedWindow(_ pid: pid_t, _ target: Int) {
+    let targetFrame = requireOwnedWindow(pid, target).frame
+    let application = AXUIElementCreateApplication(pid)
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &raw) == .success,
+          let windows = raw as? [AXUIElement] else {
+        fail("the accessibility layer named no windows for pid \(pid), so the run's own window \(target) cannot be raised")
+    }
+    for window in windows {
+        var positionRaw: CFTypeRef?
+        var sizeRaw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionRaw) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRaw) == .success,
+              let position = axValue(positionRaw), let size = axValue(sizeRaw) else { continue }
+        var point = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(size, .cgSize, &extent) else { continue }
+        if !sameWindow(CGRect(origin: point, size: extent), targetFrame) { continue }
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        return
+    }
+    fail("no accessibility window of pid \(pid) matches the run's own window \(target) at \(describe(targetFrame)), so it cannot be raised")
+}
+
 /// Same window, by geometry: one point of slack absorbs rounding between the two APIs, and a
 /// different window the app placed on the same rectangle is accepted, which the front-window check
 /// above has already excluded for the launch window.
@@ -774,7 +803,10 @@ case "front":
     let pid = processId(arguments[2])
     activate(pid)
     if arguments.count == 4 {
-        out(requireKeyWindow(pid, windowId(arguments[3], "front")))
+        let target = windowId(arguments[3], "front")
+        raiseOwnedWindow(pid, target)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        out(requireKeyWindow(pid, target))
     } else {
         out("frontmost=true pid=\(pid)")
     }
