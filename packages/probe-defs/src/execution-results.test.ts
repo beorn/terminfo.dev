@@ -1925,10 +1925,16 @@ it("redacts a person's host paths from a recorded reason, keeping the runner acc
       tests: [{ id: "criterion", status: "unsupported", attempt, reason }],
     },
   ] as Parameters<typeof finalizeCollectedDraft>[0]["results"]
+  const ownership = JSON.stringify({ muxAttachment: { chain: [{ executablePath: "/Users/alice/.bun/bin/bun" }] } })
+  draft.rawReplies["collector.terminalOwnership"] = ownership
+  draft.rawReplies["input.xtest-click.callLog"] = "helper /Users/alice/Library/x failed"
   const captured = finalizeCollectedDraft(draft)
   expect(captured.results[0]!.reason).toContain("Capture command ~/Library/x failed")
   expect(captured.results[0]!.reason).toContain("/Users/runner/Library/y")
   expect(captured.results[0]!.reason).toContain("./var/z")
-  // The same sentence is stored on the row and on its test, so the two host paths are redacted twice each.
-  expect(captured.rawReplies["collector.hostPathsRedacted"]).toBe("4")
+  expect(captured.rawReplies["input.xtest-click.callLog"]).toBe("helper ~/Library/x failed")
+  // Custody receipts carry absolute paths and SHA-256-joined payloads; redacting them breaks placement proofs.
+  expect(captured.rawReplies["collector.terminalOwnership"]).toBe(ownership)
+  // Two host paths in reason (stored on row + test = 4) plus one in callLog = 5; custody rawReply untouched.
+  expect(captured.rawReplies["collector.hostPathsRedacted"]).toBe("5")
 })

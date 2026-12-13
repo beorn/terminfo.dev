@@ -125,13 +125,29 @@ export function finalizeCollectedDraft(
  */
 const HOST_PATH = /\/(?:Users|home)\/(?!runner(?=[/"'\s\\]|$))[^/"'\s\\]+|\/hh(?=[/"'\s\\]|$)/gu
 
-function redactHostPaths(value: unknown, count: { paths: number }): void {
+/**
+ * Structured custody replies carry absolute paths validated by parseMuxAttachmentProof/outerLaunchMismatch and
+ * SHA-256-joined receipt payloads; mutating them breaks placement custody checks. Diagnostic strings (results,
+ * callLogs, workerStderr, inputHelperBuild) still redact host paths.
+ */
+const CUSTODY_RAW_REPLIES = new Set([
+  "collector.terminalOwnership",
+  "collector.outerLaunch",
+  "collector.disposableOwnership",
+  "collector.clipboardFixture",
+  "collector.preflightIdentity",
+  "collector.linuxCompletion",
+])
+
+function redactHostPaths(value: unknown, count: { paths: number }, parentKey?: string): void {
   if (Array.isArray(value)) {
     for (const entry of value) redactHostPaths(entry, count)
     return
   }
   if (value === null || typeof value !== "object") return
   for (const [key, entry] of Object.entries(value)) {
+    if (key === "provenance") continue
+    if (parentKey === "rawReplies" && CUSTODY_RAW_REPLIES.has(key)) continue
     if (typeof entry === "string") {
       const replaced = entry.replace(HOST_PATH, (match) => {
         count.paths++
@@ -139,7 +155,7 @@ function redactHostPaths(value: unknown, count: { paths: number }): void {
       })
       if (replaced !== entry) (value as Record<string, unknown>)[key] = replaced
     } else {
-      redactHostPaths(entry, count)
+      redactHostPaths(entry, count, key)
     }
   }
 }
