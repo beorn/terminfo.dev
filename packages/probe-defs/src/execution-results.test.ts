@@ -1884,3 +1884,51 @@ it.each(["extensions.osc2-title", "extensions.osc0-icon-title", "extensions.osc7
     expect(callback.tests).toEqual([{ id: "criterion", status: "probe-todo", reason }])
   },
 )
+
+// The committed content/ tree publishes every recorded string, so a collector's own paths never leave the host (#30568).
+it("redacts a person's host paths from a recorded reason, keeping the runner account", () => {
+  const draft = initializeRunDraft({
+    runId: "host-path-redaction",
+    sourceRevision: "1".repeat(40),
+    source: { kind: "live" },
+    intendedSubject: { kind: "term", id: "terminal-app" },
+    manifest: {
+      schemaVersion: 4,
+      probeHash: "host-path-suite",
+      adapterVersion: "3",
+      catalogIds: ["input.xtest-click"],
+      probes: { term: ["input.xtest-click"], lib: [], mux: [] },
+    },
+  })
+  const attempt = { scope: "probe" as const, startedAt: "2026-12-13T00:00:00.000Z" }
+  const reason = "Capture command /Users/alice/Library/x failed; kept /Users/runner/Library/y and /hh/var/z"
+  draft.subject = {
+    kind: "term",
+    id: "terminal-app",
+    version: "2.15",
+    os: "macos",
+    osVersion: null,
+    outerTerminal: null,
+    mux: null,
+    config: null,
+    permissions: null,
+  }
+  draft.identity = "unverified"
+  draft.measuredAt = attempt.startedAt
+  draft.origin = { kind: "collector" }
+  draft.results = [
+    {
+      featureId: "input.xtest-click",
+      status: "unsupported",
+      attempt,
+      reason,
+      tests: [{ id: "criterion", status: "unsupported", attempt, reason }],
+    },
+  ] as Parameters<typeof finalizeCollectedDraft>[0]["results"]
+  const captured = finalizeCollectedDraft(draft)
+  expect(captured.results[0]!.reason).toContain("Capture command ~/Library/x failed")
+  expect(captured.results[0]!.reason).toContain("/Users/runner/Library/y")
+  expect(captured.results[0]!.reason).toContain("./var/z")
+  // The same sentence is stored on the row and on its test, so the two host paths are redacted twice each.
+  expect(captured.rawReplies["collector.hostPathsRedacted"]).toBe("4")
+})

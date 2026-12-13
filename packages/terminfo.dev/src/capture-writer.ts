@@ -112,7 +112,36 @@ export function finalizeCollectedDraft(
   })
   // Probe result statuses come only from what this run observed; a stored source answer never sets one (#32246).
   captured.results = captured.results.map((result) => finalizeProbeResult(result))
+  const hostPaths = { paths: 0 }
+  redactHostPaths(captured, hostPaths)
+  if (hostPaths.paths > 0) captured.rawReplies["collector.hostPathsRedacted"] = String(hostPaths.paths)
   return captured
+}
+
+/**
+ * A recorded reason can carry the collector's own paths: a helper binary, a source file, a keychain. They name the
+ * host's folder layout, and on a person's Mac the account, which the committed content/ tree forbids (#30568).
+ * The runner account stays: GitHub-hosted runners and the Linux measurement container both run as `runner`.
+ */
+const HOST_PATH = /\/(?:Users|home)\/(?!runner(?=[/"'\s\\]|$))[^/"'\s\\]+|\/hh(?=[/"'\s\\]|$)/gu
+
+function redactHostPaths(value: unknown, count: { paths: number }): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) redactHostPaths(entry, count)
+    return
+  }
+  if (value === null || typeof value !== "object") return
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string") {
+      const replaced = entry.replace(HOST_PATH, (match) => {
+        count.paths++
+        return match.startsWith("/hh") ? "." : "~"
+      })
+      if (replaced !== entry) (value as Record<string, unknown>)[key] = replaced
+    } else {
+      redactHostPaths(entry, count)
+    }
+  }
 }
 
 /** Preserve one immutable collected run under its measured identity. */
