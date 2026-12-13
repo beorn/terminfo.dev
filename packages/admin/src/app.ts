@@ -643,8 +643,9 @@ const APPS: AppDef[] = [
 
 function getAppVersion(app: AppDef): string {
   const plistPath = join(app.appPath, "Contents", "Info.plist")
-  // WezTerm's plist uses a placeholder; the same installed CLI supplies its measured build tag.
-  const cliVersion = app.id === "wezterm"
+  // WezTerm's plist uses a placeholder and Warp's plist drops the "v...stable_NN" form its session reports;
+  // the installed binary supplies the version the terminal itself names (#40851).
+  const cliVersion = app.id === "wezterm" || app.id === "warp"
   const source = cliVersion ? `${app.binaryPath} --version` : plistPath
   try {
     const raw = execFileSync(
@@ -656,11 +657,17 @@ function getAppVersion(app: AppDef): string {
         maxBuffer: 262144,
       },
     ).trim()
-    const version = cliVersion ? /^wezterm (\S+)$/.exec(raw)?.[1] : raw
+    const version = !cliVersion
+      ? raw
+      : app.id === "warp"
+        ? /^Oz (v\S+)$/u.exec(raw)?.[1]
+        : /^wezterm (\S+)$/.exec(raw)?.[1]
     if (!version) {
       throw new Error(
-        cliVersion
-          ? `Expected "wezterm <version>", received ${JSON.stringify(raw)}`
+        app.id === "warp"
+          ? `Expected "Oz <version>", received ${JSON.stringify(raw)}`
+          : cliVersion
+            ? `Expected "wezterm <version>", received ${JSON.stringify(raw)}`
           : "CFBundleShortVersionString is empty",
       )
     }

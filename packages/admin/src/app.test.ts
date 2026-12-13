@@ -127,6 +127,7 @@ vi.mock("node:child_process", () => ({
     if (binary === "/bin/ps") return "Thu Oct 22 14:20:06 2026\n"
     if (binary === "/usr/sbin/sysctl") return "a1b2c3d4-1111-2222-3333-444455556666\n"
     if (binary === "/usr/bin/defaults") return "0\n"
+    if (binary.endsWith("/stable") && args[0] === "--version") return "Oz v0.2026.12.09.08.19.stable_01\n"
     return binary.endsWith("/wezterm") && args[0] === "--version" ? "wezterm 2.15\n" : "2.15\n"
   }),
   execSync: vi.fn(() => "2.15\n"),
@@ -2060,6 +2061,7 @@ describe("App version diagnostics", () => {
       const output = vi.spyOn(console, "log").mockImplementation(() => {})
       vi.mocked(execFileSync).mockImplementation((file, args = []) => {
         if (String(file).endsWith("/wezterm") && args[0] === "--version") return reply
+        if (String(file).endsWith("/stable") && args[0] === "--version") return "Oz v0.2026.12.09.08.19.stable_01\n"
         return String(args.at(-1)).includes("WezTerm.app") ? "0.1.0\n" : "2.15\n"
       })
       try {
@@ -2070,6 +2072,32 @@ describe("App version diagnostics", () => {
           )
         } else {
           await expect(handleApp(undefined, {})).rejects.toThrow(/WezTerm.*wezterm.*--version/)
+        }
+        expect(createProbeRun).not.toHaveBeenCalled()
+      } finally {
+        output.mockRestore()
+      }
+    },
+  )
+
+  // Warp's plist reads 0.2026.12.09.08.19.01 while its binary and session name v0.2026.12.09.08.19.stable_01.
+  test.each(["Oz v0.2026.12.09.08.19.stable_01\n", "", "Oz\n"])(
+    "Warp version comes from its executable: %j",
+    async (reply) => {
+      const output = vi.spyOn(console, "log").mockImplementation(() => {})
+      vi.mocked(execFileSync).mockImplementation((file, args = []) => {
+        if (String(file).endsWith("/stable") && args[0] === "--version") return reply
+        if (String(file).endsWith("/wezterm") && args[0] === "--version") return "wezterm 2.15\n"
+        return String(args.at(-1)).includes("Warp.app") ? "0.2026.12.09.08.19.01\n" : "2.15\n"
+      })
+      try {
+        if (reply.startsWith("Oz v")) {
+          await handleApp(undefined, {})
+          expect(output.mock.calls.map(([line]) => String(line)).find((line) => line.includes("Warp"))).toContain(
+            "v0.2026.12.09.08.19.stable_01",
+          )
+        } else {
+          await expect(handleApp(undefined, {})).rejects.toThrow(/Warp.*Expected "Oz/)
         }
         expect(createProbeRun).not.toHaveBeenCalled()
       } finally {
