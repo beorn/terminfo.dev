@@ -141,8 +141,11 @@ describe("a measured receipt still parses", () => {
     expect(parsed.sourceArtifact.path).toBe("~/Downloads/Alacritty.dmg")
   })
 
-  it("refuses a climbing appLaunch path", () => {
+  it("refuses a climbing appLaunch path, including one under ~", () => {
     expect(() => parse({ ...appLaunchOf(), bundlePath: "../../Applications/Alacritty.app" })).toThrow(
+      /bundle and executable paths/,
+    )
+    expect(() => parse({ ...appLaunchOf(), executablePath: "~/../Alacritty.app/Contents/MacOS/alacritty" })).toThrow(
       /bundle and executable paths/,
     )
   })

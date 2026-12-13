@@ -32,13 +32,12 @@ function fail(path: string, message: string): never {
 /**
  * A path a retained receipt may carry: absolute, or the home-relative/estate-relative form
  * finalizeCollectedDraft writes once a person's home or the estate root is relativized (#44970).
- * Local, not imported: this module loads under bare Node with no workspace packages.
+ * Any `..` segment climbs and NUL is refused. Kept local, not imported from @terminfo/probe-defs,
+ * because this module is fetched and run under bare Node with no workspace packages (28216).
  */
 export function isRetainedPath(value: string): boolean {
-  return (
-    !value.includes("\0") &&
-    (value.startsWith("/") || value === "~" || value.startsWith("~/") || value === "." || value.startsWith("./"))
-  )
+  if (value.includes("\0") || value.split("/").includes("..")) return false
+  return value.startsWith("/") || value === "~" || value.startsWith("~/") || value === "." || value.startsWith("./")
 }
 const asString = (value: unknown, path: string, name: string): string =>
   nonempty(value) ? value : fail(path, `missing ${name}`)

@@ -17,33 +17,40 @@ export function relativizeHostPath(value: string): string {
 
 /**
  * A path a retained receipt may carry: absolute, or the home-relative/estate-relative form the collector
- * writes (`~/…`, `.`) once it has relativized a person's home or the estate root. A path that climbs
- * (`../…`) or embeds NUL is still refused; only the two rewritten shapes join the absolute one.
+ * writes (`~/…`, `.`) once it has relativized a person's home or the estate root. Any `..` segment climbs
+ * (not just a leading one) and so does NUL; only the absolute and rewritten shapes are admitted.
  */
 export function isRetainedPath(value: string): boolean {
-  return (
-    !value.includes("\0") &&
-    (value.startsWith("/") || value === "~" || value.startsWith("~/") || value === "." || value.startsWith("./"))
-  )
+  if (value.includes("\0") || value.split("/").includes("..")) return false
+  return value.startsWith("/") || value === "~" || value.startsWith("~/") || value === "." || value.startsWith("./")
 }
 
 /**
  * Rewrite host paths in every string reachable from `value`, in place, calling `onPath` once per rewrite.
- * Arrays and plain objects are walked; every other value is left untouched.
+ * Arrays, array elements and plain objects are walked, so an argv or a string list is covered too.
  */
 export function relativizeHostPathsInPlace(value: unknown, onPath?: (from: string, to: string) => void): void {
+  const rewrite = (entry: string): string =>
+    entry.replace(HOST_PATH, (match) => {
+      // One call per occurrence, not per changed string: a reason can name two host paths.
+      onPath?.(match, match.startsWith("/hh") ? "." : "~")
+      return match.startsWith("/hh") ? "." : "~"
+    })
   if (Array.isArray(value)) {
-    for (const entry of value) relativizeHostPathsInPlace(entry, onPath)
+    for (const [index, entry] of value.entries()) {
+      if (typeof entry === "string") {
+        const replaced = rewrite(entry)
+        if (replaced !== entry) value[index] = replaced
+      } else {
+        relativizeHostPathsInPlace(entry, onPath)
+      }
+    }
     return
   }
   if (value === null || typeof value !== "object") return
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === "string") {
-      // Count one call per occurrence, not per changed string: a reason can name two host paths.
-      const replaced = entry.replace(HOST_PATH, (match) => {
-        onPath?.(match, match.startsWith("/hh") ? "." : "~")
-        return match.startsWith("/hh") ? "." : "~"
-      })
+      const replaced = rewrite(entry)
       if (replaced !== entry) {
         ;(value as Record<string, unknown>)[key] = replaced
       }
