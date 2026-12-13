@@ -177,10 +177,37 @@ async function probeDaemon(
 
 // ── Run one multiplexer ──
 
+/**
+ * #44970: `probe mux` starts a session but supplies no owned outer context, and the collector
+ * refuses a mux run it cannot prove: the run needs the mux attachment receipt and runtime
+ * provenance together, and only the Linux container route writes both. Refuse by name here,
+ * before a session starts, so the operator sees the route that works instead of the collector's
+ * digest or identity refusal from inside a run that could never be placed.
+ */
+export function ownedMuxRouteRefusal(mux: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const provenance = env.TERMINFO_RUNTIME_PROVENANCE
+  const receipt = env.TERMINFO_CLIPBOARD_FIXTURE_RECEIPT
+  if (provenance && receipt) return undefined
+  const missing = [
+    provenance ? undefined : "TERMINFO_RUNTIME_PROVENANCE",
+    receipt ? undefined : "TERMINFO_CLIPBOARD_FIXTURE_RECEIPT",
+  ]
+    .filter(Boolean)
+    .join(" and ")
+  return (
+    `probe mux ${mux} has no owned outer context: ${missing} ${missing.includes(" and ") ? "are" : "is"} unset, ` +
+    `so the collector cannot prove this ` +
+    `mux run. Measure a Linux mux with: bash scripts/linux-container-run.sh --target kitty --preset ` +
+    `current --clipboard-profile default --mux ${mux} <outdir>`
+  )
+}
+
 async function runMux(
   mux: MuxDef,
   opts: { force?: boolean; output?: string },
 ): Promise<{ success: boolean; skipped?: boolean; error?: string }> {
+  const routeRefusal = ownedMuxRouteRefusal(mux.id)
+  if (routeRefusal !== undefined) return { success: false, error: routeRefusal }
   const binary = whichBinary(mux.binary)
   if (!binary) return { success: false, error: "not installed" }
   const version = muxVersion(mux, binary)
