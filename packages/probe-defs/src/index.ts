@@ -410,3 +410,4 @@ export {
   type TextQualificationRecipe,
   type TextQualificationAssessment,
 } from "./text-qualification.ts"
+export { HOST_PATH, isRetainedPath, relativizeHostPath, relativizeHostPathsInPlace } from "./host-paths.ts"

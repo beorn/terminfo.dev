@@ -97,6 +97,7 @@ import {
   ALACRITTY_VERSION_PATTERN,
   MINTTY_VERSION_PATTERN,
   PLACEHOLDER,
+  isRetainedPath,
   parseAppLaunchReceipt,
   parseDerivedSourceTree,
 } from "./app-launch.ts"
@@ -1017,7 +1018,11 @@ function parseRunProvenanceForSchema(
     return parsed
   }
   const executablePath = asString(value.executable.path, path, "provenance.executable.path")
-  if (!executablePath.startsWith("/")) fail(path, "provenance.executable.path must be absolute")
+  // Absolute, or the home-relative/estate-relative form finalizeCollectedDraft writes once a person's home
+  // or the estate root is relativized (#44970). A climbing path is still refused.
+  if (!isRetainedPath(executablePath)) {
+    fail(path, "provenance.executable.path must be absolute or home-relative")
+  }
   const version = asString(value.executable.version, path, "provenance.executable.version")
   const versionTokens = measuredVersionTokens(version)
   if (versionTokens.length !== 1 || versionTokens[0] !== subject.version) {

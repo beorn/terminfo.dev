@@ -1933,8 +1933,11 @@ it("redacts a person's host paths from a recorded reason, keeping the runner acc
   expect(captured.results[0]!.reason).toContain("/Users/runner/Library/y")
   expect(captured.results[0]!.reason).toContain("./var/z")
   expect(captured.rawReplies["input.xtest-click.callLog"]).toBe("helper ~/Library/x failed")
-  // Custody receipts carry absolute paths and SHA-256-joined payloads; redacting them breaks placement proofs.
-  expect(captured.rawReplies["collector.terminalOwnership"]).toBe(ownership)
-  // Two host paths in reason (stored on row + test = 4) plus one in callLog = 5; custody rawReply untouched.
-  expect(captured.rawReplies["collector.hostPathsRedacted"]).toBe("5")
+  // Custody replies are relativized like every other recorded string, and the parsers admit the `~` form, so
+  // no reply is exempt and no host path leaks (#44970).
+  expect(captured.rawReplies["collector.terminalOwnership"]).toBe(
+    JSON.stringify({ muxAttachment: { chain: [{ executablePath: "~/.bun/bin/bun" }] } }),
+  )
+  // Two host paths in reason (stored on row + test = 4), one in callLog and one in the custody reply = 6.
+  expect(captured.rawReplies["collector.hostPathsRedacted"]).toBe("6")
 })

@@ -126,6 +126,26 @@ describe("a measured receipt still parses", () => {
     expect(parsed.sourceArtifact.kind).toBe("derived-source-tree")
     expect(parsed.sourceArtifact.sha256).toBe("c3".repeat(32))
   })
+
+  // A person's own install is written home-relative by finalizeCollectedDraft (#44970); the receipt must
+  // still parse, while a path that climbs is refused.
+  it("accepts the home-relative form of a person's own install", () => {
+    const receipt = appLaunchOf()
+    const parsed = parse({
+      ...receipt,
+      bundlePath: "~/Applications/Alacritty.app",
+      executablePath: "~/Applications/Alacritty.app/Contents/MacOS/alacritty",
+      sourceArtifact: { ...(receipt.sourceArtifact as Record<string, unknown>), path: "~/Downloads/Alacritty.dmg" },
+    }) as { bundlePath: string; sourceArtifact: { path: string } }
+    expect(parsed.bundlePath).toBe("~/Applications/Alacritty.app")
+    expect(parsed.sourceArtifact.path).toBe("~/Downloads/Alacritty.dmg")
+  })
+
+  it("refuses a climbing appLaunch path", () => {
+    expect(() => parse({ ...appLaunchOf(), bundlePath: "../../Applications/Alacritty.app" })).toThrow(
+      /bundle and executable paths/,
+    )
+  })
 })
 
 // 33601: Mac Alacritty launches with 1 px window padding; a published result must show that deviation

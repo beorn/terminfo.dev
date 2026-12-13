@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import type { DarwinMuxAttachmentProof } from "@terminfo/probe-defs"
+import { isRetainedPath, relativizeHostPath, relativizeHostPathsInPlace } from "@terminfo/probe-defs"
 import { PLACEHOLDER } from "../../run-parser/src/app-launch.ts"
 import type { ProcessMarker } from "../../terminfo.dev/src/owned-process.ts"
 
@@ -96,13 +97,13 @@ export function parseOuterLaunchRecord(source: string): OuterLaunchRecord {
   const launchRunId = text(record, "launchRunId", where)
   if (!RUN_ID.test(launchRunId)) fail("record launchRunId is not a run id")
   const executablePath = text(record, "executablePath", where)
-  if (!executablePath.startsWith("/")) fail("record executablePath must be an absolute path")
+  if (!isRetainedPath(executablePath)) fail("record executablePath must be an absolute or home-relative path")
   const marker = exact(record.marker, ["flag", "value"], "record marker")
   const markerValue = text(marker, "value", "record marker")
   if (!markerValue.includes(launchRunId)) fail("record marker does not carry the run id, so it binds no run")
   const identityFile = exact(record.identityFile, ["path", "sha256"], "record identityFile")
   const identityPath = text(identityFile, "path", "record identityFile")
-  if (!identityPath.startsWith("/")) fail("record identityFile path must be absolute")
+  if (!isRetainedPath(identityPath)) fail("record identityFile path must be an absolute or home-relative path")
   const outerTerminal = exact(record.outerTerminal, ["pid", "startedAtEpochSeconds"], "record outerTerminal")
   const autoUpdate = exact(record.autoUpdate, ["key", "value", "plistPath", "plistSha256"], "record autoUpdate")
   if (autoUpdate.key !== "SUEnableAutomaticChecks") fail("record autoUpdate key must be SUEnableAutomaticChecks")
@@ -161,7 +162,9 @@ export function outerLaunchMismatch(
     return "the receipt's outer terminal differs from the proof"
   }
   if (record.bootId !== proof.bootId) return "the receipt's boot id differs from the proof"
-  if (record.executablePath !== ownerExecutablePath) {
+  // Compare in the retained form: the record is relativized when it is written, and the proof's hop is
+  // relativized by finalizeCollectedDraft, so the same host path reads as `~…` on both sides (#44970).
+  if (relativizeHostPath(record.executablePath) !== relativizeHostPath(ownerExecutablePath)) {
     return "the receipt's owner executable differs from the measured outer app"
   }
   return null
@@ -172,7 +175,11 @@ export function outerLaunchMismatch(
  * parser before anything retains it. A record that would not parse can never be written.
  */
 export function serializeOuterLaunchRecord(record: OuterLaunchRecord): string {
-  const source = JSON.stringify(record)
+  // Write host paths home-relative before the text is hashed: the mux proof cites this exact string as its
+  // receiptSha256, so a later rewrite would break the join. Parsing the rewritten text proves the form lands.
+  const retained = structuredClone(record)
+  relativizeHostPathsInPlace(retained)
+  const source = JSON.stringify(retained)
   parseOuterLaunchRecord(source)
   return source
 }

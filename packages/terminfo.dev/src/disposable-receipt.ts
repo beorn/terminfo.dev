@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { PLACEHOLDER, parseAppLaunchReceipt } from "../../run-parser/src/app-launch.ts"
+import { isRetainedPath } from "@terminfo/probe-defs"
 import type {
   AppLaunchReceipt,
   DarwinMuxAttachmentProof,
@@ -332,7 +333,7 @@ export function parseMuxAttachmentProof(value: unknown): MuxAttachmentProof {
   }
   const path = (source: Record<string, unknown>, key: string, subject: string): string => {
     const result = text(source, key, subject)
-    if (!result.startsWith("/") || result.includes("\0")) fail(subject, `${key} must be an absolute path`)
+    if (!isRetainedPath(result)) fail(subject, `${key} must be an absolute or home-relative path`)
     return result
   }
   const process = (input: unknown, subject: string, extra: readonly string[] = []) => {
@@ -795,7 +796,7 @@ function assertScreenChain<Identity extends { pid: number; startedAtEpochSeconds
   }
   // A1: the kernel read is required on every row, and an unanswered one is named rather than skipped.
   for (const [index, row] of chain.entries()) {
-    if (typeof row.kernelExecutable !== "string" || !row.kernelExecutable.startsWith("/")) {
+    if (typeof row.kernelExecutable !== "string" || !isRetainedPath(row.kernelExecutable)) {
       fail(
         `${where} chain[${index}]`,
         `pid ${row.pid} has no kernel executable path (reader ${row.kernelExecutableReader ?? "did not answer"}: ${row.kernelExecutableError ?? "no reason recorded"})`,

@@ -715,7 +715,7 @@ test("the Screen arm admits one version line and one chain length", () => {
       ...darwinProof(),
       chain: darwinProof().chain.map((hop) => (hop.pid === 55772 ? { ...hop, executablePath: "bash" } : hop)),
     }),
-  ).toThrow(/chain\[2\]\): executablePath must be an absolute path/)
+  ).toThrow(/chain\[2\]\): executablePath must be an absolute or home-relative path/)
   // An eighth row is not the measured shape, even when every other rule would pass.
   const extra = {
     ...proof,
