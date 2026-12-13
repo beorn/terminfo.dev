@@ -1197,8 +1197,62 @@ function rsync(
   return parseRsyncStats(logged, label, direction, diagnostics)
 }
 
+/** The lock-backed install every staged node_modules tree must match. */
+const INSTALL_COMMAND = "bun install --frozen-lockfile"
+
+interface MatchedInstall {
+  readonly command: string
+  readonly lockSha256Prefix: string
+  readonly changed: boolean
+  readonly durationMs: number
+}
+
+/**
+ * #44981 (@cto f51620e8): the transport copies a worktree's ignored install trees to the host as
+ * they are, so a worktree whose node_modules predates a dependency bump measures a closure its own
+ * commit does not declare. The one symptom was every probe digest disagreeing with the tree's suite
+ * manifest, after a completed run. The cure is to remove the cause, not to guard it: a frozen
+ * install puts a resolved-version mismatch right (measured: lock wants v2 while the tree holds v1 ->
+ * v2 installed), is a no-op when the tree matches, and refuses by name, with the command and its
+ * exit, before anything is staged. It cannot see bytes differing inside a package whose version
+ * already matches; that stays the digest check's job, which now runs on a tree that agrees with its
+ * lock.
+ */
+function matchInstall(): MatchedInstall {
+  const lockPath = join(ROOT, "bun.lock")
+  if (!existsSync(lockPath)) {
+    fail("install mismatch", `no bun.lock at ${lockPath}; the staged installs cannot be matched to a lock`)
+  }
+  const lockSha256Prefix = sha256(readFileSync(lockPath)).slice(0, 12)
+  const started = performance.now()
+  const result = spawnSync(process.execPath, ["install", "--frozen-lockfile"], { cwd: ROOT, encoding: "utf8" })
+  const durationMs = Math.round(performance.now() - started)
+  if (result.error) fail("install mismatch", `${INSTALL_COMMAND} in ${ROOT}: ${result.error.message}`)
+  if (result.status !== 0) {
+    const said = `${result.stderr ?? ""}\n${result.stdout ?? ""}`
+      .trim()
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .slice(-4)
+      .join(" | ")
+    fail(
+      "install mismatch",
+      `${INSTALL_COMMAND} in ${ROOT} exited ${String(result.status)}${said === "" ? "" : `: ${said}`}`,
+    )
+  }
+  return {
+    command: INSTALL_COMMAND,
+    lockSha256Prefix,
+    changed: !/\(no changes\)/u.test(result.stdout ?? ""),
+    durationMs,
+  }
+}
+
 function main(options: Parsed): OwnedAppTransportProof {
   const userAndHost = options.transport.slice(4)
+  // #44981: matched before the first host contact, so a run whose installs cannot match its lock
+  // refuses without touching the Mac and without an hour of probing.
+  const install = matchInstall()
 
   // One verbose probe answers reachability, the remote home, and the key ssh verified.
   const reach = sshRun(options, "reachability probe", "host unreachable", `printf '%s\\n%s\\n' "$(hostname)" "$HOME"`, {
@@ -1655,6 +1709,7 @@ function main(options: Parsed): OwnedAppTransportProof {
       // A full run's digest is over every staged byte of THIS run. A light run cannot say that, so
       // it carries the marker's digest, named as such, and its own lighter digest beside it.
       check: light ? "light" : "full",
+      install,
       resourceManifestSha256: light && trusted ? trusted.manifestSha256 : local.sha256,
       resourceFiles: light && trusted ? trusted.files : local.files,
       resourceManifestBasis: light ? "stage marker from an earlier full run" : "this run",

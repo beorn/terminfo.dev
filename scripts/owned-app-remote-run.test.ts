@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -79,9 +80,35 @@ function fixture(): void {
   // Tracked, as in the real repository: the root manifest, lock and tsconfig arrive in the bundle.
   writeFileSync(
     join(source, "package.json"),
-    JSON.stringify({ name: "terminfo.dev-root", private: true, type: "module", workspaces: ["packages/*"] }, null, 2),
+    JSON.stringify(
+      {
+        name: "terminfo.dev-root",
+        private: true,
+        type: "module",
+        workspaces: ["packages/*"],
+        dependencies: { lockdep: "file:vendor/lockdep-1.tgz" },
+      },
+      null,
+      2,
+    ),
   )
-  writeFileSync(join(source, "bun.lock"), "fixture bun.lock\n")
+  // #44981: a REAL lock, because the driver now matches the staged install trees to it with a frozen
+  // install before staging, and must find nothing to do here. The dependency is a packed local package
+  // so the fixture stays offline. The hand-built node_modules below is extraneous to this lock; bun
+  // leaves extraneous entries in place (measured on 1.4.5).
+  mkdirSync(join(source, "vendor", "lockdep"), { recursive: true })
+  writeFileSync(
+    join(source, "vendor", "lockdep", "package.json"),
+    `${JSON.stringify({ name: "lockdep", version: "1.0.0" }, null, 2)}\n`,
+  )
+  const packed = spawnSync(
+    "tar",
+    ["czf", join(source, "vendor", "lockdep-1.tgz"), "-C", join(source, "vendor", "lockdep"), "."],
+    { encoding: "utf8" },
+  )
+  if (packed.status !== 0) throw new Error(`fixture tar: ${packed.stderr ?? ""}`)
+  const locked = spawnSync(process.execPath, ["install"], { cwd: source, encoding: "utf8" })
+  if (locked.status !== 0) throw new Error(`fixture bun install: ${locked.stderr ?? ""}`)
   writeFileSync(join(source, "tsconfig.json"), "fixture tsconfig.json\n")
   writeFileSync(join(source, ".gitignore"), "node_modules/\npackages/*/dist/\n")
   mkdirSync(join(source, "packages", "admin", "src"), { recursive: true })
@@ -400,7 +427,14 @@ describe("owned-app ssh transport", () => {
     expect(unsigned.status, unsigned.stderr).toBe(0)
     expect(readFileSync(sshLog, "utf8")).not.toContain("TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY")
 
-    const malformed = run({ TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: "Terminfo Owned Input Helper" }, [], argv, "kitty", stage, "2".repeat(32))
+    const malformed = run(
+      { TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: "Terminfo Owned Input Helper" },
+      [],
+      argv,
+      "kitty",
+      stage,
+      "2".repeat(32),
+    )
     expect(malformed.status).not.toBe(0)
     expect(malformed.stderr).toMatch(/must be a 40-hex certificate SHA-1 fingerprint/)
   }, 120_000)
@@ -1155,6 +1189,95 @@ describe("owned-app ssh transport", () => {
  *          path beside superproject resources a standalone checkout does not have.
  * @level    l1 — the real driver against a standalone fixture checkout, judged by what it spawned.
  */
+
+describe("staged installs matched to the lock (#44981)", () => {
+  // @cto f51620e8: remove the cause, never guard it. A worktree whose node_modules predates a
+  // dependency bump copies that stale tree to the host and then measures a closure its own commit
+  // does not declare; the only symptom was every probe digest disagreeing with the suite, after a
+  // completed run. The frozen install puts a resolved-version mismatch right before anything is
+  // staged.
+  it("puts a stale resolved version right, then runs to completion", () => {
+    const stale = join(root, "stale-lockdep")
+    cpSync(join(source, "node_modules", "lockdep"), stale, { recursive: true })
+    mkdirSync(join(source, "vendor", "lockdep2"), { recursive: true })
+    writeFileSync(
+      join(source, "vendor", "lockdep2", "package.json"),
+      `${JSON.stringify({ name: "lockdep", version: "2.0.0" }, null, 2)}\n`,
+    )
+    const packed = spawnSync(
+      "tar",
+      ["czf", join(source, "vendor", "lockdep-2.tgz"), "-C", join(source, "vendor", "lockdep2"), "."],
+      { encoding: "utf8" },
+    )
+    expect(packed.status).toBe(0)
+    writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify(
+        {
+          name: "terminfo.dev-root",
+          private: true,
+          type: "module",
+          workspaces: ["packages/*"],
+          dependencies: { lockdep: "file:vendor/lockdep-2.tgz" },
+        },
+        null,
+        2,
+      ) + "\n",
+    )
+    const installed = spawnSync(process.execPath, ["install"], { cwd: source, encoding: "utf8" })
+    expect(installed.status).toBe(0)
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "lock v2")
+    revision = git(source, "rev-parse", "HEAD")
+    expect(JSON.parse(readFileSync(join(source, "node_modules", "lockdep", "package.json"), "utf8")).version).toBe(
+      "2.0.0",
+    )
+
+    // The state the old lock left behind: the resolved version the new lock no longer names.
+    rmSync(join(source, "node_modules", "lockdep"), { recursive: true, force: true })
+    cpSync(stale, join(source, "node_modules", "lockdep"), { recursive: true })
+    expect(JSON.parse(readFileSync(join(source, "node_modules", "lockdep", "package.json"), "utf8")).version).toBe(
+      "1.0.0",
+    )
+
+    const result = run()
+    expect(result.stderr).not.toContain("install mismatch")
+    expect(result.status).toBe(0)
+    expect(JSON.parse(readFileSync(join(source, "node_modules", "lockdep", "package.json"), "utf8")).version).toBe(
+      "2.0.0",
+    )
+    const receipt = JSON.parse(readFileSync(join(output, "transport", "transport-receipt.json"), "utf8"))
+    expect(receipt.install.command).toBe("bun install --frozen-lockfile")
+    expect(receipt.install.changed).toBe(true)
+    expect(receipt.install.lockSha256Prefix).toMatch(/^[0-9a-f]{12}$/u)
+  }, 120_000)
+
+  it("refuses a tree whose package.json left its lock behind, naming the command and its exit before any host contact", () => {
+    // A dependency the lock never saw: a frozen install refuses instead of rewriting the lock.
+    writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify(
+        {
+          name: "terminfo.dev-root",
+          private: true,
+          type: "module",
+          workspaces: ["packages/*"],
+          dependencies: { lockdep: "file:vendor/lockdep-1.tgz", ghost: "file:vendor/lockdep-1.tgz" },
+        },
+        null,
+        2,
+      ) + "\n",
+    )
+    const result = run()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("install mismatch")
+    expect(result.stderr).toContain("bun install --frozen-lockfile")
+    expect(result.stderr).toContain("exited 1")
+    expect(result.stderr).toContain("lockfile had changes")
+    expect(existsSync(sshLog)).toBe(false)
+  }, 60_000)
+})
+
 describe("standalone Terminfo checkout (#41594)", () => {
   it("reads, hashes and stages only paths inside the checkout, and checks it out at the stage's source root", () => {
     const result = run()
@@ -1322,7 +1445,39 @@ describe("default stage", () => {
   it("restages fully when the lock is not the one the stage was hashed against", () => {
     const first = run()
     expect(first.status, first.stderr).toBe(0)
-    writeFileSync(join(source, "bun.lock"), "changed lock\n")
+    // A lock whose bytes differ and which the tree still matches: another packed dependency, frozen-
+    // installable. A fabricated lock would be refused by the install step (#44981) before the light
+    // check ever ran, which is a different refusal than this test is about.
+    mkdirSync(join(source, "vendor", "lockdep-b"), { recursive: true })
+    writeFileSync(
+      join(source, "vendor", "lockdep-b", "package.json"),
+      `${JSON.stringify({ name: "lockdep-b", version: "1.0.0" }, null, 2)}\n`,
+    )
+    const packedB = spawnSync(
+      "tar",
+      ["czf", join(source, "vendor", "lockdep-b.tgz"), "-C", join(source, "vendor", "lockdep-b"), "."],
+      { encoding: "utf8" },
+    )
+    expect(packedB.status).toBe(0)
+    writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify(
+        {
+          name: "terminfo.dev-root",
+          private: true,
+          type: "module",
+          workspaces: ["packages/*"],
+          dependencies: { lockdep: "file:vendor/lockdep-1.tgz", other: "file:vendor/lockdep-b.tgz" },
+        },
+        null,
+        2,
+      ) + "\n",
+    )
+    const reinstalled = spawnSync(process.execPath, ["install"], { cwd: source, encoding: "utf8" })
+    expect(reinstalled.status, reinstalled.stderr).toBe(0)
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "lock with another dependency")
+    revision = git(source, "rev-parse", "HEAD")
     const second = run({}, ["--check", "light"], undefined, "kitty-restage")
     expect(second.status, second.stderr).toBe(0)
     expect(second.stderr).toContain("light check declined")
