@@ -109,12 +109,12 @@
             234
           ],
           "rawReplyRef": "charsets.utf8",
-          "reason": "Expected: Sampled Unicode characters é and 世 occupy their target cells with ASCII controls intact. Observed: {\"before\":[[\"A\",\"x\",\"y\",\" \",\"Z\"]],\"setup\":[{\"x\":1,\"y\":0},{\"x\":2,\"y\":0}],\"after\":[[\"A\",\"é\",\"y\",\" \",\"Z\"]]}"
+          "reason": "DEC repertoire: vt100 prints 0x20–0x7E only; vt220 adds 0xA0–0xFF; UTF-8 is outside the declared character set"
         }
       ],
       "assertionType": "buffer_state",
       "rawReplyRef": "charsets.utf8",
-      "reason": "Expected: Sampled Unicode characters é and 世 occupy their target cells with ASCII controls intact. Observed: {\"before\":[[\"A\",\"x\",\"y\",\" \",\"Z\"]],\"setup\":[{\"x\":1,\"y\":0},{\"x\":2,\"y\":0}],\"after\":[[\"A\",\"é\",\"y\",\" \",\"Z\"]]}",
+      "reason": "DEC repertoire: vt100 prints 0x20–0x7E only; vt220 adds 0xA0–0xFF; UTF-8 is outside the declared character set",
       "status": "unsupported"
     },
     {
