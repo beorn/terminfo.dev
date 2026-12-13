@@ -344,7 +344,7 @@ export interface DarwinInputOptions {
    * nothing came back. The install refuses BY NAME when this is null, so no probe reads a row that
    * the runner never delivered (#33574 C3).
    */
-  readonly selfTest: (inject: () => Promise<void>) => Promise<string | null>
+  readonly selfTest: (inject: () => Promise<void>, read?: "raw" | "cooked") => Promise<string | null>
   /** Records the route and self-test outcome on the run; never silent. */
   readonly report?: (fact: string) => void
   /**
@@ -682,12 +682,15 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       ? async () => (await command(helperPath, ["access"])).toString()
       : undefined)
   const access = readAccess ? `; helper reads ${parseHelperAccess(await readAccess())}` : ""
-  const unicodeEcho = await options.selfTest(() => input.injectKey(DARWIN_INPUT_SELF_TEST_KEYSYM))
+  // The run's own window starts on a canonical tty, so a posted bare key sits in the line buffer and a
+  // cooked read returns nothing until a newline that no posting sends. Read the self-test in raw mode,
+  // as the Windows install already does (#30723).
+  const unicodeEcho = await options.selfTest(() => input.injectKey(DARWIN_INPUT_SELF_TEST_KEYSYM), "raw")
   if (!delivered(unicodeEcho)) {
     // Second, independent probe: same key by virtual keycode with no unicode payload. Its echo moves
     // the refusal from "the runner delivers nothing" to "this app drops unicode-only postings" - a
     // different defect with a different cure - and it is stated either way, never silently dropped.
-    const keycodeEcho = await options.selfTest(() => input.injectKey(DARWIN_INPUT_SELF_TEST_KEYCODE_KEYSYM))
+    const keycodeEcho = await options.selfTest(() => input.injectKey(DARWIN_INPUT_SELF_TEST_KEYCODE_KEYSYM), "raw")
     const keycodeDelivered = keycodeEcho !== null && keycodeEcho.includes(DARWIN_INPUT_SELF_TEST_KEYCODE_ECHO)
     const keycodeRoute = keycodeDelivered
       ? `the virtual-keycode route ("${DARWIN_INPUT_SELF_TEST_KEYCODE_KEYSYM}", which delivered ${echoOf(keycodeEcho)})`

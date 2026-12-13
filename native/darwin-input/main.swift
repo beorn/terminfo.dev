@@ -76,6 +76,12 @@ let namedKeys: [String: CGKeyCode] = [
 /// X keysym names for printable characters that the probes post by name (tmux copy mode sends
 /// bracketleft); each posts its character through the printable route below.
 let namedCharacters: [String: String] = ["bracketleft": "[", "bracketright": "]"]
+// CGEventPostToPid queues the event on the helper's own connection; exiting at once drops it (#30723).
+// Measured on codimac 2026-12-12, reader on the tab's own tty with the helper proofs green: a bare post
+// delivered 0 of 8, the same helper with only this settle delivered 2 of 2, and the hosted observe path
+// (which waits for its tap) 4 of 4. A settle that is ever too short surfaces as the self-test's refusal,
+// never as silence.
+let postSettleSeconds: TimeInterval = 0.3
 
 func keysym(_ text: String) -> Keysym {
     var flags: CGEventFlags = []
@@ -840,6 +846,9 @@ case "key":
     let proof = requireKeyWindow(pid, target)
     let tab = keyArguments.count == 6 ? " \(requireSelectedTab(target, arguments[5]))" : ""
     postKey(posted, to: pid, token: observer?.token)
+    // Every owned-host key posts through a fresh helper that would exit at once; the hosted observe
+    // path instead stays alive until its tap sees the key. See postSettleSeconds (#30723).
+    if observer == nil { Thread.sleep(forTimeInterval: postSettleSeconds) }
     if let observer, let control {
         MainActor.assumeIsolated { observeUntil({ observer.down && observer.up }) }
         // Silence remains unqualified even if the different receiver tap passed its control.
