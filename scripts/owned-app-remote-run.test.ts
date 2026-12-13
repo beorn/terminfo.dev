@@ -1096,7 +1096,7 @@ describe("owned-app ssh transport", () => {
     )
   }, 30_000)
 
-  it("defaults re-attach wall to 105 min (120 min total) while honoring explicit ssh/reattach overrides (37678, 39645)", () => {
+  it("defaults re-attach wall to 225 min (240 min total) while honoring explicit ssh/reattach overrides (37678, 39645)", () => {
     const defaultRun = run()
     expect(defaultRun.status, defaultRun.stderr).toBe(0)
     const defaultReceipt = JSON.parse(readFileSync(join(output, "transport", "transport-receipt.json"), "utf8")) as {
@@ -1104,7 +1104,7 @@ describe("owned-app ssh transport", () => {
     }
     expect(defaultReceipt.limits).toEqual({
       sshTimeoutMs: 15 * 60_000,
-      reattachTimeoutMs: 105 * 60_000,
+      reattachTimeoutMs: 225 * 60_000,
       probeBudgetMs: null,
     })
 
