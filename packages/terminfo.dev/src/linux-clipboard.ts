@@ -609,9 +609,10 @@ export function muxTitleCommand(
 }
 
 /**
- * The reviewed command that reads a tmux pane's stored OSC 9;4 progress, or none (#44175 B6). tmux 3.4+ parses
+ * The reviewed command that reads a tmux pane's stored OSC 9;4 progress, or none (#44175 B6). tmux 3.8 parses
  * 9;4 and exposes it as `#{pane_pb_state}` (hidden/normal/error/indeterminate/paused) and `#{pane_pb_progress}`;
- * no other mux in review exposes the state, so only tmux installs a reader rather than sending another's flags.
+ * tmux 3.6 prints both fields empty (measured, @cto 45e280eb), so the fields are newer than 3.6 and an empty read
+ * stays unmeasured. No other mux in review exposes the state, so only tmux installs a reader, not another's flags.
  */
 export function muxProgressCommand(
   target: Pick<MuxReceiptTarget, "mux" | "socketPath" | "session"> & { executable: { path: string } },
