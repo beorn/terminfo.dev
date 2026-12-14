@@ -62,10 +62,19 @@ function librarySilence(
   reports: readonly Report[],
   checkNoReply: boolean,
 ): ProbeCallbackResult {
+  // #44175 B4: Alacritty moves cleared text into history, and its getText() returns history too, so a
+  // whole-buffer read showed our own control text as if the target had printed. Read the visible screen.
+  const visibleScreenText = () => {
+    const text = ctx.getText()
+    const { screenLines } = ctx.getScrollback()
+    if (!Number.isSafeInteger(screenLines) || screenLines <= 0) return text.trim()
+    const lines = text.split("\n")
+    return lines.slice(Math.max(0, lines.length - screenLines)).join("\n").trim()
+  }
   const read = (payload: string) => {
     ctx.feed(CLEAR + payload)
     const cursor = ctx.getCursor()
-    return `text ${JSON.stringify(ctx.getText().trim())}, cursor row ${cursor.y} col ${cursor.x}`
+    return `text ${JSON.stringify(visibleScreenText())}, cursor row ${cursor.y} col ${cursor.x}`
   }
   const control = read("AB")
   if (control !== 'text "AB", cursor row 0 col 2') {
