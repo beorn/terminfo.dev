@@ -22,7 +22,6 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
-import type { DeclaredUntestableCell } from "../docs/data/declared-untestable.ts"
 import { aggregateCurrentResults, currentCoverageSentence, rollupInputs } from "../docs/data/release-scope.ts"
 
 const ids = Array.from({ length: 12 }, (_, index) => `capability.${index}`)
@@ -48,6 +47,8 @@ type Row = {
   id: string
   status: ProbeResult["status"]
   method?: "query_reply" | "input_bytes"
+  /** A probe's own reason, for a status the probe reaches without an exchange (untestable). */
+  reason?: string
 }
 
 /** A run of kitty on macOS; `selected` names the ids a later collection measured, so the others keep their cells. */
@@ -88,6 +89,17 @@ function run(name: string, hour: number, rows: Row[], selected?: string[]) {
         assertionType: row.method,
         rawReplyRef: row.id,
         tests: [{ id: "criterion", status: row.status, attempt, assertionRefs: [ref] }],
+      }
+    } else if (row.reason !== undefined) {
+      // A probe's own Untestable is the declared-untestable test the probe package emits (declaredUntestableResult);
+      // the removed docs table was a different thing and never produced a result record.
+      results[index] = {
+        featureId: row.id,
+        status: row.status,
+        attempt,
+        criterionBranch: "headless-observable-review",
+        reason: row.reason,
+        tests: [{ id: "declared-untestable", status: "untestable", attempt, reason: row.reason }],
       }
     } else {
       results[index] = {
@@ -153,14 +165,16 @@ function run(name: string, hour: number, rows: Row[], selected?: string[]) {
 }
 
 // capability.0 Supported, capability.1 Unsupported, capability.2 PROBE INVALID (its test recorded a reply failure),
-// capability.3 PROBE CONFLICT (output says Supported, a later interaction run says Unsupported), capability.4 Untestable
-// by review (declared over its PROBE TODO), capability.5 an attempted PROBE TODO whose test recorded the same reply
-// failure, every other capability an untouched PROBE TODO.
+// capability.3 PROBE CONFLICT (output says Supported, a later interaction run says Unsupported), capability.4 the
+// probe's own Untestable verdict, capability.5 an attempted PROBE TODO whose test recorded the same reply failure,
+// every other capability an untouched PROBE TODO.
+const UNTESTABLE_REASON = "no observer reads this back"
 const output = run("output-run", 5, [
   { id: "capability.0", status: "supported", method: "query_reply" },
   { id: "capability.1", status: "unsupported", method: "query_reply" },
   { id: "capability.2", status: "probe-invalid" },
   { id: "capability.3", status: "supported", method: "query_reply" },
+  { id: "capability.4", status: "untestable", reason: UNTESTABLE_REASON },
   { id: "capability.5", status: "probe-todo" },
 ])
 const interaction = run(
@@ -169,22 +183,7 @@ const interaction = run(
   [{ id: "capability.3", status: "unsupported", method: "input_bytes" }],
   ["capability.3"],
 )
-const declared: DeclaredUntestableCell[] = [
-  {
-    kind: "term",
-    id: "kitty",
-    os: "macos",
-    featureId: "capability.4",
-    reason: "the fixture has no observer for it",
-    testableIf: "a probe reads it back",
-    declaredBy: "@dev/2",
-    declaredOn: "2026-11-20",
-    reviewedBy: "@cpo/term",
-    reviewedOn: "2026-11-20",
-    ruling: "fixture",
-  },
-]
-const projection = projectResults([output, interaction], ids, { currentProbeHash: suite.probeHash, declared }, [])
+const projection = projectResults([output, interaction], ids, { currentProbeHash: suite.probeHash }, [])
 const stored = projection.contexts["term:kitty"]!
 const subjects = new Map([["kitty", { routeKey: "kitty", os: "macos", contextKey: "term:kitty", selected: stored }]])
 const published = publicResults(projection, subjects)
@@ -220,8 +219,10 @@ describe("publicResults publishes decided results only (Q4)", () => {
         "untestable",
       ])
     }
-    // A declared cell cites its review, which its reason states.
-    expect(context.featureResults["capability.4"]!.reason).toMatch(/^untestable by review 2026-11-20: /)
+    // An untestable cell now comes from the probe itself: it publishes the status and no review line, so the
+    // probe's own reason stays in the run, where a reader who wants it reads the stored test.
+    expect(context.featureResults["capability.4"]!.status).toBe("untestable")
+    expect(context.featureResults["capability.4"]).not.toHaveProperty("reason")
     expect(Object.keys(context.counts).sort()).toEqual([
       "app-only",
       "differs-by-context",

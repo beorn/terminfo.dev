@@ -62,7 +62,7 @@ export function cellLabel(row: Pick<ReopenedCell, "kind" | "id" | "os" | "featur
 
 /**
  * The one check on a sentence a correction table publishes: it names no seat, hex id or issue number, which stay in
- * the row's `ruling`. Shared by reopened-cells and declared-untestable, so both tables refuse the same words.
+ * the row's `ruling`.
  */
 export function checkPublicText(text: string, where: string, field: string): string {
   if (/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/.test(text)) {

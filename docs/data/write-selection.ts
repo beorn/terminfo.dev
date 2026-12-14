@@ -19,7 +19,6 @@ import {
 } from "./selected-results.ts"
 import { compatibilitySubjects, joinedAppCells, type CurrentResult } from "./current-results.ts"
 import { sameRunEntryHashes, type RunEntryHashes } from "./legacy-entry-hashes.ts"
-import { loadDeclaredUntestable, publicDeclaredReason } from "./declared-untestable.ts"
 import { scoredFeatureIds } from "@terminfo/probe-defs"
 import type { AppCellStatus } from "./app-cells.ts"
 import { rollupTerminalStatuses } from "./release-scope.ts"
@@ -50,7 +49,6 @@ export interface SelectionFileCell {
   /** Present only when the mux-input demotion read this cell (#33665): measured status and the outer run it leaned on. */
   outerAbsent?: SelectedContextCell["outerAbsent"]
   /** Present only when a reviewed declaration made this open cell untestable (@cto 82a54984); counted "by review". */
-  declared?: SelectedContextCell["declared"]
   /**
    * Present only on an untestable cell (#33928): why no route measures it, as stored — the mux-input demotion's reason
    * when that demotion made it untestable, else the run's own result reason. null when the run stored none, so a
@@ -61,7 +59,7 @@ export interface SelectionFileCell {
 
 /** The stored reason an untestable cell gives; never invented. */
 function untestableReason(cell: SelectedContextCell): string | null {
-  const reason = cell.declared ? publicDeclaredReason(cell.declared) : (cell.outerAbsent?.reason ?? cell.result.reason)
+  const reason = cell.outerAbsent?.reason ?? cell.result.reason
   return reason?.trim() ? reason.trim() : null
 }
 
@@ -106,7 +104,6 @@ export function selectionFile(
         ...(cell.supplement && { supplement: cell.supplement }),
         ...(cell.reopened && { reopened: cell.reopened }),
         ...(cell.outerAbsent && { outerAbsent: cell.outerAbsent }),
-        ...(cell.declared && { declared: cell.declared }),
         ...(status === "untestable" && { reason: untestableReason(cell) }),
       })
     }
@@ -391,7 +388,6 @@ export async function runReads(options: {
   const root = resolve(options.content, "..")
   const currentManifest = await derivedSuiteManifest()
   const currentProbeHash = currentManifest.probeHash
-  const declared = loadDeclaredUntestable(options.content)
   const out: Record<string, RunRead> = {}
   for (const run of options.runs) {
     if (run.drafts.length === 0) throw new Error(`${run.name}: --run-reads names a run with no drafts`)
@@ -411,12 +407,6 @@ export async function runReads(options: {
         currentProbeHash,
         currentManifest,
         workingRuns: reads.map((read) => read.run),
-        // A declared row must match a cell in the projection, so only the rows for the subjects this run measured apply.
-        declared: declared.filter((row) =>
-          reads.some(
-            ({ run: { subject } }) => subject.kind === row.kind && subject.id === row.id && subject.os === row.os,
-          ),
-        ),
         log: (line) => console.error(line),
       },
       [],

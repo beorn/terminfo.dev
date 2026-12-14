@@ -152,7 +152,6 @@ it("publishes API documents without the site's derived differs bucket", () => {
 })
 
 describe("consumer selection", () => {
-
   /**
    * The freshness cases' content: an unverified current kitty capture and a nonempty selected lib run beside a copy
    * of the site-file script. Each case builds its own, because the inventory case writes the site-file lock.
@@ -360,7 +359,6 @@ describe("consumer selection", () => {
     }
   })
 
-
   // Exercises the site, the generator and the projection together; a correctness check, not a latency one.
   it("resolves every v3 run reference to a digest-verified run document", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-api-run-parity-"))
@@ -518,8 +516,6 @@ describe("consumer selection", () => {
         (line) =>
           !placedForProbeChange.test(line) &&
           !/^kept \S+ \S+ \S+ refused \S+ from \S+ streak \d+( needs its own issue)?$/.test(line) &&
-          // A row a review declared untestable (content/declared-untestable.json, #34803) is logged by design (#35123).
-          !/^declared untestable by review: \S+ \(row \S+\)$/.test(line) &&
           // A verdict whose criterion was tightened stops publishing and says so by design (selected-results.ts,
           // tightenedSupersedes; @dev/18 f47282f1: terminal-app OSC 113/114/117 from run 1c4e73d9).
           !/^superseded \S+ \S+: \S+ under suite [0-9a-f]{12} no longer publishes; the criterion changed and run [0-9a-f]{8} did not decide it$/.test(

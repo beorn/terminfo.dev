@@ -23,12 +23,6 @@ import {
   type ContextSupplement,
 } from "./context-supplements.ts"
 import { cellLabel, loadReopenedCells, type ReopenedCell, type ReopenedMarker } from "./reopened-cells.ts"
-import {
-  REMOVE_DECLARED_ROW,
-  loadDeclaredUntestable,
-  type DeclaredMarker,
-  type DeclaredUntestableCell,
-} from "./declared-untestable.ts"
 import { applyDerived, DERIVED_ROWS, type DerivedMarker, type DerivedRow } from "./derived-cells.ts"
 import { applyAppOnly, catalogAppOnly } from "./app-only-cells.ts"
 import { APP_ONLY } from "./app-cells.ts"
@@ -531,11 +525,6 @@ export interface SelectedContextCell {
    */
   reopened?: ReopenedMarker
   /**
-   * Set only when a declared-untestable row (declared-untestable.ts, @cto 82a54984) read this open cell: the feature
-   * result reads untestable by review, while `result`, `run` and `origin` stay the original. Never a grade.
-   */
-  declared?: DeclaredMarker
-  /**
    * Set only when a declared pair (derived-cells.ts, #33019) read this cell from a decided-Unsupported parent in the
    * same context: the feature result reads unsupported, while `result`, `run` and `origin` stay the child's own.
    */
@@ -773,8 +762,6 @@ export function projectResults(
     log?: (line: string) => void
     /** Cells whose grade a ruling withdrew (content/reopened-cells.json); loadSelectedResults always passes them. */
     reopened?: readonly ReopenedCell[]
-    /** Open cells reviewed as untestable (content/declared-untestable.json); loadSelectedResults always passes them. */
-    declared?: readonly DeclaredUntestableCell[]
     /** Declared derived rows; absent means the one table, DERIVED_ROWS (#33019, #38772). */
     derived?: readonly DerivedRow[]
     /** App only rows (#38772); absent means the catalogue's own declarations, content/features.json `appOnly`. */
@@ -943,7 +930,6 @@ export function projectResults(
       supplements,
       policy.reopened ?? [],
       policy.derived ?? DERIVED_ROWS,
-      policy.declared ?? [],
       policy.onProgress,
       policy.appOnly ?? catalogAppOnly(),
       policy.entryHashes,
@@ -1092,61 +1078,6 @@ function applySuperseded(
   return said
 }
 
-/**
- * Read the declared-untestable rows into one context's cells (@cto 82a54984 (c), b0d3cd4e). A row covers every context
- * of its app on its OS. Its cell must read PROBE TODO: then the feature result reads untestable with the row's words,
- * and result, run and origin stay. A measured cell, a probe's own Untestable, a probe defect (PROBE INVALID, PROBE
- * CONFLICT), a reopened cell or a missing cell throws naming the row: a measured result always beats a declaration.
- * A row with replacesInvalid (#33774, @cto b8b75cbc) reads only cells measured by its named runs, which must read PROBE
- * INVALID at its exact version; another run's cell is not the row's and keeps its own reading (the context join lets
- * one decided context win), so a rerun leaves the row matching nothing and the unmatched check throws: re-tested.
- */
-function applyDeclared(
-  contextKey: string,
-  cells: Record<string, SelectedContextCell>,
-  subject: ProbeSubject | undefined,
-  rows: readonly DeclaredUntestableCell[],
-  applied: Set<DeclaredUntestableCell>,
-  log?: (line: string) => void,
-): void {
-  if (!subject) return
-  for (const row of rows) {
-    if (row.kind !== subject.kind || row.id !== subject.id || row.os !== subject.os) continue
-    const cell = cells[row.featureId]
-    const featureResult = cell?.featureResult
-    const status = cell?.reopened ? "reopened" : (featureResult?.status ?? "missing")
-    const replaces = row.replacesInvalid
-    if (replaces && cell && !replaces.runs.includes(cell.run.runId)) continue
-    if (replaces && cell && featureResult && status === "probe-todo") {
-      throw new Error(
-        `Declared-untestable cell ${cellLabel(row)} reads probe-todo in ${contextKey} (run ${cell.run.runId}), but the row ` +
-          "replaces PROBE INVALID, so a TODO cell takes a plain row: drop replacesInvalid",
-      )
-    }
-    if (replaces && cell && featureResult && status === "probe-invalid") {
-      if (cell.run.subject.version !== replaces.version) {
-        throw new Error(
-          `Declared-untestable cell ${cellLabel(row)} reads probe-invalid in ${contextKey} (run ${cell.run.runId}, version ` +
-            `${cell.run.subject.version}); the row replaces PROBE INVALID only at version ${replaces.version}: ${REMOVE_DECLARED_ROW}`,
-        )
-      }
-    } else if (!cell || !featureResult || status !== "probe-todo") {
-      throw new Error(
-        `Declared-untestable cell ${cellLabel(row)} reads ${status} in ${contextKey}${
-          cell ? ` (run ${cell.run.runId})` : ""
-        }; a probe result beats a declaration, so ${REMOVE_DECLARED_ROW}`,
-      )
-    }
-    cells[row.featureId] = {
-      ...cell,
-      featureResult: { ...featureResult, status: "untestable", strength: null },
-      declared: { reason: row.reason, testableIf: row.testableIf, reviewedOn: row.reviewedOn },
-    }
-    applied.add(row)
-    log?.(`declared untestable by review: ${contextKey}/${row.featureId} (row ${cellLabel(row)})`)
-  }
-}
-
 /** One composition within projectResults; all immutable public run objects remain separate. */
 function compareContextAttempts(
   a: Pick<SelectedContextAttempt, "runId" | "attempt">,
@@ -1203,7 +1134,6 @@ function composeContextSummaries(
   supplements: readonly SupplementInput[] = [],
   reopened: readonly ReopenedCell[] = [],
   derivedPairs: readonly DerivedRow[] = DERIVED_ROWS,
-  declared: readonly DeclaredUntestableCell[] = [],
   onProgress?: (completed: number, total: number) => void,
   appOnlyRows: ReadonlyMap<string, AppOnlyDeclaration> = catalogAppOnly(),
   entryHashes?: (suiteId: string, runId: string) => Readonly<Record<string, string>> | undefined,
@@ -1211,7 +1141,6 @@ function composeContextSummaries(
   collectorRuntimeTarget?: CollectorRuntimeTarget,
 ): Record<string, SelectedContextSummary> {
   const reopenedApplied = new Set<ReopenedCell>()
-  const declaredApplied = new Set<DeclaredUntestableCell>()
   const runsById = new Map<string, ProjectionRun>()
   for (const run of [...acceptedRuns, ...workingRuns]) {
     // A pass may cite its original draft and its sealed admitted snapshot: one run, different
@@ -1493,8 +1422,6 @@ function composeContextSummaries(
     // #39007 (@cpo/term 2026-11-27): an attempt that ran the row and did not decide it supersedes a verdict graded
     // under a criterion this build has since tightened. Runs after reopening so a withdrawn grade is not superseded.
     for (const line of applySuperseded(cells, attempts, candidates, entryHashes)) log?.(line)
-    // After reopening, so a reopened cell refuses a declaration; before derivation, so a declared parent derives nothing.
-    applyDeclared(contextKey, cells, candidates[0]?.subject, declared, declaredApplied, log)
     // Before derivation, so a held child can still read its parent's refusal (#33034, @cto edab7573).
     applyHeld(cells, HELD_NEGATIVES, heldWitnesses)
     // After reopening and holding, before derivation, so a demoted parent derives nothing (#33665, @cto fccc41a9).
@@ -1528,7 +1455,6 @@ function composeContextSummaries(
           ? APP_ONLY
           : (cells[featureId]?.featureResult?.status ?? cells[featureId]?.result.status ?? "probe-todo"),
         ...(cells[featureId]?.derived && { derived: cells[featureId]?.derived }),
-        ...(cells[featureId]?.declared && { declared: cells[featureId]?.declared }),
       })),
       viewIds,
     )
@@ -1567,18 +1493,6 @@ function composeContextSummaries(
       `${unmatched.length} reopened row(s) match no context cell graded as withdrawn; delete or re-confirm: ${unmatched
         .map((row) => `${cellLabel(row)} (${row.graded})`)
         .join(", ")}`,
-    )
-  }
-  const undeclared = declared.filter((row) => !declaredApplied.has(row))
-  if (undeclared.length > 0) {
-    throw new Error(
-      `${undeclared.length} declared-untestable row(s) match no context cell: ${undeclared
-        .map((row) =>
-          row.replacesInvalid
-            ? `${cellLabel(row)} (no cell from runs ${row.replacesInvalid.runs.join(", ")} any more: a newer run re-tests it)`
-            : cellLabel(row),
-        )
-        .join(", ")}; ${REMOVE_DECLARED_ROW}`,
     )
   }
   return summaries
@@ -1791,7 +1705,6 @@ export interface ProjectionInputs {
   catalog: string[]
   textSnapshots: Map<string, Uint8Array>
   reopened: ReturnType<typeof loadReopenedCells>
-  declared: ReturnType<typeof loadDeclaredUntestable>
   entryHashes: ReturnType<typeof cellEntryHashes>
   exclusions: ReturnType<typeof loadArchivedExclusions>
 }
@@ -1866,7 +1779,6 @@ export function loadProjectionInputs(
     catalog,
     textSnapshots,
     reopened: loadReopenedCells(contentDir, features),
-    declared: loadDeclaredUntestable(contentDir),
     entryHashes: cellEntryHashes(suiteEntryHashes(contentDir), new Map()),
     exclusions: loadArchivedExclusions(contentDir),
   }

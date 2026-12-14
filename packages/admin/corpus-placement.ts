@@ -788,7 +788,7 @@ export interface PreparedRun {
 
 /**
  * The largest run file placement writes (#39385). GitHub refuses any pushed file over 100 MiB, and before this check
- * a 103 MiB tmux run passed place, the dry run and check:merge and failed only at the component push. The margin
+ * a 103 MiB tmux run passed place and the dry run and failed only at the component push. The margin
  * leaves room for the corpus copy to match the source byte for byte.
  */
 export const RUN_FILE_MAX_BYTES = 95 * 1024 * 1024

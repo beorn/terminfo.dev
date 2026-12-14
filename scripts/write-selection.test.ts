@@ -339,7 +339,6 @@ test("writeSelection builds when one working run is read twice through reordered
     }
     writeFileSync(join(content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
     writeFileSync(join(content, "reopened-cells.json"), JSON.stringify({ rows: [] }))
-    writeFileSync(join(content, "declared-untestable.json"), JSON.stringify({ rows: [] }))
     writeFileSync(join(content, "legacy-entry-hashes.json"), JSON.stringify({}))
     for (const dir of ["probes-apps", "probes-libs", "probes-mux", "suites"]) {
       mkdirSync(join(content, dir))

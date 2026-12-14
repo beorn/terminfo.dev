@@ -23,7 +23,6 @@ import {
 } from "./app-cells.ts"
 import type { FeatureResult, RollupCounts } from "./release-scope.ts"
 import { publicReopenedReason } from "./reopened-cells.ts"
-import { publicDeclaredReason } from "./declared-untestable.ts"
 import {
   publicDerivedReason,
   type DerivedMarker,
@@ -263,7 +262,6 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       /** Present only when a mux input row was demoted because its outer terminal also read Unsupported (#33665, #39484). */
       outerAbsent?: OuterAbsentMarker
       /** Present only when a reviewed declaration made this open cell untestable (@cto 82a54984); `reason` says so. */
-      declared?: SelectedContextCell["declared"]
       /**
        * Present only on a library cell whose row declares App only (#38772): `status` reads app-only and `reason`
        * says why; the stored result it cites stays as measured.
@@ -443,7 +441,7 @@ function decidedSummary(summary: PublicContextSummary): PublicContextSummary {
  */
 function checkCitations(where: string, summary: PublicContextSummary, documents: PublicDocuments): void {
   for (const [id, cell] of Object.entries(summary.featureResults)) {
-    if (cell.declared || cell.appOnly) continue
+    if (cell.appOnly) continue
     const receipt = summary.sources[cell.origin.runId]?.trace
     const document = receipt ? documents.get(receipt.url)?.document : undefined
     const entry =
@@ -515,7 +513,7 @@ export function publicResults(
       ...metadata
     } = version
     const screen = screenGeometry(version.screenRecord)
-    // Every result is mapped, so a decided cell built on an undecided reading (a derived or declared cell) still
+    // Every result is mapped, so a decided cell built on an undecided reading (a derived cell) still
     // finds its original here; `publishedVersion` leaves the undecided ones out of every published document.
     const mappedResults = results.map(mapResult)
     const mapped: PublicVersion = {
@@ -590,7 +588,6 @@ export function publicResults(
                 },
                 reason: publicOuterAbsentReason(cell.outerAbsent),
               }),
-              ...(cell.declared && { declared: cell.declared, reason: publicDeclaredReason(cell.declared) }),
               ...(cell.appOnly && {
                 status: APP_ONLY,
                 appOnly: cell.appOnly,
