@@ -5,6 +5,7 @@
  * @consumer docs/data/evidence-messages.ts, read through currentTrace, readCellTrace and describeTracePanes (the
  *   evidence pane of a card)
  * @reach fs-walk vendor/terminfo.dev/content/probes-apps/*.json vendor/terminfo.dev/content/probes-libs/*.json vendor/terminfo.dev/content/probes-mux/screen-5.0.2-linux-0e8cba22ab70bee4199764afc304b87a.json
+ * @reach fs-read vendor/terminfo.dev/content/artifacts/**
  * @testonly none
  *
  * #37341: every served Unsupported card words its evidence in one or two plain sentences built from the
@@ -19,6 +20,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
+import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes } from "../docs/data/crop-png.ts"
 import {
   evidenceFacts,
   evidenceSentences,
@@ -28,7 +30,7 @@ import {
 } from "../docs/data/evidence-messages.ts"
 import { describeTracePanes, readCellTrace } from "../docs/data/evidence-reader.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
-import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
+import { createArtifactReader, type CurrentSelectedVersion } from "../docs/data/selected-results.ts"
 
 const CONTENT = join(import.meta.dirname, "../content")
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
@@ -819,5 +821,123 @@ describe("Screen reverse video read from the outer record (#33630)", () => {
     expect(() => evidenceFacts(stored)).toThrow(
       /reverse-video outer read without its findings and the pixel outcome|no declared reading/,
     )
+  })
+})
+
+// #42631: the consumer-selection parity speedup (603c72065 / a4876105f) stopped rebuilding every stored trace twice in
+// one test run by memoizing traceMemo. Prove directly that rebuilding a real stored run's trace twice from scratch
+// (without traceMemo, across app pixels, app text-snapshots, headless lib, and mux) yields identical trace bytes,
+// digest, and capture map, that memoization matches a fresh rebuild, and that uncached PNG cropping is deterministic.
+describe("rebuilding a trace twice gives identical bytes (#42631)", () => {
+  function storedRunForTrace(dir: string, runId: string, options?: { memoize?: boolean }) {
+    const name = readdirSync(join(CONTENT, dir)).find((file) => file.endsWith(`-${runId}.json`))
+    if (!name) throw new Error(`no stored run ${runId} in content/${dir}`)
+    const runPath = join(CONTENT, dir, name)
+    const bytes = readFileSync(runPath, "utf8")
+    const raw = JSON.parse(bytes) as RawRecord
+    let rawReads = 0
+    const readArtifact = createArtifactReader(CONTENT, runPath, "screenshot")
+    const readTextArtifact = createArtifactReader(CONTENT, runPath, "text-snapshot")
+    const version = {
+      schemaVersion: 4,
+      source: raw.source,
+      runId: raw.runId,
+      sha256: hash(bytes),
+      subject: raw.subject,
+      measuredAt: raw.measuredAt,
+      sourceRevision: raw.sourceRevision,
+      results: raw.results,
+      readRaw: () => {
+        rawReads += 1
+        return runTraceFacts(raw)
+      },
+      readArtifact,
+      readTextArtifact,
+      ...(options?.memoize ? { traceMemo: {} } : {}),
+    } as unknown as CurrentSelectedVersion
+    return { raw, version, readArtifact, rawReads: () => rawReads }
+  }
+
+  test.each([
+    ["app with pixel captures", "probes-apps", KITTY, true],
+    ["app with text-cell and pixel captures", "probes-apps", TERMINAL_APP, true],
+    ["headless library", "probes-libs", ALACRITTY_LIB, false],
+    ["multiplexer with outer/history and pixel captures", "probes-mux", "0e8cba22ab70bee4199764afc304b87a", true],
+  ] as const)(
+    "%s (%s %s): two independent un-memoized rebuilds emit identical bytes",
+    (_label, dir, runId, hasCaptures) => {
+      const firstInput = storedRunForTrace(dir, runId)
+      const secondInput = storedRunForTrace(dir, runId)
+      const first = currentTrace(firstInput.version)
+      const second = currentTrace(secondInput.version)
+      expect(first).toBeDefined()
+      expect(second).toBeDefined()
+      expect(firstInput.rawReads()).toBe(1)
+      expect(secondInput.rawReads()).toBe(1)
+      expect(second).not.toBe(first)
+      expect(second!.document).not.toBe(first!.document)
+      expect(second!.bytes).toBe(first!.bytes)
+      expect(second!.sha256).toBe(first!.sha256)
+      expect(second!.url).toBe(first!.url)
+      expect(hash(first!.bytes)).toBe(first!.sha256)
+      expect([...second!.captures.entries()]).toEqual([...first!.captures.entries()])
+      if (hasCaptures) expect(first!.captures.size).toBeGreaterThan(0)
+    },
+  )
+
+  test("memoized trace matches a fresh un-memoized rebuild, and cold PNG cropping is byte-deterministic", () => {
+    const memoizedInput = storedRunForTrace("probes-apps", KITTY, { memoize: true })
+    const memoFirst = currentTrace(memoizedInput.version)
+    const memoSecond = currentTrace(memoizedInput.version)
+    expect(memoFirst).toBeDefined()
+    expect(memoSecond).toBe(memoFirst)
+    expect(memoizedInput.rawReads()).toBe(1)
+
+    const freshInput = storedRunForTrace("probes-apps", KITTY)
+    const fresh = currentTrace(freshInput.version)
+    expect(fresh).toBeDefined()
+    expect(fresh).not.toBe(memoFirst)
+    expect(fresh!.bytes).toBe(memoFirst!.bytes)
+    expect(fresh!.sha256).toBe(memoFirst!.sha256)
+    expect(fresh!.url).toBe(memoFirst!.url)
+    expect([...fresh!.captures.entries()]).toEqual([...memoFirst!.captures.entries()])
+
+    // Bypass cachedCropPng's disk cache so PNG decode -> crop -> deflate encoding is proven deterministic twice.
+    const pixelResult = freshInput.raw.results.find((entry) => entry.featureId === "sgr.overline") as
+      | {
+          frames?: Array<{
+            kind?: string
+            role?: string
+            ref: string
+            regionRectangle?: { x: number; y: number; width: number; height: number }
+            cellCrop?: {
+              origin: { x: number; y: number }
+              cell: { width: number; height: number }
+              grid: { columns: number; rows: number }
+            }
+          }>
+        }
+      | undefined
+    const target = pixelResult?.frames?.find(
+      (frame) => frame.kind === "pixels" && frame.role === "target" && frame.regionRectangle && frame.cellCrop?.grid,
+    )
+    if (!target?.regionRectangle || !target.cellCrop?.grid) {
+      throw new Error(`Missing calibrated pixel target frame for sgr.overline in ${KITTY}`)
+    }
+    const rawPng = freshInput.readArtifact(target.ref)
+    const gridCrop = {
+      origin: target.cellCrop.origin,
+      cell: target.cellCrop.cell,
+      grid: target.cellCrop.grid,
+    }
+    const cellCropA = cropReadCellsFromDecoded(decodePngBytes(rawPng), target.regionRectangle, gridCrop)
+    const cellCropB = cropReadCellsFromDecoded(decodePngBytes(rawPng), target.regionRectangle, gridCrop)
+    expect(cellCropB.sha256).toBe(cellCropA.sha256)
+    expect(Buffer.compare(cellCropB.png, cellCropA.png)).toBe(0)
+
+    const fullCropA = cropTerminalGridFromDecoded(decodePngBytes(rawPng), gridCrop)
+    const fullCropB = cropTerminalGridFromDecoded(decodePngBytes(rawPng), gridCrop)
+    expect(fullCropB.sha256).toBe(fullCropA.sha256)
+    expect(Buffer.compare(fullCropB.png, fullCropA.png)).toBe(0)
   })
 })
