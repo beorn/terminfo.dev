@@ -1349,10 +1349,14 @@ describe("WezTerm cli-process arm", () => {
     )
     const [binary, args] = vi.mocked(spawn).mock.calls[0]!
     expect(captureTerminalAppReceipt).toHaveBeenCalledWith(ownedWindow, 555, "2.15", [binary, ...args!])
-    expect(writeFileSync).toHaveBeenCalledWith("/private/run/wezterm-private-run.lua", "return {}\n", {
-      flag: "wx",
-      mode: 0o600,
-    })
+    expect(writeFileSync).toHaveBeenCalledWith(
+      "/private/run/wezterm-private-run.lua",
+      "return { enable_kitty_keyboard = true }\n",
+      {
+        flag: "wx",
+        mode: 0o600,
+      },
+    )
     expect(runScopedMarker).toHaveBeenCalledWith({
       appName: "WezTerm",
       runId: "private-run",

@@ -499,7 +499,9 @@ const APPS: AppDef[] = [
       markerFlag: "--config-file",
       markerValue: weztermConfigPath,
       prepare: (_run, markerValue) => {
-        writeFileSync(markerValue, "return {}\n", { flag: "wx", mode: 0o600 })
+        // WezTerm ships the kitty keyboard protocol off by default; the app arm must run it on to
+        // measure what the protocol can do. The published row carries the "off by default" note.
+        writeFileSync(markerValue, "return { enable_kitty_keyboard = true }\n", { flag: "wx", mode: 0o600 })
       },
       args: (script, markerValue) => [
         "--config-file",
