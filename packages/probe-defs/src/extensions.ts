@@ -5048,6 +5048,7 @@ function liveClipboardNotTested(refusal?: string): ProbeCallbackResult {
   return {
     pass: false,
     note,
+    hostGap: "no-clipboard-fixture" as const,
     tests: [{ id: "criterion", status: "probe-todo", reason: note }],
   }
 }
@@ -5223,7 +5224,12 @@ function clipboardQueryResult(
 async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "777"): Promise<ProbeCallbackResult> {
   if (!ctx.withNotificationObserver) {
     const note = `No owned desktop notification observer for OSC ${selector}`
-    return { pass: false, note, tests: [{ id: "criterion", status: "probe-todo", reason: note }] }
+    return {
+      pass: false,
+      note,
+      hostGap: "no-notification-observer" as const,
+      tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+    }
   }
   type NotificationFixtureArg = Parameters<Parameters<NonNullable<TermProbeSource["withNotificationObserver"]>>[0]>[0]
   let capturedFixture: NotificationFixtureArg | undefined
@@ -5942,7 +5948,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {
-    return notTestedResult(NO_INPUT_ROUTE, { input: false })
+    return notTestedResult(NO_INPUT_ROUTE, { input: false }, "no-owned-input-route")
   }
   if (!ctx.withClipboardFixture) return notTestedResult("owned disposable clipboard paste", { clipboard: false })
   return ctx.withClipboardFixture(async (fixture) => {

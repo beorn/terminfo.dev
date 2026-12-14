@@ -2654,6 +2654,7 @@ async function runProbeBatchInRun(
         tests: callbackTests,
         rawReplyRef: probe.id,
         criterionBranch,
+        hostGap: result.hostGap,
         ...(wallFired ? { harnessOutcome: "probe-exceeded" as const } : {}),
       }
       const recorded = recordExecutedProbe(recordInput)

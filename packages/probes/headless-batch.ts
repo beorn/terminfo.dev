@@ -41,6 +41,7 @@ import type {
   ProbeAssertion,
   ProbeDefinition,
   ProbeCallbackResult,
+  HostGap,
   TerminalQueryOutcome,
   LibProbeSource,
   UngradedDiagnostic,
@@ -781,6 +782,7 @@ export function sealLibRow(
   attempt: { scope: "probe"; startedAt: string },
   tests: ProbeCallbackResult["tests"],
   criterionBranch: string | undefined,
+  hostGap?: HostGap,
 ): ProbeResult {
   const recorded = recordExecutedProbe({
     featureId,
@@ -790,6 +792,7 @@ export function sealLibRow(
     coverage: batch.notTested.find((entry) => entry.featureId === featureId),
     assertions: batch.assertions,
     tests,
+    ...(hostGap !== undefined && { hostGap }),
     ...(Object.hasOwn(batch.rawReplies, featureId) ? { rawReplyRef: featureId } : {}),
     criterionBranch,
   })
@@ -820,6 +823,7 @@ export function gradeLibRow(input: {
   }
   let tests: ProbeCallbackResult["tests"]
   let criterionBranch: string | undefined
+  let hostGap: HostGap | undefined
   try {
     const callback = withReplyFailureEvidence(probe.id, input.result, {
       producer: "headless",
@@ -827,6 +831,7 @@ export function gradeLibRow(input: {
     })
     tests = callback.tests
     criterionBranch = callback.criterionBranch
+    hostGap = callback.hostGap
     recordResult(batch, probe, callback, input.declared)
   } catch (error) {
     batch.ungradedDiagnostics[probe.id] = {
@@ -835,7 +840,7 @@ export function gradeLibRow(input: {
       message: errorMessage(error),
     }
   }
-  return sealLibRow(batch, probe.id, input.attempt, tests, criterionBranch)
+  return sealLibRow(batch, probe.id, input.attempt, tests, criterionBranch, hostGap)
 }
 
 /**
@@ -937,6 +942,7 @@ async function collectPass(
     onCheckpoint?.(batch)
     let callbackTests: ProbeCallbackResult["tests"]
     let criterionBranch: string | undefined
+    let callbackHostGap: HostGap | undefined
     let hostRecord: { runId: string; captures: HostQueryCapture[]; causes: RetainedHostRecipeCause[] } | undefined
     const queryFacts: QueryFact[] = []
     let retainedCaptures: HostQueryCapture[] = []
@@ -1113,6 +1119,7 @@ async function collectPass(
             late,
           })
           callbackTests = pending.tests
+          callbackHostGap = pending.hostGap
           recordResult(batch, probe, pending, declaredAssertionTypes)
           continue
         }
@@ -1136,6 +1143,7 @@ async function collectPass(
       const graded = unreproduced.silent ? harnessIncompleteResult(backendName, unreproduced, callback) : callback
       callbackTests = graded.tests
       criterionBranch = graded.criterionBranch
+      callbackHostGap = graded.hostGap
       recordResult(batch, probe, graded, declaredAssertionTypes)
     } catch (error) {
       const message = `headless ${backendName} probe ${probe.id}: ${errorMessage(error)}`
@@ -1164,7 +1172,7 @@ async function collectPass(
           )
         }
       }
-      const result = sealLibRow(batch, probe.id, attempt, callbackTests, criterionBranch)
+      const result = sealLibRow(batch, probe.id, attempt, callbackTests, criterionBranch, callbackHostGap)
       const index = batch.results.findIndex((entry) => entry.featureId === probe.id)
       if (index < 0) throw new Error(`Headless callback ${probe.id} is outside the initialized catalogue`)
       batch.results[index] = result

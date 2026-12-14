@@ -13,7 +13,7 @@ import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
-import { evidenceStatus, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
+import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
@@ -172,6 +172,24 @@ const showJoinedGrades = computed(
     (joined.value?.status === DIFFERS_BY_CONTEXT || (joined.value?.from.length ?? 0) > 1),
 )
 const shortLabel = computed(() => status.value.text)
+
+// #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
+const carriedAttempt = computed(() =>
+  props.cell && "refusedAttempt" in props.cell ? props.cell.refusedAttempt : undefined,
+)
+const carriedNote = computed(() => {
+  const gap = carriedAttempt.value?.hostGap
+  if (!gap) return undefined
+  const run = sourceRun.value
+  const measured = [
+    run ? displayVersion(run.subject.version) : undefined,
+    run?.subject.os ? displayOs(run.subject.os) : undefined,
+    run?.measuredAt ? displayMeasuredDate(run.measuredAt) : undefined,
+  ]
+    .filter(Boolean)
+    .join(", ")
+  return `${status.value.text}, last measured${measured ? ` on ${measured}` : ""}. A newer attempt was refused: ${HOST_GAP_WORDS[gap]}.`
+})
 
 const legacyStatusWords = /\b(?:inconclusive|conclusive|conclusively|untested)\b|\bnot[ -]tested\b/i
 function readerSafeExplanation(value?: string): string | undefined {
@@ -749,6 +767,8 @@ onBeforeUnmount(() => {
       >
       <span v-for="detail in who.details" :key="detail">· {{ detail }}</span>
     </div>
+
+    <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 
     <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
       {{ evidenceError || cardModel.closing }}

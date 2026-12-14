@@ -12,6 +12,7 @@ import {
   type HostRecipeName,
   PROBE_STATUSES,
   isHarnessOutcome,
+  isHostGap,
   parseSourceAnswerKey,
   initializeRunDraft,
   recordCollectorSelection,
@@ -1264,6 +1265,7 @@ export function parseProbeResults(
         "host",
         "assertionType",
         "harnessOutcome",
+        "hostGap",
       ],
       path,
       `${featureId} result`,
@@ -1273,6 +1275,9 @@ export function parseProbeResults(
     }
     if (item.harnessOutcome !== undefined && !isHarnessOutcome(item.harnessOutcome)) {
       fail(path, `invalid harness outcome for ${featureId}`)
+    }
+    if (item.hostGap !== undefined && !isHostGap(item.hostGap)) {
+      fail(path, `invalid host gap for ${featureId}`)
     }
     if (!Array.isArray(item.tests)) fail(path, `${featureId} requires its explicit test set`)
     const testIds = new Set<string>()

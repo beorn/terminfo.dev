@@ -7,7 +7,7 @@
  *
  * #37631: one short message template per evidence kind for default result cards.
  */
-import type { FeatureResultStatus } from "../../../packages/probe-defs/src/types.ts"
+import type { FeatureResultStatus, HostGap } from "../../../packages/probe-defs/src/types.ts"
 import { APP_ONLY, DIFFERS_BY_CONTEXT } from "../../data/app-cells.ts"
 import { categoryMark } from "../../data/result-categories.ts"
 
@@ -67,6 +67,18 @@ export function evidenceStatus(
 /** The words a table cell prints for a status: the badge text, or the hover words of a blank. */
 export function evidenceStatusWords(status: EvidenceStatus): string {
   return status.text || (status.title ?? "")
+}
+
+/**
+ * #45070 (@cto d54497f6): how a carried cell names the refusal that let its decided verdict stand. One sentence per
+ * typed code, so the cause is always stated and never inferred from probe text.
+ */
+export const HOST_GAP_WORDS: Readonly<Record<HostGap, string>> = {
+  "no-owned-input-route": "this host has no owned input route for the probe",
+  "pointer-not-qualified": "this host's pointer route is not qualified yet",
+  "no-clipboard-fixture": "this host had no owned clipboard fixture",
+  "no-notification-observer": "this host had no owned notification observer",
+  "capture-window": "our capture window filled before the probe finished",
 }
 
 /** Closed set of public card evidence kinds (one short template each, #37631). */

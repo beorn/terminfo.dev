@@ -2332,28 +2332,29 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
       featureId
     ]
   const overrun = { reason: "Probe exceeded 45000ms after 24 captures", harnessOutcome: "probe-exceeded" as const }
+  const noRoute = { reason: NO_INPUT_ROUTE, hostGap: "no-owned-input-route" as const }
   const timing = (captures: number, medianGapMs: number) => ({
     [ROW_TIMING_KEY]: rowTimingReply(new Map([[featureId, { wallMs: 45_000, captures, medianGapMs, lastAtMs: 0 }]])),
   })
 
   it("no input route holds the decided cell across a moved suite and names the limit publicly", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
-    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa"))
+    const latest = limitRun(noRoute, digests("aaaaaaaaaaaaaaaa"))
     const cell = cellOf(prior, latest)
     expect(cell?.origin.runId).toBe(prior.runId)
     expect(cell?.result.status).toBe("supported")
     expect(cell?.refusedAttempt).toMatchObject({
       runId: "limit-run",
-      harnessOutcome: "never-started",
-      instrumentLimit: "no-input-route",
+      hostGap: "no-owned-input-route",
     })
+    expect(cell?.refusedAttempt?.harnessOutcome).toBeUndefined()
   })
 
   it("a capture-bound overrun holds; one whose captures stopped short, or with no timing record, is a real result", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
     const held = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1850) }))
     expect(held?.origin.runId).toBe(prior.runId)
-    expect(held?.refusedAttempt?.instrumentLimit).toBe("capture-bound")
+    expect(held?.refusedAttempt?.hostGap).toBe("capture-window")
     // 24 x 1600 = 38.4 s is under 90% of 45 s: the captures do not account for the wall.
     const short = cellOf(prior, limitRun(overrun, { ...digests("aaaaaaaaaaaaaaaa"), ...timing(24, 1600) }))
     expect(short?.origin.runId).toBe("limit-run")
@@ -2364,21 +2365,18 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
 
   it("a cell whose own probe changed reads unmeasured, and so does a run without digests", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
-    const changed = cellOf(prior, limitRun({ reason: NO_INPUT_ROUTE }, digests("bbbbbbbbbbbbbbbb")))
+    const changed = cellOf(prior, limitRun(noRoute, digests("bbbbbbbbbbbbbbbb")))
     expect(changed?.origin.runId).toBe("limit-run")
     expect(changed?.result.status).toBe("probe-todo")
     expect(changed?.refusedAttempt).toBeUndefined()
-    const undigested = cellOf(supportedBaseline(), limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa")))
+    const undigested = cellOf(supportedBaseline(), limitRun(noRoute, digests("aaaaaaaaaaaaaaaa")))
     expect(undigested?.origin.runId).toBe("limit-run")
   })
 
   it("refuses a present but malformed harness record by name instead of reading it as empty", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
     expect(() => {
-      const latest = limitRun(
-        { reason: NO_INPUT_ROUTE },
-        { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) },
-      )
+      const latest = limitRun(noRoute, { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 4, digests: {} }) })
       return cellOf(prior, latest)
     }).toThrow(/collector\.probeDigests: has v 4, this reader reads v 1, 2, 3/)
   })
@@ -2386,7 +2384,7 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
   it("holds on the own-definition digest and lists a hold whose shared helpers changed (@cto 997e1fcc)", () => {
     const prior = baselineWith(digests("aaaaaaaaaaaaaaaa", "cccccccccccccccc"))
     const lines: string[] = []
-    const latest = limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa", "dddddddddddddddd"))
+    const latest = limitRun(noRoute, digests("aaaaaaaaaaaaaaaa", "dddddddddddddddd"))
     const cell = projectResults(
       [prior, latest],
       ids,
@@ -2398,24 +2396,21 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
       `held across helper change kitty ${featureId} closure cccccccccccccccc at ${prior.sourceRevision} -> dddddddddddddddd at ${latest.sourceRevision}`,
     ])
     // A native graph is a different closure algorithm, not proof that a shared helper changed.
-    const native = limitRun(
-      { reason: NO_INPUT_ROUTE },
-      {
-        [PROBE_DIGESTS_KEY]: probeDigestsReply(
-          new Map([
-            [
-              featureId,
-              {
-                own: "aaaaaaaaaaaaaaaa",
-                closure: "d".repeat(64),
-                closureVersion: 2,
-                execution: "e".repeat(64),
-              },
-            ],
-          ]),
-        ),
-      },
-    )
+    const native = limitRun(noRoute, {
+      [PROBE_DIGESTS_KEY]: probeDigestsReply(
+        new Map([
+          [
+            featureId,
+            {
+              own: "aaaaaaaaaaaaaaaa",
+              closure: "d".repeat(64),
+              closureVersion: 2,
+              execution: "e".repeat(64),
+            },
+          ],
+        ]),
+      ),
+    })
     lines.length = 0
     const held = projectResults(
       [prior, native],
@@ -2430,6 +2425,60 @@ describe("#39690 an instrument-limit outcome holds the prior decided cell only w
     ])
     // A v1 record (closure only) carries no own digest: it holds nothing.
     const v1 = { [PROBE_DIGESTS_KEY]: JSON.stringify({ v: 1, digests: { [featureId]: "aaaaaaaaaaaaaaaa" } }) }
-    expect(cellOf(baselineWith(v1), limitRun({ reason: NO_INPUT_ROUTE }, v1))?.origin.runId).toBe("limit-run")
+    expect(cellOf(baselineWith(v1), limitRun(noRoute, v1))?.origin.runId).toBe("limit-run")
+  })
+
+  // #45070 (@cto d54497f6): every typed host refusal carries the last decided verdict; the sentence alone never
+  // does, and neither does a probe-invalid or a criterion change.
+  describe("#45070 a typed host gap keeps the last decided verdict", () => {
+    const codes = [
+      "no-owned-input-route",
+      "pointer-not-qualified",
+      "no-clipboard-fixture",
+      "no-notification-observer",
+      "capture-window",
+    ] as const
+
+    it.each(codes)("%s carries and names both runs", (code) => {
+      const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+      const latest = limitRun({ reason: `refused: ${code}`, hostGap: code }, digests("aaaaaaaaaaaaaaaa"))
+      const cell = cellOf(prior, latest)
+      expect(cell?.origin.runId).toBe(prior.runId)
+      expect(cell?.result.status).toBe("supported")
+      expect(cell?.refusedAttempt).toMatchObject({ runId: "limit-run", resultId: featureId, hostGap: code })
+      expect(cell?.refusedAttempt?.harnessOutcome).toBeUndefined()
+    })
+
+    it("the same refusal sentence with no typed code withdraws the decided verdict", () => {
+      const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+      const cell = cellOf(prior, limitRun({ reason: NO_INPUT_ROUTE }, digests("aaaaaaaaaaaaaaaa")))
+      expect(cell?.origin.runId).toBe("limit-run")
+      expect(cell?.refusedAttempt).toBeUndefined()
+    })
+
+    it("a probe-invalid outcome withdraws even when it also names a host gap", () => {
+      const prior = baselineWith(digests("aaaaaaaaaaaaaaaa"))
+      const cell = cellOf(
+        prior,
+        limitRun(
+          {
+            status: "probe-invalid",
+            reason: "fixture broke",
+            hostGap: "no-clipboard-fixture",
+            tests: [
+              {
+                id: "criterion",
+                status: "probe-invalid",
+                attempt: { scope: "probe", startedAt: "2026-10-21T07:00:00.000Z" },
+                reason: "fixture broke",
+              },
+            ],
+          },
+          digests("aaaaaaaaaaaaaaaa"),
+        ),
+      )
+      expect(cell?.origin.runId).toBe("limit-run")
+      expect(cell?.refusedAttempt).toBeUndefined()
+    })
   })
 })

@@ -374,7 +374,15 @@ export type { EnvironmentGroupId } from "./environment-groups.ts"
 
 export { TEXT_QUALIFICATION_SPEC, TEXT_QUALIFICATION_SHAPES, textQualificationFixtures } from "./text-qualification.ts"
 
-export { PROBE_STATUSES, FEATURE_RESULT_STATUSES, HARNESS_OUTCOMES, isHarnessOutcome } from "./types.ts"
+export {
+  PROBE_STATUSES,
+  FEATURE_RESULT_STATUSES,
+  HARNESS_OUTCOMES,
+  isHarnessOutcome,
+  HOST_GAPS,
+  isHostGap,
+} from "./types.ts"
+export type { HostGap } from "./types.ts"
 export type {
   ProbeStatus,
   FeatureResultStatus,

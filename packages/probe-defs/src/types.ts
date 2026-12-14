@@ -189,6 +189,8 @@ export type ProbeTestInput = Pick<ProbeTestResult, "id" | "status" | "reason" | 
 interface ProbeExecutionTests {
   tests?: ProbeTestInput[]
   criterionBranch?: string
+  /** #45070 (@cto d54497f6): the host refusal this result records, when one caused it. Typed, never free text. */
+  hostGap?: HostGap
 }
 
 /** A reading that says the harness did not finish, not what the terminal did. */
@@ -207,12 +209,36 @@ export function isHarnessOutcome(value: unknown): value is HarnessOutcome {
   return typeof value === "string" && (HARNESS_OUTCOMES as readonly string[]).includes(value)
 }
 
+/**
+ * #45070 (@cto d54497f6): the closed set of refusals that name our own host's missing route, fixture or capture
+ * window rather than the terminal's behaviour. A projection keeps the last decided verdict across one of these,
+ * naming the refusal, and withdraws for every other undecided outcome.
+ */
+export const HOST_GAPS = [
+  // #30723: this context installed no owned input route for the probe.
+  "no-owned-input-route",
+  // #30723: the context has a pointer route, but its hosted qualification has not run yet.
+  "pointer-not-qualified",
+  // The OSC 52 family: no owned clipboard fixture on this run.
+  "no-clipboard-fixture",
+  // OSC 9/777: no owned desktop notification observer on this run.
+  "no-notification-observer",
+  // The row exceeded its wall while its own captures filled it at the measured cadence (#39690).
+  "capture-window",
+] as const
+export type HostGap = (typeof HOST_GAPS)[number]
+export function isHostGap(value: unknown): value is HostGap {
+  return typeof value === "string" && (HOST_GAPS as readonly string[]).includes(value)
+}
+
 export interface ProbeResult {
   featureId: string
   status: ProbeStatus
   attempt: ProbeAttempt
   /** Set only when this result is a harness outcome. Absent means the status is the terminal's. */
   harnessOutcome?: HarnessOutcome
+  /** #45070: set only when a host gap, not the terminal, left this row undecided. */
+  hostGap?: HostGap
   tests: ProbeTestResult[]
   criterionBranch?: string
   rawReplyRef?: string

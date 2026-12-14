@@ -228,6 +228,7 @@ export function recordReplayedRow(input: {
     assertions: input.assertions,
     tests: result.tests,
     criterionBranch: result.criterionBranch,
+    hostGap: result.hostGap,
     observation: result.observation && { ...result.observation, featureId, rawReplyRef },
     // Coverage requires retained raw state; its absent trace must still fail the parser.
     coverage: result.notTested && { ...result.notTested, featureId, rawReplyRef: featureId },

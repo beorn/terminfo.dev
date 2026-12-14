@@ -26,6 +26,7 @@ import type {
   LibProbeSource,
   TermProbeSource,
   UnhandledSequence,
+  HostGap,
 } from "./types.ts"
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
@@ -874,11 +875,12 @@ export function noHostHistoryResult(
  * The probe ran and retained raw state, but this environment exposes no applicable observable for
  * the claim. This is a coverage/applicability record, never a fifth measurement outcome.
  */
-export function notTestedResult(noObservable: string, state: object): NotTestedCoverageResult {
+export function notTestedResult(noObservable: string, state: object, hostGap?: HostGap): NotTestedCoverageResult {
   return {
     pass: false,
     response: JSON.stringify(state),
     note: noObservable,
+    ...(hostGap !== undefined && { hostGap }),
     notTested: { reason: "no-semantic-observable", noObservable },
   }
 }
@@ -4142,6 +4144,8 @@ export function recordExecutedProbe(input: {
   tests?: ProbeTestInput[]
   criterionBranch?: string
   harnessOutcome?: ProbeResult["harnessOutcome"]
+  /** #45070: the host refusal this probe recorded, when one caused it. */
+  hostGap?: ProbeResult["hostGap"]
   /** The row's declared silence rule; absent is the default rule. */
   silence?: SilenceDeclaration
 }): ProbeResult {
@@ -4228,6 +4232,11 @@ export function recordExecutedProbe(input: {
   return finalizeProbeResult({
     featureId,
     attempt,
+    ...(input.hostGap !== undefined
+      ? { hostGap: input.hostGap }
+      : unqualifiedPointer
+        ? { hostGap: "pointer-not-qualified" as const }
+        : {}),
     ...(input.harnessOutcome
       ? { harnessOutcome: input.harnessOutcome }
       : missingCapture

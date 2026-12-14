@@ -17,7 +17,7 @@ import type {
 } from "../../data/public-results.ts"
 import { publicResultFor } from "../../data/release-scope.ts"
 import { featureAnchorId } from "./bar-layout.ts"
-import { displayVersion } from "./display-version.ts"
+import { displayMeasuredDate, displayVersion } from "./display-version.ts"
 import { evidenceStatus, NO_RESULT_STATUS, type EvidenceTone } from "./evidence-status.ts"
 
 export type MatrixCellValue =
@@ -95,15 +95,20 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
   const blank = status === NO_RESULT_STATUS
   const versionSuffix = sourceRun ? ` ${displayVersion(sourceRun.subject.version)}` : ""
   const actionLabel = cell ? "Opens how this was tested" : "No evidence in current selection"
+  // #45070 (@cto d54497f6): a cell carried over a typed host refusal never claims the newer context measured it.
+  const refused = cell && "refusedAttempt" in cell ? cell.refusedAttempt : undefined
+  const carriedSuffix = refused?.hostGap
+    ? `, last measured on${versionSuffix}${sourceRun?.measuredAt ? `, ${displayMeasuredDate(sourceRun.measuredAt)}` : ""}`
+    : ""
   const accessibleName = `${input.featureName} in ${input.subjectName}${versionSuffix}: ${
-    blank ? `${NO_RESULT_STATUS.title}.` : `${status.text}. ${actionLabel}`
+    blank ? `${NO_RESULT_STATUS.title}.` : `${status.text}${carriedSuffix}. ${actionLabel}`
   }`
 
   return {
     blank,
     tone: status.tone,
     icon: status.icon,
-    ...(status.title ? { title: status.title } : {}),
+    ...(carriedSuffix ? { title: `${status.text}${carriedSuffix}` } : status.title ? { title: status.title } : {}),
     accessibleName,
   }
 }

@@ -1775,6 +1775,8 @@ it.each([
   })
   expect(graded.status).toBe("probe-todo")
   expect(graded.harnessOutcome).toBeUndefined()
+  // #45070: the refusal is typed at its source, so the projection carries the older verdict without reading text.
+  expect(graded.hostGap).toBe("pointer-not-qualified")
   expect(graded.tests?.every((test) => test.status === "probe-todo")).toBe(true)
   expect(graded.tests?.[0]?.reason).toContain("pointer route not yet qualified for this context (#30723)")
   expect(graded.tests?.[0]?.reason).toContain(message)

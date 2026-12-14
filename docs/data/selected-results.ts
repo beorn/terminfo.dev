@@ -54,6 +54,7 @@ import {
   readCollectorAttempt,
   isHarnessOutcome,
   type HarnessOutcome,
+  type HostGap,
 } from "@terminfo/probe-defs"
 import {
   type LoadedRun,
@@ -67,7 +68,6 @@ import {
   readCollectorRuntime,
   readRowTiming,
 } from "@terminfo/run-parser"
-import { NO_INPUT_ROUTE } from "../../packages/probe-defs/src/helpers.ts"
 import { DECIDED_STATUSES } from "./app-cells.ts"
 import { cellEntryHashes, suiteEntryHashes } from "./legacy-entry-hashes.ts"
 import {
@@ -247,19 +247,19 @@ function runtimeComparisonOf(
 }
 
 /**
- * #39690 (@cto a6e0df03, f3daf139): an outcome that names our own instrument's limit rather than the terminal's
- * behaviour. Only explicit codes count: the probe-defs NO_INPUT_ROUTE reason (#30723), and a probe-exceeded row whose
- * recorded captures, at their median gap, fill at least 90% of its wall (collector.rowTiming). An overrun without that
- * record, or whose captures stopped short, is a real result: the terminal may have hung.
+ * #45070 (@cto d54497f6): a refusal that names our own host's missing route, fixture or capture window rather than the
+ * terminal's behaviour. The result carries it as a closed typed code (#39690 @cto a6e0df03, f3daf139); nothing here
+ * reads a reason sentence. A probe-exceeded row whose recorded captures, at their median gap, fill at least 90% of its
+ * wall (collector.rowTiming) is our capture window. An overrun without that record is a real result: the terminal may
+ * have hung.
  */
-export type InstrumentLimit = "no-input-route" | "capture-bound"
-export function instrumentLimitOf(
+export function hostGapOf(
   run: Pick<ProjectionRun, "rowTiming">,
-  result: Pick<ProbeResult, "featureId" | "reason" | "harnessOutcome">,
-): InstrumentLimit | undefined {
-  if (result.reason === NO_INPUT_ROUTE) return "no-input-route"
+  result: Pick<ProbeResult, "featureId" | "harnessOutcome" | "hostGap">,
+): HostGap | undefined {
+  if (result.hostGap !== undefined) return result.hostGap
   if (result.harnessOutcome === "probe-exceeded" && isCaptureBound(run.rowTiming?.get(result.featureId))) {
-    return "capture-bound"
+    return "capture-window"
   }
   return undefined
 }
@@ -506,8 +506,9 @@ export interface SelectedContextCell {
     runId: string
     resultId: string
     measuredAt: string
-    harnessOutcome: HarnessOutcome
-    instrumentLimit?: InstrumentLimit
+    harnessOutcome?: HarnessOutcome
+    /** #45070: the typed host refusal that let this decided cell stand (one refusal, one cause). */
+    hostGap?: HostGap
   }
   /**
    * 34691 (@cto history-reframe-scope-1754): set only when a newer same-version attempt under ANOTHER suite placed a
@@ -1285,8 +1286,11 @@ function composeContextSummaries(
     const keptStreak = new Map<string, number>()
     let keptCount = 0
     const keptDecidedCell = (run: ProjectionRun, result: ProbeResult): boolean => {
-      const limit = instrumentLimitOf(run, result)
-      if (!isHarnessOutcome(result.harnessOutcome) && limit === undefined) {
+      const gap = hostGapOf(run, result)
+      // #45070 (@cto d54497f6): a host gap carries only an OPEN row. A probe-invalid, a criterion change or any
+      // decided/unknown outcome still withdraws the older verdict.
+      const carriesGap = gap !== undefined && result.status === "probe-todo"
+      if (!isHarnessOutcome(result.harnessOutcome) && !carriesGap) {
         keptStreak.delete(result.featureId)
         return false
       }
@@ -1297,12 +1301,11 @@ function composeContextSummaries(
       const sameProbe =
         prior !== undefined &&
         prior.run.subject.version === run.subject.version &&
-        (prior.run.probeHash === run.probeHash ||
-          (limit !== undefined && sameProbeDigest(prior.run, run, result.featureId)))
+        (prior.run.probeHash === run.probeHash || (carriesGap && sameProbeDigest(prior.run, run, result.featureId)))
       if (!prior || !sameProbe || priorStatus === undefined || !decided.has(priorStatus)) {
         if (prior && !sameProbe) {
           log?.(
-            `placed ${run.subject.id} ${result.featureId} ${limit === undefined ? `harness ${result.harnessOutcome}` : `unmeasured (${limit})`} because the probe changed`,
+            `placed ${run.subject.id} ${result.featureId} ${gap === undefined ? `harness ${result.harnessOutcome}` : `unmeasured (${gap})`} because the probe changed`,
           )
         }
         keptStreak.delete(result.featureId)
@@ -1317,13 +1320,14 @@ function composeContextSummaries(
           runId: run.runId,
           resultId: result.featureId,
           measuredAt: run.measuredAt,
-          // No-input-route rows carry no harness outcome: their probe never started (@cto f3daf139 item 2).
-          harnessOutcome: result.harnessOutcome ?? "never-started",
-          ...(limit !== undefined && { instrumentLimit: limit }),
+          // A host-gap refusal keeps its typed code and carries no harness outcome: nothing of the harness finished
+          // or failed (@cto d54497f6). A harness outcome keeps its own reading (@cto f3daf139).
+          ...(result.harnessOutcome !== undefined && { harnessOutcome: result.harnessOutcome }),
+          ...(carriesGap && { hostGap: gap }),
         },
       }
-      if (limit !== undefined) {
-        log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${limit}: ${result.reason ?? ""})`)
+      if (gap !== undefined) {
+        log?.(`held ${run.subject.id} ${result.featureId} ${priorStatus} (${gap}: ${result.reason ?? ""})`)
         const comparison = helperComparison(prior.run, run, result.featureId)
         if (comparison !== undefined) {
           const reason = comparison.kind === "changed" ? "across helper change" : "with unknown helper comparison"
@@ -1331,7 +1335,7 @@ function composeContextSummaries(
         }
       }
       log?.(
-        `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,
+        `kept ${run.subject.id} ${result.featureId} ${priorStatus} refused ${gap ?? result.harnessOutcome} from ${run.runId} streak ${streak}${streak >= 3 ? " needs its own issue" : ""}`,
       )
       return true
     }

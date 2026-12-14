@@ -129,7 +129,7 @@ const SGR_MOUSE_RELEASE = /\x1b\[<\d+;\d+;\d+m/
 
 function xtestCoverage(kind?: string, mechanism = "XTEST"): ProbeCallbackResult {
   // No installed route is the named PROBE TODO (NO_INPUT_ROUTE), never a declared Untestable.
-  if (!kind) return notTestedResult(NO_INPUT_ROUTE, { input: false })
+  if (!kind) return notTestedResult(NO_INPUT_ROUTE, { input: false }, "no-owned-input-route")
   return notTestedResult(`OS-level ${mechanism} ${kind}`, { input: false })
 }
 
