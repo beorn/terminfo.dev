@@ -655,7 +655,31 @@ function isTimeout(error: unknown): boolean {
  * re-attach wall expires, refuse by name with the pid, the stage and the exact manual fetch, never an
  * informational note beside a success.
  */
-function awaitOutlivedProbe(options: Parsed, where: { pidFile: string; stage: string; remoteOutput: string }): string {
+/**
+ * #45040: the run JSON a failed probe kept for itself, if any. One top-level file is the writer's own
+ * name for a retained run; anything else (none, or an unexpected count) is not collectable as one.
+ * A listing that cannot run is named and treated as none, so the probe's own error stays the answer.
+ */
+function retainedRunCount(options: Parsed, remoteOutput: string): number {
+  let listed: string
+  try {
+    listed = sshRun(
+      options,
+      "probe output listing",
+      "rsync incomplete",
+      `cd ${shq(remoteOutput)} && find . -maxdepth 1 -type f -name '*.json' -print | wc -l`,
+    ).stdout.trim()
+  } catch (error) {
+    console.error(`owned-app probe output listing failed: ${error instanceof Error ? error.message : String(error)}`)
+    return 0
+  }
+  return /^\d+$/u.test(listed) ? Number(listed) : 0
+}
+
+function awaitOutlivedProbe(
+  options: Parsed,
+  where: { pidFile: string; stage: string; remoteOutput: string },
+): { pid: string; exitStatus: number | undefined } {
   const userAndHost = options.transport.slice(4)
   const fetch = `rsync -az ${userAndHost}:${where.remoteOutput}/ <local-output>/transport/ ; ssh ${userAndHost} -- cat ${where.remoteOutput}/transport-receipt.json`
   const pid = sshRun(
@@ -685,7 +709,16 @@ function awaitOutlivedProbe(options: Parsed, where: { pidFile: string; stage: st
       `remote probe pid ${pid} was still running after ${minutesOf(options.reattachTimeoutMs)} min of re-attach; the stage ${where.stage} is kept. Fetch its record by hand: ${fetch}`,
     )
   }
-  return pid
+  // #45040: the launcher writes the probe's own exit status beside its pid, so a re-attached probe
+  // that was cut off is not collected as a success. An absent file stays absent and is named by the caller.
+  const exit = sshRun(
+    options,
+    "probe exit status",
+    "probe exit status unreadable",
+    `cat ${shq(`${where.pidFile}.exit`)} 2>/dev/null || true`,
+  ).stdout.trim()
+  const exitStatus = /^\d+$/u.test(exit) ? Number(exit) : undefined
+  return { pid, exitStatus }
 }
 
 function sshRun(
@@ -1616,21 +1649,45 @@ function main(options: Parsed): OwnedAppTransportProof {
     // outlives the ssh connection that launched it.
     const probePidFile = `${stage}/.owned-app-probe.pid`
     let probe: { stdout: string; stderr: string }
+    let cutOff: string | undefined
     try {
       probe = sshRun(
         options,
         "owned-app probe",
         "owned-app probe failed",
-        `cd ${shq(checkout)} && echo $$ > ${shq(probePidFile)} && ${process.env.TERMINFO_CAPTURE_RUN_ID ? `TERMINFO_CAPTURE_RUN_ID=${shq(process.env.TERMINFO_CAPTURE_RUN_ID)} ` : ""}${remoteSigningIdentity()}${shq(bun)} ${probeArgs.map(shq).join(" ")} --run-id ${shq(options.runId)} --output ${shq(remoteOutput)}`,
+        `cd ${shq(checkout)} && echo $$ > ${shq(probePidFile)} && { ${process.env.TERMINFO_CAPTURE_RUN_ID ? `TERMINFO_CAPTURE_RUN_ID=${shq(process.env.TERMINFO_CAPTURE_RUN_ID)} ` : ""}${remoteSigningIdentity()}${shq(bun)} ${probeArgs.map(shq).join(" ")} --run-id ${shq(options.runId)} --output ${shq(remoteOutput)}; rc=$?; echo $rc > ${shq(`${probePidFile}.exit`)}; exit $rc; }`,
       )
     } catch (error) {
-      if (!isTimeout(error)) throw error
-      console.error(
-        `owned-app probe outlived its ${minutesOf(options.sshTimeoutMs)} min ssh wall on ${userAndHost}; re-attaching rather than abandoning it (#34834)`,
-      )
-      const pid = awaitOutlivedProbe(options, { pidFile: probePidFile, stage, remoteOutput })
-      console.error(`owned-app probe re-attach complete: remote pid ${pid} exited; collecting its record`)
-      probe = { stdout: "", stderr: "" }
+      if (!isTimeout(error)) {
+        // #45040: a probe cut off after admission keeps what it measured; collect that incomplete
+        // record before the failure is reported, instead of throwing away every finished row.
+        if (retainedRunCount(options, remoteOutput) === 1) {
+          cutOff = error instanceof Error ? error.message : String(error)
+          console.error(
+            `owned-app probe failed on ${userAndHost}; collecting its incomplete run before the failure is reported (#45040)`,
+          )
+          probe = { stdout: "", stderr: "" }
+        } else {
+          throw error
+        }
+      } else {
+        console.error(
+          `owned-app probe outlived its ${minutesOf(options.sshTimeoutMs)} min ssh wall on ${userAndHost}; re-attaching rather than abandoning it (#34834)`,
+        )
+        const { pid, exitStatus } = awaitOutlivedProbe(options, { pidFile: probePidFile, stage, remoteOutput })
+        console.error(
+          `owned-app probe re-attach complete: remote pid ${pid} exited (${
+            exitStatus === undefined ? "exit status unreadable" : `status ${String(exitStatus)}`
+          }); collecting its record`,
+        )
+        if (exitStatus !== 0 && retainedRunCount(options, remoteOutput) === 1) {
+          cutOff =
+            exitStatus === undefined
+              ? `remote probe pid ${pid} exited with no readable status`
+              : `remote probe pid ${pid} exited ${String(exitStatus)}`
+        }
+        probe = { stdout: "", stderr: "" }
+      }
     }
     if (/ENOENT|not found/i.test(probe.stdout) && /kitty/i.test(probe.stdout)) {
       fail("kitty absent", `the owned-app probe on ${hostname} could not launch kitty: ${probe.stdout.trim()}`)
@@ -1750,6 +1807,14 @@ function main(options: Parsed): OwnedAppTransportProof {
       fail("receipt mismatch", "the returned receipt differs from the bytes written on the host")
     }
     clock.end("copy-back")
+    // #45040: the probe's failure is reported only after its incomplete run is home, so the operator
+    // can place what was measured (the run itself names every missing id).
+    if (cutOff !== undefined) {
+      fail(
+        "owned-app probe incomplete",
+        `${cutOff}; the run stopped before every probe answered, and the incomplete run collected into ${localOutput} names the missing ids`,
+      )
+    }
     const sealed = new Set(receipt.phases.map((phase) => phase.name))
 
     if (options.removeStage && created) {

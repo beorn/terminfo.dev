@@ -480,6 +480,13 @@ it.each(["tmux", "screen", "darwin-screen"])(
       assert.deepEqual(attempt.ids,["device.xtversion"])
       assert.ok(Number.isFinite(Date.parse(attempt.startedAt)))
       assert.equal(attempt.result,"started")
+      // #45040: from this moment the wall may fire, so the checkpoint already carries the measured identity
+      // the client's finalizer needs; without it the cut-off run cannot be labelled and is discarded.
+      const checkpoint=readDraft()
+      assert.equal(checkpoint.identity,"unverified")
+      assert.deepEqual(checkpoint.origin,{kind:"collector"})
+      assert.ok(Number.isFinite(Date.parse(checkpoint.measuredAt)))
+      assert.equal(typeof checkpoint.subject?.id,"string")
       const batch={results:options.draft.results,rawReplies:{"fixture.reply":"batch-reply"},observations:[],assertions:[],notTested:[],ungradedDiagnostics:{},suiteComplete:false,screenshotRefs:[],textSnapshotRefs:[]}
       options.onCheckpoint(batch)
       assert.equal(readDraft().rawReplies["collector.collectionAttempt"],collectionAttempt)

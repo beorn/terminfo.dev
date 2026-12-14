@@ -218,6 +218,9 @@ function fixture(): void {
     join(shims, "bun"),
     [
       "#!/bin/sh",
+      // #45040: a probe that outlives the ssh wall keeps its own stdout pipe dead; a real one survives it the
+      // way #34834 describes, so this stand-in must not die of SIGPIPE on its final line.
+      'trap "" PIPE',
       'if [ "$1" = "--version" ] || [ "$1" = "--eval" ]; then exec "$REAL_BUN" "$@"; fi',
       'case "$*" in',
       '  *owned-host-identity.ts*) exec "$REAL_BUN" "$@" ;;',
@@ -229,7 +232,8 @@ function fixture(): void {
       '     if [ "${SHIM_PROBE_LOCK:-}" = 1 ]; then mkdir -p "$out/../locked"; printf \'cannot be unlinked\\n\' > "$out/../locked/held.txt"; chmod 555 "$out/../locked"; fi',
       '     printf \'{\"target\":{\"id\":\"kitty\"}}\\n\' > "$out/kitty-1.0-macos-run1.json"',
       "     printf 'fixture nested output\\n' > \"$out/nested/extra.log\"",
-      "     echo 'fixture probe stdout' ;;",
+      "     echo 'fixture probe stdout' || true",
+      '     if [ -n "${SHIM_PROBE_EXIT:-}" ]; then exit "$SHIM_PROBE_EXIT"; fi ;;',
       "esac",
     ].join("\n"),
   )
@@ -1069,6 +1073,23 @@ describe("owned-app ssh transport", () => {
     const proof = JSON.parse(result.stdout) as { remoteOutput: string; receiptSha256: string }
     expect(proof.remoteOutput).toMatch(/\/runs\/[a-f0-9]{12}-kitty-[a-f0-9]{32}$/)
     expect(proof.receiptSha256).toMatch(/^[a-f0-9]{64}$/)
+  }, 120_000)
+
+  // #45040: the launcher records the probe's own exit status beside its pid, so a re-attached probe that
+  // was cut off is reported as an incomplete run after what it measured is home, never as a success.
+  it("keeps a re-attached probe's run but reports it incomplete when the probe exited nonzero (45040)", () => {
+    const result = run({ SHIM_SSH_LEAVE_REMOTE: "1", SHIM_PROBE_SLEEP: "6", SHIM_PROBE_EXIT: "141" }, [
+      "--ssh-timeout-ms",
+      "3000",
+      "--reattach-timeout-ms",
+      "60000",
+    ])
+    expect(result.status, result.stderr).toBe(1)
+    expect(result.stderr).toContain("re-attach complete")
+    expect(result.stderr).toContain("owned-app probe incomplete")
+    expect(result.stderr).toContain("exited 141")
+    expect(result.stderr).toContain(`the incomplete run collected into ${join(output, "transport")}`)
+    expect(existsSync(join(output, "transport", "kitty-1.0-macos-run1.json"))).toBe(true)
   }, 120_000)
 
   it("refuses by name with the remote pid, the stage and the fetch command when the re-attach wall also expires (34834)", () => {

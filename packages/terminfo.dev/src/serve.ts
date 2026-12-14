@@ -752,6 +752,28 @@ export function requestFailurePrefix(captureRunId: string | undefined, draftRese
     : `Probe daemon request failed for run ${captureRunId}, before its draft was reserved:`
 }
 
+/**
+ * #45040: a wall that cuts a collection off must keep what it measured. The draft checkpoint carries the
+ * measured identity from the moment it is known, so the client's flush can finalize the checkpoint as an
+ * incomplete run instead of discarding every finished row. The captured run overwrites this with the
+ * version the batch's own replies name once collection completes.
+ */
+export function checkpointMeasuredIdentity(
+  draft: {
+    subject?: ProbeSubject
+    identity?: RunDraft["identity"]
+    measuredAt?: string
+    origin?: RunDraft["origin"]
+  },
+  subject: ProbeSubject,
+  measuredAt: string,
+): void {
+  draft.subject = subject
+  draft.identity = "unverified"
+  draft.measuredAt = measuredAt
+  draft.origin = { kind: "collector" }
+}
+
 export function collectProbeRun(
   options?: Omit<ProbeCollectionOptions, "ids"> & { ids?: undefined },
 ): Promise<CapturedRunDraft>
@@ -2092,6 +2114,19 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         startedAt: collectionStartedAt,
         ids: selectedIds,
       })
+      // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
+      // already carries the measured identity the finalizer needs (the client fills the app's version).
+      checkpointMeasuredIdentity(
+        draft,
+        muxSubject ?? {
+          kind: "term",
+          id: measuredTerminal.name,
+          version: process.env.TERMINFO_TARGET_VERSION || "unknown",
+          os: terminal.os,
+          osVersion: terminal.osVersion,
+        },
+        collectionStartedAt,
+      )
       checkpoint()
       batch = await withRawMode(
         () =>
