@@ -1,0 +1,140 @@
+/**
+ * @failure An OSC colour reset row grades "Untestable (no setup)" from an unchanged query even when the query was answered by something other than the program under test (a multiplexer forwarding it, the Windows console layer), so a program whose own painted cells show the set took is published as nothing to reset (#44175, cpo 2026-12-14 "show to do, not Untestable").
+ * @level l1
+ * @consumer extensions.osc110-reset-fg (colorResetAppProbe) on a pixel arm and on a text arm.
+ * @testonly none
+ */
+import { createHash } from "node:crypto"
+import { expect, test } from "vitest"
+import { ALL_PROBES } from "./index.ts"
+import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
+
+const RESET_ROW = "extensions.osc110-reset-fg"
+const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
+const START = "rgb:aa/aa/aa"
+const reply = /\x1b\]10;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
+
+/**
+ * A terminal that answers the OSC 10 query with the colour it already had, whatever the program set —
+ * the "queried elsewhere" subject. Its screen still paints: the painted cells carry the colour that was
+ * in effect when XX was written, so the set is visible on the program's own panes even though the query
+ * never moves. `took` says whether the OSC 10 set reaches that paint.
+ */
+function paintedTerminal(took: boolean) {
+  let sgr: string | null = null
+  let osc = "default"
+  let paints = 0
+  const writes: string[] = []
+  const requests: CaptureRequest[] = []
+  let paintedWith = "default"
+  const token = /\x1b\[38;5;12m|\x1b\[0m|\x1b\]10;rgb:12\/34\/56\x07|\x1b\]110\x07|XX/g
+  const write = (text: string) => {
+    writes.push(text)
+    // Bytes take effect in the order they arrive: the colour in force when XX lands is what the cell keeps.
+    for (const piece of text.match(token) ?? []) {
+      if (piece === "\x1b[38;5;12m") sgr = "12"
+      else if (piece === "\x1b[0m") sgr = null
+      else if (piece === "\x1b]110\x07") osc = "default"
+      else if (piece === "\x1b]10;rgb:12/34/56\x07") {
+        if (took) osc = "12"
+      } else paintedWith = sgr ?? osc
+    }
+    if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text)) paints += 1
+    if (text.includes("XX")) paints += 1
+  }
+  return {
+    writes,
+    requests,
+    write,
+    // The witness is the painted cell: it changes with every paint, never with the query.
+    witness: () => digest(`witness:${paints}`),
+    region: () => digest(`region:${paintedWith}`),
+  }
+}
+
+function source(model: ReturnType<typeof paintedTerminal>, kind: "pixels" | "text-cells"): TermProbeSource {
+  const isWitness = (request: CaptureRequest) =>
+    request.cells !== undefined &&
+    request.cells.top === request.cells.bottom &&
+    request.cells.left === request.cells.right
+  let taken = 0
+  const capture = async (request: CaptureRequest): Promise<ObservationFrame> => {
+    model.requests.push(request)
+    taken += 1
+    const single = isWitness(request)
+    return {
+      role: request.role,
+      label: request.label,
+      capturedAt: taken,
+      ref: digest(`${request.label}#${taken}`),
+      regionDigest: single ? model.witness() : model.region(),
+      pixelsDigest: digest(`window:${single ? model.witness() : model.region()}`),
+    }
+  }
+  const ctx = {
+    kind: "live",
+    now: () => Date.now(),
+    cols: 80,
+    rows: 24,
+    write: model.write,
+    queryCursorPosition: async () => null,
+    measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }) as const,
+    query: async () => null,
+    queryWithSentinel: async () => null,
+    queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+    // Geometry answers the pixel report the arm needs; every other query gets the unchanged colour.
+    queryWithSentinelOutcome: async (sequence: string, pattern?: RegExp) => {
+      if (sequence === "\x1b[16t")
+        return { match: ["6;20;8", "20", "8"], reason: "reply", raw: sequence, rawBase64: "" }
+      if (sequence === "\x1b[14t")
+        return { match: ["4;480;640", "480", "640"], reason: "reply", raw: sequence, rawBase64: "" }
+      void pattern
+      const raw = `\x1b]10;${START}\x07`
+      return { match: reply.exec(raw), reason: "reply", raw, rawBase64: btoa(raw) }
+    },
+    captureKind: kind,
+    ...(kind === "text-cells" ? { cells: capture } : { capture }),
+  } as unknown as TermProbeSource
+  return ctx
+}
+
+test("#44175: a query answered elsewhere with painted cells that took is to do, never Untestable", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
+  if (!read) throw new Error(`${RESET_ROW} has no term arm`)
+  const model = paintedTerminal(true)
+  const result = await read(source(model, "pixels"))
+  // The painted witness decided: the set took, so the row is to do, never Untestable (no setup).
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested).toEqual({
+    reason: "no-semantic-observable",
+    noObservable: expect.stringContaining("Open: OSC 10 colour setup was not proved absent"),
+  })
+  // The verdict came from the painted region and its paint witness, not from the query.
+  const regions = model.requests.map((request) => request.cells).filter((cells) => cells !== undefined)
+  expect(regions).toContainEqual({ top: 3, left: 2, bottom: 3, right: 3 })
+  expect(model.requests.length).toBeGreaterThan(0)
+})
+
+test("#44175: a query answered elsewhere with painted cells that did nothing stays Untestable (no setup)", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
+  if (!read) throw new Error(`${RESET_ROW} has no term arm`)
+  const model = paintedTerminal(false)
+  const result = await read(source(model, "pixels"))
+  expect(result.tests).toEqual([
+    expect.objectContaining({ status: "untestable", reason: expect.stringContaining("Untestable (no setup)") }),
+  ])
+})
+
+test("#44175: a text-only arm keeps the query criterion and hands over no capture", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
+  if (!read) throw new Error(`${RESET_ROW} has no term arm`)
+  const model = paintedTerminal(true)
+  const result = await read(source(model, "text-cells"))
+  expect(result.tests).toEqual([
+    expect.objectContaining({
+      status: "untestable",
+      reason: expect.stringContaining("did not change the queried colour"),
+    }),
+  ])
+  expect(model.requests).toEqual([])
+})
