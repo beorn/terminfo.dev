@@ -336,6 +336,20 @@ function projectionRun(run: LoadedRun | ProjectionRun): ProjectionRun {
   // Explicit in-memory working inputs and pure projection callers own their raw input's lifetime.
   return "readRaw" in run ? run : compactRun(run, () => run)
 }
+
+/**
+ * A working run is parsed fresh, so it arrives without `selectionCoversSuite`: only loadProjectionInputs judges a
+ * stored run against its own suite cohort (#34868). Without the flag every working run reads as a reading of the
+ * whole suite, so the lineage pick hands an app's primary to a partial context at a newer revision — a placement
+ * whose cells the run never measured (#44970 Alacritty re-measure on macOS 26.7.3). Fill it here, from the run's
+ * own recorded selection and this build's cohort, whenever the run names this build's suite.
+ */
+function workingRunCoverage(run: ProjectionRun, manifest: ProbeSuiteManifest | undefined): ProjectionRun {
+  if (run.selectionCoversSuite !== undefined || !manifest || run.probeHash !== manifest.probeHash) return run
+  const covers = selectionCoversCohort(run.selection, manifest.probes[run.subject.kind])
+  return covers === undefined ? run : { ...run, selectionCoversSuite: covers }
+}
+
 export interface SelectedCell extends ReadObservation {
   conclusive: boolean
   /** Same-run mapping failure, computed from retained evidence; absent when no assessment failed. */
@@ -905,7 +919,9 @@ export function projectResults(
     projection.versions[key] = unique
   }
   const admitted = admittedContextKeys(projection.versions)
-  const workingRuns = (policy.workingRuns ?? []).map(projectionRun)
+  const workingRuns = (policy.workingRuns ?? []).map((run) =>
+    workingRunCoverage(projectionRun(run), policy.currentManifest),
+  )
   for (const run of workingRuns) {
     // A working run keeps its admitted subject's key, so its original resolves under the same context
     // the composed row cites. It never enters `table`, `versions` or `history`.

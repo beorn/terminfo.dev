@@ -46,10 +46,12 @@ import {
   candidateFromSelected,
   measuresSelectionOnly,
   pickContextRun,
+  type ContextCandidate,
   type HistoricalContextCandidate,
 } from "../docs/data/run-selection.ts"
 import { selectionCoversCohort } from "../docs/data/selected-results.ts"
 import { buildFullProjectRows } from "../docs/data/full-project.ts"
+import { compareServedCells } from "../packages/admin/placement-checks.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 
 const ids = Array.from({ length: 273 }, (_, index) => `capability.${index}`)
@@ -788,6 +790,134 @@ describe("current execution projection", () => {
     expect(projection.contexts[workingKey]?.contributingRunIds).toEqual([working.runId])
     expect(projection.versions).not.toHaveProperty(workingKey)
     expect(projection).not.toHaveProperty("current")
+  })
+
+  // #44970: loadProjectionInputs judges a stored run against its own suite cohort
+  // (`selectionCoversSuite`), but a working run arrives from a fresh parse without it. The lineage pick
+  // ranks a complete context above a partial one at the same app version, so a flagless working run
+  // simulated a placement that moves the row to a newer-OS partial context and serves its unmeasured
+  // cells as probe-todo. The projection must judge the working run the same way it judges the stored one.
+  it("gives the gate no downgrade for a partial working run, and the losses when that run covers the cohort", () => {
+    const older = "a".repeat(40)
+    const newer = "b".repeat(40)
+    const cohort = ids.slice(0, 4)
+    const manifest: ProbeSuiteManifest & { schemaVersion: 4 } = {
+      ...suite,
+      probes: { term: cohort, lib: [], mux: [] },
+    }
+    const parseAgainst = (value: object) =>
+      parseRun("fixture.json", JSON.stringify(value), ids, new Map([[manifest.probeHash, manifest]]))
+    const decided = () => {
+      const results = todos()
+      for (const [index, featureId] of cohort.entries()) {
+        results[index] = {
+          featureId,
+          status: "supported",
+          assertionType: "query_reply",
+          rawReplyRef: featureId,
+          attempt,
+          tests: [{ id: "criterion", status: "supported", attempt, assertionRefs: [index], rawReplyRef: featureId }],
+        }
+      }
+      return results
+    }
+    const runOf = (
+      runId: string,
+      osVersion: string,
+      sourceRevision: string,
+      selection: string[],
+      measuredAt: string,
+      results: ProbeResult[],
+      extra: { assertions?: object[]; raw?: Record<string, string> } = {},
+    ) => {
+      const value = raw(results, manifest)
+      return parseAgainst({
+        ...value,
+        ...(extra.assertions ? { assertions: extra.assertions } : {}),
+        runId,
+        sourceRevision,
+        measuredAt,
+        subject: { ...value.subject, osVersion },
+        rawReplies: {
+          ...value.rawReplies,
+          ...extra.raw,
+          "collector.selection": JSON.stringify({ ids: selection }),
+          "collector.collectionAttempt": JSON.stringify({
+            ids: selection,
+            result: "completed",
+            startedAt: measuredAt,
+          }),
+        },
+      })
+    }
+    const complete = runOf("complete-run", "26.7.2", older, cohort, "2026-10-21T05:00:00.000Z", decided(), {
+      assertions: cohort.map((featureId) => ({
+        featureId,
+        kind: "positive",
+        assertionType: "query_reply",
+        rawReplyRef: featureId,
+        expected: "ACK",
+        observed: "ACK",
+      })),
+      raw: Object.fromEntries(cohort.map((featureId) => [featureId, UNANSWERED_QUERY])),
+    })
+    const partial = runOf("partial-run", "26.7.3", newer, cohort.slice(1), "2026-10-22T05:00:00.000Z", todos())
+    // The same owner, build and app version, on a selection that covers the cohort, still undecided.
+    const covered = runOf("covered-run", "26.7.3", newer, cohort, "2026-10-22T05:00:00.000Z", todos())
+    const served = (workingRuns: Parameters<typeof projectResults>[2]["workingRuns"]) => {
+      const projection = projectResults(
+        [complete],
+        ids,
+        { currentProbeHash: manifest.probeHash, currentManifest: manifest, workingRuns },
+        [],
+      )
+      const candidates = Object.keys(projection.contexts)
+        .map((key) => candidateFromSelected(key, projection.contexts[key]!, {}, projection))
+        .filter((candidate): candidate is ContextCandidate => candidate !== undefined)
+      const pick = pickContextRun(candidates, {
+        runs: (candidate: ContextCandidate) =>
+          candidate.sources.map((source) => {
+            const original = originalRunFor(projection, candidate.key, source.runId)
+            return {
+              runId: source.runId,
+              version: original.subject.version,
+              sourceRevision: original.sourceRevision,
+            }
+          }),
+        history: {
+          isAncestor: (ancestor, descendant) => ancestor === descendant || (ancestor === older && descendant === newer),
+        },
+      })
+      const keyOf = (osVersion: string) =>
+        Object.keys(projection.contexts).find((key) => projection.contexts[key]?.subject?.osVersion === osVersion)!
+      const cells = (key: string) =>
+        new Map(
+          Object.entries(projection.contexts[key]!.cells).map(([id, cell]) => [
+            id,
+            cell.featureResult?.status ?? cell.result.status,
+          ]),
+        )
+      if (!pick) throw new Error("no context picked")
+      return {
+        projection,
+        picked: pick.run.key,
+        completeKey: keyOf("26.7.2"),
+        before: cells(keyOf("26.7.2")),
+        after: cells(pick.run.key),
+      }
+    }
+    const partialServed = served([partial])
+    expect(partialServed.picked).toBe(partialServed.completeKey)
+    expect(compareServedCells(partialServed.before, partialServed.after, () => undefined).downgrades).toEqual([])
+    const coveredServed = served([covered])
+    expect(coveredServed.picked).not.toBe(coveredServed.completeKey)
+    expect(
+      compareServedCells(coveredServed.before, coveredServed.after, () => undefined).downgrades.map((d) => d.featureId),
+    ).toEqual(cohort)
+    const partialKey = Object.keys(partialServed.projection.contexts).find(
+      (key) => partialServed.projection.contexts[key]?.subject?.osVersion === "26.7.3",
+    )!
+    expect(measuresSelectionOnly(originalRunFor(partialServed.projection, partialKey, partial.runId))).toBe(true)
   })
 
   // #33640: the selection file resolves every contributing run through the projection, and a working
