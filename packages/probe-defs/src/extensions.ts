@@ -5964,23 +5964,42 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
     if (!control) throw new Error("XTEST delivery control failed: plain a did not reach the app")
     const nonce = `terminfo-paste-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
-    const readPaste = async (enabled: boolean) => {
+    const readPaste = async (enabled: boolean): Promise<string | null> => {
       ctx.write(enabled ? "\x1b[?2004h" : "\x1b[?2004l")
-      const arrival = new RegExp(`\\x1b\\[200~[\\s\\S]*?\\x1b\\[201~|${escapeRegex(nonce)}`)
-      const report = (await readInput(arrival, 1000, () => input.injectKey(route.key)))?.[0]
-      if (!report) {
-        throw new Error(
-          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
-        )
-      }
-      return report
+      // #44175 A1: with 2004 on, a frame may arrive split across reads. Accepting the bare nonce lets the
+      // matcher fire before ESC[201~ and keep only the match, losing the prefix and publishing a working
+      // paste as Unsupported. Only a nonce that did NOT follow an opening marker may decide on its own.
+      const arrival = enabled
+        ? new RegExp(`\\x1b\\[200~${escapeRegex(nonce)}\\x1b\\[201~|(?<!\\x1b\\[200~)${escapeRegex(nonce)}`)
+        : new RegExp(`\\x1b\\[200~[\\s\\S]*?\\x1b\\[201~|${escapeRegex(nonce)}`)
+      return (await readInput(arrival, 1000, () => input.injectKey(route.key)))?.[0] ?? null
     }
     let failed = false
     let primary: unknown
     try {
       const reset = await readPaste(false)
+      if (reset === null) {
+        throw new Error(
+          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+        )
+      }
       const report = await readPaste(true)
       const resetAgain = await readPaste(false)
+      if (resetAgain === null) {
+        throw new Error(
+          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+        )
+      }
+      if (report === null) {
+        // #44175 A1: a frame that opened before the deadline and never closed is an invalid measurement,
+        // not evidence that paste is unsupported.
+        return {
+          ...methodUnavailable(
+            "Paste with 2004 on produced no complete frame before the deadline; a frame opened with ESC[200~ and never closed is invalid, not Unsupported",
+          ),
+          response: JSON.stringify({ reset, report, resetAgain }),
+        }
+      }
       if (reset !== nonce || resetAgain !== nonce || (report !== nonce && report !== `\x1b[200~${nonce}\x1b[201~`)) {
         return {
           ...methodUnavailable("Paste framing lacks exact raw reset controls or a complete target nonce"),

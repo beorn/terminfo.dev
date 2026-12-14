@@ -1156,7 +1156,9 @@ modes too. Ps3 with an always-framed encoder fails the off controls and stays TO
 raw output is Unsupported. Restoration must re-query the same Ps. It samples the incoming
 paste behavior, checks two fresh nonces with mode 2004 reset and two with it set, then restores and
 verifies both the incoming mode and behavior. Exact raw payloads with mode reset qualify the control. Both framed payloads
-with mode set establish Supported; both raw payloads establish Unsupported. Silent, malformed or
+with mode set establish Supported; both raw payloads establish Unsupported. A frame that arrives split across
+reads is graded only once its closing `ESC[201~` is seen, and an opening `ESC[200~` with no close before the
+deadline stays inconclusive, never Unsupported (#44175 A1). Silent, malformed or
 inconsistent bytes stay inconclusive. Captures retain the bytes and ordered calls. An absent encoder
 stays named PROBE TODO, except the three approved public API absences: `alacritty_terminal` 0.26.0
 `Term`, `vt100` 0.16.2 `Screen`/`Parser`, and `@xterm/headless` 6.0.0 `Terminal` expose mode state but
