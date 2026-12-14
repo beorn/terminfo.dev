@@ -12,6 +12,7 @@ import { describeTracePanes, readCellTrace, type LoadedCellTrace } from "../../d
 import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
+import { nonDefaultSettingQualifier, qualifiedStatusLabel } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
@@ -171,7 +172,9 @@ const showJoinedGrades = computed(
     Boolean(joinedGrades.value) &&
     (joined.value?.status === DIFFERS_BY_CONTEXT || (joined.value?.from.length ?? 0) > 1),
 )
-const shortLabel = computed(() => status.value.text)
+// #44175: a Supported row its run reached only by turning on an off-by-default setting says so.
+const settingQualifier = computed(() => nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value))
+const shortLabel = computed(() => qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value))
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
 const carriedAttempt = computed(() =>

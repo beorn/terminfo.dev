@@ -49,6 +49,7 @@ import {
   isHarnessOutcome,
   type HarnessOutcome,
   type HostGap,
+  type RunNonDefaultSetting,
 } from "@terminfo/probe-defs"
 import {
   type LoadedRun,
@@ -101,6 +102,7 @@ export type ProjectionRun = Pick<
   | "sha256"
   | "subject"
   | "observers"
+  | "nonDefaultSetting"
   | "measuredAt"
   | "suiteId"
   | "probeHash"
@@ -306,6 +308,7 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     sha256: run.sha256,
     subject: run.subject,
     ...(run.observers && { observers: [...run.observers] }),
+    ...(run.nonDefaultSetting && { nonDefaultSetting: run.nonDefaultSetting }),
     measuredAt: run.measuredAt,
     suiteId: run.suiteId,
     probeHash: run.probeHash,
@@ -435,6 +438,8 @@ export interface CurrentSelectedVersion {
   runId: string
   subject: ProbeSubject
   observers?: string[]
+  /** The setting this run's launch turned on that the app ships off (#44175); qualifies only its listed features. */
+  nonDefaultSetting?: RunNonDefaultSetting
   measuredAt: string
   suiteId: string
   probeHash: string
@@ -828,6 +833,7 @@ export function projectResults(
       runId: run.runId,
       subject: run.subject,
       ...(run.observers && { observers: [...run.observers] }),
+      ...(run.nonDefaultSetting && { nonDefaultSetting: run.nonDefaultSetting }),
       measuredAt: run.measuredAt,
       suiteId: run.suiteId,
       probeHash: run.probeHash,

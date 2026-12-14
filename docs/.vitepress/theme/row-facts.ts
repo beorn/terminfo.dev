@@ -6,6 +6,7 @@
 import type { ProbeData } from "../../data/probes.data.ts"
 import { categoryIds, categoryIdsWithin, categoryOf, type CategoryId } from "../../data/result-categories.ts"
 import { platformIcon } from "./platform-icons.ts"
+import { nonDefaultSettingQualifier } from "../../data/non-default-setting.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -79,15 +80,25 @@ export function rowFacts(data: RowData) {
     describe: (key: string) => {
       let describe = describers.get(key)
       if (!describe) {
-        const results = data.selectedByBackend[key]?.selected.featureResults ?? {}
+        const selected = data.selectedByBackend[key]?.selected
+        const results = selected?.featureResults ?? {}
+        // #44175: a Supported row keeps one note, the off-by-default setting its run turned on; others stay quiet.
+        const qualifier = (featureId: string) => {
+          const origin = results[featureId]?.origin
+          return origin
+            ? nonDefaultSettingQualifier(selected?.sources[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
+            : undefined
+        }
         describe = (featureId, category) => ({
           id: featureId,
           name: data.featureDescriptions[featureId]?.name ?? featureId,
           href: featureHref(featureId),
           note:
-            category === "supported" || category === "no-result"
+            category === "no-result"
               ? undefined
-              : (data.notes[key]?.[featureId] ?? results[featureId]?.reason),
+              : category === "supported"
+                ? qualifier(featureId)
+                : (data.notes[key]?.[featureId] ?? results[featureId]?.reason),
         })
         describers.set(key, describe)
       }

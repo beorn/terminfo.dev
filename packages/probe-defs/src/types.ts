@@ -286,23 +286,11 @@ export interface RunNonDefaultSetting extends NonDefaultSettingDeclaration {
   readonly launchEvidence: string
 }
 
-/** Whether a recorded setting qualifies this feature id's row. */
-export function nonDefaultSettingApplies(setting: NonDefaultSettingDeclaration, featureId: string): boolean {
-  return setting.features.includes(featureId)
-}
-
 /** Whether launch text shows the setting applied, as a Lua config line or a --config argv value. */
 export function launchEvidenceApplies(setting: NonDefaultSetting, launchEvidence: string): boolean {
   const name = setting.setting.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const value = setting.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
-}
-
-/** The words a qualified Supported row carries: "off by default (enable_kitty_keyboard = true)". */
-export function nonDefaultSettingWords(setting: NonDefaultSetting): string {
-  return setting.default === "off"
-    ? `off by default (${setting.setting} = ${setting.value})`
-    : `asks first (${setting.setting})`
 }
 
 /** A private in-flight run; intended subject is never measured identity/provenance. */
