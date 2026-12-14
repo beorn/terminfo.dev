@@ -82,6 +82,10 @@ test("an engine that keeps the accent passes even when its cell shows only the b
 // #43032 (@cto 2df3fe09): the same rule for the single-scalar wide probes. A dropped scalar (no cell written, the cursor
 // still home) is Unsupported and says so; a scalar drawn at width 1 keeps the existing width verdict, never "dropped".
 const WIDE = ["text.wide.emoji", "text.wide.cjk"] as const
+const WIDE_SCALAR: Record<(typeof WIDE)[number], string> = {
+  "text.wide.emoji": "\u{1f389}",
+  "text.wide.cjk": "\u4e2d",
+}
 
 test.each(WIDE)("a real wide engine still passes %s", async (id) => {
   const result = await grade(id)
@@ -98,11 +102,41 @@ test.each((["vt100", "vt220"] as const).flatMap((engine) => WIDE.map((id) => ({ 
   },
 )
 
-// vt100.js 0.13.1 (the registry @termless/vt100 0.11.0 engine) writes each scalar to one narrow cell.
-test.each(WIDE)("a scalar drawn at width 1 keeps the width verdict, not a drop: %s", async (id) => {
+// @termless/vt100 0.13.0 pins vt100.js 0.17.0, which drops a wide scalar whole: no cell written, the cursor stays
+// home. The verdict is still Unsupported, and the note names the drop rather than a width-1 draw (@cto 2df3fe09).
+test.each(WIDE)("0.13.0's vt100 drops the scalar, so %s grades Unsupported as a drop", async (id) => {
   const result = await grade(id, undefined, createVt100Backend)
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
-  expect(JSON.stringify(result)).not.toContain("dropped")
+  expect(JSON.stringify(result)).toContain("dropped")
+})
+
+// No registry engine draws a wide scalar at width 1 any more (vt100.js and vt220.js 0.17.0 both drop it), so the
+// #43032 rule - a scalar the engine did draw at width 1 keeps the width verdict and is never called a drop - is
+// proven against a source that exhibits that behavior, not against an engine version.
+test.each(WIDE)("a scalar drawn at width 1 keeps the width verdict, not a drop: %s", async (id) => {
+  const value = await createVtermBackend()
+  try {
+    await value.init({ cols: 80, rows: 24 })
+    const source = createLibProbeSource(value, undefined, undefined, undefined)
+    const sample = WIDE_SCALAR[id]
+    let drew = false
+    const narrow: LibProbeSource = {
+      ...source,
+      feed: (text) => {
+        if (text.includes(sample)) drew = true
+        source.feed(text.replaceAll(sample, "n"))
+      },
+      getCell: (x, y) => {
+        const cell = source.getCell(x, y)
+        return drew && x === 0 && y === 0 && cell.char === "n" ? { ...cell, char: sample, wide: false } : cell
+      },
+    }
+    const result = definition(id).lib!(narrow)
+    expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
+    expect(JSON.stringify(result)).not.toContain("dropped")
+  } finally {
+    value.destroy()
+  }
 })
 
 // A cursor that never moves cannot show that the scalar left it home, so a blank cell stays "can't tell" (#43032 review).

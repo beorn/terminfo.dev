@@ -257,6 +257,11 @@ function headlessScreen(
       return ""
     },
     getText: () => text,
+    // b77e6264b reads the visible screen through getScrollback: this fake keeps the whole buffer visible.
+    getScrollback: () => {
+      const lines = text.split("\n")
+      return { viewportOffset: 0, totalLines: lines.length, screenLines: lines.length }
+    },
     getCursor: () => ({ x: text.length, y: 0, visible: true, style: null }),
   } as unknown as LibProbeSource
 }

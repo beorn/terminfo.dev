@@ -13,3 +13,4 @@ packages/*/dist/
 !test-fixtures/artifacts/*.png
 !docs/public/og-image.png
 .gstack/
+/collector.log
