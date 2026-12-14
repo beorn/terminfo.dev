@@ -265,6 +265,46 @@ export interface ProbeResult {
 export const KNOWN_OBSERVERS = ["iterm2: EnableAPIServer true"] as const
 export type KnownObserver = (typeof KNOWN_OBSERVERS)[number]
 
+/** A setting the run's launch config turned on that the app ships otherwise (#44175, @cto f8672cfd). */
+export interface NonDefaultSetting {
+  readonly setting: string
+  readonly value: string
+  readonly default: "off" | "asks-first"
+}
+
+/**
+ * The one declaration of a non-default setting, next to the launch that applies it (@cto bad6bc50): the
+ * exact catalog feature ids it qualifies, never a glob, so a future row the setting does not affect stays plain.
+ */
+export interface NonDefaultSettingDeclaration extends NonDefaultSetting {
+  readonly features: readonly string[]
+}
+
+/** What a run file records: the declaration plus the launch text that applied it, which the parser checks. */
+export interface RunNonDefaultSetting extends NonDefaultSettingDeclaration {
+  /** The config file text or launch argv that turned the setting on; must contain "<setting> = <value>" or "<setting>=<value>". */
+  readonly launchEvidence: string
+}
+
+/** Whether a recorded setting qualifies this feature id's row. */
+export function nonDefaultSettingApplies(setting: NonDefaultSettingDeclaration, featureId: string): boolean {
+  return setting.features.includes(featureId)
+}
+
+/** Whether launch text shows the setting applied, as a Lua config line or a --config argv value. */
+export function launchEvidenceApplies(setting: NonDefaultSetting, launchEvidence: string): boolean {
+  const name = setting.setting.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const value = setting.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
+}
+
+/** The words a qualified Supported row carries: "off by default (enable_kitty_keyboard = true)". */
+export function nonDefaultSettingWords(setting: NonDefaultSetting): string {
+  return setting.default === "off"
+    ? `off by default (${setting.setting} = ${setting.value})`
+    : `asks first (${setting.setting})`
+}
+
 /** A private in-flight run; intended subject is never measured identity/provenance. */
 export interface RunDraft {
   schemaVersion: 4
@@ -285,6 +325,8 @@ export interface RunDraft {
   subject?: ProbeSubject
   /** Observer-only switches this run turned on (#37780, @cto e81def55); outside subject identity. */
   observers?: string[]
+  /** A setting this run's launch config turned on that the app ships off or behind a prompt (#44175). */
+  nonDefaultSetting?: RunNonDefaultSetting
   identity?: "verified" | "unverified" | "disputed"
   runtimeIdentity?: HeadlessRuntimeIdentity
   provenance?: RunProvenance

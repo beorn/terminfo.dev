@@ -1,0 +1,17 @@
+{
+  "$comment": "#44175 (@cto bad6bc50): the ONE declaration of each setting a run's launch turns on that the app ships off or behind a prompt, with the exact catalog feature ids it qualifies. app.ts, scripts/linux-container-run.sh and .github/workflows/macos-measurement.yml all read this file; never copy a value by hand.",
+  "wezterm": {
+    "setting": "enable_kitty_keyboard",
+    "value": "true",
+    "default": "off",
+    "features": [
+      "extensions.kitty-keyboard",
+      "extensions.kitty-keyboard.disambiguate",
+      "extensions.kitty-keyboard.report-all-keys",
+      "extensions.kitty-keyboard.report-alternate",
+      "extensions.kitty-keyboard.report-events",
+      "extensions.kitty-keyboard.report-text",
+      "input.csi-u"
+    ]
+  }
+}

@@ -1086,6 +1086,12 @@ if [[ "${1:-}" == "--inside" ]]; then
       # config with nothing in it. Measured 2026-10-07 in wezterm-visual-default-image:
       # --config-file /dev/null -> 2 visible owned windows, `return {}` -> exactly 1. (27892)
       printf 'return {}\n' > "$HOME/wezterm-config.lua"
+      # #44175 (@cto bad6bc50): the setting comes only from packages/admin/src/non-default-settings.json, which the
+      # host hands in as TERMINFO_NON_DEFAULT_SETTING_DECLARATION; the config line is generated from it, never typed.
+      if [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]]; then
+        jq -r '"return { \(.setting) = \(.value) }"' <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION" > "$HOME/wezterm-config.lua"
+        non_default_setting_consumed=1
+      fi
       target_launch_args=(--config-file "$HOME/wezterm-config.lua" --config log_unknown_escape_sequences=true)
       target_command_lead=(start --)
       # Measured 2026-10-07: with libglvnd on LD_LIBRARY_PATH and __EGL_VENDOR_LIBRARY_DIRS pointing
@@ -1107,6 +1113,16 @@ if [[ "${1:-}" == "--inside" ]]; then
       ;;
     *) echo "Unknown target id: $target_id" >&2; exit 2 ;;
   esac
+  if [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]]; then
+    [[ "${non_default_setting_consumed:-}" == 1 ]] || {
+      echo "non-default setting declared for $target_id but its launch case never applied it" >&2
+      exit 2
+    }
+    # The collector records this as the run's nonDefaultSetting, with the config text as its launch evidence.
+    TERMINFO_NON_DEFAULT_SETTING=$(jq -c --rawfile evidence "$HOME/wezterm-config.lua" '. + {launchEvidence: $evidence}' \
+      <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
+    export TERMINFO_NON_DEFAULT_SETTING
+  fi
 
   case "$TERMINFO_CLIPBOARD_PROFILE" in
     default)
@@ -2134,6 +2150,9 @@ rootless_env=()
 # rather than whatever the launching shell happened to carry. Recorded in observed.json below.
 # #38538 (@cto 08154baf): container_cap_args is empty on rootful and (--cap-add SETGID) only on verified
 # rootless, because xterm calls initgroups when getpwuid(0) resolves and that needs CAP_SETGID in the userns.
+# #44175: the one declaration of a setting the launch turns on (empty when the target has none).
+non_default_setting_declaration=$(jq -c --arg id "$target_id" '.[$id] // empty' \
+  "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
   --cap-drop ALL "${container_cap_args[@]}" --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 \
   --tmpfs "/tmp:rw,nosuid,nodev,mode=1777" \
@@ -2148,6 +2167,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_MUX_KIND=$mux_kind" --env "TERMINFO_MUX_PROFILE=$mux_profile" \
   --env "TERMINFO_DUMP_COMMANDS=${TERMINFO_DUMP_COMMANDS:-}" \
   --env "TERMINFO_TARGET_ID=$target_id" --env "TERMINFO_TARGET_PRESET=$preset" \
+  --env "TERMINFO_NON_DEFAULT_SETTING_DECLARATION=$non_default_setting_declaration" \
   --env "TERMINFO_TARGET_BINARY=$target_binary" --env "TERMINFO_TARGET_VERSION=$target_version" \
   --env "TERMINFO_TARGET_SOURCE_URL=$source_url" --env "TERMINFO_TARGET_SOURCE_SRI=$source_sri" \
   --env "TERMINFO_TARGET_SOURCE_ARCHIVE=$target_source_archive" \

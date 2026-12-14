@@ -93,7 +93,7 @@ export {
 } from "./harness-records.ts"
 // The catalogue loader validates a row's declared silence rule against the recorder's own rule list (#33165).
 export { SILENCE_RULES, KNOWN_OBSERVERS, type SilenceDeclaration, type KnownObserver } from "@terminfo/probe-defs"
-import { KNOWN_OBSERVERS } from "@terminfo/probe-defs"
+import { KNOWN_OBSERVERS, launchEvidenceApplies, type RunNonDefaultSetting } from "@terminfo/probe-defs"
 import {
   ALACRITTY_VERSION_PATTERN,
   MINTTY_VERSION_PATTERN,
@@ -112,6 +112,8 @@ interface LoadedRunFields {
   subject: ProbeSubject
   /** Observer-only switches this run turned on (#37780, @cto e81def55); outside subject identity. */
   observers?: string[]
+  /** A setting the launch turned on that the app ships off or behind a prompt (#44175, @cto bad6bc50). */
+  nonDefaultSetting?: RunNonDefaultSetting
   identity: Run["identity"]
   runtimeIdentity?: HeadlessRuntimeIdentity
   provenance?: RunProvenance
@@ -168,6 +170,30 @@ const nonempty = (value: unknown): value is string => typeof value === "string" 
 const screenshotDigest = (value: unknown): value is string =>
   typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value)
 const date = (value: unknown): value is string => nonempty(value) && !Number.isNaN(Date.parse(value))
+/** #44175 (@cto bad6bc50): the setting, its exact feature ids, and the launch text that shows it applied. */
+export function parseNonDefaultSetting(raw: unknown, path: string): RunNonDefaultSetting {
+  const where = "nonDefaultSetting"
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(path, `${where} must be an object`)
+  const value = raw as Record<string, unknown>
+  rejectUnknownFields(value, ["setting", "value", "default", "features", "launchEvidence"], path, where)
+  if (!nonempty(value.setting)) fail(path, `${where}.setting must be a non-empty string`)
+  if (!nonempty(value.value)) fail(path, `${where}.value must be a non-empty string`)
+  if (value.default !== "off" && value.default !== "asks-first") fail(path, `${where}.default must be "off" or "asks-first"`)
+  if (!Array.isArray(value.features) || value.features.length === 0 || !value.features.every(nonempty)) {
+    fail(path, `${where}.features must be a non-empty list of feature ids`)
+  }
+  for (const id of value.features) {
+    if (id.includes("*")) fail(path, `${where}.features entry ${JSON.stringify(id)} is a glob; name each feature id`)
+  }
+  if (new Set(value.features).size !== value.features.length) fail(path, `${where}.features cannot contain duplicates`)
+  if (!nonempty(value.launchEvidence)) fail(path, `${where}.launchEvidence must be the config text or launch argv`)
+  const setting = { setting: value.setting, value: value.value, default: value.default }
+  if (!launchEvidenceApplies(setting, value.launchEvidence)) {
+    fail(path, `${where}.launchEvidence does not apply ${value.setting} = ${value.value}: ${JSON.stringify(value.launchEvidence)}`)
+  }
+  return { ...setting, features: [...value.features], launchEvidence: value.launchEvidence }
+}
+
 function fail(path: string, message: string): never {
   throw new Error(`${path}: ${message}`)
 }
@@ -1659,6 +1685,7 @@ export function parseRun(
         "intendedSubject",
         "subject",
         "observers",
+        "nonDefaultSetting",
         "identity",
         "runtimeIdentity",
         "provenance",
@@ -1695,6 +1722,7 @@ export function parseRun(
     }
     observers = [...raw.observers]
   }
+  const nonDefaultSetting = raw.nonDefaultSetting === undefined ? undefined : parseNonDefaultSetting(raw.nonDefaultSetting, path)
   const runtimeIdentity = parseRuntimeIdentity(raw.runtimeIdentity, subject, path, schemaVersion)
   const runId = asString(raw.runId, path, "runId")
   if (schemaVersion === 4) {
@@ -1829,6 +1857,11 @@ export function parseRun(
     fail(path, `unknown suite ${probeHash}; missing trusted manifest`)
   }
   const expected = new Set(manifest.catalogIds)
+  for (const featureId of nonDefaultSetting?.features ?? []) {
+    if (!expected.has(featureId)) {
+      fail(path, `nonDefaultSetting.features names ${featureId}, which is not in suite ${probeHash}`)
+    }
+  }
   for (const assertion of assertions) {
     if (!expected.has(assertion.featureId)) {
       fail(path, `assertion ${assertion.featureId} is outside suite ${probeHash} for ${subject.kind}`)
@@ -1891,6 +1924,7 @@ export function parseRun(
     runId,
     subject: subject,
     ...(observers && { observers }),
+    ...(nonDefaultSetting && { nonDefaultSetting }),
     identity: traceFacts.identity,
     ...(runtimeIdentity && { runtimeIdentity }),
     ...(provenance && { provenance }),

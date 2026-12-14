@@ -17,6 +17,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync,
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
+import type { NonDefaultSettingDeclaration } from "@terminfo/probe-defs"
+import NON_DEFAULT_SETTINGS from "./non-default-settings.json" with { type: "json" }
 import { dirname, isAbsolute, join } from "node:path"
 import {
   createProbeRun,
@@ -132,7 +134,21 @@ interface AppDef {
     /** Run-scoped files the marker refers to, written once the marker is validated and before the
      * launch. A marker that names a config file needs that file to exist; no other app needs this. */
     prepare?: (run: Run, markerValue: string) => void
+    /** #44175 (@cto bad6bc50): the setting prepare turns on that the app ships off; the run records it with the
+     * config text prepare wrote, read back from the marker file, so a row cannot claim a setting the launch skipped. */
+    nonDefaultSetting?: NonDefaultSettingDeclaration
   }
+}
+
+/** The one declaration per app (non-default-settings.json), shared with the Linux launcher and the macOS CI step. */
+export const APP_NON_DEFAULT_SETTINGS: Readonly<Record<string, NonDefaultSettingDeclaration>> = (() => {
+  const { $comment: _comment, ...apps } = NON_DEFAULT_SETTINGS as Record<string, unknown>
+  return apps as Record<string, NonDefaultSettingDeclaration>
+})()
+
+/** The WezTerm Lua config line that applies a declared setting: "return { enable_kitty_keyboard = true }". */
+export function weztermConfigText(setting: NonDefaultSettingDeclaration): string {
+  return `return { ${setting.setting} = ${setting.value} }\n`
 }
 
 /** Ghostty's disposable config file, named with the run id so the marker satisfies runScopedMarker. */
@@ -498,10 +514,11 @@ const APPS: AppDef[] = [
       executablePath: "/Applications/WezTerm.app/Contents/MacOS/wezterm-gui",
       markerFlag: "--config-file",
       markerValue: weztermConfigPath,
+      // WezTerm ships the kitty keyboard protocol off by default; the app arm runs it on to measure what the
+      // protocol can do, and the rows the setting qualifies carry "off by default (enable_kitty_keyboard = true)".
+      nonDefaultSetting: APP_NON_DEFAULT_SETTINGS.wezterm,
       prepare: (_run, markerValue) => {
-        // WezTerm ships the kitty keyboard protocol off by default; the app arm must run it on to
-        // measure what the protocol can do. The published row carries the "off by default" note.
-        writeFileSync(markerValue, "return { enable_kitty_keyboard = true }\n", { flag: "wx", mode: 0o600 })
+        writeFileSync(markerValue, weztermConfigText(APP_NON_DEFAULT_SETTINGS.wezterm!), { flag: "wx", mode: 0o600 })
       },
       args: (script, markerValue) => [
         "--config-file",
@@ -767,6 +784,13 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
     ...recipe.env,
     TERMINFO_RUN_ID: run.id,
     TERMINFO_TERM_FEATURES_LAUNCH: run.id,
+  }
+  if (recipe.nonDefaultSetting) {
+    // The collector records this as the run's nonDefaultSetting; the run-parser checks launchEvidence applies it.
+    env.TERMINFO_NON_DEFAULT_SETTING = JSON.stringify({
+      ...recipe.nonDefaultSetting,
+      launchEvidence: readFileSync(marker.value, "utf8"),
+    })
   }
   if (app.id === "wezterm") {
     env.TERMINFO_TARGET_ID = app.id

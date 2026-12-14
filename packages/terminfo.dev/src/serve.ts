@@ -134,6 +134,7 @@ import {
   COLLECTOR_RUNTIME_KEY,
   collectorRuntimeReply,
   parseJsonStrict,
+  parseNonDefaultSetting,
   parseOuterApp,
   parseRunProvenance,
   parseSubject,
@@ -2069,6 +2070,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ? ["iterm2: EnableAPIServer true"]
           : undefined
       if (observers) draft.observers = observers
+      // #44175 (@cto bad6bc50): the launcher (admin prepare, Linux container, macOS CI) hands over the setting it
+      // turned on and the exact launch text; a malformed hand-off fails here, never as a plain unqualified row.
+      const nonDefaultSetting = process.env.TERMINFO_NON_DEFAULT_SETTING
+      if (nonDefaultSetting !== undefined) {
+        draft.nonDefaultSetting = parseNonDefaultSetting(
+          parseJsonStrict("TERMINFO_NON_DEFAULT_SETTING", nonDefaultSetting),
+          "TERMINFO_NON_DEFAULT_SETTING",
+        )
+      }
       if (kind === "process" && !muxSubject) {
         if (!ownedTerminal) throw new Error("Darwin outer collector has no verified owner")
         const ownership = parseJsonStrict("Darwin outer collector ownership", ownedTerminal.summary)
