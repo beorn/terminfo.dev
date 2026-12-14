@@ -2438,6 +2438,19 @@ async function colorResetAppProbe(
     }
   }
   if (!sameRgbText(changed.rgb, requested)) {
+    // #44175 (cpo 2026-12-14): the query can be answered by something other than the program under test —
+    // a multiplexer forwards it to the outer terminal, the Windows console layer answers it — so the queried
+    // colour never moves even though the program applied the set to its own panes. Painted cells are the
+    // witness there, and only a painted set that did nothing is Untestable (no setup).
+    if ((spec.setCode === 4 || spec.setCode === 10) && ctx.capture && ctx.captureKind !== "text-cells") {
+      return colorSetupAppCapture(
+        ctx,
+        `extensions.osc${spec.resetCode}`,
+        spec.setCode,
+        reset,
+        colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode),
+      )
+    }
     return colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode)
   }
   const pass = sameRgbText(restored.rgb, before.rgb)
