@@ -1585,7 +1585,8 @@ async function cursorColorQueryApp(
   ctx.write(`\x1b]12;${seed}\x07`)
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
-    const colour = after.match?.[1]
+    // The OSC reply pattern has no capture group; read the colour out of the whole matched reply (@dev/3 fbaa6ebc).
+    const colour = after.match ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0] : undefined
     if (!colour || !sameRgbText(colour, seed)) return silence
     return {
       pass: true,

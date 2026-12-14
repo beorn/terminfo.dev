@@ -12,7 +12,6 @@ import type { TermProbeSource } from "./types.ts"
 const read = ALL_PROBES.find((entry) => entry.id === "extensions.osc12-cursor-color")?.term
 if (!read) throw new Error("extensions.osc12-cursor-color has no term arm")
 
-const pattern = /\x1b\]12;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
 const silence = {
   match: null,
   reason: "sentinel" as const,
@@ -28,10 +27,13 @@ function harness(replies: object[]) {
     write(sequence: string) {
       writes.push(sequence)
     },
-    queryWithSentinelOutcome: async () => {
-      const next = responses.shift()
+    // A reply is matched with the pattern the probe itself passes (@dev/3 fbaa6ebc: a test-owned pattern with a
+    // capture group hid that the probe's own pattern has none).
+    queryWithSentinelOutcome: async (_query: string, pattern: RegExp) => {
+      const next = responses.shift() as { reason: string; raw: string } | undefined
       if (!next) throw new Error("unexpected extra colour query")
-      return { ...next, rawBase64: btoa(next.raw) }
+      const match = next.reason === "reply" ? pattern.exec(next.raw) : null
+      return { ...next, match, rawBase64: btoa(next.raw) }
     },
   } as unknown as TermProbeSource
   return { ctx, writes }
@@ -39,7 +41,7 @@ function harness(replies: object[]) {
 
 test("B2: a colour set before the query answers OSC 12 on a terminal silent at the start", async () => {
   const reply = "\x1b]12;rgb:1212/3434/5656\x07"
-  const { ctx, writes } = harness([silence, { match: pattern.exec(reply)!, reason: "reply", raw: reply }])
+  const { ctx, writes } = harness([silence, { reason: "reply", raw: reply }])
   const result = await read(ctx)
   expect(result.observation).toMatchObject({
     outcome: "supported",
