@@ -509,8 +509,13 @@ describe("owned-app ssh transport", () => {
 
     // The producer's own filename contract is carried: the driver never renames or demands a name.
     expect(receipt.output.files.map((file) => file.path)).toContain("kitty-1.0-macos-run1.json")
+    // #45070: the launcher's exact argv travels beside the run, and is not mistaken for the run JSON.
+    expect(receipt.output.files.map((file) => file.path)).toContain("probe-argv.json")
+    expect(JSON.parse(readFileSync(join(transport, "probe-argv.json"), "utf8"))).toMatchObject({
+      argv: expect.arrayContaining(["packages/admin/src/index.ts", "probe", "app", "kitty"]),
+    })
     // Every returned file is hashed, not just the ones at depth 1.
-    expect(receipt.output.files).toHaveLength(2)
+    expect(receipt.output.files).toHaveLength(3)
     for (const file of receipt.output.files) {
       const bytes = readFileSync(join(transport, file.path))
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256)

@@ -140,21 +140,32 @@ export type ProbeAttempt =
       msAfterLaunchSettle?: number
     }
 
+/**
+ * Where a run's probe schedule came from (#45070). `cohort` took the suite's own list for the subject kind;
+ * `explicit` was handed an id list, so it can omit cohort ids. `unknown` is a stored run recorded before
+ * the source was retained: it is named, never guessed into one of the other two.
+ */
+export type CollectorSelectionSource = "cohort" | "explicit" | "unknown"
+
 /** Resolved callback intent; an empty list explicitly schedules no work. */
 export interface CollectorSelection {
   ids: string[]
+  source: CollectorSelectionSource
+  /** `explicit` only: cohort ids the handed list omitted, by name. */
+  cohortMissingIds?: string[]
 }
 
 /** Retained collection lifecycle. An absent result preserves a historical recorded start. */
-export type CollectorAttempt = CollectorSelection & {
+export type CollectorAttempt = {
+  ids: string[]
   startedAt?: string
   hostInputs?: Record<string, string>
 } & (
-    | { result: "started" | "completed"; startedAt: string; error?: never }
-    | { result: "empty"; error?: never }
-    | { result: "cancelled" | "failed"; error: string }
-    | { result?: undefined; startedAt: string; error?: never }
-  )
+  | { result: "started" | "completed"; startedAt: string; error?: never }
+  | { result: "empty"; error?: never }
+  | { result: "cancelled" | "failed"; error: string }
+  | { result?: undefined; startedAt: string; error?: never }
+)
 
 export const REPLY_FAILURE_MATCH_STATES = ["matched", "timeout", "no-match"] as const
 export type ReplyFailureMatchState = (typeof REPLY_FAILURE_MATCH_STATES)[number]

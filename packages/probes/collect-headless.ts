@@ -172,12 +172,13 @@ async function collectOne(name: string, directory: string): Promise<string> {
   const delegated = process.env.TERMINFO_DRAFT_PATH
     ? (JSON.parse(readFileSync(draftPath, "utf8")) as RunDraft)
     : undefined
-  const ids = readCollectorSelection(delegated?.rawReplies ?? {})?.ids ?? [...suite.probes.lib]
+  const delegatedSelection = readCollectorSelection(delegated?.rawReplies ?? {})
+  const ids = delegatedSelection?.ids ?? [...suite.probes.lib]
   const resolved = resolveProbeIds(ids)
   if (resolved.result === "invalid") {
     throw new Error(`Unknown probe: ${resolved.unknownIds[0] ?? resolved.duplicateIds[0]}`)
   }
-  recordCollectorSelection(draft, ids)
+  recordCollectorSelection(draft, delegatedSelection ?? ids)
   const initialBytes = `${JSON.stringify(draft, null, 2)}\n`
   if (process.env.TERMINFO_DRAFT_PATH) {
     if (process.env.TERMINFO_DRAFT_PATH !== draftPath || readFileSync(draftPath, "utf8") !== initialBytes) {
@@ -412,7 +413,7 @@ export async function collectHeadlessRuns(
         throw new Error(`Headless ${name} initial writer handoff differs`)
       }
     }
-    recordCollectorSelection(delegated, ids)
+    recordCollectorSelection(delegated, ids, probeIds === undefined ? undefined : [...suite.probes.lib])
     writeFileSync(draftPath, `${JSON.stringify(delegated, null, 2)}\n`, handed ? undefined : { flag: "wx" })
     if (ids.length === 0) {
       recordCollectorAttempt(delegated, { ids, result: "empty" })
@@ -564,7 +565,7 @@ export async function collectHeadlessRuns(
       const unaudited = unauditedAdapterSourceDiagnostic(name, parsed.runtimeIdentity)
       if (unaudited) process.stderr.write(`${unaudited}\n`)
       const captured = JSON.parse(readFileSync(path, "utf8")) as CapturedRunDraft
-      recordCollectorSelection(captured, ids)
+      recordCollectorSelection(captured, ids, probeIds === undefined ? undefined : [...suite.probes.lib])
       const capturedAttempt = readCollectorAttempt(captured.rawReplies)
       if (capturedAttempt?.result !== "completed") {
         finalizeHeadlessAttempt(

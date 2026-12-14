@@ -1982,6 +1982,7 @@ export function decodeCollectorDraft(
       }
       const selection = readCollectorSelection(records)
       if (!selection) return refuse("collector.selection.ids")
+      if (selection.source === "unknown") refuse("collector.selectionSource")
       if (selection.ids.length || attempt.ids.length) refuse("collector.selection.ids")
       if (attempt.startedAt !== undefined) refuse("collector.collectionAttempt.startedAt")
       if (manifest.schemaVersion !== 4) refuse("schemaVersion")
@@ -2002,6 +2003,8 @@ export function decodeCollectorDraft(
         if (
           ![
             "collector.selection",
+            "collector.selectionSource",
+            "collector.cohortMissingIds",
             "collector.collectionAttempt",
             "collector.httpResponseSha256",
             PROBE_DIGESTS_KEY,
@@ -2031,7 +2034,7 @@ export function decodeCollectorDraft(
       }
       let difference = initializedDraftDifference(decoded, { ...initialized, rawReplies: records })
       if (difference) {
-        recordCollectorSelection(initialized, selection.ids)
+        recordCollectorSelection(initialized, selection)
         difference = initializedDraftDifference(decoded, { ...initialized, rawReplies: records })
       }
       if (difference) refuse(difference)
@@ -2041,6 +2044,12 @@ export function decodeCollectorDraft(
         raw,
         sha256: createHash("sha256").update(raw).digest("hex"),
       }
+    }
+    // #45070: a current draft that schedules probes must say whether that schedule is the suite's cohort
+    // or an explicit list. A stored run from before the field existed is not decoded here; it reads
+    // "unknown" through readCollectorSelection, never an inferred cohort.
+    if (readCollectorSelection(records)?.source === "unknown") {
+      fail(path, "selection recorded without collector.selectionSource")
     }
   }
   const measured = parseRun(path, raw, manifest.catalogIds ?? [], new Map([[manifest.probeHash, manifest]]))

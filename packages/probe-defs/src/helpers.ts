@@ -615,11 +615,54 @@ export function collectorIds(value: unknown, key: string): string[] {
   return [...value]
 }
 
-/** Absence is legacy evidence, never an inferred full selection. */
+const SELECTION_SOURCE_KEY = "collector.selectionSource"
+const COHORT_MISSING_KEY = "collector.cohortMissingIds"
+
+/**
+ * Absence is legacy evidence, never an inferred full selection. A stored run that records a selection
+ * but no source reads `source: "unknown"` (#45070): the reader names what it does not know instead of
+ * guessing `cohort`. A malformed source or missing-id list is refused by name.
+ */
 export function readCollectorSelection(rawReplies: Record<string, string>): CollectorSelection | undefined {
   const value = collectorRecord(rawReplies, "collector.selection")
   if (value === undefined) return undefined
-  return { ids: collectorIds(value.ids, "collector.selection") }
+  const ids = collectorIds(value.ids, "collector.selection")
+  const rawSource = rawReplies[SELECTION_SOURCE_KEY]
+  const source: CollectorSelection["source"] | undefined =
+    rawSource === undefined ? "unknown" : rawSource === "cohort" || rawSource === "explicit" ? rawSource : undefined
+  if (source === undefined) {
+    throw new Error(`Invalid ${SELECTION_SOURCE_KEY}: expected "cohort" or "explicit"`)
+  }
+  const rawMissing = rawReplies[COHORT_MISSING_KEY]
+  let cohortMissingIds: string[] | undefined
+  if (rawMissing !== undefined) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(rawMissing)
+    } catch (cause) {
+      throw new Error(`Invalid ${COHORT_MISSING_KEY}: retained record is not JSON`, { cause })
+    }
+    cohortMissingIds = collectorIds(parsed, COHORT_MISSING_KEY)
+    if (source !== "explicit") {
+      throw new Error(`Invalid ${COHORT_MISSING_KEY}: only an explicit selection omits cohort ids`)
+    }
+  }
+  return { ids, source, ...(cohortMissingIds !== undefined && { cohortMissingIds }) }
+}
+
+/**
+ * One line naming a recorded selection for a reader (#45070): its source, and for an explicit list the
+ * cohort ids it omitted. A stored run from before the source was retained reads "unknown", never a
+ * guessed cohort.
+ */
+export function describeCollectorSelection(selection: CollectorSelection): string {
+  if (selection.source === "unknown") {
+    return `selection source unknown (${selection.ids.length} ids; predates collector.selectionSource)`
+  }
+  if (selection.source === "cohort") return `cohort, ${selection.ids.length} ids`
+  const missing = selection.cohortMissingIds ?? []
+  if (missing.length === 0) return `explicit, ${selection.ids.length} ids (no cohort id omitted)`
+  return `explicit, ${selection.ids.length} of ${selection.ids.length + missing.length}, missing ${missing.join(", ")}`
 }
 
 /** Decode the retained start/outcome without manufacturing a time or a successful result. */
@@ -662,9 +705,29 @@ export function readCollectorAttempt(rawReplies: Record<string, string>): Collec
 const UNSTARTED_PROBE_REASON = "Required probe test has not started"
 const UNSELECTED_PROBE_REASON = "Not selected for this collection; no test was attempted."
 
-export function recordCollectorSelection(draft: RunDraft, ids: readonly string[]): void {
-  draft.rawReplies["collector.selection"] = JSON.stringify({ ids })
-  const selected = new Set(ids)
+/**
+ * Record the schedule a run will follow, and where it came from (#45070). A bare id list with no
+ * `cohort` is the suite's own cohort; passing the cohort names an explicit list and keeps the cohort
+ * ids it omitted, by name. An already-read selection is copied as it stands, `unknown` included.
+ */
+export function recordCollectorSelection(
+  draft: RunDraft,
+  selection: readonly string[] | CollectorSelection,
+  cohort?: readonly string[],
+): void {
+  const record: CollectorSelection = Array.isArray(selection)
+    ? cohort === undefined
+      ? { ids: [...selection], source: "cohort" }
+      : { ids: [...selection], source: "explicit", cohortMissingIds: cohort.filter((id) => !selection.includes(id)) }
+    : { ...selection, ids: [...selection.ids] }
+  draft.rawReplies["collector.selection"] = JSON.stringify({ ids: record.ids })
+  draft.rawReplies[SELECTION_SOURCE_KEY] = record.source
+  if (record.source === "explicit") {
+    draft.rawReplies[COHORT_MISSING_KEY] = JSON.stringify(record.cohortMissingIds ?? [])
+  } else {
+    delete draft.rawReplies[COHORT_MISSING_KEY]
+  }
+  const selected = new Set(record.ids)
   for (const result of draft.results) {
     if (
       result.status === "probe-todo" &&

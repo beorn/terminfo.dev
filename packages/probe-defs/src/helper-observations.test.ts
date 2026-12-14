@@ -1524,7 +1524,7 @@ test("withUnhandledSgrReport emits only the decisive unhandled-sequence reason o
 })
 
 // #45070 (@cto d54497f6): a coverage refusal carries its host gap as a typed code, and names none when it has none.
-it("notTestedResult carries a typed host gap only when its caller names one", () => {
+test("notTestedResult carries a typed host gap only when its caller names one", () => {
   expect(notTestedResult("no installed input route", {}, "no-owned-input-route").hostGap).toBe("no-owned-input-route")
   expect(notTestedResult("no installed input route", {}).hostGap).toBeUndefined()
 })

@@ -808,7 +808,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     },
   })
   let selectedIds = [...(options.ids ?? manifest.probes.term)]
-  recordCollectorSelection(draft, selectedIds)
+  recordCollectorSelection(draft, selectedIds, options.ids === undefined ? undefined : [...manifest.probes.term])
   draft.rawReplies[COLLECTOR_RUNTIME_KEY] = collectorRuntimeReply()
   const draftPath = probeDraftPath(captureRunId)
   mkdirSync(dirname(draftPath), { recursive: true, mode: 0o700 })

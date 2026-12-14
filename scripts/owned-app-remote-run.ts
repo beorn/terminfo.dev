@@ -667,7 +667,8 @@ function retainedRunCount(options: Parsed, remoteOutput: string): number {
       options,
       "probe output listing",
       "rsync incomplete",
-      `cd ${shq(remoteOutput)} && find . -maxdepth 1 -type f -name '*.json' -print | wc -l`,
+      // #45070: probe-argv.json is the launcher's own record, never the probe's run.
+      `cd ${shq(remoteOutput)} && find . -maxdepth 1 -type f -name '*.json' ! -name 'probe-argv.json' -print | wc -l`,
     ).stdout.trim()
   } catch (error) {
     console.error(`owned-app probe output listing failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -1643,6 +1644,11 @@ function main(options: Parsed): OwnedAppTransportProof {
     if (runtime !== "bun") {
       fail("invalid argv", `the owned-app argv must start with the bun runtime token, got ${JSON.stringify(runtime)}`)
     }
+    // #45070: keep the launcher's exact argv beside the run it started. The run records its selection
+    // source and the cohort ids an explicit list omitted; argv is the independent witness of the list.
+    sshRun(options, "argv write", "argv write failed", `cat > ${shq(`${remoteOutput}/probe-argv.json`)}`, {
+      input: `${JSON.stringify({ argv: [bun, ...probeArgs, "--run-id", options.runId, "--output", remoteOutput] }, null, 2)}\n`,
+    })
     clock.begin("probe")
     // The probe records its own pid before it starts, so a wall that fires while it is still running
     // can be re-attached instead of abandoned (#34834). The shell waits on bun, so the recorded pid
@@ -1715,7 +1721,9 @@ function main(options: Parsed): OwnedAppTransportProof {
         }
         return { path, sha256: hash }
       })
-    const runJson = outputs.filter((file) => !file.path.includes("/") && file.path.endsWith(".json"))
+    const runJson = outputs.filter(
+      (file) => !file.path.includes("/") && file.path.endsWith(".json") && file.path !== "probe-argv.json",
+    )
     if (runJson.length !== 1 || !runJson[0]) {
       fail(
         "receipt mismatch",

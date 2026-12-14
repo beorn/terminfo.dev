@@ -22,6 +22,11 @@ bun scripts/release1-collection.ts --collect --development --output "$HOME/.term
 The printed pass directory contains `pass.json`, which is the sole authority for which `rawRun` was graded (every reader resolves through `contexts[].rawRun` and refuses by name when it is missing; pre-measure seed drafts live under `first-pass/` for forensics, outside the pass output set: headless `first-pass/<engine>.draft.json`, App and mux `first-pass/<kind>-<id>-<os>[.<supplement>].draft.json`). Its `selection` names the resolved inputs and its context rows point through `rawRun` to the original run or draft.
 For each selected context, the draft records `rawReplies["collector.selection"]` before dispatch.
 Decode that JSON string to read `ids`; decode `rawReplies["collector.collectionAttempt"]` to read the typed outcome.
+The same draft names where the schedule came from (#45070): `rawReplies["collector.selectionSource"]` is
+`cohort` (the suite's own list for the subject kind) or `explicit` (a handed id list), and an explicit list
+also records `rawReplies["collector.cohortMissingIds"]`, the cohort ids it omitted by name. A stored run from
+before this field existed reads source `unknown`; it is never inferred to be a full cohort. The owned-app ssh
+runner also writes the launcher's exact argv beside the run as `probe-argv.json`.
 
 | Outcome     | Meaning                                                                          |
 | ----------- | -------------------------------------------------------------------------------- |

@@ -732,9 +732,7 @@ onBeforeUnmount(() => {
     @keydown="onInlineKeydown"
   >
     <div class="rc-top">
-      <p class="rc-title">
-        {{ featureName }}<span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span>
-      </p>
+      <p class="rc-title">{{ featureName }}<span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span></p>
       <div class="rc-top-right">
         <span class="rc-pill" :class="pillClass">
           <svg v-if="isUntestable" class="rc-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -784,8 +782,7 @@ onBeforeUnmount(() => {
       <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
         <li v-for="part in derivedPartLinks" :key="part.feature">
           <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
-          <span v-else>{{ part.name }}</span
-          ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+          <span v-else>{{ part.name }}</span><template v-if="part.statusWord">: {{ part.statusWord }}</template>
         </li>
       </ul>
     </div>
@@ -1080,9 +1077,7 @@ onBeforeUnmount(() => {
         @toggle.capture="repositionPreview"
       >
         <div class="rc-top">
-          <p class="rc-title">
-            {{ featureName }}<span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span>
-          </p>
+          <p class="rc-title">{{ featureName }}<span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span></p>
           <div class="rc-top-right">
             <span class="rc-pill" :class="pillClass">
               <svg v-if="isUntestable" class="rc-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -1127,8 +1122,7 @@ onBeforeUnmount(() => {
           <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
             <li v-for="part in derivedPartLinks" :key="part.feature">
               <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
-              <span v-else>{{ part.name }}</span
-              ><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+              <span v-else>{{ part.name }}</span><template v-if="part.statusWord">: {{ part.statusWord }}</template>
             </li>
           </ul>
         </div>

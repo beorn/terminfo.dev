@@ -10,6 +10,7 @@ import { parseJsonStrict, type LoadedRun } from "@terminfo/run-parser"
 import {
   PROBE_STATUSES,
   readCollectorSelection,
+  describeCollectorSelection,
   readCollectorAttempt,
   setRetainedPixelSource,
 } from "@terminfo/probe-defs"
@@ -169,7 +170,9 @@ async function rawScoreboard(paths: readonly string[], contentDir: string): Prom
           counts: "no measured subject or emitted result",
           detail:
             `${attempt?.result ?? "collector.collectionAttempt outcome absent"}; ${attempt?.error ?? ""}` +
-            (selection ? "" : "; collector.selection absent; no selection inferred"),
+            (selection
+              ? `; ${describeCollectorSelection(selection)}`
+              : "; collector.selection absent; no selection inferred"),
         })
       }
       throw new Error(`${path}: raw capture has no recorded subject identity`)

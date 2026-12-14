@@ -771,7 +771,10 @@ export async function collectPass(
       directory,
       context.kind === "lib" ? context.id : `${context.kind}-${context.id}-${context.os}`,
     )
-    recordCollectorSelection(draft, probeIds ?? snapshot.probes[context.kind])
+    // The seed draft names where its schedule came from (#45070): a bare cohort, or an explicit list
+    // with the cohort ids it omits, so a partial run can say "268 of 269, missing sgr.hidden" itself.
+    const cohort = snapshot.probes[context.kind]
+    recordCollectorSelection(draft, probeIds ?? cohort, probeIds === undefined ? undefined : cohort)
     if (probeIds?.length === 0) {
       recordCollectorAttempt(draft, { ids: [], result: "empty" })
       pass.contexts.push({ context, status: "not-started", rawRun: path, reason: "Explicit empty probe selection" })
@@ -913,7 +916,7 @@ export async function collectPass(
           pass.transport = proof
         }
         const runs = readdirSync(runsDirectory).filter(
-          (entry) => entry.endsWith(".json") && entry !== "transport-receipt.json",
+          (entry) => entry.endsWith(".json") && entry !== "transport-receipt.json" && entry !== "probe-argv.json",
         )
         if (runs.length !== 1 || !runs[0]) {
           throw new Error(`owned-app probe produced ${runs.length} run JSON files in ${output}; expected exactly one`)
@@ -1183,7 +1186,7 @@ function runSupplement(
       manifest: pass.declaration,
       intendedSubject: { kind: context.kind, id: context.id, os: context.os },
     })
-    recordCollectorSelection(draft, ids)
+    recordCollectorSelection(draft, ids, pass.probeIds === undefined ? undefined : supplement.featureIds)
     const draftPath = firstPassDraftPath(
       pass.directory,
       `${context.kind}-${context.id}-${context.os}.${supplement.name}`,

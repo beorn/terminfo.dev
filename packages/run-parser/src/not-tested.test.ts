@@ -180,6 +180,16 @@ describe("collected current runs", () => {
       })
     },
   )
+  // #45070: a current draft that schedules probes must name where the schedule came from.
+  it("refuses a current draft that records a selection without its source", () => {
+    const run = current()
+    recordCollectorSelection(run, [catalog[0]!])
+    delete run.rawReplies["collector.selectionSource"]
+    const source = JSON.stringify(run, null, 2) + "\n"
+    expect(() => decodeCollectorDraft("stored.json", source, currentSuite, run.sourceRevision)).toThrow(
+      "collector.selectionSource",
+    )
+  })
   // v1-v3 fixtures cannot detect a current reader/writer retaining the displaced wire names.
   // This pending-only run claims no successful measurement or native qualification.
   // Phase0: historical/live-only fixtures cannot detect lost capture identity in a replay result.

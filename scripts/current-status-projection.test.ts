@@ -605,8 +605,12 @@ it("decides suite coverage by set membership against the declared cohort, never 
   expect(covers(undefined, cohort)).toBeUndefined()
   expect(covers(cohort, undefined)).toBeUndefined()
 
-  expect(measuresSelectionOnly({ selection: { ids: cohort }, selectionCoversSuite: true })).toBe(false)
-  expect(measuresSelectionOnly({ selection: { ids: cohort.slice(1) }, selectionCoversSuite: false })).toBe(true)
+  expect(measuresSelectionOnly({ selection: { ids: cohort, source: "cohort" }, selectionCoversSuite: true })).toBe(
+    false,
+  )
+  expect(
+    measuresSelectionOnly({ selection: { ids: cohort.slice(1), source: "explicit" }, selectionCoversSuite: false }),
+  ).toBe(true)
   expect(measuresSelectionOnly({ selection: undefined, selectionCoversSuite: undefined })).toBe(false)
 })
 
@@ -677,7 +681,7 @@ describe("current execution projection", () => {
         context.attempts.push({
           runId: "no-output",
           path: "working/no-output.json",
-          selection: { ids: [ids[0]!] },
+          selection: { ids: [ids[0]!], source: "cohort" },
           attempt: { ids: [ids[0]!], result: "completed", startedAt: "2027-01-01T00:00:00Z" },
           noOutputIds: [ids[0]!],
         })
@@ -1043,7 +1047,8 @@ describe("current execution projection", () => {
       expect(current.attempts).toMatchObject([
         {
           runId: latest.runId,
-          selection: { ids: selectedIds },
+          // The fixture writes the pre-#45070 selection shape, so the reader names its source unknown.
+          selection: { ids: selectedIds, source: "unknown" },
           attempt: { result: "failed", error: "Worker stopped before the third selected callback" },
           noOutputIds: [ids[2]],
         },

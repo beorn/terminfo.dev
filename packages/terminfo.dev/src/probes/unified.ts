@@ -1957,6 +1957,7 @@ async function runProbeBatchInRun(
     }
     options.onCheckpoint?.(batch)
     let callbackTests: ProbeCallbackResult["tests"]
+    let callbackHostGap: ProbeCallbackResult["hostGap"]
     let criterionBranch: string | undefined
     let wallFired = false
     const baseWallMs = probe.wallMs ?? DEFAULT_PROBE_WALL_MS
@@ -2369,6 +2370,7 @@ async function runProbeBatchInRun(
         }
       }
       callbackTests = result.tests
+      callbackHostGap = result.hostGap
       criterionBranch = result.criterionBranch
       if (result.notTested) {
         const reason = result.notTested.reason
@@ -2654,7 +2656,7 @@ async function runProbeBatchInRun(
         tests: callbackTests,
         rawReplyRef: probe.id,
         criterionBranch,
-        hostGap: result.hostGap,
+        hostGap: callbackHostGap,
         ...(wallFired ? { harnessOutcome: "probe-exceeded" as const } : {}),
       }
       const recorded = recordExecutedProbe(recordInput)

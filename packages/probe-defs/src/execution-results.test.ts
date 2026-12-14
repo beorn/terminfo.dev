@@ -21,6 +21,7 @@ import {
   utf8DecodingRefusal,
   sgrProbe,
   readCollectorSelection,
+  describeCollectorSelection,
   readCollectorAttempt,
   recordCollectorSelection,
   recordCollectorAttempt,
@@ -945,6 +946,47 @@ it("keeps legacy absence distinct from malformed or newly completed collection e
   expect(() =>
     readCollectorAttempt({ "collector.collectionAttempt": JSON.stringify({ ids: [], result: "completed" }) }),
   ).toThrow("recorded start")
+})
+// #45070: an explicit list must say which cohort ids it omitted, and a stored run without a source is named.
+it("records a selection's source and the cohort ids an explicit list omits", () => {
+  const cohort = ["sgr.reset", "sgr.italic", "sgr.hidden"]
+  const fresh = () =>
+    initializeRunDraft({
+      runId: "provenance",
+      sourceRevision: "1".repeat(40),
+      source: { kind: "live" },
+      intendedSubject: { kind: "term", id: "alacritty" },
+      manifest: {
+        schemaVersion: 4,
+        probeHash: "provenance-suite",
+        adapterVersion: "3",
+        catalogIds: cohort,
+        probes: { term: cohort, lib: [], mux: [] },
+      },
+    })
+  const full = fresh()
+  recordCollectorSelection(full, cohort)
+  expect(readCollectorSelection(full.rawReplies)).toEqual({ ids: cohort, source: "cohort" })
+  expect(describeCollectorSelection(readCollectorSelection(full.rawReplies)!)).toBe("cohort, 3 ids")
+  const explicit = fresh()
+  recordCollectorSelection(explicit, ["sgr.reset", "sgr.italic"], cohort)
+  expect(readCollectorSelection(explicit.rawReplies)).toEqual({
+    ids: ["sgr.reset", "sgr.italic"],
+    source: "explicit",
+    cohortMissingIds: ["sgr.hidden"],
+  })
+  expect(describeCollectorSelection(readCollectorSelection(explicit.rawReplies)!)).toBe(
+    "explicit, 2 of 3, missing sgr.hidden",
+  )
+  // A run recorded before the source existed reads unknown, never an inferred cohort.
+  const legacy = { ...full.rawReplies }
+  delete legacy["collector.selectionSource"]
+  expect(readCollectorSelection(legacy)).toEqual({ ids: cohort, source: "unknown" })
+  expect(describeCollectorSelection(readCollectorSelection(legacy)!)).toMatch(/source unknown/)
+  // A malformed source is refused by name rather than guessed.
+  expect(() => readCollectorSelection({ ...full.rawReplies, "collector.selectionSource": "guess" })).toThrow(
+    "collector.selectionSource",
+  )
 })
 // Full-catalog drafts previously let a failed subset dispatch mark unscheduled capabilities failed.
 it("records collection failure only for delegated unfinished IDs", () => {
