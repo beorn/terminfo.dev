@@ -15,7 +15,7 @@ import { collectGarbage } from "../packages/admin/corpus-placement.ts"
 // raise the timeout.
 import { describe, expect, it, vi } from "vitest"
 import { createHash } from "node:crypto"
-import { initializeRunDraft } from "@terminfo/probe-defs"
+import { HOST_GAPS, initializeRunDraft } from "@terminfo/probe-defs"
 import { parseSuiteManifest } from "@terminfo/run-parser"
 import {
   chmodSync,
@@ -492,7 +492,11 @@ describe("consumer selection", () => {
   it("resolves every v3 run reference to a digest-verified run document", async () => {
     const out = mkdtempSync(join(tmpdir(), "terminfo-api-run-parity-"))
     // The selection log goes to console.error (aae1b4381, @cto b0de55c0); admit exactly its two shapes
-    // from docs/data/selected-results.ts and name any other line (34550, as consumer-parity).
+    // from docs/data/selected-results.ts and name any other line (34550, as consumer-parity). A gap reason is
+    // one of the closed HOST_GAPS codes (#45070), so derive it instead of restating the stale pair.
+    const placedForProbeChange = new RegExp(
+      `^placed \\S+ \\S+ (?:harness \\S+|unmeasured \\((?:${HOST_GAPS.join("|")})\\)) because the probe changed$`,
+    )
     const stderr: string[] = []
     const error = vi.spyOn(console, "error").mockImplementation((message: unknown) => stderr.push(String(message)))
     try {
@@ -639,9 +643,7 @@ describe("consumer selection", () => {
       expect(Object.keys(v3.contexts).length).toBeGreaterThan(0)
       const unexpectedStderr = stderr.filter(
         (line) =>
-          !/^placed \S+ \S+ (?:harness \S+|unmeasured \((?:no-input-route|capture-bound)\)) because the probe changed$/.test(
-            line,
-          ) &&
+          !placedForProbeChange.test(line) &&
           !/^kept \S+ \S+ \S+ refused \S+ from \S+ streak \d+( needs its own issue)?$/.test(line) &&
           // A row a review declared untestable (content/declared-untestable.json, #34803) is logged by design (#35123).
           !/^declared untestable by review: \S+ \(row \S+\)$/.test(line) &&
