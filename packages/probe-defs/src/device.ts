@@ -934,7 +934,9 @@ export const deviceProbes: ProbeDefinition[] = [
         )
       },
       async (ctx) => {
-        ctx.write("\x1b]2;test-title\x07")
+        // #44175 A9: Screen stores OSC 2 as its hardstatus, but CSI 21 t reports Screen's own window
+        // title, which ESC k sets (5.0.0 ansi.c, case 21 / win->w_title).
+        ctx.write(ctx.mux === "screen" ? "\x1bk test-title \x1b\\" : "\x1b]2;test-title\x07")
         const reply = await ctx.queryWithSentinelOutcome(windowTitleReply.query, answerPattern(windowTitleReply))
         return deviceOutcomeResult(windowTitleReply, reply)
       },
