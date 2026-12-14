@@ -2016,6 +2016,100 @@ function windowChangedFraction(frame: ObservationFrame, against: string): number
   return comparison.changedPixels / comparison.totalPixels
 }
 
+type Osc94Reading = { state: number; value: number | null } | null
+
+interface Osc94Readings {
+  before: Osc94Reading
+  control: Osc94Reading
+  secondControl: Osc94Reading
+  indeterminate: Osc94Reading
+  cleared: Osc94Reading
+  restored: Osc94Reading
+  writes: string[]
+}
+
+/** Grade an OSC 9;4 sequence once both arms (stored engine state and a mux's stored fields) have their readings. */
+function osc94ProgressResult(readings: Osc94Readings, controlsPassed: boolean): ProbeCallbackResult {
+  if (!controlsPassed) {
+    return notTestedResult(
+      `${NO_SAME_PATH_CONTROL}: two distinct OSC 9;4 percentage controls did not read back; this reader is not shown to observe the OSC 9;4 path`,
+      readings,
+    )
+  }
+  return parserStateResult(
+    readings.indeterminate?.state === 3 && readings.cleared?.state === 0,
+    "OSC 9;4 stores the last report's state: 3 after 9;4;3, then 0, never no report, after 9;4;0",
+    readings,
+    "Measures stored OSC 9;4 state, not progress display; states 2/4, 100%, stored values for 0/3 and never-reported history are not graded. Incoming reported state is restored; an unset report is left cleared because OSC cannot restore absent history",
+  )
+}
+
+/**
+ * OSC 9;4 measured through a mux's own stored pane-progress fields (#44175 B6). tmux parses 9;4 and exposes
+ * `#{pane_pb_state}`/`#{pane_pb_progress}`, so a tmux pane that stores the controls is Supported even though it draws
+ * no progress bar in the attached terminal — the picture of the outer window said nothing about the pane's own state.
+ */
+export async function measureMuxOsc94Progress(
+  write: (text: string) => void,
+  readProgress: () => Promise<Osc94Reading>,
+): Promise<ProbeCallbackResult> {
+  const before = await readProgress()
+  // Both controls must change this reader, including when the incoming value is already 37.
+  const firstValue = before?.state === 1 && before.value === 37 ? 73 : 37
+  const secondValue = firstValue === 37 ? 73 : 37
+  const writes: string[] = []
+  const feed = (state: number, value: number | null = null) => {
+    const sequence = `\x1b]9;4;${state}${value === null ? "" : `;${value}`}\x07`
+    writes.push(sequence)
+    write(sequence)
+  }
+  let control: Osc94Reading = null
+  let secondControl: Osc94Reading = null
+  let indeterminate: Osc94Reading = null
+  let cleared: Osc94Reading = null
+  let restored: Osc94Reading = null
+  let controlsPassed = false
+  let failed = false
+  let primaryError: unknown
+  try {
+    feed(1, firstValue)
+    control = await readProgress()
+    feed(1, secondValue)
+    secondControl = await readProgress()
+    controlsPassed =
+      control?.state === 1 &&
+      control.value === firstValue &&
+      secondControl?.state === 1 &&
+      secondControl.value === secondValue
+    if (controlsPassed) {
+      feed(3)
+      indeterminate = await readProgress()
+      feed(0)
+      cleared = await readProgress()
+    }
+  } catch (error) {
+    failed = true
+    primaryError = error
+  } finally {
+    try {
+      // A mux's own field cannot restore "never reported" history; that case retains the prior clear cleanup.
+      feed(before?.state ?? 0, before?.value ?? null)
+      restored = await readProgress()
+      if (before && (restored?.state !== before.state || restored.value !== before.value)) {
+        throw new Error(`OSC 9;4 incoming progress restoration failed: ${JSON.stringify({ before, restored })}`)
+      }
+    } catch (error) {
+      if (failed) throw new AggregateError([primaryError, error], "OSC 9;4 measurement and restoration failed")
+      throw error
+    }
+  }
+  if (failed) throw primaryError
+  return osc94ProgressResult(
+    { before, control, secondControl, indeterminate, cleared, restored, writes },
+    controlsPassed,
+  )
+}
+
 /** Original whole-window recipes: qualify capture sensitivity before progress/flash no-change. */
 async function wholeWindowOscAppCapture(
   ctx: TermProbeSource,
@@ -9557,21 +9651,17 @@ const extensionDefinitions: ProbeDefinition[] = [
           }
         }
         if (failed) throw primaryError
-        const raw = { before, control, secondControl, indeterminate, cleared, restored, writes }
-        if (!controlsPassed) {
-          return notTestedResult(
-            `${NO_SAME_PATH_CONTROL}: two distinct OSC 9;4 percentage controls did not read back; this reader is not shown to observe the OSC 9;4 path`,
-            raw,
-          )
-        }
-        return parserStateResult(
-          indeterminate?.state === 3 && cleared?.state === 0,
-          "OSC 9;4 stores the last report's state: 3 after 9;4;3, then 0, never no report, after 9;4;0",
-          raw,
-          "Measures stored OSC 9;4 state, not progress display; states 2/4, 100%, stored values for 0/3 and never-reported history are not graded. Incoming reported state is restored; an unset report is left cleared because OSC cannot restore absent history",
+        return osc94ProgressResult(
+          { before, control, secondControl, indeterminate, cleared, restored, writes },
+          controlsPassed,
         )
       },
-      (ctx) => wholeWindowOscAppCapture(ctx, "progress"),
+      // #44175 B6: a tmux pane reads its own stored 9;4 state instead of the outer window's picture; other
+      // terminal apps keep the pixel capture.
+      (ctx) =>
+        ctx.readMuxProgress
+          ? measureMuxOsc94Progress((text) => ctx.write(text), ctx.readMuxProgress)
+          : wholeWindowOscAppCapture(ctx, "progress"),
       null,
     ),
     termNeedsGeometry: true,

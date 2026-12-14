@@ -1523,6 +1523,12 @@ async function runProbeBatchInRun(
         ? options.subject.id
         : undefined)
     if (subjectMux) probeSource.mux = subjectMux
+    // #44175 B6: the tmux pane's own stored OSC 9;4 progress, read through the mux this run verified. Only a
+    // multiplexer subject installs it; an app that happens to run inside tmux keeps its own app row.
+    const readMuxProgress = ownsTerminal ? options.ownedTerminal?.readMuxProgress : undefined
+    if (readMuxProgress && options.subject?.kind === "mux" && subjectMux === "tmux") {
+      probeSource.readMuxProgress = () => withTTYOperation(readMuxProgress, out, verify)
+    }
     const readTitle = ownsTerminal ? options.ownedTerminal?.readTitle : undefined
     if (readTitle) {
       // #33375: the reader installs wherever the owned run has one, for every probe that reads a title. No

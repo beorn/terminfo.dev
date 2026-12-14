@@ -131,6 +131,11 @@ export interface LinuxClipboardAdapter {
    * with no reviewed title reader (herdr, Zellij: #38759), so its title probes read To do.
    */
   readTitle?(): Promise<string>
+  /**
+   * A tmux pane's stored OSC 9;4 progress bar, read through the mux's own `#{pane_pb_state}`/`#{pane_pb_progress}`
+   * (#44175 B6). Absent where the mux exposes no such field (Screen, herdr, Zellij) or for a non-mux subject.
+   */
+  readMuxProgress?(): Promise<{ state: number; value: number | null } | null>
   withIconNameFixture?(
     write: (text: string) => void,
     work: (read: () => Promise<string | null>) => Promise<AppSemanticReading>,
@@ -601,6 +606,53 @@ export function muxTitleCommand(
     case "zellij":
       return undefined
   }
+}
+
+/**
+ * The reviewed command that reads a tmux pane's stored OSC 9;4 progress, or none (#44175 B6). tmux 3.4+ parses
+ * 9;4 and exposes it as `#{pane_pb_state}` (hidden/normal/error/indeterminate/paused) and `#{pane_pb_progress}`;
+ * no other mux in review exposes the state, so only tmux installs a reader rather than sending another's flags.
+ */
+export function muxProgressCommand(
+  target: Pick<MuxReceiptTarget, "mux" | "socketPath" | "session"> & { executable: { path: string } },
+): { file: string; args: string[] } | undefined {
+  if (target.mux !== "tmux") return undefined
+  return {
+    file: target.executable.path,
+    args: [
+      "-S",
+      target.socketPath,
+      "display-message",
+      "-p",
+      "-t",
+      target.session,
+      "#{pane_pb_state}|#{pane_pb_progress}",
+    ],
+  }
+}
+
+const TMUX_PANE_PROGRESS_STATE: Readonly<Record<string, number>> = {
+  hidden: 0,
+  normal: 1,
+  error: 2,
+  indeterminate: 3,
+  paused: 4,
+}
+
+/**
+ * Parse the two tmux format fields into the OSC 9;4 state number and percentage (#44175 B6). tmux always prints a
+ * numeric progress (0 when the report carried none), so the value is null only when the field is unreadable; an
+ * unrecognized state word returns null so the row stays unmeasured rather than inventing a state.
+ */
+export function readTmuxPaneProgress(raw: string): { state: number; value: number | null } | null {
+  const line = raw.replace(/\n$/u, "")
+  const separator = line.indexOf("|")
+  if (separator < 0) return null
+  const state = TMUX_PANE_PROGRESS_STATE[line.slice(0, separator)]
+  if (state === undefined) return null
+  const field = line.slice(separator + 1).trim()
+  const value = field === "" ? null : Number.parseInt(field, 10)
+  return { state, value: value !== null && Number.isFinite(value) ? value : null }
 }
 
 /**
@@ -1586,6 +1638,7 @@ export async function createLinuxClipboardAdapter(
     receipt.target?.kind === "mux"
       ? muxTitleCommand(receipt.target)
       : { file: "xdotool", args: ["getwindowname", receipt.terminal.windowId] }
+  const progressCommand = receipt.target?.kind === "mux" ? muxProgressCommand(receipt.target) : undefined
   let screenRead = 0
   const adapter: LinuxClipboardAdapter = {
     profile: receipt.profile,
@@ -1755,6 +1808,15 @@ export async function createLinuxClipboardAdapter(
         await assertOwned()
         // Preserve title whitespace, stripping only the command's one output line terminator.
         return title.replace(/\n$/u, "")
+      },
+    }),
+    // A tmux pane's own stored OSC 9;4 state; the only mux that exposes it (#44175 B6).
+    ...(progressCommand && {
+      async readMuxProgress() {
+        await assertOwned()
+        const raw = await command(progressCommand.file, progressCommand.args, env)
+        await assertOwned()
+        return readTmuxPaneProgress(raw)
       },
     }),
     ...(screenTarget && {

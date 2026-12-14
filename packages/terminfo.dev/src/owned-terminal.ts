@@ -450,6 +450,7 @@ export interface OwnedTerminal {
   readonly historyControl?: () => TerminalHistoryControl | undefined
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
   readonly readTitle?: TermProbeSource["readTitle"]
+  readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
   readonly readProgramResumeToken?: TermProbeSource["readProgramResumeToken"]
   /**
@@ -2220,6 +2221,9 @@ export async function createOwnedTerminal(options: {
         : clipboard && "readTitle" in clipboard
           ? clipboard.readTitle?.bind(clipboard)
           : undefined
+    // The mux's own stored OSC 9;4 progress (#44175 B6); only the tmux adapter installs one.
+    const readMuxProgress =
+      clipboard && "readMuxProgress" in clipboard ? clipboard.readMuxProgress?.bind(clipboard) : undefined
     // 37257 (@cto 9aad8b5e): Terminal.app's protocol title is its owned tab's AppleScript dictionary `custom title`.
     // The window title carries decorations and is checked only so a composite-only tab is refused by name. No fence
     // is written: a title reader must not change the title it reads. Built on first use because the owner object
@@ -2814,6 +2818,12 @@ export async function createOwnedTerminal(options: {
           const title = await readTitle()
           assertDarwinTitleOwner()
           return title
+        },
+      }),
+      ...(readMuxProgress && {
+        async readMuxProgress() {
+          if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux progress read has no live bound capture")
+          return readMuxProgress()
         },
       }),
       ...(readTerminalAppHistoryReading && { historyControl: () => historyControl }),

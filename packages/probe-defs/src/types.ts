@@ -1895,6 +1895,9 @@ export interface TermProbeSource {
   resetScrollback?: () => Promise<TerminalScrollbackReset>
   /** This run's owned public title surface; empty is a title, and a failed read throws its cause. */
   readTitle?: () => Promise<string>
+  /** A tmux pane's stored OSC 9;4 progress (`#{pane_pb_state}`/`#{pane_pb_progress}`, #44175 B6); null is a
+   * measured unreadable report, absent means no reader. Only the mux that exposes these fields installs it. */
+  readMuxProgress?: () => Promise<{ state: number; value: number | null } | null>
   /**
    * True only for a subject whose title route has an established deciding negative: a title that does not carry
    * the OSC 7 path then reads Unsupported instead of leaving the row open (#33375, @cto 2026-11-11 04:36Z step 4).
