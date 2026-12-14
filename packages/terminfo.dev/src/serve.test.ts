@@ -486,7 +486,8 @@ it.each(["tmux", "screen", "darwin-screen"])(
       assert.equal(checkpoint.identity,"unverified")
       assert.deepEqual(checkpoint.origin,{kind:"collector"})
       assert.ok(Number.isFinite(Date.parse(checkpoint.measuredAt)))
-      assert.equal(typeof checkpoint.subject?.id,"string")
+      // Every nullable subject key must be present, or the retained cut-off run cannot be placed.
+      assert.deepEqual(Object.keys(checkpoint.subject).sort(),["config","id","kind","mux","os","osVersion","outerTerminal","permissions","version"])
       const batch={results:options.draft.results,rawReplies:{"fixture.reply":"batch-reply"},observations:[],assertions:[],notTested:[],ungradedDiagnostics:{},suiteComplete:false,screenshotRefs:[],textSnapshotRefs:[]}
       options.onCheckpoint(batch)
       assert.equal(readDraft().rawReplies["collector.collectionAttempt"],collectionAttempt)

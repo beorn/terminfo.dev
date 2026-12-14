@@ -19,7 +19,17 @@ function cutOffDraft(): Record<string, unknown> {
     probeHash: "8a13490295be",
     sourceRevision: "128fea106ef2a2719f967295a11edff2bd956f19",
     source: { kind: "live" },
-    subject: { kind: "term", id: "alacritty", version: "0.17.0", os: "macos" },
+    subject: {
+      kind: "term",
+      id: "alacritty",
+      version: "0.17.0",
+      os: "macos",
+      osVersion: "26.7.3",
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+    },
     identity: "unverified",
     measuredAt: "2026-12-13T20:00:00.000Z",
     origin: { kind: "collector" },
@@ -36,6 +46,8 @@ function cutOffDraft(): Record<string, unknown> {
         attempt: { scope: "probe" },
       },
       { featureId: "sgr.italic", status: "probe-todo", tests: [], attempt: { scope: "probe" } },
+      // Outside collector.selection: the draft's own not-executed row, which must survive untouched.
+      { featureId: "device.env-primary", status: "probe-todo", tests: [], attempt: { scope: "none" } },
     ],
     assertions: [],
     screenshotRefs: [],
@@ -52,14 +64,15 @@ describe("retainCutOffProbeRun (#45040)", () => {
     const stderr = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
       errors.push(String(line))
     })
-    let retained: string | undefined
+    let outcome: { retained: string | undefined; detail: string } | undefined
     try {
-      retained = retainCutOffProbeRun({ draftPath, outputDirectory, appId: "alacritty", version: "0.17.0" })
+      outcome = retainCutOffProbeRun({ draftPath, outputDirectory, appId: "alacritty", version: "0.17.0" })
     } finally {
       stderr.mockRestore()
     }
-    expect(retained).toBeDefined()
-    const run = JSON.parse(readFileSync(retained as string, "utf8")) as {
+    expect(outcome?.retained).toBeDefined()
+    expect(outcome?.detail).toContain(`retained incomplete run ${outcome?.retained} (1 finished, 2 named missing)`)
+    const run = JSON.parse(readFileSync(outcome?.retained as string, "utf8")) as {
       subject: Record<string, unknown>
       identity: string
       measuredAt: string
@@ -79,7 +92,22 @@ describe("retainCutOffProbeRun (#45040)", () => {
       status: "probe-todo",
       harnessOutcome: "never-started",
     })
+    expect(run.results.find((row) => row.featureId === "device.env-primary")).toMatchObject({
+      status: "probe-todo",
+      attempt: { scope: "none" },
+    })
+    expect(run.results.find((row) => row.featureId === "device.env-primary")?.harnessOutcome).toBeUndefined()
+    expect(run.results).toHaveLength(4)
     expect(errors.join("")).toContain("1 measured, 2 missing: sgr.italic, sgr.hidden")
+  })
+
+  test("says nothing was retained when there is no draft, rather than failing to the old silent error", () => {
+    const outputDirectory = mkdtempSync(join(tmpdir(), "terminfo-cut-off-run-"))
+    const draftPath = join(outputDirectory, "absent.draft.json")
+    expect(retainCutOffProbeRun({ draftPath, outputDirectory, appId: "alacritty", version: "0.17.0" })).toEqual({
+      retained: undefined,
+      detail: `nothing retained: no draft at ${draftPath}`,
+    })
   })
 
   test("refuses a draft that names no selection rather than guessing its missing ids", () => {

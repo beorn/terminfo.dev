@@ -1149,13 +1149,16 @@ export function retainCutOffProbeRun(args: {
   appId: string
   version: string
   appLaunch?: unknown
-}): string | undefined {
-  if (!existsSync(args.draftPath)) return undefined
+}): { retained: string | undefined; detail: string } {
+  if (!existsSync(args.draftPath)) {
+    return { retained: undefined, detail: `nothing retained: no draft at ${args.draftPath}` }
+  }
   const draft = JSON.parse(readFileSync(args.draftPath, "utf8")) as Record<string, unknown>
   const rawReplies = draft.rawReplies
   if (typeof rawReplies !== "object" || rawReplies === null || Array.isArray(rawReplies)) {
     throw new Error(`${args.draftPath}: cut-off draft carries no retained replies`)
   }
+  if (!Array.isArray(draft.results)) throw new Error(`${args.draftPath}: cut-off draft carries no results`)
   const selection = JSON.parse(String((rawReplies as Record<string, unknown>)["collector.selection"] ?? "null")) as {
     ids?: unknown
   } | null
@@ -1170,12 +1173,27 @@ export function retainCutOffProbeRun(args: {
     throw new Error(`${args.draftPath}: cut-off draft has no collection start, so its duration cannot be recorded`)
   }
   const fromDraft = rowsFromDraft(draft)
+  // Every row the draft carries stays. Only a selected row with no test was cut off; the expiration
+  // writer re-adds that one with its harness outcome. Rows outside the selection (an environment group,
+  // a gated probe) are the run's own not-executed rows and dropping them would make the run unplaceable.
+  const selected = new Set(selection.ids as string[])
+  const kept = (draft.results as { featureId?: unknown; tests?: unknown }[]).filter(
+    (row) =>
+      typeof row.featureId === "string" &&
+      !(selected.has(row.featureId) && !(Array.isArray(row.tests) && row.tests.length > 0)),
+  )
+  // The last selected row the draft left without a test is the one the poll interrupted; an
+  // unselected row is not part of this attempt and never names that probe.
+  const startedId = (draft.results as { featureId?: unknown; tests?: unknown }[]).findLast(
+    (row) =>
+      typeof row.featureId === "string" &&
+      selected.has(row.featureId) &&
+      !(Array.isArray(row.tests) && row.tests.length > 0),
+  )?.featureId as string | undefined
   const flushed = expiredCollectionRun({
     ids: selection.ids as string[],
-    // Only the finished rows are kept: the expiration writer adds every other selected id with its
-    // own harness outcome, and handing it the draft's unfinished rows would leave them unnamed.
-    existing: { ...draft, results: fromDraft.finished },
-    ...(fromDraft.startedId !== undefined && { startedId: fromDraft.startedId }),
+    existing: { ...draft, results: kept },
+    ...(startedId !== undefined && { startedId }),
     collectorDurationMs: Math.max(0, Date.now() - Date.parse(startedAt)),
   }) as Record<string, unknown>
   for (const key of ["subject", "identity", "measuredAt", "origin"] as const) {
@@ -1199,12 +1217,16 @@ export function retainCutOffProbeRun(args: {
   const missing = (run.results as { featureId: string; harnessOutcome?: string }[])
     .filter((row) => row.harnessOutcome !== undefined)
     .map((row) => row.featureId)
-  const measured = (run.results as unknown[]).length - missing.length
+  // A row counts as finished only when it carries a test result; an untouched not-executed row does not.
+  const measured = fromDraft.finished.length
   console.error(
     `  Probe cut off: retained the incomplete run ${retained} (${String(measured)} measured, ` +
       `${String(missing.length)} missing: ${missing.join(", ")})`,
   )
-  return retained
+  return {
+    retained,
+    detail: `retained incomplete run ${retained} (${String(measured)} finished, ${String(missing.length)} named missing)`,
+  }
 }
 
 async function probeDaemon(
@@ -1245,29 +1267,36 @@ async function probeDaemon(
   try {
     retained = await readRetainedDaemonProbeResponse(res)
   } catch (error) {
-    const cutOff = error instanceof Error && (error.name === "DaemonStreamEnded" || error.name === "TimeoutError")
-    if (cutOff && options.captureBundleRoot !== undefined) {
-      const draftPath = join(options.captureBundleRoot, "artifacts", `${daemon.runId}.draft.json`)
-      // A structured daemon refusal measured nothing, so it stays the answer; anything else that kept
-      // finished rows is retained as an incomplete run before the cut-off error is thrown (#45040).
-      const recorded = readRecordedDraftFailure(draftPath)
-      if (recorded !== undefined) throw recorded
-      if (options.outputDirectory !== undefined) {
-        try {
-          retainCutOffProbeRun({
-            draftPath,
-            outputDirectory: options.outputDirectory,
-            appId,
-            version,
-            ...(appLaunch.receipt !== undefined && { appLaunch: appLaunch.receipt }),
-          })
-        } catch (retention) {
-          throw new Error(
-            `${error instanceof Error ? error.message : String(error)}; the cut-off run was not retained`,
-            { cause: retention },
-          )
+    // #45040: the cut-off error must say what was kept. Every route appends one sentence: the retained
+    // run and its counts, or the exact resource that was missing, so "kept 225 rows" never reads like
+    // "kept nothing".
+    if (error instanceof Error && (error.name === "DaemonStreamEnded" || error.name === "TimeoutError")) {
+      let note: string
+      if (options.captureBundleRoot === undefined) {
+        note = "nothing retained: no capture bundle root"
+      } else {
+        const draftPath = join(options.captureBundleRoot, "artifacts", `${daemon.runId}.draft.json`)
+        // A structured daemon refusal measured nothing, so it stays the answer; anything else that kept
+        // finished rows is retained as an incomplete run before the cut-off error is thrown.
+        const recorded = readRecordedDraftFailure(draftPath)
+        if (recorded !== undefined) throw recorded
+        if (options.outputDirectory === undefined) {
+          note = "nothing retained: no output directory"
+        } else {
+          try {
+            note = retainCutOffProbeRun({
+              draftPath,
+              outputDirectory: options.outputDirectory,
+              appId,
+              version,
+              ...(appLaunch.receipt !== undefined && { appLaunch: appLaunch.receipt }),
+            }).detail
+          } catch (retention) {
+            throw new Error(`${error.message}; the cut-off run was not retained`, { cause: retention })
+          }
         }
       }
+      error.message = `${error.message}; ${note}`
     }
     throw error
   }

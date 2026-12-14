@@ -765,10 +765,20 @@ export function checkpointMeasuredIdentity(
     measuredAt?: string
     origin?: RunDraft["origin"]
   },
-  subject: ProbeSubject,
+  subject: Pick<ProbeSubject, "kind" | "id" | "version"> & Partial<ProbeSubject>,
   measuredAt: string,
 ): void {
-  draft.subject = subject
+  // Schema-4 parse requires every nullable subject key present. A partial subject here would make the
+  // retained run unplaceable, which is the one thing this checkpoint exists to prevent.
+  draft.subject = {
+    ...subject,
+    os: subject.os ?? null,
+    osVersion: subject.osVersion ?? null,
+    outerTerminal: subject.outerTerminal ?? null,
+    mux: subject.mux ?? null,
+    config: subject.config ?? null,
+    permissions: subject.permissions ?? null,
+  }
   draft.identity = "unverified"
   draft.measuredAt = measuredAt
   draft.origin = { kind: "collector" }
