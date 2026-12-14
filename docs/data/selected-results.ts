@@ -1,6 +1,6 @@
 /** Stored selection and projection for terminal observations. */
 import { existsSync, readFileSync } from "node:fs"
-import { isAbsolute, join } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import type { AnalysisProgressReporter } from "./analysis-progress.ts"
 import {
   aggregateCurrentResults,
@@ -62,6 +62,7 @@ import {
   readProbeDigests,
   readCollectorRuntime,
   readRowTiming,
+  RECOGNIZED_NOT_TESTED_STORED_BRANCH,
 } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "./app-cells.ts"
 import { cellEntryHashes, suiteEntryHashes } from "./legacy-entry-hashes.ts"
@@ -1720,6 +1721,27 @@ export interface ProjectionInputs {
  * evidence under two working-run sets (placement's before/after downgrade comparison, #39566) loads once and calls
  * projectSelectedResults twice instead of paying two whole-corpus parses for one comparison.
  */
+/** The corpus the site publishes; a fixture content dir in a test is not it. */
+const PUBLISHED_CONTENT_DIR = resolve(import.meta.dirname, "..", "..", "content")
+
+/**
+ * #44175 (@cto 63037797 condition 4): the stored recognized-not-tested rule in run-parser is temporary. While it
+ * exists it must move at least one stored row; once every such run is re-measured it moves none, and this fails the
+ * build so the rule is deleted with this check rather than left to linger.
+ */
+export function assertRecognizedNotTestedRuleLive(runs: readonly { results: readonly { criterionBranch?: string }[] }[]): number {
+  const moved = runs.reduce(
+    (count, run) => count + run.results.filter((result) => result.criterionBranch === RECOGNIZED_NOT_TESTED_STORED_BRANCH).length,
+    0,
+  )
+  if (moved === 0 && runs.length > 0) {
+    throw new Error(
+      `readStoredRecognizedNotTested moved no stored row across ${runs.length} runs: every run with a "Recognized; effect not tested" Untestable is re-measured, so delete the rule in packages/run-parser/src/index.ts and this check`,
+    )
+  }
+  return moved
+}
+
 export function loadProjectionInputs(
   contentDir: string,
   currentProbeHash: string,
@@ -1757,6 +1779,7 @@ export function loadProjectionInputs(
     },
     (loaded, total) => options.progress?.tick(loaded, total),
   )
+  if (resolve(contentDir) === PUBLISHED_CONTENT_DIR) assertRecognizedNotTestedRuleLive(runs)
   options.progress?.phase("verify-artifacts", runs.length)
   const verifiedArtifacts = new Set<string>()
   const textSnapshots = new Map<string, Uint8Array>()

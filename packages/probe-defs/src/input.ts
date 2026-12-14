@@ -135,7 +135,7 @@ function xtestCoverage(kind?: string, mechanism = "XTEST"): ProbeCallbackResult 
 
 /**
  * #39371: a skipped-probe DEC mode queries DECRPM before falling back to a missing-route TODO.
- * Recognition (Ps 1/2/3) grades Untestable ("Recognized; effect not tested", #38772 rule A);
+ * Recognition (Ps 1/2/3) grades a recognized PROBE TODO (RECOGNIZED_NOT_TESTED_PREFIX, #44175);
  * Ps 4 grades Unsupported for pure DEC modes (never for DECKPAM mode 66, where ESC=/ESC> may still work);
  * Ps 0 or no reply keeps the named missing-route PROBE TODO (@cto 1870a1b3).
  */

@@ -89,6 +89,7 @@ import {
   cropPositionRefusal,
   collectorRegionRead,
   endCaptureLifecycle,
+  THIRD_DISTINCT_FRAME,
 } from "./region-readback.ts"
 import {
   KITTY_BOUNDS,
@@ -1686,7 +1687,13 @@ async function colorSetupAppCapture(
       { initial: fallback.response, control, setup },
     )
   }
-  if (setup?.observation?.outcome !== "supported") return setup ?? fallback
+  // #44175 (Zellij 0.46.0 OSC 104, @cpo/term d03f5adb): a third distinct frame means the set changed the painted
+  // sample (after != seed), only not into the SGR reference, so setup is not absent either; it joins the Open
+  // branch below rather than failing the run as probe-invalid.
+  const setterChanged =
+    setup?.observation?.outcome === "supported" ||
+    (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
+  if (!setterChanged) return setup ?? fallback
   // This cut decides absent setup only; a changed setter is not a reset/stack verdict.
   return notTestedResult(
     `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,

@@ -11,7 +11,7 @@ import {
   cursorStyleReadbackDecision,
   focusWithPlainKeyReadback,
   decrpmReading,
-  declaredUntestableResult,
+  recognizedNotTestedResult,
   parserStateResult,
   probe,
   replyFailure,
@@ -397,8 +397,8 @@ export const cursorProbes: ProbeDefinition[] = [
             // refuses; a clean toggle or a permanently set reply (Ps 3) is recognition, never a pass. Only a raster
             // read of the cursor decides Supported.
             if (shown !== 4 && hidden !== 4 && ((shown === 1 && hidden === 2) || shown === 3 || hidden === 3)) {
-              return declaredUntestableResult(
-                `Recognized; effect not tested: DECRQM mode 25 reads ${decrpmReading(shown)} after CSI ? 25 h and ${decrpmReading(hidden)} after CSI ? 25 l, and the cursor-visibility effect needs a measured raster of the cursor`,
+              return recognizedNotTestedResult(
+                `DECRQM mode 25 reads ${decrpmReading(shown)} after CSI ? 25 h and ${decrpmReading(hidden)} after CSI ? 25 l, and the cursor-visibility effect needs a measured raster of the cursor`,
                 { shown: decrpmReading(shown), hidden: decrpmReading(hidden) },
               )
             }

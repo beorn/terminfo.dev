@@ -1642,6 +1642,9 @@ export function colourOnlyMismatch(
   }
 }
 
+/** The words a third-distinct-frame note carries after its id; colour setup reads them (#44175), so both share this. */
+export const THIRD_DISTINCT_FRAME = "a third distinct frame:"
+
 /**
  * The measured rendering axes of a third distinct frame (#43295, @cto d2e449eb): which of the three
  * axes a crop carries differ between the target and the expected frame, read from the same crops the
@@ -3445,7 +3448,7 @@ export async function captureRegionReadbackDecision(
           : assertionType === "screenshot"
             ? "this exact pixel-region digest cannot say which rendering axis differed — glyph edges, background attributes, and layout all change it — so it cannot tell an incorrect effect from a rendering difference"
             : "this exact cell digest covers the characters and, only where this arm reports them, the attributes — so it cannot say which of the two differed, and an attribute-only difference this arm does not report is invisible to it"
-      const note = `${id}: a third distinct frame: the sequence changed the screen (after != seed) but not into the expected frame; ${axes} (compared frames: ${ignored === undefined ? "seed" : "seed, ignored-attribute"}, expected)`
+      const note = `${id}: ${THIRD_DISTINCT_FRAME} the sequence changed the screen (after != seed) but not into the expected frame; ${axes} (compared frames: ${ignored === undefined ? "seed" : "seed, ignored-attribute"}, expected)`
       return review({
         pass: false,
         response: observed,

@@ -20,7 +20,7 @@ const reply = /\x1b\]10;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07
  * in effect when XX was written, so the set is visible on the program's own panes even though the query
  * never moves. `took` says whether the OSC 10 set reaches that paint.
  */
-function paintedTerminal(took: boolean) {
+function paintedTerminal(took: boolean | "other-colour") {
   let sgr: string | null = null
   let osc = "default"
   let paints = 0
@@ -36,7 +36,9 @@ function paintedTerminal(took: boolean) {
       else if (piece === "\x1b[0m") sgr = null
       else if (piece === "\x1b]110\x07") osc = "default"
       else if (piece === "\x1b]10;rgb:12/34/56\x07") {
-        if (took) osc = "12"
+        // "other-colour": the set paints, but a colour that is neither the start nor the reference (Zellij 0.46.0).
+        if (took === "other-colour") osc = "123456"
+        else if (took) osc = "12"
       } else paintedWith = sgr ?? osc
     }
     if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text)) paints += 1
@@ -137,4 +139,16 @@ test("#44175: a text-only arm keeps the query criterion and hands over no captur
     }),
   ])
   expect(model.requests).toEqual([])
+})
+
+test("#44175: a set that paints a third colour is to do, never probe-invalid (Zellij 0.46.0 OSC 104)", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
+  if (!read) throw new Error(`${RESET_ROW} has no term arm`)
+  const result = await read(source(paintedTerminal("other-colour"), "pixels"))
+  // after != seed: the set changed the painted sample, so setup is not absent; it is to do, not a failed run.
+  expect(result.tests?.some((t) => t.status === "probe-invalid") ?? false).toBe(false)
+  expect(result.notTested).toEqual({
+    reason: "no-semantic-observable",
+    noObservable: expect.stringContaining("Open: OSC 10 colour setup was not proved absent"),
+  })
 })

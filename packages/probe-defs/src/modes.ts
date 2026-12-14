@@ -21,6 +21,7 @@ import {
   parserStateResult,
   notTestedResult,
   declaredUntestableResult,
+  recognizedNotTestedResult,
   NO_SAME_PATH_CONTROL,
   reviewResult,
   HEADLESS_OBSERVABLE_REVIEW,
@@ -2637,8 +2638,8 @@ const modeDefinitions: ProbeDefinition[] = [
           // @cto c76dd6b9: the DECRPM rule for all nine. Ps 4 (cannot be set) refuses; a clean toggle or a permanently
           // set reply (Ps 3) is recognition, never a pass.
           if (on !== 4 && off !== 4 && ((on === 1 && off === 2) || on === 3 || off === 3)) {
-            return declaredUntestableResult(
-              `Recognized; effect not tested: DECRQM mode 4 reads ${decrpmReading(on)} after CSI 4 h and ${decrpmReading(off)} after CSI 4 l, and the IRM effect needs owned cell readback`,
+            return recognizedNotTestedResult(
+              `DECRQM mode 4 reads ${decrpmReading(on)} after CSI 4 h and ${decrpmReading(off)} after CSI 4 l, and the IRM effect needs owned cell readback`,
               { on: decrpmReading(on), off: decrpmReading(off) },
             )
           }

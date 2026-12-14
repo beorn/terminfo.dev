@@ -3831,10 +3831,13 @@ test.each([0, 1, 4] as const)(
     const batch = await collectBatch(async () => value, "xtermjs", registryDefinitions([id]))
     expect(batch.rawReplies[id]).toBe(response)
     if (ps === 1) {
-      // #38800 (@cto 0bd4d1a5): a set reply is recognition, declared Untestable, never Supported.
+      // #38800 (@cto 0bd4d1a5): a set reply is recognition, never Supported. #44175 (@cpo/term 895a76bf, @cto
+      // 63037797): its effect is untested, our gap, so it is to do with the recognition kept in the reason.
       expect(batch.observations).toEqual([])
       expect(batch.assertions).toEqual([])
-      expect(batch.results.find((result) => result.featureId === id)?.status).toBe("untestable")
+      const row = batch.results.find((result) => result.featureId === id)
+      expect(row?.status).toBe("probe-todo")
+      expect(row?.reason).toMatch(/^Recognized; effect not tested: /u)
       return
     }
     expect(batch.observations).toMatchObject([{ featureId: id, outcome: "unsupported", assertionType: "query_reply" }])

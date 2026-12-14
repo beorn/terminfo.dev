@@ -6,6 +6,7 @@ import {
   HARNESS_INCOMPLETE_TEST,
   UNTESTABLE_ONLY_REVIEW_BRANCHES,
   isDeclaredUntestable,
+  RECOGNIZED_NOT_TESTED_PREFIX,
   SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES,
   HOST_INPUT_NAMES,
   type HostRecipeExpectation,
@@ -1235,6 +1236,31 @@ function retiredSourceAnswer(result: ProbeResult): ProbeResult {
   }
 }
 
+/** The branch a stored recognized-but-not-tested row carries once read as Probe to-do; the site build counts it. */
+export const RECOGNIZED_NOT_TESTED_STORED_BRANCH = "recognized-not-tested-stored"
+
+/**
+ * #44175 (@cpo/term 895a76bf, @cto 63037797): a stored declared Untestable whose reason starts with
+ * RECOGNIZED_NOT_TESTED_PREFIX was graded by the retired rule A (56269cef). The terminal said it knows the mode and
+ * our test never checked the effect, which is our gap: it reads Probe to-do with its reason kept, and the stored run
+ * stays byte-unchanged. Nothing else qualifies: an Untestable naming why no permitted way exists keeps its grade.
+ * REMOVE this rule in the slice where the last stored run with that reason is re-measured; until then the site build
+ * fails loud when it moves no row (assertRecognizedNotTestedRuleLive in docs/data/selected-results.ts).
+ */
+export function readStoredRecognizedNotTested(result: ProbeResult): ProbeResult | undefined {
+  // Only a well-formed declared Untestable moves; a malformed one still fails the reader below.
+  if (result.status !== "untestable" || !isDeclaredUntestable(result)) return undefined
+  if (!result.reason?.startsWith(RECOGNIZED_NOT_TESTED_PREFIX)) return undefined
+  return {
+    ...result,
+    status: "probe-todo",
+    criterionBranch: RECOGNIZED_NOT_TESTED_STORED_BRANCH,
+    tests: result.tests.map((test) =>
+      test.status === "untestable" ? { ...test, id: "criterion", status: "probe-todo" } : test,
+    ),
+  }
+}
+
 /** Decode historical wire words without rewriting the retained run document. */
 export function storedProbeStatus(value: unknown): unknown {
   return value === "test-todo" ? "probe-todo" : value === "test-failure" ? "probe-invalid" : value
@@ -1423,6 +1449,8 @@ export function parseProbeResults(
     if (sourceRefs.length > 0 || SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES.has(result.criterionBranch ?? "")) {
       return retiredSourceAnswer(result)
     }
+    const recognized = readStoredRecognizedNotTested(result)
+    if (recognized) return recognized
     const semanticSource =
       result.criterionBranch === SEMANTIC_PROMPT_SOURCE_REVIEW && (status === "supported" || status === "unsupported")
     // The one admitted Untestable is the operator's Nov 4 16:55 declaration, written in the probe (@cto ruling 2026-11-04).

@@ -3296,9 +3296,23 @@ export function decrpmEffectNote(ps: DecrpmPs | null, modeNum: number): string {
 }
 
 /**
- * A context with no route to a mode's effect (#38772, @cpo/term 56269cef rule A: a pass has to mean the effect
- * happened). When the terminal said it knows the mode (Ps 1, 2 or 3), the cell is a declared Untestable whose reason
- * starts "Recognized; effect not tested", never Supported; otherwise it stays the open probe it was.
+ * The one prefix of a recognized mode whose effect our test has not checked (#44175, @cto 63037797). The probe
+ * writes it and the site projection reads stored Untestable rows by it, so both import this constant.
+ */
+export const RECOGNIZED_NOT_TESTED_PREFIX = "Recognized; effect not tested: "
+
+/**
+ * The terminal says it knows the mode, but our test has not checked the effect: our gap, so PROBE TODO with the
+ * reading kept in the reason (#44175, @cpo/term 895a76bf, replacing rule A 56269cef, which graded it Untestable).
+ * Never Supported: a pass has to mean the effect happened.
+ */
+export function recognizedNotTestedResult(detail: string, state: object): NotTestedCoverageResult {
+  return notTestedResult(`${RECOGNIZED_NOT_TESTED_PREFIX}${detail}`, state)
+}
+
+/**
+ * A context with no route to a mode's effect (#38772). When the terminal said it knows the mode (Ps 1, 2 or 3),
+ * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was.
  */
 export function noEffectRoute(
   ps: DecrpmPs | null,
@@ -3309,9 +3323,7 @@ export function noEffectRoute(
   if (ps === 1 || ps === 2 || ps === 3) {
     const reading =
       query === "DECRPM" ? decrpmEffectNote(ps, modeNum) : `${query} mode ${modeNum} returned ${decrpmReading(ps)}`
-    return declaredUntestableResult(`Recognized; effect not tested: ${reading}, and ${missing}`, {
-      decrpm: decrpmReading(ps),
-    })
+    return recognizedNotTestedResult(`${reading}, and ${missing}`, { decrpm: decrpmReading(ps) })
   }
   return methodUnavailable(`${decrpmEffectNote(ps, modeNum)}; ${missing}`)
 }
