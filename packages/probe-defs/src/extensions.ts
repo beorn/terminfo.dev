@@ -316,7 +316,8 @@ export function hasAuditedOscInterfaceAbsence(
       ctx.backendName === "vt100-rust" &&
       identity?.kind === "native" &&
       identity.engineVersion === "0.16.2" &&
-      auditedAdapterSources(identity, "vt100RustDdabecd4")
+      (auditedAdapterSources(identity, "vt100RustDdabecd4") ||
+        auditedAdapterSources(identity, "vt100RustNullableCursor"))
     )
   }
   if (cohort === "vterm-d2") {
@@ -359,7 +360,8 @@ export function hasAuditedOscInterfaceAbsence(
       identity.engineVersion === "0.26.0" &&
       (auditedAdapterSources(identity, "alacritty23b6874c") ||
         auditedAdapterSources(identity, "alacritty0110") ||
-        auditedAdapterSources(identity, "alacrittyClipboardReads"))
+        auditedAdapterSources(identity, "alacrittyClipboardReads") ||
+        auditedAdapterSources(identity, "alacrittyKittyKeyboard"))
     )
   }
   if (
@@ -1587,7 +1589,9 @@ async function cursorColorQueryApp(
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
     // The OSC reply pattern has no capture group; read the colour out of the whole matched reply (@dev/3 fbaa6ebc).
-    const colour = after.match ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0] : undefined
+    const colour = after.match
+      ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
+      : undefined
     if (!colour || !sameRgbText(colour, seed)) return silence
     return {
       pass: true,

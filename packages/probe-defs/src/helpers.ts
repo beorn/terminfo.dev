@@ -273,6 +273,13 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/alacritty/native/src/lib.rs": "ff610d0d58e337627b81277856f63f5c6d263395",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
+  // Termless 0.13.0 enables Kitty keyboard in the native config. The OSC 7/9 interfaces are unchanged.
+  alacrittyKittyKeyboard: {
+    "packages/alacritty/src/index.ts": "b4154cbd6ef4a83ce2cbf3dcf26ff13d645efd05",
+    "packages/alacritty/src/backend.ts": "0de71779cb2e8edd52b3dfb68a6072ef82d1cf81",
+    "packages/alacritty/native/src/lib.rs": "5d3a2c69d4f8e2160097c4fdde6389e166593854",
+    "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
+  },
   wezterm: {
     "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
     "packages/wezterm/src/backend.ts": "4b376877280d09535bc67a6f99fc5d68b40529e3",
@@ -323,6 +330,11 @@ export const ADAPTER_SOURCE_AUDITS = {
   vt100RustDdabecd4: {
     "packages/vt100-rust/src/index.ts": "3ddb74f3ae1f79bb356952103853232f69211268",
     "packages/vt100-rust/src/backend.ts": "ddabecd4881be4f6b63f1c35f9c2265b53d35df4",
+  },
+  // Termless 0.13.0 returns null for an unreported cursor style. OSC metadata and reply handling are unchanged.
+  vt100RustNullableCursor: {
+    "packages/vt100-rust/src/index.ts": "3ddb74f3ae1f79bb356952103853232f69211268",
+    "packages/vt100-rust/src/backend.ts": "1b4544712ef27c5f7f5432d1488352e9735b3140",
   },
   kitty: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
