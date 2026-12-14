@@ -418,18 +418,23 @@ export async function launchRexSession(opts: RexSessionOptions, deps: RexLaunchD
     }
     const deadline = Date.now() + timeoutMs
     let started: ReturnType<typeof parseStartedMarker> = null
+    let markerSeen = false
     while (Date.now() <= deadline) {
       if (existsSync(opts.startedMarkerPath)) {
+        markerSeen = true
+        // The writer creates the marker before its one printf lands, so an unreadable read is a marker
+        // still being written: wait it out like a missing one, and refuse only at the deadline.
         started = parseStartedMarker(readFileSync(opts.startedMarkerPath, "utf8"))
-        if (started === null) {
-          throw new Error(`rex-session-marker-invalid: ${opts.startedMarkerPath} does not hold "<pid> <ppid> <tty> <TERM_PROGRAM> <TERM_PROGRAM_VERSION>"`)
-        }
-        break
+        if (started !== null) break
       }
       await deps.sleep(100)
     }
     if (started === null) {
-      throw new Error(`rex-session-not-run: no started marker at ${opts.startedMarkerPath} within ${timeoutMs}ms`)
+      throw new Error(
+        markerSeen
+          ? `rex-session-marker-invalid: ${opts.startedMarkerPath} does not hold "<pid> <ppid> <tty> <TERM_PROGRAM> <TERM_PROGRAM_VERSION>"`
+          : `rex-session-not-run: no started marker at ${opts.startedMarkerPath} within ${timeoutMs}ms`,
+      )
     }
     if (started.program !== "rex" || !SESSION_VERSION.test(started.version)) {
       throw new Error(

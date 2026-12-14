@@ -200,6 +200,34 @@ test("a chain that reaches Rex Server without its /usr/bin/login hop refuses", a
   expect(calls.closeSession).toEqual([["01a25e37", rexSessionName(RUN_ID)]])
 })
 
+test("a started marker read before its writer finishes is waited out, not refused", async () => {
+  const f = fixture()
+  let opened = false
+  let sleeps = 0
+  const { deps, calls } = launchDeps(f, {
+    appProcesses: () => (opened ? [{ pid: 57115, startedAtEpochSeconds: PREFLIGHT + 1 }] : []),
+    newSession: (name) => {
+      opened = true
+      writeFileSync(f.startedMarkerPath, "")
+      return { id: "01a25e37", name }
+    },
+    sleep: async () => {
+      sleeps += 1
+      if (opened && sleeps >= 2) writeFileSync(f.startedMarkerPath, "57129 57125 /dev/ttys004 rex 1.0.1\n")
+    },
+  })
+  const launch = await launchRexSession(opts(f), deps)
+  expect(launch.startedPid).toBe(57129)
+  expect(calls.closeSession).toEqual([])
+})
+
+test("a started marker that never becomes readable refuses marker-invalid and closes the session it opened", async () => {
+  const f = fixture()
+  const { deps, calls } = launchDeps(f, {}, "not a marker\n")
+  await expect(launchRexSession(opts(f), deps)).rejects.toThrow(/rex-session-marker-invalid/)
+  expect(calls.closeSession).toEqual([["01a25e37", rexSessionName(RUN_ID)]])
+})
+
 test("no started marker within the bound refuses not-run and closes the session it opened", async () => {
   const f = fixture()
   const { deps, calls } = launchDeps(f, {
