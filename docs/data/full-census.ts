@@ -1,5 +1,5 @@
 /**
- * The expected context register of the full-scope project, derived from the catalog.
+ * The expected context register, derived from the catalog.
  *
  * The register is not a second target list: an app or mux context is a non-historical catalog row
  * with its declared platforms, and a headless context is one engine named by any row's

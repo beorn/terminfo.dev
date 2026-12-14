@@ -14,9 +14,9 @@
  * `content/categories.json` is deliberately NOT here — it already has one owner
  * (`docs/data/categories.ts`), and folding it in belongs to the separate layer-loop work.
  *
- * Writers that read-modify-write a catalog as raw JSON — `scripts/watch-releases.ts` (terminals)
- * and `scripts/candidates.ts` (features) — keep their own read, because they round-trip fields this
- * loader does not model (`latestRelease`). This module is the ONE reader's door, not the writer's.
+ * The writer that read-modify-writes a catalog as raw JSON — `scripts/watch-releases.ts` (terminals) —
+ * keeps its own read, because it round-trips a field this loader does not model (`latestRelease`).
+ * This module is the ONE reader's door, not the writer's.
  */
 import { existsSync, readFileSync } from "node:fs"
 import { createHash } from "node:crypto"

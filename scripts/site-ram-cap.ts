@@ -6,7 +6,7 @@
  * the rollup bundle and the SSR render at once (the 8-13 GB band, 28662/28679). One of those uncapped runs is one of
  * the two 10.7 GB processes the 40 GB command cap killed (#39537). So the script caps ITSELF: when the variable is
  * unset it re-execs once with the declared default, and the marker stops a second re-exec. An explicit value — set by
- * `bun run build`, check-merge.ts, or a person — is never overridden, and an unset value is never silently accepted.
+ * `bun run build` or a person — is never overridden, and an unset value is never silently accepted.
  */
 export const RAM_CAP_ENV = "BUN_JSC_forceRAMSize"
 export const RAM_CAP_DEFAULT = "8589934592"

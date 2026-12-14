@@ -50,7 +50,6 @@ import {
   type HistoricalContextCandidate,
 } from "../docs/data/run-selection.ts"
 import { selectionCoversCohort } from "../docs/data/selected-results.ts"
-import { buildFullProjectRows } from "../docs/data/full-project.ts"
 import { compareServedCells } from "../packages/admin/placement-checks.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 
@@ -2153,37 +2152,6 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
     expect(withMarker.contexts["term:kitty"]).not.toHaveProperty("refusals")
     expect(JSON.stringify(withMarker)).not.toContain("priorDecision")
     expect(withMarker.versions).toEqual(without.versions)
-  })
-
-  it("feeds no release row: the release build reads the same rows with or without the marker (B5)", () => {
-    const prior = supportedBaseline()
-    const projection = project([prior, refusal("refusal-run", "2026-10-21T07:00:00.000Z")])
-    const context = projection.contexts["term:kitty"]!
-    expect(context.cells[featureId]!.priorDecision).toBeDefined()
-    const { priorDecision: _dropped, ...bare } = context.cells[featureId]!
-    const stripped = {
-      ...projection,
-      contexts: {
-        ...projection.contexts,
-        "term:kitty": { ...context, cells: { ...context.cells, [featureId]: bare } },
-      },
-    }
-    const rows = (input: typeof projection) =>
-      buildFullProjectRows({
-        census: [{ context: "kitty/macos", terminalId: "kitty", os: "macos", kind: "term" }],
-        catalogIds: ids,
-        candidates: [
-          candidateFromSelected("term:kitty", input.contexts["term:kitty"]!, statesFor(input, "term:kitty"), input)!,
-        ],
-        requiredSuiteId: newer.probeHash,
-        projection: input,
-        standings: new Map([["term:kitty", "current" as const]]),
-      })
-    const released = rows(projection)
-    expect(released.contexts[0]!.collected).toBe(true)
-    expect(JSON.stringify(released)).not.toContain("priorDecision")
-    expect(released).toEqual(rows(stripped))
-    expect(statesFor(projection, "term:kitty")).toEqual(statesFor(stripped, "term:kitty"))
   })
 
   it("keeps one history across repeated refusals, under either suite", () => {

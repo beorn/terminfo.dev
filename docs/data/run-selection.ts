@@ -1,4 +1,4 @@
-/** One context selection rule shared by compatibility and full-project readers. */
+/** One context selection rule shared by the compatibility readers. */
 import { type FeatureResultStatus, type ProbeResult } from "@terminfo/probe-defs"
 import { isStaleRelation, type FeatureResultDisplayState, type SuiteRelation } from "./release-scope.ts"
 import type { SourceHistory } from "./source-history.ts"
@@ -240,7 +240,7 @@ function descendantOfAll(revisions: readonly string[], history: ContextLineage["
 
 /**
  * A STRICT-SUBSET-ONLY candidate is one whose every contributing run measured only a selection: it is a real
- * reading of its ids and never a reading of the suite. A candidate that also holds a full-scope run is
+ * reading of its ids and never a reading of the suite. A candidate that also holds a whole-scope run is
  * qualified (#34868 scope-membership: @cto 2026-11-18), because demoting it would hand the bar to older
  * evidence than the run that joined the partial cells. Both picks use this one predicate.
  */

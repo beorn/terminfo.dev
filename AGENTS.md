@@ -155,19 +155,11 @@ bun run build               # Build static site (250+ pages) + emits API/badges 
 bun run preview             # Preview built site
 bun run landed-serve        # Build only if the output is not this checkout's revision, then serve it read-only
 
-# Existing release-maintenance scripts, not the default author loop
-bun run update --full       # Full refresh: discover → probe → validate → build
-bun run update --status     # Check what's stale
-bun run update --discover   # Run explore + show radar
-bun run update --probe      # Re-probe headless backends
-bun run update --validate   # Validate + build + check 404s
+# Existing release-maintenance script, not the default author loop
 bun run watch-releases      # Check tracked terminals for new versions
 
 # Individual tools
 bun run validate            # Check tag consistency, duplicates, missing fields
-bun run explore             # Run discovery queries (GPT-5.4 + web search → radar.jsonl)
-bun run radar stats         # Triage discovery findings
-bun run candidates list     # Review promoted candidates
 ```
 
 ### Author entry (`bun admin`)
