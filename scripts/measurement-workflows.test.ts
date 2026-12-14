@@ -6,7 +6,7 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { runInNewContext } from "node:vm"
@@ -29,6 +29,29 @@ const BUN = process.versions.bun
     })()
 
 const root = join(import.meta.dirname, "..")
+
+test.each(["macos", "windows"])("%s receipt loads before checkout with only the downloaded sources", (os) => {
+  const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
+  const bootstrap: string = workflow.jobs[`measure-${os}`].steps[0].run
+  const sources = bootstrap.match(/for source in (.+?); do/u)?.[1]
+  if (!sources) throw new Error("Missing receipt download list")
+  const directory = mkdtempSync(join(tmpdir(), "hosted-receipt-"))
+  try {
+    for (const file of sources.split(" ")) {
+      mkdirSync(join(directory, dirname(file)), { recursive: true })
+      copyFileSync(join(root, file), join(directory, file))
+    }
+    const result = spawnSync("node", ["--experimental-strip-types", "scripts/hosted-runner-receipt.ts", "--app-argv"], {
+      cwd: directory,
+      input: "terminal\0",
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(["terminal"])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test("the Windows workflow admits ConEmu only as an isolated qualification", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))

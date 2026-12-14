@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { PLACEHOLDER, parseAppLaunchReceipt } from "../../run-parser/src/app-launch.ts"
-import { isRetainedPath } from "@terminfo/probe-defs"
+// Hosted jobs load this file before checkout. Only the downloaded source files exist then.
+import { PLACEHOLDER, isRetainedPath, parseAppLaunchReceipt } from "../../run-parser/src/app-launch.ts"
 import type {
   AppLaunchReceipt,
   DarwinMuxAttachmentProof,
