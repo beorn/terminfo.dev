@@ -935,8 +935,9 @@ export const deviceProbes: ProbeDefinition[] = [
       },
       async (ctx) => {
         // #44175 A9: Screen stores OSC 2 as its hardstatus, but CSI 21 t reports Screen's own window
-        // title, which ESC k sets (5.0.0 ansi.c, case 21 / win->w_title).
-        ctx.write(ctx.mux === "screen" ? "\x1bk test-title \x1b\\" : "\x1b]2;test-title\x07")
+        // title, which ESC k sets (5.0.0 ansi.c, case 21 / win->w_title). Screen stores and reports the ESC k
+        // text byte for byte, so it carries no padding (a padded title read as Unsupported, @cpo/term d03f5adb).
+        ctx.write(ctx.mux === "screen" ? "\x1bktest-title\x1b\\" : "\x1b]2;test-title\x07")
         const reply = await ctx.queryWithSentinelOutcome(windowTitleReply.query, answerPattern(windowTitleReply))
         return deviceOutcomeResult(windowTitleReply, reply)
       },
