@@ -30,6 +30,13 @@ const BUN = process.versions.bun
 
 const root = join(import.meta.dirname, "..")
 
+test.each(["macos", "windows"])("%s bootstrap fetches the one non-default-settings declaration", (os) => {
+  const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
+  const bootstrap: string = workflow.jobs[`measure-${os}`].steps[0].run
+  expect(bootstrap).toContain("packages/admin/src/non-default-settings.json")
+  expect(bootstrap).toContain('"$APPARATUS/packages/admin/src"')
+})
+
 test.each(["macos", "windows"])("%s receipt loads before checkout with only the downloaded sources", (os) => {
   const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
   const bootstrap: string = workflow.jobs[`measure-${os}`].steps[0].run
