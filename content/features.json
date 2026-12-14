@@ -359,7 +359,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSCUSR.html",
     "tags": ["dec-private-modes", "vt510"],
     "body": "DECSCUSR (DEC Set Cursor Style) changes the cursor appearance. The sequence is <code>ESC [ N SP q</code> where N is: 0 or 1 (blinking block), 2 (steady block), 3 (blinking underline), 4 (steady underline), 5 (blinking bar/I-beam), 6 (steady bar). Applications use this to signal editing mode — for example, vim uses a block cursor in normal mode and a bar cursor in insert mode.",
-    "probe": "Headless: send <code>\\x1b[6 q</code> (steady bar) and verify parser cursor style is <code>\"beam\"</code>. App: after a focus key, read the cursor's cell at steady block, steady bar, steady underline, a made-up style and hidden, then restore the default. A still image cannot establish blinking, so only steady styles are read.",
+    "probe": "Headless: send <code>\\x1b[6 q</code> (steady bar) and verify parser cursor style is <code>\"beam\"</code>. If the adapter reports no cursor style, the library probe remains To do. App: after a focus key, read the cursor's cell at steady block, steady bar, steady underline, a made-up style and hidden, then restore the default. A still image cannot establish blinking, so only steady styles are read.",
     "baseline": "modern",
     "sequence": "ESC [ N SP q"
   },
@@ -876,7 +876,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "The fixterms/CSI u encoding reports keypresses as CSI codepoint ; modifiers u sequences. This was the precursor to the Kitty keyboard protocol and provides unambiguous key identification for terminal applications.\n\nCSI u came from the 'fixterms' effort to repair ambiguous keyboard input without replacing the whole terminal protocol. It reports Unicode code points plus modifiers, making Ctrl-I distinguishable from Tab and Ctrl-M from Enter. Kitty's keyboard protocol is the richer successor, but CSI u remains an important compatibility step.\n\nUnder tmux 3.6 the probe runs inside a tmux pane, and tmux's CSI dispatch table carries no <code>?u</code>, <code>&gt;u</code> or <code>&lt;u</code> entry (input.c:302-344), so a <code>CSI ? u</code> flag query is not negotiated with the outer terminal: the deciding basis is a qualified local DA1 necessary-condition negative (input.c:1552-1566), never a positive Kitty flags reply. The manual's extended-keys and csi-u text describes xterm modifyOtherKeys and key-event formatting, which does not establish a flags answer.",
-    "probe": "Query keyboard mode flags. Expected: the acknowledged flags include mask 1. A primary device attributes reply with no keyboard-flags reply before it is Unsupported, the detection the Kitty keyboard protocol documents.",
+    "probe": "App: enable keyboard flag 1, verify delivery with a plain a key, then press Ctrl+I. CSI 105;5u is Supported. TAB and the legacy modifyOtherKeys encoding are Unsupported. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push.",
     "sequence": "ESC [ > 1 u"
   },
   "input.pixel-mouse": {

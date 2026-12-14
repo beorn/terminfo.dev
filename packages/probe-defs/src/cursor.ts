@@ -11,6 +11,7 @@ import {
   cursorStyleReadbackDecision,
   focusWithPlainKeyReadback,
   decrpmReading,
+  notTestedResult,
   recognizedNotTestedResult,
   parserStateResult,
   probe,
@@ -499,12 +500,8 @@ export const cursorProbes: ProbeDefinition[] = [
       (ctx) => {
         ctx.feed("\x1b[6 q")
         const style = ctx.getCursor().style
-        return parserStateResult(
-          style === null ? null : style === "beam",
-          "DECSCUSR reports a beam cursor after CSI 6 SP q",
-          { style },
-          style === null ? "Cursor style readback is unavailable" : undefined,
-        )
+        if (style === null) return notTestedResult("Cursor style readback is unavailable after CSI 6 SP q", { style })
+        return parserStateResult(style === "beam", "DECSCUSR reports a beam cursor after CSI 6 SP q", { style })
       },
       async (ctx) => {
         const decided = await cursorStyleReadbackDecision(ctx, "\x1b[6 q", 6)

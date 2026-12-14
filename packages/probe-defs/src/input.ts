@@ -406,16 +406,17 @@ const CSI_U_CTRL_I = /^\x1b\[105;5u$/
 /**
  * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
  * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
- * A library row needs a state-coupled encoder read the adapters do not expose yet, so it stays a named
- * to-do rather than inheriting the flags answer.
+ * A library row needs a controlled key press with a state-coupled encoder. This callback leaves that
+ * measurement open and retains whether the adapter provides an encoder.
  */
 function csiUProbe(): ProbeDefinition {
   return {
     ...probe(
       "input.csi-u",
-      () =>
+      (ctx) =>
         notTestedResult(
-          "CSI u needs a key press after the keyboard-flags push; this library arm has no state-coupled encoder read yet",
+          "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
+          { keyEncoderAvailable: ctx.encodeKey !== undefined },
         ),
       async (ctx) => {
         const input = ctx.input
