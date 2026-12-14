@@ -1493,7 +1493,7 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
             },
           }
         }
-        return colorSetIgnoredResult(response, setCode)
+        return colorSetNotVerifiedResult(response, setCode, resetCode)
       }
       const pass = sameRgbText(restored, original)
       return {
@@ -1550,24 +1550,15 @@ function foregroundValue(response: string): string | null {
   return foregroundReply.exec(response)?.[1] ?? null
 }
 
-function colorSetIgnoredResult(response: string, setCode: number): ProbeCallbackResult {
-  return {
-    pass: false,
-    response,
-    observation: {
-      outcome: "unsupported",
-      assertionType: "query_reply",
-      note: "OSC set did not change the queried color",
-    },
-    assertions: [
-      {
-        assertionType: "query_reply" as const,
-        kind: "negative",
-        expected: `OSC ${setCode} changes the queried color`,
-        observed: response,
-      },
-    ],
-  }
+// #44175 B7: a reset probe whose set step did not change the queried colour has no verified setup, so it
+// cannot decide that the reset is unsupported. Zellij 0.46.0 applies the set to its pane colours but forwards
+// the query to the outer terminal, and its stored row was graded Unsupported from exactly this failed setup.
+// The probe-system README's rule is "only unchanged setup declares Untestable (no setup)".
+function colorSetNotVerifiedResult(response: string, setCode: number, resetCode: number): ProbeCallbackResult {
+  return declaredUntestableResult(
+    `Untestable (no setup): OSC ${setCode} did not change the queried colour, so OSC ${resetCode} has no verified setup to reset.`,
+    { response },
+  )
 }
 
 function sameRgbText(left: string, right: string): boolean {
@@ -2305,7 +2296,7 @@ async function colorResetAppProbe(
     }
   }
   if (!sameRgbText(changed.rgb, requested)) {
-    return colorSetIgnoredResult(response, spec.setCode)
+    return colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode)
   }
   const pass = sameRgbText(restored.rgb, before.rgb)
   return {
