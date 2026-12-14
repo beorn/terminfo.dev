@@ -618,10 +618,16 @@ jobs:
               # --config evaluates its value as Lua: an unquoted value is nil (run 39272494843), so the value
               # carries its own quotes. Software still builds an NSOpenGLPixelFormat on macOS (39273672349),
               # so the front end named here is WebGpu, which uses Metal instead of the deprecated GL path.
-              APP_ARGV=("$APP_BUNDLE/Contents/MacOS/wezterm" --config 'front_end="WebGpu"' start --always-new-process -- /bin/bash "$COMMAND_PATH")
+              # #44175 (@cto bad6bc50): WezTerm ships the kitty keyboard protocol off; the run turns it on with the
+              # setting declared ONCE in packages/admin/src/non-default-settings.json, and hands the collector that
+              # declaration plus this argv as launch evidence, so the qualified rows read "off by default (...)".
+              NON_DEFAULT_SETTING=$(jq -ce '.wezterm' "$APPARATUS/packages/admin/src/non-default-settings.json") || exit 1
+              NON_DEFAULT_SETTING_ARG=$(jq -r '"\(.setting)=\(.value)"' <<<"$NON_DEFAULT_SETTING")
+              APP_ARGV=("$APP_BUNDLE/Contents/MacOS/wezterm" --config 'front_end="WebGpu"' --config "$NON_DEFAULT_SETTING_ARG" start --always-new-process -- /bin/bash "$COMMAND_PATH")
+              TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg evidence "${APP_ARGV[*]}" '. + {launchEvidence: $evidence}' <<<"$NON_DEFAULT_SETTING")
               printf '%s\0' "${APP_ARGV[@]}" | node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" --app-argv > "$OUT/app-argv.json"
               term_features_launch_env || exit 1
-              "${TERM_FEATURES_LAUNCH_ENV[@]}" nohup "${APP_ARGV[@]}" </dev/null >> "$OUT/launcher.log" 2>&1 &
+              env "TERMINFO_NON_DEFAULT_SETTING=$TERMINFO_NON_DEFAULT_SETTING" "${TERM_FEATURES_LAUNCH_ENV[@]}" nohup "${APP_ARGV[@]}" </dev/null >> "$OUT/launcher.log" 2>&1 &
               ;;
             alacritty)
               # 33601 (@cto e2ce2090, 5cffb5d6): request 1 px padding per side to move cells off the shaded edge.

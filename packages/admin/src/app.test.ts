@@ -439,6 +439,22 @@ test("the Linux launcher generates the WezTerm setting from the one declaration"
   expect(linuxLine).toBe(weztermConfigText(setting))
 })
 
+test("the macOS CI step generates the WezTerm --config from the one declaration", async () => {
+  const fs = await vi.importActual<typeof import("node:fs")>("node:fs")
+  const { execFileSync: realExec } = await vi.importActual<typeof import("node:child_process")>("node:child_process")
+  const root = join(import.meta.dirname, "..", "..", "..")
+  const declaration = join(root, "packages", "admin", "src", "non-default-settings.json")
+  const setting = APP_NON_DEFAULT_SETTINGS.wezterm!
+  const workflow = fs.readFileSync(join(root, ".github", "workflows", "macos-measurement.yml"), "utf8")
+  // The workflow never types the setting: it reads the declaration file.
+  expect(workflow).toContain("packages/admin/src/non-default-settings.json")
+  expect(workflow).not.toMatch(new RegExp(`${setting.setting}\\s*=\\s*${setting.value}`))
+  // The exact jq program the step runs gives the app def's setting=value.
+  const ciArg = realExec("jq", ["-r", ".wezterm | \"\\(.setting)=\\(.value)\"", declaration], { encoding: "utf8" }).trim()
+  expect(workflow).toContain(`jq -r '"\\(.setting)=\\(.value)"'`)
+  expect(ciArg).toBe(`${setting.setting}=${setting.value}`)
+})
+
 test("the owned-window admission passes an iTerm2 run-scoped launch, with no live app", () => {
   const suiteDomain = "dev.terminfo.iterm2.private-run"
   expect(() =>
