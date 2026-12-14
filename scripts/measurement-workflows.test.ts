@@ -239,7 +239,7 @@ test("a slow bootstrap spends the poll budget: the job clock starts before the f
       },
     })
     expect(result.status, result.stderr).toBe(0)
-    expect(Number(readFileSync(clock, "utf8")) - START, "three fetches and the receipt process ran").toBe(4 * STEP_S)
+    expect(Number(readFileSync(clock, "utf8")) - START, "four fetches and the receipt process ran").toBe(5 * STEP_S)
     const recorded = /^JOB_START_EPOCH=(\d+)$/mu.exec(readFileSync(githubEnv, "utf8"))
     expect(recorded, "the bootstrap recorded the job start").not.toBeNull()
     expect(Number(recorded![1]), "the 4 min bootstrap is inside the budget, not after its start").toBe(START)
