@@ -898,11 +898,15 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
             response: JSON.stringify(state),
           })
         },
-        async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected),
+        oscCode === 12
+          ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
+          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected),
         "query_reply",
       ),
     ),
     libAssertionType: "query_reply",
+    // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
+    ...(oscCode === 12 ? { termWrites: undefined, termNeedsDisposable: true as const } : {}),
     ...(hostInput === undefined
       ? {}
       : { libHostRecipes: [{ recipe: "color-request" as const, query: querySeq, missing: [hostInput] }] }),
@@ -1559,6 +1563,50 @@ function colorSetNotVerifiedResult(response: string, setCode: number, resetCode:
     `Untestable (no setup): OSC ${setCode} did not change the queried colour, so OSC ${resetCode} has no verified setup to reset.`,
     { response },
   )
+}
+
+/**
+ * #44175 B2: Alacritty deliberately stays silent on OSC 12 until a colour was set (event.rs, "Ignore cursor
+ * color requests unless it was changed"), and tmux stores it. A silent first read is therefore not a
+ * negative: set a known colour, query it, then reset. A terminal that stays silent after the set keeps its
+ * measured silence.
+ */
+async function cursorColorQueryApp(
+  ctx: TermProbeSource,
+  query: string,
+  pattern: RegExp,
+  expected: string,
+): Promise<ProbeCallbackResult> {
+  const first = await ctx.queryWithSentinelOutcome(query, pattern)
+  if (first.match) return oscOutcomeResult(first, expected)
+  const silence = sentinelSilenceResult(first, expected)
+  if (!silence) return oscOutcomeResult(first, expected)
+  const seed = "rgb:12/34/56"
+  ctx.write(`\x1b]12;${seed}\x07`)
+  try {
+    const after = await ctx.queryWithSentinelOutcome(query, pattern)
+    const colour = after.match?.[1]
+    if (!colour || !sameRgbText(colour, seed)) return silence
+    return {
+      pass: true,
+      response: JSON.stringify({ initial: first.raw, set: after.raw }),
+      observation: {
+        outcome: "supported",
+        assertionType: "query_reply",
+        note: "Answers OSC 12 once a colour is set; the starting cursor colour is not reported",
+      },
+      assertions: [
+        {
+          assertionType: "query_reply" as const,
+          kind: "positive" as const,
+          expected: `OSC 12 reports ${seed} after a colour is set`,
+          observed: after.raw,
+        },
+      ],
+    }
+  } finally {
+    ctx.write("\x1b]112\x07")
+  }
 }
 
 function sameRgbText(left: string, right: string): boolean {
