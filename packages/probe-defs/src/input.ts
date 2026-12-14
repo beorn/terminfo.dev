@@ -28,7 +28,7 @@ import {
   withUnhandledModeReport,
   NO_INPUT_ROUTE,
 } from "./helpers.ts"
-import { hasAuditedOscInterfaceAbsence, kittyKeyboardFlagProbe, unhandledOscReportResult } from "./extensions.ts"
+import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
 import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
@@ -38,7 +38,7 @@ const inputDefinitions: ProbeDefinition[] = [
   },
 
   // Negotiation only; actual key encoding requires an input-event observation.
-  kittyKeyboardFlagProbe("input.csi-u", 1, 1),
+  csiUProbe(),
 
   {
     ...probe("input.pixel-mouse", (ctx) => mouseEncodingLib(ctx, "pixel"), pixelMouse, "input_bytes"),
@@ -398,6 +398,60 @@ function invalidInteraction(reason: string, observed: Record<string, unknown>): 
     note: reason,
     response: JSON.stringify(observed),
     tests: [{ id: "criterion", status: "probe-invalid", reason }],
+  }
+}
+
+const CSI_U_CTRL_I = /^\x1b\[105;5u$/
+
+/**
+ * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
+ * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
+ * A library row needs a state-coupled encoder read the adapters do not expose yet, so it stays a named
+ * to-do rather than inheriting the flags answer.
+ */
+function csiUProbe(): ProbeDefinition {
+  return {
+    ...probe(
+      "input.csi-u",
+      () =>
+        notTestedResult(
+          "CSI u needs a key press after the keyboard-flags push; this library arm has no state-coupled encoder read yet",
+        ),
+      async (ctx) => {
+        const input = ctx.input
+        const readInput = ctx.readInput
+        if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+        ctx.write("\x1b[>1u")
+        try {
+          const control = await deliveryControl(
+            () => input.injectKey("a"),
+            readInput,
+            PLAIN_A,
+            "XTEST delivery control failed: plain a did not reach the app",
+          )
+          const report = (
+            await readInput(/^(?:\x09|\x1b\[105;5u|\x1b\[27;5;105~)$/, 1000, () => input.injectKey("ctrl+i"))
+          )?.[0]
+          if (!report) {
+            throw new Error("XTEST ctrl+i did not reach the app after a successful delivery control")
+          }
+          const observed = { control, report }
+          const expected = "OS XTEST ctrl+i encodes as CSI 105;5u after a flags push and a plain-a delivery control"
+          if (CSI_U_CTRL_I.test(report)) return interactionResult("csi-u:ctrl+i", expected, observed)
+          if (report === "\x09" || report === "\x1b[27;5;105~") {
+            return unsupportedInteraction("csi-u:ctrl+i", expected, observed)
+          }
+          return invalidInteraction(
+            `ctrl+i encoded as ${JSON.stringify(report)}, which is neither a legacy TAB nor CSI u`,
+            observed,
+          )
+        } finally {
+          ctx.write("\x1b[<u")
+        }
+      },
+      "input_bytes",
+    ),
+    libAssertionType: "input_bytes",
   }
 }
 
