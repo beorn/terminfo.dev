@@ -87,6 +87,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "readings"; surface: string; readings: Array<{ label: string; value: CardValue }> }
   | { kind: "app-state"; read: "sequence"; surface: string; set: number; matched: number; after: CardValue }
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
+  | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
   | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
   | {
       kind: "app-state"
@@ -645,6 +646,8 @@ export type AppStateRead =
   | { read: "outer-reverse" }
   /** A command that must print nothing: a printed control moves the cursor, then each report must leave it. */
   | { read: "cursor"; command: string }
+  /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
+  | { read: "mux-progress" }
 
 const ICON_AND_TITLE: AppStateRead = {
   read: "readings",
@@ -716,6 +719,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
+  "extensions.osc9-progress": [{ read: "mux-progress" }],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1044,6 +1048,8 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "sequence") return [read.set, read.readings, read.after]
     if (read.read === "counts") return read.counts.map(([, path]) => path).filter((path) => !optional(path))
     if (read.read === "cursor") return ["control", "readings"]
+    if (read.read === "mux-progress")
+      return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
   }
@@ -1117,6 +1123,29 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       control: control.replace(/^cursor /, ""),
       reports: readings.length,
       unchanged: readings.filter((reading) => at(reading, "shown") === left).length,
+    }
+  }
+  if (read.read === "mux-progress") {
+    const labels: ReadonlyArray<readonly [key: string, label: string]> = [
+      ["before", "before any write"],
+      ["control", "the first control"],
+      ["secondControl", "the second control"],
+      ["indeterminate", "the indeterminate write"],
+      ["cleared", "the clear"],
+      ["restored", "the restore"],
+    ]
+    return {
+      kind: "app-state",
+      read: "mux-progress",
+      steps: labels.map(([key, label]) => {
+        const reading = at(stored.callback, key)
+        const state = at(reading, "state")
+        const value = at(reading, "value")
+        if (!Number.isSafeInteger(state) || !(value === null || Number.isSafeInteger(value))) {
+          fail(stored, "app-state", `a mux progress read without its ${key} state and value`)
+        }
+        return { label, state: state as number, value: value as number | null }
+      }),
     }
   }
   if (read.read === "outer-reverse") {
@@ -1590,6 +1619,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         `Counted ${facts.surface}: ${counts.slice(0, -1).join(", ")}${counts.length > 1 ? " and " : ""}${counts.at(-1)}.`,
       ]
+    }
+    if (facts.read === "mux-progress") {
+      const steps = facts.steps.map(
+        ({ label, state, value }) => `${label}: state ${state}${value === null ? ", no value" : ` at ${value}%`}`,
+      )
+      return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
     if (facts.read === "outer-reverse") {
       const route = {

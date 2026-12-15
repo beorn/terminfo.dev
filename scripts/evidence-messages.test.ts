@@ -186,6 +186,13 @@ describe("one real record per evidence kind (#37341)", () => {
       "Counted the multiplexer's lines of history: 1000 before the erase and 1000 after it.",
     ],
     [
+      "app-state read (mux progress)",
+      "probes-mux",
+      "ff253e1e0bc50eecfa225d540e8bd6c8",
+      "extensions.osc9-progress",
+      "Read the multiplexer's stored OSC 9;4 progress after each write — before any write: state 0 at 0%; the first control: state 1 at 37%; the second control: state 1 at 73%; the indeterminate write: state 3 at 73%; the clear: state 0 at 73%; the restore: state 0 at 0%.",
+    ],
+    [
       "notification",
       "probes-apps",
       ALACRITTY,
@@ -471,6 +478,18 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
 })
 
 describe("no fallback text: a missing field or an unknown kind fails the build (#37341)", () => {
+  test("a mux progress read without one step names the probe id and the kind (#44175)", () => {
+    expect(() =>
+      card("probes-mux", "ff253e1e0bc50eecfa225d540e8bd6c8", "extensions.osc9-progress", (raw) =>
+        editJson(raw, "extensions.osc9-progress.callbackResponse", (callback) => {
+          delete callback.cleared
+        }),
+      ),
+    ).toThrow(
+      "evidence for extensions.osc9-progress (kind app-state) in run ff253e1e0bc50eecfa225d540e8bd6c8: no declared reading for this feature",
+    )
+  })
+
   test("an environment read without its present field names the probe id and the kind", () => {
     expect(() =>
       card("probes-apps", KITTY, "device.term-features", (raw) =>
