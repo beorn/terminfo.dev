@@ -23,7 +23,8 @@ recorded result → canonical run reader → selected evidence → published cel
 ## Vocabulary and current code
 
 [The record types](src/types.ts) define the names shared by the code, evidence and this
-guide.
+guide. These terms map to the implemented identifiers. A proposed rename or refactoring
+is a separate change to that model.
 
 | Term           | What it identifies                                                                                                                                                                                           |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -64,7 +65,8 @@ even when their own definitions hash the same. The
 [selected-result reader](../../docs/data/selected-results.ts) compares the source and
 runtime separately and preserves the run's measured suite. It can identify differences
 with a partial runtime receipt. Runtime equality requires the fields that establish a
-match. Missing external execution inputs keep an explicit reason. Engine identity by
+match. App and mux execution derivation refuse an unaccounted external input by name.
+Library manifests record unknown execution identity with the reason. Engine identity by
 itself cannot attest to resources dynamically loaded during a probe.
 
 ## From definition to recorded result
@@ -80,6 +82,15 @@ itself cannot attest to resources dynamically loaded during a probe.
 5. Send the stored record through the
    [canonical run reader](../run-parser/src/index.ts). Keep coverage, execution-only
    information and measured results distinct at the publication boundary.
+
+`ProbeDefinition.lib` and `.term` hold the library and terminal callbacks. A null callback
+arm is absent. `libAssertionType` and `termAssertionType` declare the deciding observation
+class for an arm. A null declaration means the arm runs without a typed deciding
+observation. An undefined declaration means its type is still undeclared. A library arm can
+use `{ when, then, otherwise }` to select an allowed set for the measured source. The
+collector evaluates that predicate before the callback. A retained observation or assertion
+carries a single concrete type. The run stores that type only when an observation supplies
+it.
 
 The [headless collector](../probes/headless-batch.ts) and
 [native collector](../terminfo.dev/src/probes/unified.ts) retain an ordered
@@ -132,9 +143,12 @@ geometry, freshness or reference evidence. A retained image can be opened for in
 while the corresponding test remains pending.
 
 Decided App and mux visual results generally require both the row's own matching pixel
-frame and a deciding `screenshot` assertion. The [mux visual decision](src/sgr.ts#L2235)
-records the four Screen underline-colour command branches that use an outer command
-instead.
+frame and a deciding `screenshot` assertion. [`finalizeVisualResult`](src/sgr.ts) handles
+the four Screen underline-colour branches decided by the outer terminal's command record.
+
+Library SGR decisions describe the measured cells. See the
+[contributor guide](../../docs/contribute.md#what-a-probe-can-establish) for the boundary
+between cell state and rendered pixels.
 
 Text-frame observers use the
 [shared recipe and witness table](src/text-qualification.ts). The run retains its recipe
@@ -161,16 +175,31 @@ Recorded probe statuses are `supported`, `unsupported`, `untestable`, `probe-tod
 [`recordExecutedProbe` and `finalizeProbeResult`](src/helpers.ts) own the fold. Explicit
 valid tests carry their own status and reasons. An invalid test takes precedence over a
 conflict, and a recorded contradiction takes precedence over pending tests. Missing
-capture and coverage-only observations remain open. A valid comparison can decide
-support or lack of support. A declared Untestable result carries an approved reason and
-the controls required by its callback.
+capture and coverage-only observations remain open.
+
+Unsupported requires an observed negative and a passing control on the same path in the
+same run. Silence can decide Unsupported only when the control replied on that path.
+Without a passing control, an undecided observation stays PROBE TODO and carries the reason
+`observation not decided: no same-path control in this run`. A probe leaves the feature's
+implementation to the subject.
+
+A declared Untestable result uses [`declaredUntestableResult`](src/helpers.ts) and retains
+the callback's required evidence. The reason names the cause using **passed to the app**,
+**no way**, **no setup** or **no observer**. A step blocked by an Unsupported prerequisite in
+the same run names that prerequisite and its recorded result under **no setup**. A plain
+inconclusive observation stays unmeasured.
+
+For the App colour reset route, only an unchanged measured setup qualifies for the
+**Untestable (no setup)** declaration. The callback retains the attempted set and its
+readback as evidence for that reason. [Colour reset implementation](src/extensions.ts)
 
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a
-qualified sentinel reaches its grace window. `switchable` declarations make that same
-measured silence PROBE INVALID. Each criterion names the observed control and the
-permitted conclusion.
+qualified sentinel reaches its grace window. The recorder's `switchable` rule would make
+that same silence PROBE INVALID. The [catalogue reader](../catalog/src/index.ts) currently
+refuses every declared silence rule until the suite manifest carries it to the collectors.
+Untestable still uses its separate declared-result path.
 
 The canonical reader decodes stored results through
 [run-parser](../run-parser/src/index.ts). The result may later contribute to the public

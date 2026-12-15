@@ -256,6 +256,12 @@ These describe workflow and launcher code, not measured results.
   binary version agrees. The app launcher reads WezTerm's version from `wezterm --version`
   instead of its placeholder plist.
 
+The hosted macOS Alacritty launcher sets both window-padding axes to one pixel. The
+`origin.appLaunch.launchDeviation` receipt records that deviation when the measured GUI arguments
+contain both settings. Padding-like arguments to the terminal child supply no such receipt. A
+fresh run still needs measured columns and rows matching the control and a clean pixel
+calibration. [Hosted launch receipt](../scripts/hosted-runner-receipt.ts)
+
 ### Editors
 
 - Cursor and VS Code launch through `prepareCliLaunch`, then `launchPreparedCli`. The prepared
@@ -422,6 +428,10 @@ current query count or measured batch duration. That record's WezTerm launch fai
 a window/collector with an OpenGL error; it supplies no successful WezTerm measurement.
 
 ## macOS text qualification remains separate
+
+On an owned Mac, pixel capture is window-only. When the window server refuses the selected
+window's image, the collector records the refusal. Capturing a screen region could include
+other apps' windows. [Darwin capture](../packages/terminfo.dev/src/darwin-capture.ts)
 
 The existing [qualification collector](../packages/terminfo.dev/src/text-qualification.ts)
 uses one run's full-grid control/target witnesses for mid-line gap, trailing gap, soft wrap,

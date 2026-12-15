@@ -42,6 +42,8 @@ In an ordinary terminal, the CLI can run reviewed query tests. Tests that change
 
 A PNG generated from a Termless cell grid illustrates the headless state; it is not a capture of the terminal application. Claims about rendered pixels require a capture of the actual app and a stated visual assertion.
 
+For example, Ghostty web 0.4.0 draws double, curly, dotted and dashed underlines as a single line on the canvas. A Library result describes the measured cell style. A visible style claim needs a pixel observation.
+
 For example, [Kitty's keyboard query](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#detection-of-support-for-this-protocol) reports protocol state; key-event encoding needs input tests. A [graphics query](https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums) and an actual image capture answer different questions. The [xterm control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) defines many of the replies used by these probes.
 
 **A query with no reply is Unsupported only when a control query in the same run got a reply through the same path.** Without that control the result is left blank. It is also left blank when no probe was attempted, or when the probe or our test tool broke or got data it cannot trust. Untestable is kept for a feature a context cannot show at all, such as font ligatures in a headless library, and the probe states why; any other probe with nothing to observe is left blank. An attribute missing from a DECRQSS reply never establishes Unsupported. A terminal reply alone does not establish the cause. A collection failure describes the test run; it is not a terminal failure.
