@@ -22,6 +22,7 @@ import {
 import { sgrProbes } from "./sgr.ts"
 import { resetProbes } from "./reset.ts"
 import { modesProbes } from "./modes.ts"
+import { deviceProbes } from "./device.ts"
 import type { TermProbeSource, LibProbeSource, ProbeCallbackResult } from "./types.ts"
 
 /**
@@ -145,6 +146,36 @@ function terminal(overrides: Partial<TermProbeSource> = {}): TermProbeSource {
     ...overrides,
   }
 }
+
+test("XTGETTCAP reads a color capability when the terminal name is absent", () => {
+  const callback = deviceProbes.find(({ id }) => id === "device.xtgettcap")?.lib
+  if (!callback) throw new Error("Missing XTGETTCAP library callback")
+  const queries: string[] = []
+  const sentinel = "\x1b[?62c"
+  const nameReply = "\x1bP1+r544e=787465726d\x1b\\"
+  const colorReply = "\x1bP1+r436f=323536\x1b\\"
+  const read = (answer: (query: string) => string) =>
+    callback(
+      headless({
+        feedCapture: (query) => {
+          queries.push(query)
+          return answer(query)
+        },
+      }),
+    )
+  const fallback = read((query) => (query.includes("436f") ? colorReply : sentinel))
+  expect(queries).toEqual(["\x1bP+q544e\x1b\\", "\x1bP+q436f\x1b\\"])
+  expect(fallback.observation).toMatchObject({ outcome: "supported" })
+  expect(JSON.parse(fallback.response!)).toEqual([sentinel, colorReply])
+
+  queries.length = 0
+  expect(read(() => nameReply).observation).toMatchObject({ outcome: "supported" })
+  expect(queries).toEqual(["\x1bP+q544e\x1b\\"])
+
+  expect(read((query) => (query.includes("436f") ? colorReply.slice(0, -2) : sentinel)).observation?.outcome).not.toBe(
+    "supported",
+  )
+})
 
 test("app resets require measured effects and declare the backend-only reset method Untestable", async () => {
   const find = (id: string) => {

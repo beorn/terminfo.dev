@@ -283,24 +283,56 @@ function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
     result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported"
   const combined = (first: ProbeCallbackResult, second: ProbeCallbackResult): ProbeCallbackResult =>
     decided(second) ? { ...second, response: JSON.stringify([first.response, second.response]) } : first
-  if (!base.lib || !base.term || !termName.lib || !termName.term) {
-    throw new Error("XTGETXRES needs both its library and live callbacks")
+  return deviceQueryFallback(base, termName, decided, combined)
+}
+
+function deviceQueryFallback(
+  base: ProbeDefinition,
+  alternate: ProbeDefinition,
+  done: (first: ProbeCallbackResult) => boolean,
+  combined: (first: ProbeCallbackResult, second: ProbeCallbackResult) => ProbeCallbackResult,
+): ProbeDefinition {
+  const { lib: baseLib, term: baseTerm } = base
+  const { lib: alternateLib, term: alternateTerm } = alternate
+  if (!baseLib || !baseTerm || !alternateLib || !alternateTerm) {
+    throw new Error(`${base.id} needs both library and live callbacks for each query`)
   }
-  const saveLinesLib = base.lib
-  const saveLinesTerm = base.term
-  const termNameLib = termName.lib
-  const termNameTerm = termName.term
   return {
     ...base,
     lib: (ctx) => {
-      const first = saveLinesLib(ctx)
-      return decided(first) ? first : combined(first, termNameLib(ctx))
+      const first = baseLib(ctx)
+      return done(first) ? first : combined(first, alternateLib(ctx))
     },
     term: async (ctx) => {
-      const first = await saveLinesTerm(ctx)
-      return decided(first) ? first : combined(first, await termNameTerm(ctx))
+      const first = await baseTerm(ctx)
+      return done(first) ? first : combined(first, await alternateTerm(ctx))
     },
   }
+}
+
+function xtgettcapProbe(): ProbeDefinition {
+  const terminalName = deviceQuery({
+    id: "device.xtgettcap",
+    query: "\x1bP+q544e\x1b\\",
+    valid: /\x1bP1\+r544e=(?:[0-9a-f]{2})+\x1b\\/i,
+    refusal: /\x1bP0\+r\x1b\\/,
+    malformed: /\x1bP[01]\+r/,
+    expected: "complete XTGETTCAP status 1 for TN with even-length hex value and ST",
+  })
+  const colors = deviceQuery({
+    id: terminalName.id,
+    query: "\x1bP+q436f\x1b\\",
+    valid: /\x1bP1\+r436f=(?:3[0-9])+\x1b\\/i,
+    refusal: /\x1bP0\+r\x1b\\/,
+    malformed: /\x1bP[01]\+r/,
+    expected: "complete XTGETTCAP status 1 for Co with a hex-encoded decimal color count and ST",
+  })
+  const supported = (result: ProbeCallbackResult) => result.observation?.outcome === "supported"
+  return deviceQueryFallback(terminalName, colors, supported, (first, second) => {
+    const firstInvalid = first.tests?.some(({ status }) => status === "probe-invalid") === true
+    const useSecond = supported(second) || (!firstInvalid && second.observation?.outcome !== "unsupported")
+    return { ...(useSecond ? second : first), response: JSON.stringify([first.response, second.response]) }
+  })
 }
 
 const DECRQSS_SGR: DeviceReply = {
@@ -682,14 +714,7 @@ export const deviceProbes: ProbeDefinition[] = [
       `DA3 expected a DECRPTUI frame; ${String(frames)} DA1-shaped frames were received, leaving unmatched output before the last DA1 fence`,
   }),
   decrqssFacilityProbe(),
-  deviceQuery({
-    id: "device.xtgettcap",
-    query: "\x1bP+q544e\x1b\\",
-    valid: /\x1bP1\+r544e=(?:[0-9A-Fa-f]{2})+\x1b\\/i,
-    refusal: /\x1bP0\+r\x1b\\/,
-    malformed: /\x1bP[01]\+r/,
-    expected: "complete XTGETTCAP status 1 for TN with even-length hex value and ST",
-  }),
+  xtgettcapProbe(),
   deviceQuery({
     id: "device.decrpm",
     query: "\x1b[?7$p",
