@@ -71,7 +71,7 @@ export interface SgrPixelVerdict {
   readonly note: string
 }
 
-export type SgrPixelPredicate = (reading: SgrPixelReading) => SgrPixelVerdict
+export type SgrPixelPredicate = (reading: SgrPixelReading, targetFrame?: ObservationFrame) => SgrPixelVerdict
 
 /** A same-run control phase the row's own predicate reads beside the plain sample. */
 export interface SgrPixelReference {
@@ -89,6 +89,9 @@ const channelDistance = (left: number, right: number) =>
 
 const packedAt = (rgb: Uint8Array, index: number) =>
   ((rgb[index * 3] ?? 0) << 16) | ((rgb[index * 3 + 1] ?? 0) << 8) | (rgb[index * 3 + 2] ?? 0)
+
+const isInked = (rgb: Uint8Array, index: number, background: number, contrast: number) =>
+  Math.round((channelDistance(packedAt(rgb, index), background) / Math.max(1, contrast)) * 255) > COVERAGE_MIN
 
 /**
  * Read one cropped frame's pixels as a style signature. Null when the arm handed back no RGB for
@@ -133,9 +136,8 @@ export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: nu
       ink = colour
     }
   }
-  const inkDistance = channelDistance(ink, background) || 1
-  const inked = (index: number) =>
-    Math.round((channelDistance(packedAt(rgb, index), background) / inkDistance) * 255) > COVERAGE_MIN
+  const contrast = channelDistance(ink, background)
+  const inked = (index: number) => isInked(rgb, index, background, contrast)
   const firstCellWidth = Math.max(1, Math.round(width / Math.max(1, sampleCells)))
   const rows: number[] = []
   const bands: number[] = []
@@ -188,7 +190,7 @@ export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: nu
     background,
     ink,
     inkCount,
-    contrast: channelDistance(ink, background),
+    contrast,
     rows,
     bands,
     pattern,
@@ -469,7 +471,36 @@ export const underlineDoublePixels: SgrPixelPredicate = (reading) => {
   }
 }
 
-export const underlineCurlyPixels: SgrPixelPredicate = (reading) => {
+// A shallow wave can ink every column on its center row (WezTerm 01e34572). On its outer rows,
+// the visible peaks and troughs alternate along the crop. Symmetric edges can vary in thickness
+// but do not alternate between upper-only and lower-only columns.
+function hasWaveAroundBand(target: SgrPixels, rows: readonly number[], frame?: ObservationFrame): boolean {
+  if (frame?.kind === "text-cells") return false
+  const rgb = frame?.rendering?.rgb
+  const upper = rows[0]
+  const lower = rows.at(-1)
+  if (!rgb || upper === undefined || lower === undefined || rows.length < 3) return false
+  if (target.bands.includes(upper) || target.bands.includes(lower)) return false
+
+  const { width, background, contrast } = target
+  let peaks = 0
+  let troughs = 0
+  let turns = 0
+  let previous = 0
+  for (let col = 0; col < width; col++) {
+    const topInk = isInked(rgb, upper * width + col, background, contrast)
+    const bottomInk = isInked(rgb, lower * width + col, background, contrast)
+    if (topInk === bottomInk) continue
+    const side = topInk ? 1 : -1
+    if (topInk) peaks++
+    else troughs++
+    if (previous !== 0 && previous !== side) turns++
+    previous = side
+  }
+  return turns >= 4 && Math.min(peaks, troughs) >= Math.floor(width * 0.2)
+}
+
+export const underlineCurlyPixels: SgrPixelPredicate = (reading, targetFrame) => {
   const { unchanged, plain, target } = reading
   if (unchanged) return drewNothing
   const inverse = drawnAsInverse(reading)
@@ -479,14 +510,19 @@ export const underlineCurlyPixels: SgrPixelPredicate = (reading) => {
   if (reading.sameAs("italic underline")) {
     return { status: "unsupported", note: "drawn as italic text over a single underline (4:3 read as 4;3)" }
   }
-  const placement = linePlacement(target, plain)
-  if (placement.below.length >= 1) return { status: "unsupported", note: "drawn as a straight underline" }
-  const partial = partialBelowGlyphs(target, plain).rows
-  if (partial.length >= 3) return { status: "supported", note: `a wave across ${partial.length} rows below the glyphs` }
+  const { below } = linePlacement(target, plain)
+  const { rows, groups } = partialBelowGlyphs(target, plain)
+  if (below.length > 0) {
+    if (below.length === 1 && groups.length === 1 && hasWaveAroundBand(target, rows, targetFrame)) {
+      return { status: "supported", note: `alternating peaks and troughs across ${rows.length} rows below the glyphs` }
+    }
+    return { status: "unsupported", note: "drawn as a straight underline" }
+  }
+  if (rows.length >= 3) return { status: "supported", note: `a wave across ${rows.length} rows below the glyphs` }
   return (
     noUnderlineDrawn(reading) ?? {
       status: "probe-todo",
-      note: `${partial.length} partial rows below the glyphs: no wave measured`,
+      note: `${rows.length} partial rows below the glyphs: no wave measured`,
     }
   )
 }
@@ -665,8 +701,8 @@ export function attributePixelCapture(
         if (digest("handled") === plain) {
           return result(run, id, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
         }
-        const of = (name: string) =>
-          sgrPixelsOf(run.measured.find((entry) => entry.name === name)?.capture.frame, sample.length)
+        const frame = (name: string) => run.measured.find((entry) => entry.name === name)?.capture.frame
+        const of = (name: string) => sgrPixelsOf(frame(name), sample.length)
         const plainPixels = of("plain")
         const targetPixels = of("target")
         if (!plainPixels || !targetPixels) {
@@ -681,13 +717,16 @@ export function attributePixelCapture(
             `${id}: the capture arm returned no in-process pixels for the sample${refused === undefined ? "" : `, and its retained crop could not be read back (${refused})`}, so the predicate cannot read its signature`,
           )
         }
-        const verdict = predicate({
-          plain: plainPixels,
-          target: targetPixels,
-          unchanged: digest("target") === plain,
-          sameAs: (name) => run.measured.some((entry) => entry.name === name) && digest(name) === digest("target"),
-          reference: of,
-        })
+        const verdict = predicate(
+          {
+            plain: plainPixels,
+            target: targetPixels,
+            unchanged: digest("target") === plain,
+            sameAs: (name) => run.measured.some((entry) => entry.name === name) && digest(name) === digest("target"),
+            reference: of,
+          },
+          frame("target"),
+        )
         return result(run, id, verdict.status, `${id}: ${verdict.note}`)
       },
     )
