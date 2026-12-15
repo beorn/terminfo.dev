@@ -90,6 +90,18 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const linuxGeometrySource = "stty size on a /proc/self/fd reopen of the verified output device" as const
 
+it("leaves unobserved flag drawing open on the owned App path", async () => {
+  const id = "text.wide.emoji-flags"
+  verifiedBatchFixture()
+  process.stdout.write = (() => true) as typeof process.stdout.write
+  const batch = await runProbeBatch({ ids: [id], ownedTerminal: geometryOwner(measured(24, 80)) })
+  expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+    status: "probe-todo",
+    reason: expect.stringContaining("Flag drawing needs a screenshot route"),
+  })
+  expect(batch.assertions.filter((assertion) => assertion.featureId === id)).toEqual([])
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],

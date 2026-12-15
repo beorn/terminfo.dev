@@ -166,6 +166,26 @@ describe("collected current runs", () => {
     expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
     expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
   })
+  it("reopens a retained App flag declaration whose screenshot check never ran", () => {
+    const id = "text.wide.emoji-flags"
+    const ids = [id, "beta", "gamma"]
+    const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
+    const run = current()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    const reason = "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
+    run.results[0] = {
+      featureId: id,
+      status: "untestable",
+      criterionBranch: "headless-observable-review",
+      reason,
+      attempt,
+      tests: [{ id: "declared-untestable", status: "untestable", reason, attempt, assertionRefs: [] }],
+    }
+    const raw = JSON.stringify(run)
+    const loaded = parseRun("flags.json", raw, ids, new Map([[manifest.probeHash, manifest]]))
+    expect(loaded.results?.[0]).toMatchObject({ status: "probe-todo", reason, tests: [{ status: "probe-todo" }] })
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
   it.each(["captured", "empty-selection"])(
     "decodes stored statuses while retaining the exact %s document and its digest",
     (kind) => {

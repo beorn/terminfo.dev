@@ -236,6 +236,9 @@ to PROBE INVALID. Untestable goes through `declaredUntestableResult`; `isDeclare
 An unavailable owned macOS input route leaves the App probe at PROBE TODO. The run reader also
 reopens the two historical declarations for missing real-surface injection or a permitted pointer
 route, preserving their reason and the original run bytes.
+Flag drawing stays at PROBE TODO in App and mux runs until a rendered comparison
+distinguishes one flag from two regional indicator glyphs. The run reader applies
+the same distinction to the historical missing-screenshot declaration.
 
 The collector also selects the specifically reviewed OSC133/633, OSC176/440/3008 and OSC666 App/mux declarations from
 `app-semantic-state.ts`, matching kind, id, exact version and OS. The native batch uses that

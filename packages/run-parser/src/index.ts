@@ -1265,16 +1265,24 @@ export function readStoredRecognizedNotTested(result: ProbeResult): ProbeResult 
   return reopenStoredDeclaration(result, RECOGNIZED_NOT_TESTED_STORED_BRANCH)
 }
 
-/** These two exact historical macOS declarations name missing input apparatus (#44175). */
-function readStoredMacInputGap(result: ProbeResult): ProbeResult {
+/** Historical App and mux declarations for probes whose observer was missing (#44175). */
+function readStoredAppObserverGap(result: ProbeResult, subject: Pick<ProbeSubject, "kind" | "os">): ProbeResult {
   if (result.status !== "untestable" || !isDeclaredUntestable(result)) return result
   if (
-    result.reason !== "real-surface input injection (XTEST/CGEvent)" &&
-    result.reason !== "no permitted pointer route: owned-host rule and hosted no-input rule"
+    result.featureId === "text.wide.emoji-flags" &&
+    result.reason === "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
   ) {
-    return result
+    return reopenStoredDeclaration(result, "flag-observer-stored")
   }
-  return reopenStoredDeclaration(result, "macos-input-route-stored")
+  if (
+    subject.kind === "term" &&
+    subject.os === "macos" &&
+    (result.reason === "real-surface input injection (XTEST/CGEvent)" ||
+      result.reason === "no permitted pointer route: owned-host rule and hosted no-input rule")
+  ) {
+    return reopenStoredDeclaration(result, "macos-input-route-stored")
+  }
+  return result
 }
 
 /** Decode historical wire words without rewriting the retained run document. */
@@ -1922,7 +1930,7 @@ export function parseRun(
     textSnapshotRefs,
   )
   const results =
-    subject.kind === "term" && subject.os === "macos" ? parsedResults.map(readStoredMacInputGap) : parsedResults
+    subject.kind === "lib" ? parsedResults : parsedResults.map((result) => readStoredAppObserverGap(result, subject))
   if (schemaVersion === 4) validateAssertionWitnesses(assertions, results, path, String(raw.runId))
   // Version-2 collectors freeze qualification tests before seal. Validate their declared observer
   // context here, without recomputing a support result or changing historical single-recipe reads.

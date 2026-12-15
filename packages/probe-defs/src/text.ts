@@ -1,8 +1,8 @@
 import type { AssertionType, ProbeDefinition, ProbeCallbackResult, LibProbeSource } from "./types.ts"
 import {
   activeScreenRow,
-  declaredUntestableResult,
   isBlank,
+  notTestedResult,
   parserStateResult,
   replyFailure,
   probe,
@@ -1576,10 +1576,9 @@ export const textProbes: ProbeDefinition[] = [
     ...probe(
       "text.wide.emoji-flags",
       (ctx) => emojiWidthResult(ctx, { sample: "\u{1F1FA}\u{1F1F8}", maxColumns: 4, oneCell: true }),
-      // #38772 (@cpo/term 448f3c70): no pass from an advance alone, and no screenshot route draws a flag yet.
-      () => Promise.resolve(declaredUntestableResult(FLAGS_NEED_SCREENSHOT, {})),
+      // #44175: the App needs an image comparison to certify one flag glyph.
+      () => Promise.resolve(notTestedResult(FLAGS_NEED_SCREENSHOT, {})),
     ),
-    termNeedsGeometry: true,
   },
 
   {
