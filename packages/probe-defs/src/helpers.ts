@@ -70,6 +70,11 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
     "packages/ghostty-native/src/backend.ts": "c9956493fc132c3ef6b133544f329d51b7ded5a4",
   },
+  // Termless a505a2a8 forwards Ghostty's native replies and uses host geometry for window and mouse reports.
+  ghosttyNativeA505a2a8: {
+    "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
+    "packages/ghostty-native/src/backend.ts": "1e04ee4c4836a1fe80d75c05fb9c12de04ad12ad",
+  },
   kittyH4: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "4cfc0a1707e4c92211c501cd27d8e1944ebe66db",

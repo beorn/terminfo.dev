@@ -498,6 +498,15 @@ it("prints a loud non-blocking run-output line only when adapterSources matches 
       expectedLine: null,
     },
     {
+      label: "Ghostty adapter from Termless a505a2a8",
+      backend: "ghostty-native",
+      adapterSources: toSources({
+        "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
+        "packages/ghostty-native/src/backend.ts": "1e04ee4c4836a1fe80d75c05fb9c12de04ad12ad",
+      }),
+      expectedLine: null,
+    },
+    {
       label: "unmatched blob",
       backend: "kitty",
       adapterSources: toSources(ADAPTER_SOURCE_AUDITS.kittyF8c227b9).map((entry) =>
