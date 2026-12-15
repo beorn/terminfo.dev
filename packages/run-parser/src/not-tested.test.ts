@@ -210,6 +210,30 @@ describe("collected current runs", () => {
     expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
     expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
   })
+  it.each([
+    ["com.microsoft.VSCode", "1.147.0", "extensions.osc720-scroll-up", "probe-todo"],
+    ["cursor", "3.32.4", "extensions.osc720-scroll-up", "probe-todo"],
+    ["cursor", "3.32.3", "extensions.osc720-scroll-up", "untestable"],
+    ["cursor", "3.32.4", "erase.screen.scrollback", "untestable"],
+  ] as const)("reads a retained %s %s declaration for %s as %s", (id, version, featureId, status) => {
+    const ids = [featureId, "beta", "gamma"]
+    const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
+    const run = current()
+    const reason = "no pane read on this app"
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    run.results[0] = {
+      featureId,
+      status: "untestable",
+      criterionBranch: "headless-observable-review",
+      reason,
+      attempt,
+      tests: [{ id: "declared-untestable", status: "untestable", reason, attempt, assertionRefs: [] }],
+    }
+    const raw = JSON.stringify({ ...run, subject: { ...run.subject, id, version, os: "macos" } })
+    const loaded = parseRun("editor.json", raw, ids, new Map([[manifest.probeHash, manifest]]))
+    expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
   it.each(["captured", "empty-selection"])(
     "decodes stored statuses while retaining the exact %s document and its digest",
     (kind) => {

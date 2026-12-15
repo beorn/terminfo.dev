@@ -49,6 +49,7 @@ import {
   type TextSnapshotDiagnostic,
   type TextCellsObservationFrame,
 } from "@terminfo/probe-defs"
+import { isEditorOsc720ObserverGap } from "../../probe-defs/src/held-viewport-rows.ts"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
 
 /**
@@ -1266,8 +1267,14 @@ export function readStoredRecognizedNotTested(result: ProbeResult): ProbeResult 
 }
 
 /** Historical App and mux declarations for probes missing an observation or its context (#44175). */
-function readStoredAppObserverGap(result: ProbeResult, subject: Pick<ProbeSubject, "kind" | "os">): ProbeResult {
+function readStoredAppObserverGap(
+  result: ProbeResult,
+  subject: Pick<ProbeSubject, "kind" | "id" | "os" | "version">,
+): ProbeResult {
   if (result.status !== "untestable" || !isDeclaredUntestable(result)) return result
+  if (isEditorOsc720ObserverGap(result.featureId, result.reason, subject)) {
+    return reopenStoredDeclaration(result, "editor-osc720-observer-stored")
+  }
   if (
     result.featureId === "text.wide.emoji-flags" &&
     result.reason === "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"

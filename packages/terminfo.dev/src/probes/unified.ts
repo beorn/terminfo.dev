@@ -45,6 +45,7 @@ import {
   basisScopeAdmits,
   basisScopeRefusal,
 } from "@terminfo/probe-defs"
+import { isEditorOsc720ObserverGap } from "../../../probe-defs/src/held-viewport-rows.ts"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 
@@ -1486,10 +1487,13 @@ async function runProbeBatchInRun(
       // through the OwnedTerminal record: without this copy every history row fell back to its screenshot arm
       // and declared nothing (0/12 in the peer's faithful replay, @dev/3 REVISE at b48438b96).
       const unavailableReason = options.ownedTerminal?.scrollbackUnavailable
-      if (unavailableReason) probeSource.scrollbackUnavailable = unavailableReason
+      const unobservedEditorOsc720 = isEditorOsc720ObserverGap(probe.id, unavailableReason, options.subject)
+      if (unavailableReason && !unobservedEditorOsc720) probeSource.scrollbackUnavailable = unavailableReason
       // The arm's own missing prerequisite, kept distinct from the declaration above: the rows say what this
       // run could not reach instead of quietly using the screenshot path (8c084f05, A0).
-      const probeTodoReason = options.ownedTerminal?.scrollbackProbeTodo
+      const probeTodoReason =
+        options.ownedTerminal?.scrollbackProbeTodo ??
+        (unobservedEditorOsc720 ? "This run has no owned viewport observer for OSC 720" : undefined)
       if (probeTodoReason) probeSource.scrollbackProbeTodo = probeTodoReason
     }
     if (ownsTerminal && (options.subject?.kind === "term" || options.subject?.kind === "mux")) {

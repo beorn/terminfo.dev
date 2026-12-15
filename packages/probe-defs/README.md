@@ -61,6 +61,10 @@ while its mux and owned-reader paths remain count-decided — a context carrying
 a collapsed frame to that reader, #34563 @cto 34448). A missing, failed or unimplemented reader is never a
 declaration: it stays PROBE TODO.
 
+On macOS, VS Code 1.147.0 and Cursor 3.32.4 leave OSC 720 at PROBE TODO when the owned viewport
+observer is missing (#44175). The same rule reopens the corresponding retained declarations with
+their reasons and run bytes intact. The other scrollback probes still receive the declaration.
+
 The library-engine counterpart is `noHostHistoryResult`: a headless source whose capabilities declare
 `hostHistory` absent (vt100.js and vt220.js from 0.17.0, #34453) and that measured zero retained rows grades
 `scrollback.accumulate`, `scrollback.total-lines`, `scrollback.viewport-hold-output`, `erase.screen.scrollback`

@@ -1659,6 +1659,28 @@ it("carries the owned collector's no-pane-read declaration into every history ro
   }
 })
 
+it.each([
+  ["com.microsoft.VSCode", "1.147.0", "probe-todo"],
+  ["cursor", "3.32.4", "probe-todo"],
+  ["cursor", "3.32.3", "untestable"],
+] as const)("grades the missing OSC 720 observer for %s %s as %s", async (id, version, status) => {
+  verifiedBatchFixture()
+  const osc720 = "extensions.osc720-scroll-up"
+  const otherRows = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
+  const reason = "no pane read on this app"
+  const batch = await runProbeBatch({
+    ids: [osc720, ...otherRows],
+    subject: { kind: "term", id, os: "macos", version },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: reason },
+  })
+  expect(batch.results.find((row) => row.featureId === osc720)).toMatchObject({ status })
+  expect(JSON.parse(batch.rawReplies[osc720]!)).toMatchObject({ writes: [], queries: [], events: [] })
+  expect(batch.observations).toEqual([])
+  for (const featureId of otherRows) {
+    expect(batch.results.find((row) => row.featureId === featureId)).toMatchObject({ status: "untestable", reason })
+  }
+})
+
 // @failure serve.ts builds hosted alacritty's viewport route, but the batch handoff drops it, so the four history
 //   rows report the app's "no pane read" declaration instead of our missing held-frame reader (34313).
 // @level l1
