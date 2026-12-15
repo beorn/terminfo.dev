@@ -179,9 +179,9 @@ capture and coverage-only observations remain open.
 
 Unsupported requires an observed negative and a passing control on the same path in the
 same run. Silence can decide Unsupported only when the control replied on that path.
-Without a passing control, an undecided observation stays PROBE TODO and carries the reason
-`observation not decided: no same-path control in this run`. A probe leaves the feature's
-implementation to the subject.
+Without a passing control, an undecided observation stays PROBE TODO. The zero-reply
+library path records [`NO_SAME_PATH_CONTROL`](src/helpers.ts). A probe leaves the
+feature's implementation to the subject.
 
 A declared Untestable result uses [`declaredUntestableResult`](src/helpers.ts) and retains
 the callback's required evidence. The reason names the cause using **passed to the app**,
