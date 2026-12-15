@@ -17,6 +17,7 @@ import {
   replyFrame,
   reviewResult,
   HEADLESS_OBSERVABLE_REVIEW,
+  isFencedSilence,
   sentinelAnswer,
   sentinelNegativeResult,
   sentinelSilenceResult,
@@ -330,7 +331,11 @@ function xtgettcapProbe(): ProbeDefinition {
   const supported = (result: ProbeCallbackResult) => result.observation?.outcome === "supported"
   return deviceQueryFallback(terminalName, colors, supported, (first, second) => {
     const firstInvalid = first.tests?.some(({ status }) => status === "probe-invalid") === true
-    const useSecond = supported(second) || (!firstInvalid && second.observation?.outcome !== "unsupported")
+    // A refused name is an answer. Silence on Co cannot turn it into silence on XTGETTCAP.
+    const refusedThenSilent =
+      first.observation?.reason === "insufficient-evidence" && isFencedSilence(second.observation)
+    const useSecond =
+      supported(second) || (!firstInvalid && !refusedThenSilent && second.observation?.outcome !== "unsupported")
     return { ...(useSecond ? second : first), response: JSON.stringify([first.response, second.response]) }
   })
 }

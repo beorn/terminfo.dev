@@ -1156,6 +1156,28 @@ const record = (callback: ProbeCallbackResult, featureId = "sgr.bold") =>
     })),
   })
 
+it.each([
+  { name: "\x1bP0+r\x1b\\", color: "\x1b[?62c", status: "probe-todo" },
+  { name: "\x1bP0+r\x1b\\", color: "\x1bP1+r436f=323536\x1b\\", status: "supported" },
+  { name: "\x1b[?62c", color: "\x1b[?62c", status: "unsupported" },
+])("records XTGETTCAP name and color replies as $status", async ({ name, color, status }) => {
+  const probe = deviceProbes.find(({ id }) => id === "device.xtgettcap")!
+  const callback = await probe.term!({
+    queryWithSentinelOutcome: async (query: string, pattern: RegExp) => {
+      const raw = query.includes("544e") ? name : color
+      const match = pattern.exec(raw)
+      return {
+        raw,
+        rawBase64: btoa(raw),
+        match,
+        ...(match ? { reason: "reply" } : { reason: "sentinel", sentinel: { atMs: 1, graceMs: 20 } }),
+      }
+    },
+  } as unknown as TermProbeSource)
+  expect(JSON.parse(callback.response!)).toEqual([name, color])
+  expect(record(callback, probe.id).status).toBe(status)
+})
+
 // Existing callback tests checked statuses, but did not pass these native fallbacks through the
 // recorder. Removing their consumed observations must preserve the old persisted reason exactly.
 it("preserves producer-specific native geometry refusal reasons without appending to query failures", async () => {

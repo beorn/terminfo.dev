@@ -209,6 +209,8 @@ an inconclusive observation. A retained, fenced silence can decide Unsupported w
 qualified sentinel reaches its grace window. The recorder's `switchable` rule would make
 that same silence PROBE INVALID. The [catalogue reader](../catalog/src/index.ts) currently
 refuses every declared silence rule until the suite manifest carries it to the collectors.
+For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
+Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
 
 The canonical reader decodes stored results through
