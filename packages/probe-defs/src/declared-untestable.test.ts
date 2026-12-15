@@ -302,7 +302,7 @@ describe("app-job handoffs", () => {
       getOsc777Payloads: () => [...payloads],
       getUnhandledSequences: () => [...report],
       feed: (text) => {
-        const osc = /\x1b\](\d+)(?:;([^\x07]*))?\x07/.exec(text)
+        const osc = /\x1b\](\d+)(?:;([^\x07\x1b]*))?(?:\x07|\x1b\\)/.exec(text)
         if (osc?.[1] === "7") cwd = osc[2] || null
         if (osc?.[1] === "633" && osc[2]?.startsWith("P;Cwd=")) cwd = osc[2].slice(6) || null
         if (osc?.[1] === "9") notifications.push(osc[2] ?? "")

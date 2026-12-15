@@ -18,7 +18,7 @@ import { describe, expect, test } from "vitest"
 import { extensionsProbes, withD2LibraryObservation } from "./extensions.ts"
 import { sgrProbes } from "./sgr.ts"
 import { ALL_PROBES, isDeclaredUntestable } from "./index.ts"
-import { inertLibProbeSource } from "./testing/group-harness.ts"
+import { inertLibProbeSource, replayTermProbeSource } from "./testing/group-harness.ts"
 import type { HeadlessRuntimeIdentity, LibProbeSource, UnhandledSequence } from "./types.ts"
 import { parserStateResult, recordExecutedProbe } from "./helpers.ts"
 
@@ -344,6 +344,31 @@ test.each(["vt100", "vt220", "ghostty"])("H-4 %s uses its exact report and an ap
     })
     expect(failedControl.observation?.outcome, `${backendName}:${id}:failed control`).not.toBe("unsupported")
   }
+})
+
+test("OSC 3008 does not use a cleanup-only report to grade a library's start", () => {
+  const definition = ALL_PROBES.find(({ id }) => id === "extensions.osc3008-context")!
+  const source = reportingSource({
+    records: [{ match: /\x1b\]3008;end=terminfo-probe\x1b\\/, code: { kind: "osc", code: "3008" } }],
+  })
+  const result = definition.lib!({ ...source, backendName: "ghostty" })
+  expect(source.getUnhandledSequences?.()).toEqual([{ kind: "osc", code: "3008" }])
+  expect(result.observation).toBeUndefined()
+})
+
+test("OSC 3008 leaves the App untouched when it has no context reader", async () => {
+  const definition = ALL_PROBES.find(({ id }) => id === "extensions.osc3008-context")!
+  const result = await definition.term!(
+    replayTermProbeSource(new Map(), {
+      write: () => {
+        throw new Error("Unobserved OSC 3008 write")
+      },
+      queryCursorPosition: async () => {
+        throw new Error("Cursor position does not observe OSC 3008")
+      },
+    }),
+  )
+  expect(result.observation).toBeUndefined()
 })
 
 // DEC1: registered callbacks must feed one own command after the prior arm; a mouse pair
