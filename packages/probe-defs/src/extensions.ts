@@ -1,5 +1,5 @@
 import { sourceNow, sourceRandomUUID } from "./source-clock.ts"
-import { heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
+import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { createHash } from "node:crypto"
 import { frameDigests } from "./types.ts"
@@ -3714,18 +3714,14 @@ function osc720ScrollProbe(): ProbeDefinition["lib"] {
     if (!controlPositionMoved) {
       return notTestedResult("scrollback viewport state", { before, control })
     }
-    ctx.feed("\x1b]720\x07")
+    ctx.feed(OSC720_SCROLL_UP)
     const after = ctx.getScrollback()
+    const state = { command: OSC720_SCROLL_UP, before, after, control }
     if (!sameGeometry(after, before)) {
-      return parserStateResult(
-        null,
-        OSC720_CLAIM,
-        { before, after, control },
-        "The measured sequence changed the buffer geometry",
-      )
+      return parserStateResult(null, OSC720_CLAIM, state, "The measured sequence changed the buffer geometry")
     }
     const pass = after.viewportOffset < before.viewportOffset
-    return parserStateResult(pass, OSC720_CLAIM, { before, after, control })
+    return parserStateResult(pass, OSC720_CLAIM, state)
   }
 }
 
@@ -3788,7 +3784,7 @@ async function osc720ScrollUpTmux(ctx: TermProbeSource): Promise<ProbeCallbackRe
     return open(`the made-up OSC control moved tmux's viewport: offset ${base} -> ${madeUp.viewportOffset}`)
   }
 
-  ctx.write("\x1b]720\x07")
+  ctx.write(OSC720_SCROLL_UP)
   const afterOsc720 = await step("afterOsc720")
   if (!afterOsc720) return open("no cursor-position reply to fence OSC 720")
 
@@ -3920,7 +3916,7 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
           tests: [{ id: "criterion", status: "probe-todo", reason: note }],
         }
       }
-      ctx.write("\x1b]720\x07")
+      ctx.write(OSC720_SCROLL_UP)
       const fence = await ctx.queryCursorPosition()
       const afterOsc720 = await capture({ role: "target", label: "After OSC 720" })
       if (!fence) {
@@ -4055,13 +4051,7 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
       return notTestedResult("terminal reports no viewport offset", reading)
     }
   }
-  ctx.write("\x1b[1;1H\x1b[2K")
-  ctx.write("\x1b]720\x07")
-  const pos = await ctx.queryCursorPosition()
-  return unverifiedEffect(
-    ctx,
-    pos ? "Cursor answered; scrollback viewport was not measured" : "No cursor response after OSC 720",
-  )
+  return unverifiedEffect(ctx, "Scrollback viewport was not measured")
 }
 
 /** A complete DA1 reply (CSI ? <params> c); a truncated `\x1b[?62;` is not a reply. */

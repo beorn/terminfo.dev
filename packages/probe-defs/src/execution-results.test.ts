@@ -50,6 +50,70 @@ import type {
 } from "./types.ts"
 const attempt = { scope: "probe" as const, startedAt: "2026-10-21T05:00:00.000Z" }
 
+it.each([true, false])("measures the counted OSC 720 in the library and tmux arms (%s)", async (acceptCount) => {
+  const probe = extensionsProbes.find(({ id }) => id === "extensions.osc720-scroll-up")!
+  const target = "\x1b]720;3\x07"
+  const commands: string[] = []
+  let offset = 7
+  const getScrollback = () => ({ totalLines: 31, screenLines: 24, viewportOffset: offset })
+  const write = (text: string) => {
+    if (!text.startsWith("\x1b]720")) return
+    commands.push(text)
+    if (acceptCount && text === target) offset -= 3
+  }
+  const reset = () => {
+    offset = 7
+  }
+  const fromLibrary = probe.lib!({
+    capabilities: {},
+    getScrollback,
+    feed: write,
+    reset,
+    scrollViewport: (delta: number) => {
+      offset = Math.min(7, offset + delta)
+    },
+  } as LibProbeSource)
+  expect(commands).toEqual([target])
+  expect(fromLibrary.pass).toBe(acceptCount)
+
+  commands.length = 0
+  reset()
+  const fromTmux = await probe.term!({
+    mux: "tmux",
+    rows: 24,
+    getScrollback: async () => getScrollback(),
+    queryCursorPosition: async () => ({ row: 1, col: 1 }),
+    input: {
+      injectKey: async (key: string) => {
+        if (key === "Prior") offset = 1
+        if (key === "q") reset()
+      },
+    },
+    write,
+  } as TermProbeSource)
+  expect(commands).toEqual(["\x1b]7207\x07", target])
+  expect(fromTmux.pass).toBe(acceptCount)
+  expect(offset).toBe(7)
+})
+
+it("does not send OSC 720 when the App cannot observe viewport movement", async () => {
+  const probe = extensionsProbes.find(({ id }) => id === "extensions.osc720-scroll-up")!
+  const writes: string[] = []
+  let cursorQueries = 0
+  const result = await probe.term!({
+    write: (text: string) => {
+      writes.push(text)
+    },
+    queryCursorPosition: async () => {
+      cursorQueries++
+      return { row: 1, col: 1 }
+    },
+  } as TermProbeSource)
+  expect(result.pass).toBe(false)
+  expect(writes).toEqual([])
+  expect(cursorQueries).toBe(0)
+})
+
 it("demotes only the selected mux pixel test while preserving query, library and own-frame boundaries", () => {
   const frame: ObservationFrame = { role: "target", ref: "own-pixels.png", capturedAt: 1, label: "Own pixels" }
   for (const [featureId, criterionBranch, testId] of [
@@ -1094,7 +1158,7 @@ it("preserves producer-specific native geometry refusal reasons without appendin
       "extensions.truecolor: SGR 38;2;255;128;0 (semicolon form); SGR 38;2;17;97;201 (semicolon form) is the secondary contrasting library sample; SGR was consumed; RGB cell color was not measured",
       2,
     ],
-    ["extensions.osc720-scroll-up", "Cursor answered; scrollback viewport was not measured", 2],
+    ["extensions.osc720-scroll-up", "Scrollback viewport was not measured", 2],
     ["extensions.osc8", "Cursor movement cannot verify OSC 8 link metadata or click behavior", 2],
     ...["xtpushsgr", "xtpopsgr", "xtsave", "xtrestore", "xtpushcolors", "xtpopcolors"].map(
       (name) => [`modes.${name}`, "Cursor responsiveness does not measure saved/restored state", 2] as const,

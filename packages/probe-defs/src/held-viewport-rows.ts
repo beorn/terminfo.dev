@@ -72,6 +72,8 @@ const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
 export const HELD_ROWS_MIN = 13
 /** Lines of history a row writes beyond the empty-history line; at least this many retained is Supported. */
 const GROWTH = 10
+// rxvt-unicode takes a positive line count. An explicit zero clears scrollback.
+export const OSC720_SCROLL_UP = "\x1b]720;3\x07"
 /** total-lines and ED3 take about 18 raw frames and 10 key posts; the 30 s default wall is too short for them. */
 export const HELD_VIEWPORT_WALL_MS = 90_000
 
@@ -604,7 +606,7 @@ export function heldOsc720(ctx: TermProbeSource, reader: Reader): Promise<ProbeC
     if (bottom.status !== "reference") {
       return () => Promise.resolve(todo(`bottom reference before OSC 720: ${bottom.reason} (${bottom.detail})`, {}))
     }
-    ctx.write("\x1b]720\x07")
+    ctx.write(OSC720_SCROLL_UP)
     const held = await bracket("after OSC 720", "already-held", bottom.frame)
     return async (qualify) => {
       const seen = await qualify(held)
