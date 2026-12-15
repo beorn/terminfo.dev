@@ -353,6 +353,8 @@
                   "--inside"
                 ];
                 Labels = {
+                  "org.hallohuman.terminfo.managed" = "1";
+                  "org.hallohuman.terminfo.bundle-path-sha256" = builtins.hashString "sha256" runnerDir;
                   "org.hallohuman.terminfo.kitty.preset" = preset;
                   "org.hallohuman.terminfo.kitty.version" = kittyPackage.version;
                   "org.hallohuman.terminfo.kitty.source-url" = archiveUrl;
@@ -509,6 +511,8 @@
                   "--inside"
                 ];
                 Labels = {
+                  "org.hallohuman.terminfo.managed" = "1";
+                  "org.hallohuman.terminfo.bundle-path-sha256" = builtins.hashString "sha256" runnerDir;
                   "org.hallohuman.terminfo.${targetId}.preset" = preset;
                   "org.hallohuman.terminfo.${targetId}.version" = targetPackage.version;
                   "org.hallohuman.terminfo.${targetId}.source-url" = sourceUrl;
