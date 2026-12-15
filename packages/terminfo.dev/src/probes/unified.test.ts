@@ -4088,7 +4088,7 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
   })
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.notTested.find((item) => item.featureId === "cursor.shape")).toMatchObject({
-    noObservable: "Focus needs owned key injection and stdin readback",
+    noObservable: "Focus needs owned key injection and stdin readback; no usable DECRQSS cursor-style reply",
   })
   expect(batch.observations.find((item) => item.featureId === "cursor.reverse-wrap")).toMatchObject({
     outcome: "supported",

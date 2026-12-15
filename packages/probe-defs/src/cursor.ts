@@ -531,15 +531,14 @@ export const cursorProbes: ProbeDefinition[] = [
             ? "no usable DECRQSS cursor-style reply"
             : `DECRQSS reported cursor style ${style} after CSI 6 SP q`
         if (!ctx.capture || ctx.captureKind === "text-cells") {
+          if (style === null) return replyFailure(`${reply}; no pixel readback for shape`)
           const reason = `${reply}; no screenshot measured the cursor shape`
-          return style === null
-            ? methodUnavailable(reason)
-            : {
-                pass: false,
-                response: JSON.stringify({ style }),
-                note: reason,
-                tests: [{ id: "criterion", status: "probe-todo", reason }],
-              }
+          return {
+            pass: false,
+            response: JSON.stringify({ style }),
+            note: reason,
+            tests: [{ id: "criterion", status: "probe-todo", reason }],
+          }
         }
         try {
           const focusRefusal = await focusWithPlainKeyReadback(ctx)

@@ -148,7 +148,8 @@ the four Screen underline-colour branches decided by the outer terminal's comman
 
 For Apps and muxes, `cursor.shape` measures the cursor cell in controlled screenshots.
 A usable DECRQSS style reply alone leaves the result at `probe-todo`, whether it matches
-or differs from the requested style.
+or differs from the requested style. Without a screenshot, a missing or unusable
+reply leaves the result at `probe-invalid` and preserves the failed query evidence.
 
 For Apps and muxes, `extensions.truecolor` uses the pixel controls for `sgr.fg.truecolor`.
 A matching or mismatching DECRQSS reply stays in the record. Without a deciding

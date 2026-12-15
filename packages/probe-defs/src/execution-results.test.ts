@@ -800,7 +800,7 @@ it("retains unusable cursor-style reply evidence without a pixel fallback", asyn
       attempts: [{ sequence, received, timeoutMs: 37, match: null, reason: "timeout" }],
     }),
   )
-  expect(stored.status).toBe("probe-todo")
+  expect(stored.status).toBe("probe-invalid")
   expect(stored.reason).toContain("no usable DECRQSS cursor-style reply")
   expect(stored.tests[0]?.replyFailure).toEqual({
     producer: "TTY",
