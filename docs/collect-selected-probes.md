@@ -50,6 +50,26 @@ For a detached source checkout, pass `--source-ref <name>` to use an existing pu
 
 Direct manual workflow dispatch can supply rows outside the default matrix. Each row keeps its own job name; an absent macOS bundle fails the existing launch. A standalone job does not become a coordinator capture: only IDs named by `capture_run_ids` can enter that coordinator's retained drafts. Keep the selected row IDs, capture run IDs and source revision together when inspecting workflow artifacts.
 
+The private macOS cohort collects one context at a time and retains the hosted collector's
+active-run skip. The typed cohort input gives each workflow run its own concurrency group.
+A foreign dispatch that races preflight can overlap on a separate runner. Each workflow keeps
+its own artifacts and cancellation state.
+
+When a hosted collector fails without canonical `run.json`, the delegated draft remains as
+failure evidence. An attempt counts as execution when a collector record has a start and matches
+the source, suite, run and selection. The job-start marker shows workflow activity. A nonzero
+collector exit records the failing code and log path.
+
+The workflow receipt records `executionSeconds` as completed job time minus start time for that
+run attempt, even when the watcher reports failure. Billing, CPU time, memory and end-to-end
+elapsed time are separate measurements. A skipped job or invalid interval leaves timing
+unavailable with a reason. A timing-query failure leaves artifact retrieval in place.
+[Hosted receipt and artifact reader](../scripts/release1-collection.ts)
+
+The private scoreboard accepts explicit raw captures and pass files or directories. It preserves
+pass identities, uses the canonical selected-results reader, and checks local `origin/live` for
+publication evidence. [Scoreboard reader](../packages/admin/src/report.ts)
+
 Required resources remain the existing suite, catalogue, source and route runtime dependencies.
 Missing resources and route failures keep their named diagnostics and retained private draft; they never select a fallback subset.
 

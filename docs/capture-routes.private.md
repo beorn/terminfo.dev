@@ -182,6 +182,29 @@ The [Linux launcher](../scripts/linux-container-run.sh) also retains `font.txt`,
 to `raw/artifacts/<sha>.png`. A pass summary, a raw run and its receipts answer different questions;
 reading them does not establish admission, a capability verdict or publication authority.
 
+On Linux WezTerm `0-unstable-2026-10-10`, OSC 555 and OSC 710 use exact unknown-OSC warnings.
+The collector qualifies them with a nonce-bearing made-up command and an OSC 2 title change and
+restoration. The launcher retains the logging flag in `target-config.txt` and measures the
+`wezterm-gui` executable before starting it. A missing receipt invalidates those two report rows.
+The logging flag changes every WezTerm row's launch identity. On the first graded run with that
+identity, compare every row's retained reason with the preceding run.
+[Semantic-state observer](../packages/terminfo.dev/src/app-semantic-state.ts)
+
+Check App compatibility on the exact native version. Have a reviewer other than the author
+inspect its raw evidence and screenshots. Fixture tests verify the reader and cannot establish
+native compatibility or replace independent review of the captured result.
+
+## Mutation scope and restoration
+
+The [footprint table](../packages/probe-defs/src/term-footprints.ts) declares whether each
+mutating cell reaches a window, an app instance or the machine. Admission refuses an undeclared
+footprint by cell ID. The live collector issues process-owned bases. A `window` footprint records
+the reach a future window-scoped grant could cover. Before issuing such a grant, name each shared
+transient effect and its restore, prove that a failed restore aborts the run, and retain a
+cross-window spillover observation for each admitted cell. The
+[admission table](../packages/terminfo.dev/src/probes/window-basis-admission.ts) uses frozen,
+reviewed corpus observations.
+
 ## Headless runtime prerequisites
 
 A registry install (`bun install`) loads the published `@termless/*` packages, but the collector refuses them by identity (`packages/probes/termless-root.ts` `adapterSource`, #41708).
@@ -413,6 +436,12 @@ the existing capture lifecycle; failure to prove it fails the run. This proves n
 history nor general session restoration. `CSI 2 J` does not clear history, and `CSI 3 J` is
 not this cleanup's dependency. [Owner disposal](../packages/terminfo.dev/src/owned-terminal.ts)
 revokes ownership and disposes clipboard state; it does not close an app or tab.
+
+The owned Terminal.app route runs text qualification after the feature callbacks and final stdin
+drain. It normalizes the disposable screen for close. The launcher retains the response, stops the
+daemon, and closes the exact single-tab/TTY window. It requires the same script's final match count
+to be zero before saving. Failed absence proof records a failure and skips that save.
+[App launcher](../packages/admin/src/app.ts)
 
 ## Other platforms and retained work
 
