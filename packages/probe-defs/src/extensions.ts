@@ -5782,6 +5782,19 @@ async function liveClipboardProbe(
       }
       return clipboardQueryResult(outcome, nonce, settled)
     }
+    // Some X11 terminals answer clipboard reads only while focused. Read a positive reply either way,
+    // but require the owned window's focus before silence under a granting profile can decide anything.
+    let focusRefusal: string | undefined
+    if (fixture.readProfile?.profile === "allow" && fixture.realKeyEvent !== undefined) {
+      try {
+        const focus = await ctx.input?.focusRoundTrip?.()
+        if (!focus || focus.focusedWindowIds[2] !== focus.ownedWindowId) {
+          focusRefusal = "Owned terminal focus was not verified before the OSC 52 read"
+        }
+      } catch (error) {
+        focusRefusal = `Owned terminal focus check failed before the OSC 52 read: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
     const settled = await settledClipboardReply(
       () => ctx.queryWithSentinelOutcome("\x1b]52;c;?\x07", osc52Reply),
       settleOptions,
@@ -5816,6 +5829,15 @@ async function liveClipboardProbe(
             },
           }
         }
+        return {
+          pass: false,
+          response: outcome.raw,
+          note: reason,
+          tests: [{ id: "criterion", status: "probe-todo", reason }],
+        }
+      }
+      if (focusRefusal !== undefined) {
+        const reason = `${writeLead}${focusRefusal}`
         return {
           pass: false,
           response: outcome.raw,

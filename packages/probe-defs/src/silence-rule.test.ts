@@ -202,3 +202,56 @@ test("a multiplexer silence that may have stopped at the hop stays as it is toda
   expect(recorded.status).toBe("probe-invalid")
   expect(recorded.reason).toMatch(/set-clipboard=on; default set-clipboard=external required for negative grade/)
 })
+
+test.each([
+  { expected: "probe-todo", focused: false },
+  { expected: "unsupported", focused: true },
+] as const)(
+  "OSC 52 read under an X clipboard grant gives $expected after silence when focus is $focused",
+  async ({ expected, focused }) => {
+    const read = ALL_PROBES.find((probe) => probe.id === "extensions.osc52-read")?.term
+    if (!read) throw new Error("extensions.osc52-read has no term arm")
+    const steps: string[] = []
+    const ctx = {
+      kind: "live",
+      now: () => Date.now(),
+      randomUUID: () => globalThis.crypto.randomUUID(),
+      queryCursorPosition: async () => ({ row: 1, col: 1 }),
+      input: focused
+        ? {
+            focusRoundTrip: async () => {
+              steps.push("focused")
+              return { ownedWindowId: "1", helperWindowId: "2", focusedWindowIds: ["1", "2", "1"] }
+            },
+          }
+        : undefined,
+      queryWithSentinelOutcome: async () => {
+        steps.push("queried")
+        return {
+          match: null,
+          reason: "sentinel",
+          raw: DA1,
+          rawBase64: Buffer.from(DA1).toString("base64"),
+          sentinel: { atMs: 3, graceMs: 250 },
+        }
+      },
+      withClipboardFixture: async (work) =>
+        work({
+          baseline: "baseline",
+          readProfile: { profile: "allow", setting: 'alacritty -o terminal.osc52="CopyPaste"' },
+          realKeyEvent: async () => {
+            throw new Error("Reading must not inject a key")
+          },
+          readText: async () => "baseline",
+          writeText: async () => {},
+        }),
+    } as TermProbeSource
+    const result = await read(ctx)
+    expect(steps).toEqual(focused ? ["focused", "queried"] : ["queried"])
+    if (expected === "unsupported") expect(result.observation).toMatchObject({ outcome: expected })
+    else
+      expect(result.tests ?? []).toContainEqual(
+        expect.objectContaining({ status: expected, reason: expect.stringMatching(/focus/) }),
+      )
+  },
+)
