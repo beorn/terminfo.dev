@@ -94,8 +94,8 @@ const REGISTRY = `${PROBE_DEFS}/index.ts`
 
 /**
  * The probe-defs file that defines `featureId` at `revision`, read from that revision's registration: ALL_PROBES
- * in packages/probe-defs/src/index.ts spreads one family table per feature-id prefix, imported as
- * `import { <prefix>Probes } from "./<file>.ts"`. The file is the module that table is imported from.
+ * in packages/probe-defs/src/index.ts reads the family from PROBE_FAMILIES, or spreads it directly in older
+ * revisions. The file is the module that family's table is imported from.
  * Returns the path, or a refusal naming why that revision registers no such family.
  */
 export function definingFile(
@@ -111,16 +111,21 @@ export function definingFile(
   const owners = [...imports].filter(([, names]) =>
     (names ?? "").split(",").some((name) => name.trim() === `${family}Probes`),
   )
-  if (
-    owners.length !== 1 ||
-    !owners[0]?.[2] ||
-    !new RegExp(`\\.\\.\\.${family}Probes\\b|\\b${family}Probes\\.filter`).test(registry)
-  ) {
+  const file = owners.length === 1 ? owners[0]?.[2] : undefined
+  const families = registry.match(/^export const PROBE_FAMILIES\s*=\s*\[([\s\S]*?)^\]/mu)?.[1]
+  const registered =
+    families === undefined
+      ? new RegExp(`\\.\\.\\.${family}Probes\\b|\\b${family}Probes\\.filter`).test(registry)
+      : /^export const ALL_PROBES\s*=\s*PROBE_FAMILIES\.flatMap\(/mu.test(registry) &&
+        [...families.matchAll(/\{\s*module:\s*"([\w.-]+\.ts)",\s*probes:\s*(\w+)\b/gu)].some(
+          ([, module, table]) => module === file && table === `${family}Probes`,
+        )
+  if (!file || !registered) {
     return {
-      refused: `${REGISTRY} at ${revision.slice(0, 12)} registers ${owners.length} modules for ${family}Probes, not one spread into ALL_PROBES`,
+      refused: `${REGISTRY} at ${revision.slice(0, 12)} does not register one imported ${family}Probes module in ALL_PROBES (found ${owners.length} imports)`,
     }
   }
-  return { path: `${PROBE_DEFS}/${owners[0][2]}` }
+  return { path: `${PROBE_DEFS}/${file}` }
 }
 
 /**
