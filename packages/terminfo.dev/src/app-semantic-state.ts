@@ -3554,6 +3554,66 @@ async function readNativeEditorState(input: {
 }
 
 /** Owned App/mux read, with native editor observation selected outside the generic grader. */
+async function readWezTermIconName(input: {
+  write: (text: string) => void
+  readTitle: () => Promise<string>
+  runId: string
+  titleA: string
+  payloadB: string
+  osc1: boolean
+}): Promise<AppSemanticReading> {
+  const { write, readTitle, runId, titleA, payloadB, osc1 } = input
+  const phases: Array<{ selector: number; payload: string; title: string; rereads: number }> = []
+  const set = async (selector: number, payload: string, expected: string, previous: string) => {
+    write(`\x1b]${selector};${payload}\x07`)
+    const { value, rereads } = await settledTitle(readTitle, expected, previous)
+    phases.push({ selector, payload, title: value, rereads })
+    return value
+  }
+  const detail = { titleA, phases }
+  const gap = (reason: string): AppSemanticReading => ({ status: "unavailable", reason, detail })
+  const plain = JSON.stringify([titleA, null])
+  const expected = JSON.stringify([osc1 ? titleA : payloadB, payloadB])
+  let controlled = plain
+  const measured = (title: string, icon: string | null): AppSemanticReading => ({
+    status: "measured",
+    reader: "state",
+    runId,
+    unknown: { before: plain, after: plain },
+    handled: { before: plain, after: controlled, expected: controlled },
+    target: { before: controlled, after: JSON.stringify([title, icon]), expected },
+    detail,
+  })
+
+  // WezTerm exposes the effective title on X11: a nonempty icon takes precedence over the window title.
+  // Clearing the icon reads the underlying title on the same owned window without setting that title.
+  if (osc1) {
+    if ((await set(1, payloadB, payloadB, titleA)) !== payloadB)
+      return gap("OSC 1 did not expose the icon on the owned WezTerm title")
+    const title = await set(1, "", titleA, payloadB)
+    return title === titleA ? measured(title, payloadB) : gap("Clearing OSC 1 did not expose the original window title")
+  }
+
+  const iconControl = `control-${payloadB}`
+  if ((await set(1, iconControl, iconControl, titleA)) !== iconControl)
+    return gap("OSC 1 did not establish an owned icon control")
+  const titleControl = `control-${titleA}`
+  if ((await set(2, titleControl, titleControl, iconControl)) !== iconControl)
+    return gap("Changing the WezTerm title with OSC 2 did not keep the icon visible")
+  if ((await set(1, "", titleControl, iconControl)) !== titleControl)
+    return gap("Clearing OSC 1 did not expose the changed WezTerm title")
+  if ((await set(1, iconControl, iconControl, titleControl)) !== iconControl)
+    return gap("OSC 1 did not re-establish the owned icon control")
+  controlled = JSON.stringify([titleControl, iconControl])
+  if ((await set(0, payloadB, payloadB, iconControl)) !== payloadB)
+    return gap("OSC 0 did not expose its payload on the owned title surface")
+
+  const titleProbe = `window-${payloadB}`
+  const shown = await set(2, titleProbe, titleProbe, payloadB)
+  if (shown === titleProbe) return measured(payloadB, null)
+  return gap("Could not distinguish the OSC 0 icon and window title on the owned surface")
+}
+
 export async function readAppSemanticState(
   input: {
     appId?: string
@@ -3651,6 +3711,9 @@ export async function readAppSemanticState(
         }
         if (set.title !== titleA) {
           return { status: "invalid", reason: "OSC 2 did not set title A", detail: { titleA, prior, set } }
+        }
+        if (input.appId === "wezterm" && set.icon === null) {
+          return readWezTermIconName({ write: input.write, readTitle, runId: input.runId, titleA, payloadB, osc1 })
         }
         input.write(`\x1b]${osc1 ? "1" : "0"};${payloadB}\x07`)
         const after = {

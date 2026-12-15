@@ -1380,6 +1380,11 @@ Failed App controls are PROBE INVALID; an absent reader leaves the terminal unto
 Screen's unqualified `screen -Q title` or failed title controls retain a named missing-reader
 cause, without reading the outer window. OSC 0 uses title state only for its title clause;
 title success still needs independent icon evidence for the conjunction.
+WezTerm's owned Linux window exposes its effective title when X11 has no separate icon
+property. OSC 1 must show its payload and clearing it must restore the underlying
+title. Before OSC 0, a distinct OSC 2 control must keep the icon visible, and clearing
+the icon must reveal the new title. The reader re-establishes the icon before OSC 0.
+Another distinct title change then checks whether OSC 0 left an icon obscuring it.
 Every App's OSC 7 arm uses that same reader after empty OSC 2, reads two
 `file://localhost` paths exactly, checks an inert made-up OSC, then clears OSC 7 and
 restores the prior title. The reader installs wherever the owned run supplies one, and the

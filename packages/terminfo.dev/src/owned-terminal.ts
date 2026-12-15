@@ -3310,6 +3310,7 @@ export async function createOwnedTerminal(options: {
           }
           await owner.readGeometry()
           return readAppSemanticState({
+            appId: ownedAppId,
             featureId,
             write,
             runId: expectedLaunchRunId,

@@ -69,7 +69,18 @@ export function gradeIconNameReading(featureId: string, reading: AppSemanticRead
   if (!osc1 && titleAfter !== payloadB) {
     return parserStateResult(false, "OSC 0 must set the window title to its payload", seen, note)
   }
-  if (!osc1 && iconAfter === null) return declaredUntestableResult(OSC0_NO_ICON_LABEL, seen)
+  if (!osc1 && iconAfter === null) {
+    // An independently observed same-window icon before OSC 0 is evidence the command cleared it.
+    if (
+      iconBefore !== null &&
+      reading.handled.after === reading.target.before &&
+      reading.handled.after === reading.handled.expected &&
+      reading.handled.before !== reading.handled.after
+    ) {
+      return parserStateResult(false, "OSC 0 set the window title but cleared the icon label", seen, note)
+    }
+    return declaredUntestableResult(OSC0_NO_ICON_LABEL, seen)
+  }
   if (osc1 && titleAfter === payloadB) {
     return parserStateResult(false, "OSC 1 must not change the window title to its icon payload", seen, note)
   }
