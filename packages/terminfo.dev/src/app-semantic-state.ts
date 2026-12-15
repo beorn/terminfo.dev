@@ -95,32 +95,6 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): The selected Alacritty IPC surface reads configuration, not the terminal's parsed feature state. It provides no App-owned readback for this probe's unknown, independently handled, and target controls. This observation route cannot grade the feature; declare it untestable through this apparatus.",
   })),
-  // Remove when either route rule changes: hosted pointer helper installed or owned-host rule changes.
-  // These exact App routes are untestable under the current rules, not feature negatives (CTO2aabe241/fd05a5f1).
-  ...[
-    { id: "ghostty", version: "1.4.0" },
-    { id: "alacritty", version: "0.17.0" },
-    { id: "wezterm", version: "20240203-110809-5046fc22" },
-    { id: "cursor", version: "3.25.9" },
-    { id: "cursor", version: "3.32.4" },
-    { id: "com.microsoft.VSCode", version: "1.142.0" },
-    { id: "com.microsoft.VSCode", version: "1.147.0" },
-    { id: "cmux", version: "0.65.2" },
-    { id: "cmux", version: "0.65.2.2" },
-    { id: "terminal-app", version: "2.15" },
-    { id: "iterm2", version: "3.6.11" },
-  ].flatMap((subject) =>
-    ["extensions.osc22-pointer", "input.kitty-click-events", "modes.utf8-mouse-1005"]
-      // A measured result beats a declaration (@cto b0de55c0): iTerm2's UTF-8 mouse mode read Supported on 26.6.2.
-      .filter((featureId) => !(subject.id === "iterm2" && featureId === "modes.utf8-mouse-1005"))
-      .map((featureId) => ({
-        ...subject,
-        kind: "term",
-        os: "macos",
-        featureId,
-        reason: "no permitted pointer route: owned-host rule and hosted no-input rule",
-      })),
-  ),
   ...[
     { kind: "mux", id: "tmux", version: "3.8", os: "linux" },
     { kind: "mux", id: "screen", version: "5.0.2", os: "linux" },

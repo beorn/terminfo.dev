@@ -233,6 +233,10 @@ does not establish Untestable. Without explicit tests, a diagnostic or a conclus
 missing-observable coverage defaults to PROBE TODO; rowless inconclusive without that coverage defaults
 to PROBE INVALID. Untestable goes through `declaredUntestableResult`; `isDeclaredUntestable` is the only form the finalizer and run reader admit. Its reason names the cause: **passed to the app**, **no way**, **no setup**, or **no observer** (and the more specific **no way to tell** or **app** where applicable). **No observer** means the effect shows outside what the run captures, such as App OSC 9;4 progress in a title bar, tab bar or taskbar when the run captures only the window. The operator's per-kind declarations remain, including OSC720 on libvterm and WezTerm, whose libraries keep history without their own scrolling window. A step never reached because the step it depends on read Unsupported in the same run is Untestable (**no setup**), and its reason names that entry step and its result (operator, Nov 10 2026); the entry keeps its own result, and another run or source never counts. The run's tail pass `applyUnreachedSteps` writes it from the `UNREACHED_STEPS` pairs, through `declaredUntestableResult`. Any other untestable test folds to PROBE TODO.
 
+An unavailable owned macOS input route leaves the App probe at PROBE TODO. The run reader also
+reopens the two historical declarations for missing real-surface injection or a permitted pointer
+route, preserving their reason and the original run bytes.
+
 The collector also selects the specifically reviewed OSC133/633, OSC176/440/3008 and OSC666 App/mux declarations from
 `app-semantic-state.ts`, matching kind, id, exact version and OS. The native batch uses that
 feature-to-reason map only after an unresolved callback; observations, command reports and invalid

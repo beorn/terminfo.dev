@@ -1239,6 +1239,17 @@ function retiredSourceAnswer(result: ProbeResult): ProbeResult {
 /** The branch a stored recognized-but-not-tested row carries once read as Probe to-do; the site build counts it. */
 export const RECOGNIZED_NOT_TESTED_STORED_BRANCH = "recognized-not-tested-stored"
 
+function reopenStoredDeclaration(result: ProbeResult, criterionBranch: string): ProbeResult {
+  return {
+    ...result,
+    status: "probe-todo",
+    criterionBranch,
+    tests: result.tests.map((test) =>
+      test.status === "untestable" ? { ...test, id: "criterion", status: "probe-todo" } : test,
+    ),
+  }
+}
+
 /**
  * #44175 (@cpo/term 895a76bf, @cto 63037797): a stored declared Untestable whose reason starts with
  * RECOGNIZED_NOT_TESTED_PREFIX was graded by the retired rule A (56269cef). The terminal said it knows the mode and
@@ -1251,14 +1262,19 @@ export function readStoredRecognizedNotTested(result: ProbeResult): ProbeResult 
   // Only a well-formed declared Untestable moves; a malformed one still fails the reader below.
   if (result.status !== "untestable" || !isDeclaredUntestable(result)) return undefined
   if (!result.reason?.startsWith(RECOGNIZED_NOT_TESTED_PREFIX)) return undefined
-  return {
-    ...result,
-    status: "probe-todo",
-    criterionBranch: RECOGNIZED_NOT_TESTED_STORED_BRANCH,
-    tests: result.tests.map((test) =>
-      test.status === "untestable" ? { ...test, id: "criterion", status: "probe-todo" } : test,
-    ),
+  return reopenStoredDeclaration(result, RECOGNIZED_NOT_TESTED_STORED_BRANCH)
+}
+
+/** These two exact historical macOS declarations name missing input apparatus (#44175). */
+function readStoredMacInputGap(result: ProbeResult): ProbeResult {
+  if (result.status !== "untestable" || !isDeclaredUntestable(result)) return result
+  if (
+    result.reason !== "real-surface input injection (XTEST/CGEvent)" &&
+    result.reason !== "no permitted pointer route: owned-host rule and hosted no-input rule"
+  ) {
+    return result
   }
+  return reopenStoredDeclaration(result, "macos-input-route-stored")
 }
 
 /** Decode historical wire words without rewriting the retained run document. */
@@ -1896,7 +1912,7 @@ export function parseRun(
     }
   }
   if (!date(raw.measuredAt)) fail(path, "invalid measuredAt")
-  const results = parseProbeResults(
+  const parsedResults = parseProbeResults(
     raw.results,
     path,
     expected,
@@ -1905,6 +1921,8 @@ export function parseRun(
     raw.screenshotRefs as string[],
     textSnapshotRefs,
   )
+  const results =
+    subject.kind === "term" && subject.os === "macos" ? parsedResults.map(readStoredMacInputGap) : parsedResults
   if (schemaVersion === 4) validateAssertionWitnesses(assertions, results, path, String(raw.runId))
   // Version-2 collectors freeze qualification tests before seal. Validate their declared observer
   // context here, without recomputing a support result or changing historical single-recipe reads.

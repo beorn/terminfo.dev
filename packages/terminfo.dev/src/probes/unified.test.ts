@@ -90,40 +90,29 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const linuxGeometrySource = "stty size on a /proc/self/fd reopen of the verified output device" as const
 
-// @failure A ruled Mac pointer row stays TODO, or the declaration leaks into Linux/new versions.
-// Generic declaration cases below have no exact Mac route table; exercise its real selection and fold.
+// @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
   ["terminal-app", "2.15"],
   ["iterm2", "3.6.11"],
-])(
-  "folds the exact ruled Mac pointer route for %s without changing other platforms or versions",
-  async (app, reviewedVersion) => {
-    const id = "input.kitty-click-events"
-    const definition = ALL_PROBES.find((probe) => probe.id === id)!
-    const original = { term: definition.term, termWrites: definition.termWrites }
-    try {
-      definition.termWrites = "query"
-      definition.term = async () => notTestedResult("No owned pointer delivery", { input: false })
-      for (const [os, version, expected] of [
-        ["macos", reviewedVersion, "untestable"],
-        ["linux", reviewedVersion, "probe-todo"],
-        ["macos", "unreviewed", "probe-todo"],
-      ] as const) {
-        const declarations = appSemanticDeclarations({ kind: "term", id: app, version, os })
-        const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
-        const row = batch.results.find((result) => result.featureId === id)
-        expect(row?.status).toBe(expected)
-        if (expected === "untestable") {
-          expect(row?.reason).toBe("no permitted pointer route: owned-host rule and hosted no-input rule")
-        }
-      }
-    } finally {
-      definition.term = original.term
-      definition.termWrites = original.termWrites
-    }
-  },
-)
+])("keeps a missing Mac pointer route open for %s", async (app, reviewedVersion) => {
+  const id = "input.kitty-click-events"
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = { term: definition.term, termWrites: definition.termWrites }
+  try {
+    definition.termWrites = "query"
+    definition.term = async () => notTestedResult("No owned pointer delivery", { input: false })
+    const declarations = appSemanticDeclarations({ kind: "term", id: app, version: reviewedVersion, os: "macos" })
+    const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
+    expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+      status: "probe-todo",
+      reason: "No owned pointer delivery",
+    })
+  } finally {
+    definition.term = original.term
+    definition.termWrites = original.termWrites
+  }
+})
 
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
 // a disconnect stops it at the edge instead of letting it run to its own timeout and paint afterwards.
@@ -193,9 +182,8 @@ it("records a Windows short insert as an ungraded collector-error, never a grade
   }
 })
 
-// @failure A declaration silently coexists with a measurement, hiding that its route ruling is stale.
-// Preserve the measured evidence while refusing the contradictory declaration by name (CTO1dbd273f).
-it("names a ruled pointer declaration collision and retains the actual measurement", async () => {
+// @failure The missing-route fallback hides a real macOS pointer measurement.
+it("keeps measured macOS pointer support after retiring the missing-route declaration", async () => {
   const id = "input.kitty-click-events"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
   const original = { term: definition.term, termWrites: definition.termWrites }
@@ -217,9 +205,7 @@ it("names a ruled pointer declaration collision and retains the actual measureme
       expect.objectContaining({ featureId: id, outcome: "supported", assertionType: "input_bytes" }),
     )
     expect(batch.results.find((result) => result.featureId === id)?.status).toBe("supported")
-    expect(batch.ungradedDiagnostics[id]).toMatchObject({
-      message: expect.stringMatching(/declared.untestable.*collision/i),
-    })
+    expect(batch.ungradedDiagnostics[id]).toBeUndefined()
   } finally {
     definition.term = original.term
     definition.termWrites = original.termWrites

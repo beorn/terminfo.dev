@@ -145,6 +145,27 @@ describe("collected current runs", () => {
     draft.origin = { kind: "collector" }
     return { ...draft, subject }
   }
+  it.each([
+    ["macos", "real-surface input injection (XTEST/CGEvent)", "probe-todo"],
+    ["macos", "no permitted pointer route: owned-host rule and hosted no-input rule", "probe-todo"],
+    ["macos", "Untestable (no way): no app state available for this sequence", "untestable"],
+    ["linux", "real-surface input injection (XTEST/CGEvent)", "untestable"],
+  ] as const)("reads the retained %s input gap %s as %s", (os, reason, status) => {
+    const run = current()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    run.results[0] = {
+      featureId: "alpha",
+      status: "untestable",
+      criterionBranch: "headless-observable-review",
+      reason,
+      attempt,
+      tests: [{ id: "declared-untestable", status: "untestable", reason, attempt, assertionRefs: [] }],
+    }
+    const raw = JSON.stringify({ ...run, subject: { ...run.subject, os } })
+    const loaded = parseRun("stored.json", raw, catalog, new Map([[suite.probeHash, currentSuite]]))
+    expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
   it.each(["captured", "empty-selection"])(
     "decodes stored statuses while retaining the exact %s document and its digest",
     (kind) => {
