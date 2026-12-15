@@ -26,7 +26,7 @@
     "url": "https://vt100.net/docs/vt510-rm/SGR.html",
     "tags": ["ecma-48"],
     "body": "SGR 3 renders text in italic style. The sequence is <code>ESC [ 3 m</code>. Reset with SGR 23. Italic requires the terminal font to have an italic variant — monospace fonts without italics typically render it as normal text or with a slight color change.\n\nItalic was not supported on early hardware terminals and was historically rendered as inverse video on some systems. Modern terminals with proper font support render true italics, commonly used for comments, emphasis, and documentation in TUI applications and syntax-highlighted output.\n\nUnder tmux 3.6 the probe runs inside a tmux pane, and tmux's DECRQSS handler implements only <code>SPq</code>, not <code>m</code> (input.c:2460-2526): the exact <code>$m</code> state readback this probe sends draws a local status-0 refusal instead of the terminal's SGR state, and the probe may then fall back to capture. The mux expectation is a local refusal with capture fallback, not an SGR-state reply from the outer terminal.",
-    "probe": "Send <code>\\x1b[3m</code>X, verify the cell at (0,0) has <code>italic=true</code>.",
+    "probe": "Send <code>\\x1b[3m</code>X, verify the cell at (0,0) has <code>italic=true</code>. For app and mux screenshots, compare each glyph's horizontal ink position in rows shared with the plain sample. The sample must have at least three measurable glyphs and show a rightward median slant without a substantial increase in ink.",
     "baseline": "core",
     "sequence": "ESC [ 3 m"
   },

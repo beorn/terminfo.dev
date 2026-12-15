@@ -51,6 +51,8 @@ export interface SgrPixels {
   readonly pattern: string
   /** Horizontal centroid of the inked pixels inside the first glyph's cell, per row. */
   readonly firstCellCentroids: ReadonlyArray<number | null>
+  /** Horizontal ink centroids for each sample cell, measured only for italic grading. */
+  readonly cellCentroids?: ReadonlyArray<ReadonlyArray<number | null>>
 }
 
 /** What one row's predicate reads: its own target, the plain sample, and named same-run controls. */
@@ -97,7 +99,11 @@ const isInked = (rgb: Uint8Array, index: number, background: number, contrast: n
  * Read one cropped frame's pixels as a style signature. Null when the arm handed back no RGB for
  * this crop: the predicate then refuses, because a signature it cannot measure is never evidence.
  */
-export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: number): SgrPixels | null {
+export function sgrPixelsOf(
+  frame: ObservationFrame | undefined,
+  sampleCells: number,
+  measureGlyphs = false,
+): SgrPixels | null {
   if (!frame || frame.kind === "text-cells") return null
   // A replayed frame carries no pixels of its own; it names the retained PNG it was decoded from, and the
   // crop is read back from that (#39295, @cto 2026-11-29 04:31Z). A live frame already carries them and
@@ -138,26 +144,33 @@ export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: nu
   }
   const contrast = channelDistance(ink, background)
   const inked = (index: number) => isInked(rgb, index, background, contrast)
-  const firstCellWidth = Math.max(1, Math.round(width / Math.max(1, sampleCells)))
+  const cellWidth = Math.max(1, Math.round(width / Math.max(1, sampleCells)))
+  const measuredCells = measureGlyphs ? Math.max(1, sampleCells) : 1
+  const cellSums = Array<number>(measuredCells).fill(0)
+  const cellCounts = Array<number>(measuredCells).fill(0)
+  const cellCentroids = Array.from({ length: measuredCells }, () => [] as Array<number | null>)
   const rows: number[] = []
   const bands: number[] = []
-  const firstCellCentroids: Array<number | null> = []
   let inkCount = 0
   for (let y = 0; y < height; y++) {
     let count = 0
-    let firstSum = 0
-    let firstInked = 0
+    cellSums.fill(0)
+    cellCounts.fill(0)
     for (let x = 0; x < width; x++) {
       if (!inked(y * width + x)) continue
       count++
-      if (x < firstCellWidth) {
-        firstSum += x
-        firstInked++
+      if (x < measuredCells * cellWidth) {
+        const cell = Math.floor(x / cellWidth)
+        cellSums[cell] = (cellSums[cell] ?? 0) + (x % cellWidth)
+        cellCounts[cell] = (cellCounts[cell] ?? 0) + 1
       }
     }
     rows.push(count)
     inkCount += count
-    firstCellCentroids.push(firstInked === 0 ? null : Math.round((firstSum / firstInked) * 10) / 10)
+    cellCentroids.forEach((centroids, cell) => {
+      const covered = cellCounts[cell] ?? 0
+      centroids.push(covered === 0 ? null : (cellSums[cell] ?? 0) / covered)
+    })
     if (count >= Math.floor(width * LINE_SHARE)) bands.push(y)
   }
   // The pattern of the lowest full-width line, else of the LOWEST partly inked row: a dashed or
@@ -194,7 +207,10 @@ export function sgrPixelsOf(frame: ObservationFrame | undefined, sampleCells: nu
     rows,
     bands,
     pattern,
-    firstCellCentroids,
+    firstCellCentroids: (cellCentroids[0] ?? []).map((centroid) =>
+      centroid === null ? null : Math.round(centroid * 10) / 10,
+    ),
+    ...(measureGlyphs ? { cellCentroids } : {}),
   }
 }
 
@@ -216,12 +232,12 @@ function sgrLines(pixels: SgrPixels): SgrLine[] {
 
 const ratio = (value: number, base: number) => (base === 0 ? 1 : value / base)
 
-/** Slanted-glyph measurement: the mean left-edge drift of the first glyph, in pixels per row. */
-function slope(centroids: ReadonlyArray<number | null>): number {
+/** Fit the horizontal drift of a glyph over rows with ink in both samples. */
+function slope(centroids: ReadonlyArray<number | null>): number | null {
   const points = centroids
     .map((value, index) => ({ index, value }))
     .filter((point): point is { index: number; value: number } => point.value !== null)
-  if (points.length < 5) return 0
+  if (points.length < 5) return null
   const meanX = points.reduce((sum, point) => sum + point.index, 0) / points.length
   const meanY = points.reduce((sum, point) => sum + point.value, 0) / points.length
   let numerator = 0
@@ -431,16 +447,36 @@ export const italicPixels: SgrPixelPredicate = (reading) => {
   const inverse = drawnAsInverse(reading)
   if (inverse) return inverse
   const ink = ratio(target.inkCount, plain.inkCount)
-  const slant = slope(target.firstCellCentroids) - slope(plain.firstCellCentroids)
+  const slants =
+    target.cellCentroids
+      ?.flatMap((targetRows, cell) => {
+        const plainRows = plain.cellCentroids?.[cell]
+        if (!plainRows) return []
+        const drift = slope(
+          targetRows.map((targetX, row) => {
+            const plainX = plainRows[row]
+            return targetX !== null && plainX != null ? targetX - plainX : null
+          }),
+        )
+        return drift === null ? [] : [drift]
+      })
+      .sort((left, right) => left - right) ?? []
+  const slant = slants[Math.floor(slants.length / 2)]
+  if (slants.length < 3 || slant === undefined) {
+    return {
+      status: "probe-todo",
+      note: `only ${slants.length} glyphs have enough ink in both samples to measure slant`,
+    }
+  }
   if (ink <= 1.06 && slant <= -0.02) {
     return {
       status: "supported",
-      note: `the first glyph slants ${Math.abs(slant).toFixed(2)} px per row with ink ${ink.toFixed(2)}x the plain sample`,
+      note: `median slant across ${slants.length} glyphs is ${Math.abs(slant).toFixed(2)} px per row with ink ${ink.toFixed(2)}x plain`,
     }
   }
   return {
     status: "probe-todo",
-    note: `ink is ${ink.toFixed(2)}x plain and the first glyph slant is ${slant.toFixed(2)} px per row: no italic slant measured`,
+    note: `ink is ${ink.toFixed(2)}x plain and median slant across ${slants.length} glyphs is ${slant.toFixed(2)} px per row: no italic slant measured`,
   }
 }
 
@@ -702,7 +738,7 @@ export function attributePixelCapture(
           return result(run, id, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
         }
         const frame = (name: string) => run.measured.find((entry) => entry.name === name)?.capture.frame
-        const of = (name: string) => sgrPixelsOf(frame(name), sample.length)
+        const of = (name: string) => sgrPixelsOf(frame(name), sample.length, predicate === italicPixels)
         const plainPixels = of("plain")
         const targetPixels = of("target")
         if (!plainPixels || !targetPixels) {

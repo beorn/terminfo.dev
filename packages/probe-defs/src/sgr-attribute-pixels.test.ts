@@ -1,16 +1,14 @@
 /**
- * @failure A curly underline with a solid center row is graded as straight even when its peaks and troughs alternate.
+ * @failure A solid center hides a curly underline, or a weak first glyph hides italic slant across the sample.
  * @level l1
- * @consumer SGR 4:3 app and mux screenshot grades
+ * @consumer SGR 3 and 4:3 app and mux screenshot grades
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { sgrPixelsOf, underlineCurlyPixels } from "./sgr-attribute-pixels.ts"
+import { italicPixels, sgrPixelsOf, underlineCurlyPixels } from "./sgr-attribute-pixels.ts"
 import type { PixelObservationFrame } from "./types.ts"
 
-function underlineFrame(upper: string, lower: string, center = "1111111"): PixelObservationFrame {
-  // The WezTerm crop has a solid center and offset ink on the outer rows. Repeat its seven-pixel cell.
-  const rows = ["0111100", "0011000", "0000000", upper, center, lower].map((row) => row.repeat(8))
+function pixelFrame(rows: readonly string[]): PixelObservationFrame {
   const rgb = Uint8Array.from(
     rows
       .join("")
@@ -20,12 +18,17 @@ function underlineFrame(upper: string, lower: string, center = "1111111"): Pixel
   return {
     kind: "pixels",
     role: "target",
-    label: "underline",
-    ref: "underline-crop",
+    label: "sample",
+    ref: "sample-crop",
     capturedAt: 0,
-    regionRectangle: { x: 0, y: 0, width: 56, height: rows.length },
+    regionRectangle: { x: 0, y: 0, width: rows[0]!.length, height: rows.length },
     rendering: { background: "#000000", inkColour: "#ffffff", contrast: 255, inkCount: 0, rgb },
   }
+}
+
+function underlineFrame(upper: string, lower: string, center = "1111111"): PixelObservationFrame {
+  // The WezTerm crop has a solid center and offset ink on the outer rows. Repeat its seven-pixel cell.
+  return pixelFrame(["0111100", "0011000", "0000000", upper, center, lower].map((row) => row.repeat(8)))
 }
 
 test.each([
@@ -50,4 +53,21 @@ test.each([
       targetFrame,
     ).status,
   ).toBe(status)
+})
+
+test.each([
+  [[true, true, true, false, false, false], "supported"],
+  [[true, true, true, true, true, true], "probe-todo"],
+] as const)("italic uses a change of slant across the sample: %j", (shifted, status) => {
+  const row = "001100".repeat(5)
+  const plain = sgrPixelsOf(pixelFrame(shifted.map(() => row)), 5, true)!
+  const target = sgrPixelsOf(
+    pixelFrame(shifted.map((shift) => "001100" + (shift ? "000110" : "001100").repeat(4))),
+    5,
+    true,
+  )!
+  expect(target.firstCellCentroids).toEqual(plain.firstCellCentroids)
+  expect(italicPixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null }).status).toBe(
+    status,
+  )
 })
