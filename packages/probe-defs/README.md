@@ -146,6 +146,10 @@ Decided App and mux visual results generally require both the row's own matching
 frame and a deciding `screenshot` assertion. [`finalizeVisualResult`](src/sgr.ts) handles
 the four Screen underline-colour branches decided by the outer terminal's command record.
 
+For Apps and muxes, `cursor.shape` measures the cursor cell in controlled screenshots.
+A usable DECRQSS style reply alone leaves the result at `probe-todo`, whether it matches
+or differs from the requested style.
+
 Library SGR decisions describe the measured cells. See the
 [contributor guide](../../docs/contribute.md#what-a-probe-can-establish) for the boundary
 between cell state and rendered pixels.

@@ -1270,38 +1270,6 @@ export async function queryCursorStyle(ctx: TermProbeSource): Promise<number | n
 }
 
 /**
- * Decide a DECSCUSR shape claim from the terminal's own DECRQSS report when it answers, and return
- * null when it stays silent so the caller keeps its existing (pixel) evidence path. A missing
- * readback is never a negative.
- */
-export async function cursorStyleReadbackDecision(
-  ctx: TermProbeSource,
-  sequence: string,
-  expected: number,
-): Promise<ProbeCallbackResult | null> {
-  ctx.write(sequence)
-  try {
-    const ps = await queryCursorStyle(ctx)
-    if (ps === null) return null
-    const pass = ps === expected
-    return {
-      pass,
-      observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
-      assertions: [
-        {
-          assertionType: "query_reply" as const,
-          kind: pass ? "positive" : "negative",
-          expected: `DECRQSS reports cursor style ${expected} after ${sequence}`,
-          observed: String(ps),
-        },
-      ],
-    }
-  } finally {
-    ctx.write("\x1b[0 q")
-  }
-}
-
-/**
  * The terminal's own DECRQSS report may spell a style as a colon sub-parameter of the code we
  * require: measured, kitty-0.49.2 reports SGR 21 (doubly underlined) as `4:2`, and `4:1` is the
  * single underline `4` spelled out. Fold those equivalences into the reported codes so the

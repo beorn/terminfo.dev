@@ -796,13 +796,32 @@ it("retains unusable cursor-style reply evidence without a pixel fallback", asyn
       attempts: [{ sequence, received, timeoutMs: 37, match: null, reason: "timeout" }],
     }),
   )
-  expect(stored.status).toBe("probe-invalid")
+  expect(stored.status).toBe("probe-todo")
   expect(stored.reason).toContain("no usable DECRQSS cursor-style reply")
   expect(stored.tests[0]?.replyFailure).toEqual({
     producer: "TTY",
     attempts: [{ sent: sequence, received, timeoutMs: 37, matchState: "timeout" }],
   })
   expect(stored).not.toHaveProperty("replyFailureTestIds")
+})
+
+it.each([6, 2])("leaves App cursor shape open when DECRQSS alone reports %i", async (style) => {
+  const writes: string[] = []
+  const probe = ALL_PROBES.find((entry) => entry.id === "cursor.shape")!
+  const raw = `\x1bP1$r${style} q\x1b\\`
+  const callback = await probe.term!({
+    write: (text: string) => writes.push(text),
+    queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+      expect(sequence).toBe("\x1bP$q q\x1b\\")
+      return { raw, rawBase64: btoa(raw), match: pattern.exec(raw), reason: "reply" }
+    },
+  } as unknown as TermProbeSource)
+  expect(writes).toEqual(["\x1b[6 q", "\x1b[0 q"])
+  expect(callback.pass).toBe(false)
+  const stored = record(callback, probe.id)
+  expect(stored.status).toBe("probe-todo")
+  expect(stored.reason).toContain(`DECRQSS reported cursor style ${style} after CSI 6 SP q`)
+  expect(stored.reason).toContain("no screenshot measured the cursor shape")
 })
 
 it("retains each query's own state when a failed query is followed by a matching cleanup reply", () => {
@@ -1116,20 +1135,20 @@ const frames: ObservationFrame[] = [
     regionRectangle: { x: 0, y: 26, width: 10, height: 20 },
   },
 ]
-const record = (callback: ProbeCallbackResult) =>
+const record = (callback: ProbeCallbackResult, featureId = "sgr.bold") =>
   recordExecutedProbe({
-    featureId: "sgr.bold",
+    featureId,
     attempt,
-    rawReplyRef: "sgr.bold",
+    rawReplyRef: featureId,
     ...(callback.observation && {
-      observation: { ...callback.observation, featureId: "sgr.bold", rawReplyRef: "sgr.bold" },
+      observation: { ...callback.observation, featureId, rawReplyRef: featureId },
     }),
     tests: callback.tests,
     criterionBranch: callback.criterionBranch,
     assertions: (callback.assertions ?? []).map((assertion) => ({
       ...assertion,
-      featureId: "sgr.bold",
-      rawReplyRef: "sgr.bold",
+      featureId,
+      rawReplyRef: featureId,
     })),
   })
 
