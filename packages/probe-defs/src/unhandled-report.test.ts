@@ -320,9 +320,24 @@ test.each(["vt100", "vt220", "ghostty"])("H-4 %s uses its exact report and an ap
     const definition = ALL_PROBES.find((entry) => entry.id === id)!
     const titleApplies = backendName === "ghostty"
     const records = titleApplies ? [recordsOsc(code)] : [recordsOsc("2"), recordsOsc(code)]
-    const result = definition.lib!({ ...reportingSource({ records, titleApplies }), backendName })
+    const source = reportingSource({ records, titleApplies })
+    const writes: string[] = []
+    const result = definition.lib!({
+      ...source,
+      backendName,
+      feed: (write) => {
+        writes.push(write)
+        source.feed(write)
+      },
+    })
     expect(result.observation, `${backendName}:${id}`).toMatchObject({ outcome: "unsupported" })
     expect(JSON.parse(result.response!)).toMatchObject({ unhandled: { target: { kind: "osc", code } } })
+    if (code === "3008") {
+      expect(writes.filter((write) => write.includes("\x1b]3008;"))).toEqual([
+        "\x1b]3008;start=terminfo-probe;type=command\x1b\\",
+        "\x1b]3008;end=terminfo-probe\x1b\\",
+      ])
+    }
     const failedControl = definition.lib!({
       ...reportingSource({ records, titleApplies: false, boldApplies: false }),
       backendName,

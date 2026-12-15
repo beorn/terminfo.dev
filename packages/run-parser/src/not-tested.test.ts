@@ -172,7 +172,8 @@ describe("collected current runs", () => {
     const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
     const run = current()
     const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
-    const reason = "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
+    const reason =
+      "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
     run.results[0] = {
       featureId: id,
       status: "untestable",
@@ -561,6 +562,54 @@ describe("collected current runs", () => {
     expect(loaded.assertions).toEqual(run.assertions)
     expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
   })
+  const malformedContext = "\x1b]3008;type=test\x07"
+  const contextStart = "\x1b]3008;start=id;type=command\x1b\\"
+  it.each([
+    [{ writes: [malformedContext] }, "unsupported", "probe-todo"],
+    [{ evidence: { body: JSON.stringify({ fed: malformedContext + "X" }) } }, "unsupported", "probe-todo"],
+    [{ writes: [malformedContext, contextStart] }, "unsupported", "unsupported"],
+    [{ writes: [contextStart] }, "unsupported", "unsupported"],
+    [{ writes: [malformedContext] }, "supported", "supported"],
+  ] as const)("reopens only negatives measured with the malformed OSC 3008 payload (%j)", (trace, status, grade) => {
+    const featureId = "extensions.osc3008-context"
+    const ids = [featureId, "beta", "gamma"]
+    const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
+    const run = current()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    const reason = "Original context report"
+    run.rawReplies[featureId] = JSON.stringify(trace)
+    run.assertions = [
+      {
+        featureId,
+        kind: status === "supported" ? "positive" : "negative",
+        assertionType: "buffer_state",
+        rawReplyRef: featureId,
+        expected: '{"context":"start"}',
+        observed: '{"context":"original parser report"}',
+      },
+    ]
+    run.results[0] = {
+      featureId,
+      status,
+      assertionType: "buffer_state",
+      rawReplyRef: featureId,
+      reason,
+      attempt,
+      tests: [{ id: "criterion", status, attempt, assertionRefs: [0] }],
+    }
+    const raw = JSON.stringify(run)
+    const loaded = parseRun("stored-osc3008.json", raw, ids, new Map([[manifest.probeHash, manifest]]))
+    expect(loaded.results?.[0]).toMatchObject({
+      status: grade,
+      reason,
+      attempt,
+      rawReplyRef: featureId,
+      tests: [{ status: grade, attempt, assertionRefs: grade === "probe-todo" ? [] : [0] }],
+    })
+    expect(loaded.assertions).toEqual(run.assertions)
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
+
   it("requires complete catalogue results and accepts a collected run without a seal", () => {
     const parseCurrent = (value: object) =>
       parseRun("current.json", JSON.stringify(value), catalog, new Map([[suite.probeHash, currentSuite]]))

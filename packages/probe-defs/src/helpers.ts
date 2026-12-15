@@ -842,7 +842,7 @@ export function reportsDecidedOutcome(result: ProbeCallbackResult): boolean {
  */
 export function unhandledSequenceVerdict(
   ctx: LibProbeSource,
-  target: { readonly feed: string } & (
+  target: { readonly feed: string; readonly cleanup?: string } & (
     | { readonly code: UnhandledSequence; readonly codes?: never }
     | { readonly codes: readonly UnhandledSequence[]; readonly code?: never }
   ),
@@ -889,8 +889,14 @@ export function unhandledSequenceVerdict(
     }
   }
   if (qualifying === undefined) return undefined
-  ctx.feed(target.feed)
-  const afterTarget = read()
+  const afterTarget = (() => {
+    try {
+      ctx.feed(target.feed)
+      return read()
+    } finally {
+      if (target.cleanup !== undefined) ctx.feed(target.cleanup)
+    }
+  })()
   const added = afterTarget.slice(qualifying.baseline.length)
   const matches =
     target.code !== undefined

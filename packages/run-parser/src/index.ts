@@ -180,7 +180,8 @@ export function parseNonDefaultSetting(raw: unknown, path: string): RunNonDefaul
   rejectUnknownFields(value, ["setting", "value", "default", "features", "launchEvidence"], path, where)
   if (!nonempty(value.setting)) fail(path, `${where}.setting must be a non-empty string`)
   if (!nonempty(value.value)) fail(path, `${where}.value must be a non-empty string`)
-  if (value.default !== "off" && value.default !== "asks-first") fail(path, `${where}.default must be "off" or "asks-first"`)
+  if (value.default !== "off" && value.default !== "asks-first")
+    fail(path, `${where}.default must be "off" or "asks-first"`)
   if (!Array.isArray(value.features) || value.features.length === 0 || !value.features.every(nonempty)) {
     fail(path, `${where}.features must be a non-empty list of feature ids`)
   }
@@ -191,7 +192,10 @@ export function parseNonDefaultSetting(raw: unknown, path: string): RunNonDefaul
   if (!nonempty(value.launchEvidence)) fail(path, `${where}.launchEvidence must be the config text or launch argv`)
   const setting = { setting: value.setting, value: value.value, default: value.default }
   if (!launchEvidenceApplies(setting, value.launchEvidence)) {
-    fail(path, `${where}.launchEvidence does not apply ${value.setting} = ${value.value}: ${JSON.stringify(value.launchEvidence)}`)
+    fail(
+      path,
+      `${where}.launchEvidence does not apply ${value.setting} = ${value.value}: ${JSON.stringify(value.launchEvidence)}`,
+    )
   }
   return { ...setting, features: [...value.features], launchEvidence: value.launchEvidence }
 }
@@ -1277,7 +1281,8 @@ function readStoredAppObserverGap(
   }
   if (
     result.featureId === "text.wide.emoji-flags" &&
-    result.reason === "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
+    result.reason ===
+      "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
   ) {
     return reopenStoredDeclaration(result, "flag-observer-stored")
   }
@@ -1339,6 +1344,37 @@ function readStoredBareOsc720Negative(
     ...result,
     status: "probe-todo",
     criterionBranch: "osc720-bare-sequence-stored",
+    tests: result.tests.map((test) =>
+      test.status === "unsupported" ? { ...test, status: "probe-todo", assertionRefs: [] } : test,
+    ),
+  }
+}
+
+/** A refusal of the obsolete payload cannot decide a conformant OSC 3008 start (#44175). */
+function readStoredMalformedOsc3008Negative(
+  result: ProbeResult,
+  rawReplies: Record<string, string>,
+  path: string,
+): ProbeResult {
+  if (result.featureId !== "extensions.osc3008-context" || result.status !== "unsupported") return result
+  const raw = result.rawReplyRef ? rawReplies[result.rawReplyRef] : undefined
+  if (raw === undefined || !/^[\t\n\r ]*\{/.test(raw)) return result
+  const trace = parseJsonStrict(`${path}: ${result.featureId}`, raw)
+  if (!object(trace)) return result
+  const writes: unknown[] = Array.isArray(trace.writes) ? [...trace.writes] : []
+  const body = object(trace.evidence) ? trace.evidence.body : undefined
+  if (typeof body === "string" && /^[\t\n\r ]*\{/.test(body)) {
+    const libraryTrace = parseJsonStrict(`${path}: ${result.featureId} library report`, body)
+    if (object(libraryTrace)) writes.push(libraryTrace.fed)
+  }
+  const sequences = writes.filter((write): write is string => typeof write === "string").join("")
+  const malformed = "\x1b]3008;type=test\x07"
+  const conformantStart = /\x1b\]3008;start=[^;\x00-\x1f\x7f]{1,64}(?:;[^\x00-\x1f\x7f]*)?\x1b\\/
+  if (!sequences.includes(malformed) || conformantStart.test(sequences)) return result
+  return {
+    ...result,
+    status: "probe-todo",
+    criterionBranch: "osc3008-malformed-sequence-stored",
     tests: result.tests.map((test) =>
       test.status === "unsupported" ? { ...test, status: "probe-todo", assertionRefs: [] } : test,
     ),
@@ -1834,7 +1870,8 @@ export function parseRun(
     }
     observers = [...raw.observers]
   }
-  const nonDefaultSetting = raw.nonDefaultSetting === undefined ? undefined : parseNonDefaultSetting(raw.nonDefaultSetting, path)
+  const nonDefaultSetting =
+    raw.nonDefaultSetting === undefined ? undefined : parseNonDefaultSetting(raw.nonDefaultSetting, path)
   const runtimeIdentity = parseRuntimeIdentity(raw.runtimeIdentity, subject, path, schemaVersion)
   const runId = asString(raw.runId, path, "runId")
   if (schemaVersion === 4) {
@@ -2030,9 +2067,11 @@ export function parseRun(
     sha256,
     schemaVersion: raw.schemaVersion,
     source: parseCurrentSource(raw.source, path),
-    results: results.map((result) =>
-      readStoredBareOsc720Negative(result, subject, raw.rawReplies as Record<string, string>, path),
-    ),
+    results: results.map((result) => {
+      const replies = raw.rawReplies as Record<string, string>
+      const current = readStoredBareOsc720Negative(result, subject, replies, path)
+      return readStoredMalformedOsc3008Negative(current, replies, path)
+    }),
     catalogIds: [...expected],
     ...(manifest.catalogEntrySha256 && { catalogEntrySha256: manifest.catalogEntrySha256 }),
     ...(manifest.probeExecution && { probeExecution: manifest.probeExecution }),

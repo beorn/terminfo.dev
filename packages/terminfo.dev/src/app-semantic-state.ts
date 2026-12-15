@@ -53,6 +53,8 @@ const promptFeatures = [
   "extensions.osc-633-vscode",
 ] as const
 
+const OSC3008_CONTEXT_ID = "terminfo-probe"
+
 type AppSemanticCapability = {
   kind: string
   id: string
@@ -234,10 +236,10 @@ const declarations: readonly AppSemanticCapability[] = [
         ["extensions.osc710-font-normal", "710", "710;fixed"],
         // #32889 step 1: the same performer warning already measured for 555 and 710 covers the four
         // host-effect commands. Retained lines, run 2026-11-09T21-33-38-598Z (suite 76c756c56745):
-        // "Unhandled OSC  666 test-prop=value", "Unhandled OSC  3008 type=test",
+        // "Unhandled OSC  666 test-prop=value",
         // "Unhandled OSC  176 terminfo-test", "Unhandled OSC  440 bell.wav".
         ["extensions.osc176-app-id", "176", "176;terminfo-test"],
-        ["extensions.osc3008-context", "3008", "3008;type=test"],
+        ["extensions.osc3008-context", "3008", `3008;start=${OSC3008_CONTEXT_ID};type=command`],
         ["extensions.osc440-audio", "440", "440;bell.wav"],
         ["extensions.osc666-termprop", "666", "666;test-prop=value"],
         ["extensions.osc633-a", "633", "633;A"],
@@ -4519,7 +4521,7 @@ export async function readAppSemanticState(
       }
       const log = openAppCommandLog(capture)
       let phase = 0
-      const readPhase = async (name: string, feed: string) => {
+      const readPhase = async (name: string, feed: string, targetLine = controls?.targetLine) => {
         const offset = log.mark()
         const marker = `${nonce}-${phase++}`
         const sentinel = controls?.sentinel.body.replaceAll("{nonce}", marker) ?? `7655;${marker}`
@@ -4558,7 +4560,7 @@ export async function readAppSemanticState(
               const report = / > (Unhandled OSC  (\d+)(?: .*)?)$/.exec(value)
               const code = report?.[2]
               if (code === controls?.handled.code) throw new Error(`App handled OSC ${code} reported a refusal`)
-              if (code && report?.[1] === controls?.targetLine && code === row.command?.code) return code
+              if (code && report?.[1] === targetLine && code === row.command?.code) return code
               if (report?.[1] === `Unhandled OSC  7654 ${nonce}`) return "7654"
               throw new Error(`Unrecognized App command-report format: ${value}`)
             }
@@ -4582,14 +4584,29 @@ export async function readAppSemanticState(
         )
         if (controls && handled.length) throw new Error(`App handled OSC ${controls.handled.code} reported a refusal`)
         if (title) await until(title, (value) => value === `Q-${nonce}`, "handled title")
+        const contextStart = row.command?.code === "3008"
         const body = row.command
-          ? osc(row.command.body)
+          ? contextStart
+            ? `\x1b]${row.command.body}\x1b\\`
+            : osc(row.command.body)
           : input.featureId === "extensions.osc-633-vscode"
             ? osc("633;A") + osc("633;C") + osc("633;D;17")
             : osc(
                 `633;${letter}${letter === "D" ? ";17" : letter === "E" ? ";echo terminfo" : letter === "P" ? ";Cwd=/terminfo-target" : ""}`,
               )
-        const target = await readPhase("target", body)
+        const target = await (async () => {
+          try {
+            return await readPhase("target", body)
+          } finally {
+            if (contextStart) {
+              await readPhase(
+                "cleanup",
+                `\x1b]3008;end=${OSC3008_CONTEXT_ID}\x1b\\`,
+                `Unhandled OSC  3008 end=${OSC3008_CONTEXT_ID}`,
+              )
+            }
+          }
+        })()
         return {
           status: "measured",
           reader: "report",

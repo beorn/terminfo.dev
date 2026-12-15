@@ -2643,10 +2643,10 @@
     "slug": "osc-3008-systemd-context",
     "url": "https://uapi-group.org/specifications/specs/osc_context/",
     "tags": ["osc"],
-    "body": "OSC 3008 is the systemd/UAPI group context signaling protocol for hierarchical session tracking. The sequence <code>ESC ] 3008 ; params BEL</code> communicates context changes — when a shell enters a container, SSH session, sudo context, or virtual machine. The terminal can display this context hierarchy (e.g., in the title bar or tab) so users always know where their commands execute. Parameters use a key-value format to convey the context type, label, and nesting depth. Defined by the UAPI group (systemd ecosystem), currently supported by VTE-based terminals (GNOME Terminal, Prompt, kgx).",
-    "probe": "Send <code>OSC 3008 ; type=test BEL</code>, then ask for the cursor position. No reply is defined for this sequence, so the systemd context is not observable from the cell grid: an ignored sequence and an applied one leave the same screen. The attempted cursor query gives no result for systemd context; the cell grid provides no evidence of that external effect.",
+    "body": "OSC 3008 is the UAPI Group context signaling protocol. A program starts a context with <code>OSC 3008 ; start=id ST</code> and ends it with <code>OSC 3008 ; end=id ST</code>. A start can include metadata such as a context type, working directory, or remote host. Terminals can use the nested contexts to show where commands execute.",
+    "probe": "Send <code>OSC 3008 ; start=terminfo-probe ; type=command ST</code> through a qualified command-report reader, then end the same context. A refusal of the start with the report controls working proves Unsupported. Leave To do when the reader cannot establish the result.",
     "baseline": "rich",
-    "sequence": "ESC ] 3008 ; params BEL"
+    "sequence": "ESC ] 3008 ; start=id ST / ESC ] 3008 ; end=id ST"
   },
   "extensions.osc7501-query": {
     "name": "Program status detection query (OSC 7501)",

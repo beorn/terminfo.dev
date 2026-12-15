@@ -10209,16 +10209,11 @@ const extensionDefinitions: ProbeDefinition[] = [
     null,
   ),
 
-  // OSC 3008 — systemd context
+  // The report routes own the write and its cleanup. A cursor position never reads context state.
   probe(
     "extensions.osc3008-context",
-    noSamePathControl("\x1b]3008;type=test\x07"),
-    async (ctx) => {
-      ctx.write("\x1b[1;1H\x1b[2K")
-      ctx.write("\x1b]3008;type=test\x07")
-      const pos = await ctx.queryCursorPosition()
-      return unmeasuredCellResult(pos, "OSC 3008 systemd context")
-    },
+    () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
+    () => notTestedResult("OSC 3008 has no qualified context or command-report reader", {}),
     null,
   ),
 
@@ -10561,6 +10556,13 @@ const OSC_PASS_THROUGH_DECLARATIONS: Readonly<
   "extensions.osc-633-vscode": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
 }
 
+const OSC3008_CONTEXT_START = "3008;start=terminfo-probe;type=command"
+const OSC3008_REPORT_TARGET = {
+  code: { kind: "osc", code: "3008" } as const,
+  feed: `\x1b]${OSC3008_CONTEXT_START}\x1b\\`,
+  cleanup: "\x1b]3008;end=terminfo-probe\x1b\\",
+}
+
 // The default is the library's job. Phase 1 assigns ten commands to the app;
 // the OSC 52 follow-on assigns clipboard/write only on the audited xterm route.
 const APP_JOB_OSCS: Readonly<Record<string, string>> = {
@@ -10571,7 +10573,7 @@ const APP_JOB_OSCS: Readonly<Record<string, string>> = {
   "extensions.osc7-cwd": "7;file://localhost/terminfo-cwd",
   "extensions.osc633-p": "633;P;Cwd=/terminfo-cwd",
   "extensions.osc176-app-id": "176;terminfo-test",
-  "extensions.osc3008-context": "3008;start=id=terminfo-test",
+  "extensions.osc3008-context": OSC3008_CONTEXT_START,
   "extensions.osc440-audio": "440;bell.wav",
   "extensions.osc555-flash": "555",
   "extensions.osc666-termprop": "666;test-prop=value",
@@ -10657,7 +10659,9 @@ function appJobHandoff(
   // while the handled title command applies without adding an entry in this same cell's run.
   const reported = unhandledSequenceVerdict(
     ctx,
-    { feed: `\x1b]${target}\x07`, code: { kind: "osc", code: target.replace(/;.*/, "") } },
+    featureId === "extensions.osc3008-context"
+      ? OSC3008_REPORT_TARGET
+      : { feed: `\x1b]${target}\x07`, code: { kind: "osc", code: target.replace(/;.*/, "") } },
     control,
     state,
   )
@@ -10874,8 +10878,10 @@ function declaredD2InterfaceAbsence(
 
 // CTO Kitty 16:50: shell3/reset2 already use the generic OSC report consumer.
 // These six uncovered routes use their own literal payload and the same canonical controls.
-const KITTY_D2_NEGATIVES: Readonly<Record<string, { readonly feed: string; readonly code: UnhandledSequence }>> = {
-  "extensions.osc3008-context": { feed: "\x1b]3008;type=test\x07", code: { kind: "osc", code: "3008" } },
+const KITTY_D2_NEGATIVES: Readonly<
+  Record<string, { readonly feed: string; readonly code: UnhandledSequence; readonly cleanup?: string }>
+> = {
+  "extensions.osc3008-context": OSC3008_REPORT_TARGET,
   "extensions.osc176-app-id": { feed: "\x1b]176;terminfo-test\x07", code: { kind: "osc", code: "176" } },
   "extensions.osc440-audio": { feed: "\x1b]440;bell.wav\x07", code: { kind: "osc", code: "440" } },
   "extensions.osc555-flash": { feed: "\x1b]555\x07", code: { kind: "osc", code: "555" } },
