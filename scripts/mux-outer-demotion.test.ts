@@ -96,7 +96,7 @@ test("no placed outer Kitty, or none at the recorded version: no demotion, and t
   const outer = placedRun(KITTY_UNSUPPORTED_RUN)
   const none = cellsOf(tmux)
   const [missing] = applyOuterAbsent("mux:tmux", none, [])
-  expect(missing).toMatch(/no complete bare run of outer terminal kitty in placed kitty\/linux runs \(0\)/)
+  expect(missing).toMatch(/no decided bare reading of outer terminal kitty in placed kitty\/linux runs \(0\)/)
   expect(Object.values(none).some((cell) => cell.outerAbsent !== undefined)).toBe(false)
   const otherVersion: LoadedRun = { ...outer, subject: { ...outer.subject, version: "0.48.0" } }
   const stale = cellsOf(tmux)
@@ -105,19 +105,53 @@ test("no placed outer Kitty, or none at the recorded version: no demotion, and t
   expect(Object.values(stale).some((cell) => cell.outerAbsent !== undefined)).toBe(false)
 })
 
-test.each([
-  { newest: "Unsupported", kitty: [KITTY_UNSUPPORTED_RUN], grade: "untestable", measured: "unsupported" },
-  { newest: "Probe TODO", kitty: [KITTY_UNSUPPORTED_RUN, KITTY_TODO_RUN], grade: "unsupported", measured: undefined },
-])(
-  "composition uses the newest placed outer reading when it is $newest",
-  ({ kitty, grade, measured }) => {
-    const runs = [placedRun(TMUX_RUN), ...kitty.map(placedRun)]
+// A placed partial measurement must not clear the established evidence for unrelated mux inputs.
+test.each(["unrelated selection", "attempted TODO", "decided support"] as const)(
+  "composition uses the newest decided placed outer reading for each input with a newer %s",
+  (mode) => {
+    const first = FIVE[0]!
+    const earlier = placedRun(KITTY_UNSUPPORTED_RUN)
+    const partial = placedRun(KITTY_TODO_RUN)
+    const earlierInput = earlier.results?.find((result) => result.featureId === first)
+    if (!earlierInput) throw new Error(`Missing outer input fixture for ${first}`)
+    const status = mode === "decided support" ? "supported" : "probe-todo"
+    const later: LoadedRun =
+      mode === "unrelated selection"
+        ? partial
+        : {
+            ...partial,
+            rawReplies: {
+              ...partial.rawReplies,
+              "collector.selection": JSON.stringify({ ids: [first] }),
+            },
+            assertions:
+              status === "supported" ? [{ featureId: first, kind: "positive", assertionType: "input_bytes" }] : [],
+            results: partial.results?.map((result) =>
+              result.featureId === first
+                ? {
+                    ...earlierInput,
+                    status,
+                    tests: [
+                      {
+                        id: "criterion",
+                        status,
+                        attempt: earlierInput.attempt,
+                        assertionRefs: status === "supported" ? [0] : [],
+                      },
+                    ],
+                  }
+                : result,
+            ),
+          }
+    const runs = [placedRun(TMUX_RUN), earlier, later]
     const projection = projectResults(runs, catalog, { currentProbeHash: probeHash() }, [])
     const context = Object.values(projection.contexts).find((summary) => summary.subject?.id === "tmux")
     if (!context) throw new Error(`no tmux context composed from run ${TMUX_RUN}`)
-    expect(
-      FIVE.map((id) => [id, context.cells[id]?.featureResult?.status, context.cells[id]?.outerAbsent?.measured]),
-    ).toEqual(FIVE.map((id) => [id, grade, measured]))
+    for (const id of FIVE) {
+      const supportedOnOuter = id === first && mode === "decided support"
+      expect(context.cells[id]?.featureResult?.status).toBe(supportedOnOuter ? "unsupported" : "untestable")
+      expect(context.cells[id]?.outerAbsent?.runId).toBe(supportedOnOuter ? undefined : earlier.runId)
+    }
     expect(context.outerAbsentRefusals).toBeUndefined()
   },
   30_000,

@@ -1,15 +1,15 @@
 /**
  * The one multiplexer-input demotion (#33665, @cto 042da091). Moved here from tools/terminfo-remeasure.ts so the
  * instrument's cells.json and the site's current-results read (composeContextSummaries) run the same rule; the
- * instrument supplies its outer reading from Kitty's newest bare App run, the site from the placed outer run of the
- * same version. Placed files stay the raw sealed capture: the site marks a demoted cell with `outerAbsent` and keeps
- * the measured result beside it.
+ * instrument supplies its outer reading from Kitty's bare App run. The site uses each input feature's newest
+ * decided placed outer reading for the same OS and version. The site marks a demoted cell with `outerAbsent`
+ * and keeps the original measured result beside it.
  */
 import type { LoadedRun } from "@terminfo/run-parser"
 import type { SelectedContextCell } from "./selected-results.ts"
 
 type OuterRun = Pick<LoadedRun, "subject" | "measuredAt" | "runId" | "path" | "results"> & {
-  outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
+  selection?: { ids: readonly string[] } | undefined
 }
 
 /** The outer terminal reading one demotion leans on, or the file that was asked for when there is none. */
@@ -43,7 +43,7 @@ export function demoteMuxInputRows(input: {
   /** The outer terminal version the mux run itself recorded (outerApp.subject.version). */
   outerVersion?: string | null
   results: readonly { featureId: string; status: string; assertionType?: string }[]
-  /** The outer terminal's newest complete run, or a reader for it: read only once a demotion can apply. */
+  /** The outer reading, or a reader called once a demotion can apply. */
   outer: OuterTerminalLookup | (() => OuterTerminalLookup)
 }): { states: Record<string, string>; reasons: Record<string, string>; demoted: string[]; refusals: string[] } {
   const states = { ...input.states }
@@ -68,7 +68,7 @@ export function demoteMuxInputRows(input: {
   const { reading } = outer
   if (reading === undefined) {
     refusals.push(
-      `${input.context}: no complete bare run of outer terminal ${outerTerminal} in ${outer.queried}; ${keeps} this run's reading`,
+      `${input.context}: no decided bare reading of outer terminal ${outerTerminal} in ${outer.queried}; ${keeps} this run's reading`,
     )
     return unchanged
   }
@@ -131,98 +131,105 @@ export function publicOuterAbsentReason(marker: Pick<OuterAbsentMarker, "termina
 }
 
 /**
- * The placed outer terminal run a mux run's input rows lean on: among placed bare runs of that terminal on the same OS,
- * the newest one at the version the mux run recorded; with none at that version, the newest of any version, so the
- * demotion refuses by naming both versions. Only placed observable results are read (@cto 0f1274ed condition 4).
+ * The newest placed bare run that selected and decided this input feature on the same OS and version.
+ * Older decided evidence survives unselected and inconclusive attempts. If no run has the measured
+ * version, name the available version in the refusal without using its evidence.
  */
 export function placedOuterTerminalRun(
   runs: readonly OuterRun[],
   terminalId: string,
   os: string | null | undefined,
   version: string | null | undefined,
+  featureId: string,
 ): OuterTerminalLookup {
   const bare = runs
     .filter((run) => run.subject.kind === "term" && run.subject.id === terminalId && run.subject.os === os)
     .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt) || b.runId.localeCompare(a.runId))
-  const queried = `placed ${terminalId}/${os ?? "unknown"} runs (${bare.length})`
-  const picked = bare.find((run) => run.subject.version === version) ?? bare[0]
-  if (picked === undefined) return { queried }
+  const queried = `placed ${terminalId}/${os ?? "unknown"} runs (${bare.length}) for ${featureId}`
+  const matching = bare.filter((run) => run.subject.version === version)
+  for (const run of matching) {
+    if (run.selection && !run.selection.ids.includes(featureId)) continue
+    const result = run.results?.find((row) => row.featureId === featureId)
+    if (
+      !result ||
+      result.attempt.scope === "none" ||
+      (result.status !== "supported" && result.status !== "unsupported")
+    ) {
+      continue
+    }
+    return {
+      queried,
+      reading: {
+        terminalId,
+        runId: run.runId,
+        cellsPath: run.path,
+        states: { [featureId]: result.status },
+        version: run.subject.version || null,
+        versionSource: run.path,
+      },
+    }
+  }
+  const otherVersion = matching.length === 0 ? bare[0] : undefined
+  if (otherVersion === undefined) return { queried }
   return {
     queried,
     reading: {
       terminalId,
-      runId: picked.runId,
-      cellsPath: picked.path,
-      states: Object.fromEntries((picked.results ?? []).map((result) => [result.featureId, result.status])),
-      version: picked.subject.version || null,
-      versionSource: picked.path,
+      runId: otherVersion.runId,
+      cellsPath: otherVersion.path,
+      states: {},
+      version: otherVersion.subject.version || null,
+      versionSource: otherVersion.path,
     },
   }
 }
 
 /**
- * Apply the demotion to one context's composed cells, one mux run at a time (a context's cells can come from several
- * runs). A demoted cell's feature result reads untestable with `outerAbsent` set; `result`, `run` and `origin` stay the
- * measured original. Returns the refusals, each naming why a run's Unsupported input rows kept their reading.
+ * Apply the demotion to each composed mux input cell. Keep its original measurement and cite the
+ * particular placed outer run that establishes this feature's absence.
  */
 export function applyOuterAbsent(
   contextKey: string,
   cells: Record<string, SelectedContextCell>,
   placedRuns: readonly OuterRun[],
 ): string[] {
-  const byRun = new Map<SelectedContextCell["run"], string[]>()
-  for (const [featureId, cell] of Object.entries(cells)) {
-    if (cell.run.subject.kind !== "mux" || cell.featureResult === undefined) continue
-    const ids = byRun.get(cell.run) ?? []
-    ids.push(featureId)
-    byRun.set(cell.run, ids)
-  }
   const refusals: string[] = []
-  for (const [run, ids] of byRun) {
-    const states: Record<string, string> = {}
-    const reasons: Record<string, string> = {}
-    const results: { featureId: string; status: string; assertionType?: string }[] = []
-    for (const featureId of ids) {
-      const cell = cells[featureId]
-      if (cell?.featureResult === undefined) continue
-      states[featureId] = cell.featureResult.status
-      if (cell.result.reason !== undefined && cell.result.reason !== "") reasons[featureId] = cell.result.reason
-      results.push({ featureId, status: cell.result.status, assertionType: cell.result.assertionType })
-    }
-    const outerTerminal = typeof run.subject.outerTerminal === "string" ? run.subject.outerTerminal : null
-    const outerVersion = run.outerApp?.subject.version ?? null
-    // One lookup per run, read only once a demotion can apply (the function calls it lazily).
+  for (const [featureId, cell] of Object.entries(cells)) {
+    const { run, result, featureResult } = cell
+    if (run.subject.kind !== "mux" || !featureResult) continue
     let lookup: OuterTerminalLookup | undefined
-    const outer = (): OuterTerminalLookup =>
-      (lookup ??= placedOuterTerminalRun(placedRuns, outerTerminal ?? "", run.subject.os, outerVersion))
     const demotion = demoteMuxInputRows({
       context: `${contextKey} run ${run.runId}`,
-      states,
-      reasons,
+      states: { [featureId]: featureResult.status },
+      reasons: result.reason ? { [featureId]: result.reason } : {},
       subject: run.subject,
-      outerVersion,
-      results,
-      outer,
+      outerVersion: run.outerApp?.subject.version,
+      results: [result],
+      outer: () =>
+        (lookup = placedOuterTerminalRun(
+          placedRuns,
+          run.subject.outerTerminal ?? "",
+          run.subject.os,
+          run.outerApp?.subject.version,
+          featureId,
+        )),
     })
     refusals.push(...demotion.refusals)
+    if (demotion.demoted.length === 0) continue
     const reading = lookup?.reading
-    for (const featureId of demotion.demoted) {
-      const cell = cells[featureId]
-      // demoted is non-empty only after the lookup read a same-version reading, so these hold; fail loud if not.
-      if (cell?.featureResult === undefined || reading === undefined || reading.version === null) {
-        throw new Error(`${contextKey}: ${featureId} demoted without a cell or an outer reading`)
-      }
-      cells[featureId] = {
-        ...cell,
-        featureResult: { ...cell.featureResult, status: "untestable", strength: null },
-        outerAbsent: {
-          terminalId: reading.terminalId,
-          version: reading.version,
-          runId: reading.runId,
-          measured: cell.result.status,
-          reason: demotion.reasons[featureId] ?? "",
-        },
-      }
+    if (!reading?.version) {
+      throw new Error(`${contextKey}: ${featureId} demoted without a versioned outer reading`)
+    }
+    cells[featureId] = {
+      ...cell,
+      featureResult: { ...featureResult, status: "untestable", strength: null },
+      outerAbsent: {
+        terminalId: reading.terminalId,
+        version: reading.version,
+        runId: reading.runId,
+        measured: result.status,
+        reason: demotion.reasons[featureId] ?? "",
+      },
     }
   }
   return refusals
