@@ -186,6 +186,30 @@ describe("collected current runs", () => {
     expect(loaded.results?.[0]).toMatchObject({ status: "probe-todo", reason, tests: [{ status: "probe-todo" }] })
     expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
   })
+  const missingLocale = "The run does not name its locale, so the width a program expects is unknown"
+  it.each([
+    ["windows", missingLocale, "probe-todo"],
+    ["windows", "ja_JP.UTF-8 is a CJK locale, where C libraries disagree on ambiguous width", "untestable"],
+    ["linux", missingLocale, "untestable"],
+  ] as const)("reads a retained %s ambiguous-width declaration with %s as %s", (os, reason, status) => {
+    const id = "unicode.east-asian-ambiguous"
+    const ids = [id, "beta", "gamma"]
+    const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
+    const run = current()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    run.results[0] = {
+      featureId: id,
+      status: "untestable",
+      criterionBranch: "headless-observable-review",
+      reason,
+      attempt,
+      tests: [{ id: "declared-untestable", status: "untestable", reason, attempt, assertionRefs: [] }],
+    }
+    const raw = JSON.stringify({ ...run, subject: { ...run.subject, os } })
+    const loaded = parseRun("width.json", raw, ids, new Map([[manifest.probeHash, manifest]]))
+    expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
   it.each(["captured", "empty-selection"])(
     "decodes stored statuses while retaining the exact %s document and its digest",
     (kind) => {

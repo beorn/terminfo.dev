@@ -3,6 +3,7 @@ import {
   activeScreenRow,
   ambiguousWidthUnder,
   declaredUntestableResult,
+  notTestedResult,
   replyFailure,
   parserStateResult,
   probe,
@@ -54,7 +55,11 @@ export const unicodeProbes: ProbeDefinition[] = [
       async (ctx) => {
         const locale = ctx.locale?.() ?? null
         const under = ambiguousWidthUnder(locale)
-        if ("untestable" in under) return declaredUntestableResult(under.untestable, { locale })
+        if ("untestable" in under) {
+          return locale
+            ? declaredUntestableResult(under.untestable, { locale })
+            : notTestedResult(under.untestable, { locale })
+        }
         if (!validSize(ctx.cols, 3)) {
           return {
             pass: false,

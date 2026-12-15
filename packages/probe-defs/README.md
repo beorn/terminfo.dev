@@ -239,6 +239,9 @@ route, preserving their reason and the original run bytes.
 Flag drawing stays at PROBE TODO in App and mux runs until a rendered comparison
 distinguishes one flag from two regional indicator glyphs. The run reader applies
 the same distinction to the historical missing-screenshot declaration.
+Ambiguous width stays at PROBE TODO in App and mux runs that omit the locale.
+The reader reopens the matching historical Windows App declaration. A named
+locale outside the probe's width policy keeps its existing grade.
 
 The collector also selects the specifically reviewed OSC133/633, OSC176/440/3008 and OSC666 App/mux declarations from
 `app-semantic-state.ts`, matching kind, id, exact version and OS. The native batch uses that

@@ -3411,6 +3411,23 @@ it("keeps query-only and nongeometry callbacks runnable when owned size is unava
   expect(writes).toContain("\x1b[?7$p\x1b[c")
 })
 
+it("leaves ambiguous width open when the App run has no recorded locale", async () => {
+  verifiedBatchFixture()
+  for (const name of ["LC_ALL", "LC_CTYPE", "LANG"]) vi.stubEnv(name, undefined)
+  try {
+    const id = "unicode.east-asian-ambiguous"
+    const batch = await runProbeBatch({ ids: [id], ownedTerminal: geometryOwner(measured(24, 61)) })
+    expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+      status: "probe-todo",
+      reason: expect.stringContaining("locale"),
+    })
+    expect(batch.observations).toEqual([])
+    expect(JSON.parse(batch.rawReplies[id]!)).toMatchObject({ writes: [], queries: [], events: [] })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
 // The width-helper trace must describe the actual output and retain every CPR reply, rather than an invented fixture.
 it("retains actual width-helper writes and all four CPR query outcomes", async () => {
   verifiedBatchFixture()

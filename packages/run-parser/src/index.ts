@@ -1265,7 +1265,7 @@ export function readStoredRecognizedNotTested(result: ProbeResult): ProbeResult 
   return reopenStoredDeclaration(result, RECOGNIZED_NOT_TESTED_STORED_BRANCH)
 }
 
-/** Historical App and mux declarations for probes whose observer was missing (#44175). */
+/** Historical App and mux declarations for probes missing an observation or its context (#44175). */
 function readStoredAppObserverGap(result: ProbeResult, subject: Pick<ProbeSubject, "kind" | "os">): ProbeResult {
   if (result.status !== "untestable" || !isDeclaredUntestable(result)) return result
   if (
@@ -1273,6 +1273,14 @@ function readStoredAppObserverGap(result: ProbeResult, subject: Pick<ProbeSubjec
     result.reason === "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
   ) {
     return reopenStoredDeclaration(result, "flag-observer-stored")
+  }
+  if (
+    subject.kind === "term" &&
+    subject.os === "windows" &&
+    result.featureId === "unicode.east-asian-ambiguous" &&
+    result.reason === "The run does not name its locale, so the width a program expects is unknown"
+  ) {
+    return reopenStoredDeclaration(result, "windows-width-locale-stored")
   }
   if (
     subject.kind === "term" &&
