@@ -167,16 +167,19 @@ it("demotes only the selected mux pixel test while preserving query, library and
 
 // #34274 (@cto a58ca2b5): a frame in the run is not enough. An app or mux style row stays decided only when the
 // screenshot decided it; a parser reply or cell state beside a frame leaves it PROBE TODO with the reply kept.
-it("keeps an app or mux style row decided only when a screenshot from the run decided it", () => {
+it.each([
+  ["sgr.italic", "Deciding observation"],
+  ["extensions.truecolor", "SGR 38;2;255;128;0 (semicolon form)"],
+])("requires a deciding screenshot for %s on apps and muxes", (featureId, reason) => {
   const ref = `sha256:${"e".repeat(64)}`
   const frame: ObservationFrame = { kind: "pixels", role: "target", ref, capturedAt: 1, label: "Owned target pixels" }
   for (const status of ["supported", "unsupported"] as const) {
     const decided = (assertionType: "screenshot" | "query_reply" | "buffer_state"): ProbeResult =>
       finalizeProbeResult({
-        featureId: "sgr.italic",
+        featureId,
         assertionType,
         attempt,
-        reason: "Deciding observation",
+        reason,
         screenshotRef: ref,
         tests: [{ id: "criterion", status, attempt, assertionRefs: [0] }],
       })
@@ -184,6 +187,7 @@ it("keeps an app or mux style row decided only when a screenshot from the run de
     for (const assertionType of ["query_reply", "buffer_state"] as const) {
       const recorded = decided(assertionType)
       for (const kind of ["term", "mux"] as const) {
+        expect(finalizeVisualResult({ ...recorded, screenshotRef: undefined }, { kind }, []).status).toBe("probe-todo")
         const result = finalizeVisualResult(recorded, { kind }, [frame])
         expect(result.status).toBe("probe-todo")
         expect(result.reason).toContain(
@@ -299,7 +303,7 @@ it("requires app and mux visual evidence while preserving library cell and non-S
             expect(result.tests[0]!.reason).toContain("declared, not confirmed sent")
           }
         }
-        if (featureId !== "modes.bracketed-paste" && featureId !== "extensions.truecolor" && pending && conclusive) {
+        if (featureId !== "modes.bracketed-paste" && pending && conclusive) {
           expect(result.status).toBe("probe-todo")
           expect(result.reason).toContain("visual effect not observed in this run")
           if (!colour) {

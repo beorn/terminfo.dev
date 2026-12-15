@@ -40,6 +40,7 @@ import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import {
   COLOUR_CAPTURE,
+  COLOUR_UMBRELLAS,
   UNDERLINE_INDEXED_BRANCH,
   UNDERLINE_RGB_BRANCH,
   UNDERLINE_INDEXED_PHASES,
@@ -2088,7 +2089,7 @@ export const sgrProbes: ProbeDefinition[] = sgrProbeDefinitions.map(
   withMuxOuterRows(MUX_OUTER_UNDERLINE_COLOUR_ROWS, ["screen"]),
 )
 
-const visualSgrIds = new Set(sgrProbes.map(({ id }) => id))
+const visualSgrIds = new Set([...sgrProbes.map(({ id }) => id), ...Object.keys(COLOUR_UMBRELLAS)])
 const UNDERLINE_COLOUR_OUTER_BRANCHES = new Set(
   Object.values(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(({ branch }) => branch),
 )

@@ -150,6 +150,11 @@ For Apps and muxes, `cursor.shape` measures the cursor cell in controlled screen
 A usable DECRQSS style reply alone leaves the result at `probe-todo`, whether it matches
 or differs from the requested style.
 
+For Apps and muxes, `extensions.truecolor` uses the pixel controls for `sgr.fg.truecolor`.
+A matching or mismatching DECRQSS reply stays in the record. Without a deciding
+screenshot from that run, the result stays at `probe-todo`. Libraries use the two
+foreground cell samples.
+
 Library SGR decisions describe the measured cells. See the
 [contributor guide](../../docs/contribute.md#what-a-probe-can-establish) for the boundary
 between cell state and rendered pixels.

@@ -7087,10 +7087,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         return parserStateResult(null, expected, state, `${encoding}; independent color-channel calibration was absent`)
       },
-      // The row's claim is the one sgr.fg.truecolor states: the exact RGB is kept. A state read
-      // decides where the terminal answers one; otherwise the row runs sgr.fg.truecolor's own pixel
-      // arm, found by id through COLOUR_UMBRELLAS, with its controls, multiplexer demotion and
-      // sibling witness (@cto a7fb82cc and e9641d54, #33104). This fallback runs only with no capture.
+      // COLOUR_UMBRELLAS gives this row the pixel controls and screenshot requirement of
+      // sgr.fg.truecolor. The status reply alone cannot show what the terminal painted.
       sgrTermReadback(
         "extensions.truecolor",
         "\x1b[38;2;255;128;0m",
