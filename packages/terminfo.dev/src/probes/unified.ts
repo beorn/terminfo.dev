@@ -20,6 +20,7 @@ import {
   fontLigatureMuxCoverage,
   withReplyFailureEvidence,
   declaredUntestableResult,
+  isEditorOsc720ObserverGap,
   type ProbeResult,
   type ProbeSubject,
   type RunDraft,
@@ -45,7 +46,6 @@ import {
   basisScopeAdmits,
   basisScopeRefusal,
 } from "@terminfo/probe-defs"
-import { isEditorOsc720ObserverGap } from "../../../probe-defs/src/held-viewport-rows.ts"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 

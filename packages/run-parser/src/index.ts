@@ -6,6 +6,7 @@ import {
   HARNESS_INCOMPLETE_TEST,
   UNTESTABLE_ONLY_REVIEW_BRANCHES,
   isDeclaredUntestable,
+  isEditorOsc720ObserverGap,
   RECOGNIZED_NOT_TESTED_PREFIX,
   SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES,
   HOST_INPUT_NAMES,
@@ -49,7 +50,6 @@ import {
   type TextSnapshotDiagnostic,
   type TextCellsObservationFrame,
 } from "@terminfo/probe-defs"
-import { isEditorOsc720ObserverGap } from "../../probe-defs/src/held-viewport-rows.ts"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
 
 /**
