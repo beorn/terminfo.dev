@@ -848,6 +848,23 @@ export async function prepareCollectedRun(
   }
   const { kind, id, version } = loaded.subject
   const os = loaded.subject.os ?? "unknown"
+  if (kind === "term" && id === "alacritty" && os === "linux" && !loaded.subject.mux) {
+    // A roundtrip query grade means the independent clipboard already witnessed the write.
+    // It is therefore a second measurement of the same read, unlike a write-stage failure.
+    const read = loaded.results?.find(({ featureId }) => featureId === "extensions.osc52-read")
+    const roundtrip = loaded.results?.find(({ featureId }) => featureId === "extensions.osc52-clipboard")
+    if (
+      read?.assertionType === "query_reply" &&
+      roundtrip?.assertionType === "query_reply" &&
+      ((read.status === "unsupported" && roundtrip.status === "supported") ||
+        (read.status === "supported" && roundtrip.status === "unsupported"))
+    ) {
+      throw new Error(
+        `${source}: OSC 52 read results disagree: ${read.featureId} is ${read.status}; ` +
+          `${roundtrip.featureId} is ${roundtrip.status}. Collect both probes again in one run.`,
+      )
+    }
+  }
   for (const [label, value] of Object.entries({ id, version, os, runId: loaded.runId })) {
     if (!SAFE_COMPONENT.test(value)) throw new Error(`${source}: unsafe collected ${label}: ${value}`)
   }

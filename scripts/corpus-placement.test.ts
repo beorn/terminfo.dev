@@ -1403,6 +1403,32 @@ test("refuses capture-refused rows even when the record declares a selection", a
   await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(/refused capture geometry/)
 })
 
+test("refuses a direct Linux Alacritty run whose two OSC 52 read results disagree", async () => {
+  const f = await fixture()
+  const historical = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../content/probes-apps/alacritty-0.17.0-linux-0a4fa5564e98528d2a1c99d27dab8077.json"),
+      "utf8",
+    ),
+  ) as typeof f.run
+  const readIds = ["extensions.osc52-read", "extensions.osc52-clipboard"]
+  f.run.subject = historical.subject
+  f.run.intendedSubject = historical.intendedSubject
+  delete f.run.runtimeIdentity
+  f.run.results = [
+    ...f.run.results!.filter(({ featureId }) => !readIds.includes(featureId)),
+    ...historical.results!.filter(({ featureId }) => readIds.includes(featureId)),
+  ]
+  f.run.assertions = historical.assertions.filter(({ featureId }) => readIds.includes(featureId))
+  f.run.rawReplies = Object.fromEntries(readIds.map((id) => [id, historical.rawReplies[id]!]))
+  f.save()
+
+  await expect(placeCollectedRun(f.source, f.manifest, f.content)).rejects.toThrow(
+    /OSC 52 read results disagree: extensions\.osc52-read is unsupported; extensions\.osc52-clipboard is supported/,
+  )
+  expect(readdirSync(join(f.content, "probes-apps"))).toEqual([])
+})
+
 // The exact record @cpo/term withdrew (terminfo 4f2c8f216ac): the wezterm/macos context of hosted run
 // 44267909484, 71 of 273 rows refused capture geometry and a declared selection of 264 ids. This is the
 // bytes that were placed as a complete reading before the guard existed.

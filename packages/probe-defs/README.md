@@ -1555,7 +1555,8 @@ On an owned X11 display with a read-granting clipboard profile, the app read and
 the read half of the roundtrip use the existing input fixture's focus round
 trip before sending the query. A complete reply with the independently seeded
 nonce proves the read. Fenced silence without a verified return to the owned
-window is PROBE TODO.
+window is PROBE TODO. Placement refuses a direct Linux Alacritty run when the
+standalone read and the roundtrip's read phase give opposite verdicts.
 
 Feature-specific criteria keep those distinctions local.
 The canonical Kitty graphics direct-RGB query classifies a correlated printable reply as supported for
