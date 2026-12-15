@@ -67,6 +67,9 @@ their reasons and run bytes intact. The other scrollback probes still receive th
 The measurement routes send OSC 720 with an explicit count of three lines. The library retains
 the sent command with its controlled viewport readings. The App fallback leaves an unmeasured
 viewport open without sending the command.
+Six retained Linux App and mux negatives recorded the bare command. Their matching feature and
+version rows stay at PROBE TODO until measured with the explicit count. The original reasons and
+captured bytes remain available.
 
 The library-engine counterpart is `noHostHistoryResult`: a headless source whose capabilities declare
 `hostHistory` absent (vt100.js and vt220.js from 0.17.0, #34453) and that measured zero retained rows grades

@@ -512,6 +512,55 @@ describe("collected current runs", () => {
     expect(loaded.results).toEqual(raw.results)
     expect(loaded.catalogIds).toEqual(catalog)
   })
+  // The retained wrong-wire negative must reopen without discarding the measured bytes.
+  // The collector tests exercise new captures and cannot detect a stored-grade regression.
+  it.each([
+    ["0.51.1", "linux", ["\x1b]720\x07"], "unsupported", "probe-todo"],
+    ["0.51.1", "linux", ["\x1b]720;3\x07"], "unsupported", "unsupported"],
+    ["0.51.1", "linux", ["\x1b]720\x07", "\x1b]720;3\x07"], "unsupported", "unsupported"],
+    ["0.51.1", "linux", [], "unsupported", "unsupported"],
+    ["0.51.2", "linux", ["\x1b]720\x07"], "unsupported", "unsupported"],
+    ["0.51.1", "macos", ["\x1b]720\x07"], "unsupported", "unsupported"],
+    ["0.51.1", "linux", ["\x1b]720\x07"], "supported", "supported"],
+  ] as const)("reads retained OSC 720 for %s %s with %j and %s as %s", (version, os, writes, status, grade) => {
+    const featureId = "extensions.osc720-scroll-up"
+    const ids = [featureId, "beta", "gamma"]
+    const manifest = { ...currentSuite, catalogIds: ids, probes: { ...currentSuite.probes, term: ids } }
+    const run = current()
+    const attempt = { scope: "probe" as const, startedAt: "2026-10-05T00:00:00.000Z" }
+    const reason = "Measured viewport and wheel control"
+    run.rawReplies[featureId] = JSON.stringify({ writes })
+    run.assertions = [
+      {
+        featureId,
+        kind: status === "supported" ? "positive" : "negative",
+        assertionType: "buffer_state",
+        rawReplyRef: featureId,
+        expected: '{"top":3}',
+        observed: status === "supported" ? '{"top":3}' : '{"top":0}',
+      },
+    ]
+    run.results[0] = {
+      featureId,
+      status,
+      assertionType: "buffer_state",
+      rawReplyRef: featureId,
+      reason,
+      attempt,
+      tests: [{ id: "criterion", status, attempt, assertionRefs: [0] }],
+    }
+    const raw = JSON.stringify({ ...run, subject: { ...run.subject, version, os } })
+    const loaded = parseRun("stored-osc720.json", raw, ids, new Map([[manifest.probeHash, manifest]]))
+    expect(loaded.results?.[0]).toMatchObject({
+      status: grade,
+      reason,
+      attempt,
+      rawReplyRef: featureId,
+      tests: [{ status: grade, attempt, assertionRefs: grade === "probe-todo" ? [] : [0] }],
+    })
+    expect(loaded.assertions).toEqual(run.assertions)
+    expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
+  })
   it("requires complete catalogue results and accepts a collected run without a seal", () => {
     const parseCurrent = (value: object) =>
       parseRun("current.json", JSON.stringify(value), catalog, new Map([[suite.probeHash, currentSuite]]))

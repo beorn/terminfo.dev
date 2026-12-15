@@ -1300,6 +1300,51 @@ function readStoredAppObserverGap(
   return result
 }
 
+const STORED_BARE_OSC720_SUBJECTS = new Set([
+  "term/ghostty/1.4.0",
+  "term/kitty/0.51.1",
+  "term/wezterm/0-unstable-2026-11-20",
+  "mux/herdr/0.9.5",
+  "mux/tmux/3.8",
+  "mux/zellij/0.46.0",
+])
+
+/** Retain the measured trace and reopen the result until the counted command is measured (#44175). */
+function readStoredBareOsc720Negative(
+  result: ProbeResult,
+  subject: ProbeSubject,
+  rawReplies: Record<string, string>,
+  path: string,
+): ProbeResult {
+  if (
+    result.featureId !== "extensions.osc720-scroll-up" ||
+    result.status !== "unsupported" ||
+    subject.os !== "linux" ||
+    !STORED_BARE_OSC720_SUBJECTS.has(`${subject.kind}/${subject.id}/${subject.version}`)
+  ) {
+    return result
+  }
+  const raw = result.rawReplyRef ? rawReplies[result.rawReplyRef] : undefined
+  if (raw === undefined || !/^[\t\n\r ]*\{/.test(raw)) return result
+  const trace = parseJsonStrict(`${path}: ${result.featureId}`, raw)
+  if (
+    !object(trace) ||
+    !Array.isArray(trace.writes) ||
+    !trace.writes.includes("\x1b]720\x07") ||
+    trace.writes.some((write) => typeof write === "string" && write.startsWith("\x1b]720;"))
+  ) {
+    return result
+  }
+  return {
+    ...result,
+    status: "probe-todo",
+    criterionBranch: "osc720-bare-sequence-stored",
+    tests: result.tests.map((test) =>
+      test.status === "unsupported" ? { ...test, status: "probe-todo", assertionRefs: [] } : test,
+    ),
+  }
+}
+
 /** Decode historical wire words without rewriting the retained run document. */
 export function storedProbeStatus(value: unknown): unknown {
   return value === "test-todo" ? "probe-todo" : value === "test-failure" ? "probe-invalid" : value
@@ -1985,7 +2030,9 @@ export function parseRun(
     sha256,
     schemaVersion: raw.schemaVersion,
     source: parseCurrentSource(raw.source, path),
-    results,
+    results: results.map((result) =>
+      readStoredBareOsc720Negative(result, subject, raw.rawReplies as Record<string, string>, path),
+    ),
     catalogIds: [...expected],
     ...(manifest.catalogEntrySha256 && { catalogEntrySha256: manifest.catalogEntrySha256 }),
     ...(manifest.probeExecution && { probeExecution: manifest.probeExecution }),
