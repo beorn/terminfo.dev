@@ -448,6 +448,15 @@ await_owned_daemon() {
   return 2
 }
 
+# Zellij's sixel transport can only be observed through an outer terminal that renders sixel.
+validate_mux_outer() {
+  local target=$1 mux=$2
+  case "$target:$mux" in
+    *:|kitty:*|wezterm:zellij) return 0 ;;
+    *) echo "Owned Linux mux outer must be Kitty, or WezTerm for Zellij; got $target for $mux" >&2; return 2 ;;
+  esac
+}
+
 # A mux profile is a documented user option of the multiplexer, measured as a context supplement (#33151, @cto
 # 918fccd1 rule 2). Prints the subject.config the run records for MUX and PROFILE: the default is the empty-config
 # path every default mux run records; Screen truecolor names exactly what its config file says. Any other pair is
@@ -943,7 +952,9 @@ EOF
         echo "Zellij process tree 8 s after the server socket appeared:"
         for stat in /proc/[0-9]*/stat; do
           pid=${stat#/proc/}; pid=${pid%/stat}
-          printf '%s ppid=%s [%s]\n' "$pid" "$(awk '{print $4}' "$stat")" "$(tr '\0' ' ' < "/proc/$pid/cmdline")"
+          IFS= read -r process_stat < "$stat" || continue
+          read -ra fields <<< "${process_stat##*) }"
+          printf '%s ppid=%s [%s]\n' "$pid" "${fields[1]:-}" "$(tr '\0' ' ' < "/proc/$pid/cmdline")"
         done 2>/dev/null
       ) >>"$mux_output/mux-server.log" 2>>"$mux_output/mux-server.log" &
       mux_watcher=$!
@@ -1467,7 +1478,7 @@ if [[ "${1:-}" == "--inside" ]]; then
   export TERMINFO_CLIPBOARD_FIXTURE_RECEIPT=/out/clipboard-fixture.json
   collector_command=(bun --no-env-file "$TERMINFO_RUNNER" test --serve)
   if [[ -n "${TERMINFO_MUX_KIND:-}" ]]; then
-    [[ "$target_id" == kitty ]] || { echo "Owned Linux mux outer must be Kitty" >&2; exit 2; }
+    validate_mux_outer "$target_id" "$TERMINFO_MUX_KIND" || exit 2
     case "$TERMINFO_MUX_KIND" in tmux|screen|herdr|zellij) ;; *) echo "Unknown owned multiplexer: $TERMINFO_MUX_KIND" >&2; exit 2 ;; esac
     export TERMINFO_OUTER_COLOUR_RECORD=/out/outer-colour-record.json
     collector_command=(bash "$runner_dir/linux-container-run.sh" --mux-shell /out)
@@ -1628,7 +1639,10 @@ if [[ "${1:-}" == "--inside" ]]; then
       zellij)
         read -r mux_socket < /out/mux-socket.txt
         "$mux_executable" --version > /out/mux-version.txt
-        mux_version=$(sed -nE 's/^zellij ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' /out/mux-version.txt)
+        mux_version=
+        if [[ $(< /out/mux-version.txt) =~ ^zellij\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          mux_version=${BASH_REMATCH[1]}
+        fi
         ;;
     esac
     [[ -n "$mux_version" ]] || { echo "Owned mux executable did not report its version" >&2; exit 2; }
@@ -1880,7 +1894,7 @@ while [[ "$#" -gt 0 ]]; do
   esac
 done
 [[ -n "$target_id" && -n "$clipboard_profile" && -n "$output_parent" ]] || usage
-[[ -z "$mux_kind" || "$target_id" == kitty ]] || { echo "Owned Linux mux outer must be Kitty" >&2; exit 2; }
+validate_mux_outer "$target_id" "$mux_kind" || exit 2
 mux_profile_config "$mux_kind" "$mux_profile" >/dev/null || exit 2
 case "$target_id" in
   kitty|xterm|ghostty|wezterm|alacritty) ;;

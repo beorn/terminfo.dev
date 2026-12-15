@@ -1513,6 +1513,20 @@ describe("xterm paste route launch arguments", () => {
 })
 
 describe("private finite launch arguments", () => {
+  it.each([
+    ["zellij", "wezterm has only the default preset"],
+    ["tmux", "got wezterm for tmux"],
+  ])("validates WezTerm as the outer for %s before image work", (mux, message) => {
+    const result = spawnSync(
+      "bash",
+      [launcher, "--target", "wezterm", "--preset", "baseline", "--clipboard-profile", "default", "--mux", mux, dir],
+      { encoding: "utf8" },
+    )
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain(message)
+    expect(readdirSync(dir)).toEqual([])
+  })
+
   it("refuses an unknown flag before preparing or building", () => {
     const result = spawnSync(
       "bash",
