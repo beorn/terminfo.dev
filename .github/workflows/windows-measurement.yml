@@ -90,7 +90,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - name: Build and retain the current collector
         run: |
@@ -116,8 +116,8 @@ jobs:
               ARCHIVE="$RUNNER_TEMP/$APP_ID.zip"
               APP="$RUNNER_TEMP/$APP_ID"
               if [[ "$APP_ID" == vscode ]]; then
-                VERSION=1.148.0
-                EXPECTED_SHA=56ee0e1f9bd36c55c84bfc435971c9a95802a80197f7cc13c009bf686187abc7
+                VERSION=1.151.0
+                EXPECTED_SHA=ecb55cc9a429bb3330731731471398aca60a108f6d60384513ba88f50b3b062e
                 URL="https://update.code.visualstudio.com/${VERSION}/win32-x64-archive/stable"
                 EXE=Code.exe
               elif [[ "$APP_ID" == tabby ]]; then
@@ -155,13 +155,21 @@ jobs:
                 '{version:$version,url:$url,sha256:$sha256,executable:$executable}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-archive.json"
               ;;
             windows-terminal)
+              WT_VERSION=1.25.3131.0
+              WT_EXPECTED_SHA=273d6f1502eca1b5bd95c43f5d4d7ec72cc503df340102f8659717e5bead3437
+              WT_URL="https://github.com/microsoft/terminal/releases/download/v${WT_VERSION}/Microsoft.WindowsTerminal_${WT_VERSION}_x64.zip"
               WT_DIR="$RUNNER_TEMP/windows-terminal"
               WT_ZIP="$RUNNER_TEMP/measurement-artifacts/wt.zip"
               if [ -e "$WT_DIR" ]; then
                 echo "Target directory $WT_DIR already exists; refusing reuse" >&2
                 exit 1
               fi
-              curl -L -s -f "https://github.com/microsoft/terminal/releases/download/v1.21.2361.0/Microsoft.WindowsTerminal_1.21.2361.0_x64.zip" -o "$WT_ZIP"
+              curl --fail --silent --show-error --location "$WT_URL" --output "$WT_ZIP"
+              WT_ACTUAL_SHA="$(sha256_file "$WT_ZIP")"
+              if [ "$WT_ACTUAL_SHA" != "$WT_EXPECTED_SHA" ]; then
+                echo "Windows Terminal ${WT_VERSION} archive SHA256 was $WT_ACTUAL_SHA; expected $WT_EXPECTED_SHA" >&2
+                exit 1
+              fi
               powershell -NoProfile -Command "Expand-Archive -Path '$WT_ZIP' -DestinationPath '$RUNNER_TEMP/wt_unpacked' -Force"
               mkdir -p "$WT_DIR"
               cp -r "$RUNNER_TEMP"/wt_unpacked/terminal-*/* "$WT_DIR/"

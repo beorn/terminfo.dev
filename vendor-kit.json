@@ -1,7 +1,7 @@
 {
   "modules": ["release", "format-check", "oxfmt", "links", "source-siblings"],
   "vars": {
-    "bunVersion": "1.4.2",
+    "bunVersion": "1.4.5",
     "testCommand": "bun run validate",
     "buildStep": "",
     "linksCronMinute": "40",

@@ -26,10 +26,11 @@
         # Yrd requires Bun 1.4.2 or later for transferring extra file descriptors
         # to subprocesses; 1.4.3 adds `bun check`, the built-in type checker
         # (28592); 1.4.4 fixes the macOS Bun.spawn terminal hang (oven-sh/bun
-        # #42171, #30737). Pin the official archives here so every devshell uses
+        # #42171, #30737); 1.4.5 is the current patch release. Pin the official
+        # archives here so every devshell uses
         # the declared runtime instead of an undeclared user-profile Bun
         # shadowing the flake (@hh/tooling/22388).
-        safeBunVersion = "1.4.4";
+        safeBunVersion = "1.4.5";
         safeBunSource =
           asset: hash:
           pkgs.fetchurl {
@@ -38,13 +39,13 @@
           };
         safeBunSources = {
           "aarch64-darwin" =
-            safeBunSource "bun-darwin-aarch64" "sha256-wkDX8My5DCY6hJ/NsJt+5iYw2SE0jtaq/ahrnVd7xRA=";
+            safeBunSource "bun-darwin-aarch64" "sha256-tda8LhPK8U5XyJZh6J79Bz/xYWW0G/5DiCYWQQYJzRA=";
           "aarch64-linux" =
-            safeBunSource "bun-linux-aarch64" "sha256-uqa7NvUdblhWHgK76oJQOKnfRU9nPW13bou/hvjHhQ4=";
+            safeBunSource "bun-linux-aarch64" "sha256-GGVqO/DqVkH1eWrkITt1JVV5pwoP3tLzN5M3hVaM34Q=";
           "x86_64-darwin" =
-            safeBunSource "bun-darwin-x64-baseline" "sha256-1KFVrfv9CRVes7oFyeOlRPOSl9emhhbTx3WfZ6tcR9w=";
+            safeBunSource "bun-darwin-x64-baseline" "sha256-+wEhc5p+gOdRG2v+TSEWQitIuhigE6yt7wxCU0jpWJE=";
           "x86_64-linux" =
-            safeBunSource "bun-linux-x64" "sha256-v4zL+ysLgBWeD5ptFcVTF63YB3U028YTCj7bUvzLOVw=";
+            safeBunSource "bun-linux-x64" "sha256-lFWbO1KJlaSUUvnyQEzsdPLv19BuCgAKjNIUsCw2Zus=";
         };
         # Patchelf 0.18/0.19 corrupt this official Bun ELF; 0.15.2 preserves
         # its dynamic layout with the same loader and C++ RPATH (#29502).
@@ -266,6 +267,17 @@
             hash = "sha256-lByY/+zcpL/0u9HNbwj70YlnNTr/xGUhBAqZna+9OaI=";
           };
         });
+        xtermCurrent =
+          let
+            version = "414";
+          in
+          pkgs.xterm.overrideAttrs {
+            inherit version;
+            src = pkgs.fetchurl {
+              url = "https://invisible-island.net/archives/xterm/xterm-${version}.tgz";
+              hash = "sha256-HFGzH6BeB8xNnxjXKxzrXLe+u2V1EY+Z5v4lOUZ60rQ=";
+            };
+          };
         # #38759: herdr as a measured mux context. Upstream publishes a static-pie Linux binary per release and
         # nixpkgs has no herdr, so the release asset is pinned by hash. Independent of the fleet's own herdr (0.9.1).
         herdrCurrent = pkgs.stdenvNoCC.mkDerivation {
@@ -329,7 +341,7 @@
               xprop
               dbus
               scrot
-              xterm # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
+              xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ];
           in
           if system != "x86_64-linux" then
@@ -483,7 +495,7 @@
               xprop
               dbus
               scrot
-              xterm # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
+              xtermCurrent # The owned focus helper (#33305) runs as a second X client; every image needs it, not only the xterm one.
             ] ++ [ pkgs.jetbrains-mono pkgs.harfbuzz.dev ];
           in
           if system != "x86_64-linux" then
@@ -562,7 +574,7 @@
         packages."xterm-visual-default-image" = mkVisualImage {
           targetId = "xterm";
           preset = "default";
-          targetPackage = pkgs.xterm;
+          targetPackage = xtermCurrent;
           binaryName = "xterm";
         };
         packages."ghostty-visual-default-image" = mkVisualImage {

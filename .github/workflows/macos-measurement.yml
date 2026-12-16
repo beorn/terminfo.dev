@@ -73,7 +73,7 @@ jobs:
       # 34672: one source for Warp's release, read by the DMG download and by the collect step's subject
       # export. Warp.app's plist says 0.2026.10.14.08.27.01 while the measured release is this channel
       # string, and capture-writer refuses an intended version that differs from the measured one.
-      WARP_STABLE_VERSION: v0.2026.11.18.08.17.stable_05
+      WARP_STABLE_VERSION: v0.2026.12.09.08.19.stable_01
       # #34899 (@cto REVISE 1): one Warp run leaves the sticky command header at stock so the frame can carry the
       # block chrome the prompt-mark criterion reads. Every other run keeps the header off; the Warp setup record
       # states which mode ran, its prior value and type, and the receipt's launch deviation names it.
@@ -154,7 +154,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - name: Build and retain the current collector
         run: |
@@ -204,8 +204,20 @@ jobs:
                 exit 1
               fi
               ;;
-            ghostty) brew install --cask ghostty ;;
-            wezterm) brew install --cask wezterm ;;
+            wezterm)
+              version=20240203-110809-5046fc22
+              url="https://github.com/wezterm/wezterm/releases/download/${version}/WezTerm-macos-${version}.zip"
+              expected_sha256=e77388cad55f2e9da95a220a89206a6c58f865874a629b7c3ea3c162f5692224
+              installer="$RUNNER_TEMP/measurement-artifacts/WezTerm-macos-${version}.zip"
+              curl --location --fail --silent --show-error "$url" --output "$installer"
+              actual_sha256="$(shasum -a 256 "$installer" | awk '{print $1}')"
+              if [ "$actual_sha256" != "$expected_sha256" ]; then
+                echo "WezTerm installer checksum mismatch: expected $expected_sha256, actual $actual_sha256" >&2
+                exit 1
+              fi
+              ditto -x -k "$installer" "$RUNNER_TEMP/wezterm-installer"
+              ditto "$RUNNER_TEMP/wezterm-installer/WezTerm-macos-${version}/WezTerm.app" "$APP_BUNDLE"
+              ;;
             cursor|com.microsoft.VSCode)
               bun --eval "$(cat <<'HOSTED_EDITOR_INSTALL'
           const { createHash } = require("node:crypto");
@@ -217,8 +229,8 @@ jobs:
               x64: ["https://downloads.cursor.com/production/0925c4b8226c56947c43f0b555fb98e187a7e029/darwin/x64/Cursor-darwin-x64.zip", "74ed9166ac008bce19cb5feb5e7eda8db4df9374f0e21d0f4d7ce9c9c423f104"]
             },
             "com.microsoft.VSCode": {
-              arm64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/8a14f0cc1b08d531eb83255ea3764ae22aa932b5/VSCode-darwin-arm64.zip", "149d944feb599b076b48406b174e1c3cd1d510e9d673854777a20a6f4116a59a"],
-              x64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/8a14f0cc1b08d531eb83255ea3764ae22aa932b5/VSCode-darwin.zip", "a91677b96c1a73de366f54cb4a497c8095459e07e95457ffab985820f93fb298"]
+              arm64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin-arm64.zip", "8c989517a3b48e8e76e27265c82bfe37b4817919aa67d6303aa5a0e7531a6624"],
+              x64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin.zip", "26ef6851ce3059962830f876eb754a768a588c423e4c33ef89e20e842d25e027"]
             }
           };
           const selected = artifacts[app]?.[process.arch];
@@ -240,19 +252,20 @@ jobs:
           )"
               cp "$RUNNER_TEMP/editor-installer.zip" "$RUNNER_TEMP/measurement-artifacts/editor-installer.zip"
               ;;
-            alacritty|warp|cmux)
+            alacritty|ghostty|warp|cmux)
               bun --eval "$(cat <<'HOSTED_DMG_INSTALL'
           const { createHash } = require("node:crypto");
           const { writeFileSync, copyFileSync } = require("node:fs");
           const app = process.env.APP_ID;
-          const name = app === "warp" ? "Warp" : app === "cmux" ? "cmux" : "Alacritty";
           const warpVersion = process.env.WARP_STABLE_VERSION ?? "";
           if (app === "warp" && warpVersion === "") throw new Error("Warp channel version is empty (WARP_STABLE_VERSION)");
-          const url = app === "warp"
-            ? "https://releases.warp.dev/stable/" + warpVersion + "/Warp.dmg"
-            : app === "cmux"
-              ? "https://github.com/manaflow-ai/cmux/releases/download/v0.65.2.2/cmux-macos.dmg"
-              : "https://github.com/alacritty/alacritty/releases/download/v0.17.0/Alacritty-v0.17.0.dmg";
+          const artifacts = {
+            alacritty: ["Alacritty", "https://github.com/alacritty/alacritty/releases/download/v0.17.0/Alacritty-v0.17.0.dmg"],
+            ghostty: ["Ghostty", "https://release.files.ghostty.org/1.4.0/Ghostty.dmg", "3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8"],
+            warp: ["Warp", "https://releases.warp.dev/stable/" + warpVersion + "/Warp.dmg", "727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94"],
+            cmux: ["cmux", "https://github.com/manaflow-ai/cmux/releases/download/v0.65.2.2/cmux-macos.dmg", "18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f"]
+          };
+          const [name, url, expectedSha256] = artifacts[app];
           const installer = process.env.RUNNER_TEMP + "/" + name + ".dmg";
           const mountpoint = "/Volumes/" + name;
           async function run(argv) {
@@ -261,10 +274,7 @@ jobs:
             if (status !== 0) throw new Error(argv[0] + " exited " + status);
           }
           await run(["curl", "--location", "--fail", "--silent", "--show-error", url, "--output", installer]);
-          if (app === "warp" || app === "cmux") {
-            const expectedSha256 = app === "warp"
-              ? "56c7caf4137c41adad30229601aaacd26a19b5a6cee59f82b5ef38381fa41883"
-              : "18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f";
+          if (expectedSha256 !== undefined) {
             const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
             const out = process.env.RUNNER_TEMP + "/measurement-artifacts";
             writeFileSync(out + "/" + app + "-installer.json", JSON.stringify({ app, url, expectedSha256, actualSha256 }));

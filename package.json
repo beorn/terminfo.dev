@@ -63,7 +63,7 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "verifyPublishable": {
     "build": "bun run validate && bun run --cwd packages/probe-defs build && bun run --cwd packages/terminfo.dev build"
   }

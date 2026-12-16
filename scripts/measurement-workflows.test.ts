@@ -1195,18 +1195,19 @@ test("the hosted terminal-app arm hands the collector command path to its child"
   }
 })
 
-// The actual shared DMG caller must verify Warp before mount/copy, without changing Alacritty's operation.
+// The shared DMG caller verifies pinned archives before mounting them and preserves the Alacritty launch.
 test("shared hosted DMG caller rejects altered pinned bytes before install and preserves Alacritty arguments", async () => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const source = workflow.split("<<'HOSTED_DMG_INSTALL'\n")[1]?.split("\n          HOSTED_DMG_INSTALL")[0]
   expect(source, "the production shared DMG caller exists").toBeDefined()
-  const bytes = new TextEncoder().encode("altered Warp DMG")
+  const warpVersion = "v0.2026.12.09.08.19.stable_01"
+  const bytes = new TextEncoder().encode("altered DMG")
   const actual = createHash("sha256").update(bytes).digest("hex")
   const launched: string[][] = []
   const retained = new Map<string, string>()
   const run = (app: string) =>
     runInNewContext(`(async () => {${source}\n})()`, {
-      process: { env: { APP_ID: app, RUNNER_TEMP: "/runner", WARP_STABLE_VERSION: "v0.2026.11.18.08.17.stable_05" } },
+      process: { env: { APP_ID: app, RUNNER_TEMP: "/runner", WARP_STABLE_VERSION: warpVersion } },
       Bun: {
         spawn: (argv: string[]) => {
           launched.push(argv)
@@ -1229,7 +1230,8 @@ test("shared hosted DMG caller rejects altered pinned bytes before install and p
       },
     })
   for (const [app, expectedSha256] of [
-    ["warp", "56c7caf4137c41adad30229601aaacd26a19b5a6cee59f82b5ef38381fa41883"],
+    ["warp", "727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94"],
+    ["ghostty", "3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8"],
     ["cmux", "18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f"],
   ]) {
     await expect(run(app!)).rejects.toThrow(`expected ${expectedSha256}, actual ${actual}`)
@@ -1242,7 +1244,7 @@ test("shared hosted DMG caller rejects altered pinned bytes before install and p
         "--fail",
         "--silent",
         "--show-error",
-        "https://releases.warp.dev/stable/v0.2026.11.18.08.17.stable_05/Warp.dmg",
+        `https://releases.warp.dev/stable/${warpVersion}/Warp.dmg`,
         "--output",
         "/runner/Warp.dmg",
       ])
