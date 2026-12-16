@@ -16,6 +16,7 @@ import { collectBatch } from "./headless-batch.ts"
 const id = "modes.altscreen-1047"
 const TEXT_GONE = "text written to the alternate screen was gone after leaving and re-entering it with mode 47"
 const PRIMARY_SHOWN = "CSI ? 47 h left the primary screen visible"
+const SEPARATE_BUFFERS = "modes 47 and 1047 showed different alternate screens"
 
 const probe = ALL_PROBES.find((one) => one.id === id)
 if (!probe?.lib) throw new Error(`missing ${id} library probe`)
@@ -55,6 +56,15 @@ function status(batch: Awaited<ReturnType<typeof collectBatch>>) {
 test("a scripted library that keeps text and clears on the 1047 exit reads Supported", () => {
   const result = grade()
   expect(result.observation?.outcome, JSON.stringify(result)).toBe("supported")
+})
+
+// #45532 case 4b (@cto 8c2560c8): text written under 1047 must be visible through mode 47 before the exit read.
+// The shared-screen fixture above earns Supported; this one keeps 47 on its own buffer and must not.
+test("a scripted library that keeps 47 and 1047 on different buffers reads To do, never Supported", () => {
+  const result = probe.lib!(libProbeSource(createSemanticSurface({ mutations: ["altscreen-47-separate"] })))
+  expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
+  expect(result.observation?.outcome, JSON.stringify(result)).not.toBe("supported")
+  expect(result.note, JSON.stringify(result)).toContain(SEPARATE_BUFFERS)
 })
 
 test("a scripted library that keeps text and does not clear on the 1047 exit reads Unsupported", () => {

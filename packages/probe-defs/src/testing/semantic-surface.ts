@@ -539,6 +539,9 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
   let autoWrap = !mutations.has("decawm-noop")
   let reverseWrap = false
   let altScreen = false
+  // #45532 case 4b: a library that keeps mode 47 on its own alternate buffer instead of the one 1047 uses.
+  let alt47Screen = false
+  let alt47Grid: SurfaceCell[][] = []
   let savedGrid: SurfaceCell[][] | null = null
   let altGrid: SurfaceCell[][] = []
   let savedCursor: readonly [number, number] = [0, 0]
@@ -576,6 +579,7 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     cols = initialCols
     grid = Array.from({ length: rows }, blankRow)
     altGrid = Array.from({ length: rows }, blankRow)
+    alt47Grid = Array.from({ length: rows }, blankRow)
     cursorX = 0
     cursorY = 0
     cursorVisible = true
@@ -1277,6 +1281,24 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
   }
 
   const toggleAltScreen = (modeNum: 47 | 1047 | 1049, entering: boolean): void => {
+    if (modeNum === 47 && mutations.has("altscreen-47-separate")) {
+      // 4b fixture: 47 keeps its own buffer, so text written under 1047 is not visible through it.
+      if (entering && !alt47Screen) {
+        if (alt47Grid.length === 0) alt47Grid = Array.from({ length: rows }, blankRow)
+        savedGrid = grid
+        grid = alt47Grid
+        alt47Screen = true
+        return
+      }
+      if (!entering && alt47Screen) {
+        alt47Grid = grid
+        if (!savedGrid) throw new Error("semantic-surface: 47l with no saved grid")
+        grid = savedGrid
+        savedGrid = null
+        alt47Screen = false
+        return
+      }
+    }
     if (
       (modeNum === 1049 && mutations.has("altscreen-noop")) ||
       (modeNum === 1049 && !entering && mutations.has("altscreen-exit-noop")) ||
@@ -1303,9 +1325,7 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     if (!entering && altScreen) {
       if (!savedGrid) throw new Error(`semantic-surface: ${modeNum}l with no saved grid`)
       altGrid =
-        modeNum === 1047 && !mutations.has("altscreen-1047-exit-noop")
-          ? Array.from({ length: rows }, blankRow)
-          : grid
+        modeNum === 1047 && !mutations.has("altscreen-1047-exit-noop") ? Array.from({ length: rows }, blankRow) : grid
       grid = savedGrid
       savedGrid = null
       if (modeNum === 1049) {
