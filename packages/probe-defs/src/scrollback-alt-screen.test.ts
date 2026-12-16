@@ -179,8 +179,8 @@ test("the same reader without that declaration stays To do at K0 = 0", () => {
 })
 
 /** The app arm over the same terminal model: `write` stands in for `feed`, and the captures carry what it is given. */
-function termLibrary(digest: (role: string) => string | undefined): TermProbeSource {
-  const source = library("separate")
+function termLibrary(digest: (role: string) => string | undefined, mode: Mode = "separate"): TermProbeSource {
+  const source = library(mode)
   return {
     rows: 24,
     cols: 80,
@@ -204,6 +204,14 @@ test("the app arm reads To do when a capture carries no region digest, never Sup
   expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
   expect(result.note, JSON.stringify(result)).toContain("no region digest")
   expect(result.observation?.outcome).not.toBe("supported")
+})
+
+// @cpo/term c0bda347: a history that grew by M is Unsupported on the count alone, so a missing frame must not
+// turn it into "history stayed put".
+test("the app arm reads Unsupported for a grown history even when no capture carries a digest", async () => {
+  const result = await probe.term!(termLibrary(() => undefined, "shared"))
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("unsupported")
+  expect(result.note, JSON.stringify(result)).toContain("shares the primary scrollback")
 })
 
 test("a run with no history reader reads To do, never Supported, and says so", async () => {

@@ -292,6 +292,8 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     }
     return altScreenDecision({ ...state, k0, m }, { k0, k1 })
   }
+  // A count that grew is Unsupported on the count alone, so no frame is needed for it (@cpo/term c0bda347).
+  if (k1 !== k0) return altScreenDecision({ ...state, k0, m }, { k0, k1 })
   const beforeDigest = before.regionDigest
   const afterDigest = afterFrame.regionDigest
   if (beforeDigest === undefined || afterDigest === undefined) {
@@ -307,7 +309,6 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     )
   }
   const primaryBack = beforeDigest === afterDigest
-  if (k1 !== k0) return altScreenDecision({ ...state, k0, m }, { k0, k1, primaryBack })
   ctx.write("\x1b[999;1H")
   ctx.write("\r\n")
   const capacity = await fenced("the extra primary line")
