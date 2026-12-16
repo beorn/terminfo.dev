@@ -150,6 +150,8 @@ export interface CellTraceExpectation {
   schemaVersion: number
   runId: string
   runSha256: string
+  /** Where the document lives, so a refusal names the file it read (#45464). */
+  path?: string
   featureId: string
   expectedSha256?: string
   actualSha256?: string
@@ -577,6 +579,13 @@ export function readCellTrace(parsed: unknown, expectation: CellTraceExpectation
     !isRecord(featureResults)
   ) {
     throw new Error("Trace document identity or structure does not match this result")
+  }
+  // #45464 (@cto b61d1222 finding 2): a time the reader cannot parse is refused here, by name, rather than
+  // served as undated evidence or quietly skipped by a rule that orders runs by measuredAt.
+  if (Number.isNaN(Date.parse(parsed.measuredAt))) {
+    throw new Error(
+      `Trace document ${expectation.path ?? `for run ${expectation.runId}`} records an unparsable measuredAt ${JSON.stringify(parsed.measuredAt)}`,
+    )
   }
   const currentRuleCheck = readIdentityRuleCheck(parsed.identity.currentRuleCheck)
   if (currentRuleCheck === null) throw new Error("Trace document identity or structure does not match this result")

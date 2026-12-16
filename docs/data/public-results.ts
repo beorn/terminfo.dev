@@ -119,6 +119,7 @@ function traceReceipt(
       schemaVersion,
       runId: trace.document.runId,
       runSha256: trace.document.runSha256,
+      path: trace.url,
       featureId,
       expectedSha256: trace.sha256,
       actualSha256,

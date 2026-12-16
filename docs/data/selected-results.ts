@@ -1295,6 +1295,46 @@ function composeContextSummaries(
         measuredAt: prior.run.measuredAt,
       }
     }
+    /**
+     * #45464 (@cpo/term b8cdd3cc, @cto e5d7caad): inside one context a newer attempt that did not decide the row
+     * leaves a standing decided result alone while it runs the SAME TEST. Per test, not per suite (@cpo/term
+     * be17315d): the same catalogue criterion for this row (entry hashes, as tightenedSupersedes reads them) and
+     * the same probe code — the run-wide probe hash, or else the per-row module-graph closure both runs record with
+     * one closureVersion and one value (that closure covers the defining file and its probe-defs imports). A run
+     * that lacks the record leaves the sameness unknown, and unknown is not sameness: the newer attempt withdraws
+     * the older result. A newer probe-invalid is evidence against the row and still displaces the result.
+     */
+    const keepsDecidedAgainstOpen = (
+      prior: SelectedContextCell | undefined,
+      run: ProjectionRun,
+      result: ProbeResult,
+    ): boolean => {
+      if (!prior) return false
+      const priorStatus = prior.featureResult?.status ?? prior.result.status
+      if (!decided.has(priorStatus)) return false
+      if (result.status === "probe-invalid" || decided.has(result.status)) return false
+      if (prior.run.subject.version !== run.subject.version) return false
+      if (Date.parse(run.measuredAt) <= Date.parse(prior.run.measuredAt)) return false
+      // Another method is more evidence for the row, not a withdrawal of this one: only the same method may be held.
+      const methodOf = (owner: ProjectionRun, probe: ProbeResult): ProbeMethod | null => {
+        const classification = classifyResultMethod(probe, owner.subject, owner.assertions)
+        return classification.kind === "method" ? classification.method : null
+      }
+      if (methodOf(prior.run, prior.result) !== methodOf(run, result)) return false
+      if (!entryHashes) return false
+      const before = prior.run.probeHash
+        ? entryHashes(prior.run.probeHash, prior.run.runId)?.[result.featureId]
+        : undefined
+      const after = run.probeHash ? entryHashes(run.probeHash, run.runId)?.[result.featureId] : undefined
+      // A criterion this row's suites cannot compare is not a proven change; the older result is not held on a guess.
+      if (!before || !after || before !== after) return false
+      if (prior.run.probeHash && prior.run.probeHash === run.probeHash) return true
+      const priorDigest = prior.run.probeDigests?.get(result.featureId)
+      const runDigest = run.probeDigests?.get(result.featureId)
+      if (priorDigest?.closure === undefined || runDigest?.closure === undefined) return false
+      if ((priorDigest.closureVersion ?? 1) !== (runDigest.closureVersion ?? 1)) return false
+      return priorDigest.closure === runDigest.closure
+    }
     const remember = (run: ProjectionRun, result: ProbeResult): void => {
       const classification = classifyResultMethod(result, run.subject, run.assertions)
       const method = classification.kind === "method" ? classification.method : null
@@ -1397,6 +1437,7 @@ function composeContextSummaries(
         const result = emitted.get(id)
         if (!result || attempt?.startedAt === undefined) noOutputIds.push(id)
         else if (keptDecidedCell(run, result)) continue
+        else if (keepsDecidedAgainstOpen(cells[result.featureId], run, result)) continue
         else {
           const history = priorDecisionOf(run, result)
           remember(run, result)
@@ -1729,9 +1770,12 @@ const PUBLISHED_CONTENT_DIR = resolve(import.meta.dirname, "..", "..", "content"
  * exists it must move at least one stored row; once every such run is re-measured it moves none, and this fails the
  * build so the rule is deleted with this check rather than left to linger.
  */
-export function assertRecognizedNotTestedRuleLive(runs: readonly { results: readonly { criterionBranch?: string }[] }[]): number {
+export function assertRecognizedNotTestedRuleLive(
+  runs: readonly { results: readonly { criterionBranch?: string }[] }[],
+): number {
   const moved = runs.reduce(
-    (count, run) => count + run.results.filter((result) => result.criterionBranch === RECOGNIZED_NOT_TESTED_STORED_BRANCH).length,
+    (count, run) =>
+      count + run.results.filter((result) => result.criterionBranch === RECOGNIZED_NOT_TESTED_STORED_BRANCH).length,
     0,
   )
   if (moved === 0 && runs.length > 0) {

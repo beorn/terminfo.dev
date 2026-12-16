@@ -17,6 +17,16 @@
  * unchanged. Released app URLs stay unchanged. The legacy key's OS order is Linux, macOS, Windows,
  * other OS lexical, missing OS last; measurement dates never choose that key's OS (@cto ad37642d).
  *
+ * ONE CONTEXT FIRST (#45464, @cpo/term b8cdd3cc, @cto e5d7caad). Before any join, a context's own newer attempt
+ * meets its older decided result by the same three-way test, and the four outcomes are fixed:
+ * 1. same test, the newer attempt is To do or could-not-measure: the older decided result stands;
+ * 2. same test, the newer attempt is probe-invalid: it is evidence against the row, so the row reads To do;
+ * 3. changed test, and the newer attempt tried the row: the older result no longer counts, whatever that attempt said;
+ * 4. changed test, and no later attempt tried the row: the older result stands, carrying its changed/unknown mark.
+ * "Same test" is the same catalogue criterion and the same probe code. selected-results.ts holds 1 and 4 where it
+ * composes a context (`keepsDecidedAgainstOpen`, `keptDecidedCell`, `tightenedSupersedes`); this file holds the join
+ * across contexts described next, and rule (b) below is the same "newer evidence against wins" idea across contexts.
+ *
  * Inside a joined row: each context already holds its newest observation (the projection's rule, where
  * could-not-measure never replaces decided). Across contexts, one decided grade wins over the others'
  * could-not-measure, unless a NEWER joined run of the same app version tried the row and got probe-invalid: then the

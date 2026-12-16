@@ -129,16 +129,22 @@ export function definingFile(
   return { path: `${PROBE_DEFS}/${file}` }
 }
 
-const IMPORT = /(?:from|import)\s*\(?\s*"(\.[^"]+)"/g
+const IMPORT = /(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g
 
 /** Every relative module `text` imports, re-exports, or reaches through an inline dynamic import. */
 function importedModules(text: string): string[] {
   return [...text.matchAll(IMPORT)].map((match) => match[1] ?? "")
 }
 
-/** The probe-defs module `from` reaches with `specifier`, or null when the specifier leaves the probe-defs modules. */
-function probeDefsModule(from: string, specifier: string): string | null {
-  if (!specifier.startsWith("./") || !specifier.endsWith(".ts")) return null
+/**
+ * The probe-defs module `from` reaches with `specifier`, null when the specifier is not relative, or a refusal when
+ * it is relative and the walker cannot follow it (#45464, @cto b61d1222 finding 1: followed or refused by name,
+ * never skipped — "../", a non-`.ts` path, or any other form).
+ */
+function probeDefsModule(from: string, specifier: string): { path: string } | { refused: string } | null {
+  if (!specifier.startsWith(".")) return null
+  if (!specifier.endsWith(".ts"))
+    return { refused: `${from} imports ${specifier}, which is not a probe-defs .ts module the closure walker follows` }
   const segments = `${from.slice(0, from.lastIndexOf("/"))}/${specifier}`.split("/")
   const normalized: string[] = []
   for (const segment of segments) {
@@ -147,7 +153,9 @@ function probeDefsModule(from: string, specifier: string): string | null {
     else normalized.push(segment)
   }
   const path = normalized.join("/")
-  return path.startsWith(`${PROBE_DEFS}/`) ? path : null
+  return path.startsWith(`${PROBE_DEFS}/`)
+    ? { path }
+    : { refused: `${from} imports ${specifier}, which resolves outside ${PROBE_DEFS}` }
 }
 
 /**
@@ -169,7 +177,9 @@ function importClosure(
     seen.add(current)
     for (const specifier of importedModules(text)) {
       const next = probeDefsModule(current, specifier)
-      if (next !== null) pending.push(next)
+      if (next === null) continue
+      if ("refused" in next) return { refused: next.refused }
+      pending.push(next.path)
     }
   }
   return { paths: [...seen].sort() }
