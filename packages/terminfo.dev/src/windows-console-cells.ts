@@ -123,6 +123,31 @@ const consoleHostImage = (comm: string): ConsoleHostImage | undefined => {
   return CONSOLE_HOST_IMAGES.find((image) => windowsCommBase(image) === base)
 }
 
+/** Every console-host descendant of `terminalPid` in the process table, breadth-first. Used only
+ * when the terminal has no direct console-host child (Cygwin's forkpty under mintty keeps the
+ * console below the native child), so a console hidden under the shell is found rather than missed. */
+function consoleHostDescendants(terminalPid: number, rows: readonly WindowsProcessRow[]): WindowsProcessRow[] {
+  const byParent = new Map<number, WindowsProcessRow[]>()
+  for (const row of rows) {
+    const kids = byParent.get(row.ppid)
+    if (kids !== undefined) kids.push(row)
+    else byParent.set(row.ppid, [row])
+  }
+  const found: WindowsProcessRow[] = []
+  const seen = new Set<number>([terminalPid])
+  const stack = [terminalPid]
+  while (stack.length > 0) {
+    const pid = stack.pop() as number
+    for (const kid of byParent.get(pid) ?? []) {
+      if (seen.has(kid.pid)) continue
+      seen.add(kid.pid)
+      if (consoleHostImage(kid.comm) !== undefined) found.push(kid)
+      stack.push(kid.pid)
+    }
+  }
+  return found
+}
+
 /**
  * Select the console host that belongs to `terminalPid`, from the process TABLE — never from the
  * ancestry chain, which cannot contain a sibling. Exactly one child of the terminal may be a
@@ -138,13 +163,18 @@ export function consoleHostFromTable(
       reason: "the collector's ancestry named no terminal process, so no console host can be selected",
     }
   }
-  const children = rows.filter((row) => row.ppid === terminalPid && consoleHostImage(row.comm) !== undefined)
+  // The terminal's own console host is normally a direct child (a sibling of the shell). Cygwin's
+  // forkpty under mintty can keep the console deeper, under the native child, so when no direct
+  // child is a console host, search every descendant. A host below the shell still means a console
+  // is in between, so it is named rather than skipped (#45777).
+  const direct = rows.filter((row) => row.ppid === terminalPid && consoleHostImage(row.comm) !== undefined)
+  const children = direct.length > 0 ? direct : consoleHostDescendants(terminalPid, rows)
   const only = children[0]
   const image = only === undefined ? undefined : consoleHostImage(only.comm)
   if (only === undefined || image === undefined) {
     return {
       status: "refused",
-      reason: `terminal process ${String(terminalPid)} has no ${CONSOLE_HOST_IMAGES.join(" or ")} child in the process table`,
+      reason: `terminal process ${String(terminalPid)} has no ${CONSOLE_HOST_IMAGES.join(" or ")} child or deeper descendant in the process table`,
     }
   }
   if (children.length > 1) {
