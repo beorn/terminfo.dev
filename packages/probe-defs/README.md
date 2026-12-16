@@ -199,6 +199,13 @@ the callback's required evidence. The reason names the cause using **passed to t
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
 
+On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
+or mux result at PROBE TODO when the console host could have answered, filtered the
+commands, or redrawn the screen. The recorded observations remain with the result.
+A positive query reply attributed to the terminal can decide the result. The hold
+exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
+Untestable in apps and muxes on every OS.
+
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its
 readback as evidence for that reason. [Colour reset implementation](src/extensions.ts)

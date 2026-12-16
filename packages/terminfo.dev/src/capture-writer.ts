@@ -5,7 +5,7 @@ import {
   finalizeProbeResult,
   relativizeHostPathsInPlace,
   type CapturedRunDraft,
-  type AssertionType,
+  type ProbeResult,
   type ProbeSubject,
 } from "@terminfo/probe-defs"
 
@@ -40,22 +40,27 @@ function consoleHostBinary(run: CapturedRunDraft): string {
 
 function consoleHostHold(
   run: CapturedRunDraft,
-  cell: { featureId: string; assertionType?: AssertionType; rawReplyRef?: string },
-  status: string,
+  cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef">,
 ): string | undefined {
-  if (run.subject.kind !== "term" || run.subject.os?.toLowerCase() !== "windows") return undefined
+  const { kind, id, os } = run.subject
+  if ((kind !== "term" && kind !== "mux") || os?.toLowerCase() !== "windows") return undefined
   // #39518: conhost.exe IS the Windows console host, so its own query replies are the terminal's replies.
-  if (run.subject.id.toLowerCase() === "conhost") return undefined
-  if (status !== "supported" && status !== "unsupported") return undefined
-  if (cell.assertionType !== "query_reply" || cell.rawReplyRef === undefined) {
-    return undefined
+  if (kind === "term" && id.toLowerCase() === "conhost") return undefined
+  const { status } = cell
+  if (status !== "supported" && status !== "unsupported" && status !== "untestable") return undefined
+  // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
+  if (status === "untestable" && cell.featureId === "reset.method") return undefined
+  if (cell.assertionType !== "query_reply") {
+    return `the Windows console host ${consoleHostBinary(run)} can change the commands or draw the screen; this result does not isolate the terminal`
   }
+  const missingReply = "no stored reply identifies the terminal after the console host's DA1"
+  if (cell.rawReplyRef === undefined) return missingReply
   const stored = run.rawReplies[cell.rawReplyRef]
   if (stored === undefined) {
     throw new Error(`Run ${run.runId}: ${cell.featureId} cites raw reply ${cell.rawReplyRef}, which the run lacks`)
   }
   const queries = stored.startsWith("{") ? (JSON.parse(stored) as { queries?: unknown }).queries : undefined
-  if (stored.startsWith("{") && (!Array.isArray(queries) || queries.length === 0)) return undefined
+  if (stored.startsWith("{") && (!Array.isArray(queries) || queries.length === 0)) return missingReply
   const sources = Array.isArray(queries)
     ? queries.map((query: unknown, index) => {
         const { sequence, raw } = (query ?? {}) as { sequence?: unknown; raw?: unknown }
@@ -65,7 +70,10 @@ function consoleHostHold(
         return replySource(sequence, raw ?? "")
       })
     : [replySource("", stored)]
-  if (sources.every((source) => source === "terminal")) return undefined
+  if (sources.every((source) => source === "terminal")) {
+    if (status === "supported") return undefined
+    return "the terminal replied, but the Windows console host can still filter the feature's commands or response"
+  }
   return sources.includes("host")
     ? `answered by the Windows console host ${consoleHostBinary(run)}, not measured on the terminal`
     : "no reply after the console host's DA1; the host may have swallowed the query"
@@ -105,7 +113,7 @@ export function finalizeCollectedDraft(
     captured.rawReplies["collector.intent"] = JSON.stringify(intended)
   }
   captured.results = captured.results.map((result) => {
-    const reason = consoleHostHold(captured, result, result.status)
+    const reason = consoleHostHold(captured, result)
     if (reason === undefined) return result
     return {
       ...result,

@@ -29,11 +29,12 @@ export type OuterTerminalLookup = Readonly<{
 }>
 
 /**
- * @cto fa07833c (#33304): a multiplexer re-encodes the input encodings it passes through, so a negative there
- * cannot be attributed to it while its outer terminal shows the same absence. Where the outer terminal's own bare
- * run reads Unsupported on the same row, the input cell records Untestable naming that terminal and its run. A row
- * the outer terminal supports keeps the multiplexer's Unsupported, and a row outside the input family is never
- * demoted: tmux really does not implement DECDC, and that absence is the mux's own (#33300 a8326778).
+ * @cto 1323b615 and e8a77a1d (replacing fa07833c, #33304): a multiplexer re-encodes the input encodings it passes
+ * through, so a negative there cannot be attributed to it while its outer terminal shows the same absence. Where the
+ * outer terminal's own bare run reads Unsupported on the same row, the input cell records To do naming that terminal,
+ * its version and its run: measured only inside it, which itself reads no for this feature. The measured "no" stays
+ * beside it. A row the outer terminal supports keeps the multiplexer's own reading, and a row outside the input family
+ * is never demoted: tmux really does not implement DECDC, and that absence is the mux's own (#33300 a8326778).
  */
 export function demoteMuxInputRows(input: {
   context: string
@@ -95,24 +96,24 @@ export function demoteMuxInputRows(input: {
     )
     return unchanged
   }
-  // 33341 (@cto 8ce68510): the outer terminal is our choice of host and it lacks the feature, so the class is
-  // (no setup); the reason names that terminal, its version and the run it read, after this cell's own reason.
-  const sentence = `outer ${reading.terminalId} ${reading.version} reads Unsupported on this row in run ${reading.runId}`
+  // 33341 (@cto 8ce68510) and e8a77a1d: the outer terminal is our choice of host and it lacks the feature, so the row
+  // is a test we have not run, not one we cannot run. The reason names that terminal, its version and the run it read.
+  const sentence = `measured only inside ${reading.terminalId} ${reading.version} (run ${reading.runId}), which itself reads Unsupported on this feature`
   const demoted = rows
     .filter((result) => reading.states[result.featureId] === "unsupported")
     .map((result) => result.featureId)
   for (const featureId of demoted) {
-    states[featureId] = "untestable"
+    states[featureId] = "probe-todo"
     const existing = reasons[featureId]
     const own = existing === undefined || existing === "" ? "" : `${existing}; `
-    reasons[featureId] = `Untestable (no setup): ${own}${sentence}`
+    reasons[featureId] = `To do (no setup): ${own}${sentence}`
   }
   return { states, reasons, demoted, refusals }
 }
 
 /**
- * The cell's marker (#33665 condition 9): a demoted cell is countable apart from other Untestable cells. `measured` is
- * the status the run recorded; `reason` is the reason the demotion wrote, the run's own reason plus fa07833c's sentence.
+ * The cell's marker (#33665 condition 9): a demoted cell is countable apart from other To do cells. `measured` is
+ * the status the run recorded; `reason` combines the run's own reason with the outer terminal reading.
  */
 export interface OuterAbsentMarker {
   readonly terminalId: string
@@ -127,7 +128,7 @@ export interface OuterAbsentMarker {
  * (#39484): names the outer terminal and version without leaking raw private assertion JSON or 32-char run hashes.
  */
 export function publicOuterAbsentReason(marker: Pick<OuterAbsentMarker, "terminalId" | "version">): string {
-  return `Outer terminal ${marker.terminalId} ${marker.version} also read Unsupported on this input feature, so the multiplexer’s own handling could not be isolated.`
+  return `Measured only inside ${marker.terminalId} ${marker.version}, which itself reads Unsupported on this feature, so the multiplexer’s own handling could not be isolated.`
 }
 
 /**
@@ -222,7 +223,7 @@ export function applyOuterAbsent(
     }
     cells[featureId] = {
       ...cell,
-      featureResult: { ...featureResult, status: "untestable", strength: null },
+      featureResult: { ...featureResult, status: "probe-todo", strength: null },
       outerAbsent: {
         terminalId: reading.terminalId,
         version: reading.version,

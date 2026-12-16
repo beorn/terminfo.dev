@@ -14,8 +14,8 @@ import { probeHash } from "../packages/admin/versions.ts"
 import { applyOuterAbsent, publicOuterAbsentReason } from "../docs/data/mux-outer-demotion.ts"
 import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
+import { selectionFile } from "../docs/data/write-selection.ts"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
-import { validateUntestableCard } from "./validate-style5-cards.ts"
 import { projectResults, type SelectedContextCell } from "../docs/data/selected-results.ts"
 
 // #33665 recorded this placed pair when all five Kitty rows measured Unsupported.
@@ -64,7 +64,7 @@ function cellsOf(run: LoadedRun): Record<string, SelectedContextCell> {
   )
 }
 
-test("the placed tmux run's five input rows read Untestable beside outer Kitty, measured status and outer run kept", () => {
+test("the placed tmux run's five input rows read To do beside outer Kitty, measured status and outer run kept", () => {
   const tmux = placedRun(TMUX_RUN)
   const outer = placedRun(KITTY_UNSUPPORTED_RUN)
   expect(tmux.subject.outerTerminal).toBe("kitty")
@@ -76,18 +76,46 @@ test("the placed tmux run's five input rows read Untestable beside outer Kitty, 
   expect(demoted.sort()).toEqual(FIVE)
   for (const id of FIVE) {
     expect(cells[id]).toMatchObject({
-      featureResult: { status: "untestable", strength: null },
+      featureResult: { status: "probe-todo", strength: null },
       result: { status: "unsupported" },
       origin: { runId: TMUX_RUN },
       outerAbsent: { terminalId: "kitty", version: "0.49.2", runId: outer.runId, measured: "unsupported" },
     })
     expect(cells[id]!.outerAbsent!.reason).toBe(
-      `Untestable (no setup): ${tmux.results!.find((r) => r.featureId === id)!.reason ? `${tmux.results!.find((r) => r.featureId === id)!.reason}; ` : ""}outer kitty 0.49.2 reads Unsupported on this row in run ${outer.runId}`,
+      `To do (no setup): ${tmux.results!.find((r) => r.featureId === id)!.reason ? `${tmux.results!.find((r) => r.featureId === id)!.reason}; ` : ""}measured only inside kitty 0.49.2 (run ${outer.runId}), which itself reads Unsupported on this feature`,
     )
   }
   // Every other cell keeps the status it was composed with, including Unsupported rows outside the five.
   for (const [id, cell] of Object.entries(cells)) {
     if (!FIVE.includes(id)) expect(cell.featureResult?.status).toBe(before[id])
+  }
+})
+
+test("a mux run inside a terminal that reads yes for the feature decides, and the demotion no longer applies", () => {
+  const tmux = placedRun(TMUX_RUN)
+  const kitty = placedRun(KITTY_UNSUPPORTED_RUN)
+  const yes = (run: LoadedRun) =>
+    (run.results ?? []).map((result) => (FIVE.includes(result.featureId) ? { ...result, status: "supported" } : result))
+  const xtermOuter = {
+    ...kitty,
+    runId: "xterm-supported",
+    path: "content/xterm-supported.json",
+    subject: { ...kitty.subject, id: "xterm", version: "412" },
+    results: yes(kitty),
+  } as unknown as LoadedRun
+  const insideXterm = {
+    ...tmux,
+    subject: { ...tmux.subject, outerTerminal: "xterm" },
+    outerApp:
+      tmux.outerApp === undefined
+        ? undefined
+        : { ...tmux.outerApp, subject: { ...tmux.outerApp.subject, id: "xterm", version: "412" } },
+  } as unknown as LoadedRun
+  const cells = cellsOf(insideXterm)
+  expect(applyOuterAbsent("mux:tmux-in-xterm", cells, [kitty, xtermOuter])).toEqual([])
+  for (const id of FIVE) {
+    expect(cells[id]?.featureResult?.status, `${id} keeps what the run measured`).toBe("unsupported")
+    expect(cells[id]?.outerAbsent, `${id} is not demoted`).toBeUndefined()
   }
 })
 
@@ -149,7 +177,7 @@ test.each(["unrelated selection", "attempted TODO", "decided support"] as const)
     if (!context) throw new Error(`no tmux context composed from run ${TMUX_RUN}`)
     for (const id of FIVE) {
       const supportedOnOuter = id === first && mode === "decided support"
-      expect(context.cells[id]?.featureResult?.status).toBe(supportedOnOuter ? "unsupported" : "untestable")
+      expect(context.cells[id]?.featureResult?.status).toBe(supportedOnOuter ? "unsupported" : "probe-todo")
       expect(context.cells[id]?.outerAbsent?.runId).toBe(supportedOnOuter ? undefined : earlier.runId)
     }
     expect(context.outerAbsentRefusals).toBeUndefined()
@@ -157,31 +185,32 @@ test.each(["unrelated selection", "attempted TODO", "decided support"] as const)
   30_000,
 )
 
-test("publicResults sanitizes outerAbsent mux reasons — no raw assertion JSON or 32-char run hashes (#39484)", () => {
+test("a demoted To do is unpublished, its selection row names Kitty and the run, and its public reason has no hashes (#39484)", () => {
   const runs = [placedRun(TMUX_RUN), placedRun(KITTY_UNSUPPORTED_RUN)]
   const projection = projectResults(runs, catalog, { currentProbeHash: probeHash() }, [])
+  const selection = selectionFile(projection, new Set(), CONTENT_DIR)
   const subjects = compatibilitySubjects(projection, CONTENT_DIR)
   const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
   const tmux = Object.values(published.projection.contexts).find((summary) => summary.subject?.id === "tmux")
   expect(tmux).toBeDefined()
   for (const id of FIVE) {
-    const cell = tmux!.featureResults[id]
-    expect(cell?.status).toBe("untestable")
-    expect(cell?.outerAbsent).toBeDefined()
+    // #37341 Q4: published run documents carry decided results only, so a demoted To do is absent there.
+    expect(tmux!.featureResults[id], `${id} is not published as decided`).toBeUndefined()
+    const row = selection.cells.find((cell) => cell.featureId === id && cell.terminalId === "tmux")
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.outerAbsent?.measured).toBe("unsupported")
+    expect(row?.reason).toContain("measured only inside kitty 0.49.2 (run ")
     const expected = publicOuterAbsentReason({ terminalId: "kitty", version: "0.49.2" })
-    expect(cell?.reason).toBe(expected)
-    expect(cell?.outerAbsent?.reason).toBe(expected)
-    expect(cell?.reason).not.toMatch(/\{|"mode":|[0-9a-f]{32}/i)
+    expect(expected).toContain("Measured only inside kitty 0.49.2")
+    expect(expected).not.toMatch(/\{|"mode":|[0-9a-f]{32}/i)
     const card = buildCardModel({
-      status: "untestable",
+      status: "probe-todo",
       featureId: id,
       featureName: id,
       subjectKind: "mux",
-      reason: cell?.reason,
+      reason: expected,
     })
     expect(card.measured).toBe(false)
-    expect(card.closing).toContain("kitty 0.49.2")
     expect(card.closing).not.toMatch(/\{|"mode":|[0-9a-f]{32}/i)
-    expect(validateUntestableCard(card, `outerAbsent:${id}`)).toEqual([])
   }
 }, 30_000)
