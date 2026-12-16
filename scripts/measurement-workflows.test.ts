@@ -38,6 +38,20 @@ test("the Pages deployment pins its action and an exact Wrangler 4.x release", (
   expect(wrangler?.with?.wranglerVersion).toEqual(expect.stringMatching(/^4\.\d+\.\d+$/u))
 })
 
+test("the Terminfo CLI and CI source siblings use the same Silvery release", () => {
+  const version = "0.31.1"
+  const source = "42e9d5abd966217c71bd3ddb881562fbc3cea6f6" // Silvery v0.31.1
+  const { dependencies } = JSON.parse(readFileSync(join(root, "packages/terminfo.dev/package.json"), "utf8"))
+  const lock = parse(readFileSync(join(root, "bun.lock"), "utf8"))
+  const { siblings } = JSON.parse(readFileSync(join(root, "source-siblings.json"), "utf8"))
+  for (const name of ["silvery", "@silvery/ansi", "@silvery/commander"]) {
+    expect(dependencies[name], name).toBe(version)
+    expect(lock.workspaces["packages/terminfo.dev"].dependencies[name], name).toBe(version)
+    expect((lock.packages[`terminfo.dev/${name}`] ?? lock.packages[name])?.[0], name).toBe(`${name}@${version}`)
+    expect(siblings.find((sibling: { name: string }) => sibling.name === name)?.commit, name).toBe(source)
+  }
+})
+
 test.each(["macos", "windows"])("%s bootstrap fetches the one non-default-settings declaration", (os) => {
   const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
   const bootstrap: string = workflow.jobs[`measure-${os}`].steps[0].run
