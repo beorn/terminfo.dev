@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -55,7 +55,7 @@ jobs:
 
       # Bootstrap Nix itself; a flake cannot supply the executable that evaluates it.
       # The identity suite hashes local source trees without a daemon or VM support.
-      - uses: cachix/install-nix-action@448cde739abec1eaf0646249e3d25bb8d9bc7702 # v31
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           install_options: --no-daemon
           enable_kvm: false
@@ -67,7 +67,7 @@ jobs:
     if: github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || !inputs.unit_only)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -83,7 +83,7 @@ jobs:
 
       # Bootstrap Nix itself; a flake cannot supply the executable that evaluates it.
       # The identity suite hashes local source trees without a daemon or VM support.
-      - uses: cachix/install-nix-action@448cde739abec1eaf0646249e3d25bb8d9bc7702 # v31
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           install_options: --no-daemon
           enable_kvm: false
@@ -109,7 +109,7 @@ jobs:
 
       - name: Create or update issue
         if: steps.validate.outcome == 'failure' || contains(steps.validate.outputs.output, 'WARN')
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             const title = 'Content refresh: terminfo.dev';

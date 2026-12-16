@@ -34,7 +34,7 @@ jobs:
   lychee:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - uses: lycheeverse/lychee-action@v2
         env:
           # Authenticated github.com checks — API-rate-limited instead of

@@ -303,7 +303,7 @@ test("an exact sha input pins the checkout and refuses a difference", () => {
     env?: Record<string, string>
     run?: string
   }[]
-  const checkout = steps.find((step) => step.uses === "actions/checkout@v4")
+  const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"))
   expect(checkout?.with?.ref).toBe("${{ inputs.sha || github.sha }}")
   // The shape is checked inside the bootstrap step, ahead of its first fetch: a step of its own here
   // would push the checkout off step 1, which the identity probe pins (macos-identity-probe.test.ts).

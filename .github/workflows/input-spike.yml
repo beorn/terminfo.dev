@@ -21,7 +21,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       # The spike drives Terminal through osascript, so it needs the same Automation row that
       # macos-measurement seeds for terminal-app (copied from there, 33680): run 44326035840 failed
       # at the osascript call with "Terminal got an error" on the unanswered consent dialog.
@@ -88,8 +88,8 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
       - name: Launch, focus, and send one key
