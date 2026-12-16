@@ -6335,6 +6335,39 @@ function osc0IconTitleResult(
   }
 }
 
+/** #45557 (@cto 0eb89a90): the visible screen decides extensions.reflow, for apps and libraries alike. */
+export function reflowScreenVerdict(
+  growReflowed: boolean,
+  shrinkReflowed: boolean,
+): "supported" | "unsupported" | "invalid" {
+  if (growReflowed !== shrinkReflowed) return "invalid"
+  return growReflowed ? "supported" : "unsupported"
+}
+
+/** @cto 0eb89a90: history is its own note, exactly four words, and never feeds the status. */
+export type ReflowHistory = "re-wrapped" | "not-re-wrapped" | "left-to-the-host" | "not-measured"
+/**
+ * #45557 (@cpo/term cf8bec6a): engines that hand their scrolled rows to the host and keep none themselves. libvterm's
+ * adapter says so in its own declaration ("libvterm supplies history callbacks; this adapter retains rows for readback
+ * without an application viewport"), so the rows our probe reads there are the host's and the library re-wraps nothing.
+ * vterm.js keeps its own scrollback (`getScrollbackLength()`), so its preserved rows are the library's: "not re-wrapped".
+ */
+const HISTORY_LEFT_TO_THE_HOST: ReadonlySet<string> = new Set(["libvterm"])
+export function reflowHistoryVerdict(phases: ReadonlyArray<{ outcome: string }>, backend?: string): ReflowHistory {
+  if (backend !== undefined && HISTORY_LEFT_TO_THE_HOST.has(backend)) return "left-to-the-host"
+  const outcomes = phases.map((phase) => phase.outcome)
+  if (outcomes.length === 0) return "not-measured"
+  if (outcomes.every((outcome) => outcome === "reflow")) return "re-wrapped"
+  if (outcomes.every((outcome) => outcome === "no-host-history")) return "left-to-the-host"
+  if (outcomes.every((outcome) => outcome === "preserved-wraps" || outcome === "truncated")) return "not-re-wrapped"
+  return "not-measured"
+}
+
+/** The note people read: the data keeps the four field values, the sentence says them in words (@cpo/term cf8bec6a). */
+export function reflowHistoryWords(history: ReflowHistory): string {
+  return history === "not-re-wrapped" ? "not re-wrapped" : history === "left-to-the-host" ? "left to the host" : history === "not-measured" ? "not measured" : "re-wrapped"
+}
+
 function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
   const note = "No controlled resize and cell-content readback to measure reflow"
   const reflowEvidence = {
@@ -6807,15 +6840,17 @@ function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
       throw new AggregateError(failures, `Reflow cleanup failed: ${messages}`, { cause: failures[0] })
     }
   }
-  const gradedPhases = [...state.phases, ...state.historyPhases]
+  // #45557 (@cto 0eb89a90): the visible screen decides the status; history is its own note, never the status.
+  const history = reflowHistoryVerdict(state.historyPhases, ctx.backendName)
   const resultNote = [
-    gradedPhases.every((phase) => phase.outcome === "reflow")
-      ? "ASCII reflow measured on main screen and retained history; wide characters, cursor on a wrapped line and terminal-app resize unmeasured"
-      : "Main-screen and retained-history ASCII reflow attempted; wide characters, cursor on a wrapped line and terminal-app resize unmeasured",
-    ...gradedPhases.map((phase) => `${phase.id}: ${phase.reason}`),
+    state.phases.every((phase) => phase.outcome === "reflow")
+      ? `ASCII reflow measured on the visible screen; history ${reflowHistoryWords(history)}; wide characters, cursor on a wrapped line and terminal-app resize unmeasured`
+      : `Visible-screen ASCII reflow attempted; history ${reflowHistoryWords(history)}; wide characters, cursor on a wrapped line and terminal-app resize unmeasured`,
+    ...state.phases.map((phase) => `${phase.id}: ${phase.reason}`),
+    ...state.historyPhases.map((phase) => `${phase.id}: ${phase.reason}`),
     `Alternate screen (reported, not graded): ${state.alternatePhases.map((phase) => `${phase.id}: ${phase.reason}`).join("; ")}`,
   ].join("; ")
-  const response = JSON.stringify(state)
+  const response = JSON.stringify({ ...state, history })
   const assertedPhases = [...state.phases, ...state.historyPhases, ...state.alternatePhases].filter(
     (phase) => phase.outcome === "reflow" || phase.outcome === "preserved-wraps" || phase.outcome === "truncated",
   )
@@ -6862,12 +6897,6 @@ function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
             },
           ]
         : []),
-      ...state.historyPhases.map((phase) => ({
-        id: phase.id,
-        status: phase.status,
-        reason: phase.reason,
-        assertionRefs: assertedPhases.flatMap((asserted, index) => (asserted.id === phase.id ? [index] : [])),
-      })),
     ],
   }
 }
@@ -8260,7 +8289,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       }
       const initial = await readVerifiedSize()
       if (!initial || initial.rows < 6 || initial.cols < 20) {
-        const reason = "Reflow probe needs verified initial terminal size of at least 6x20; retained history unmeasured"
+        const reason = "Reflow probe needs verified initial terminal size of at least 6x20; history not measured"
         return {
           pass: false,
           note: reason,
@@ -8284,11 +8313,11 @@ const extensionDefinitions: ProbeDefinition[] = [
         targetNarrowCols,
         provisionalNarrowWidthPx,
         narrowWidthPx,
-        retainedHistory: "unmeasured",
+        history: "not-measured",
       }
       const resetHistory = mux ? ctx.resetScrollback : undefined
       const todoResult = (reason: string): ProbeCallbackResult => {
-        const fullReason = `${reason}; retained history unmeasured`
+        const fullReason = `${reason}; history not measured`
         return {
           pass: false,
           note: fullReason,
@@ -8574,12 +8603,27 @@ const extensionDefinitions: ProbeDefinition[] = [
           matchedReferenceFrameRef: matchedShrinkRef.ref,
           matchedReferenceDigest: frameDigests(matchedShrinkRef).cells,
         }
-        const supported =
-          (growOutcome === "reflowed" || growOutcome === "reflowed one row lower") &&
-          (shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history")
+        // #45557 (@cto 0eb89a90): the visible screen decides, and growth and shrink disagreeing is invalid, not Unsupported.
+        const verdict = reflowScreenVerdict(
+          growOutcome === "reflowed" || growOutcome === "reflowed one row lower",
+          shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history",
+        )
         const subject = mux ? `${mux} pane` : "main-screen"
-        const reason = `${subject} ${supported ? "reflow measured" : "did not reflow"} across shrink (${shrinkOutcome}) and grow (${growOutcome})${mux ? " while the inner program stayed silent" : ""}; retained history unmeasured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
+        const device = mux ? " while the inner program stayed silent" : ""
+        const reason =
+          verdict === "invalid"
+            ? `${subject} reflow disagreed between shrink (${shrinkOutcome}) and grow (${growOutcome})${device}; invalid, not unsupported; history not measured`
+            : `${subject} ${verdict === "supported" ? "reflow measured" : "did not reflow"} on the visible screen across shrink (${shrinkOutcome}) and grow (${growOutcome})${device}; history not measured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
         const response = JSON.stringify(observed)
+        if (verdict === "invalid") {
+          return {
+            pass: false,
+            note: reason,
+            response,
+            tests: [{ id: "criterion", status: "probe-invalid", reason }],
+          }
+        }
+        const supported = verdict === "supported"
         return {
           pass: supported,
           note: reason,

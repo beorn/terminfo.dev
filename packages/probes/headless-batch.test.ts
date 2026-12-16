@@ -1122,6 +1122,7 @@ function reflowEvidence(batch: Awaited<ReturnType<typeof collectBatch>>) {
     declaredReflow: boolean
     reflowSetting?: { enabled: boolean }
     phases: Array<{ outcome: string }>
+    history: string
     historyPhases: Array<{ id: string; status: string; outcome: string; reason: string }>
     alternatePhases: Array<{ id: string; status: string; outcome: string; reason: string }>
     alternateRoundtrips: Record<
@@ -1210,25 +1211,19 @@ test.each([
         featureId: "extensions.reflow",
         status: "supported",
         reason: expect.stringContaining(
-          "ASCII reflow measured on main screen and retained history; wide characters, cursor on a wrapped line and terminal-app resize unmeasured",
+          "ASCII reflow measured on the visible screen; history re-wrapped; wide characters, cursor on a wrapped line and terminal-app resize unmeasured",
         ),
         assertionType: "buffer_state",
         tests: expect.arrayContaining([
           expect.objectContaining({ id: "main-grow", status: "supported" }),
           expect.objectContaining({ id: "main-shrink", status: "supported" }),
-          expect.objectContaining({ id: "history-grow", status: "supported" }),
-          expect.objectContaining({ id: "history-shrink", status: "supported" }),
         ]),
       },
     ])
     expect(batch.results[0]!.reason).toContain("reported, not graded")
     // F4g: checking status alone misses default-all references and references borrowed from another phase.
-    expect(batch.results[0]!.tests.map(({ id }) => id)).toEqual([
-      "main-grow",
-      "main-shrink",
-      "history-grow",
-      "history-shrink",
-    ])
+    // #45557 (@cto 0eb89a90): the status carries the visible screen's phases only; history is a note beside it.
+    expect(batch.results[0]!.tests.map(({ id }) => id)).toEqual(["main-grow", "main-shrink"])
     for (const row of batch.results[0]!.tests) {
       expect(row.assertionRefs).toHaveLength(1)
       expect(row.assertionRefs!.map((index) => batch.assertions[index]!.expected.split(":")[0])).toEqual([row.id])
@@ -1240,6 +1235,7 @@ test.each([
       { kind: "positive", assertionType: "buffer_state", observed: batch.rawReplies["extensions.reflow"] },
     ])
     const observed = reflowEvidence(batch)
+    expect(observed.history).toBe("re-wrapped")
     if (enabled === undefined) expect(observed).not.toHaveProperty("reflowSetting")
     else expect(observed.reflowSetting).toEqual({ enabled })
     expect(observed).toMatchObject({ declaredReflow: declared, phases: [{ outcome: "reflow" }, { outcome: "reflow" }] })
@@ -1278,24 +1274,19 @@ test.each([
   expect(batch.results).toMatchObject([
     {
       featureId: "extensions.reflow",
-      status: "unsupported",
+      // The combined libvterm artifact enables native main reflow; its retained physical history is a note, not the status.
+      status: name === "libvterm" ? "supported" : "unsupported",
       reason: expect.stringContaining("main-grow"),
-      tests: expect.arrayContaining([
-        // The combined libvterm artifact enables native main reflow while
-        // retained physical history still supplies a measured negative.
+      tests: [
         expect.objectContaining({ id: "main-grow", status: name === "libvterm" ? "supported" : "unsupported" }),
         expect.objectContaining({ id: "main-shrink", status: name === "libvterm" ? "supported" : "unsupported" }),
-        ...["history-grow", "history-shrink"].map((id) =>
-          expect.objectContaining({
-            id,
-            status: "unsupported",
-          }),
-        ),
-      ]),
+      ],
     },
   ])
   expect(batch.results[0]!.reason).toContain("main-shrink")
   expect(reflowEvidence(batch)).toMatchObject({
+    // #45557 (@cpo/term cf8bec6a): libvterm hands its rows to the host, so the note says so; vt100 declares the same.
+    history: "left-to-the-host",
     phases:
       name === "libvterm"
         ? [{ outcome: "reflow" }, { outcome: "reflow" }]
@@ -1383,7 +1374,9 @@ test.each([
     ],
   )
   expect(batch.ungradedDiagnostics).toEqual({})
-  expect(batch.results[0]!.status).toBe(corrupt ? "probe-invalid" : "probe-todo")
+  // #45557: an unmeasured or corrupt history no longer decides the status; the visible screen does.
+  expect(batch.results[0]!.status).toBe("supported")
+  expect(reflowEvidence(batch).history).toBe("not-measured")
   expect(mainAndHistoryAssertions(batch)).toHaveLength(2)
   expect(reflowEvidence(batch).historyPhases).toMatchObject(
     corrupt
@@ -1460,7 +1453,9 @@ test.each(["witness-loss", "width-control", "bad-counts", "control-counts", "vie
       },
     ])
     expect(batch.ungradedDiagnostics).toEqual({})
-    expect(batch.results[0]!.status).toBe(fault === "viewport" ? "supported" : "probe-invalid")
+    // #45557: every fault here is a history fault; the visible screen still decides support.
+    expect(batch.results[0]!.status).toBe("supported")
+    expect(reflowEvidence(batch).history).toBe(fault === "viewport" ? "re-wrapped" : "not-measured")
     const observed = reflowEvidence(batch)
     expect(observed.historyPhases.map((phase: { status: string }) => phase.status)).toEqual(
       fault === "viewport" ? ["supported", "supported"] : ["probe-invalid", "probe-invalid"],
@@ -1545,8 +1540,6 @@ test("reflow qualifies main, history, and alternate phases when primary ED 2 scr
       tests: [
         expect.objectContaining({ id: "main-grow", status: "supported" }),
         expect.objectContaining({ id: "main-shrink", status: "supported" }),
-        expect.objectContaining({ id: "history-grow", status: "supported" }),
-        expect.objectContaining({ id: "history-shrink", status: "supported" }),
       ],
     },
   ])
@@ -1663,14 +1656,13 @@ test("alternate reflow records real vterm logical layouts without deciding a pro
     "negative",
     "negative",
   ])
-  expect(batch.results[0]!.status).toBe("unsupported")
+  expect(batch.results[0]!.status).toBe("supported")
   expect(batch.results[0]!.reason).toContain("history-grow")
   expect(batch.results[0]!.reason).toContain("history-shrink")
+  expect(reflowEvidence(batch).history).toBe("not-re-wrapped")
   expect(batch.results[0]!.tests.map(({ id, status }) => ({ id, status }))).toEqual([
     { id: "main-grow", status: "supported" },
     { id: "main-shrink", status: "supported" },
-    { id: "history-grow", status: "unsupported" },
-    { id: "history-shrink", status: "unsupported" },
   ])
 }, 10_000)
 
@@ -1813,8 +1805,6 @@ test.each([
     expect(batch.results[0]!.tests.map(({ id, status }) => ({ id, status }))).toEqual([
       { id: "main-grow", status: "supported" },
       { id: "main-shrink", status: "supported" },
-      { id: "history-grow", status: "supported" },
-      { id: "history-shrink", status: "supported" },
     ])
     const phases = reflowEvidence(batch).alternatePhases
     expect(phases.map((phase) => phase.status)).toEqual([status, status])
