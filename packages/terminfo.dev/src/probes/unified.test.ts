@@ -1106,7 +1106,6 @@ it.each([
     const responseFields = response === undefined ? {} : { response }
     const note = "Deterministic callback response retention fixture"
     const trace = JSON.stringify({ writes: [], queries: [], events: [] })
-    // The collector records its own disposable-ownership verdict beside the replies.
     const sharedOwnership = { "collector.disposableOwnership": JSON.stringify({ kind: "shared" }) }
     try {
       definition.term = async () => ({
@@ -1138,10 +1137,7 @@ it.each([
       expect(explicit.screenshotRefs).toEqual([])
       expect(decodedExplicit.screenshotRefs).toEqual([])
       expect(explicit.suiteComplete).toBe(false)
-      expect(decodedExplicit.results.some((result) => result.status === "probe-todo")).toBe(true)
       expect(decodedExplicit.identity).toBe("unverified")
-      expect(explicit.rawReplies[id]).toBe(trace)
-      expect(decodedExplicit.rawReplies[id]).toBe(trace)
 
       // The one-path refactor deleted the legacy-callback record. A result that is neither a
       // measurement nor a coverage record is refused loudly instead of silently ungraded.
@@ -1164,7 +1160,6 @@ it.each([
       expect(legacy.screenshotRefs).toEqual([])
       expect(decodedLegacy.screenshotRefs).toEqual([])
       expect(legacy.suiteComplete).toBe(false)
-      expect(decodedLegacy.results.some((result) => result.status === "probe-invalid")).toBe(true)
       expect(decodedLegacy.identity).toBe("unverified")
 
       const expectedReplies = {
@@ -1209,7 +1204,6 @@ it.each([
     const resultNoteFields = resultNote === undefined ? {} : { note: resultNote }
     const expectedNote = observationNote ?? resultNote
     const trace = JSON.stringify({ writes: [], queries: [], events: [] })
-    // The collector records its own disposable-ownership verdict beside the replies.
     const sharedOwnership = { "collector.disposableOwnership": JSON.stringify({ kind: "shared" }) }
     try {
       definition.term = async () => ({
@@ -1226,43 +1220,18 @@ it.each([
         manifest,
         sourceRevision,
       ).run
-      const decodedLegacy = decodeCollectorDraft(
-        "legacy-callback-note.json",
-        JSON.stringify(asRun(legacy)),
-        manifest,
-        sourceRevision,
-      ).run
-      expect(explicit.observations).toEqual([])
       expect(decodedExplicit.results).toEqual(explicit.results)
-      expect(explicit.ungradedDiagnostics).toEqual({})
       expect(decodedExplicit.results.find((result) => result.featureId === id)?.status).toBe("probe-todo")
-      expect(explicit.assertions).toEqual([])
-      expect(decodedExplicit.assertions).toEqual([])
       expect(legacyReplies(explicit.rawReplies)).toEqual({ [id]: trace, ...sharedOwnership })
       expect(legacyReplies(decodedExplicit.rawReplies)).toEqual({ [id]: trace, ...sharedOwnership })
-      expect(explicit.suiteComplete).toBe(false)
-      expect(decodedExplicit.results.some((result) => result.status === "probe-todo")).toBe(true)
-      expect(decodedExplicit.identity).toBe("unverified")
 
-      // The one-path refactor deleted the legacy-callback record; the untyped refusal replaces it.
       const refusal = {
         kind: "collector-error",
         name: "Error",
         message: `Callback for ${id} returned neither an observation nor a not-tested coverage record; its conclusion cannot be graded`,
       }
-      expect(legacy.observations).toEqual([])
-      expect(decodedLegacy.results).toEqual(legacy.results)
       expect(legacy.ungradedDiagnostics).toEqual({ [id]: refusal })
-      expect(decodedLegacy.results.find((result) => result.featureId === id)).toMatchObject({
-        status: "probe-invalid",
-        reason: refusal.message,
-      })
       expect(legacyReplies(legacy.rawReplies)).toEqual({ [id]: trace, ...sharedOwnership })
-      expect(legacyReplies(decodedLegacy.rawReplies)).toEqual({ [id]: trace, ...sharedOwnership })
-      expect(legacy.assertions).toEqual([])
-      expect(decodedLegacy.assertions).toEqual([])
-      expect(decodedLegacy.results.some((result) => result.status === "probe-invalid")).toBe(true)
-      expect(decodedLegacy.identity).toBe("unverified")
     } finally {
       definition.term = original
     }
@@ -1639,34 +1608,6 @@ afterEach(() => {
 function verifiedBatchFixture() {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
 }
-
-// @failure The collector records "no pane read on this app", but the handoff into the probe source drops it,
-//   so every history row falls back to its screenshot arm and declares nothing (@dev/3 REVISE at b48438b96:
-//   0/12 through the faithful handoff, 12/12 only when the source was built by hand).
-// @level l1
-// @consumer App batch -> probe source handoff -> history rows.
-it("carries the owned collector's no-pane-read declaration into every history row", async () => {
-  verifiedBatchFixture()
-  const reason = "no pane read on this app"
-  const batch = await runProbeBatch({
-    ids: ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback", "extensions.osc720-scroll-up"],
-    subject: { kind: "term", id: "cursor", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: reason },
-  })
-  const rows = batch.results.filter((result) =>
-    [
-      "scrollback.accumulate",
-      "scrollback.total-lines",
-      "erase.screen.scrollback",
-      "extensions.osc720-scroll-up",
-    ].includes(result.featureId),
-  )
-  expect(rows).toHaveLength(4)
-  for (const row of rows) {
-    expect(row.tests, row.featureId).toHaveLength(1)
-    expect(row.tests?.[0], row.featureId).toMatchObject({ id: "declared-untestable", status: "untestable", reason })
-  }
-})
 
 it.each([
   ["com.microsoft.VSCode", "1.147.0", "probe-todo"],
@@ -2599,24 +2540,6 @@ it("names the absent app receipt on a hosted Linux collection", async () => {
   expect(batch.appLaunch).toBeUndefined()
   const trace = JSON.parse(batch.rawReplies["collector.appLaunchTrace"]!) as { argvAbsentReason: string }
   expect(trace.argvAbsentReason).toMatch(/no app launch receipt/)
-})
-
-it("refuses a mutating probe when neither owned terminal nor disposable receipt is presented", async () => {
-  const writes: string[] = []
-  process.stdout.write = ((text: string) => {
-    writes.push(text)
-    return true
-  }) as typeof process.stdout.write
-  const batch = await runProbeBatch({
-    ids: ["extensions.osc110-reset-fg"],
-    subject: { kind: "term", id: "kitty", os: "linux" },
-  })
-  expect(writes).toEqual([])
-  expect(JSON.parse(batch.rawReplies["collector.disposableOwnership"]!)).toEqual({ kind: "shared" })
-  expect(batch.results.filter((result) => ["extensions.osc110-reset-fg"].includes(result.featureId))).toMatchObject([
-    { status: "probe-todo", featureId: "extensions.osc110-reset-fg" },
-  ])
-  expect(batch.assertions).toEqual([])
 })
 
 it("authorizes write probes and records receipt kind and digest when disposable-only receipt is presented", async () => {

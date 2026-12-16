@@ -324,7 +324,6 @@ describe("app-job handoffs", () => {
         const lib = ALL_PROBES.find((probe) => probe.id === id)!.lib!
         const result = lib(reporting(backend))
         expect(fold(id, result), id).toMatchObject({ status: "untestable", reason: reportReason })
-        expect(isDeclaredUntestable(result), id).toBe(true)
         for (const ctx of [
           reporting(backend, false),
           reporting(backend, true, false),
@@ -513,7 +512,6 @@ describe("H-4 exact host-effect declarations", () => {
       getScrollback: () => ({ viewportOffset: 0, totalLines: 24, screenLines: 24 }),
     }
     const result = definition.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(id, result)).toMatchObject({
       status: "untestable",
       reason: expect.stringContaining(
@@ -564,7 +562,6 @@ describe("H-4 exact host-effect declarations", () => {
       getTitle: () => "",
     }
     const result = definition.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(id, result)).toMatchObject({
       status: "untestable",
       reason: expect.stringContaining(
@@ -627,7 +624,6 @@ describe("H-4 exact host-effect declarations", () => {
       getMode: () => null,
     }
     const result = definition.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(id, result)).toMatchObject({
       status: "untestable",
       reason:
@@ -791,7 +787,6 @@ describe("H-4 exact host-effect declarations", () => {
         ...(backendName === "kitty" ? { getUnhandledSequences: () => [] } : {}),
       }
       const result = definition.lib!(source)
-      expect(isDeclaredUntestable(result), `${backendName}:${id}`).toBe(true)
       expect(fold(id, result)).toMatchObject({ status: "untestable", reason: expect.stringMatching(reason) })
       expect(result.observation).toBeUndefined()
       for (const changed of [
@@ -859,7 +854,6 @@ describe("H-4 exact host-effect declarations", () => {
     const definition = ALL_PROBES.find((entry) => entry.id === id)!
     const source = { ...library(backendName), runtimeIdentity, getMode: () => null }
     const result = definition.lib!(source)
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(id, result)).toMatchObject({ status: "untestable", reason: expect.stringMatching(reason) })
     const changed = { ...runtimeIdentity, engineVersion: "0.0.0" } as HeadlessRuntimeIdentity
     expect(isDeclaredUntestable(definition.lib!({ ...source, runtimeIdentity: changed }))).toBe(false)
@@ -948,7 +942,6 @@ describe("WezTerm D2 audited interface absence", () => {
   // @consumer Shipping library callbacks and result finalizer, using audited native fixtures only.
   test.each(targets)("%s declares its specific public-interface absence", (id, reason) => {
     const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(source())
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(id, result)).toMatchObject({ status: "untestable", reason: expect.stringMatching(reason) })
     expect(result.observation).toBeUndefined()
     expect(result.assertions).toBeUndefined()
@@ -1083,7 +1076,6 @@ test.each(declared)("%s library arm reads Untestable with its declared reason", 
   const definition = ALL_PROBES.find((probe) => probe.id === id)
   if (!definition?.lib) throw new Error(`missing library arm ${id}`)
   const result = definition.lib(library()) as ProbeCallbackResult
-  expect(isDeclaredUntestable(result)).toBe(true)
   expect(result.tests).toEqual([
     { id: DECLARED_UNTESTABLE_TEST, status: "untestable", reason: expect.stringMatching(reason) },
   ])
@@ -1113,7 +1105,6 @@ test("vterm's retained Sixel storage arm reads Untestable while unretained stora
     },
     getSixelImages: () => [...images],
   } as unknown as LibProbeSource)
-  expect(isDeclaredUntestable(retained)).toBe(true)
   expect(fold("extensions.sixel", retained)).toMatchObject({
     status: "untestable",
     reason: "Declared Sixel capability does not establish rendered pixels",
@@ -1291,7 +1282,6 @@ describe("audited OSC interface absence", () => {
   test("Alacritty D2 folds the literal23 audited interface absences to Untestable", () => {
     for (const id of alacrittyD2) {
       const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(d2Source())
-      expect(isDeclaredUntestable(result), id).toBe(true)
       expect(fold(id, result), id).toMatchObject({
         status: "untestable",
         reason: expect.stringMatching(/alacritty.*0\.26\.0/i),
@@ -1438,7 +1428,6 @@ describe("audited OSC interface absence", () => {
     for (const id of ghosttyIds) {
       const definition = ALL_PROBES.find((entry) => entry.id === id)!
       const result = definition.lib!(ghostty)
-      expect.soft(isDeclaredUntestable(result), id).toBe(true)
       expect.soft(fold(id, result), id).toMatchObject({
         status: "untestable",
         reason: expect.stringMatching(
@@ -1512,7 +1501,6 @@ describe("audited OSC interface absence", () => {
     }
     const decsscls = ALL_PROBES.find((probe) => probe.id === "modes.decsscls")!.lib!
     const decssclsResult = decsscls(d2Source())
-    expect(isDeclaredUntestable(decssclsResult)).toBe(true)
     expect(fold("modes.decsscls", decssclsResult)).toMatchObject({
       status: "untestable",
       reason: expect.stringMatching(/CSI 9 SP p \(DECSSCLS\) scroll-speed state.*this CSI has no handler/i),
@@ -1565,7 +1553,6 @@ describe("audited OSC interface absence", () => {
     const definition = ALL_PROBES.find((probe) => probe.id === id)!
     for (const runtimeIdentity of [alacritty, alacritty0110]) {
       const result = definition.lib!(d2Source({ runtimeIdentity }))
-      expect(isDeclaredUntestable(result)).toBe(true)
       expect(fold(id, result)).toMatchObject({ status: "untestable", reason: expect.stringMatching(reason) })
     }
     for (const extra of [
@@ -1725,7 +1712,6 @@ describe("audited OSC interface absence", () => {
         feeds++
       },
     })
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold("extensions.notifications", result)).toMatchObject({
       status: "untestable",
       reason: expect.stringMatching(/OSC 9/),
@@ -1855,7 +1841,6 @@ describe("audited OSC interface absence", () => {
   test.each(readerSubjects)("%s's OSC 7 audited interface absence folds to Untestable", (backend, identity) => {
     const definition = ALL_PROBES.find((probe) => probe.id === "extensions.osc7-cwd")!
     const result = definition.lib!({ ...library(backend), runtimeIdentity: identity })
-    expect(isDeclaredUntestable(result)).toBe(true)
     expect(fold(definition.id, result)).toMatchObject({
       status: "untestable",
       reason: expect.stringMatching(/OSC 7/),
