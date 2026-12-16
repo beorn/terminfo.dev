@@ -12,7 +12,7 @@ on:
             {"id":"ghostty","bundle":"/Applications/Ghostty.app"},
             {"id":"alacritty","bundle":"/Applications/Alacritty.app"},
             {"id":"wezterm","bundle":"/Applications/WezTerm.app"},
-            {"id":"cursor","bundle":"/Applications/Cursor.app"},
+            {"id":"cursor","bundle":"/Applications/Grok Build.app"},
             {"id":"com.microsoft.VSCode","bundle":"/Applications/Visual Studio Code.app"},
             {"id":"warp","bundle":"/Applications/Warp.app"},
             {"id":"cmux","bundle":"/Applications/cmux.app"}
@@ -227,8 +227,8 @@ jobs:
           const app = process.env.APP_ID;
           const artifacts = {
             cursor: {
-              arm64: ["https://downloads.cursor.com/production/0925c4b8226c56947c43f0b555fb98e187a7e029/darwin/arm64/Cursor-darwin-arm64.zip", "2d15a19927fe11ce177c2b67fa890ec43b2950f33b6be5dce770dc4a5c1364ae"],
-              x64: ["https://downloads.cursor.com/production/0925c4b8226c56947c43f0b555fb98e187a7e029/darwin/x64/Cursor-darwin-x64.zip", "74ed9166ac008bce19cb5feb5e7eda8db4df9374f0e21d0f4d7ce9c9c423f104"]
+              arm64: ["https://downloads.cursor.com/production/33714e40ca193af7d35bce37ea8f21bc8f26ec32/darwin/arm64/Cursor-darwin-arm64.zip", "087e72d83b63962d5b8f7e5da3eee46ce03bafe08cc36b8832918462e7dff509"],
+              x64: ["https://downloads.cursor.com/production/33714e40ca193af7d35bce37ea8f21bc8f26ec32/darwin/x64/Cursor-darwin-x64.zip", "84dab2f24b13f2334a52c0e30e531e8c48e4f8d76daef7c044cfbce07cd611d5"]
             },
             "com.microsoft.VSCode": {
               arm64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin-arm64.zip", "8c989517a3b48e8e76e27265c82bfe37b4817919aa67d6303aa5a0e7531a6624"],

@@ -99,7 +99,7 @@ test("the VS Code fixture opens its owned run script in Windows PowerShell", () 
 
 vi.mock("node:fs", () => ({
   closeSync: vi.fn(),
-  existsSync: vi.fn(() => true),
+  existsSync: vi.fn((path) => path !== "/Applications/Grok Build.app"),
   lstatSync: vi.fn(() => ({})),
   fstatSync: vi.fn(),
   realpathSync: vi.fn((path: string) => path),
