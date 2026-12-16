@@ -479,9 +479,9 @@ jobs:
           $staging = Join-Path $env:RUNNER_TEMP 'qualification-sealed'
           New-Item -ItemType Directory -Path $staging | Out-Null
           $release = Join-Path $staging 'age-release.zip'
-          Invoke-WebRequest 'https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-windows-amd64.zip' -OutFile $release
+          Invoke-WebRequest 'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-windows-amd64.zip' -OutFile $release
           $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $release).Hash
-          if ($digest -ne 'f48d8f8f9ebe903ab5027ed067652f2cc1db94bc206976430133b905dcd8e8c7') {
+          if ($digest -ne '127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f') {
             throw 'The pinned Windows age archive failed SHA-256 verification.'
           }
           Expand-Archive -LiteralPath $release -DestinationPath $staging
