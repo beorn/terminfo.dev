@@ -79,3 +79,57 @@ test.each([
   const reason = definitionDiffers(history, "zz.row", REV_A, REV_B)
   expect(reason).toContain(specifier.split("/").pop()!)
 })
+
+// #45532 follow-up (@dev/20 9626d855): a relative import the walker CAN follow is followed and compared —
+// climbing with ../ inside probe-defs/src, and written with single quotes against a file that exists. Neither is
+// a refusal; the changed helper is named as the change.
+test.each([
+  [
+    "a ../ import that stays inside probe-defs/src",
+    new Map([
+      ["packages/probe-defs/src/zz.ts", 'export const zzProbes = []\nimport { w } from "./sub/deep.ts"\n'],
+      ["packages/probe-defs/src/sub/deep.ts", "import { v } from '../helpers.ts'\n"],
+    ]),
+  ],
+  [
+    "a single-quoted import whose file exists",
+    new Map([["packages/probe-defs/src/zz.ts", "export const zzProbes = []\nimport { v } from './helpers.ts'\n"]]),
+  ],
+])("%s is followed and compared, never refused", (_label, modules) => {
+  const REV_A = "e".repeat(40)
+  const REV_B = "f".repeat(40)
+  const registry = [
+    'import { zzProbes } from "./zz.ts"',
+    "export const PROBE_FAMILIES = [",
+    '  { module: "zz.ts", probes: zzProbes },',
+    "]",
+    "export const ALL_PROBES = PROBE_FAMILIES.flatMap((family) => family.probes)",
+    "",
+  ].join("\n")
+  const files = new Map<string, Map<string, string>>([
+    [
+      REV_A,
+      new Map([
+        ["packages/probe-defs/src/index.ts", registry],
+        ...modules,
+        ["packages/probe-defs/src/helpers.ts", "export const v = 1\n"],
+      ]),
+    ],
+    [
+      REV_B,
+      new Map([
+        ["packages/probe-defs/src/index.ts", registry],
+        ...modules,
+        ["packages/probe-defs/src/helpers.ts", "export const v = 2\n"],
+      ]),
+    ],
+  ])
+  const history = {
+    isAncestor: () => true,
+    blobId: (revision: string, path: string) =>
+      files.get(revision)?.has(path) ? `${revision.slice(0, 8)}:${path}` : null,
+    text: (revision: string, path: string) => files.get(revision)?.get(path) ?? null,
+  }
+  const reason = definitionDiffers(history, "zz.row", REV_A, REV_B)
+  expect(reason).toContain("packages/probe-defs/src/helpers.ts")
+})
