@@ -49,6 +49,21 @@ import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-
  *  - the derived edit parks the cursor at the row's own cursorRow, which two of the hand-written
  *    edits declared but never reached.
  */
+
+/**
+ * #45532 case 3 (@cpo/term 22:06 PST Dec 15): the row's claim is that the alternate screen has a SEPARATE
+ * scrollback, so the test must read the history before and after. No capture in this run can: the probe source's
+ * history reading is counts only (`TerminalScrollbackReading`, types.ts), and an app has no history reader at all
+ * (erase.ts says so and composes wheel + capture for ED3). The visible-grid readback this row used to run proves
+ * only that the primary grid comes back, so a surface that keeps or mixes the two read identically. Until a run can
+ * read history CONTENT, the honest result is To do by name — never Supported, never Unsupported.
+ */
+const altScreenSeparateScrollback = (): ProbeCallbackResult =>
+  notTestedResult(
+    "The capture reads scrollback as line counts only, never as content, so it cannot show that the alternate screen's scrollback is separate",
+    { row: "scrollback.alt-screen" },
+  )
+
 export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "scrollback.scroll-up",
@@ -131,48 +146,6 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     cleanup: "\x1b[r",
     seedNote: "Region-top markers were not measured",
     controlNote: "The row above the region moved with the region",
-  },
-  {
-    // The claim is two-sided — ENTER the alt grid and LEAVE it — so the frame after ONE pass has to
-    // witness both: main row 1 restored AND a live mark written on main row 2 after the leave (@cto
-    // 2026-10-12, must-fix 1). A different marker inside the alt grid plus a live marker on main
-    // separates the failures that a bare enter/leave could not:
-    //  - ignoring 1049 leaves the alt marker on main row 2, so OK overwrites only its first two cells;
-    //  - staying on the alt grid leaves main row 1 blank;
-    //  - clearing main on exit leaves main row 1 blank too.
-    // Each differs from `after`, and `after` differs from the seed frame, so no survivor reads supported.
-    id: "scrollback.alt-screen",
-    textClaim: "characters",
-    expected: "ESC[?1049h swaps to a separate alt grid and ESC[?1049l restores the measured main grid",
-    region: { top: 1, left: 1 },
-    seed: "\x1b[1;1HMAIN_SCREEN_MARKER",
-    before: [
-      ["M", "A", "I", "N", "_", "S", "C", "R", "E", "E", "N", "_", "M", "A", "R", "K", "E", "R"],
-      ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
-    ],
-    steps: [
-      { write: "\x1b[?1049h" },
-      { write: "\x1b[2;1HALT_SCREEN_MARKER" },
-      { write: "\x1b[?1049l" },
-      { write: "\x1b[2;1HOK" },
-    ],
-    after: [
-      ["M", "A", "I", "N", "_", "S", "C", "R", "E", "E", "N", "_", "M", "A", "R", "K", "E", "R"],
-      ["O", "K", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
-    ],
-    // The frame a surface that IGNORES 1049 leaves: the alt marker stays on main row 2 and OK
-    // overwrites only its first two cells. A measured negative, so it reads unsupported BY NAME.
-    ignored: [
-      ["M", "A", "I", "N", "_", "S", "C", "R", "E", "E", "N", "_", "M", "A", "R", "K", "E", "R"],
-      ["O", "K", "T", "_", "S", "C", "R", "E", "E", "N", "_", "M", "A", "R", "K", "E", "R", ""],
-    ],
-    controls: [],
-    cursorRow: 3,
-    sentinel: { row: 4, col: 1 },
-    reset: "\x1b[?1049l",
-    cleanup: "\x1b[?1049l",
-    seedNote: "Main-screen marker was not measured",
-    controlNote: "The main grid changed while the alt grid was active",
   },
   {
     id: "scrollback.decstbm",
@@ -813,6 +786,10 @@ export const scrollbackProbes: ProbeDefinition[] = [
   },
 
   ...regionReadbackProbes(scrollbackReadbackRows),
+  {
+    ...probe("scrollback.alt-screen", altScreenSeparateScrollback, altScreenSeparateScrollback, "screenshot"),
+    libAssertionType: "buffer_state",
+  },
   {
     // Measured spans: WezTerm 96.1 s, Alacritty 74.9 s, Ghostty 65.4 s, Kitty 54.3 s.
     // 180 s is the headroom past 96.1 s. The 30 s default stays for the rest of the suite (@cto 2f538d50).
