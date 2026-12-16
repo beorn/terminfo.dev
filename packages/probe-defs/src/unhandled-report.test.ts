@@ -759,7 +759,6 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     "device.xtgetxres",
     "extensions.kitty-graphics",
     "extensions.kitty-graphics.display",
-    "extensions.kitty-graphics.transmit",
   ] as const
   const definition = (id: string) => ALL_PROBES.find((p) => p.id === id)!
   const source = (feed: string, kind: "osc" | "csi", code: string, overrides: Partial<LibProbeSource> = {}) => ({
@@ -781,7 +780,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     }
   })
 
-  // The six remaining D2 interface absences declare only this audited 0.16.2 engine and adapter.
+  // The remaining interface absences declare only this audited 0.16.2 engine and adapter.
   // The six app-job OSCs moved to run-derived controls in declared-untestable.test.ts.
   // Negative-only coverage could not prove the declaration or retain its versioned reason.
   test.each(declared)("%s declares Untestable only for the audited vt100 0.16.2 subject", (id) => {

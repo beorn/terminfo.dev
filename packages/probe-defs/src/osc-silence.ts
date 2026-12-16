@@ -69,7 +69,10 @@ function librarySilence(
     const { screenLines } = ctx.getScrollback()
     if (!Number.isSafeInteger(screenLines) || screenLines <= 0) return text.trim()
     const lines = text.split("\n")
-    return lines.slice(Math.max(0, lines.length - screenLines)).join("\n").trim()
+    return lines
+      .slice(Math.max(0, lines.length - screenLines))
+      .join("\n")
+      .trim()
   }
   const read = (payload: string) => {
     ctx.feed(CLEAR + payload)
@@ -87,7 +90,18 @@ function librarySilence(
     const allReports = reports.map(({ bytes }) => bytes).join("")
     if (ctx.queryWithSentinelOutcome) {
       const outcome = ctx.queryWithSentinelOutcome(allReports, DA1_REPLY)
-      if (!DA1_AT_START.test(outcome.raw)) replyBeforeDa1 = outcome.raw
+      const da1 = DA1_REPLY.exec(outcome.raw)
+      if (!da1) {
+        const screen = stateResult(name, readings, 'text "X", cursor row 0 col 1', control)
+        return screen.pass
+          ? notTestedResult(`${name}: the reply control did not answer after the reports`, {
+              control,
+              readings,
+              reply: outcome.raw,
+            })
+          : screen
+      }
+      if (da1.index > 0) replyBeforeDa1 = outcome.raw.slice(0, da1.index)
     } else if (typeof ctx.feedCapture === "function" && ctx.runtimeIdentity === undefined) {
       const raw = ctx.feedCapture(allReports + DA1_QUERY)
       read("")

@@ -809,15 +809,14 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
       },
     )
     if (!noSetup) return result
-    // 33345: criterion text verbatim from @cto bb54b152; across a hop the run cannot say the app ignored OSC 4.
     const reason =
-      "Untestable (no setup): in this run OSC 4 set, the palette change a push or pop must show, did not take: blue and green painted the same while the paint witness moved, so a push or pop has nothing to show."
-    const declared = declaredUntestableResult(reason, { frames })
+      "The palette references painted the same colour, so the capture cannot distinguish what the stack restored."
     return {
-      ...result,
-      criterionBranch: declared.criterionBranch,
-      tests: declared.tests,
-      observation: { ...observation, note: reason },
+      pass: false,
+      response: result.response,
+      criterionBranch: "visual-review",
+      tests: [{ id: "review", status: "probe-todo", reason }],
+      observation: { ...observation, outcome: "inconclusive", reason: "insufficient-evidence", note: reason },
     }
   } finally {
     if (stack.open()) ctx.write("\x1b[#Q")

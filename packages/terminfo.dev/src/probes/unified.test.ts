@@ -7703,15 +7703,15 @@ it.each([
   ["modes.xtpopsgr", 2, /bold.*not italic/i],
   ["modes.xtsave", 2, /row 2/],
   ["modes.xtrestore", 2, /row 2/],
-  ["modes.xtpushcolors", 2, /blue/],
-  ["modes.xtpopcolors", 2, /blue/],
+  ["modes.xtpushcolors", 2, /blue/, true],
+  ["modes.xtpopcolors", 2, /blue/, true],
   ["modes.alt-screen.exit", 3, /PRIMARY.*ALTONLY/],
   ["modes.altscreen-47", 3, /MAIN47.*ALT47/],
   ["modes.altscreen-1047", 3, /second entry/i],
   ["modes.left-right-margin", 2, /column 6/],
   ["modes.insert-replace", 2, /XABCD/],
   ["cursor.shape", 2, /cursor cell/i],
-] as const)("retains actual %s capture through its criterion and the canonical reader", async (id, count, expected) => {
+] as const)("retains actual %s capture through its criterion and the canonical reader", async (id, count, expected, samePalette = false) => {
   verifiedBatchFixture()
   vi.useFakeTimers()
   const ownManifest = {
@@ -7781,7 +7781,7 @@ it.each([
                     : lowerLabel.includes("expected frame")
                       ? "expected"
                       : lowerLabel.includes("ignored-attribute")
-                        ? "ignored"
+                        ? (samePalette ? "expected" : "ignored")
                         : lowerLabel.includes("setup reference")
                           ? "seed"
                           : "fixture"
@@ -7887,7 +7887,7 @@ it.each([
     }
     if (batch.assertions.length === 0) {
       expect(result).toMatchObject({ status: "probe-todo" })
-      expect(result.tests.some((check) => check.status === "probe-todo")).toBe(true)
+      if (samePalette) expect(result.tests[0]?.reason).toContain("palette references painted the same colour")
       expect(result.frames!.length).toBeGreaterThanOrEqual(8)
       expect(
         result.frames!.every((frame) => Boolean(frame.regionDigest && frame.pixelsDigest && frame.regionRectangle)),

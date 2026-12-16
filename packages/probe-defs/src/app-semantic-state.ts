@@ -84,6 +84,9 @@ export function gradeIconNameReading(featureId: string, reading: AppSemanticRead
   if (osc1 && titleAfter === payloadB) {
     return parserStateResult(false, "OSC 1 must not change the window title to its icon payload", seen, note)
   }
+  if (osc1 && iconBefore === null && iconAfter === null) {
+    return iconReaderGap("The owned reader returned no icon label before or after OSC 1")
+  }
   if (iconAfter === payloadB && (!osc1 || titleAfter === titleA)) {
     return parserStateResult(
       true,
@@ -93,6 +96,9 @@ export function gradeIconNameReading(featureId: string, reading: AppSemanticRead
   }
   if (!osc1 && iconAfter !== null && iconAfter !== iconBefore && iconAfter !== titleA) {
     return parserStateResult(true, "OSC 0 icon name reads C", seen, note)
+  }
+  if (osc1 && titleAfter === titleA && iconAfter !== null && iconAfter !== iconBefore && iconAfter !== titleA) {
+    return parserStateResult(true, "OSC 1 changed the icon name and left the window title unchanged", seen, note)
   }
   if (iconAfter === null || iconAfter === titleA || iconAfter === iconBefore) {
     return parserStateResult(false, "Icon name is absent, still A, or unchanged", seen, note)

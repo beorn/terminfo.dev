@@ -555,8 +555,7 @@ const APPS: AppDef[] = [
           JSON.stringify({
             "update.mode": "none",
             "workbench.panel.opensMaximized": "always",
-            // Keep this disposable fixture's tab on the process's OSC title, not a fixed launch name.
-            "terminal.integrated.tabs.title": "${sequence}",
+            "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -605,7 +604,7 @@ const APPS: AppDef[] = [
             "workbench.startupEditor": "none",
             "workbench.welcomePage.experimentalOnboarding": false,
             "workbench.panel.opensMaximized": "always",
-            "terminal.integrated.tabs.title": "${sequence}",
+            "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
           }),
           { flag: "wx", mode: 0o600 },
         )

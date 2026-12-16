@@ -1599,8 +1599,7 @@ function colorSetNotVerifiedResult(response: string, setCode: number, resetCode:
 /**
  * #44175 B2: Alacritty deliberately stays silent on OSC 12 until a colour was set (event.rs, "Ignore cursor
  * color requests unless it was changed"), and tmux stores it. A silent first read is therefore not a
- * negative: set a known colour, query it, then reset. A terminal that stays silent after the set keeps its
- * measured silence.
+ * negative: set a known colour, query it, then reset. Silence after the set leaves the painted result open.
  */
 async function cursorColorQueryApp(
   ctx: TermProbeSource,
@@ -1620,7 +1619,12 @@ async function cursorColorQueryApp(
     const colour = after.match
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
       : undefined
-    if (!colour || !sameRgbText(colour, seed)) return silence
+    if (!colour || !sameRgbText(colour, seed)) {
+      return colorReadbackReviewResult(
+        "OSC 12 did not report the seeded colour, and this run did not observe the painted cursor",
+        { initial: first.raw, set: after.raw },
+      )
+    }
     return {
       pass: true,
       response: JSON.stringify({ initial: first.raw, set: after.raw }),
@@ -2022,12 +2026,8 @@ async function osc22PointerAppCapture(ctx: TermProbeSource): Promise<ProbeCallba
   return result
 }
 
-/**
- * The OSC 9;4 App arms' cause (#33171, @cto e1aa0710): the observer is missing, not the setup. A multiplexer arm keeps
- * #32604's sentence, and finalizeVisualResult (sgr.ts) appends its hop suffix there.
- */
 export const OSC9_PROGRESS_APP_NO_OBSERVER =
-  "Untestable (no observer): OSC 9;4 progress is shown outside the text area (title bar, tab bar or taskbar); this run captures only the window and saw no change after clear/set-50/clear, which a made-up OSC command also produced, so it cannot tell ignored from consumed."
+  "The captured window showed no OSC 9;4 progress. The tab, title bar or taskbar needs a qualified progress read."
 
 const FLASH_WINDOW_MAJORITY = 0.5
 const FLASH_SAMPLE_MS = 2000
@@ -2371,10 +2371,9 @@ async function wholeWindowOscAppCapture(
         state(),
       )
     }
+    if (ctx.mux === undefined) return notTestedResult(OSC9_PROGRESS_APP_NO_OBSERVER, state())
     return declaredUntestableResult(
-      ctx.mux === undefined
-        ? OSC9_PROGRESS_APP_NO_OBSERVER
-        : "Untestable (no setup): OSC 9;4 clear/set-50/clear left the whole window unchanged after plain paint/restore and made-up OSC command controls; no progress display was observable in this run.",
+      "Untestable (no setup): OSC 9;4 clear/set-50/clear left the whole window unchanged after plain paint/restore and made-up OSC command controls; no progress display was observable in this run.",
       state(),
     )
   } finally {
@@ -5419,7 +5418,7 @@ function clipboardQueryResult(
   }
 }
 
-async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "777"): Promise<ProbeCallbackResult> {
+async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" | "777"): Promise<ProbeCallbackResult> {
   if (!ctx.withNotificationObserver) {
     const note = `No owned desktop notification observer for OSC ${selector}`
     return {
@@ -5448,7 +5447,12 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "777"
   await ctx.withNotificationObserver(async (fixture): Promise<ProbeCallbackResult> => {
     capturedFixture = fixture
     nonce = `terminfo-notify-${sourceRandomUUID(ctx)}`
-    sequence = selector === "9" ? `\x1b]9;${nonce}\x07` : `\x1b]777;notify;${nonce};${nonce}\x07`
+    sequence =
+      selector === "9"
+        ? `\x1b]9;${nonce}\x07`
+        : selector === "99"
+          ? `\x1b]99;;${nonce}\x1b\\`
+          : `\x1b]777;notify;${nonce};${nonce}\x07`
     deadlineMs = Math.min(fixture.deadlineMs, 2000)
     if (!Number.isFinite(deadlineMs) || deadlineMs <= 0) {
       throw new Error("Notification observation needs a positive deadline")
@@ -10198,7 +10202,7 @@ const extensionDefinitions: ProbeDefinition[] = [
     },
   },
 
-  // Query capabilities without displaying a notification or requiring desktop access.
+  // Query capabilities first; the owned desktop observer can measure delivery when the query is silent.
   {
     ...queryOnly(
       probe(
@@ -10219,7 +10223,11 @@ const extensionDefinitions: ProbeDefinition[] = [
             `\x1b]99;i=${id}:p=?;\x1b\\`,
             new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
           )
-          return notificationQueryResult(reply, id)
+          if (reply.match) return notificationQueryResult(reply, id)
+          if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
+          return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
+            reply: reply.raw,
+          })
         },
         "query_reply",
       ),

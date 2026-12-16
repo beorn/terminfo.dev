@@ -1716,7 +1716,9 @@ async function runProbeBatchInRun(
       notificationReceiptPath &&
       verify &&
       (isDirectLinuxApp || isVerifiedLinuxMux) &&
-      (probe.id === "extensions.notifications" || probe.id === "extensions.osc777-notify")
+      (probe.id === "extensions.notifications" ||
+        probe.id === "extensions.osc777-notify" ||
+        probe.id === "extensions.osc99-kitty-notify")
     ) {
       probeSource.withNotificationObserver = async (work) => {
         await verify()

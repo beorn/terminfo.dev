@@ -1905,7 +1905,7 @@ test.each([
         "workbench.startupEditor": "none",
         "workbench.welcomePage.experimentalOnboarding": false,
         "workbench.panel.opensMaximized": "always",
-        "terminal.integrated.tabs.title": "${sequence}",
+        "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
       })
       expect(DatabaseSync).not.toHaveBeenCalled()
     } else {
@@ -1914,7 +1914,7 @@ test.each([
       expect(JSON.parse(String(settings?.[1]))).toEqual({
         "update.mode": "none",
         "workbench.panel.opensMaximized": "always",
-        "terminal.integrated.tabs.title": "${sequence}",
+        "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
       })
       // Application storage records the command-line prompt as dismissed, so it never schedules.
       expect(DatabaseSync).toHaveBeenCalledWith("/private/run/cursor-private-run/User/globalStorage/state.vscdb")
