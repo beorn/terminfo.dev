@@ -24,7 +24,9 @@ import { DatabaseSync } from "node:sqlite"
  * 3.30.14, the main-process storage reader renamed its join helper from fe to he, and the four
  * workbench storage pins renamed the application-user key binding from Che to VF and the
  * cmdLineHookState local from v to g while keeping the exact same storage path, scope (-1),
- * key literal, and toast guard. Paths are relative to the app bundle; `because` names what the
+ * key literal, and toast guard. Grok Build 3.34.23 on both architectures keeps those behaviors
+ * and renames the join helper to ue and the application-user binding to TF.
+ * Paths are relative to the app bundle; `because` names what the
  * launch relies on. */
 export const CURSOR_BUNDLE_PINS = [
   // The main process argv schema accepts the flag, so it reaches the window's environment.
@@ -57,6 +59,8 @@ export const CURSOR_BUNDLE_PINS = [
     file: "Contents/Resources/app/out/main.js",
     substring:
       'getGlobalStoragePath(){return he(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
+    grokBuildSubstring:
+      'getGlobalStoragePath(){return ue(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
     because: "the seeded application storage may not reach the command-line toast",
   },
   // The application-user record is stored under this key...
@@ -64,6 +68,8 @@ export const CURSOR_BUNDLE_PINS = [
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
     substring:
       'VF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
+    grokBuildSubstring:
+      'TF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...in application scope (-1)...
@@ -71,6 +77,8 @@ export const CURSOR_BUNDLE_PINS = [
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
     substring:
       "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,VF,",
+    grokBuildSubstring:
+      "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,TF,",
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...and the command-line prompt reads cmdLineHookState from it and is skipped when it is ignored.
@@ -106,8 +114,11 @@ function cursorVersion(appPath: string): string {
 
 /** Throw unless the Cursor app at `appPath` still ships every pinned launch quirk. */
 export function assertCursorBundlePinsShipped(appPath: string): void {
+  const version = cursorVersion(appPath)
   const contents = new Map<string, string>()
   for (const pin of CURSOR_BUNDLE_PINS) {
+    const substring =
+      version === "Cursor 3.34.23" && "grokBuildSubstring" in pin ? pin.grokBuildSubstring : pin.substring
     const path = join(appPath, pin.file)
     let text = contents.get(path)
     if (text === undefined) {
@@ -115,15 +126,15 @@ export function assertCursorBundlePinsShipped(appPath: string): void {
         text = readFileSync(path, "utf8")
       } catch (cause) {
         throw new Error(
-          `${cursorVersion(appPath)}: cannot read ${path} to confirm the expected substring ${pin.substring}, without which ${pin.because}; refusing to launch Cursor into a covered terminal`,
+          `${version}: cannot read ${path} to confirm the expected substring ${substring}, without which ${pin.because}; refusing to launch Cursor into a covered terminal`,
           { cause },
         )
       }
       contents.set(path, text)
     }
-    if (!text.includes(pin.substring)) {
+    if (!text.includes(substring)) {
       throw new Error(
-        `${cursorVersion(appPath)}: ${path} no longer contains ${pin.substring}, so ${pin.because}; re-measure the bundle and update CURSOR_BUNDLE_PINS before launching Cursor`,
+        `${version}: ${path} no longer contains ${substring}, so ${pin.because}; re-measure the bundle and update CURSOR_BUNDLE_PINS before launching Cursor`,
       )
     }
   }
