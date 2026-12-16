@@ -2,7 +2,8 @@
  * The terminfo repository's own history, read at the source revisions runs recorded (33587, @cto d805d1af).
  *
  * The site's context pick and per-row join compare two runs by their `sourceRevision`: which one descends
- * from the other, and whether the probe-defs file that defines a row is byte-equal at both. The build reads
+ * from the other, and whether the code that defines a row is byte-equal at both — the file that defines it and every
+ * probe-defs module that file imports, directly or through another module (#45630, @cto a6fa0f80). The build reads
  * these from git, the way packages/admin/versions.ts already reads HEAD; the deploy and validate checkouts
  * fetch full history (`fetch-depth: 0`). A revision this repository cannot read throws by name: a pick or a
  * join never guesses past a missing history.
@@ -128,9 +129,56 @@ export function definingFile(
   return { path: `${PROBE_DEFS}/${file}` }
 }
 
+const IMPORT = /(?:from|import)\s*\(?\s*"(\.[^"]+)"/g
+
+/** Every relative module `text` imports, re-exports, or reaches through an inline dynamic import. */
+function importedModules(text: string): string[] {
+  return [...text.matchAll(IMPORT)].map((match) => match[1] ?? "")
+}
+
+/** The probe-defs module `from` reaches with `specifier`, or null when the specifier leaves the probe-defs modules. */
+function probeDefsModule(from: string, specifier: string): string | null {
+  if (!specifier.startsWith("./") || !specifier.endsWith(".ts")) return null
+  const segments = `${from.slice(0, from.lastIndexOf("/"))}/${specifier}`.split("/")
+  const normalized: string[] = []
+  for (const segment of segments) {
+    if (segment === "" || segment === ".") continue
+    if (segment === "..") normalized.pop()
+    else normalized.push(segment)
+  }
+  const path = normalized.join("/")
+  return path.startsWith(`${PROBE_DEFS}/`) ? path : null
+}
+
 /**
- * Why the file defining `featureId` is not byte-equal at the two revisions, or null when it is. Equal revisions
- * are trivially equal and read nothing.
+ * `path` at `revision` and every probe-defs module it imports, directly or through another module (the one closure
+ * rule (a) compares, #45630). A module the revision cannot read refuses by name; the walk never guesses.
+ */
+function importClosure(
+  history: SourceHistory,
+  revision: string,
+  path: string,
+): { paths: string[] } | { refused: string } {
+  const seen = new Set<string>()
+  const pending = [path]
+  while (pending.length > 0) {
+    const current = pending.pop() as string
+    if (seen.has(current)) continue
+    const text = history.text(revision, current)
+    if (text === null) return { refused: `${current} is absent at ${revision.slice(0, 12)}` }
+    seen.add(current)
+    for (const specifier of importedModules(text)) {
+      const next = probeDefsModule(current, specifier)
+      if (next !== null) pending.push(next)
+    }
+  }
+  return { paths: [...seen].sort() }
+}
+
+/**
+ * Why the code defining `featureId` is not byte-equal at the two revisions, or null when it is. The code is the
+ * defining file and every probe-defs module it imports, directly or through another module (#45630, @cto a6fa0f80);
+ * equal revisions are trivially equal and read nothing.
  */
 export function definitionDiffers(
   history: SourceHistory,
@@ -146,10 +194,29 @@ export function definitionDiffers(
   if (leftFile.path !== rightFile.path) {
     return `row ${featureId} is defined in ${leftFile.path} at ${left.slice(0, 12)} but ${rightFile.path} at ${right.slice(0, 12)}`
   }
-  const leftBlob = history.blobId(left, leftFile.path)
-  const rightBlob = history.blobId(right, rightFile.path)
-  if (leftBlob === null || rightBlob === null || leftBlob !== rightBlob) {
-    return `${leftFile.path} differs between ${left.slice(0, 12)} and ${right.slice(0, 12)}`
+  const leftClosure = importClosure(history, left, leftFile.path)
+  if ("refused" in leftClosure) return leftClosure.refused
+  const rightClosure = importClosure(history, right, rightFile.path)
+  if ("refused" in rightClosure) return rightClosure.refused
+  const rightPaths = new Set(rightClosure.paths)
+  const leftPaths = new Set(leftClosure.paths)
+  const changed = leftClosure.paths.filter((path) => {
+    const leftBlob = history.blobId(left, path)
+    const rightBlob = history.blobId(right, path)
+    return leftBlob === null || rightBlob === null || leftBlob !== rightBlob
+  })
+  if (changed.length === 1) return `${changed[0]} differs between ${left.slice(0, 12)} and ${right.slice(0, 12)}`
+  if (changed.length > 1) {
+    return `${changed.length} probe-defs modules differ between ${left.slice(0, 12)} and ${right.slice(0, 12)}: ${changed.join(", ")}`
+  }
+  const onlyLeft = leftClosure.paths.filter((path) => !rightPaths.has(path))
+  const onlyRight = rightClosure.paths.filter((path) => !leftPaths.has(path))
+  if (onlyLeft.length > 0 || onlyRight.length > 0) {
+    const named = [
+      ...onlyLeft.map((path) => `${path} only at ${left.slice(0, 12)}`),
+      ...onlyRight.map((path) => `${path} only at ${right.slice(0, 12)}`),
+    ]
+    return `${leftFile.path} reaches different probe-defs modules at ${left.slice(0, 12)} and ${right.slice(0, 12)}: ${named.join(", ")}`
   }
   return null
 }

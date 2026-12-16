@@ -315,6 +315,7 @@ function contextFacts(
       suite,
       entryHash: (suite === null ? undefined : entryHashes(suite, cell.run.runId)?.[featureId]) ?? null,
       sourceRevision: cell.run.sourceRevision || null,
+      measuredAt: cell.run.measuredAt,
       runId: cell.run.runId,
       ...(cell.reopened !== undefined && { reopened: true }),
       ...(cell.appOnly !== undefined && { appOnly: true }),
@@ -325,9 +326,9 @@ function contextFacts(
 
 /**
  * Every chosen subject's cells, joined row by row with the other contexts of the same (app, OS) whose cell
- * passes the three join tests in app-cells.ts: equal app version, equal catalogue entry hash, and a byte-equal
- * defining probe-defs file at both source revisions (33587, @cto d805d1af). A refused cell never changes a
- * grade, an undecided label or a count; the row names it and why.
+ * passes the three join tests in app-cells.ts: equal app version, equal catalogue entry hash, and byte-equal code at
+ * both source revisions — the defining file and the probe-defs modules it imports (33587 @cto d805d1af; closure
+ * #45630 @cto a6fa0f80). A refused cell never changes a grade, an undecided label or a count; the row names it and why.
  *
  * Keyed like `compatibilitySubjects`, whose primary pick this function leaves untouched.
  */

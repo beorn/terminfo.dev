@@ -7,7 +7,8 @@
  * 1. the app version is equal (a missing version never joins, @cto c5ddabf3);
  * 2. the row's catalogue entry hash (`catalogEntrySha256[row]` of each run's suite manifest, or the reconstructed
  *    row in content/legacy-entry-hashes.json) is equal;
- * 3. the probe-defs file that defines the row is byte-equal at the two runs' source revisions.
+ * 3. the code that defines the row is byte-equal at the two runs' source revisions: the defining file and every
+ *    probe-defs module it imports, directly or through another module (#45630, @cto a6fa0f80).
  * Otherwise the other cell is refused for that row by name (`refused`, naming the failed test), and the row shows
  * only the primary run's observation: nothing merges in from the refused cell and no grade is read from source.
  *
@@ -18,7 +19,9 @@
  *
  * Inside a joined row: each context already holds its newest observation (the projection's rule, where
  * could-not-measure never replaces decided). Across contexts, one decided grade wins over the others'
- * could-not-measure; two different decided grades read open `probe-conflict` and name both contexts (@cpo/term
+ * could-not-measure, unless a NEWER joined run of the same app version tried the row and got probe-invalid: then the
+ * older result does not fill the newer run's gap, and the row stays To do (#45630, @cto a6fa0f80). Two different
+ * decided grades that still stand read open `probe-conflict` and name both contexts (@cpo/term
  * 62555b47, replacing the decided `differs-by-context`); when no joined context decided, Conflicting outranks
  * Invalid outranks To do, and the cell names where the error was seen. A cell a ruling reopened stays To do —
  * no other context may decide it.
@@ -111,6 +114,8 @@ export interface ContextCellFacts {
   entryHash: string | null
   /** The source revision the measuring run recorded; null when it recorded none, and that never joins. */
   sourceRevision: string | null
+  /** When the measuring run was recorded. The join orders a newer failed try against an older result by this. */
+  measuredAt: string
   runId: string
   /** Set when a reopened-cells row withdrew this grade; the cell reads probe-todo until its exit is met. */
   reopened?: boolean
@@ -157,8 +162,8 @@ export interface JoinedApp {
 }
 
 /**
- * Why the probe-defs file defining `featureId` is not byte-equal at the two source revisions, or null when it is
- * (source-history.ts `definitionDiffers`).
+ * Why the code defining `featureId` (its file and the probe-defs modules it imports) is not byte-equal at the two
+ * source revisions, or null when it is (source-history.ts `definitionDiffers`).
  */
 export type DefinitionCheck = (featureId: string, left: string, right: string) => string | null
 
@@ -230,16 +235,31 @@ const source = (cell: NamedCell): JoinedCellSource => ({
   runId: cell.runId,
 })
 
+/** The newest joined run that tried `cell`'s row and got probe-invalid after it, when one is newer than `cell`. */
+function newerFailedTry(joined: readonly NamedCell[], cell: NamedCell): NamedCell | undefined {
+  return joined
+    .filter((other) => other.status === "probe-invalid" && Date.parse(other.measuredAt) > Date.parse(cell.measuredAt))
+    .sort(
+      (left, right) =>
+        Date.parse(right.measuredAt) - Date.parse(left.measuredAt) || left.runId.localeCompare(right.runId),
+    )[0]
+}
+
 function mergedCell(joined: readonly NamedCell[]): Pick<JoinedCell, "status" | "from"> {
   // The declaration is the row's, so every library context of one app carries it alike (#38772).
   if (joined.some((cell) => cell.appOnly === true)) return { status: APP_ONLY, from: [] }
   if (joined.some((cell) => cell.reopened === true)) return { status: "probe-todo", from: [] }
   const decided = joined.filter((cell) => isDecided(cell.status))
-  const grades = new Set(decided.map((cell) => cell.status))
+  // Rule (b) (#45630, @cto a6fa0f80): a newer run of the same app version that tried the row and got probe-invalid
+  // is evidence the older result no longer holds, so the older result must not fill the newer run's gap. The row stays
+  // To do; the newer run's own recorded result keeps the reason, which is not published while a cell is undecided.
+  const standing = decided.filter((cell) => newerFailedTry(joined, cell) === undefined)
+  const grades = new Set(standing.map((cell) => cell.status))
   // Two contexts that decided differently leave the row open, naming both (@cpo/term 62555b47).
-  if (grades.size > 1) return { status: "probe-conflict", from: decided.map(source) }
+  if (grades.size > 1) return { status: "probe-conflict", from: standing.map(source) }
   const [grade] = grades
-  if (grade !== undefined) return { status: grade, from: decided.map(source) }
+  if (grade !== undefined) return { status: grade, from: standing.map(source) }
+  if (standing.length < decided.length) return { status: "probe-todo", from: [] }
   const conflict = joined.filter((cell) => cell.status === "probe-conflict")
   if (conflict.length > 0) return { status: "probe-conflict", from: conflict.map(source) }
   const invalid = joined.filter((cell) => cell.status === "probe-invalid")
