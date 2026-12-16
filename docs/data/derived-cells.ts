@@ -233,6 +233,7 @@ export function applyDerived(
 ): string[] {
   const derived: string[] = []
   for (const row of rows) {
+    if (cells[row.child]?.windowsConsoleHold !== undefined) continue
     if ("parts" in row) {
       if (applyParts(cells, row)) derived.push(row.child)
       continue

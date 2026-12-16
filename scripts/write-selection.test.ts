@@ -3,7 +3,10 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { expect, test, vi } from "vitest"
 import { initializeRunDraft, type CapturedRunDraft } from "@terminfo/probe-defs"
-import type { SelectedProjection } from "../docs/data/selected-results.ts"
+import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
+import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
+import { publicResults } from "../docs/data/public-results.ts"
+import { projectResults, type SelectedProjection } from "../docs/data/selected-results.ts"
 import {
   appTiers,
   parseSelectionArgs,
@@ -16,9 +19,30 @@ import {
   writeSelection,
 } from "../docs/data/write-selection.ts"
 import { retainedSuiteManifestPath } from "../packages/admin/suite-retention.ts"
-import { CONTENT_DIR } from "../packages/admin/corpus-placement.ts"
+import { CONTENT_DIR, readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../packages/admin/versions.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
+
+test("a stored Windows screen result is held in the shared selection without changing its recorded grade", () => {
+  const path = join(CONTENT_DIR, "probes-apps/alacritty-0.17.0-windows-f9f7596f74a202c798abf071b33771d9.json")
+  const suitePath = join(CONTENT_DIR, "suites/ffc4f5c111cd.json")
+  const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
+  const ids = manifest.catalogIds!
+  const run = parseRun(path, readStoredRunText(path, CONTENT_DIR), ids, new Map([[manifest.probeHash, manifest]]))
+  const projection = projectResults([run], ids, { currentProbeHash: manifest.probeHash }, [])
+  const { cells } = selectionFile(projection, new Set(), CONTENT_DIR)
+  expect(run.results?.find((row) => row.featureId === "editing.deccra")).toMatchObject({ status: "supported" })
+  expect(cells.find((row) => row.featureId === "editing.deccra")).toMatchObject({
+    status: "probe-todo",
+    runId: run.runId,
+    reason: expect.stringContaining("Windows console host"),
+  })
+  const subjects = compatibilitySubjects(projection, CONTENT_DIR)
+  const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
+  const selected = Object.values(published.selectedByBackend).find(({ os }) => os === "windows")
+  expect(selected?.selected.subject?.id).toBe("alacritty")
+  expect(selected?.states["editing.deccra"]).toBeUndefined()
+})
 
 const projection = {
   contexts: {

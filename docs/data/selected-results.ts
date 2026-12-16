@@ -75,6 +75,7 @@ import {
   verifyRetainedArtifact,
   type RetainedArtifactKind,
 } from "../../packages/admin/corpus-placement.ts"
+import { consoleHostHold } from "../../packages/terminfo.dev/src/capture-writer.ts"
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0
 function fail(path: string, message: string): never {
   throw new Error(`${path}: ${message}`)
@@ -133,6 +134,7 @@ export type ProjectionRun = Pick<
   screenRecord: string | undefined
   outerApp?: Pick<NonNullable<LoadedRun["outerApp"]>, "subject">
   readRaw: () => RunTraceFacts
+  windowsConsoleHolds?: ReadonlyMap<string, string>
   /** Verified screenshot artifact reader for stored corpus runs; absent for synthetic in-memory runs. */
   readArtifact?: (ref: string) => Buffer
   /** Verified text-snapshot artifact reader for stored corpus runs; absent for synthetic in-memory runs. */
@@ -309,6 +311,14 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     run.subject.kind === "lib" && run.subject.id === "ghostty-native" && run.runtimeIdentity?.kind === "native"
       ? run.runtimeIdentity.provenance.sourceCommit
       : undefined
+  // Remove with #45807 once the selected Windows captures were collected with the hold.
+  const windowsConsoleHolds = new Map<string, string>()
+  if (run.subject.os?.toLowerCase() === "windows") {
+    for (const result of run.results ?? []) {
+      const reason = consoleHostHold(run, result, { missingReply: "hold" })
+      if (reason !== undefined) windowsConsoleHolds.set(result.featureId, reason)
+    }
+  }
   return {
     path: run.path,
     schemaVersion: run.schemaVersion,
@@ -326,6 +336,7 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     ...(run.catalogEntrySha256 && { catalogEntrySha256: run.catalogEntrySha256 }),
     ...(run.probeExecution && { probeExecution: run.probeExecution }),
     results: run.results,
+    ...(windowsConsoleHolds.size > 0 && { windowsConsoleHolds }),
     screenshotRefs: run.screenshotRefs,
     textSnapshotRefs: run.textSnapshotRefs,
     assertions: run.assertions.map(({ featureId, kind, assertionType }) => ({ featureId, kind, assertionType })),
@@ -574,9 +585,11 @@ export interface SelectedContextCell {
   /**
    * Set only when the mux-input demotion (mux-outer-demotion.ts, #33665) read this cell: the mux measured Unsupported on
    * an input row the placed outer terminal of the same version also reads Unsupported, so the feature result reads
-   * untestable while `result`, `run` and `origin` stay the measured original.
+   * probe-todo while `result`, `run` and `origin` stay the measured original.
    */
   outerAbsent?: OuterAbsentMarker
+  /** The selected Windows result reads To do while its original evidence stays intact (#45807). */
+  windowsConsoleHold?: string
 }
 
 /** An initialized draft can retain intent even when no measured subject or result exists. */
@@ -1505,6 +1518,16 @@ function composeContextSummaries(
     // Placed runs only: a working run is never an outer reading (@cto 0f1274ed condition 4).
     const outerAbsentRefusals = applyOuterAbsent(contextKey, cells, acceptedRuns)
     for (const refusal of outerAbsentRefusals) log?.(refusal)
+    for (const [featureId, cell] of Object.entries(cells)) {
+      if (!cell.featureResult || !decided.has(cell.featureResult.status)) continue
+      const reason = cell.run.windowsConsoleHolds?.get(featureId)
+      if (reason === undefined) continue
+      cells[featureId] = {
+        ...cell,
+        featureResult: { ...cell.featureResult, status: "probe-todo", strength: null },
+        windowsConsoleHold: reason,
+      }
+    }
     // After reopening, so a reopened parent reads probe-todo and entails nothing (#33019, @cto 6588ac5f).
     const derivedIds = applyDerived(contextKey, cells, derivedPairs)
     // Last: App only labels a library cell; it decides no other cell and stays out of the counts (#38772).

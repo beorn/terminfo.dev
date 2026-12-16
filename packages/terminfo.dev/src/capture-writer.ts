@@ -12,6 +12,10 @@ import {
 const DA1_QUERY = "\u001b[c"
 const DA1_REPLY = /\u001b\[\?[0-9;]*c/u
 
+type ConsoleHostRun = Pick<CapturedRunDraft, "runId" | "subject" | "rawReplies"> & {
+  results?: readonly ProbeResult[]
+}
+
 function replySource(sequence: string, reply: string): "host" | "terminal" | "none" {
   const da1 = sequence !== DA1_QUERY && sequence.endsWith(DA1_QUERY) ? DA1_REPLY.exec(reply) : null
   if (da1 === null) return reply === "" ? "none" : "host"
@@ -20,9 +24,9 @@ function replySource(sequence: string, reply: string): "host" | "terminal" | "no
 }
 
 /** The console host a reason names: a text read's recorded host, else the ownership receipt's image. */
-function consoleHostBinary(run: CapturedRunDraft): string {
+function consoleHostBinary(run: ConsoleHostRun): string {
   const hosts = new Set(
-    run.results.flatMap((cell) =>
+    (run.results ?? []).flatMap((cell) =>
       cell.host ? [`${cell.host.image} ${cell.host.executableSha256.slice(0, "sha256:".length + 12)}`] : [],
     ),
   )
@@ -38,9 +42,10 @@ function consoleHostBinary(run: CapturedRunDraft): string {
   return typeof image === "string" && image !== "" ? image : "(console host binary not recorded)"
 }
 
-function consoleHostHold(
-  run: CapturedRunDraft,
+export function consoleHostHold(
+  run: ConsoleHostRun,
   cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef">,
+  { missingReply = "throw" }: { missingReply?: "throw" | "hold" } = {},
 ): string | undefined {
   const { kind, id, os } = run.subject
   if ((kind !== "term" && kind !== "mux") || os?.toLowerCase() !== "windows") return undefined
@@ -53,14 +58,16 @@ function consoleHostHold(
   if (cell.assertionType !== "query_reply") {
     return `the Windows console host ${consoleHostBinary(run)} can change the commands or draw the screen; this result does not isolate the terminal`
   }
-  const missingReply = "no stored reply identifies the terminal after the console host's DA1"
-  if (cell.rawReplyRef === undefined) return missingReply
+  const noReply = "no stored reply identifies the terminal after the console host's DA1"
+  if (cell.rawReplyRef === undefined) return noReply
   const stored = run.rawReplies[cell.rawReplyRef]
   if (stored === undefined) {
-    throw new Error(`Run ${run.runId}: ${cell.featureId} cites raw reply ${cell.rawReplyRef}, which the run lacks`)
+    const reason = `Run ${run.runId}: ${cell.featureId} cites raw reply ${cell.rawReplyRef}, which the run lacks`
+    if (missingReply === "throw") throw new Error(reason)
+    return `Windows console attribution needs raw reply ${cell.rawReplyRef}, which the run lacks`
   }
   const queries = stored.startsWith("{") ? (JSON.parse(stored) as { queries?: unknown }).queries : undefined
-  if (stored.startsWith("{") && (!Array.isArray(queries) || queries.length === 0)) return missingReply
+  if (stored.startsWith("{") && (!Array.isArray(queries) || queries.length === 0)) return noReply
   const sources = Array.isArray(queries)
     ? queries.map((query: unknown, index) => {
         const { sequence, raw } = (query ?? {}) as { sequence?: unknown; raw?: unknown }

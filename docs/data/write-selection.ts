@@ -50,16 +50,14 @@ export interface SelectionFileCell {
   outerAbsent?: SelectedContextCell["outerAbsent"]
   /** Present only when a reviewed declaration made this open cell untestable (@cto 82a54984); counted "by review". */
   /**
-   * Present on an untestable cell (#33928) and on a mux-input cell the demotion turned To do (@cto e8a77a1d): why no
-   * route measures it, as stored — the demotion's reason when it applied, else the run's own result reason. null when
-   * the run stored none, so a reader shows the gap instead of dropping the row.
+   * The reason for an Untestable result or a hold applied by the shared projection. Null when the run recorded none.
    */
   reason?: string | null
 }
 
 /** The reason recorded for a result or its outer terminal hold. */
 function selectionReason(cell: SelectedContextCell): string | null {
-  const reason = cell.outerAbsent?.reason ?? cell.result.reason
+  const reason = cell.windowsConsoleHold ?? cell.outerAbsent?.reason ?? cell.result.reason
   return reason?.trim() ? reason.trim() : null
 }
 
@@ -104,7 +102,9 @@ export function selectionFile(
         ...(cell.supplement && { supplement: cell.supplement }),
         ...(cell.reopened && { reopened: cell.reopened }),
         ...(cell.outerAbsent && { outerAbsent: cell.outerAbsent }),
-        ...((status === "untestable" || cell.outerAbsent !== undefined) && { reason: selectionReason(cell) }),
+        ...((status === "untestable" || cell.outerAbsent !== undefined || cell.windowsConsoleHold !== undefined) && {
+          reason: selectionReason(cell),
+        }),
       })
     }
   }
