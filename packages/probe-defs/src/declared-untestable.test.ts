@@ -658,7 +658,61 @@ describe("H-4 exact host-effect declarations", () => {
     const wrapped = withD2LibraryObservation({ ...definition, lib: () => prior })
     expect(wrapped.lib!({ ...source, backendName: "other-library" })).toBe(prior)
     expect(wrapped.lib!({ ...source, getUnhandledSequences: () => [] })).toBe(prior)
+    const source140: LibProbeSource = {
+      ...source,
+      runtimeIdentity: {
+        ...ghosttyIdentity,
+        engineVersion: "1.4.0",
+        provenance: {
+          ...ghosttyIdentity.provenance,
+          sourceCommit: "83fb95624b0439ee660c2679b43b38c8b63769cd",
+          lockSha256: "a3e96c782b93644d8588495f9882e73f58711d650e7eedc0738a682651c199c6",
+        },
+      },
+    }
+    expect(isDeclaredUntestable(wrapped.lib!(source140))).toBe(true)
+    expect(
+      wrapped.lib!({
+        ...source140,
+        capabilities: { ...source140.capabilities, extensions: new Set(["mouse-encoding"]) },
+        encodeMouse: () => null,
+      }),
+    ).toBe(prior)
   })
+
+  test.each(["extensions.osc-633-vscode", "extensions.osc633-e"])(
+    "native Ghostty VT 1.1.0 %s needs the unwired unknown-sequence report",
+    (id) => {
+      const sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
+      const runtimeIdentity: HeadlessRuntimeIdentity = {
+        ...ghosttyIdentity,
+        engineVersion: "1.1.0",
+        adapterVersion: "0.14.0",
+        loadedBinary: { ...ghosttyIdentity.loadedBinary, sha256 },
+        provenance: {
+          ...ghosttyIdentity.provenance,
+          sha256,
+          sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
+          lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
+        },
+        adapterSources: [
+          ghosttyIdentity.adapterSources[0]!,
+          { path: "packages/ghostty-native/src/backend.ts", blobOid: "3cf300e48453e1c9b501b5778fda2f25a31846d2" },
+        ],
+      }
+      const definition = ALL_PROBES.find((entry) => entry.id === id)!
+      const source = { ...library("ghostty-native"), runtimeIdentity }
+      const prior = { pass: false, response: "retained OSC evidence" }
+      const wrapped = withD2LibraryObservation({ ...definition, lib: () => prior })
+      const result = wrapped.lib!(source)
+      expect(fold(id, result)).toMatchObject({
+        status: "probe-todo",
+        reason: expect.stringContaining("unknown-sequence callback"),
+      })
+      expect(result.response).toContain("retained OSC evidence")
+      expect(wrapped.lib!({ ...source, getUnhandledSequences: () => [] })).toBe(prior)
+    },
+  )
 
   const kittyIdentity = {
     kind: "native",

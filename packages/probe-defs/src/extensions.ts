@@ -258,7 +258,12 @@ export function hasAuditedOscInterfaceAbsence(
         identity.provenance.lockSha256 === "3ec775507556db01d08055836b26183f629a9cbb0b5802a1566661e95988d74a") ||
         (identity.engineVersion === "1.4.0" &&
           identity.provenance.sourceCommit === "83fb95624b0439ee660c2679b43b38c8b63769cd" &&
-          identity.provenance.lockSha256 === "a3e96c782b93644d8588495f9882e73f58711d650e7eedc0738a682651c199c6"))
+          identity.provenance.lockSha256 === "a3e96c782b93644d8588495f9882e73f58711d650e7eedc0738a682651c199c6") ||
+        (identity.engineVersion === "1.1.0" &&
+          identity.provenance.sourceCommit === "58deb5fb92503433c9da25047f9e7932b0ef1a2c" &&
+          identity.provenance.lockSha256 === "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204" &&
+          identity.loadedBinary.sha256 === "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc" &&
+          auditedAdapterSources(identity, "ghosttyNativeVt110")))
     )
   }
   if (cohort === "host-effect-h4") {
@@ -315,9 +320,15 @@ export function hasAuditedOscInterfaceAbsence(
     return (
       ctx.backendName === "vt100-rust" &&
       identity?.kind === "native" &&
-      identity.engineVersion === "0.16.2" &&
-      (auditedAdapterSources(identity, "vt100RustDdabecd4") ||
-        auditedAdapterSources(identity, "vt100RustNullableCursor"))
+      ((identity.engineVersion === "0.16.2" &&
+        (auditedAdapterSources(identity, "vt100RustDdabecd4") ||
+          auditedAdapterSources(identity, "vt100RustNullableCursor"))) ||
+        (identity.engineVersion === "0.18.1" &&
+          identity.provenance.sourceCommit === "15500532f4148421548b66c24500624799d01a07" &&
+          identity.provenance.lockSha256 === "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d" &&
+          (identity.loadedBinary.sha256 === "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f" ||
+            identity.loadedBinary.sha256 === "585ccdd1d1ca99d6d52440ec396ca664a2961cd6829a5af5eadbd5096bec6223") &&
+          auditedAdapterSources(identity, "vt100Rust0181")))
     )
   }
   if (cohort === "vterm-d2") {
@@ -10698,6 +10709,19 @@ const VT100_RUST_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
 }
 
+// #44173: vt100's vte DCS defaults are empty, and APC stays in the VTE string state.
+const VT100_RUST_0181_D2_DECLARATIONS: Readonly<Record<string, string>> = {
+  "device.decrqss": "vt100 0.18.1 uses empty DCS callbacks and exposes no DECRQSS reply or state reader.",
+  "device.xtgettcap": "vt100 0.18.1 uses empty DCS callbacks and exposes no XTGETTCAP reply or state reader.",
+  "device.xtgetxres": "vt100 0.18.1 uses empty DCS callbacks and exposes no XTGETXRES reply or state reader.",
+  "extensions.kitty-graphics":
+    "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no Kitty graphics reader or reply.",
+  "extensions.kitty-graphics.transmit":
+    "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no graphics store or upload reply.",
+  "extensions.kitty-graphics.display":
+    "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no image or placement reader.",
+}
+
 const VTERM_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "modes.decsscls":
     "vterm.js exposes Screen, Snapshot and TerminalModes, but no public DECSSCLS scroll-speed state, getter or unhandled-sequence report",
@@ -10775,23 +10799,26 @@ const GHOSTTY_WEB_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "ghostty-web 0.4.0 exposes Ghostty, GhosttyTerminal and CanvasRenderer, and its only Kitty surface is setKittyFlags with KittyKeyFlags, the keyboard protocol; its WebAssembly export interface carries no image, sixel or graphics entry, so it has no public image store or APC callback",
 }
 
+const GHOSTTY_NATIVE_MOUSE_READER_ROWS = [
+  "input.button-event-mouse",
+  "input.pixel-mouse",
+  "input.x10-mouse",
+  "input.xtest-click",
+  "input.xtest-wheel",
+  "input.urxvt-mouse",
+]
+
 const GHOSTTY_NATIVE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
     "Untestable (no way): Ghostty 1.3.1 ghostty-vt forces oniguruma off (src/build/GhosttyZig.zig:19-25), which forces kitty_graphics off (src/terminal/build_options.zig:37-46). The loaded native binary reports graphics disabled; our build does not choose this.",
   "extensions.kitty-graphics.transmit":
     "Untestable (no way): Ghostty 1.3.1 ghostty-vt forces oniguruma off (src/build/GhosttyZig.zig:19-25), which forces kitty_graphics off (src/terminal/build_options.zig:37-46). The loaded native binary reports graphics disabled; our build does not choose this.",
-  "input.button-event-mouse":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
-  "input.pixel-mouse":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
-  "input.x10-mouse":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
-  "input.xtest-click":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
-  "input.xtest-wheel":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
-  "input.urxvt-mouse":
-    "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
+  ...Object.fromEntries(
+    GHOSTTY_NATIVE_MOUSE_READER_ROWS.map((id) => [
+      id,
+      "Untestable: Ghostty 1.3.1's library has no mouse encoder; only Surface writes a mouse report, and Surface is the app.",
+    ]),
+  ),
   "extensions.osc0-icon-title":
     "Untestable (no way): the library offers no reading or input our test could use for this feature: Ghostty 1.3.1 updates the window title but ignores icon names and keeps no icon label.",
   "extensions.osc10-fg-color":
@@ -10828,6 +10855,30 @@ const GHOSTTY_NATIVE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "modes.decsscls": "Ghostty 1.3.1 has no handler for this sequence and no scroll-speed state.",
   "input.kitty-click-events":
     "Untestable: Ghostty 1.3.1 core stores click_events, but only Surface acts on a click, and Surface is the app.",
+}
+
+// #44173 requalifies these rows for the standalone VT 1.1.0 engine and its exact bridge.
+const GHOSTTY_VT_110_D2_DECLARATIONS: Readonly<Record<string, string>> = {
+  "device.primary-da":
+    "Untestable (app): libghostty-vt 1.1.0 needs the host device-attributes callback to produce DA1. This adapter supplies reply delivery and size effects only.",
+  "extensions.sixel-da1":
+    "Untestable (app): libghostty-vt 1.1.0 needs a host device-attributes callback to produce the DA1 reply that would advertise sixel. This adapter does not supply it.",
+  "editing.decsace":
+    "Untestable (no way): libghostty-vt 1.1.0 dispatches no CSI 2 * x handler and exposes no character-attribute extent to read.",
+  "extensions.osc0-icon-title":
+    "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read.",
+  "extensions.osc1-icon":
+    "Untestable (no way): libghostty-vt 1.1.0 parses OSC 1 and logs that it ignored the icon change. The bridge has no icon label to read.",
+  "extensions.osc10-fg-color":
+    "Untestable (app): the headless libghostty-vt 1.1.0 foreground starts unset. A later set-and-query succeeds and does not reveal the app's default.",
+  "extensions.osc11-bg-color":
+    "Untestable (app): the headless libghostty-vt 1.1.0 background starts unset. A later set-and-query succeeds and does not reveal the app's default.",
+  "extensions.osc12-cursor-color":
+    "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default.",
+  "extensions.osc113-reset-pointer-fg":
+    "Untestable (no way): libghostty-vt 1.1.0 recognizes the pointer-foreground reset and discards it. The adapter exposes no pointer-color reader.",
+  "extensions.osc114-reset-pointer-bg":
+    "Untestable (no way): libghostty-vt 1.1.0 recognizes the pointer-background reset and discards it. The adapter exposes no pointer-color reader.",
 }
 
 function declaredD2InterfaceAbsence(
@@ -11134,11 +11185,28 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         { genericReportIsObservable: false },
       )
       if (passThroughDeclared) return passThroughDeclared
+      const ghosttyVt110 = ctx.runtimeIdentity?.engineVersion === "1.1.0"
+      if (
+        ghosttyVt110 &&
+        (definition.id === "extensions.osc-633-vscode" || definition.id === "extensions.osc633-e") &&
+        hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2") &&
+        typeof ctx.getUnhandledSequences !== "function"
+      ) {
+        const result = lib(ctx)
+        if (reportsDecidedOutcome(result)) return result
+        return {
+          ...result,
+          ...notTestedResult(
+            "Open: libghostty-vt 1.1.0 can report OSC 633 through its unknown-sequence callback. This adapter leaves that capture disabled.",
+            { featureId: definition.id, ...(result.response !== undefined && { body: result.response }) },
+          ),
+        }
+      }
       const ghosttyNativeDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
         definition.id,
-        GHOSTTY_NATIVE_D2_DECLARATIONS,
+        ghosttyVt110 ? GHOSTTY_VT_110_D2_DECLARATIONS : GHOSTTY_NATIVE_D2_DECLARATIONS,
         "ghostty-native",
         "ghostty-native-d2",
         (source, id) =>
@@ -11146,8 +11214,11 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
             ? source.runtimeIdentity?.kind === "native" && source.runtimeIdentity.engineVersion === "1.3.1"
               ? source.capabilities.kittyGraphics !== false
               : false
-            : (id === "extensions.osc1-icon" || id === "extensions.osc0-icon-title") &&
-              typeof source.getIconLabel === "function",
+            : ((id === "extensions.osc1-icon" || id === "extensions.osc0-icon-title") &&
+                typeof source.getIconLabel === "function") ||
+              (GHOSTTY_NATIVE_MOUSE_READER_ROWS.includes(id) &&
+                source.capabilities.extensions.has("mouse-encoding") &&
+                typeof source.encodeMouse === "function"),
         (entry) => {
           const ver = ctx.runtimeIdentity?.kind === "native" ? ctx.runtimeIdentity.engineVersion : "1.3.1"
           if (ver !== "1.4.0") return entry
@@ -11157,15 +11228,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           ) {
             return "Untestable (no way): Ghostty 1.4.0 libghostty-vt compiles kitty_graphics on, but the @termless/ghostty-native adapter exposes no image-store or graphics-reply reader."
           }
-          if (
-            definition.id === "input.button-event-mouse" ||
-            definition.id === "input.pixel-mouse" ||
-            definition.id === "input.x10-mouse" ||
-            definition.id === "input.xtest-click" ||
-            definition.id === "input.xtest-wheel" ||
-            definition.id === "input.urxvt-mouse"
-          ) {
-            return "Untestable: Ghostty 1.4.0 libghostty-vt exposes encodeMouse, but @termless/ghostty-native does not wire a mouse-encoding reader yet."
+          if (GHOSTTY_NATIVE_MOUSE_READER_ROWS.includes(definition.id)) {
+            return "Untestable: the adapter in this Ghostty 1.4.0 measurement exposes no mouse-encoding reader."
           }
           return entry.replaceAll("Ghostty 1.3.1", "Ghostty 1.4.0")
         },
@@ -11305,9 +11369,14 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       }
       const identity = ctx.runtimeIdentity
       const vt100Audited = hasAuditedOscInterfaceAbsence(ctx, "vt100-rust-d2")
-      if (vt100Audited && reason) {
-        return declaredUntestableResult(reason, { backend: ctx.backendName, runtimeIdentity: ctx.runtimeIdentity })
+      const vt100Rust0181 = identity?.engineVersion === "0.18.1"
+      const vt100Reason = vt100Rust0181 ? VT100_RUST_0181_D2_DECLARATIONS[definition.id] : reason
+      if (vt100Audited && vt100Reason) {
+        return declaredUntestableResult(vt100Reason, { backend: ctx.backendName, runtimeIdentity: ctx.runtimeIdentity })
       }
+      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p.
+      const vt100Report =
+        vt100Audited && (!vt100Rust0181 || definition.id !== "modes.decsscls") ? vt100Target : undefined
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&
@@ -11328,8 +11397,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
                   ...vt100Target,
                   code: { kind: "csi" as const, code: decsace ? "*2x" : " p" },
                 }
-              : vt100Audited
-                ? vt100Target
+              : vt100Report
+                ? vt100Report
                 : ctx.backendName === "kitty" && auditedKittyIdentity(identity)
                   ? kittyTarget
                   : undefined

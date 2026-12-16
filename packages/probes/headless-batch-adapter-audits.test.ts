@@ -4,6 +4,7 @@
  * @consumer The library collector's adapter diagnostic and the OSC interface-absence rule.
  */
 import { createAlacrittyBackend } from "@termless/alacritty"
+import { createGhosttyNativeBackend } from "@termless/ghostty-native"
 import { createVt100RustBackend } from "@termless/vt100-rust"
 import { expect, test } from "vitest"
 import { hasAuditedOscInterfaceAbsence } from "../probe-defs/src/extensions.ts"
@@ -12,32 +13,55 @@ import type { LibProbeSource } from "../probe-defs/src/types.ts"
 
 // The pinned npm packages ship Linux x64 native bindings.
 test.runIf(process.platform === "linux" && process.arch === "x64").each([
-  { name: "alacritty", create: createAlacrittyBackend, engineVersion: "0.26.0", rule: "osc-absence", audited: true },
+  {
+    name: "alacritty",
+    create: createAlacrittyBackend,
+    engineVersion: "0.26.0",
+    rule: "osc-absence",
+    provenance: { sha256: "0".repeat(64) },
+  },
   {
     name: "vt100-rust",
     create: createVt100RustBackend,
     engineVersion: "0.18.1",
     rule: "vt100-rust-d2",
-    audited: false,
+    provenance: {
+      sha256: "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f",
+      sourceCommit: "15500532f4148421548b66c24500624799d01a07",
+      lockSha256: "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d",
+    },
+  },
+  {
+    name: "ghostty-native",
+    create: createGhosttyNativeBackend,
+    engineVersion: "1.1.0",
+    rule: "ghostty-native-d2",
+    provenance: {
+      sha256: "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc",
+      sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
+      lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
+    },
   },
 ] as const)(
   "uses reviewed OSC evidence only for an audited $name adapter",
-  ({ name, create, engineVersion, rule, audited }) => {
+  ({ name, create, engineVersion, rule, provenance }) => {
     const backend = create()
     try {
       const runtimeIdentity = {
         kind: "native",
         engineVersion,
-        loadedBinary: { sha256: "0".repeat(64) },
-        provenance: { sha256: "0".repeat(64) },
+        loadedBinary: { sha256: provenance.sha256 },
+        provenance,
         adapterSources: backend.getAdapterSources(),
       } as LibProbeSource["runtimeIdentity"]
-      const diagnostic = unauditedAdapterSourceDiagnostic(name, runtimeIdentity)
-      if (audited) expect(diagnostic).toBeUndefined()
-      else expect(diagnostic).toMatch(/^\[unaudited-adapter-sources\] vt100-rust:/)
-      expect(hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity } as LibProbeSource, rule)).toBe(
-        audited,
-      )
+      expect(unauditedAdapterSourceDiagnostic(name, runtimeIdentity)).toBeUndefined()
+      expect(hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity } as LibProbeSource, rule)).toBe(true)
+      if ("lockSha256" in provenance) {
+        const differentLock = { ...runtimeIdentity, provenance: { ...provenance, lockSha256: "0".repeat(64) } }
+        expect(
+          hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity: differentLock } as LibProbeSource, rule),
+        ).toBe(false)
+      }
     } finally {
       backend.destroy()
     }

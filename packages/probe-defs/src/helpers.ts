@@ -75,6 +75,11 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
     "packages/ghostty-native/src/backend.ts": "1e04ee4c4836a1fe80d75c05fb9c12de04ad12ad",
   },
+  // #44173: audited against libghostty-vt 1.1.0 and the measured native bridge.
+  ghosttyNativeVt110: {
+    "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
+    "packages/ghostty-native/src/backend.ts": "3cf300e48453e1c9b501b5778fda2f25a31846d2",
+  },
   kittyH4: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "4cfc0a1707e4c92211c501cd27d8e1944ebe66db",
@@ -340,6 +345,11 @@ export const ADAPTER_SOURCE_AUDITS = {
   vt100RustNullableCursor: {
     "packages/vt100-rust/src/index.ts": "3ddb74f3ae1f79bb356952103853232f69211268",
     "packages/vt100-rust/src/backend.ts": "1b4544712ef27c5f7f5432d1488352e9735b3140",
+  },
+  // #44173: audited against vt100 0.18.1 and the measured NAPI bridge.
+  vt100Rust0181: {
+    "packages/vt100-rust/src/index.ts": "3ddb74f3ae1f79bb356952103853232f69211268",
+    "packages/vt100-rust/src/backend.ts": "3e6ede56a092046ee7af2ef1b6bca5cffbb49c63",
   },
   kitty: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
