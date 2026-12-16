@@ -111,6 +111,10 @@ jobs:
           sha256_file() {
             sha256sum "$1" | awk '{sub(/^\\/, "", $1); print tolower($1)}'
           }
+          retain_installer_digest() {
+            jq -n --arg app "$APP_ID" --arg url "$1" --arg expectedSha256 "$2" --arg actualSha256 "$3" \
+              '{app:$app,url:$url,expectedSha256:$expectedSha256,actualSha256:$actualSha256}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-installer.json"
+          }
           case "$APP_ID" in
             vscode|tabby|conemu)
               ARCHIVE="$RUNNER_TEMP/$APP_ID.zip"
@@ -166,6 +170,7 @@ jobs:
               fi
               curl --fail --silent --show-error --location "$WT_URL" --output "$WT_ZIP"
               WT_ACTUAL_SHA="$(sha256_file "$WT_ZIP")"
+              retain_installer_digest "$WT_URL" "$WT_EXPECTED_SHA" "$WT_ACTUAL_SHA"
               if [ "$WT_ACTUAL_SHA" != "$WT_EXPECTED_SHA" ]; then
                 echo "Windows Terminal ${WT_VERSION} archive SHA256 was $WT_ACTUAL_SHA; expected $WT_EXPECTED_SHA" >&2
                 exit 1
@@ -233,13 +238,15 @@ jobs:
               WEZTERM_VERSION="20240203-110809-5046fc22"
               WEZTERM_DIR="$RUNNER_TEMP/wezterm"
               WEZTERM_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/WezTerm-windows-$WEZTERM_VERSION.zip"
+              WEZTERM_URL="https://github.com/wezterm/wezterm/releases/download/$WEZTERM_VERSION/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_EXPECTED_SHA256="57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4"
               if [ -e "$WEZTERM_DIR" ]; then
                 echo "Target directory $WEZTERM_DIR already exists; refusing reuse" >&2
                 exit 1
               fi
-              curl -L -s -f "https://github.com/wezterm/wezterm/releases/download/$WEZTERM_VERSION/WezTerm-windows-$WEZTERM_VERSION.zip" -o "$WEZTERM_ARCHIVE"
+              curl -L -s -f "$WEZTERM_URL" -o "$WEZTERM_ARCHIVE"
               WEZTERM_ACTUAL_SHA256="$(sha256_file "$WEZTERM_ARCHIVE")"
+              retain_installer_digest "$WEZTERM_URL" "$WEZTERM_EXPECTED_SHA256" "$WEZTERM_ACTUAL_SHA256"
               echo "WezTerm portable ZIP sha256: $WEZTERM_ACTUAL_SHA256 ($WEZTERM_ARCHIVE)"
               test "$WEZTERM_ACTUAL_SHA256" = "$WEZTERM_EXPECTED_SHA256" || {
                 echo "WezTerm portable ZIP sha256 mismatch: expected $WEZTERM_EXPECTED_SHA256, got $WEZTERM_ACTUAL_SHA256" >&2

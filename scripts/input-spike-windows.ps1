@@ -17,12 +17,18 @@ $result = [ordered]@{
 function Find-Wt {
   $cmd = Get-Command wt.exe -ErrorAction SilentlyContinue
   if ($cmd) { return $cmd.Source }
-  $dir = Join-Path $env:RUNNER_TEMP "windows-terminal"
+  $version = "1.25.3131.0"
+  $dir = Join-Path $env:RUNNER_TEMP "windows-terminal-$version"
   if (-not (Test-Path (Join-Path $dir "WindowsTerminal.exe"))) {
-    $zip = Join-Path $env:RUNNER_TEMP "wt.zip"
-    $unpacked = Join-Path $env:RUNNER_TEMP "wt_unpacked"
-    $url = "https://github.com/microsoft/terminal/releases/download/v1.21.2361.0/Microsoft.WindowsTerminal_1.21.2361.0_x64.zip"
+    $zip = Join-Path $env:RUNNER_TEMP "wt-$version.zip"
+    $unpacked = Join-Path $env:RUNNER_TEMP "wt-$version-unpacked"
+    $url = "https://github.com/microsoft/terminal/releases/download/v${version}/Microsoft.WindowsTerminal_${version}_x64.zip"
+    $expectedSha256 = "273d6f1502eca1b5bd95c43f5d4d7ec72cc503df340102f8659717e5bead3437"
     Invoke-WebRequest -Uri $url -OutFile $zip
+    $actualSha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualSha256 -ne $expectedSha256) {
+      throw "Windows Terminal $version archive SHA256 was $actualSha256; expected $expectedSha256"
+    }
     Expand-Archive -Path $zip -DestinationPath $unpacked -Force
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -Path (Join-Path $unpacked "terminal-*\*") -Destination $dir -Recurse -Force

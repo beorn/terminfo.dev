@@ -211,6 +211,8 @@ jobs:
               installer="$RUNNER_TEMP/measurement-artifacts/WezTerm-macos-${version}.zip"
               curl --location --fail --silent --show-error "$url" --output "$installer"
               actual_sha256="$(shasum -a 256 "$installer" | awk '{print $1}')"
+              jq -n --arg app "$APP_ID" --arg url "$url" --arg expectedSha256 "$expected_sha256" --arg actualSha256 "$actual_sha256" \
+                '{app:$app,url:$url,expectedSha256:$expectedSha256,actualSha256:$actualSha256}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-installer.json"
               if [ "$actual_sha256" != "$expected_sha256" ]; then
                 echo "WezTerm installer checksum mismatch: expected $expected_sha256, actual $actual_sha256" >&2
                 exit 1
