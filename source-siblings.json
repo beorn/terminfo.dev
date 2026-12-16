@@ -24,7 +24,7 @@
     {
       "name": "loggily",
       "repository": "beorn/loggily",
-      "commit": "115f855f63d7666e821b7cfbf1253ded91348d75",
+      "commit": "71d3010d76036d5f6694895b91e841ee65a77318",
       "pack": true
     },
     {
