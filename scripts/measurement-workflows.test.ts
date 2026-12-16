@@ -30,6 +30,13 @@ const BUN = process.versions.bun
 
 const root = join(import.meta.dirname, "..")
 
+test("the Pages deployment pins an exact Wrangler 4.x release", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/deploy.yml"), "utf8"))
+  const steps = workflow.jobs.deploy.steps as { uses?: string; with?: Record<string, string> }[]
+  const wrangler = steps.find((step) => step.uses?.startsWith("cloudflare/wrangler-action@"))
+  expect(wrangler?.with?.wranglerVersion).toEqual(expect.stringMatching(/^4\.\d+\.\d+$/u))
+})
+
 test.each(["macos", "windows"])("%s bootstrap fetches the one non-default-settings declaration", (os) => {
   const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
   const bootstrap: string = workflow.jobs[`measure-${os}`].steps[0].run
