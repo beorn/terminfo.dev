@@ -94,7 +94,7 @@ const RELEASE_SOURCES: ReleaseSource[] = [
   {
     terminal: "wezterm",
     label: "WezTerm",
-    apiUrl: "https://api.github.com/repos/wez/wezterm/releases",
+    apiUrl: "https://api.github.com/repos/wezterm/wezterm/releases",
     type: "github",
   },
   {
@@ -110,9 +110,21 @@ const RELEASE_SOURCES: ReleaseSource[] = [
     type: "github",
   },
   {
-    terminal: "com.microsoft.terminal",
+    terminal: "windows-terminal",
     label: "Windows Terminal",
     apiUrl: "https://api.github.com/repos/microsoft/terminal/releases",
+    type: "github",
+  },
+  {
+    terminal: "com.microsoft.VSCode",
+    label: "VS Code",
+    apiUrl: "https://api.github.com/repos/microsoft/vscode/releases",
+    type: "github",
+  },
+  {
+    terminal: "cmux",
+    label: "cmux",
+    apiUrl: "https://api.github.com/repos/manaflow-ai/cmux/releases",
     type: "github",
   },
   {

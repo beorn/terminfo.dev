@@ -30,10 +30,11 @@ const BUN = process.versions.bun
 
 const root = join(import.meta.dirname, "..")
 
-test("the Pages deployment pins an exact Wrangler 4.x release", () => {
+test("the Pages deployment pins its action and an exact Wrangler 4.x release", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/deploy.yml"), "utf8"))
   const steps = workflow.jobs.deploy.steps as { uses?: string; with?: Record<string, string> }[]
   const wrangler = steps.find((step) => step.uses?.startsWith("cloudflare/wrangler-action@"))
+  expect(wrangler?.uses).toEqual(expect.stringMatching(/^cloudflare\/wrangler-action@[0-9a-f]{40}$/u))
   expect(wrangler?.with?.wranglerVersion).toEqual(expect.stringMatching(/^4\.\d+\.\d+$/u))
 })
 

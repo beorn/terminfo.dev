@@ -391,6 +391,7 @@ function sidecarIdentity(
   const loadedBinary = loadedAddon(adapterDirectory)
   const receiptPath = `${loadedBinary.path}.receipt.json`
   const packagePath = relative(termlessRoot, adapterDirectory)
+  const ghostty = packagePath.endsWith("ghostty-native")
   const rebuild = `; rebuild it from the Termless root: ${nativeRebuildCommand(packagePath)}`
   const receipt: unknown = JSON.parse(readFileSync(receiptPath, "utf8"))
   if (
@@ -401,7 +402,10 @@ function sidecarIdentity(
     typeof receipt.buildHash !== "string" ||
     typeof receipt.toolchain !== "string" ||
     typeof receipt.lockSha256 !== "string" ||
-    typeof receipt.nativeTreeOid !== "string"
+    typeof receipt.nativeTreeOid !== "string" ||
+    (ghostty &&
+      receipt.sourceNarHash !== undefined &&
+      (typeof receipt.sourceNarHash !== "string" || !/^sha256-[A-Za-z0-9+/]{43}=$/.test(receipt.sourceNarHash)))
   ) {
     throw new Error(`Native addon receipt missing or does not match loaded binary: ${receiptPath}${rebuild}`)
   }
@@ -409,12 +413,15 @@ function sidecarIdentity(
   if (receipt.nativeTreeOid !== currentTreeOid) {
     throw new Error(`Native addon receipt source tree differs from current adapter: ${receiptPath}${rebuild}`)
   }
-  const lockPath = join(
-    adapterDirectory,
-    "native",
-    packagePath.endsWith("ghostty-native") ? ".ghostty-src/flake.lock" : "Cargo.lock",
-  )
-  if (receipt.lockSha256 !== sha256(readFileSync(lockPath))) {
+  const sourceDirectory = receipt.sourceNarHash === undefined ? ".ghostty-src" : ".ghostty-source"
+  const lockPath = join(adapterDirectory, "native", ghostty ? join(sourceDirectory, "flake.lock") : "Cargo.lock")
+  let lockBytes: Buffer
+  try {
+    lockBytes = readFileSync(lockPath)
+  } catch (cause) {
+    throw new Error(`Cannot read native addon source lock: ${lockPath}${rebuild}`, { cause })
+  }
+  if (receipt.lockSha256 !== sha256(lockBytes)) {
     throw new Error(`Native addon receipt lock differs from current build inputs: ${receiptPath}${rebuild}`)
   }
   return {

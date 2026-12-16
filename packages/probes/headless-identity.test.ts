@@ -605,10 +605,17 @@ test.each([
   ["sha", "receipt missing or does not match loaded binary"],
   ["tree", "receipt source tree differs"],
   ["lock", "receipt lock differs"],
+  ["ghostty-legacy", undefined],
+  ["ghostty-pinned", undefined],
+  ["ghostty-pinned-lock", "receipt lock differs"],
+  ["ghostty-pinned-malformed", "receipt missing or does not match loaded binary"],
 ] as const)("native artifact receipt %s is checked independently of delivery metadata", (mode, error) => {
   // 33579: every refusal names the one command that rebuilds this adapter's addon and writes its receipt.
-  const rebuild =
-    "rebuild it from the Termless root: nix shell .#native-tools --command bun run --cwd packages/vt100 build:native"
+  const ghostty = mode.startsWith("ghostty-")
+  const name = ghostty ? "ghostty-native" : "vt100"
+  const rebuild = ghostty
+    ? "rebuild it from the Termless root: bash packages/ghostty-native/build/build.sh"
+    : "rebuild it from the Termless root: nix shell .#native-tools --command bun run --cwd packages/vt100 build:native"
   const run = spawnSync(
     process.execPath,
     [
@@ -616,25 +623,42 @@ test.each([
       `
     import {execFileSync} from "node:child_process";
     import {createHash} from "node:crypto";
-    import {writeFileSync,readFileSync,mkdirSync} from "node:fs";
+    import {writeFileSync,readFileSync,mkdirSync,symlinkSync} from "node:fs";
     import {join} from "node:path";
-    const adapterRoot=${JSON.stringify(fixture.termless)}, mode=${JSON.stringify(mode)};
+    const adapterRoot=${JSON.stringify(fixture.termless)}, mode=${JSON.stringify(mode)}, name=${JSON.stringify(name)};
+    const pkg="@termless/"+name, packagePath="packages/"+name;
     const git=(...args)=>execFileSync("git",["-C",adapterRoot,...args],{encoding:"utf8"}).trim();
-    const directory=join(adapterRoot,"packages/vt100"),native=join(directory,"native");
-    mkdirSync(native);writeFileSync(join(native,"Cargo.lock"),"native lock bytes\\n");writeFileSync(join(native,"lib.rs"),"native source bytes\\n");
-    writeFileSync(join(directory,".gitignore"),"identity.node*\\n");
-    git("add","packages/vt100/native","packages/vt100/.gitignore");git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","native identity inputs");
+    const directory=join(adapterRoot,packagePath),native=join(directory,"native");
+    mkdirSync(native,{recursive:true});
+    const pinned=mode.startsWith("ghostty-pinned");
+    let lock=join(native,"Cargo.lock");
+    if(name==="ghostty-native"){
+      mkdirSync(join(directory,"src"));
+      writeFileSync(join(directory,"package.json"),JSON.stringify({name:pkg,version:"0.1.0",main:"src/index.ts"}));
+      writeFileSync(join(directory,"src/index.ts"),"export {}\\n");
+      symlinkSync(directory,join(${JSON.stringify(fixture.root)},"node_modules","@termless",name),"dir");
+      mkdirSync(join(native,".ghostty-src"));
+      writeFileSync(join(native,".ghostty-src/flake.lock"),"legacy lock bytes\\n");
+      if(pinned)mkdirSync(join(native,".ghostty-source"));
+      lock=join(native,pinned?".ghostty-source/flake.lock":".ghostty-src/flake.lock");
+    }
+    writeFileSync(lock,"native lock bytes\\n");
+    writeFileSync(join(native,"fixture"),"native source bytes\\n");
+    writeFileSync(join(directory,".gitignore"),"identity.node*\\nnative/.ghostty-src/\\nnative/.ghostty-source/\\n");
+    git("add",packagePath);git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","native identity inputs");
     const addon=join(directory,"identity.node");writeFileSync(addon,"loaded native identity fixture bytes");
     const hash=p=>createHash("sha256").update(readFileSync(p)).digest("hex");
     const digest=hash(addon);
-    const receipt={sha256:digest,engineVersion:"fixture-native",sourceCommit:git("rev-parse","HEAD"),buildHash:"fixture-build",toolchain:"fixture-toolchain",lockSha256:hash(join(native,"Cargo.lock")),nativeTreeOid:git("rev-parse","HEAD:packages/vt100/native")};
+    const receipt={sha256:digest,engineVersion:"fixture-native",sourceCommit:git("rev-parse","HEAD"),buildHash:"fixture-build",toolchain:"fixture-toolchain",lockSha256:hash(lock),nativeTreeOid:git("rev-parse","HEAD:"+packagePath+"/native")};
+    if(pinned)receipt.sourceNarHash="sha256-"+"A".repeat(43)+"=";
+    if(mode==="ghostty-pinned-malformed")receipt.sourceNarHash="not-a-nar-hash";
     if(mode==="sha")receipt.sha256="0".repeat(64);
     if(mode==="tree")receipt.nativeTreeOid="0".repeat(40);
-    if(mode==="lock")receipt.lockSha256="0".repeat(64);
+    if(mode==="lock"||mode==="ghostty-pinned-lock")receipt.lockSha256="0".repeat(64);
     writeFileSync(addon+".receipt.json",JSON.stringify(receipt));
     require.cache[addon]={id:addon,filename:addon,loaded:true,exports:{}};
     const {headlessRuntimeIdentity}=await import(${JSON.stringify(fixture.identityHref)});
-    try{const identity=await headlessRuntimeIdentity("vt100","@termless/vt100","native");process.stdout.write(JSON.stringify({identity,digest}));}
+    try{const identity=await headlessRuntimeIdentity(name,pkg,"native");process.stdout.write(JSON.stringify({identity,digest}));}
     catch(e){process.stdout.write(JSON.stringify({error:e.message}));}
   `,
     ],

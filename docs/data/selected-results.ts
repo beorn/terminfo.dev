@@ -138,6 +138,8 @@ export type ProjectionRun = Pick<
   traceMemo?: RunTraceMemo
   /** Stored runs only: this build's identity-rule match (#34617). Working runs never carry it. */
   identityRuleCheck?: TraceIdentityRuleCheck
+  /** Engine source of a Ghostty-native run, whose app and library tags have independent version numbers. */
+  ghosttySourceCommit?: string
 }
 
 /**
@@ -301,6 +303,10 @@ function helperComparison(
 }
 
 function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun {
+  const ghosttySourceCommit =
+    run.subject.kind === "lib" && run.subject.id === "ghostty-native" && run.runtimeIdentity?.kind === "native"
+      ? run.runtimeIdentity.provenance.sourceCommit
+      : undefined
   return {
     path: run.path,
     schemaVersion: run.schemaVersion,
@@ -326,6 +332,7 @@ function compactRun(run: LoadedRun, readRaw: () => RunTraceFacts): ProjectionRun
     ...withHarnessRecords(run.rawReplies),
     screenRecord: run.rawReplies["collector.geometry"],
     readRaw,
+    ...(ghosttySourceCommit && { ghosttySourceCommit }),
     ...(run.outerApp && { outerApp: { subject: run.outerApp.subject } }),
   }
 }
@@ -743,6 +750,13 @@ export function workingSubjectKey(admitted: ReadonlyMap<string, string>, subject
 /** The one app-version order: the projection's baseline choice and the site's context pick both use it. */
 export const versionCompare = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true })
 
+// The first standalone release in Termless and the Ghostty application revisions it replaces.
+const GHOSTTY_VT_1_1_0 = "58deb5fb92503433c9da25047f9e7932b0ef1a2c"
+const GHOSTTY_APP_REVISIONS = new Set([
+  "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28",
+  "83fb95624b0439ee660c2679b43b38c8b63769cd",
+])
+
 interface SupplementInput {
   run: ProjectionRun
   supplement: ContextSupplement
@@ -801,6 +815,13 @@ export function projectResults(
   }
   const contexts = countContexts(contextRuns)
   const currentRuns = contextRuns.filter((run) => run.schemaVersion === 3 || run.schemaVersion === 4)
+  const hasGhosttyVt = currentRuns.some(
+    (run) => run.ghosttySourceCommit === GHOSTTY_VT_1_1_0 && run.subject.version === "1.1.0",
+  )
+  const canSupplyCurrentCells = (run: ProjectionRun): boolean =>
+    !hasGhosttyVt || !run.ghosttySourceCommit || !GHOSTTY_APP_REVISIONS.has(run.ghosttySourceCommit)
+  const acceptedRuns = currentRuns.filter(canSupplyCurrentCells)
+  const acceptedRunIds = new Set(acceptedRuns.map((run) => run.runId))
   const ids = new Set<string>()
   for (const run of runs) {
     if (ids.has(run.runId)) throw new Error(`duplicate runId ${run.runId}`)
@@ -816,7 +837,6 @@ export function projectResults(
     treeSuiteId: policy.currentProbeHash,
   }
   const table: Record<string, Record<string, ProbeStatus>> = {}
-  const acceptedRuns: ProjectionRun[] = []
   const baselineRunIds: string[] = []
   const historyVersion = (run: ProjectionRun, recordTable = true): CurrentSelectedVersion => {
     if (!run.results || !run.catalogIds || !run.probeHash || !run.sourceRevision) {
@@ -866,7 +886,6 @@ export function projectResults(
     const stem = `${run.subject.kind}:${run.subject.id}`
     const key = projectedContextKey(run.subject, contexts.get(stem)?.size ?? 0)
     ;(projection.history[key] ??= []).push(version)
-    acceptedRuns.push(run)
     ;(projection.versions[key] ??= []).push(version)
   }
   // A supplement joins its default context's history (so its cell's origin resolves) and the per-run table, never
@@ -900,13 +919,14 @@ export function projectResults(
     versions.sort(
       (a, b) =>
         versionCompare(b.subject.version, a.subject.version) ||
+        Number(acceptedRunIds.has(b.runId)) - Number(acceptedRunIds.has(a.runId)) ||
         rank(b) - rank(a) ||
         Date.parse(b.measuredAt) - Date.parse(a.measuredAt) ||
         b.runId.localeCompare(a.runId),
     )
     // Original versions retain their display order. Only an explicit historical baseline supplies
     // untouched cells; selected attempts are folded independently by their recorded start below.
-    const baseline = versions.find((version) => version.selection === undefined)
+    const baseline = versions.find((version) => version.selection === undefined && acceptedRunIds.has(version.runId))
     if (baseline) baselineRunIds.push(baseline.runId)
     const unique = versions.filter(
       (version, index) => versions.findIndex((entry) => entry.subject.version === version.subject.version) === index,
@@ -929,7 +949,7 @@ export function projectResults(
     contexts: composeContextSummaries(
       acceptedRuns,
       baselineRunIds,
-      workingRuns,
+      workingRuns.filter(canSupplyCurrentCells),
       policy.workingAttempts ?? [],
       catalogIds,
       admitted,

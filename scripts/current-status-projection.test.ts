@@ -130,6 +130,50 @@ function supportedBaseline() {
   })
 }
 
+it("uses the standalone Ghostty library after admission and keeps results from the app tags in history", () => {
+  const template = supportedBaseline()
+  const featureId = ids[0]!
+  const fixture = (version: string, sourceCommit: string) => ({
+    ...template,
+    runId: `ghostty-native-${version}`,
+    subject: { ...template.subject, kind: "lib" as const, id: "ghostty-native", os: "linux", version },
+    runtimeIdentity: {
+      kind: "native" as const,
+      engineVersion: version,
+      adapterVersion: "0.13.0",
+      termlessRevision: "a".repeat(40),
+      loadedBinary: { path: "termless-ghostty-native.node", sha256: "b".repeat(64) },
+      provenance: {
+        sourceCommit,
+        sha256: "b".repeat(64),
+        buildHash: "c".repeat(64),
+        toolchain: "zig 0.17.1",
+        lockSha256: "d".repeat(64),
+      },
+    },
+  })
+  const prior = fixture("1.3.1", "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28")
+  const app = fixture("1.4.0", "83fb95624b0439ee660c2679b43b38c8b63769cd")
+  const library = fixture("1.1.0", "58deb5fb92503433c9da25047f9e7932b0ef1a2c")
+  const key = "lib:ghostty-native"
+  const policy = { currentProbeHash: suite.probeHash, appOnly: new Map() }
+  const current = (runs: Parameters<typeof projectResults>[0]) => projectResults(runs, ids, policy, [])
+
+  expect(current([prior, app]).contexts[key]?.cells[featureId]?.origin.runId).toBe(app.runId)
+  const projection = current([prior, app, library])
+  expect(projection.contexts[key]?.cells[featureId]?.origin.runId).toBe(library.runId)
+  expect(originalRunFor(projection, key, app.runId).subject.version).toBe("1.4.0")
+  expect(originalRunFor(projection, key, prior.runId).subject.version).toBe("1.3.1")
+
+  const anotherBuild = fixture("1.1.0", "e".repeat(40))
+  expect(current([app, anotherBuild]).contexts[key]?.cells[featureId]?.origin.runId).toBe(app.runId)
+  const newerLibrary = fixture("1.4.0", "f".repeat(40))
+  newerLibrary.runId = "ghostty-library-1.4.0"
+  const repeatedVersion = current([app, library, newerLibrary])
+  expect(repeatedVersion.contexts[key]?.cells[featureId]?.origin.runId).toBe(newerLibrary.runId)
+  expect(repeatedVersion.versions[key]?.find((run) => run.subject.version === "1.4.0")?.runId).toBe(newerLibrary.runId)
+})
+
 // The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
 // Assert the shipping API and selection document, while keeping the immutable older-suite provenance.
 function sourceComparisonFixture(change: string) {
