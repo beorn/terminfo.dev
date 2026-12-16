@@ -96,6 +96,9 @@ import {
 } from "./terminal-app-plist.ts"
 
 const DAEMON_DIR = join(homedir(), ".terminfo-dev", "daemons")
+const cursorBundle = existsSync("/Applications/Grok Build.app")
+  ? "/Applications/Grok Build.app"
+  : "/Applications/Cursor.app"
 
 // ── App definitions ──
 
@@ -530,17 +533,17 @@ const APPS: AppDef[] = [
   {
     name: "Cursor",
     id: "cursor",
-    appPath: "/Applications/Cursor.app",
-    binaryPath: "/Applications/Cursor.app/Contents/MacOS/Cursor",
+    appPath: cursorBundle,
+    binaryPath: join(cursorBundle, "Contents/MacOS/Cursor"),
     bundleId: APP_BUNDLE_IDS.cursor,
     cliLaunch: {
-      spawnPath: "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
-      executablePath: "/Applications/Cursor.app/Contents/MacOS/Cursor",
+      spawnPath: join(cursorBundle, "Contents/Resources/app/bin/cursor"),
+      executablePath: join(cursorBundle, "Contents/MacOS/Cursor"),
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `cursor-${run.id}`),
       env: { CURSOR_CLI_BLOCK_CURSOR_AGENT: "true" },
       prepare: (run, markerValue) => {
-        assertCursorBundlePinsShipped("/Applications/Cursor.app")
+        assertCursorBundlePinsShipped(cursorBundle)
         prepareEditorFixture(run, markerValue, "cursor")
         const user = join(markerValue, "User")
         mkdirSync(user, { mode: 0o700 })
