@@ -6,6 +6,7 @@ import { linkifyContentExcluding } from "../data/linkify-content"
 import { currentCoverageSentence, currentSupportedShare } from "../data/release-scope"
 import { displayVersion } from "../.vitepress/theme/display-version"
 import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
+import { versionCompare } from "../data/selected-results.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -127,10 +128,22 @@ export default {
 
         // Load all version results for this backend
         const versions = versionsForBackend(data, b.name)
+        const grokBuildVersion = selected?.subject?.id === "cursor" ? data.grokBuildVersion : undefined
         const otherRuns = selected
           ? Object.values(data.selected.history)
               .flat()
               .filter((run) => run.subject.id === selected.subject?.id && run.subject.kind === selected.subject?.kind)
+              .map((run) =>
+                grokBuildVersion
+                  ? {
+                      ...run,
+                      terminalName:
+                        run.subject.version === "unknown" || versionCompare(run.subject.version, grokBuildVersion) < 0
+                          ? "Cursor"
+                          : (meta.shortLabel ?? meta.label),
+                    }
+                  : run,
+              )
           : []
         // #37341 D2: the page description prints the page's own readout, "S supported · T of N tested": the release
         // bar folds the same published cells the page's default run folds, over the same catalogue.
@@ -160,7 +173,8 @@ export default {
             // Terminal app info (separate from backend)
             terminalName:
               columns.length > 1 && selected?.subject
-                ? subjectLabel(
+                ? (grokBuildVersion && meta.shortLabel) ||
+                  subjectLabel(
                     terminalsData,
                     selected.subject.id,
                     selected.subject.kind,

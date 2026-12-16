@@ -648,6 +648,8 @@ export interface SelectedProjection {
   /** Archived assessment refusals followed by the current-run refusals this reading assessed. */
   exclusions: SelectedExclusion[]
   treeSuiteId: string
+  /** First Grok Build version established by a placed, identity-checked full Cursor cohort. */
+  grokBuildVersion?: string
 }
 
 export type { TextQualificationAssessment } from "@terminfo/probe-defs"
@@ -776,6 +778,8 @@ const GHOSTTY_APP_REVISIONS = new Set([
   "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28",
   "83fb95624b0439ee660c2679b43b38c8b63769cd",
 ])
+const FIRST_GROK_BUILD_VERSION = "3.34.23"
+const isCursorApp = (subject: ProbeSubject): boolean => subject.kind === "term" && subject.id === "cursor"
 
 interface SupplementInput {
   run: ProjectionRun
@@ -840,7 +844,24 @@ export function projectResults(
   )
   const canSupplyCurrentCells = (run: ProjectionRun): boolean =>
     !hasGhosttyVt || !run.ghosttySourceCommit || !GHOSTTY_APP_REVISIONS.has(run.ghosttySourceCommit)
-  const acceptedRuns = currentRuns.filter(canSupplyCurrentCells)
+  const grokBuildVersion = currentRuns
+    .filter(
+      ({ subject, identityRuleCheck, selectionCoversSuite, attempt }) =>
+        isCursorApp(subject) &&
+        subject.version !== "unknown" &&
+        versionCompare(subject.version, FIRST_GROK_BUILD_VERSION) >= 0 &&
+        identityRuleCheck?.receipt?.cfBundleShortVersionString === subject.version &&
+        selectionCoversSuite === true &&
+        attempt?.result === "completed",
+    )
+    .map((run) => run.subject.version)
+    .sort(versionCompare)[0]
+  const isCurrentVersion = ({ subject }: ProjectionRun): boolean =>
+    !isCursorApp(subject) ||
+    (grokBuildVersion === undefined
+      ? subject.version === "unknown" || versionCompare(subject.version, FIRST_GROK_BUILD_VERSION) < 0
+      : subject.version !== "unknown" && versionCompare(subject.version, grokBuildVersion) >= 0)
+  const acceptedRuns = currentRuns.filter((run) => canSupplyCurrentCells(run) && isCurrentVersion(run))
   const acceptedRunIds = new Set(acceptedRuns.map((run) => run.runId))
   const ids = new Set<string>()
   for (const run of runs) {
@@ -855,6 +876,7 @@ export function projectResults(
     table: {},
     exclusions: archivedExclusions.map((row) => ({ ...row })),
     treeSuiteId: policy.currentProbeHash,
+    ...(grokBuildVersion && { grokBuildVersion }),
   }
   const table: Record<string, Record<string, ProbeStatus>> = {}
   const baselineRunIds: string[] = []
@@ -969,7 +991,7 @@ export function projectResults(
     contexts: composeContextSummaries(
       acceptedRuns,
       baselineRunIds,
-      workingRuns.filter(canSupplyCurrentCells),
+      workingRuns.filter((run) => canSupplyCurrentCells(run) && isCurrentVersion(run)),
       policy.workingAttempts ?? [],
       catalogIds,
       admitted,

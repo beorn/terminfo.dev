@@ -121,6 +121,7 @@ export interface ProbeData {
   platformLabels: Record<string, string>
   generated: string
   selected: PublicProjection
+  grokBuildVersion?: string
   selectedByBackend: Record<string, PublicCurrentResult>
   currentContextCount: number
   releaseBars: Record<string, CurrentAggregate>
@@ -295,7 +296,7 @@ function loadBackendMeta(): Record<string, BackendMeta> {
  * `releaseTable`, and preview-only working-run history stay out of `theme.*.js`. Working-run history
  * is emitted to `/api/v3/working-history.json` and fetched lazily by `RunHistory.vue` on expand.
  */
-export type ClientProbeData = Omit<ProbeData, "selected" | "releaseTable"> & {
+export type ClientProbeData = Omit<ProbeData, "selected" | "releaseTable" | "grokBuildVersion"> & {
   hasWorkingHistory?: boolean
   workingHistory?: ClientWorkingView[]
   /** #33037: each distinct historical status map once; a history context names its map by `statesRef`. */
@@ -339,7 +340,15 @@ export async function loadFullProbes(
   for (const feature of features) (categories[feature.category] ??= []).push(feature)
 
   const meta = loadBackendMeta()
-  const catalog = loadTerminals(contentDir)
+  const catalog = { ...loadTerminals(contentDir) }
+  if (projection.grokBuildVersion && catalog.cursor) {
+    catalog.cursor = {
+      ...catalog.cursor,
+      label: "Grok Build (formerly Cursor)",
+      description: "AI coding app with an integrated terminal.",
+      body: "",
+    }
+  }
   for (const [id, terminal] of Object.entries(catalog)) {
     meta[id] = { ...meta[id], ...terminal }
   }
@@ -482,6 +491,7 @@ export async function loadFullProbes(
     platformLabels,
     generated,
     selected: published.projection,
+    ...(projection.grokBuildVersion && { grokBuildVersion: projection.grokBuildVersion }),
     selectedByBackend,
     currentContextCount: published.projection.contextCount,
     releaseBars,
@@ -558,7 +568,12 @@ export async function loadClientProbesWithHistory(
   client: ClientProbeData
   workingHistoryPayload: WorkingHistoryPayload | null
 }> {
-  const { selected, releaseTable: _unusedReleaseTable, ...rawClient } = await loadFullProbes(progress)
+  const {
+    selected,
+    releaseTable: _unusedReleaseTable,
+    grokBuildVersion: _grokBuildVersion,
+    ...rawClient
+  } = await loadFullProbes(progress)
   progress?.phase("compact-client-probes", 1)
   const compactClient: ClientProbeData = {
     ...rawClient,
