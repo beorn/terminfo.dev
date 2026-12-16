@@ -39,6 +39,7 @@ const historySubjects = JSON.parse(p.historySubjects || '[]')
 // Empty selection explicitly means composed context; run hashes select original documents only.
 const runSha = ref('')
 const selectedRun = computed(() => runSha.value ? recordedRuns.find(run => run.sha256 === runSha.value) : defaultRun)
+const selectedTerminalName = computed(() => selectedRun.value?.terminalName ?? p.terminalName)
 const sourceRuns = computed(() => !selectedRun.value ? [] : 'sources' in selectedRun.value ? Object.values(selectedRun.value.sources) : [selectedRun.value])
 // #37761 (@cto e81def55): observer-only switches sit beside the configuration, never in it.
 const observerSwitches = computed(() => [...new Set(sourceRuns.value.flatMap(run => data.observers[run.runId] ?? []))].join(', '))
@@ -104,7 +105,7 @@ function measurementLine(runs, os) {
 }
 const measured = computed(() => measurementLine(sourceRuns.value, facts.os(p.backendId)))
 function runLabel(run) {
-  return `${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
+  return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
 }
 
 function featureTooltip(f) {
@@ -243,10 +244,10 @@ const breadcrumbParent = (() => {
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
   <p v-if="stale" class="stale-line">{{ staleText }}</p>
-  <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
+  <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
   <p class="result-share-label">{{ measuredShare }} · {{ currentCoverageSentence(measuredBar, measuredCatalogIds) }}</p>
   <div v-if="measuredBar.denominator > 0" class="term-rows term-rows-single">
-    <SupportBar :label="p.terminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun"
+    <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun"
       :readout="measuredShare + ' · ' + currentCoverageSentence(measuredBar, measuredCatalogIds)" />
   </div>
   <!-- #37341 Q2: the public catalogue holds no environment position, so the page names none. -->
@@ -271,7 +272,7 @@ const breadcrumbParent = (() => {
     <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
   </ul>
   <dl>
-    <dt>Terminal</dt><dd>{{ p.terminalName }}</dd>
+    <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
     <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
     <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
   </dl>
@@ -292,7 +293,7 @@ const breadcrumbParent = (() => {
 
 <ResultList v-if="!multipleSystems" :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
-    <ResultEvidenceCell :feature-id="item.id" :probe-guidance="data.featureDescriptions[item.id]?.probe" :feature-name="item.name" :subject-name="p.backendName"
+    <ResultEvidenceCell :feature-id="item.id" :probe-guidance="data.featureDescriptions[item.id]?.probe" :feature-name="item.name" :subject-name="selectedRun.terminalName ?? p.backendName"
       :version="selectedRun" :cell="publicResultFor(selectedRun, item.id)" display="label" />
   </template>
 </ResultList>
