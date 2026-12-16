@@ -30,48 +30,48 @@
     {
       "name": "@termless/core",
       "repository": "beorn/termless",
-      "commit": "545ab534eb03dd84af8e3f4bd87e3d590987502d",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true
     },
     {
       "name": "@termless/xtermjs",
       "repository": "beorn/termless",
-      "commit": "642d6de047d04e874349390d9f92cf77013de534",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/xtermjs"
     },
     {
       "name": "@termless/libvterm",
       "repository": "beorn/termless",
-      "commit": "642d6de047d04e874349390d9f92cf77013de534",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/libvterm"
     },
     {
       "name": "@termless/wezterm",
       "repository": "beorn/termless",
-      "commit": "642d6de047d04e874349390d9f92cf77013de534",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/wezterm"
     },
     {
       "name": "@termless/vterm",
       "repository": "beorn/termless",
-      "commit": "22d216ed0bb4247f53b8c4843576d60bc267c07a",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/vterm"
     },
     {
       "name": "@termless/vt100",
       "repository": "beorn/termless",
-      "commit": "7d6d22b24386f42c1fa8377ef05f24f271ea4f1d",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/vt100"
     },
     {
       "name": "@termless/vt220",
       "repository": "beorn/termless",
-      "commit": "043d8f015e99287bd1084274fdaa4b31ae9a1f54",
+      "commit": "7b4571cd5f84bea0b79a9dc075e35c798418421a",
       "pack": true,
       "directory": "packages/vt220"
     },

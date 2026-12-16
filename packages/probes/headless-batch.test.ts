@@ -4530,53 +4530,35 @@ test.each([
   ["vt100", resolveVt100],
   ["vt220", resolveVt220],
 ] as const)(
-  "requests review for a silent headless colour readback on %s and retains its raw query",
+  "grades measured headless colour readbacks on %s and retains silent queries for review",
   async (engine, factory) => {
     const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
     expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
-    // On xtermjs, extensions.osc104-reset-palette is decided via the indexed-cell witness
-    // (_core._inputHandler.onColor events; #31735, @cto 863bef67), while the 7 default/stack
-    // queries remain silent and now declare no setup after their own control.
-    const cellWitnessIds = engine === "xtermjs" ? ["extensions.osc104-reset-palette"] : []
-    // libvterm and pinned DEC 0.11.0 adapters declare these unhandled reports in both layouts.
-    // Other silent resets keep their review and raw query.
-    const unhandledReportIds =
+    const witnesses =
       engine === "libvterm" || engine === "vt100" || engine === "vt220"
-        ? [
-            "extensions.osc104-reset-palette",
-            "extensions.osc110-reset-fg",
-            "extensions.osc111-reset-bg",
-            "extensions.osc112-reset-cursor",
-            "extensions.osc113-reset-pointer-fg",
-            "extensions.osc114-reset-pointer-bg",
-            "extensions.osc30001-color-stack-push",
-            "extensions.osc30101-color-stack-pop",
-          ]
-        : []
-    expect(batch.observations).toEqual([
-      ...cellWitnessIds.map((featureId) =>
-        expect.objectContaining({ featureId, outcome: "supported", assertionType: "buffer_state" }),
+        ? COLOR_READBACK_IDS.map((id) => [id, "unsupported", "buffer_state"] as const)
+        : ([
+            ["extensions.osc104-reset-palette", "supported", "query_reply"],
+            ["extensions.osc110-reset-fg", "supported", "query_reply"],
+            ["extensions.osc111-reset-bg", "supported", "query_reply"],
+            ["extensions.osc112-reset-cursor", "supported", "query_reply"],
+            ["extensions.osc30001-color-stack-push", "unsupported", "query_reply"],
+            ["extensions.osc30101-color-stack-pop", "unsupported", "query_reply"],
+          ] as const)
+    expect(batch.observations).toEqual(
+      witnesses.map(([featureId, outcome, assertionType]) =>
+        expect.objectContaining({ featureId, outcome, assertionType }),
       ),
-      ...unhandledReportIds.map((featureId) =>
-        expect.objectContaining({ featureId, outcome: "unsupported", assertionType: "buffer_state" }),
+    )
+    expect(batch.assertions).toEqual(
+      witnesses.map(([featureId, outcome, assertionType]) =>
+        expect.objectContaining({ featureId, kind: outcome === "supported" ? "positive" : "negative", assertionType }),
       ),
-    ])
-    expect(batch.assertions).toEqual([
-      ...cellWitnessIds.map((featureId) =>
-        expect.objectContaining({ featureId, kind: "positive", assertionType: "buffer_state" }),
-      ),
-      ...unhandledReportIds.map((featureId) =>
-        expect.objectContaining({ featureId, kind: "negative", assertionType: "buffer_state" }),
-      ),
-    ])
+    )
     for (const result of batch.results) {
-      if (cellWitnessIds.includes(result.featureId)) {
-        expect(result.status, result.featureId).toBe("supported")
-        expect(result.criterionBranch, result.featureId).toBeUndefined()
-        continue
-      }
-      if (unhandledReportIds.includes(result.featureId)) {
-        expect(result.status, result.featureId).toBe("unsupported")
+      const witness = witnesses.find(([featureId]) => featureId === result.featureId)
+      if (witness) {
+        expect(result.status, result.featureId).toBe(witness[1])
         expect(result.criterionBranch, result.featureId).toBeUndefined()
         continue
       }
