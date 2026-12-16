@@ -2,8 +2,8 @@
   "macos": {
     "label": "macOS",
     "slug": "macos",
-    "tagline": "The best-covered app-terminal platform in the current terminfo.dev dataset.",
-    "description": "macOS has the broadest real-app probe coverage on terminfo.dev today. Cross-platform terminals are listed here when they ship a macOS build, but their scores stay tied to the source of evidence: app probe, parser probe, inherited engine, or not yet probed.",
+    "tagline": "Measured in the real terminal windows, from Terminal.app to Ghostty.",
+    "description": "The results on this page come from the terminal apps themselves, running on macOS. A terminal is listed here when it ships a macOS build, even if we have not measured that build yet.",
     "appTerminalIds": [
       "ghostty",
       "kitty",
@@ -20,8 +20,7 @@
     "multiplexerIds": ["tmux", "screen"],
     "untrackedTerminals": [],
     "notes": [
-      "Current real-app probe files are macOS-first, so macOS scores are the strongest platform-specific evidence in the dataset.",
-      "Alacritty and WezTerm are tracked as app terminals, but current automated results for them come from their reusable parser backends rather than from a macOS GUI-app probe."
+      "Alacritty, Ghostty, kitty and WezTerm also run on Linux. Their macOS results are measured separately, because the same version can behave differently on each system."
     ],
     "sources": [
       { "label": "Apple Terminal User Guide", "url": "https://support.apple.com/guide/terminal/welcome/mac" },
@@ -41,8 +40,8 @@
   "linux": {
     "label": "Linux",
     "slug": "linux",
-    "tagline": "A broad terminal ecosystem with parser coverage and clear app-probe gaps.",
-    "description": "Linux support spans native GUI terminals, Wayland-first terminals, editor-integrated terminals, and Unix multiplexers. The Linux page separates availability from measured app coverage because most current full-app probes were captured on macOS.",
+    "tagline": "Terminal apps and multiplexers, measured on Linux.",
+    "description": "Alacritty, Ghostty, kitty, WezTerm and xterm are measured here as real apps, and so are four multiplexers. A terminal is listed when it ships a Linux build, even if we have not measured that build yet.",
     "appTerminalIds": ["ghostty", "kitty", "warp", "cursor", "com.microsoft.VSCode", "alacritty", "wezterm", "xterm"],
     "parserBackendIds": ["vterm", "vt100", "xtermjs"],
     "multiplexerIds": ["tmux", "screen", "herdr", "zellij"],
@@ -61,8 +60,8 @@
       }
     ],
     "notes": [
-      "Linux availability is broader than current Linux app-probe coverage. Parser-backend scores are useful implementation evidence, but they do not prove compositor, font, or input behavior in a full Linux terminal window.",
-      "tmux and GNU Screen are included because they are operating-system-level workflow dependencies for many Linux users, even though they are multiplexers rather than terminal emulator windows."
+      "Results for a library, such as xterm.js or libvterm, show what its code does. They do not prove what a full terminal window does with fonts, the display or the keyboard.",
+      "tmux, GNU Screen, Zellij and herdr are included because they are operating-system-level workflow dependencies for many Linux users, even though they are multiplexers rather than terminal emulator windows."
     ],
     "sources": [
       { "label": "Ghostty Linux docs", "url": "https://ghostty.org/docs/linux" },
@@ -97,7 +96,7 @@
     ],
     "notes": [
       "Windows pages intentionally distinguish terminal applications from ConPTY. ConPTY is relevant to terminal behavior, but it is not itself an app terminal with a feature score.",
-      "Current Windows entries are availability and parser/reference coverage until Windows app probes are added."
+      "Most Windows results read “No result” for now, also for Alacritty and WezTerm. Programs reach the terminal through the Windows console, which can change what they send or answer for the terminal. We leave a result open until we can tell that the terminal itself did it. The Windows console host itself is not affected."
     ],
     "sources": [
       { "label": "Windows Terminal source", "url": "https://github.com/microsoft/terminal" },
