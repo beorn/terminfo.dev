@@ -24,6 +24,8 @@ import type { SgrCapture, SgrCaptureFixture } from "./helpers.ts"
 
 /** The coverage floor a pixel must clear to count as ink, in the frame's own normalised units. */
 const COVERAGE_MIN = 32
+/** More than half coverage reads the stroke itself, above the weaker antialiasing fringe. */
+const STROKE_COVERAGE_MIN = 128
 /** A row is a full-width line when it is inked across at least this share of the crop's columns. */
 const LINE_SHARE = 0.98
 /** Ink further than this from the modal background, as a share of the crop, can be the ink colour. */
@@ -41,6 +43,8 @@ export interface SgrPixels {
   readonly ink: number
   /** Pixels that clear {@link COVERAGE_MIN}. */
   readonly inkCount: number
+  /** Pixels with more than half coverage, measured alongside the per-cell glyph positions. */
+  readonly strokeInkCount?: number
   /** Largest channel distance between the ink and the background, 0..255. */
   readonly contrast: number
   /** Inked pixels per row, top to bottom. */
@@ -51,7 +55,7 @@ export interface SgrPixels {
   readonly pattern: string
   /** Horizontal centroid of the inked pixels inside the first glyph's cell, per row. */
   readonly firstCellCentroids: ReadonlyArray<number | null>
-  /** Horizontal ink centroids for each sample cell, measured only for italic grading. */
+  /** Horizontal ink centroids for each sample cell, measured for italic and faint grading. */
   readonly cellCentroids?: ReadonlyArray<ReadonlyArray<number | null>>
 }
 
@@ -92,8 +96,11 @@ const channelDistance = (left: number, right: number) =>
 const packedAt = (rgb: Uint8Array, index: number) =>
   ((rgb[index * 3] ?? 0) << 16) | ((rgb[index * 3 + 1] ?? 0) << 8) | (rgb[index * 3 + 2] ?? 0)
 
+const pixelCoverage = (rgb: Uint8Array, index: number, background: number, contrast: number) =>
+  Math.round((channelDistance(packedAt(rgb, index), background) / Math.max(1, contrast)) * 255)
+
 const isInked = (rgb: Uint8Array, index: number, background: number, contrast: number) =>
-  Math.round((channelDistance(packedAt(rgb, index), background) / Math.max(1, contrast)) * 255) > COVERAGE_MIN
+  pixelCoverage(rgb, index, background, contrast) > COVERAGE_MIN
 
 /**
  * Read one cropped frame's pixels as a style signature. Null when the arm handed back no RGB for
@@ -152,12 +159,15 @@ export function sgrPixelsOf(
   const rows: number[] = []
   const bands: number[] = []
   let inkCount = 0
+  let strokeInkCount = 0
   for (let y = 0; y < height; y++) {
     let count = 0
     cellSums.fill(0)
     cellCounts.fill(0)
     for (let x = 0; x < width; x++) {
-      if (!inked(y * width + x)) continue
+      const coverage = pixelCoverage(rgb, y * width + x, background, contrast)
+      if (coverage <= COVERAGE_MIN) continue
+      if (measureGlyphs && coverage > STROKE_COVERAGE_MIN) strokeInkCount++
       count++
       if (x < measuredCells * cellWidth) {
         const cell = Math.floor(x / cellWidth)
@@ -210,7 +220,7 @@ export function sgrPixelsOf(
     firstCellCentroids: (cellCentroids[0] ?? []).map((centroid) =>
       centroid === null ? null : Math.round(centroid * 10) / 10,
     ),
-    ...(measureGlyphs ? { cellCentroids } : {}),
+    ...(measureGlyphs ? { cellCentroids, strokeInkCount } : {}),
   }
 }
 
@@ -435,8 +445,35 @@ export const faintPixels: SgrPixelPredicate = (reading) => {
   const inverse = drawnAsInverse(reading)
   if (inverse) return inverse
   const contrast = ratio(target.contrast, plain.contrast)
-  if (sgrLines(target).length === 0 && contrast <= 0.92) {
+  const hasLine = sgrLines(target).length > 0
+  if (!hasLine && contrast <= 0.92) {
     return { status: "supported", note: `contrast is ${contrast.toFixed(2)}x the plain sample` }
+  }
+  // SGR 2 can select a lighter font face. Check for thinner strokes across the same glyph cells.
+  const ink = ratio(target.inkCount, plain.inkCount)
+  const strokeInk = ratio(target.strokeInkCount ?? 0, plain.strokeInkCount ?? 0)
+  const plainCells = plain.cellCentroids
+  const targetCells = target.cellCentroids
+  if (
+    !hasLine &&
+    contrast <= 1 &&
+    target.inkCount > 0 &&
+    ink <= 0.9 &&
+    target.strokeInkCount !== undefined &&
+    strokeInk <= 0.95 &&
+    plain.background === target.background &&
+    plain.width === target.width &&
+    plain.height === target.height &&
+    target.rows.every((count, row) => count <= plain.rows[row]!) &&
+    plainCells !== undefined &&
+    targetCells !== undefined &&
+    plainCells.length === targetCells.length &&
+    targetCells.every((rows, cell) => rows.some((x) => x !== null) === plainCells[cell]!.some((x) => x !== null))
+  ) {
+    return {
+      status: "supported",
+      note: `same glyph cells with ${ink.toFixed(2)}x the ink, ${strokeInk.toFixed(2)}x the stroke ink and ${contrast.toFixed(2)}x the contrast of the plain sample`,
+    }
   }
   return { status: "probe-todo", note: `contrast is ${contrast.toFixed(2)}x plain: no reduced intensity measured` }
 }
@@ -768,7 +805,8 @@ export function attributePixelCapture(
           return result(run, id, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
         }
         const frame = (name: string) => run.measured.find((entry) => entry.name === name)?.capture.frame
-        const of = (name: string) => sgrPixelsOf(frame(name), sample.length, predicate === italicPixels)
+        const measureGlyphs = predicate === italicPixels || predicate === faintPixels
+        const of = (name: string) => sgrPixelsOf(frame(name), sample.length, measureGlyphs)
         const plainPixels = of("plain")
         const targetPixels = of("target")
         if (!plainPixels || !targetPixels) {

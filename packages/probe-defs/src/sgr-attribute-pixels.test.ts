@@ -1,11 +1,12 @@
 /**
- * @failure A solid center hides a curly underline, or a weak first glyph hides italic slant across the sample.
+ * @failure A thinner font leaves faint at Probe TODO, a solid center hides a curly underline, or a weak first glyph hides italic slant.
  * @level l1
- * @consumer SGR 3 and 4:3 app and mux screenshot grades
+ * @consumer SGR 2, 3 and 4:3 app and mux screenshot grades
  * @testonly none
  */
 import { expect, test } from "vitest"
 import {
+  faintPixels,
   italicPixels,
   sgrPixelsOf,
   underlineCropRowsBelow,
@@ -14,12 +15,12 @@ import {
 } from "./sgr-attribute-pixels.ts"
 import type { PixelObservationFrame } from "./types.ts"
 
-function pixelFrame(rows: readonly string[]): PixelObservationFrame {
+function pixelFrame(rows: readonly string[], intensity = 255, fringe = 0): PixelObservationFrame {
   const rgb = Uint8Array.from(
     rows
       .join("")
       .split("")
-      .flatMap((pixel) => Array<number>(3).fill(pixel === "1" ? 255 : 0)),
+      .flatMap((pixel) => Array<number>(3).fill(pixel === "1" ? intensity : pixel === "2" ? fringe : 0)),
   )
   return {
     kind: "pixels",
@@ -31,6 +32,38 @@ function pixelFrame(rows: readonly string[]): PixelObservationFrame {
     rendering: { background: "#000000", inkColour: "#ffffff", contrast: 255, inkCount: 0, rgb },
   }
 }
+
+test.each([
+  ["lighter glyphs in the same cells", "lighter", "supported"],
+  ["the terminal ignores SGR 2", "unchanged", "unsupported"],
+  ["a glyph disappears", "missing", "probe-todo"],
+  ["the strokes are just slightly dimmer", "contrast-only", "probe-todo"],
+] as const)("faint grades %s (%s) as %s", (_, effect, status) => {
+  const plainGlyph = ["001110", "001010", "001100", "000000"]
+  const lightGlyph = ["001100", "001010", "001000", "000000"]
+  const plain = sgrPixelsOf(pixelFrame(plainGlyph.map((row) => row.repeat(3))), 3, true)!
+  const unchanged = effect === "unchanged"
+  const targetGlyph = effect === "lighter" || effect === "missing" ? lightGlyph : plainGlyph
+  const target = sgrPixelsOf(
+    pixelFrame(
+      targetGlyph.map((row) => (effect === "missing" ? row.repeat(2) + "000000" : row.repeat(3))),
+      unchanged ? 255 : 236,
+    ),
+    3,
+    true,
+  )!
+  const verdict = faintPixels({ plain, target, unchanged, sameAs: () => false, reference: () => null })
+  expect(verdict.status, verdict.note).toBe(status)
+})
+
+test("faint stays open when only the antialiasing fringe loses ink", () => {
+  const glyphs = ["021120", "021120", "001110", "000000"].map((row) => row.repeat(3))
+  const plain = sgrPixelsOf(pixelFrame(glyphs, 255, 56), 3, true)!
+  const target = sgrPixelsOf(pixelFrame(glyphs, 255, 25), 3, true)!
+  expect(target.inkCount).toBeLessThan(plain.inkCount * 0.9)
+  const verdict = faintPixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null })
+  expect(verdict.status, verdict.note).toBe("probe-todo")
+})
 
 function underlineFrame(upper: string, lower: string, center = "1111111"): PixelObservationFrame {
   // The WezTerm crop has a solid center and offset ink on the outer rows. Repeat its seven-pixel cell.
