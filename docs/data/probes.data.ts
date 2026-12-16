@@ -31,6 +31,7 @@ import { displayVersions } from "../.vitepress/theme/display-version.ts"
 import { contextLabel } from "../.vitepress/theme/context-label.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
+import { reflowHistoryWords } from "./reflow-history.ts"
 import {
   aggregateCurrentResults,
   currentSupportedShare,
@@ -423,7 +424,9 @@ export async function loadFullProbes(
         // A cell names the run it came from (origin); a cell with none came from no observed run.
         const observed = result.origin ? runObservers[result.origin.runId] : undefined
         const note = observed?.featureIds.includes(result.featureId) ? observed.note : undefined
-        const text = [result.reason, note].filter(Boolean).join(" ")
+        // #45557: a reflow cell's history is a fact of its own, beside whatever decided it, never inside the reason.
+        const history = result.history === undefined ? undefined : `History ${reflowHistoryWords(result.history)}.`
+        const text = [result.reason, note, history].filter(Boolean).join(" ")
         return text ? [[result.featureId, text]] : []
       }),
     )
@@ -528,6 +531,7 @@ function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"
             ...(cell.suiteId !== undefined ? { suiteId: cell.suiteId } : {}),
             ...(cell.derived !== undefined ? { derived: cell.derived } : {}),
             ...(cell.declared !== undefined ? { declared: cell.declared } : {}),
+            ...(cell.history !== undefined ? { history: cell.history } : {}),
             ...(compactJoined !== undefined ? { joined: compactJoined } : {}),
           }
           return [fid, compact]

@@ -14,6 +14,7 @@ import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDa
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
+import { reflowHistoryWords } from '../data/reflow-history.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
 const p = params.value
@@ -52,9 +53,11 @@ const measuredBar = computed(() => {
 })
 // #37341 D2: the readout's first half; the template prints it beside the coverage sentence, never a percentage.
 const measuredShare = computed(() => measuredBar.value ? currentSupportedShare(measuredBar.value) : '')
+// #45557: a reflow cell's history stands beside its status, in its own sentence; every other cell has none.
+const historyNote = (history) => history ? `History ${reflowHistoryWords(history)}.` : ''
 function featureNote(id) {
   const result = publicResultFor(selectedRun.value, id)
-  return result?.reason || ''
+  return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ')
 }
 // #37761: the shared bar, popover and result list. A popover or list row names the feature, links to its result and,
 // unless Supported, carries the selected run's own reason.
@@ -66,7 +69,7 @@ function describeIn(selection) {
     href: facts.featureHref(featureId),
     note: category === 'supported' || category === 'no-result'
       ? undefined
-      : publicResultFor(selection, featureId)?.reason || undefined,
+      : (() => { const result = publicResultFor(selection, featureId); return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ') || undefined })(),
   })
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)

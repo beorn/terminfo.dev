@@ -30,6 +30,7 @@ import type { AppOnlyDeclaration } from "@terminfo/catalog"
 import { applyHeld, HELD_NEGATIVES, supportedSuites, type HeldMarker } from "./held-negatives.ts"
 import { applyOuterAbsent, type OuterAbsentMarker } from "./mux-outer-demotion.ts"
 import type { CurrentTraceDocument, TraceIdentityRuleCheck } from "./run-trace.ts"
+import { reflowHistoryOf, type ReflowHistory } from "./reflow-history.ts"
 import {
   type ProbeResult,
   type ProbeStatus,
@@ -112,6 +113,7 @@ export type ProjectionRun = Pick<
   | "catalogEntrySha256"
   | "probeExecution"
   | "results"
+  | "rawReplies"
   | "screenshotRefs"
   | "textSnapshotRefs"
 > & {
@@ -492,6 +494,11 @@ export interface SelectedContextCell {
   origin: { runId: string; resultId: string }
   run: ProjectionRun
   result: ProbeResult
+  /**
+   * #45557: the history extensions.reflow measured, beside its status, from the result's own raw reply. Only the four
+   * measured words appear; an older result reads nothing, never a guess. Nothing that decides status reads it.
+   */
+  history?: ReflowHistory
   /** Populated after composition; missing historical execution is explicitly unknown, never suite equality. */
   sourceComparison?: { state: "current" | "changed" | "unknown"; reason: string }
   /** A separate measured-runtime comparison; never controls source badges or counts. */
@@ -1426,11 +1433,13 @@ function composeContextSummaries(
       if (!representative) {
         throw new Error(`Feature ${result.featureId} selects missing current probe ${featureResult?.probeId}`)
       }
+      const history = reflowHistoryOf(representative.run, representative.result)
       cells[result.featureId] = {
         origin: { runId: representative.run.runId, resultId: result.featureId },
         run: representative.run,
         result: representative.result,
         ...(featureResult && { featureResult }),
+        ...(history && { history }),
       }
     }
     for (const run of baselines) {
@@ -1645,11 +1654,13 @@ function applySupplements(
       [{ featureId: id, probeId: `${id}:${method ?? "unobserved"}`, method, status: result.status }],
       [id],
     )[id]
+    const history = reflowHistoryOf(run, result)
     cells[id] = {
       origin: { runId: run.runId, resultId: id },
       run,
       result,
       ...(featureResult && { featureResult }),
+      ...(history && { history }),
       supplement: { ...marker, filled: true },
     }
     if (!filled.includes(run.runId)) filled.push(run.runId)

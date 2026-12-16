@@ -43,6 +43,7 @@ import {
   originalRunFor,
 } from "./selected-results.ts"
 import { currentTrace, type CurrentTraceDocument } from "./run-trace.ts"
+import type { ReflowHistory } from "./reflow-history.ts"
 
 type PublicReview = SelectedVersion["reviews"][number]
 /** Missing kind retains the historical PNG shape byte for byte. */
@@ -248,6 +249,8 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       suiteRelation: CurrentSelectedVersion["suiteRelation"]
       sourceComparison?: SelectedContextCell["sourceComparison"]
       runtimeComparison?: SelectedContextCell["runtimeComparison"]
+      /** #45557: the history extensions.reflow measured beside this status, one of its four words; older results omit it. */
+      history?: ReflowHistory
       /** Present only when a context supplement read this cell; the qualifier and declared default show beside it. */
       supplement?: SelectedContextCell["supplement"]
       /** Present only when a reopened-cells row withdrew this cell's grade (#33164); `reason` says so in words. */
@@ -572,6 +575,7 @@ export function publicResults(
               suiteRelation: original.suiteRelation,
               sourceComparison: cell.sourceComparison,
               runtimeComparison: cell.runtimeComparison,
+              ...(cell.history && { history: cell.history }),
               ...(cell.supplement && { supplement: cell.supplement }),
               ...(cell.reopened && {
                 reopened: cell.reopened,
