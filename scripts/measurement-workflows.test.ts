@@ -1295,19 +1295,20 @@ test("shared hosted DMG caller rejects altered pinned bytes before install and p
   ])
 })
 
-test("cmux hosted caller quotes the first-surface command before one cold GUI open", async () => {
+test("cmux hosted caller hands the payload and receipt id to the shared launcher", async () => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const source = workflow.split("<<'HOSTED_CMUX_START'\n")[1]?.split("\n          HOSTED_CMUX_START")[0]
   expect(source, "the production cmux launch caller exists").toBeDefined()
+  expect(source).toContain("launchCmuxInitialCommand")
+  expect(source).not.toMatch(/pgrep|TERMINFO_TERM_FEATURES_LAUNCH=/)
   const command = "/runner/Alice's files/collect.command"
   const writes = new Map<string, string>()
   const events: string[] = []
-  const launches: string[][] = []
+  const launches: Array<Record<string, string>> = []
   const native: string[][] = []
   let setupFailure = ""
-  let runId = "0123456789abcdef0123456789abcdef"
-  let pgrepStatus = 1
-  const run = (status: number) =>
+  const runId = "0123456789abcdef0123456789abcdef"
+  const run = (launchFailure?: Error) =>
     runInNewContext(`(async () => {${source}\n})()`, {
       process: {
         cwd: () => root,
@@ -1318,19 +1319,11 @@ test("cmux hosted caller quotes the first-surface command before one cold GUI op
           TERMINFO_LAUNCH_RUN_ID: runId,
         },
       },
-      Bun: {
-        spawn: (argv: string[]) => {
-          events.push("launch")
-          launches.push(argv)
-          return { exited: Promise.resolve(status) }
-        },
-      },
       require: (id: string) => {
         if (id === "node:fs") {
           return {
-            mkdirSync: () => {},
             writeFileSync: (path: string, value: string) => {
-              events.push(path.endsWith("/ghostty/config") ? "config" : "evidence")
+              events.push("evidence")
               writes.set(path, value)
             },
           }
@@ -1342,7 +1335,6 @@ test("cmux hosted caller quotes the first-surface command before one cold GUI op
             spawnSync: (file: string, args: string[]) => {
               native.push([file, ...args])
               events.push(`native:${args[0]}`)
-              if (file === "/usr/bin/pgrep") return { status: pgrepStatus, stdout: "", stderr: "" }
               if (setupFailure === "write" && args[0] === "write") {
                 return { status: 9, stdout: "", stderr: "fixture preference write denied" }
               }
@@ -1363,11 +1355,25 @@ test("cmux hosted caller quotes the first-surface command before one cold GUI op
             },
           }
         }
-        if (id.endsWith("/daemon-client.ts")) return { shellQuote }
+        if (id === join(root, "packages/terminfo.dev/src/cmux-initial-command-launch.ts")) {
+          return {
+            launchCmuxInitialCommand: async (options: Record<string, string>) => {
+              events.push("launch")
+              launches.push(options)
+              if (launchFailure) throw launchFailure
+              return {
+                restore: () => {
+                  events.push("restore")
+                  return "exact"
+                },
+              }
+            },
+          }
+        }
         throw new Error(`Unexpected cmux launch dependency: ${id}`)
       },
     })
-  await run(0)
+  await run()
   expect(native).toEqual([
     ["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleIdentifier", "/Applications/cmux.app/Contents/Info.plist"],
     [
@@ -1379,51 +1385,34 @@ test("cmux hosted caller quotes the first-surface command before one cold GUI op
     ["/usr/bin/defaults", "write", "fixture.installed.cmux", "cmux.cloud.welcome.seenVersion", "-string", "0.65.1"],
     ["/usr/bin/defaults", "read", "fixture.installed.cmux", "cmux.cloud.welcome.seenVersion"],
     ["/usr/bin/defaults", "read-type", "fixture.installed.cmux", "cmux.cloud.welcome.seenVersion"],
-    // #38933 (@cto c743635d): the running-process refusal runs immediately before the open that carries the marker.
-    ["/usr/bin/pgrep", "-f", "--", "^/Applications/cmux.app/Contents/MacOS/"],
   ])
-  expect(events.at(-2)).toBe("native:-f")
-  expect(events.at(-1)).toBe("launch")
+  expect(events.slice(-2)).toEqual(["launch", "restore"])
   expect(events.indexOf("native:write")).toBeLessThan(events.indexOf("launch"))
   expect(events.indexOf("native:read-type")).toBeLessThan(events.indexOf("launch"))
   expect(events.indexOf("evidence")).toBeLessThan(events.indexOf("launch"))
-  expect(events.indexOf("config")).toBeLessThan(events.indexOf("launch"))
   expect(launches).toEqual([
-    [
-      "open",
-      "-a",
-      "/Applications/cmux.app",
-      "--env",
-      "TERMINFO_TERM_FEATURES_LAUNCH=0123456789abcdef0123456789abcdef",
-      "--env",
-      "TERMINFO_RUN_ID=0123456789abcdef0123456789abcdef",
-    ],
+    {
+      configPath: "/Users/runner/.config/ghostty/config",
+      appBundle: "/Applications/cmux.app",
+      cmuxExecutable: "/Applications/cmux.app/Contents/MacOS/cmux",
+      cmuxConfigDir: "/runner/measurement-artifacts",
+      commandPath: "/runner/measurement-artifacts/cmux-command.sh",
+      startedMarkerPath: "/runner/measurement-artifacts/cmux-started.txt",
+      payloadPath: command,
+      runId,
+    },
   ])
   expect(JSON.parse(writes.get("/runner/measurement-artifacts/cmux-launch-setup.json")!)).toMatchObject({
     domain: "fixture.installed.cmux",
     version: "0.65.2",
     prepared: true,
   })
-  const configured = writes
-    .get("/Users/runner/.config/ghostty/config")!
-    .trim()
-    .replace(/^initial-command = /, "")
-  const argv = spawnSync("/bin/bash", ["-c", `set -- ${configured}; printf '%s\\0' "$@"`], { encoding: "utf8" })
-  expect(argv.status, argv.stderr).toBe(0)
-  expect(argv.stdout.split("\0").slice(0, -1)).toEqual(["/bin/bash", command])
-  await expect(run(7)).rejects.toThrow(/open --env exited 7; no plain-open fallback/)
-  // A running cmux, or no receipt run id, refuses before any open: never a plain-open fallback.
-  launches.length = 0
-  pgrepStatus = 0
-  await expect(run(0)).rejects.toThrow(/cmux is running immediately before open/)
-  pgrepStatus = 1
-  runId = ""
-  await expect(run(0)).rejects.toThrow(/cmux clean-launch marker: no receipt run id/)
-  expect(launches).toHaveLength(0)
-  runId = "0123456789abcdef0123456789abcdef"
+  const refused = new Error("fixture shared launcher refused to open cmux")
+  await expect(run(refused)).rejects.toBe(refused)
+  expect(events.at(-1)).toBe("launch")
   for (setupFailure of ["write", "type", "value"]) {
     launches.length = 0
-    await expect(run(0)).rejects.toThrow(/cmux.*setup failed/)
+    await expect(run()).rejects.toThrow(/cmux.*setup failed/)
     expect(launches).toHaveLength(0)
     expect(JSON.parse(writes.get("/runner/measurement-artifacts/cmux-launch-setup.json")!)).toHaveProperty(
       "prepared",

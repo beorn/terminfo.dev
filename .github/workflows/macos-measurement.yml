@@ -767,12 +767,13 @@ jobs:
             cmux)
               term_features_launch_env || exit 1
               COMMAND_PATH="$COMMAND_PATH" TERMINFO_LAUNCH_RUN_ID="$TERM_FEATURES_RUN_ID" bun --eval "$(cat <<'HOSTED_CMUX_START'
-          const { mkdirSync, writeFileSync } = require("node:fs");
+          const { writeFileSync } = require("node:fs");
           const { join } = require("node:path");
           const { homedir } = require("node:os");
-          const { shellQuote } = require(process.cwd() + "/packages/terminfo.dev/src/daemon-client.ts");
           const { spawnSync } = require("node:child_process");
-          const setupPath = join(process.env.RUNNER_TEMP, "measurement-artifacts", "cmux-launch-setup.json");
+          const { launchCmuxInitialCommand } = require(process.cwd() + "/packages/terminfo.dev/src/cmux-initial-command-launch.ts");
+          const artifacts = join(process.env.RUNNER_TEMP, "measurement-artifacts");
+          const setupPath = join(artifacts, "cmux-launch-setup.json");
           const setup = { domain: null, version: null, prepared: false, commands: [] };
           const run = (label, argv) => {
             const started = new Date().toISOString();
@@ -800,18 +801,18 @@ jobs:
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
           }
-          const directory = join(homedir(), ".config", "ghostty");
-          mkdirSync(directory, { recursive: true });
-          writeFileSync(join(directory, "config"), "initial-command = /bin/bash " + shellQuote(process.env.COMMAND_PATH) + "\n", { mode: 0o600 });
-          // #38933 (@cto c743635d): refuse a running cmux immediately before the open that carries the marker.
-          const runId = process.env.TERMINFO_LAUNCH_RUN_ID ?? "";
-          if (!/^[0-9a-f]{32}$/.test(runId)) throw new Error("cmux clean-launch marker: no receipt run id");
-          const reused = spawnSync("/usr/bin/pgrep", ["-f", "--", "^" + process.env.APP_BUNDLE + "/Contents/MacOS/"], { encoding: "utf8", timeout: 5000 });
-          if (reused.status === 0) throw new Error("cmux is running immediately before open; a reused process cannot carry this run's marker");
-          if (reused.status !== 1) throw new Error("cmux pgrep before open failed (" + reused.status + ")");
-          const marker = ["--env", "TERMINFO_TERM_FEATURES_LAUNCH=" + runId, "--env", "TERMINFO_RUN_ID=" + runId];
-          const status = await Bun.spawn(["open", "-a", process.env.APP_BUNDLE, ...marker], { stdout: "inherit", stderr: "inherit" }).exited;
-          if (status !== 0) throw new Error("cmux open --env exited " + status + "; no plain-open fallback");
+          const launch = await launchCmuxInitialCommand({
+            configPath: join(homedir(), ".config", "ghostty", "config"),
+            appBundle: process.env.APP_BUNDLE,
+            cmuxExecutable: join(process.env.APP_BUNDLE, "Contents", "MacOS", "cmux"),
+            cmuxConfigDir: artifacts,
+            commandPath: join(artifacts, "cmux-command.sh"),
+            startedMarkerPath: join(artifacts, "cmux-started.txt"),
+            payloadPath: process.env.COMMAND_PATH,
+            runId: process.env.TERMINFO_LAUNCH_RUN_ID ?? "",
+          });
+          // The started marker proves cmux read the command. Remove its config entry before collecting.
+          launch.restore();
           HOSTED_CMUX_START
           )" > "$OUT/launcher.log" 2>&1
               ;;
