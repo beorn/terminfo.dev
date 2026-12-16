@@ -62,6 +62,7 @@ type AppSemanticCapability = {
   os: string
   featureId: string
   reason?: string
+  pending?: string
   requiresMissingSessionBus?: true
   outerCommands?: true
   reader?: "grid" | "cycle" | "cwd" | "report" | "osc8" | "kitty-prompt" | "kitty-cwd"
@@ -358,8 +359,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "1.4.0",
     os: "linux",
     featureId,
-    reason:
-      "Untestable (no setup): Ghostty 1.4.0 at its shipped default configuration exposes no readback of OSC 133;D. notify-on-command-finish defaults to never and its action to bell without notify (src/config/Config.zig:1214, 1228-1231), a notification also needs a command longer than five seconds (src/config/Config.zig:1265), and the path reaching sendDesktopNotification is gated on all three (src/apprt/gtk/class/surface.zig:1192-1218). OSC 133;D itself only sets internal row content (src/terminal/Terminal.zig:2266-2271). The run is at that default by construction: a launch naming any notification setting is refused as non-default, so a notification read cannot grade this row. The route needs notify-on-command-finish set away from never, which changes what Ghostty does when a command ends (it rings or posts a desktop notification), so it is a behaviour setting, not an observer-only switch (@cto 9de3bba2).",
+    pending:
+      "This run did not record Ghostty command-finish notifications with notify-on-command-finish enabled or read the marks needed to decide the full prompt cycle.",
   })),
   {
     kind: "term",
@@ -785,8 +786,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "1.4.0",
     os: "linux",
     featureId,
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 parses OSC 133 A/B/C/P into internal row state and an embedder callback with no public CLI, IPC, escape-query or non-debug log readback. Read tag v1.4.0 (ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar, SHA256 d692bb9b) src/terminal/osc.zig:1180, src/terminal/osc/parsers/semantic_prompt.zig:23-32 and src/terminal/stream_terminal.zig:397,918-961 (page_row.semantic_prompt at src/terminal/Terminal.zig:1849,2259,3743). Scraping UI state via synthetic jump_to_prompt keys or triple-click X11 primary selection is not a non-intrusive prompt-mark reader.",
+    pending:
+      "This run has no owned observer for Ghostty prompt marks. A controlled viewport jump, selection or inspector reading could expose the mark.",
   })),
   // 34574 (@cto 386684bc option A): the same nine ids on macOS, as their own exact os rows. Each cites the Mac app's
   // own path and surfaces in the v1.4.0 tag the hosted macOS run's bundle version (34562) names.
@@ -811,8 +812,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "1.4.0",
     os: "macos",
     featureId,
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 on macOS parses OSC 133 A/B/C/P into core row state that no public macOS surface reads back. Read tag v1.4.0 (ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar, SHA256 d692bb9b), the source of the bundle version 1.4.0 the hosted run records. src/terminal/osc.zig:1180 and src/terminal/osc/parsers/semantic_prompt.zig:23-32 parse it. The app's src/termio/stream_handler.zig:350,1475-1508 stores it through Terminal.semanticPrompt (src/terminal/Terminal.zig:2156), and it then drives only click handling and the jump_to_prompt viewport move (src/Surface.zig:4306,4370,5429). The Mac surfaces carry no mark. The C API text read ghostty_surface_read_text (src/apprt/embedded.zig:1929-1960) returns plain characters from Screen.selectionString (src/Surface.zig:2042-2051) in ghostty_text_s (include/ghostty.h:449-456). The Shortcuts intent Get Terminal Details returns only the title, the working directory or that plain text (macos/Sources/Features/App Intents/GetTerminalDetailsIntent.swift:35-47). The AppleScript dictionary exposes id, name, working directory, pid and tty, and its perform action returns only a boolean (macos/Ghostty.sdef:89-100,162-166). Only the debug inspector (src/inspector/widgets/page.zig:291, opened by the inspector binding at src/input/Binding.zig:688-691) and the session snapshot serializer (src/terminal/snapshot/grid.zig:259) see row.semantic_prompt, and neither is a default-launch reader. Running jump_to_prompt through perform action and reading the visible text back is scraping UI state, not a non-intrusive prompt-mark reader.",
+    pending:
+      "This run has no owned observer for Ghostty prompt marks. A controlled viewport jump, selection or inspector reading could expose the mark.",
   })),
   // 34591: WezTerm's six macOS prompt rows. The version names its own commit, so nothing rebinds from the Linux
   // nightly; this tag's empty CommandStatus arm is performer.rs:882-884 (the Linux rows cite :904-906 at e2a98e1b8af1).
@@ -1009,8 +1010,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "1.4.0",
     os: "macos",
     featureId,
-    reason:
-      "Untestable (no setup): at shipped defaults Ghostty 1.4.0 on macOS raises nothing a run can read when OSC 133;D arrives, so the cell is undecidable without a user config change. Traced in tag v1.4.0 (SHA256 d692bb9b): src/terminal/osc.zig:1180 parses 133, the exit code is an option of that parser (src/terminal/osc/parsers/semantic_prompt.zig:77-111), src/terminal/stream_terminal.zig:918-965 passes it to the effect callback, src/termio/stream_handler.zig:1475-1508 turns end_command into stop_command at :1493, and src/Surface.zig:1198-1225 emits command_finished with the exit code and the measured duration. The Mac app returns immediately on the shipped default: macos/Sources/Ghostty/Ghostty.App.swift:1642-1712 reads notifyOnCommandFinish and returns when it is never (src/config/Config.zig:1214), the action defaults to bell without notify (:1228) behind a five-second floor (:1265), and only a user setting that gate reaches the bell or a UNUserNotificationCenter banner (:1599,:1620) outside the text cells and window screenshot the run measures. The D mark and the A/B/C cycle are stored as row content, visible only to the debug inspector (src/inspector/widgets/page.zig:291 via src/input/Binding.zig:688-691) and the snapshot serializer (src/terminal/snapshot/grid.zig:259), neither of which is a default-launch reader. The only readback route needs notify-on-command-finish set away from never, which changes what Ghostty does when a command ends (a bell or a notification banner), so it is a behaviour setting, not an observer-only switch (@cto 9de3bba2).",
+    pending:
+      "This run did not record Ghostty command-finish notifications with notify-on-command-finish enabled or read the marks needed to decide the full prompt cycle.",
   })),
   {
     kind: "term",
@@ -1116,8 +1117,7 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.49.2",
     os: "linux",
     featureId: "extensions.osc8",
-    reason:
-      "Untestable (no setup): Kitty 0.49.2 parses OSC 8 hyperlinks into Screen.hyperlink_pool and CPUCell.hyperlink_id, which are readable via kitten @ get-text --ansi when remote control is enabled, but default launch sets allow_remote_control=no and daemon.log emits no line for handled OSC 8. Read tag v0.49.2 kitty/vt-parser.c:483-510,583, kitty/screen.c:1043-1051,4514-4576, kitty/line.c:543-569,646-648 and kitty/rc/get_text.py:48-52,132-137; enabling -o allow_remote_control=socket-only --listen-on unix:<path> with before/after App qualification is tracked in #32955.",
+    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
   },
   {
     kind: "term",
@@ -1125,8 +1125,7 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.51.1",
     os: "linux",
     featureId: "extensions.osc8",
-    reason:
-      "Untestable (no setup): Kitty 0.51.1 parses OSC 8 hyperlinks into Screen.hyperlink_pool and CPUCell.hyperlink_id, which are readable via kitten @ get-text --ansi when remote control is enabled, but default launch sets allow_remote_control=no and daemon.log emits no line for handled OSC 8. Read tag v0.51.1 kitty/vt-parser.c and kitty/rc/get_text.py (unchanged from v0.49.2) and kitty/screen.c:203,5058,5672.",
+    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
   },
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.map(({ version }) => ({
     kind: "term" as const,
@@ -4268,12 +4267,13 @@ export async function readAppSemanticState(
         entry.version === subject.version &&
         entry.os === subject.os &&
         entry.featureId === input.featureId &&
-        entry.reader !== undefined,
+        (entry.reader !== undefined || entry.pending !== undefined),
     )
     if (!row?.reader) {
       return {
         status: "unavailable",
-        reason: `No reviewed App semantic reader for ${subject.id} ${subject.version} ${input.featureId}`,
+        reason:
+          row?.pending ?? `No reviewed App semantic reader for ${subject.id} ${subject.version} ${input.featureId}`,
         detail,
       }
     }

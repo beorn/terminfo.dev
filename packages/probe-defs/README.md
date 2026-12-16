@@ -210,6 +210,18 @@ For the App colour reset route, only an unchanged measured setup qualifies for t
 **Untestable (no setup)** declaration. The callback retains the attempted set and its
 readback as evidence for that reason. [Colour reset implementation](src/extensions.ts)
 
+After a verified temporary change, OSC 104, 110, 111, and 112 are Supported when
+the original colour returns and Unsupported when the temporary colour remains. A
+third colour leaves the result at PROBE TODO because it may be the configured default.
+
+The Kitty graphics transmit query can use two fenced silences where the library
+route exposes both replies. The transfer and the canonical graphics query each
+need their own DA1 control. A route that supplies neither measurement leaves
+transmit at PROBE TODO. Display still requires an image that the probe can place.
+
+Default tmux needs a printed forwarding control through its own pane for OSC 701,
+702, 776 and 7770. The absence of a forwarded title leaves these rows at PROBE TODO.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

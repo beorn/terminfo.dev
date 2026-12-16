@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { ALL_PROBES } from "./index.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
 
 const RESET_ROW = "extensions.osc110-reset-fg"
@@ -152,3 +153,33 @@ test("#44175: a set that paints a third colour is to do, never probe-invalid (Ze
     noObservable: expect.stringContaining("Open: OSC 10 colour setup was not proved absent"),
   })
 })
+
+test.each(["app", "library"] as const)(
+  "a third colour after OSC 110 gives no result in a query-only %s",
+  async (kind) => {
+    const probe = ALL_PROBES.find((entry) => entry.id === RESET_ROW)
+    if (!probe?.term || !probe.lib) throw new Error(`${RESET_ROW} requires app and library callbacks`)
+    const seed = "rgb:aa/bb/cc"
+    const third = "rgb:12/34/56"
+    let colour = START
+    const write = (sequence: string) => {
+      if (sequence === "\x1b]110\x07") colour = third
+      if (sequence === `\x1b]10;${seed}\x07`) colour = seed
+      if (sequence === `\x1b]10;${START}\x07`) colour = START
+    }
+    const respond = () => `\x1b]10;${colour}\x07`
+    const result =
+      kind === "app"
+        ? await probe.term({
+            ...source(paintedTerminal(false), "text-cells"),
+            write,
+            queryWithSentinelOutcome: async () => {
+              const raw = respond()
+              return { match: reply.exec(raw), reason: "reply", raw, rawBase64: btoa(raw) }
+            },
+          })
+        : await probe.lib({ ...inertLibProbeSource(), feed: write, feedCapture: respond })
+    expect(result.observation?.outcome).not.toBe("unsupported")
+    expect(result.tests ?? []).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
+  },
+)

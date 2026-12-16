@@ -1134,6 +1134,8 @@ function oscSimpleQueryProbe(id: string, query: string, pattern: RegExp, expecte
   }
 }
 
+const DEFAULT_COLOUR_RESETS = new Set([104, 110, 111, 112])
+
 function colorResetProbe(id: string, setCode: number, resetCode: number, index?: number): ProbeDefinition["lib"] {
   const hostColorSlot = [4, 10, 11, 12].includes(setCode)
   const highlightColorSlot = setCode === 17 || setCode === 19
@@ -1493,7 +1495,8 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
       mustReset = false
       const restoredRaw = ctx.feedCapture(query)
       const restored = replyPattern.exec(restoredRaw)?.[1]
-      const response = JSON.stringify({ originalRaw, changedRaw, restoredRaw })
+      const state = { originalRaw, changedRaw, restoredRaw }
+      const response = JSON.stringify(state)
       if (!changed || !restored) {
         return {
           pass: false,
@@ -1522,6 +1525,12 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
         return colorSetNotVerifiedResult(response, setCode, resetCode)
       }
       const pass = sameRgbText(restored, original)
+      if (!pass && DEFAULT_COLOUR_RESETS.has(resetCode) && !sameRgbText(restored, changed)) {
+        return colorReadbackReviewResult(
+          `OSC ${resetCode} produced a third colour that could be the configured default`,
+          state,
+        )
+      }
       return {
         pass,
         response,
@@ -2451,11 +2460,12 @@ async function colorResetAppProbe(
     throw primary
   }
   if (!restored.rgb || !sameRgbText(restored.rgb, start)) await putBackAndProve()
-  const response = JSON.stringify({
+  const state = {
     originalRaw: before.outcome.raw,
     changedRaw: changed.outcome.raw,
     restoredRaw: restored.outcome.raw,
-  })
+  }
+  const response = JSON.stringify(state)
   if (!changed.rgb || !restored.rgb) {
     return {
       pass: false,
@@ -2485,6 +2495,12 @@ async function colorResetAppProbe(
     return colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode)
   }
   const pass = sameRgbText(restored.rgb, before.rgb)
+  if (!pass && DEFAULT_COLOUR_RESETS.has(spec.resetCode) && !sameRgbText(restored.rgb, changed.rgb)) {
+    return colorReadbackReviewResult(
+      `OSC ${spec.resetCode} produced a third colour that could be the configured default`,
+      state,
+    )
+  }
   return {
     pass,
     response,
@@ -4773,6 +4789,23 @@ function kittyUnobservableResult(id: string, note: string): ProbeCallbackResult 
   }
 }
 
+const LIBRARY_GRAPHICS_REPLY_PROBES = new Set(["alacritty", "ghostty", "vt100", "vt100-rust", "vt220", "xterm"])
+
+function quietGraphicsTransfer(
+  transfer: TerminalQueryOutcome,
+  query: TerminalQueryOutcome,
+): ProbeCallbackResult | null {
+  const transferNegative = sentinelSilenceResult(transfer, "The RGB image transfer is acknowledged")
+  const queryNegative = sentinelSilenceResult(query, "The canonical RGB graphics query is acknowledged")
+  if (!transferNegative?.observation || !queryNegative?.observation) return null
+  return {
+    pass: false,
+    observation: queryNegative.observation,
+    response: JSON.stringify({ transfer, query }),
+    assertions: [...(transferNegative.assertions ?? []), ...(queryNegative.assertions ?? [])],
+  }
+}
+
 function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefinition {
   // The library arm draws through the source (#30932 AC1), so its call log holds the number and a replay hands it
   // back; the live terminal arm draws directly, since no replay speaks for it.
@@ -4787,11 +4820,12 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
           if (ctx.queryWithSentinelOutcome) {
             // The library arm's own transfer request is a=t, and a library that answers only a=q stays
             // silent on it. When that silent read decides nothing, one same-run canonical query asks
-            // whether graphics is refused at all: an ERROR frame decides, continued silence does not.
-            const uploaded = allocationOutcomeResult(
-              ctx.queryWithSentinelOutcome(imageTransferRequest(imageNumber, id), allocationReply(imageNumber)),
-              imageNumber,
+            // whether graphics is refused at all. The audited reply routes can also grade two fenced silences.
+            const transfer = ctx.queryWithSentinelOutcome(
+              imageTransferRequest(imageNumber, id),
+              allocationReply(imageNumber),
             )
+            const uploaded = allocationOutcomeResult(transfer, imageNumber)
             imageId = uploaded.imageId
             if (uploaded.silent) {
               const graphics = ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)
@@ -4800,6 +4834,10 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
                 return display
                   ? kittyDisplayWithoutTransmit(refusal, imageNumber)
                   : kittyGraphicsRefused(graphics.raw, refusal)
+              }
+              if (!display && LIBRARY_GRAPHICS_REPLY_PROBES.has(ctx.backendName)) {
+                const negative = quietGraphicsTransfer(transfer, graphics)
+                if (negative) return negative
               }
             }
             if (uploaded.refusal && display) {
@@ -4851,18 +4889,11 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
           const uploaded = allocationOutcomeResult(transfer, imageNumber)
           imageId = uploaded.imageId
           if (uploaded.silent) {
-            // App-only: both owned windows must be controlled silence; a query reply leaves transfer open.
             const query = await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)
-            const transferNegative = sentinelSilenceResult(transfer, "The RGB image transfer is acknowledged")
-            const queryNegative = sentinelSilenceResult(query, "The canonical RGB graphics query is acknowledged")
-            if (transferNegative?.observation && queryNegative?.observation) {
+            const negative = quietGraphicsTransfer(transfer, query)
+            if (negative) {
               if (display) return kittyDisplayWithoutTransmit(null, imageNumber)
-              return {
-                pass: false,
-                observation: queryNegative.observation,
-                response: JSON.stringify({ transfer, query }),
-                assertions: [...(transferNegative.assertions ?? []), ...(queryNegative.assertions ?? [])],
-              }
+              return negative
             }
           }
           if (uploaded.refusal && display) {
@@ -6373,7 +6404,13 @@ export function reflowHistoryVerdict(phases: ReadonlyArray<{ outcome: string }>,
 
 /** The note people read: the data keeps the four field values, the sentence says them in words (@cpo/term cf8bec6a). */
 export function reflowHistoryWords(history: ReflowHistory): string {
-  return history === "not-re-wrapped" ? "not re-wrapped" : history === "left-to-the-host" ? "left to the host" : history === "not-measured" ? "not measured" : "re-wrapped"
+  return history === "not-re-wrapped"
+    ? "not re-wrapped"
+    : history === "left-to-the-host"
+      ? "left to the host"
+      : history === "not-measured"
+        ? "not measured"
+        : "re-wrapped"
 }
 
 function mainScreenReflow(ctx: LibProbeSource): ProbeCallbackResult {
@@ -10757,8 +10794,6 @@ const VT100_RUST_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public DCS callback, response writer or device.xtgetxres result state",
   "extensions.kitty-graphics":
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
-  "extensions.kitty-graphics.transmit":
-    "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
   "extensions.kitty-graphics.display":
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
 }
@@ -10770,8 +10805,6 @@ const VT100_RUST_0181_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "device.xtgetxres": "vt100 0.18.1 uses empty DCS callbacks and exposes no XTGETXRES reply or state reader.",
   "extensions.kitty-graphics":
     "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no Kitty graphics reader or reply.",
-  "extensions.kitty-graphics.transmit":
-    "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no graphics store or upload reply.",
   "extensions.kitty-graphics.display":
     "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no image or placement reader.",
 }
@@ -10804,28 +10837,20 @@ const VTERM_D2_DECLARATIONS: Readonly<Record<string, string>> = {
 const ALACRITTY_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
     "alacritty_terminal 0.26.0 exposes Grid, Term and vte with the event, grid, term, tty and vi_mode modules, but no public APC callback, graphics store or Kitty graphics reply writer",
-  "extensions.kitty-graphics.transmit":
-    "alacritty_terminal 0.26.0 exposes Grid, Term and vte with the event, grid, term, tty and vi_mode modules, but no public APC callback, graphics store or Kitty graphics reply writer",
 }
 
 const XTERM_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
-    "@xterm/headless 6.0.0 exposes Terminal with the IBuffer and ITerminalOptions typings, but its parser documentation states that APC, PM and SOS are not supported, and it exposes no image store, APC handler or Kitty graphics reply writer",
-  "extensions.kitty-graphics.transmit":
     "@xterm/headless 6.0.0 exposes Terminal with the IBuffer and ITerminalOptions typings, but its parser documentation states that APC, PM and SOS are not supported, and it exposes no image store, APC handler or Kitty graphics reply writer",
 }
 
 const VT100_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
     "vt100.js exposes createVt100Screen, Screen, ScreenOptions, ScreenCell and CellColor, and is a strict DEC VT100 (1978) implementation, but has no public APC or DCS string callback, graphics store or Kitty graphics reply writer",
-  "extensions.kitty-graphics.transmit":
-    "vt100.js exposes createVt100Screen, Screen, ScreenOptions, ScreenCell and CellColor, and is a strict DEC VT100 (1978) implementation, but has no public APC or DCS string callback, graphics store or Kitty graphics reply writer",
 }
 
 const VT220_IMAGE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display":
-    "vt220.js exposes createVt220Screen, Vt220Screen, ScreenOptions, ScreenSnapshot, Attrs, ScreenCell and CellColor, and declares sixel/Kitty graphics deliberately absent, with no public APC callback, graphics store or Kitty graphics reply writer",
-  "extensions.kitty-graphics.transmit":
     "vt220.js exposes createVt220Screen, Vt220Screen, ScreenOptions, ScreenSnapshot, Attrs, ScreenCell and CellColor, and declares sixel/Kitty graphics deliberately absent, with no public APC callback, graphics store or Kitty graphics reply writer",
 }
 
@@ -10848,8 +10873,6 @@ const GHOSTTY_WEB_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.osc52-write":
     "ghostty-web 0.4.0 parses OSC 52 but its package handler drops the request because WASM has no clipboard; the app owns clipboard writes",
   "extensions.kitty-graphics.display":
-    "ghostty-web 0.4.0 exposes Ghostty, GhosttyTerminal and CanvasRenderer, and its only Kitty surface is setKittyFlags with KittyKeyFlags, the keyboard protocol; its WebAssembly export interface carries no image, sixel or graphics entry, so it has no public image store or APC callback",
-  "extensions.kitty-graphics.transmit":
     "ghostty-web 0.4.0 exposes Ghostty, GhosttyTerminal and CanvasRenderer, and its only Kitty surface is setKittyFlags with KittyKeyFlags, the keyboard protocol; its WebAssembly export interface carries no image, sixel or graphics entry, so it has no public image store or APC callback",
 }
 

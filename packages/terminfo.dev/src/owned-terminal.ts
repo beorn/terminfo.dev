@@ -678,6 +678,7 @@ export type HostedDarwinApp = {
    * the app has a read; a later app version that grows one removes the entry.
    */
   scrollbackUnavailable?: string
+  scrollbackProbeTodo?: string
 }
 export type AncestryRow = {
   pid: number
@@ -699,6 +700,8 @@ export type AncestryRow = {
 
 /** @cto 20b9ffed verbatim: the reason text these apps' history rows declare, so one string names the absence. */
 const NO_PANE_READ = "no pane read on this app"
+const EDITOR_SCROLLBACK_PROBE_TODO =
+  "This run has no owned Page Up or wheel capture for the editor terminal's scrollback"
 
 /**
  * alacritty 0.17.0's default viewport bindings outside the alternate screen (alacritty/src/config/bindings.rs
@@ -907,7 +910,7 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
     comm: "Cursor",
     titleRead: "none",
     captureChromeBand: { y: 105, height: 547, x: 890, width: 14, reason: "Cursor terminal scrollbar" },
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: EDITOR_SCROLLBACK_PROBE_TODO,
     titleUnavailable:
       "Hosted Darwin title read unavailable for Cursor: on 33821 calibration run 43325922491 the read saw the window server report the app's own window title (\"[Extension Development Host] Cursor\") rather than that run's title, so it could not observe the title and the row recorded other-title; the counted runs attempted no title-row read (titleRead none)",
   },
@@ -918,7 +921,7 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
     id: "com.microsoft.VSCode",
     comm: "Code",
     titleRead: "none",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: EDITOR_SCROLLBACK_PROBE_TODO,
     titleUnavailable:
       "Hosted Darwin title read unavailable for com.microsoft.VSCode: on 33821 calibration run 43325922491 the poll was killed at the 2 s census cap with its last observation the app's own window title (\"[Extension Development Host] Visual Studio Code\") rather than that run's title, so the row recorded read-failed with that name observed; the counted runs attempted no title-row read (titleRead none)",
   },
@@ -2303,6 +2306,7 @@ export async function createOwnedTerminal(options: {
             measuredTty: binding.platform === "darwin" ? binding.tabTty : undefined,
           })
         : undefined
+    const scrollbackProbeTodo = wezTermOwnedReadProbeTodo ?? hostedApp?.scrollbackProbeTodo
     const kittySocket = process.env.KITTY_LISTEN_ON
     const kittyWindow = process.env.KITTY_WINDOW_ID
     const resetScrollback = clipboard?.resetScrollback?.bind(clipboard)
@@ -2784,7 +2788,7 @@ export async function createOwnedTerminal(options: {
         expectedLaunchRunId,
         multiplexed: muxAttachmentProof !== undefined,
       }),
-      ...(wezTermOwnedReadProbeTodo && { scrollbackProbeTodo: wezTermOwnedReadProbeTodo }),
+      ...(scrollbackProbeTodo && { scrollbackProbeTodo }),
       // No installed reader: name the arm instead of leaving the history rows on the screenshot todo.
       ...linuxScrollbackArm(linux, readScrollback, ownedAppId),
       ...(ownedAppId === "wezterm" && { wezTermPaneEnvironment }),

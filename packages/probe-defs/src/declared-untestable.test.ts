@@ -1394,17 +1394,31 @@ describe("audited OSC interface absence", () => {
         /ghostty-web 0\.4\.0.*no public image store or APC callback/i,
       ],
     ] as const
+    const display = ALL_PROBES.find((probe) => probe.id === "extensions.kitty-graphics.display")!
+    const transmit = ALL_PROBES.find((probe) => probe.id === "extensions.kitty-graphics.transmit")!.lib!
     for (const [name, source, reason] of subjects) {
-      for (const id of ["extensions.kitty-graphics.display", "extensions.kitty-graphics.transmit"]) {
-        const label = name + ":" + id
-        const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(source as LibProbeSource)
-        expect(isDeclaredUntestable(result), label).toBe(true)
-        expect(fold(id, result), label).toMatchObject({
-          status: "untestable",
-          reason: expect.stringMatching(reason),
-        })
-        expect(result.assertions, label).toBeUndefined()
-      }
+      const result = display.lib!(source as LibProbeSource)
+      expect(fold(display.id, result), name).toMatchObject({
+        status: "untestable",
+        reason: expect.stringMatching(reason),
+      })
+      expect(result.assertions, name).toBeUndefined()
+      expect(isDeclaredUntestable(transmit(source as LibProbeSource)), name).toBe(false)
+      const withFence = transmit({
+        ...source,
+        queryWithSentinelOutcome: () => ({
+          reason: "sentinel",
+          raw: "\x1b[?62;22c",
+          rawBase64: "G1s/NjI7MjJj",
+          match: null,
+          sentinel: { atMs: 0, graceMs: 250 },
+        }),
+      } as LibProbeSource)
+      expect(withFence.assertions, name).toHaveLength(2)
+      expect(
+        withFence.assertions?.every((assertion) => assertion.kind === "negative"),
+        name,
+      ).toBe(true)
     }
     // NR-G: existing image rows cannot catch missing shell/icon/pointer/clipboard
     // declarations, an engine-cohort leak, or a declaration replacing an actual reader.
@@ -1452,7 +1466,6 @@ describe("audited OSC interface absence", () => {
       }
     }
     // The declaration follows the identity, not the backend name alone.
-    const transmit = ALL_PROBES.find((probe) => probe.id === "extensions.kitty-graphics.transmit")!.lib!
     for (const extra of [
       { runtimeIdentity: { ...alacritty, engineVersion: "0.26.1" } },
       { runtimeIdentity: undefined },

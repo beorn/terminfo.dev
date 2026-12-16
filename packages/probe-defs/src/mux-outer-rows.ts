@@ -27,8 +27,8 @@ export const MUX_OUTER_ROW_CONTROL_WRITE = "\u001b[c"
  * The one forwarding control both outer-record arms share: an OSC 2 title carrying this invocation's nonce. The
  * callback writes the row's target FIRST and this control second, so everything the multiplexer forwarded before the
  * control is already in the record and a missing target line is a real negative (@cto 33919 condition 3, 60c52bf0).
- * tmux forwards it only with `set-titles` on; under the default config its absence leaves these rows untestable
- * rather than probe-invalid.
+ * tmux forwards it only with `set-titles` on. Default tmux can still be tested with a printed control for
+ * OSC 701, 702, 776 and 7770.
  */
 export const MUX_TITLE_CONTROL_WRITE = /^\u001b\]2;(tdv-title-[0-9a-f]{24})\u001b\\$/
 export function muxTitleControlWrite(nonce: string): string {
@@ -45,6 +45,8 @@ export type MuxOuterRow = {
   label: string
   /** The target bytes the probe sends, verbatim, in the words the criterion uses. */
   write: string
+  /** Default tmux can pass a printed control even when it does not forward titles. */
+  waitForPrintedControl?: true
 }
 
 export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
@@ -57,21 +59,25 @@ export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     branch: "osc701-mux-outer-command",
     label: "OSC 701",
     write: "\u001b]701;?\u0007",
+    waitForPrintedControl: true,
   },
   "extensions.osc702-version": {
     branch: "osc702-mux-outer-command",
     label: "OSC 702",
     write: "\u001b]702;?\u0007",
+    waitForPrintedControl: true,
   },
   "extensions.osc776-cell-size": {
     branch: "osc776-mux-outer-command",
     label: "OSC 776",
     write: "\u001b]776;?\u0007",
+    waitForPrintedControl: true,
   },
   "extensions.osc7770-font-size": {
     branch: "osc7770-mux-outer-command",
     label: "OSC 7770",
     write: "\u001b]7770;?\u0007",
+    waitForPrintedControl: true,
   },
 }
 
@@ -247,9 +253,8 @@ function outerTrace(
 /**
  * Grades the outer command reading alone. A target line means the multiplexer forwarded the row's bytes, which is
  * all this reader knows — whether the outer terminal applied the feature is not read here. Control present and no
- * target line is the criterion's Unsupported. An unmeasured window is declared untestable only when this run's config
- * forwards no title AND the missing forwarding control is why it was unread; every other unmeasured read is
- * probe-invalid with the reader's own reason.
+ * target line is the criterion's Unsupported. A missing title control uses the row's default-tmux rule. Other
+ * unmeasured reads are probe-invalid with the reader's own reason.
  */
 export function muxOuterRowGrade(row: MuxOuterRow) {
   return (read: OuterCommandRead): ProbeCallbackResult => {
@@ -262,6 +267,9 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
     })
     if (read.status !== "measured") {
       if (read.titlesForwarded === false && read.noForwardingControl === true) {
+        if (row.waitForPrintedControl) {
+          return open("probe-todo", `This run lacks a printed control through the same tmux pane for ${row.label}.`)
+        }
         return declaredUntestableResult(muxOuterNoControlDefault(row.label), state)
       }
       return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)

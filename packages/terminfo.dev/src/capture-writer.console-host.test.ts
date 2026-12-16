@@ -130,6 +130,11 @@ test("a query record without query observations cannot support a Windows result"
   expect(settled(run).status).toBe("probe-todo")
 })
 
+test("a fresh capture that cites a missing Windows query reply fails", () => {
+  const run = draft("wezterm", "windows", { ...supported, assertionType: "query_reply", rawReplyRef: "lost" })
+  expect(() => finalizeCollectedDraft(run)).toThrow("cites raw reply lost, which the run lacks")
+})
+
 test("the console host's own results and other systems keep their status", () => {
   expect(settled(draft("conhost", "windows", { ...declaredUntestable, assertionType: "screenshot" })).status).toBe(
     "untestable",
