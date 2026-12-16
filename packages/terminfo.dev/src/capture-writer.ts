@@ -1,5 +1,6 @@
 /** Shared immutable capture finalization and persistence for every collector. */
-import { mkdirSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   finalizeProbeResult,
@@ -11,6 +12,21 @@ import {
 
 const DA1_QUERY = "\u001b[c"
 const DA1_REPLY = /\u001b\[\?[0-9;]*c/u
+const UTF8 = new TextEncoder()
+const CHANGE_RECORD_BYTES = 64
+const CHANGE_SHOWN_BYTES = 40
+
+/**
+ * Alacritty's `--ref-test` recording (#45777, @cto c31de2b4): every byte the ConPTY behind Alacritty
+ * delivered, in order, written by `pty_read` BEFORE the parser sees it. A row whose sent bytes appear in
+ * it unchanged never passed through a rewriting console. `conpty` names the console that delivered it --
+ * Alacritty's own conpty.dll or the system's, with the version and digest the run measured -- because the
+ * recording proves nothing about any other console.
+ */
+export interface RefTestEvidence {
+  readonly bytes: Uint8Array
+  readonly conpty: { readonly image: string; readonly version: string; readonly sha256: string }
+}
 
 type ConsoleHostRun = Pick<CapturedRunDraft, "runId" | "subject" | "rawReplies"> & {
   results?: readonly ProbeResult[]
@@ -42,10 +58,88 @@ function consoleHostBinary(run: ConsoleHostRun): string {
   return typeof image === "string" && image !== "" ? image : "(console host binary not recorded)"
 }
 
+/** The row's own record of every byte it sent, in order: its trace's writes and queries, which are the
+ * only things a probe puts on the TTY. A trace a run does not hold is a bug, so it throws; a row with no
+ * trace is a fact the caller names instead. */
+function rowSentBytes(run: ConsoleHostRun, cell: Pick<ProbeResult, "featureId" | "rawReplyRef">): Uint8Array | string {
+  const ref = cell.rawReplyRef
+  if (ref === undefined) return "the row recorded no trace of the bytes it sent"
+  const stored = run.rawReplies[ref]
+  if (stored === undefined) return `Run ${run.runId}: ${cell.featureId} cites raw reply ${ref}, which the run lacks`
+  if (!stored.startsWith("{")) return `the row's trace ${ref} holds a bare reply, not the bytes it sent`
+  const { events } = JSON.parse(stored) as { events?: unknown }
+  if (!Array.isArray(events) || events.length === 0) return `the row's trace ${ref} lists no write or query`
+  const parts: string[] = []
+  for (const [index, event] of events.entries()) {
+    const { kind, sequence } = (event ?? {}) as { kind?: unknown; sequence?: unknown }
+    if ((kind !== "write" && kind !== "query") || typeof sequence !== "string") {
+      throw new Error(`Run ${run.runId}: ${cell.featureId} trace event ${index} has no readable kind and sequence`)
+    }
+    parts.push(sequence)
+  }
+  const bytes = UTF8.encode(parts.join(""))
+  return bytes.length === 0 ? `the row's trace ${ref} wrote no bytes` : bytes
+}
+
+function findBytes(haystack: Uint8Array, needle: Uint8Array): number {
+  outer: for (let at = 0; at + needle.length <= haystack.length; at++) {
+    for (let index = 0; index < needle.length; index++) if (haystack[at + index] !== needle[index]) continue outer
+    return at
+  }
+  return -1
+}
+
+/** Printable bytes as themselves, everything else as `\xNN`, so a reason names the exact difference. */
+function showBytes(bytes: Uint8Array, limit = CHANGE_SHOWN_BYTES): string {
+  let shown = ""
+  for (const byte of bytes.subarray(0, limit)) {
+    shown += byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : `\\x${byte.toString(16).padStart(2, "0")}`
+  }
+  return bytes.length > limit ? `${shown}...` : shown
+}
+
+/** Name how the recording differs from what the row sent: the longest unchanged head, then what follows it. */
+function changedBytesReason(sent: Uint8Array, recording: Uint8Array): string {
+  const head = `the console host changed this row's bytes (sent "${showBytes(sent)}")`
+  for (let size = Math.min(sent.length, CHANGE_RECORD_BYTES); size >= 1; size--) {
+    const at = findBytes(recording, sent.subarray(0, size))
+    if (at < 0) continue
+    let unchanged = size
+    while (unchanged < sent.length && recording[at + unchanged] === sent[unchanged]) unchanged++
+    const next = recording.subarray(at + unchanged, at + unchanged + CHANGE_SHOWN_BYTES)
+    return `${head}; the recording's nearest copy stops after ${unchanged} of ${sent.length} bytes and continues "${
+      next.length === 0 ? "(nothing)" : showBytes(next)
+    }"`
+  }
+  return `${head}; the recording never carries its first byte`
+}
+
+type RefTestVerdict =
+  | { readonly verdict: "absent" | "unchanged" }
+  | { readonly verdict: "held"; readonly reason: string }
+
+/** Compare one row's sent bytes with the run's `--ref-test` recording. Only an exact copy releases it; an
+ * empty recording is a loud failure, never "nothing changed" (@cto c31de2b4). */
+function refTestVerdict(
+  run: ConsoleHostRun,
+  cell: Pick<ProbeResult, "featureId" | "rawReplyRef">,
+  refTest: RefTestEvidence | undefined,
+): RefTestVerdict {
+  if (refTest === undefined) return { verdict: "absent" }
+  if (refTest.bytes.length === 0) {
+    throw new Error(`Run ${run.runId}: Alacritty's --ref-test recording is empty, so nothing proves the console hop`)
+  }
+  const sent = rowSentBytes(run, cell)
+  if (typeof sent === "string") return { verdict: "held", reason: `${sent}, so the recording cannot show it unchanged` }
+  return findBytes(refTest.bytes, sent) < 0
+    ? { verdict: "held", reason: changedBytesReason(sent, refTest.bytes) }
+    : { verdict: "unchanged" }
+}
+
 export function consoleHostHold(
   run: ConsoleHostRun,
   cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef">,
-  { missingReply = "throw" }: { missingReply?: "throw" | "hold" } = {},
+  { missingReply = "throw", refTest }: { missingReply?: "throw" | "hold"; refTest?: RefTestEvidence } = {},
 ): string | undefined {
   const { kind, id, os } = run.subject
   if ((kind !== "term" && kind !== "mux") || os?.toLowerCase() !== "windows") return undefined
@@ -56,6 +150,10 @@ export function consoleHostHold(
   // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
   if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
+    // #45777 (@cto c31de2b4): the run's own --ref-test recording is this row's proof of the console hop.
+    const recorded = refTestVerdict(run, cell, refTest)
+    if (recorded.verdict === "unchanged") return undefined
+    if (recorded.verdict === "held") return recorded.reason
     return `the Windows console host ${consoleHostBinary(run)} can change the commands or draw the screen; this result does not isolate the terminal`
   }
   const noReply = "no stored reply identifies the terminal after the console host's DA1"
@@ -79,6 +177,9 @@ export function consoleHostHold(
     : [replySource("", stored)]
   if (sources.every((source) => source === "terminal")) {
     if (status === "supported") return undefined
+    const recorded = refTestVerdict(run, cell, refTest)
+    if (recorded.verdict === "unchanged") return undefined
+    if (recorded.verdict === "held") return recorded.reason
     return "the terminal replied, but the Windows console host can still filter the feature's commands or response"
   }
   return sources.includes("host")
@@ -90,6 +191,7 @@ export function consoleHostHold(
 export function finalizeCollectedDraft(
   run: CapturedRunDraft,
   intended?: { kind: ProbeSubject["kind"]; id: string; version: string },
+  options: { readonly refTest?: RefTestEvidence } = {},
 ): CapturedRunDraft {
   if (run.schemaVersion !== 4 || !Array.isArray(run.results)) {
     throw new Error("Final writer requires the current schema-4 draft; historical runs are read-only")
@@ -113,14 +215,38 @@ export function finalizeCollectedDraft(
       `Measured version ${run.subject.version} differs from intended ${intended.version}; refusing to relabel capture`,
     )
   }
+  if (options.refTest !== undefined) {
+    if (run.subject.kind !== "term" || run.subject.id.toLowerCase() !== "alacritty") {
+      throw new Error(
+        `Run ${run.runId}: a --ref-test recording was supplied for ${run.subject.kind} ${run.subject.id}, which never ran with --ref-test`,
+      )
+    }
+    const { conpty } = options.refTest
+    for (const field of ["image", "version", "sha256"] as const) {
+      if (typeof conpty[field] !== "string" || conpty[field] === "") {
+        throw new Error(`Run ${run.runId}: the --ref-test recording names no conpty ${field}`)
+      }
+    }
+  }
   const captured = globalThis.structuredClone(run)
+  // The recording itself is transient; the run keeps the console that produced it and a digest of it, so a
+  // reader of the run can see which ConPTY the results were released against (@cto c31de2b4).
+  if (options.refTest !== undefined) {
+    captured.rawReplies["collector.alacrittyRefTest"] = JSON.stringify({
+      recording: {
+        bytes: options.refTest.bytes.length,
+        sha256: createHash("sha256").update(options.refTest.bytes).digest("hex"),
+      },
+      conpty: options.refTest.conpty,
+    })
+  }
   if (intended) {
     captured.subject.kind = intended.kind
     captured.intendedSubject = { ...captured.intendedSubject, ...intended }
     captured.rawReplies["collector.intent"] = JSON.stringify(intended)
   }
   captured.results = captured.results.map((result) => {
-    const reason = consoleHostHold(captured, result)
+    const reason = consoleHostHold(captured, result, { refTest: options.refTest })
     if (reason === undefined) return result
     return {
       ...result,
@@ -144,6 +270,35 @@ export function finalizeCollectedDraft(
   })
   if (hostPaths.paths > 0) captured.rawReplies["collector.hostPathsRedacted"] = String(hostPaths.paths)
   return captured
+}
+
+/**
+ * The `--ref-test` evidence this collector was launched with, from the two paths the Windows workflow sets:
+ * the recording file and the JSON receipt naming the conpty.dll Alacritty loaded. Absent when the run was
+ * not launched with `--ref-test`; a path that does not read is a loud failure, never "nothing changed".
+ */
+export function refTestEvidenceFromEnvironment(
+  env: Record<string, string | undefined> = process.env,
+): RefTestEvidence | undefined {
+  const recording = env.TERMINFO_ALACRITTY_REF_TEST
+  if (recording === undefined || recording === "") return undefined
+  const receipt = env.TERMINFO_ALACRITTY_CONPTY
+  if (receipt === undefined || receipt === "") {
+    throw new Error(
+      "TERMINFO_ALACRITTY_REF_TEST names a recording but TERMINFO_ALACRITTY_CONPTY names no conpty receipt",
+    )
+  }
+  const bytes = readFileSync(recording)
+  const parsed = JSON.parse(readFileSync(receipt, "utf8")) as unknown
+  const fields = (parsed ?? {}) as Record<string, unknown>
+  const { image, version, sha256 } = fields
+  if (typeof image !== "string" || typeof version !== "string" || typeof sha256 !== "string") {
+    throw new Error(`Alacritty conpty receipt ${receipt} lacks a string image, version and sha256`)
+  }
+  if (image === "" || version === "" || sha256 === "") {
+    throw new Error(`Alacritty conpty receipt ${receipt} names an empty image, version or sha256`)
+  }
+  return { bytes, conpty: { image, version, sha256 } }
 }
 
 /** Preserve one immutable collected run under its measured identity. */

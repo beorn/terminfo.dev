@@ -10,6 +10,7 @@
  * @testonly none
  */
 import type { CapturedRunDraft, ProbeResult } from "@terminfo/probe-defs"
+import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { finalizeCollectedDraft } from "./capture-writer.ts"
 
@@ -79,10 +80,13 @@ function draft(
 }
 const settled = (run: CapturedRunDraft) => finalizeCollectedDraft(run).results[0]!
 
-test("a declared Untestable read from the screen becomes To do on Windows", () => {
-  const result = settled(draft("wezterm", "windows", { ...declaredUntestable, assertionType: "screenshot" }))
-  expect(result.status).toBe("probe-todo")
-  expect(result.reason).toContain("Windows console host")
+test("an Untestable or Unsupported read from the screen becomes To do on Windows", () => {
+  const untestable = settled(draft("wezterm", "windows", { ...declaredUntestable, assertionType: "screenshot" }))
+  expect(untestable.status).toBe("probe-todo")
+  expect(untestable.reason).toContain("Windows console host")
+  expect(settled(draft("wezterm", "windows", { ...unsupported, assertionType: "screenshot" })).status).toBe(
+    "probe-todo",
+  )
 })
 
 test.each(["term", "mux"] as const)("the backend-only reset method stays Untestable in a Windows %s", (kind) => {
@@ -102,11 +106,6 @@ test.each(["term", "mux"] as const)("the backend-only reset method stays Untesta
   expect(settled(run).tests).toEqual(run.results[0]!.tests)
 })
 
-test("an Unsupported read from the screen becomes To do on Windows", () => {
-  const result = settled(draft("wezterm", "windows", { ...unsupported, assertionType: "screenshot" }))
-  expect(result.status).toBe("probe-todo")
-})
-
 test.each(["term", "mux"] as const)("Windows %s screenshots leave a Supported text style To do", (kind) => {
   const result = settled(
     draft("fixture", "windows", { ...supported, featureId: "sgr.faint", assertionType: "screenshot" }, {}, kind),
@@ -120,7 +119,7 @@ test("an Untestable query result with no stored reply becomes To do on Windows",
   expect(result.status).toBe("probe-todo")
 })
 
-test("a query record without query observations cannot support a Windows result", () => {
+test("a Windows query result needs a stored query observation and a cited reply", () => {
   const run = draft(
     "wezterm",
     "windows",
@@ -128,11 +127,47 @@ test("a query record without query observations cannot support a Windows result"
     { r1: JSON.stringify({ queries: [] }) },
   )
   expect(settled(run).status).toBe("probe-todo")
+  const lost = draft("wezterm", "windows", { ...supported, assertionType: "query_reply", rawReplyRef: "lost" })
+  expect(() => finalizeCollectedDraft(lost)).toThrow("cites raw reply lost, which the run lacks")
 })
 
-test("a fresh capture that cites a missing Windows query reply fails", () => {
-  const run = draft("wezterm", "windows", { ...supported, assertionType: "query_reply", rawReplyRef: "lost" })
-  expect(() => finalizeCollectedDraft(run)).toThrow("cites raw reply lost, which the run lacks")
+const sentBytes = "\u001b[4:3mX\u001b[0m"
+const conpty = { image: "C:\\Windows\\System32\\conpty.dll", version: "10.0.26100.1", sha256: "ab".repeat(32) }
+const alacrittyRow = (writes: string[] = [sentBytes]) =>
+  draft(
+    "alacritty",
+    "windows",
+    { ...supported, featureId: "sgr.curly-underline", assertionType: "screenshot", rawReplyRef: "sgr.curly-underline" },
+    {
+      "sgr.curly-underline": JSON.stringify({
+        writes,
+        queries: [],
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+      }),
+    },
+  )
+
+test("a row the --ref-test recording carries unchanged is released and the recording's console is kept", () => {
+  const bytes = new TextEncoder().encode(`\u001b[2Jfooter${sentBytes}`)
+  const captured = finalizeCollectedDraft(alacrittyRow(), undefined, { refTest: { bytes, conpty } })
+  expect(captured.results[0]).toMatchObject({ featureId: "sgr.curly-underline", status: "supported" })
+  expect(captured.results[0]!.reason).toBeUndefined()
+  expect(JSON.parse(captured.rawReplies["collector.alacrittyRefTest"]!)).toEqual({
+    recording: { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") },
+    conpty,
+  })
+})
+
+test("a recording that changed a row's bytes keeps it To do and names the change; an empty one fails", () => {
+  const changed = finalizeCollectedDraft(alacrittyRow(), undefined, {
+    refTest: { bytes: new TextEncoder().encode("\u001b[4mX\u001b[0m"), conpty },
+  })
+  expect(changed.results[0]!.status).toBe("probe-todo")
+  expect(changed.results[0]!.reason).toContain("console host changed this row's bytes")
+  expect(changed.results[0]!.reason).toContain('sent "\\x1b[4:3m')
+  expect(() =>
+    finalizeCollectedDraft(alacrittyRow(), undefined, { refTest: { bytes: new Uint8Array(), conpty } }),
+  ).toThrow("--ref-test recording is empty")
 })
 
 test("the console host's own results and other systems keep their status", () => {

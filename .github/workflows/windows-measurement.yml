@@ -300,6 +300,8 @@ jobs:
           BUN_DIR="$(cygpath -w "$(dirname "$(command -v bun)")")"
           COLLECTOR_BUN="$(cygpath -w "$(command -v bun)")"
           COLLECTOR="$(cygpath -w "$GITHUB_WORKSPACE/packages/terminfo.dev/bin/terminfo.mjs")"
+          REF_TEST_RECORDING_WIN=""
+          REF_TEST_CONPTY_WIN=""
           case "$APP_ID" in
             windows-terminal)
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/windows-terminal")"
@@ -310,6 +312,13 @@ jobs:
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/alacritty")"
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/alacritty/alacritty.exe")"
               WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/Alacritty-v0.17.0-portable.exe")"
+              # #45777 (@cto c31de2b4): Alacritty's `--ref-test` records the bytes its ConPTY delivers, before
+              # the parser. Run it from its own scratch directory so the recording cannot mix with a collection,
+              # and hand the collector both the recording and the conpty.dll Alacritty actually loaded.
+              REF_TEST_DIR="$RUNNER_TEMP/alacritty-ref-test"
+              mkdir -p "$REF_TEST_DIR"
+              REF_TEST_RECORDING_WIN="$(cygpath -w "$REF_TEST_DIR/alacritty.recording")"
+              REF_TEST_CONPTY_WIN="$(cygpath -w "$REF_TEST_DIR/conpty.json")"
               export MESA_UPSTREAM="https://github.com/mmozeiko/build-mesa"
               export MESA_VERSION="26.3.2"
               export MESA_ARCHIVE_PATH="$(cygpath -w "$OUT/mesa-llvmpipe-x64-$MESA_VERSION.7z")"
@@ -350,6 +359,8 @@ jobs:
           \$env:TERMINFO_CAPTURE_DIRECTORY = "$WIN_OUT\\artifacts"
           \$env:TERMINFO_CAPTURE_RUN_ID = "$CAPTURE_RUN_ID"
           \$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"
+          \$env:TERMINFO_ALACRITTY_REF_TEST = "$REF_TEST_RECORDING_WIN"
+          \$env:TERMINFO_ALACRITTY_CONPTY = "$REF_TEST_CONPTY_WIN"
 
           \$attempts = 0
           while (-not (Test-Path "$WIN_OUT\\collector-ready")) {
@@ -399,9 +410,11 @@ jobs:
               ;;
             alacritty)
               WIN_CONFIG="$(cygpath -w "$RUNNER_TEMP/alacritty/alacritty.toml")"
-              APP_ARGV=("$RUNNER_TEMP/alacritty/alacritty.exe" -v --config-file "$WIN_CONFIG" --working-directory "$WIN_OUT" --command powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")
+              APP_ARGV=("$RUNNER_TEMP/alacritty/alacritty.exe" -v --config-file "$WIN_CONFIG" --working-directory "$WIN_OUT" --ref-test --command powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")
               printf '%s\0' "${APP_ARGV[@]}" | node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" --app-argv > "$OUT/app-argv.json"
+              pushd "$REF_TEST_DIR" >/dev/null
               WGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe "${APP_ARGV[@]}" > "$OUT/launcher.log" 2>&1 &
+              popd >/dev/null
               ;;
             wezterm)
               WIN_CONFIG="$(cygpath -w "$RUNNER_TEMP/wezterm/wezterm.lua")"
@@ -434,6 +447,33 @@ jobs:
           esac
 
           sleep 3
+          if [[ "$APP_ID" == alacritty ]]; then
+            CONPTY_SCRIPT="$RUNNER_TEMP/record-alacritty-conpty.ps1"
+            cat > "$CONPTY_SCRIPT" <<'PS1'
+          $ErrorActionPreference = 'Stop'
+          $target = $args[0]
+          $process = Get-Process -Name alacritty -ErrorAction Stop | Select-Object -First 1
+          $module = $process.Modules | Where-Object { $_.ModuleName -ieq 'conpty.dll' } | Select-Object -First 1
+          if ($null -eq $module) {
+            $record = [ordered]@{
+              loaded  = $false
+              image   = 'none: the alacritty process holds no conpty.dll; in-box kernel32 ConPTY'
+              version = [System.Environment]::OSVersion.Version.ToString()
+              sha256  = 'none'
+            }
+          } else {
+            $record = [ordered]@{
+              loaded  = $true
+              image   = $module.FileName
+              version = $module.FileVersionInfo.FileVersion
+              sha256  = (Get-FileHash -Algorithm SHA256 -LiteralPath $module.FileName).Hash.ToLowerInvariant()
+            }
+          }
+          $record | ConvertTo-Json -Compress | Set-Content -LiteralPath $target -Encoding ascii
+          PS1
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$CONPTY_SCRIPT")" "$REF_TEST_CONPTY_WIN"
+            cp "$REF_TEST_DIR/conpty.json" "$OUT/alacritty-conpty.json"
+          fi
           export APP_EXECUTABLE="$WIN_EXECUTABLE" APP_SOURCE_ARTIFACT="$WIN_SOURCE_ARTIFACT"
           node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" emit "$OUT/job-start.json" "$OUT/host-measured.json"
           touch "$OUT/collector-ready"
