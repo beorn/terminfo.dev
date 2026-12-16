@@ -10,6 +10,9 @@ import {
   utf8DecodingRefusal,
   validSize,
   renderedWidthFailure,
+  graphemeModeQualifier,
+  measureUnderGraphemeMode,
+  type GraphemeAttempt,
 } from "./helpers.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import { controlledWrapEffect } from "./modes.ts"
@@ -441,78 +444,71 @@ function emojiWidthResult(
       }
     }
 
-    // 3. Target: exact sample plus unique sentinel, located wherever it actually landed.
-    const cursorBefore = ctx.getCursor()
-    ctx.feed(sample + marker)
-    const row = Array.from({ length: ctx.cols }, (_, col) => ctx.getCell(0, col).char)
-    const cursorAfter = ctx.getCursor()
-    const markerColumns: number[] = []
-    for (let col = 0; col < row.length; col += 1) if (row[col] === marker) markerColumns.push(col)
-    const state = { sample, cursorBefore, cursorAfter, row, markerColumns }
-    const [markerColumn, ...duplicateColumns] = markerColumns
-    if (markerColumn === undefined) {
-      return parserStateResult(null, expected, state, "Sentinel marker was not exposed after the sample")
+    // 3. Target: exact sample plus unique sentinel, located wherever it actually landed. The default mode is measured
+    // first; a miss tries DECSET 2027 only when the terminal knows the mode (@45557, @cpo/term ef7ef92c).
+    const states: object[] = []
+    let lastState: object = {}
+    const attempt = (): GraphemeAttempt<{ width: number; wide: boolean; split: boolean; state: object }> => {
+      ctx.feed(home)
+      const cursorBefore = ctx.getCursor()
+      ctx.feed(sample + marker)
+      const row = Array.from({ length: ctx.cols }, (_, col) => ctx.getCell(0, col).char)
+      const cursorAfter = ctx.getCursor()
+      const markerColumns: number[] = []
+      for (let col = 0; col < row.length; col += 1) if (row[col] === marker) markerColumns.push(col)
+      const state = { sample, cursorBefore, cursorAfter, row, markerColumns }
+      lastState = state
+      const [markerColumn, ...duplicateColumns] = markerColumns
+      if (markerColumn === undefined) return { unmeasured: "Sentinel marker was not exposed after the sample" }
+      if (duplicateColumns.length > 0) {
+        return { unmeasured: "Sentinel marker was duplicated; target advance cannot be attributed" }
+      }
+      if (cursorBefore.x !== 0 || cursorBefore.y !== 0) {
+        return { unmeasured: "Home before the target was not measured" }
+      }
+      if (cursorAfter.y !== 0 || cursorAfter.x >= ctx.cols) {
+        return { unmeasured: "Sample plus sentinel wrapped the row; width is not measurable in this geometry" }
+      }
+      const target = row.slice(0, markerColumn)
+      if (target.some(isLoneSurrogate)) {
+        return { unmeasured: "Sample cells exposed lone surrogate halves, so target encoding is ambiguous" }
+      }
+      if (ctx.getCell(0, markerColumn).wide || cursorAfter.x !== markerColumn + 1) {
+        return { unmeasured: "Sentinel cursor or cell disagreed; the marker is not a validated one-column glyph" }
+      }
+      const width = markerColumn
+      const wide = ctx.getCell(0, 0).wide
+      const measured = { ...state, width, wide }
+      states.push(measured)
+      // #41761 (@cto 5d781149 Q1): two one-column cells never pass as one two-column grapheme, on any engine.
+      const split = oneCell === true && width === 2 && !isBlank(target[1] ?? "")
+      return { reading: { width, wide, split, state: measured } }
     }
-    if (duplicateColumns.length > 0) {
-      return parserStateResult(
-        null,
-        expected,
-        state,
-        "Sentinel marker was duplicated; target advance cannot be attributed",
-      )
+    const outcome = measureUnderGraphemeMode(
+      ctx,
+      attempt,
+      (reading) => reading.width === 2 && !reading.split && reading.wide,
+    )
+    const response = {
+      default: states[0],
+      ...(states[1] === undefined ? {} : { withMode: states[1] }),
+      ...(outcome.decrpm === null ? {} : { decrpm: outcome.decrpm }),
     }
-    if (cursorBefore.x !== 0 || cursorBefore.y !== 0) {
-      return parserStateResult(null, expected, state, "Home before the target was not measured")
+    if (outcome.kind === "unmeasured") {
+      return parserStateResult(null, expected, { ...lastState, ...response }, outcome.why)
     }
-    if (cursorAfter.y !== 0 || cursorAfter.x >= ctx.cols) {
-      return parserStateResult(
-        null,
-        expected,
-        state,
-        "Sample plus sentinel wrapped the row; width is not measurable in this geometry",
-      )
-    }
-    const target = row.slice(0, markerColumn)
-    if (target.some(isLoneSurrogate)) {
-      return parserStateResult(
-        null,
-        expected,
-        state,
-        "Sample cells exposed lone surrogate halves, so target encoding is ambiguous",
-      )
-    }
-    if (ctx.getCell(0, markerColumn).wide || cursorAfter.x !== markerColumn + 1) {
-      return parserStateResult(
-        null,
-        expected,
-        state,
-        "Sentinel cursor or cell disagreed; the marker is not a validated one-column glyph",
-      )
-    }
-    const width = markerColumn
-    if (oneCell && width === 2 && !isBlank(target[1] ?? "")) {
-      return parserStateResult(
-        false,
-        expected,
-        { ...state, width },
-        "The sample split into one-column cells, each scalar in its own cell, so no two-column glyph was drawn",
-      )
-    }
-    // #41761 (@cto 5d781149 Q1): two one-column cells never pass as one two-column grapheme, on any engine.
-    const wide = ctx.getCell(0, 0).wide
-    if (width === 2 && !wide) {
-      return parserStateResult(
-        false,
-        expected,
-        { ...state, width, wide },
-        "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn",
-      )
-    }
+    const reading = outcome.reading
+    const miss = reading.split
+      ? "The sample split into one-column cells, each scalar in its own cell, so no two-column glyph was drawn"
+      : reading.width === 2 && !reading.wide
+        ? "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn"
+        : "Declared sample measured a width other than two parser columns"
+    const pass = outcome.kind === "passed"
     return parserStateResult(
-      width === 2,
+      pass,
       expected,
-      { ...state, width },
-      width === 2 ? undefined : "Declared sample measured a width other than two parser columns",
+      response,
+      pass ? (outcome.retried ? graphemeModeQualifier.text : undefined) : `${miss}; ${outcome.why}`,
     )
   } finally {
     ctx.feed(home)
@@ -1239,8 +1235,7 @@ export const textProbes: ProbeDefinition[] = [
         // #41761 (@cto 5d781149 Q2): an engine that drops the mark also keeps X next, so the accent must be kept.
         // The row text is read too: an adapter cell may expose only its first scalar (Termless libvterm's screen cell).
         const row = ctx.getText().split("\n")[0] ?? ""
-        const combined =
-          first.char.normalize("NFC").includes("\u00e9") || row.normalize("NFC").startsWith("\u00e9X")
+        const combined = first.char.normalize("NFC").includes("\u00e9") || row.normalize("NFC").startsWith("\u00e9X")
         return parserStateResult(
           ready ? second.char === "X" && combined : null,
           "Combining accent joins e in one cell and keeps X in the next parser cell",

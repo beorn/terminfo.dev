@@ -6,7 +6,7 @@
 import type { ProbeData } from "../../data/probes.data.ts"
 import { categoryIds, categoryIdsWithin, categoryOf, type CategoryId } from "../../data/result-categories.ts"
 import { platformIcon } from "./platform-icons.ts"
-import { nonDefaultSettingQualifier } from "../../data/non-default-setting.ts"
+import { nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -85,9 +85,10 @@ export function rowFacts(data: RowData) {
         // #44175: a Supported row keeps one note, the off-by-default setting its run turned on; others stay quiet.
         const qualifier = (featureId: string) => {
           const origin = results[featureId]?.origin
-          return origin
+          const setting = origin
             ? nonDefaultSettingQualifier(selected?.sources[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
             : undefined
+          return setting ?? rowSettingQualifier(results[featureId])
         }
         describe = (featureId, category) => ({
           id: featureId,

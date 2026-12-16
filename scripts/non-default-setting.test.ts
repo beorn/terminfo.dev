@@ -7,7 +7,7 @@
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
-import { nonDefaultSettingQualifier, qualifiedStatusLabel } from "../docs/data/non-default-setting.ts"
+import { nonDefaultSettingQualifier, qualifiedStatusLabel, rowSettingQualifier } from "../docs/data/non-default-setting.ts"
 import { rowFacts } from "../docs/.vitepress/theme/row-facts.ts"
 
 const setting = {
@@ -36,6 +36,21 @@ describe("non-default setting wording", () => {
     expect(nonDefaultSettingQualifier(setting, "sgr.bold")).toBeUndefined()
     expect(nonDefaultSettingQualifier(undefined, "input.csi-u")).toBeUndefined()
     expect(qualifiedStatusLabel("Unsupported", "unsupported", "off by default (x = y)")).toBe("Unsupported")
+  })
+
+  it("carries a per-row qualifier the probe wrote on a supported result (#45557)", () => {
+    // The stored reason is exactly today's wording, spelled out here on purpose: if the probe's wording changes,
+    // this test fails until the shared helper also knows the old text, so a stored run cannot lose its qualifier.
+    const row = { status: "supported", reason: "off by default (CSI ? 2027 h)" }
+    expect(rowSettingQualifier(row)).toBe("off by default (CSI ? 2027 h)")
+    expect(qualifiedStatusLabel("Supported", "supported", rowSettingQualifier(row))).toBe(
+      "Supported · off by default (CSI ? 2027 h)",
+    )
+    // An older record with no reason reads plain Supported, and any other reason is not a setting qualifier.
+    expect(rowSettingQualifier({ status: "supported" })).toBeUndefined()
+    expect(rowSettingQualifier({ status: "supported", reason: "measured on both rows" })).toBeUndefined()
+    expect(rowSettingQualifier({ status: "unsupported", reason: "off by default (CSI ? 2027 h)" })).toBeUndefined()
+    expect(rowSettingQualifier(undefined)).toBeUndefined()
   })
 })
 

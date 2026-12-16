@@ -1248,6 +1248,106 @@ export function decrpmStatus(ps: string | undefined): "set" | "reset" | "unknown
   return reading === 1 || reading === 3 ? "set" : "reset"
 }
 
+/** xterm's grapheme cluster mode, DECSET 2027 (#45557, @cpo/term ef7ef92c, @cto 80c74184). */
+export const GRAPHEME_MODE_NUMBER = 2027
+export const GRAPHEME_MODE_ON = "\x1b[?2027h"
+export const GRAPHEME_MODE_OFF = "\x1b[?2027l"
+/**
+ * #45557 (@cto 3fc38628): the one wording of the status qualifier a row carries when it passes only with the mode
+ * on, written and recognised here so a writer and a reader cannot drift apart. `text` goes into the passing row's
+ * reason; `fromReason` recognises exactly that text in a stored reason, so an older record needs no new field.
+ */
+export const graphemeModeQualifier = {
+  /** The wording #45558 approved. */
+  text: "off by default (CSI ? 2027 h)",
+  /** The qualifier a stored Supported reason carries, or undefined when the reason is not this wording. */
+  fromReason(reason: string | undefined): string | undefined {
+    const stored = reason?.trim()
+    return stored === graphemeModeQualifier.text ? stored : undefined
+  },
+} as const
+
+/** One attempt: a reading, or the reason the sample could not be measured at all. */
+export type GraphemeAttempt<T> = { readonly reading: T } | { readonly unmeasured: string }
+
+export type GraphemeModeOutcome<T> =
+  | { readonly kind: "passed"; readonly reading: T; readonly retried: boolean; readonly decrpm: string | null }
+  | {
+      readonly kind: "failed"
+      readonly reading: T
+      readonly retried: boolean
+      readonly decrpm: string | null
+      readonly why: string
+    }
+  | { readonly kind: "unmeasured"; readonly why: string; readonly decrpm: string | null }
+
+/**
+ * Measure a declared-width sample in the terminal's default mode first, and try DECSET 2027 only after a miss
+ * (@cpo/term ef7ef92c, @cto 80c74184). The mode is read with DECRQM `CSI ? 2027 $ p` and restored exactly to the
+ * Ps read: a reset (2) is turned on and turned off again, a set (1/3) is left alone, a permanent reset (4) is never
+ * turned on, and an unread or 0 reply is "mode not known" and never turned on blind. A second try that cannot be
+ * measured stays unmeasured.
+ */
+export function measureUnderGraphemeMode<T>(
+  ctx: LibProbeSource,
+  measure: () => GraphemeAttempt<T>,
+  passed: (reading: T) => boolean,
+): GraphemeModeOutcome<T> {
+  const first = measure()
+  if ("unmeasured" in first) return { kind: "unmeasured", why: first.unmeasured, decrpm: null }
+  if (passed(first.reading)) return { kind: "passed", reading: first.reading, retried: false, decrpm: null }
+  const query = `\x1b[?${GRAPHEME_MODE_NUMBER}$p`
+  const decrpm =
+    ctx.queryWithSentinelOutcome?.(query, decrpmReplyPattern(GRAPHEME_MODE_NUMBER)).raw ?? ctx.feedCapture(query)
+  const ps = decrpmPs(decrpmReplyPattern(GRAPHEME_MODE_NUMBER).exec(decrpm)?.[1])
+  if (ps === null || ps === 0) {
+    return {
+      kind: "failed",
+      reading: first.reading,
+      retried: false,
+      decrpm,
+      why: `the terminal does not recognise DEC private mode 2027 (DECRQM answered ${ps === null ? "nothing readable" : "0"}), so it is neither known nor turned on`,
+    }
+  }
+  if (ps === 1 || ps === 3) {
+    return {
+      kind: "failed",
+      reading: first.reading,
+      retried: false,
+      decrpm,
+      why: "mode 2027 was already set in the default measurement, and the sample still did not join",
+    }
+  }
+  if (ps === 4) {
+    return {
+      kind: "failed",
+      reading: first.reading,
+      retried: false,
+      decrpm,
+      why: "mode 2027 is permanently reset (DECRQM answered 4), so it is not turned on",
+    }
+  }
+  ctx.feed(GRAPHEME_MODE_ON)
+  let second: GraphemeAttempt<T>
+  try {
+    second = measure()
+  } finally {
+    ctx.feed(GRAPHEME_MODE_OFF)
+  }
+  if ("unmeasured" in second) {
+    return { kind: "unmeasured", why: `the second try under mode 2027 could not be measured: ${second.unmeasured}`, decrpm }
+  }
+  return passed(second.reading)
+    ? { kind: "passed", reading: second.reading, retried: true, decrpm }
+    : {
+        kind: "failed",
+        reading: second.reading,
+        retried: true,
+        decrpm,
+        why: "the sample still did not join with mode 2027 on",
+      }
+}
+
 /**
  * One DECRQM on the app arm, read by the shared parser with Ps kept distinct: `CSI ? Ps $ p` for a DEC private mode
  * (the same bytes queryMode folds), `CSI Ps $ p` for an ANSI mode such as IRM.

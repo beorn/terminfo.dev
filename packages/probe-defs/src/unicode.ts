@@ -10,6 +10,9 @@ import {
   utf8DecodingRefusal,
   validSize,
   renderedWidthFailure,
+  graphemeModeQualifier,
+  measureUnderGraphemeMode,
+  type GraphemeAttempt,
 } from "./helpers.ts"
 
 export const unicodeProbes: ProbeDefinition[] = [
@@ -112,22 +115,45 @@ export const unicodeProbes: ProbeDefinition[] = [
         if (before.join("") !== "AB") {
           return parserStateResult(null, "ZWJ sample occupies two cells", { before }, "ASCII seed was not measured")
         }
-        ctx.feed("\x1b[1;1H")
-        const setupCursor = ctx.getCursor()
-        const setup = [{ x: setupCursor.x, y: setupCursor.y }]
-        if (setupCursor.x !== 0 || setupCursor.y !== 0) {
-          return parserStateResult(
-            null,
-            "ZWJ sample occupies two cells",
-            { before, setup },
-            "Target CUP did not reach sample start",
-          )
+        // Default mode first; a miss tries DECSET 2027 only when the terminal knows the mode (#45557, @cpo/term ef7ef92c).
+        const states: object[] = []
+        let lastState: object = { before }
+        const attempt = (): GraphemeAttempt<{ passed: boolean; state: object }> => {
+          ctx.feed("\x1b[1;1H\x1b[2K\x1b[1;1H")
+          const cursorBefore = ctx.getCursor()
+          if (cursorBefore.x !== 0 || cursorBefore.y !== 0) {
+            return { unmeasured: "Target CUP did not reach sample start" }
+          }
+          ctx.feed(sample)
+          const cursor = ctx.getCursor()
+          const cell = ctx.getCell(0, 0)
+          const state = { before, setup: [{ x: cursorBefore.x, y: cursorBefore.y }], cursor, cell }
+          lastState = state
+          states.push(state)
+          return {
+            reading: { passed: cursor.y === 0 && cursor.x === 2 && cell.wide && cell.char.length > 0, state },
+          }
         }
-        ctx.feed(sample)
-        const cursor = ctx.getCursor()
-        const cell = ctx.getCell(0, 0)
-        const pass = cursor.y === 0 && cursor.x === 2 && cell.wide && cell.char.length > 0
-        return parserStateResult(pass, "ZWJ sample occupies two cells", { before, setup, cursor, cell })
+        const outcome = measureUnderGraphemeMode(ctx, attempt, (reading) => reading.passed)
+        const response = {
+          default: states[0],
+          ...(states[1] === undefined ? {} : { withMode: states[1] }),
+          ...(outcome.decrpm === null ? {} : { decrpm: outcome.decrpm }),
+        }
+        if (outcome.kind === "unmeasured") {
+          return parserStateResult(null, "ZWJ sample occupies two cells", { ...lastState, ...response }, outcome.why)
+        }
+        const pass = outcome.kind === "passed"
+        return parserStateResult(
+          pass,
+          "ZWJ sample occupies two cells",
+          response,
+          pass
+            ? outcome.retried
+              ? graphemeModeQualifier.text
+              : undefined
+            : `The ZWJ sample did not occupy two cells with one wide cursor advance; ${outcome.why}`,
+        )
       },
       async (ctx) => {
         if (!validSize(ctx.cols, 3)) {

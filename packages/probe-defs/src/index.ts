@@ -402,7 +402,13 @@ export type {
   RunDraft,
   CurrentRun,
 } from "./types.ts"
-export { initializeRunDraft, finalizeProbeResult, POINTER_NOT_QUALIFIED, RECOGNIZED_NOT_TESTED_PREFIX } from "./helpers.ts"
+export {
+  graphemeModeQualifier,
+  initializeRunDraft,
+  finalizeProbeResult,
+  POINTER_NOT_QUALIFIED,
+  RECOGNIZED_NOT_TESTED_PREFIX,
+} from "./helpers.ts"
 
 export {
   recordExecutedProbe,
