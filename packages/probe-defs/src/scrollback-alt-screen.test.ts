@@ -13,70 +13,111 @@ const id = "scrollback.alt-screen"
 const probe = ALL_PROBES.find((one) => one.id === id)
 if (!probe?.lib || !probe.term) throw new Error(`missing ${id} probe`)
 const UNREADABLE = "this run has no reader for the terminal's history"
+const CAPACITY = "may already be at its capacity"
 
 /**
- * A library whose retained buffer this test owns: `separate` keeps alternate-screen scrolling out of history,
- * `shared` lets the lines past the alternate screen's height into it, `ignored` makes 1049 inert so every
- * alternate line scrolls the primary, and `wobble` reports one line more than it holds after the leave.
+ * A library whose retained buffer this test owns, as a real terminal behaves: the fill homes inside the alternate
+ * screen and its last line carries no newline, so exactly M lines scroll off. `separate` keeps alternate-screen
+ * scrolling out of history, `shared` lets those lines into it, `ignored` makes 1049 inert so every alternate line
+ * scrolls the primary, `wobble` reports one line more than it holds after the leave, `full` stops growing at its
+ * capacity without reporting one, and `unreadable` returns no coherent count.
  */
-function library(mode: "separate" | "shared" | "ignored" | "wobble", screen = 24, cols = 80): LibProbeSource {
-  let history = 0
-  let row = 0
-  let alt = false
+type Mode = "separate" | "shared" | "ignored" | "wobble" | "full" | "unreadable"
+
+function library(mode: Mode, screen = 24, cols = 80): LibProbeSource {
+  const capacity = screen
+  const history: string[] = []
+  const primary: string[] = Array.from({ length: screen }, () => "")
+  const alternate: string[] = Array.from({ length: screen }, () => "")
+  let primaryRow = 0
+  let altRow = 0
+  let inAlt = false
   let wobbled = false
-  const visible: string[] = Array.from({ length: screen }, () => "")
-  const record = (line: string) => {
-    const shared = mode === "shared" && alt
-    if (alt && mode !== "ignored" && !shared) {
-      row = Math.min(row + 1, screen)
+  const onAlternate = () => inAlt && mode !== "shared" && mode !== "ignored"
+  const scrollPrimary = () => {
+    const top = primary.shift() ?? ""
+    primary.push("")
+    if (mode === "full" && history.length >= capacity) {
+      history.shift()
       return
     }
-    if (row < screen) {
-      visible[row] = line
-      row += 1
+    history.push(top)
+  }
+  const writeLine = (text: string) => {
+    if (onAlternate()) {
+      alternate[altRow] = text
+    } else {
+      primary[primaryRow] = text
+    }
+  }
+  const newline = () => {
+    if (onAlternate()) {
+      if (altRow < screen - 1) {
+        altRow += 1
+      } else {
+        alternate.shift()
+        alternate.push("")
+        altRow = screen - 1
+      }
       return
     }
-    history += 1
-    visible.shift()
-    visible.push(line)
+    if (primaryRow < screen - 1) {
+      primaryRow += 1
+      return
+    }
+    scrollPrimary()
   }
   return {
     backendName: "fixture",
     kind: "lib",
     cols,
     feed(text: string) {
-      if (text === "\x1b[2J\x1b[H") {
-        row = 0
+      if (text === "\x1b[2J\x1b[H" || text === "\x1b[H") {
+        if (onAlternate()) {
+          altRow = 0
+        } else {
+          primaryRow = 0
+        }
         return
       }
       if (text === "\x1b[?1049h") {
         if (mode !== "ignored") {
-          alt = true
-          row = 0
+          inAlt = true
+          altRow = primaryRow
         }
         return
       }
       if (text === "\x1b[?1049l") {
-        if (mode !== "ignored") {
-          alt = false
-          row = screen
+        if (mode !== "ignored") inAlt = false
+        return
+      }
+      if (text === "\x1b[999;1H") {
+        if (onAlternate()) {
+          altRow = screen - 1
+        } else {
+          primaryRow = screen - 1
         }
         return
       }
-      record(text.replace(/\r\n$/, ""))
+      const segments = text.split("\r\n")
+      segments.forEach((segment, index) => {
+        if (segment !== "") writeLine(segment)
+        if (index < segments.length - 1) newline()
+      })
     },
     getCell: (absoluteRow: number, col: number) => {
-      const top = history
-      const line = absoluteRow >= top ? (visible[absoluteRow - top] ?? "") : ""
+      const line =
+        absoluteRow < history.length ? (history[absoluteRow] ?? "") : (primary[absoluteRow - history.length] ?? "")
       return { char: line.charAt(col) } as ReturnType<LibProbeSource["getCell"]>
     },
-    getCursor: () => ({ x: 0, y: row, visible: true, style: null }),
+    getCursor: () => ({ x: 0, y: primaryRow, visible: true, style: null }),
     getMode: () => 2,
-    getText: () => visible.join("\n"),
+    getText: () => primary.join("\n"),
     getScrollback: () => {
-      const extra = mode === "wobble" && history > 0 && wobbled ? 1 : 0
-      if (history > 0) wobbled = true
-      return { viewportOffset: 0, totalLines: screen + history + extra, screenLines: screen }
+      if (mode === "unreadable") return { viewportOffset: 0, totalLines: Number.NaN, screenLines: screen }
+      const extra = mode === "wobble" && history.length > 0 && wobbled ? 1 : 0
+      if (history.length > 0) wobbled = true
+      return { viewportOffset: 0, totalLines: screen + history.length + extra, screenLines: screen }
     },
   } as unknown as LibProbeSource
 }
@@ -99,10 +140,22 @@ test("a count that is neither K0 nor K0 + M reads To do, naming both readings", 
   expect(result.note, JSON.stringify(result)).toContain("neither unchanged nor")
 })
 
-test("a surface that ignores 1049 reads To do, never Unsupported, because the count is neither reading", () => {
+test("a surface that ignores 1049 grows by exactly M, so it reads Unsupported: it has no alternate screen", () => {
   const result = probe.lib!(library("ignored"))
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("unsupported")
+  expect(result.note, JSON.stringify(result)).toContain("shares the primary scrollback")
+})
+
+test("a full history that cannot take one more line reads To do, never a false Supported", () => {
+  const result = probe.lib!(library("full"))
   expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
-  expect(result.note, JSON.stringify(result)).toContain("neither unchanged nor")
+  expect(result.note, JSON.stringify(result)).toContain(CAPACITY)
+})
+
+test("a reader with no coherent history count reads To do and names the reading", () => {
+  const result = probe.lib!(library("unreadable"))
+  expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
+  expect(result.note, JSON.stringify(result)).toContain("no coherent history count")
 })
 
 test("a run with no history reader reads To do, never Supported, and says so", async () => {
@@ -119,4 +172,28 @@ test("a run with no history reader reads To do, never Supported, and says so", a
   expect(result.observation?.outcome).not.toBe("supported")
   expect(result.observation?.outcome).not.toBe("unsupported")
   expect(writes).toEqual([])
+})
+
+// @cpo/term 574c6ae3: the scrollback.total-lines app arm reached for feed, which TermProbeSource does not have,
+// so every app taking that path would have thrown. This runs that arm on a source with write and no feed.
+test("the scrollback.total-lines app arm writes through write, and its two frames decide nothing", async () => {
+  const totalLines = ALL_PROBES.find((one) => one.id === "scrollback.total-lines")
+  if (!totalLines?.term) throw new Error("missing scrollback.total-lines term arm")
+  const writes: string[] = []
+  const frames: { role: string; label: string; ref: string }[] = []
+  const fake = {
+    rows: 24,
+    cols: 80,
+    write: (text: string) => writes.push(text),
+    capture: async ({ role, label }: { role: string; label: string }) => {
+      const frame = { role, label, ref: `shot-${frames.length}` }
+      frames.push(frame)
+      return frame
+    },
+  } as unknown as TermProbeSource
+  const result = await totalLines.term(fake)
+  expect(writes.length, JSON.stringify(result)).toBeGreaterThan(0)
+  expect(writes.join("")).toContain("TOP")
+  expect(frames.map((frame) => frame.role)).toEqual(["control", "target"])
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("inconclusive")
 })
