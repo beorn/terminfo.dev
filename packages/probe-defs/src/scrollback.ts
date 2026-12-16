@@ -190,7 +190,19 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
   for (const line of altScreenSeed(rows)) ctx.feed(`${line}\r\n`)
   const first = ctx.getScrollback()
   const k0 = historyLinesOf(first)
-  if (typeof k0 === "string" || k0 === 0 || (first.capacity !== undefined && k0 >= first.capacity)) {
+  if (k0 === 0) {
+    // A DEC terminal declares that it keeps no lines that scroll off the top (@cpo/term 555a0116): with no history
+    // there is no separate one either, and erase.screen.scrollback and scrollback.total-lines read it the same way.
+    return (
+      noHostHistoryResult(
+        ctx,
+        "ESC [ ? 1049 h/l keeps the alternate screen's scrollback separate from the primary's",
+        0,
+        { ...state, k0 },
+      ) ?? altScreenDecision({ ...state, k0 }, { k0 })
+    )
+  }
+  if (typeof k0 === "string" || (first.capacity !== undefined && k0 >= first.capacity)) {
     return altScreenDecision(
       { ...state, k0, ...(first.capacity !== undefined && { capacity: first.capacity }) },
       { k0 },
@@ -214,8 +226,9 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
 /**
  * The app arm: only an owned multiplexer session has a count, fenced like muxHistoryLines. "The primary row came
  * back" is the collector's own `capture` compared before and after the leave: each frame carries a regionDigest,
- * the digest of the measured cell region, and the two digests must match. A run that records no frame cannot show
- * the row returned, so a K1 == K0 reading without both digests ends To do rather than Supported.
+ * the digest of the measured cell region, and the two digests must match. A run that records no frame, or a frame
+ * without a regionDigest, cannot show the row returned, so a K1 == K0 reading without both digests ends To do
+ * rather than Supported (@cpo/term 555a0116).
  */
 const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
   const rows = ctx.rows
@@ -279,7 +292,21 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     }
     return altScreenDecision({ ...state, k0, m }, { k0, k1 })
   }
-  const primaryBack = (before.regionDigest ?? before.ref) === (afterFrame.regionDigest ?? afterFrame.ref)
+  const beforeDigest = before.regionDigest
+  const afterDigest = afterFrame.regionDigest
+  if (beforeDigest === undefined || afterDigest === undefined) {
+    return notTestedResult(
+      "history stayed put but this run recorded no region digest to show the primary row came back",
+      {
+        ...state,
+        k0,
+        k1,
+        m,
+        regionDigest: { before: beforeDigest ?? null, after: afterDigest ?? null },
+      },
+    )
+  }
+  const primaryBack = beforeDigest === afterDigest
   if (k1 !== k0) return altScreenDecision({ ...state, k0, m }, { k0, k1, primaryBack })
   ctx.write("\x1b[999;1H")
   ctx.write("\r\n")

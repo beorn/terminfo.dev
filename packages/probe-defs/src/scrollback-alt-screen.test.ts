@@ -22,9 +22,9 @@ const CAPACITY = "may already be at its capacity"
  * scrolls the primary, `wobble` reports one line more than it holds after the leave, `full` stops growing at its
  * capacity without reporting one, and `unreadable` returns no coherent count.
  */
-type Mode = "separate" | "shared" | "ignored" | "wobble" | "full" | "unreadable"
+type Mode = "separate" | "shared" | "ignored" | "wobble" | "full" | "unreadable" | "flathistory"
 
-function library(mode: Mode, screen = 24, cols = 80): LibProbeSource {
+function library(mode: Mode, declared = false, screen = 24, cols = 80): LibProbeSource {
   const capacity = screen
   const history: string[] = []
   const primary: string[] = Array.from({ length: screen }, () => "")
@@ -115,9 +115,17 @@ function library(mode: Mode, screen = 24, cols = 80): LibProbeSource {
     getText: () => primary.join("\n"),
     getScrollback: () => {
       if (mode === "unreadable") return { viewportOffset: 0, totalLines: Number.NaN, screenLines: screen }
+      if (mode === "flathistory") return { viewportOffset: 0, totalLines: screen, screenLines: screen }
       const extra = mode === "wobble" && history.length > 0 && wobbled ? 1 : 0
       if (history.length > 0) wobbled = true
       return { viewportOffset: 0, totalLines: screen + history.length + extra, screenLines: screen }
+    },
+    capabilities: {
+      ...(declared
+        ? { hostHistory: { available: false, reason: "a DEC terminal keeps no lines that scroll off the top" } }
+        : {}),
+      unicode: "utf-8",
+      extensions: new Set<string>(),
     },
   } as unknown as LibProbeSource
 }
@@ -156,6 +164,46 @@ test("a reader with no coherent history count reads To do and names the reading"
   const result = probe.lib!(library("unreadable"))
   expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
   expect(result.note, JSON.stringify(result)).toContain("no coherent history count")
+})
+
+test("a library that declares it keeps no history reads Unsupported: there is no separate one", () => {
+  const result = probe.lib!(library("flathistory", true))
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("unsupported")
+  expect(result.note, JSON.stringify(result)).toContain("engine keeps no host history")
+})
+
+test("the same reader without that declaration stays To do at K0 = 0", () => {
+  const result = probe.lib!(library("flathistory"))
+  expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
+  expect(result.note, JSON.stringify(result)).toContain("the seeding never reached history")
+})
+
+/** The app arm over the same terminal model: `write` stands in for `feed`, and the captures carry what it is given. */
+function termLibrary(digest: (role: string) => string | undefined): TermProbeSource {
+  const source = library("separate")
+  return {
+    rows: 24,
+    cols: 80,
+    write: (text: string) => source.feed(text),
+    queryCursorPosition: async () => ({ row: 1, col: 1 }),
+    getScrollback: () => source.getScrollback(),
+    capture: async ({ role, label }: { role: string; label: string; region?: unknown }) => {
+      const regionDigest = digest(role)
+      return { role, label, ref: `shot-${role}`, ...(regionDigest === undefined ? {} : { regionDigest }) }
+    },
+  } as unknown as TermProbeSource
+}
+
+test("the app arm reads Supported only when both captures carry the same region digest", async () => {
+  const result = await probe.term!(termLibrary(() => "primary-row-digest"))
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("supported")
+})
+
+test("the app arm reads To do when a capture carries no region digest, never Supported", async () => {
+  const result = await probe.term!(termLibrary(() => undefined))
+  expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
+  expect(result.note, JSON.stringify(result)).toContain("no region digest")
+  expect(result.observation?.outcome).not.toBe("supported")
 })
 
 test("a run with no history reader reads To do, never Supported, and says so", async () => {
