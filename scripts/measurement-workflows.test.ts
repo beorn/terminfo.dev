@@ -1082,7 +1082,7 @@ test("hosted Terminal launch owns its window and closes only it before upload", 
   // A launch that ran and recorded nothing must fail loudly, never read as "no launch happened".
   expect(close?.run).toContain("launcher.log")
   expect(close?.run).toContain("recorded no owned window")
-  const upload = steps.find((step) => step.uses === "actions/upload-artifact@v4")
+  const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
   expect(upload).toBeDefined()
   expect(steps.indexOf(close!)).toBeLessThan(steps.indexOf(upload!))
 })
@@ -1102,7 +1102,7 @@ test("hosted Terminal finalise step carries launch and disposal into run.json or
   expect(collect?.run).toContain("launchTerminalWindowCensus")
   const close = steps.find((step) => step.name === "Close the owned Terminal window before upload")
   const finalise = steps.find((step) => step.name === "Finalise the run record with the owned Terminal window")
-  const upload = steps.find((step) => step.uses === "actions/upload-artifact@v4")
+  const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
   expect(finalise?.if).toBe("always() && matrix.id == 'terminal-app'")
   expect(steps.indexOf(close!)).toBe(steps.indexOf(finalise!) - 1)
   expect(steps.indexOf(finalise!)).toBeLessThan(steps.indexOf(upload!))

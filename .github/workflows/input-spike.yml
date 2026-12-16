@@ -74,7 +74,7 @@ jobs:
             cat "$OUT/result.json"
             cat "$OUT/result.err" 2>/dev/null || true
           } | tee "$OUT/summary.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: input-spike-macos
@@ -94,7 +94,7 @@ jobs:
           node-version: "24"
       - name: Launch, focus, and send one key
         run: ./scripts/input-spike-windows.ps1 -Out "$env:RUNNER_TEMP/input-spike"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: input-spike-windows
