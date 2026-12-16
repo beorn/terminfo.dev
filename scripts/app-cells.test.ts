@@ -2,8 +2,10 @@
  * @failure  Two contexts' cells for a row join although the app version, the row's catalogue entry hash or the
  *           row's defining probe-defs file differs; a refused row merges a grade from the other context or does
  *           not name why it was refused; two contexts that both recorded nothing join on the shared absence;
- *           two disagreeing decided grades read decided; a reopened cell is decided by a context that never had
- *           the ruling; or the site's primary, and so a refused row's grade, depends on run arrival order.
+ *           two disagreeing decided grades read decided; an older result fills in although a newer joined run of
+ *           the same app version tried the row and got probe-invalid (#45630); a reopened cell is decided by a
+ *           context that never had the ruling; or the site's primary, and so a refused row's grade, depends on run
+ *           arrival order.
  * @level    l1
  * @consumer Site selection join and pick: the per-row join and run-order-independent pick (33587, @cto d805d1af).
  * @testonly none
@@ -31,6 +33,7 @@ const cell = (status: ContextCellFacts["status"], over: Partial<ContextCellFacts
   suite: SAME,
   entryHash: "entry-1",
   sourceRevision: REV_A,
+  measuredAt: "2026-11-19T00:00:00.000Z",
   runId: `${status}-run`,
   ...over,
 })
@@ -168,6 +171,49 @@ describe("joinContextCells", () => {
       { context: "older-app", runId: "r2", reason: "app version 1.3.1 differs from 1.4.0" },
     ])
     expect(joined.contexts).toEqual(["primary"])
+  })
+
+  // #45630 (@cto a6fa0f80) rule (b): the Terminal.app pair — a Dec 13 run that tried the row and got probe-invalid,
+  // and a Nov 19 run that decided it. The older result must not fill the newer run's gap, and the row stays To do.
+  const NOV = "2026-11-19T00:45:14.897Z"
+  const DEC = "2026-12-13T21:10:00.000Z"
+  const editing = "editing.insert-lines"
+
+  it("rule (b) alone blocks an older decided result behind a newer probe-invalid, whatever the primary order", () => {
+    const newerFailed = context("newer", { [editing]: cell("probe-invalid", { measuredAt: DEC, runId: "dec-run" }) })
+    const olderDecided = context("older", { [editing]: cell("supported", { measuredAt: NOV, runId: "nov-run" }) })
+    for (const [primary, other] of [
+      [newerFailed, olderDecided],
+      [olderDecided, newerFailed],
+    ] as const) {
+      const joined = joinContextCells(primary, [other], [editing], sameFile)
+      expect(joined.cells[editing]).toMatchObject({ status: "probe-todo", from: [] })
+      expect(joined.counts["probe-todo"]).toBe(1)
+      expect(joined.counts.supported).toBe(0)
+    }
+  })
+
+  it("rule (b) leaves a decided result that is newer than the failed try standing", () => {
+    const joined = joinContextCells(
+      context("primary", { [editing]: cell("probe-invalid", { measuredAt: NOV, runId: "nov-run" }) }),
+      [context("newer", { [editing]: cell("supported", { measuredAt: DEC, runId: "dec-run" }) })],
+      [editing],
+      sameFile,
+    )
+    expect(joined.cells[editing]).toMatchObject({
+      status: "supported",
+      from: [{ context: "newer", status: "supported", runId: "dec-run" }],
+    })
+  })
+
+  it("rule (b) does not let an older failed try withdraw a newer decided result", () => {
+    const joined = joinContextCells(
+      context("primary", { [editing]: cell("supported", { measuredAt: DEC, runId: "dec-run" }) }),
+      [context("older", { [editing]: cell("probe-invalid", { measuredAt: NOV, runId: "nov-run" }) })],
+      [editing],
+      sameFile,
+    )
+    expect(joined.cells[editing]).toMatchObject({ status: "supported", from: [{ context: "primary" }] })
   })
 
   it("keeps a reopened cell at To do even when a joined context has a decided grade", () => {
