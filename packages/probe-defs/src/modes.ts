@@ -1192,6 +1192,43 @@ const ALT_SCREEN_1049: AltScreenMode = { mode: 1049, clearsOnEnter: true, clears
 const ALT_SCREEN_1047: AltScreenMode = { mode: 1047, clearsOnEnter: false, clearsOnExit: true, savesCursor: false }
 const ALT_SCREEN_47: AltScreenMode = { mode: 47, clearsOnEnter: false, clearsOnExit: false, savesCursor: false }
 
+/**
+ * #45532 case 4b (@cto 8c2560c8): modes 47 and 1047 must act on ONE alternate screen. Text written under
+ * 1047 has to be visible through mode 47 before any exit read; a library that keeps two buffers could read a
+ * false Supported from the wrong one. This runs as its own short sequence before the measured roundtrip, so it
+ * cannot disturb the exit-clear read: enter 1047, write the mark, enter 47, read that row, then leave both.
+ * Returns null when the two modes agree (or when the geometry is too small for the roundtrip to grade anyway).
+ */
+function altScreenSharedWith47(ctx: LibProbeSource): ProbeCallbackResult | null {
+  const rows = ctx.getScrollback().screenLines
+  const cols = ctx.cols
+  const mark = "SHARED47"
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 3 || cols < mark.length) return null
+  try {
+    ctx.feed("\x1b[2J\x1b[H\x1b[?1047h")
+    ctx.feed(mark)
+    ctx.feed("\x1b[?47h")
+    const seen = readAlt1049Span(ctx, 0, mark.length)
+    if (seen === mark) return null
+    return notTestedResult(
+      "Open: modes 47 and 1047 showed different alternate screens, so leaving 1047 cannot be credited with clearing the screen the test wrote to.",
+      { seen, mark },
+    )
+  } catch (error) {
+    return alt1049ReadbackInconclusive(
+      "?47 and ?1047 share one alternate screen",
+      "Shared-screen readback failed",
+      error,
+    )
+  } finally {
+    try {
+      ctx.feed("\x1b[?47l\x1b[?1047l\x1b[0m\x1b[2J\x1b[H")
+    } catch {
+      // The roundtrip that follows seeds and clears its own screen; a failed cleanup here is not a verdict.
+    }
+  }
+}
+
 type AlternateReflowPhase = {
   id: "alternate-grow" | "alternate-shrink"
   from: 12 | 20
@@ -2953,8 +2990,18 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...probe(
       "modes.altscreen-1047",
-      (ctx) =>
-        altScreenRoundtrip(ctx, ALT_SCREEN_1047, "roundtrip", "?1047 swaps and clears the visible alternate buffer"),
+      (ctx) => {
+        const result = altScreenRoundtrip(
+          ctx,
+          ALT_SCREEN_1047,
+          "roundtrip",
+          "?1047 swaps and clears the visible alternate buffer",
+        )
+        // 4b qualifies a PASS only: a row already To do (or Unsupported) keeps its own named reason, and a
+        // library that keeps two alternate buffers must not earn Supported from the wrong one.
+        if (result.observation?.outcome !== "supported") return result
+        return altScreenSharedWith47(ctx) ?? result
+      },
       async (ctx) => {
         const refusal = captureRefusal(ctx, 3, 8, "?1047 alternate screen")
         if (refusal) return refusal
