@@ -1,4 +1,5 @@
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
+import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
 
 /**
  * The Character Sets family, as one region-readback kind table (@cto A2; 28450 slice B).
@@ -105,4 +106,60 @@ export const charsetReadbackRows: readonly RegionReadbackRow[] = [
   },
 ]
 
-export const charsetsProbes = regionReadbackProbes(charsetReadbackRows)
+/**
+ * The DEC repertoire vt100.js and vt220.js print from 0.17.0 (@cto ruling 5d781149 Q1 (1A), #41643): vt100 prints
+ * 0x20-0x7E only, vt220 adds the DEC Multinational right half 0xA0-0xFF, and UTF-8 outside that set is ignored. One
+ * table per audited 0.17.0 package tree (the trees extensions.ts audits for #41643): the frame that limit leaves after
+ * charsets.utf8's samples, and the declared-limit reason. vt100 ignores both samples; vt220 prints é (0xE9) and
+ * ignores 世. #45006: this generates the reason that terminfo 229ecc46 (#44988) hand-edited into the two records.
+ */
+export const DEC_REPERTOIRE_UTF8_REASON =
+  "DEC repertoire: vt100 prints 0x20–0x7E only; vt220 adds 0xA0–0xFF; UTF-8 is outside the declared character set"
+const DEC_REPERTOIRE_UTF8_LIMITS: Readonly<Record<string, { readonly frame: string; readonly reason: string }>> = {
+  // vt100.js 0.17.0
+  b65220f6ad55a2ff5c1cb94b73bf2c701980c097: {
+    frame: JSON.stringify([["A", "x", "y", " ", "Z"]]),
+    reason: DEC_REPERTOIRE_UTF8_REASON,
+  },
+  // vt220.js 0.17.0
+  "210825efc543075a62ebab58bae338a76ea2d0af": {
+    frame: JSON.stringify([["A", "é", "y", " ", "Z"]]),
+    reason: DEC_REPERTOIRE_UTF8_REASON,
+  },
+}
+
+/**
+ * The charsets.utf8 reason when the measured negative is exactly the engine's declared repertoire limit (#45006), so
+ * a re-measure writes it instead of a hand edit. Same shape as noHostHistoryResult: the grade stays the measured
+ * Unsupported and only the reason names the limit; another tree, or any other frame, keeps its own grade and reason.
+ */
+export function decRepertoireUtf8Result(ctx: LibProbeSource, result: ProbeCallbackResult): ProbeCallbackResult {
+  const identity = ctx.runtimeIdentity
+  if (
+    result.observation?.outcome !== "unsupported" ||
+    identity?.kind !== "js" ||
+    identity.integrity.kind !== "source" ||
+    !identity.integrity.cleanTree ||
+    identity.integrity.repository !== "git@github.com:beorn/vterm.git" ||
+    identity.engineVersion !== "0.17.0"
+  ) {
+    return result
+  }
+  const limit = DEC_REPERTOIRE_UTF8_LIMITS[identity.integrity.treeOid]
+  let after: unknown
+  try {
+    after = (JSON.parse(result.response ?? "") as { after?: unknown }).after
+  } catch {
+    return result
+  }
+  if (limit === undefined || JSON.stringify(after) !== limit.frame) return result
+  return { ...result, note: limit.reason, observation: { ...result.observation, note: limit.reason } }
+}
+
+function withDecRepertoireLimit(probe: ProbeDefinition): ProbeDefinition {
+  const lib = probe.lib
+  if (probe.id !== "charsets.utf8" || lib === null) return probe
+  return { ...probe, lib: (ctx) => decRepertoireUtf8Result(ctx, lib(ctx)) }
+}
+
+export const charsetsProbes = regionReadbackProbes(charsetReadbackRows).map(withDecRepertoireLimit)
