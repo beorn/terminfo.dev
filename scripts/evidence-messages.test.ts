@@ -960,3 +960,24 @@ describe("rebuilding a trace twice gives identical bytes (#42631)", () => {
     expect(Buffer.compare(fullCropB.png, fullCropA.png)).toBe(0)
   })
 })
+
+describe("the trace reader refuses an unreadable measuredAt by name (#45464, @cto b61d1222)", () => {
+  test("names the document instead of serving undated evidence", () => {
+    const { version } = storedRun("probes-apps", KITTY)
+    const trace = currentTrace(version)
+    if (!trace) throw new Error("no trace")
+    const parsed = structuredClone(trace.document) as unknown as { measuredAt: string }
+    parsed.measuredAt = "not-a-date"
+    expect(() =>
+      readCellTrace(parsed, {
+        schemaVersion: 4,
+        runId: trace.document.runId,
+        runSha256: trace.document.runSha256,
+        path: `probes-apps/${KITTY}.json`,
+        featureId: Object.keys(trace.document.featureResults)[0]!,
+        expectedSha256: trace.sha256,
+        actualSha256: hash(trace.bytes),
+      }),
+    ).toThrow(/probes-apps\/865b253b5b4e5c2db50ca74ede4d9c45\.json records an unparsable measuredAt "not-a-date"/)
+  })
+})

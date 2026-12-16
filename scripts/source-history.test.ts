@@ -37,3 +37,45 @@ test.each(["editing.insert-lines", "editing.delete-lines"])(
     expect(reason).toContain("packages/probe-defs/src/helpers.ts")
   },
 )
+
+// #45464 (@cto b61d1222 finding 1): a relative import the walker cannot follow is refused by name, never skipped.
+test.each([
+  ["a parent-relative module", "import { v } from '../shared/value.ts'\n", "../shared/value.ts"],
+  ["a single-quoted module", "import { v } from './helpers.ts'\n", "./helpers.ts"],
+])("a probe-defs module importing %s refuses the closure by name", (_label, importing, specifier) => {
+  const REV_A = "c".repeat(40)
+  const REV_B = "d".repeat(40)
+  const registry = [
+    'import { zzProbes } from "./zz.ts"',
+    "export const PROBE_FAMILIES = [",
+    '  { module: "zz.ts", probes: zzProbes },',
+    "]",
+    "export const ALL_PROBES = PROBE_FAMILIES.flatMap((family) => family.probes)",
+    "",
+  ].join("\n")
+  const zz = (body: string) => `${body}// rev\n`
+  const files = new Map<string, Map<string, string>>([
+    [
+      REV_A,
+      new Map([
+        ["packages/probe-defs/src/index.ts", registry],
+        ["packages/probe-defs/src/zz.ts", zz(importing)],
+      ]),
+    ],
+    [
+      REV_B,
+      new Map([
+        ["packages/probe-defs/src/index.ts", registry],
+        ["packages/probe-defs/src/zz.ts", zz(importing.replace("./helpers.ts", "./other.ts"))],
+      ]),
+    ],
+  ])
+  const history = {
+    isAncestor: () => true,
+    blobId: (revision: string, path: string) =>
+      files.get(revision)?.has(path) ? `${revision.slice(0, 8)}:${path}` : null,
+    text: (revision: string, path: string) => files.get(revision)?.get(path) ?? null,
+  }
+  const reason = definitionDiffers(history, "zz.row", REV_A, REV_B)
+  expect(reason).toContain(specifier.split("/").pop()!)
+})

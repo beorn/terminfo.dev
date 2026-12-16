@@ -166,6 +166,15 @@ describe("collected current runs", () => {
     expect(loaded.results?.[0]).toMatchObject({ status, reason, attempt, tests: [{ status, reason, attempt }] })
     expect(loaded.sha256).toBe(createHash("sha256").update(raw).digest("hex"))
   })
+  // #45464 (@cto b61d1222 finding 2): the evidence reader refuses an unparsable measuredAt by name, so rule (b)
+  // can never be quietly switched off by a bad date downstream.
+  it("refuses a run whose measuredAt cannot be parsed, naming the field", () => {
+    const run = current()
+    const raw = JSON.stringify({ ...run, measuredAt: "not-a-date" })
+    expect(() => parseRun("stored.json", raw, catalog, new Map([[currentSuite.probeHash, currentSuite]]))).toThrow(
+      /invalid measuredAt/,
+    )
+  })
   it("reopens a retained App flag declaration whose screenshot check never ran", () => {
     const id = "text.wide.emoji-flags"
     const ids = [id, "beta", "gamma"]
