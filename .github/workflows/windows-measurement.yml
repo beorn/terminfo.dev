@@ -187,13 +187,13 @@ jobs:
               ALACRITTY_DIR="$RUNNER_TEMP/alacritty"
               ALACRITTY_ARTIFACT="$RUNNER_TEMP/measurement-artifacts/Alacritty-v0.17.0-portable.exe"
               ALACRITTY_EXPECTED_SHA256="5ad70ddc5c2a2bfe84084a2c4c73558e9360914f035a902d7a69277be7249f1f"
-              # Pinned Mesa3D Windows x64 llvmpipe software OpenGL 3.3+ rasterizer (mmozeiko/build-mesa 26.2.5)
+              # Pinned Mesa3D Windows x64 llvmpipe software OpenGL 3.3+ rasterizer (mmozeiko/build-mesa 26.3.2)
               # for headless windows-latest runners where Microsoft GDI Generic reports OpenGL 1.1.0.
               MESA_UPSTREAM="https://github.com/mmozeiko/build-mesa"
-              MESA_VERSION="26.2.5"
-              MESA_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/mesa-llvmpipe-x64-26.2.5.7z"
-              MESA_EXPECTED_ARCHIVE_SHA256="d1b713ca2a7fba47a50c058099f13c435ddb76a16a422c334e4d787f9755a31d"
-              MESA_EXPECTED_OPENGL32_SHA256="8ddc061ee752fff06ae682de0ac2e010926d76a93c1aecc4c206adee771856e1"
+              MESA_VERSION="26.3.2"
+              MESA_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/mesa-llvmpipe-x64-$MESA_VERSION.7z"
+              MESA_EXPECTED_ARCHIVE_SHA256="904093888e5ddd8a07388929341a75499f45ff6c5c2927fe2ad071a6ad004de8"
+              MESA_EXPECTED_OPENGL32_SHA256="12acadff9aff7fabd6244503c5ab5a4e51bf8cb96e0eb1336151d2f0cb2cb779"
               if [ -e "$ALACRITTY_DIR" ]; then
                 echo "Target directory $ALACRITTY_DIR already exists; refusing reuse" >&2
                 exit 1
@@ -311,8 +311,8 @@ jobs:
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/alacritty/alacritty.exe")"
               WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/Alacritty-v0.17.0-portable.exe")"
               export MESA_UPSTREAM="https://github.com/mmozeiko/build-mesa"
-              export MESA_VERSION="26.2.5"
-              export MESA_ARCHIVE_PATH="$(cygpath -w "$OUT/mesa-llvmpipe-x64-26.2.5.7z")"
+              export MESA_VERSION="26.3.2"
+              export MESA_ARCHIVE_PATH="$(cygpath -w "$OUT/mesa-llvmpipe-x64-$MESA_VERSION.7z")"
               ;;
             wezterm)
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/wezterm")"
