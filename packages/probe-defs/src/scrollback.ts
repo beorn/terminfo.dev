@@ -51,18 +51,201 @@ import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-
  */
 
 /**
- * #45532 case 3 (@cpo/term 22:06 PST Dec 15): the row's claim is that the alternate screen has a SEPARATE
- * scrollback, so the test must read the history before and after. No capture in this run can: the probe source's
- * history reading is counts only (`TerminalScrollbackReading`, types.ts), and an app has no history reader at all
- * (erase.ts says so and composes wheel + capture for ED3). The visible-grid readback this row used to run proves
- * only that the primary grid comes back, so a surface that keeps or mixes the two read identically. Until a run can
- * read history CONTENT, the honest result is To do by name — never Supported, never Unsupported.
+ * #45532 case 3 (@cpo/term 22:06 PST Dec 15, 981ecc3c): the row claims the alternate screen keeps a SEPARATE
+ * scrollback, so the test reads the history before and after: fill the primary until K0 lines sit above the
+ * screen, enter 1049, write a screen plus M lines with M != K0, leave, and read K1.
+ *  - K1 == K0 and the primary row comes back: Supported.
+ *  - K1 == K0 + M: the alternate screen's lines went into the same history: Unsupported.
+ *  - anything else, a history that may be at capacity, or a reader with no coherent count: To do by name.
+ * A run with no history reader stays To do, never Supported and never Unsupported; an app has no reader of its
+ * own, so only an owned mux session decides this row by count (erase.screen.scrollback and muxHistoryLines are
+ * the models, and the fence below is the same DSR round-trip).
  */
-const altScreenSeparateScrollback = (): ProbeCallbackResult =>
-  notTestedResult(
-    "The capture reads scrollback as line counts only, never as content, so it cannot show that the alternate screen's scrollback is separate",
-    { row: "scrollback.alt-screen" },
-  )
+const ALT_SCREEN_HISTORY_UNREADABLE = "this run has no reader for the terminal's history"
+
+/** The lines above the screen, or the reason a reading cannot give one. */
+function historyLinesOf(reading: { totalLines: number; screenLines?: number }): number | string {
+  const screen = reading.screenLines
+  const lines = screen === undefined ? Number.NaN : reading.totalLines - screen
+  if (!Number.isSafeInteger(lines) || lines < 0 || (screen !== undefined && !Number.isSafeInteger(screen))) {
+    return `the reader gave no coherent history count: ${JSON.stringify(reading)}`
+  }
+  return lines
+}
+
+const ALT_SCREEN_MARK = "MAIN_SCREEN_MARKER"
+const ALT_SCREEN_LINE = "LINE"
+/** Seed the primary past one screen so K0 > 0. The last seeded row is the one the leave must restore. */
+const altScreenSeed = (rows: number): string => [
+  ALT_SCREEN_MARK,
+  ...Array.from({ length: rows * 2 }, () => ALT_SCREEN_LINE),
+]
+/** One full alternate screen plus M lines, numbered so a partial scroll cannot hide. */
+const altScreenFill = (rows: number, lines: number): string =>
+  Array.from({ length: rows + lines }, (_, index) => `${ALT_SCREEN_LINE}${String(index).padStart(3, "0")}`)
+
+const altScreenNotice = (outcome: "supported" | "unsupported" | "refused", k0: number, k1: number, m: number) =>
+  outcome === "supported"
+    ? `history stayed at ${k0} lines above the screen and the primary row came back: the alternate screen's scrollback is separate`
+    : outcome === "unsupported"
+      ? `history rose from ${k0} to ${k1} lines, the ${m} alternate-screen lines this row wrote: the alternate screen shares the primary scrollback`
+      : `history read ${k0} -> ${k1} lines, neither unchanged nor ${k0} + ${m}`
+
+interface AltScreenState {
+  readonly row: "scrollback.alt-screen"
+  readonly rows: number
+  readonly k0?: number | string
+  readonly k1?: number | string
+  readonly m?: number
+  readonly capacity?: number
+}
+
+/** The one decision both arms share, once each side has its own counts and primary-row witness. */
+function altScreenDecision(
+  state: AltScreenState,
+  reading: { k0: number | string; k1?: number | string; primaryBack?: boolean; note?: string },
+): ProbeCallbackResult {
+  const measured = { ...state, k0: reading.k0, ...(reading.k1 !== undefined ? { k1: reading.k1 } : {}) }
+  if (typeof reading.k0 === "string") return notTestedResult(reading.k0, measured)
+  if (reading.k0 === 0) {
+    return notTestedResult(
+      "the seeding never reached history: the reader still counts no lines above the screen",
+      measured,
+    )
+  }
+  if (state.capacity !== undefined && reading.k0 >= state.capacity) {
+    return notTestedResult(
+      `history may be at its capacity (${reading.k0} of ${state.capacity}), so a rise cannot be told from a full buffer`,
+      measured,
+    )
+  }
+  if (reading.note !== undefined) return notTestedResult(reading.note, measured)
+  if (typeof reading.k1 === "string") return notTestedResult(reading.k1, measured)
+  if (reading.k1 === undefined) return notTestedResult(ALT_SCREEN_HISTORY_UNREADABLE, measured)
+  const m = state.m ?? reading.k1 - reading.k0
+  const withCounts = { ...measured, m }
+  if (reading.k1 === reading.k0) {
+    if (reading.primaryBack === false) {
+      return notTestedResult("history stayed put but the primary row did not come back after leaving 1049", withCounts)
+    }
+    return parserStateResult(
+      true,
+      "ESC [ ? 1049 l restores the primary and the alternate screen's lines stay out of its scrollback",
+      withCounts,
+      altScreenNotice("supported", reading.k0, reading.k1, m),
+    )
+  }
+  if (reading.k1 === reading.k0 + m) {
+    return parserStateResult(
+      false,
+      "ESC [ ? 1049 h/l keeps the alternate screen's scrollback separate from the primary's",
+      withCounts,
+      altScreenNotice("unsupported", reading.k0, reading.k1, m),
+    )
+  }
+  return notTestedResult(altScreenNotice("refused", reading.k0, reading.k1, m), withCounts)
+}
+
+/** The library arm: the engine's own retained buffer gives both counts, and the primary row reads from it too. */
+const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResult => {
+  const rows = ctx.getScrollback().screenLines
+  const cols = ctx.cols
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < 5) {
+    return notTestedResult(`Need at least 5x5 measured cells, measured ${rows}x${cols}`, { rows, cols })
+  }
+  const state: AltScreenState = { row: "scrollback.alt-screen", rows }
+  const rowText = (): string => {
+    const { totalLines, screenLines } = ctx.getScrollback()
+    if (screenLines === undefined) return ""
+    const top = totalLines - screenLines
+    return Array.from({ length: Math.min(cols, ALT_SCREEN_MARK.length) }, (_, col) => ctx.getCell(top, col).char).join(
+      "",
+    )
+  }
+  ctx.feed("\x1b[2J\x1b[H")
+  for (const line of altScreenSeed(rows)) ctx.feed(`${line}\r\n`)
+  const first = ctx.getScrollback()
+  const k0 = historyLinesOf(first)
+  if (typeof k0 === "string" || k0 === 0 || (first.capacity !== undefined && k0 >= first.capacity)) {
+    return altScreenDecision(
+      { ...state, k0, ...(first.capacity !== undefined && { capacity: first.capacity }) },
+      { k0 },
+    )
+  }
+  const primaryRow = rowText()
+  const m = k0 + 1
+  ctx.feed("\x1b[?1049h")
+  for (const line of altScreenFill(rows, m)) ctx.feed(`${line}\r\n`)
+  ctx.feed("\x1b[?1049l")
+  const k1 = historyLinesOf(ctx.getScrollback())
+  return altScreenDecision({ ...state, k0, m }, { k0, k1, primaryBack: rowText() === primaryRow })
+}
+
+/** The app arm: only an owned multiplexer session has a count, fenced like muxHistoryLines. */
+const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+  const rows = ctx.rows
+  const cols = ctx.cols
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < 5) {
+    return notTestedResult(`Need at least 5x5 measured cells, measured ${rows}x${cols}`, { rows, cols })
+  }
+  const read = ctx.getScrollback
+  if (read === undefined) {
+    return notTestedResult(ALT_SCREEN_HISTORY_UNREADABLE, { row: "scrollback.alt-screen", rows })
+  }
+  const state: AltScreenState = { row: "scrollback.alt-screen", rows }
+  const fenced = async (
+    stage: string,
+  ): Promise<{ reading?: { totalLines: number; screenLines?: number; capacity?: number }; note?: string }> => {
+    const fence = await ctx.queryCursorPosition()
+    if (!fence) return { note: `no cursor-position reply to fence ${stage} before the history read` }
+    try {
+      return { reading: await read() }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { note: `the history reader failed at ${stage}: ${message}` }
+    }
+  }
+  ctx.write("\x1b[2J\x1b[H")
+  for (const line of altScreenSeed(rows)) ctx.write(`${line}\r\n`)
+  const seeded = await fenced("the seed")
+  if (seeded.reading === undefined) return notTestedResult(seeded.note ?? ALT_SCREEN_HISTORY_UNREADABLE, state)
+  const k0 = historyLinesOf(seeded.reading)
+  if (typeof k0 === "string" || k0 === 0 || (seeded.reading.capacity !== undefined && k0 >= seeded.reading.capacity)) {
+    return altScreenDecision(
+      { ...state, k0, ...(seeded.reading.capacity !== undefined && { capacity: seeded.reading.capacity }) },
+      { k0 },
+    )
+  }
+  const m = k0 + 1
+  const capture = ctx.capture
+  const before = capture
+    ? await capture({ role: "control", label: "scrollback.alt-screen: primary row before 1049" })
+    : undefined
+  ctx.write("\x1b[?1049h")
+  for (const line of altScreenFill(rows, m)) ctx.write(`${line}\r\n`)
+  ctx.write("\x1b[?1049l")
+  const afterFrame = capture
+    ? await capture({ role: "target", label: "scrollback.alt-screen: primary row after 1049" })
+    : undefined
+  const after = await fenced("the leave")
+  if (after.reading === undefined) {
+    return notTestedResult(after.note ?? ALT_SCREEN_HISTORY_UNREADABLE, { ...state, k0, m })
+  }
+  const k1 = historyLinesOf(after.reading)
+  if (before === undefined || afterFrame === undefined) {
+    if (typeof k1 === "number" && k1 === k0) {
+      return notTestedResult("history stayed put but this run recorded no frame to show the primary row came back", {
+        ...state,
+        k0,
+        k1,
+        m,
+      })
+    }
+    return altScreenDecision({ ...state, k0, m }, { k0, k1 })
+  }
+  const primaryBack = (before.regionDigest ?? before.ref) === (afterFrame.regionDigest ?? afterFrame.ref)
+  return altScreenDecision({ ...state, k0, m }, { k0, k1, primaryBack })
+}
 
 export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
   {
@@ -707,16 +890,16 @@ export const scrollbackProbes: ProbeDefinition[] = [
           const refusal = tooSmall(ctx, 5, `total-${ctx.rows + 9}`.length, "Scrollback fixture")
           if (refusal) return refusal
           try {
-            ctx.write("\x1b[0m\x1b[2J\x1b[H")
-            ctx.write("TOP")
+            ctx.feed("\x1b[0m\x1b[2J\x1b[H")
+            ctx.feed("TOP")
             const control = await capture({
               role: "control",
               label: "Before overflow: TOP marker on row 1 with no history written",
             })
             // Start below row 1 so TOP is not overwritten before scrolling can be observed.
-            ctx.write("\x1b[2;1H")
+            ctx.feed("\x1b[2;1H")
             const lineCount = ctx.rows + 10
-            for (let i = 0; i < lineCount; i++) ctx.write(`total-${i}\n`)
+            for (let i = 0; i < lineCount; i++) ctx.feed(`total-${i}\n`)
             const target = await capture({
               role: "target",
               label: `After writing ${lineCount} lines: TOP has scrolled off, showing total lines exceeded one screen`,
@@ -787,7 +970,7 @@ export const scrollbackProbes: ProbeDefinition[] = [
 
   ...regionReadbackProbes(scrollbackReadbackRows),
   {
-    ...probe("scrollback.alt-screen", altScreenSeparateScrollback, altScreenSeparateScrollback, "screenshot"),
+    ...probe("scrollback.alt-screen", altScreenSeparateScrollbackLib, altScreenSeparateScrollbackTerm, "screenshot"),
     libAssertionType: "buffer_state",
   },
   {
