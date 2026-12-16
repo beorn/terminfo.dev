@@ -66,7 +66,7 @@ export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
   "extensions.osc776-cell-size": {
     branch: "osc776-mux-outer-command",
     label: "OSC 776",
-    write: "\u001b]776\u0007",
+    write: "\u001b]776;?\u0007",
   },
   "extensions.osc7770-font-size": {
     branch: "osc7770-mux-outer-command",

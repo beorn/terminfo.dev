@@ -1696,8 +1696,8 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   "extensions.osc776-cell-size": controlTargetMatcher({
     label: "OSC 776",
     control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]776\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 776$/ },
-    otherForm: /escape code: 776(?!$)|OSC 776/,
+    target: { write: "\x1b]776;?\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 776;\?$/ },
+    otherForm: /escape code: 776(?!;\?$)|OSC 776/,
     artifact: "mux-outer-row",
   }),
   "modes.reverse-video": reverseVideoMatcher,

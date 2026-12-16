@@ -10412,10 +10412,12 @@ const extensionDefinitions: ProbeDefinition[] = [
     termNeedsGeometry: true,
   },
 
-  // OSC 776 — rxvt-unicode cell size report
+  // OSC 776 — rxvt-unicode cell size report. rxvt-unicode 9.32 command.C:3473 treats the OSC as a query only when the
+  // parameter is exactly "?" (`query = str[0] == '?' && !str[1]`); a bare `ESC ]776` is a set and answers nothing. The
+  // reply is `776;<width>;<height>;<base>` (command.C:3641, URxvt_cellinfo).
   oscSimpleQueryProbe(
     "extensions.osc776-cell-size",
-    "\x1b]776\x07",
+    "\x1b]776;?\x07",
     /\x1b\]776;[1-9][0-9]*;[1-9][0-9]*;[0-9]+(?:\x07|\x1b\\)/,
     "Complete OSC 776 cell-size reply with positive width and height",
   ),
@@ -10516,7 +10518,7 @@ const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, { readonly feed: string; 
   "extensions.osc5-special-color": { feed: "\u001b]5;0;?\u0007", code: { kind: "osc", code: "5" } },
   "extensions.osc701-locale": { feed: "\u001b]701;?\u0007", code: { kind: "osc", code: "701" } },
   "extensions.osc702-version": { feed: "\u001b]702;?\u0007", code: { kind: "osc", code: "702" } },
-  "extensions.osc776-cell-size": { feed: "\u001b]776\u0007", code: { kind: "osc", code: "776" } },
+  "extensions.osc776-cell-size": { feed: "\u001b]776;?\u0007", code: { kind: "osc", code: "776" } },
   "extensions.osc7770-font-size": { feed: "\u001b]7770;?\u0007", code: { kind: "osc", code: "7770" } },
   "extensions.osc7777-font-window-size": { feed: "\u001b]7777;?\u0007", code: { kind: "osc", code: "7777" } },
   "extensions.osc99-kitty-notify": { feed: "\u001b]99;i=dev4-census:p=?;\u001b\\", code: { kind: "osc", code: "99" } },

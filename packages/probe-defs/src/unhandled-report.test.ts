@@ -733,7 +733,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     ["extensions.osc5-special-color", "\u001b]5;0;?\u0007", "osc", "5"],
     ["extensions.osc701-locale", "\u001b]701;?\u0007", "osc", "701"],
     ["extensions.osc702-version", "\u001b]702;?\u0007", "osc", "702"],
-    ["extensions.osc776-cell-size", "\u001b]776\u0007", "osc", "776"],
+    ["extensions.osc776-cell-size", "\u001b]776;?\u0007", "osc", "776"],
     ["extensions.osc7770-font-size", "\u001b]7770;?\u0007", "osc", "7770"],
     ["extensions.osc7777-font-window-size", "\u001b]7777;?\u0007", "osc", "7777"],
     ["extensions.osc99-kitty-notify", "\u001b]99;i=dev4-census:p=?;\u001b\\", "osc", "99"],
