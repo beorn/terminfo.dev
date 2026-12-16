@@ -1287,6 +1287,9 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     }
     if (entering && !altScreen) {
       savedGrid = grid
+      // #45532 case 4 fixture: a library that clears the alternate screen as it enters it, so text
+      // written there never survives a leave and re-enter without the 1047 exit.
+      if (mutations.has("altscreen-entry-clear")) altGrid = Array.from({ length: rows }, blankRow)
       if (modeNum === 1049) {
         savedCursor = [cursorX, cursorY]
         altGrid = Array.from({ length: rows }, blankRow)
@@ -1299,7 +1302,10 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     }
     if (!entering && altScreen) {
       if (!savedGrid) throw new Error(`semantic-surface: ${modeNum}l with no saved grid`)
-      altGrid = modeNum === 1047 ? Array.from({ length: rows }, blankRow) : grid
+      altGrid =
+        modeNum === 1047 && !mutations.has("altscreen-1047-exit-noop")
+          ? Array.from({ length: rows }, blankRow)
+          : grid
       grid = savedGrid
       savedGrid = null
       if (modeNum === 1049) {

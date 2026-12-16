@@ -1344,17 +1344,56 @@ function altScreenRoundtrip(
     // after the measured restore and reads the marker span: a BLANK span is the clear, ALT-MARK still
     // shown is the feature's own negative, and any other content (a partial clear) is inconclusive by
     // name. No other mode promises an exit clear (#30702).
-    let reentered: string | undefined
-    let reenteredBlank = false
+    // #45532 case 4: DECRST 1047's clear must be read before anything enters the alternate screen again,
+    // through the legacy ?47 access the app path also uses, and only after that access is shown to retain
+    // text. Otherwise a library that clears on ENTRY reads identically blank and passes.
+    const legacyEnter = "\x1b[?47h"
+    const legacyLeave = "\x1b[?47l"
+    const altRetain = "ALT-RETAIN"
+    let alternateAfterExit: string | undefined
+    let alternateAfterExitBlank = false
+    let retention: string | undefined
     if (screen.clearsOnExit) {
-      ctx.feed(enter)
+      ctx.feed(legacyEnter)
       try {
-        reentered = readAlt1049Span(ctx, 0, ALT_1049_MARK.length)
-        reenteredBlank = alt1049SpanBlank(ctx, 0, ALT_1049_MARK.length)
+        alternateAfterExit = readAlt1049Span(ctx, 0, ALT_1049_MARK.length)
+        alternateAfterExitBlank = alt1049SpanBlank(ctx, 0, ALT_1049_MARK.length)
       } catch (error) {
-        return alt1049ReadbackInconclusive(expected, "Re-entered alternate-buffer readback failed", error)
+        return alt1049ReadbackInconclusive(expected, "Alternate-after-exit readback failed", error)
       } finally {
-        ctx.feed(leave)
+        ctx.feed(legacyLeave)
+      }
+      // Qualify that read: the ?47 route must actually switch away from the primary and must keep text
+      // written inside it, or a blank (or mirrored) span proves nothing about DECRST 1047. Painting happens
+      // after the target read, so it cannot erase the evidence.
+      let routeShowsPrimary = false
+      try {
+        ctx.feed(legacyEnter)
+        routeShowsPrimary = readAlt1049Span(ctx, 0, ALT_1049_SEED_A.length) === ALT_1049_SEED_A
+        ctx.feed("\x1b[0m\x1b[2J\x1b[H" + altRetain)
+        ctx.feed(legacyLeave + legacyEnter)
+        retention = readAlt1049Span(ctx, 0, altRetain.length)
+      } catch (error) {
+        return alt1049ReadbackInconclusive(expected, "Alternate-retention readback failed", error)
+      } finally {
+        ctx.feed(legacyLeave)
+      }
+      // Product ruling (@cpo/term 519b8d3d, wording in b61e65dd): without a route that keeps alternate text the
+      // result is To do, never Supported or Unsupported. The two ways that route can fail are named apart, in
+      // the product's own words, because they are different defects in a library: the ?47 access leaving the
+      // primary visible at all, and the alternate losing its text across the re-entry.
+      const qualification = { alternateAfterExit, retention, routeShowsPrimary, seedA, seedB }
+      if (routeShowsPrimary) {
+        return notTestedResult(
+          "Open: CSI ? 47 h left the primary screen visible, so we could not look at the alternate screen after 1047 was left.",
+          qualification,
+        )
+      }
+      if (retention !== altRetain) {
+        return notTestedResult(
+          "Open: text written to the alternate screen was gone after leaving and re-entering it with mode 47, so we cannot tell whether leaving 1047 cleared it.",
+          qualification,
+        )
       }
     }
     const state = {
@@ -1366,7 +1405,7 @@ function altScreenRoundtrip(
       restoredB,
       leaked,
       after,
-      ...(screen.clearsOnExit && { reentered }),
+      ...(screen.clearsOnExit && { alternateAfterExit, retention }),
     }
     const failures: string[] = []
     if (restoredA !== ALT_1049_SEED_A) failures.push("PRIMARY-A not restored")
@@ -1378,18 +1417,18 @@ function altScreenRoundtrip(
     if (screen.savesCursor && !resized && (after.x !== before.x || after.y !== before.y)) {
       failures.push("saved cursor not restored")
     }
-    if (screen.clearsOnExit && reentered === ALT_1049_MARK) {
+    if (screen.clearsOnExit && alternateAfterExit === ALT_1049_MARK) {
       failures.push(
-        `ALT-MARK still shown on re-entry: CSI ? ${screen.mode} l did not clear the alternate buffer on exit`,
+        `ALT-MARK still shown through DECSET47 after exit: CSI ? ${screen.mode} l did not clear the alternate buffer on exit`,
       )
     }
     if (failures.length === 0) {
-      if (screen.clearsOnExit && !reenteredBlank) {
+      if (screen.clearsOnExit && !alternateAfterExitBlank) {
         return parserStateResult(
           null,
           expected,
           state,
-          `Re-entered alternate buffer shows other content, neither blank nor ALT-MARK: ${JSON.stringify(reentered)}`,
+          `Alternate buffer read through DECSET47 after exit shows other content, neither blank nor ALT-MARK: ${JSON.stringify(alternateAfterExit)}`,
         )
       }
       return parserStateResult(true, expected, state, undefined)
