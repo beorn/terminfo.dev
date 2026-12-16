@@ -267,6 +267,17 @@
             hash = "sha256-lByY/+zcpL/0u9HNbwj70YlnNTr/xGUhBAqZna+9OaI=";
           };
         });
+        tmuxCurrent =
+          let
+            version = "3.8a";
+          in
+          pkgs.tmux.overrideAttrs {
+            inherit version;
+            src = pkgs.fetchurl {
+              url = "https://github.com/tmux/tmux/releases/download/${version}/tmux-${version}.tar.gz";
+              hash = "sha256-+r8pry1p4nYPPQeu2RLygZBykKJexEWeMeS4z/FU0Mk=";
+            };
+          };
         xtermCurrent =
           let
             version = "414";
@@ -327,7 +338,7 @@
               mesa-demos
               nodejs_24 # Prove the installed CLI's Node-only launcher path.
               screenCurrent # mux outer/probe contexts (30069, #38274): GNU Screen 5.0.3 inside this image.
-              tmux # mux outer/probe contexts (30069): same declaration as screen, so the two cannot drift apart.
+              tmuxCurrent # Same tmux release in both visual image families (30069).
               herdrCurrent # mux probe context (#38759): herdr 0.9.5, pinned release binary.
               zellij # mux probe context (#38759): Zellij from the pinned nixpkgs.
               iproute2 # ss -xn: pairs an attached herdr client's socket with its server (#38759); herdr lists no clients.
@@ -481,7 +492,7 @@
               mesa-demos
               nodejs_24 # Prove the installed CLI's Node-only launcher path.
               screenCurrent # mux outer/probe contexts (30069, #38274): GNU Screen 5.0.3 inside this image.
-              tmux # mux outer/probe contexts (30069): same declaration as screen, so the two cannot drift apart.
+              tmuxCurrent # Same tmux release in both visual image families (30069).
               herdrCurrent # mux probe context (#38759): herdr 0.9.5, pinned release binary.
               zellij # mux probe context (#38759): Zellij from the pinned nixpkgs.
               iproute2 # ss -xn: pairs an attached herdr client's socket with its server (#38759); herdr lists no clients.
@@ -595,12 +606,10 @@
           preset = "default";
           targetPackage = pkgs.wezterm;
           binaryName = "wezterm";
-          # wezterm's src is fetchgit WITH submodules (6872 files vs the 1852 the tag archive carries),
-          # so its upstream archive never matches the tree and only a derived tar can prove it. Same
-          # recipe @cto 2026-10-06 (27892), pinned beside this hash:
+          # WezTerm's Git source includes submodules. Use the same deterministic source tar as Ghostty (27892).
           #   LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
           #     -cf $out -C ${pkgs.wezterm.src} .
-          derivedSourceHash = "sha256-FQVFjNJuUxfGqNT7tZmlURviwR2kEIpSEzj6noW209s=";
+          derivedSourceHash = "sha256-BVkOm7IvFMelzppGppuDrMy4K++BKKtiyFAMGooTd2o=";
           extraEnv = [ "WEZTERM_CONFIG_FILE=/dev/null" ];
         };
         packages."alacritty-visual-default-image" = mkVisualImage {
