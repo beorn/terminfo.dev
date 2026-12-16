@@ -10,6 +10,7 @@ import {
   type ProbeCallbackResult,
   type LibProbeSource,
   type TermProbeSource,
+  type CaptureCells,
   type NotTestedCoverageResult,
 } from "./types.ts"
 import {
@@ -80,6 +81,24 @@ function historyLinesOf(reading: { totalLines: number; screenLines?: number }): 
 const ALT_SCREEN_MARK = "MAIN_SCREEN_MARKER"
 const ALT_SCREEN_LINE = "LINE"
 const ALT_SCREEN_PRIMARY_LINE = "MAIN"
+/** The three digits every numbered line carries (rows + index stays under 1000). */
+const ALT_SCREEN_NUMBER = 3
+/**
+ * The columns one line of this row needs: its longest line, so none wraps. A wrapped line adds a scroll the counts
+ * would read as a history line, and the row would end To do with a reason naming the counts rather than the width.
+ */
+const ALT_SCREEN_MIN_COLS = Math.max(
+  ALT_SCREEN_MARK.length,
+  ALT_SCREEN_LINE.length + ALT_SCREEN_NUMBER,
+  ALT_SCREEN_PRIMARY_LINE.length + ALT_SCREEN_NUMBER,
+)
+/** The primary row the leave must bring back: the last seeded line, one row above the screen's foot (1-based). */
+const altScreenPrimaryRow = (rows: number, cols: number): CaptureCells => ({
+  top: rows - 1,
+  left: 1,
+  bottom: rows - 1,
+  right: cols,
+})
 /** Seed the primary past one screen so K0 > 0. The last seeded row is the one the leave must restore. */
 const altScreenSeed = (rows: number): string[] => [
   ALT_SCREEN_MARK,
@@ -174,8 +193,11 @@ function altScreenDecision(
 const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResult => {
   const rows = ctx.getScrollback().screenLines
   const cols = ctx.cols
-  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < 5) {
-    return notTestedResult(`Need at least 5x5 measured cells, measured ${rows}x${cols}`, { rows, cols })
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < ALT_SCREEN_MIN_COLS) {
+    return notTestedResult(`Need at least 5 rows and ${ALT_SCREEN_MIN_COLS} columns, measured ${rows}x${cols}`, {
+      rows,
+      cols,
+    })
   }
   const state: AltScreenState = { row: "scrollback.alt-screen", rows }
   const rowText = (): string => {
@@ -202,12 +224,9 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
       ) ?? altScreenDecision({ ...state, k0 }, { k0 })
     )
   }
-  if (typeof k0 === "string" || (first.capacity !== undefined && k0 >= first.capacity)) {
-    return altScreenDecision(
-      { ...state, k0, ...(first.capacity !== undefined && { capacity: first.capacity }) },
-      { k0 },
-    )
-  }
+  // A library reader reports no capacity (types.ts, LibProbeSource.getScrollback), so the extra line below is what
+  // decides a history that was already full.
+  if (typeof k0 === "string") return altScreenDecision({ ...state, k0 }, { k0 })
   const primaryRow = rowText()
   const m = k0 + 1
   ctx.feed("\x1b[?1049h")
@@ -233,8 +252,11 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
 const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
   const rows = ctx.rows
   const cols = ctx.cols
-  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < 5) {
-    return notTestedResult(`Need at least 5x5 measured cells, measured ${rows}x${cols}`, { rows, cols })
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < ALT_SCREEN_MIN_COLS) {
+    return notTestedResult(`Need at least 5 rows and ${ALT_SCREEN_MIN_COLS} columns, measured ${rows}x${cols}`, {
+      rows,
+      cols,
+    })
   }
   const read = ctx.getScrollback
   if (read === undefined) {
@@ -265,18 +287,24 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     )
   }
   const m = k0 + 1
+  // F2: a pixel frame carries a regionDigest exactly when the request named cells (types.ts), so both captures name
+  // the primary row the leave must bring back — one region, control then target — or no real tmux or Screen run could
+  // ever read Supported.
   const capture = ctx.capture
-  const before = capture
-    ? await capture({ role: "control", label: "scrollback.alt-screen: primary row before 1049" })
-    : undefined
+  const geometry = ctx.captureGeometry?.geometry
+  const cells = altScreenPrimaryRow(rows, cols)
+  const capturePrimaryRow = (role: "control" | "target", label: string) =>
+    capture !== undefined && geometry !== undefined
+      ? capture({ role, label, cells, pixelGeometry: geometry })
+      : undefined
+  const before = await capturePrimaryRow("control", "scrollback.alt-screen: primary row before 1049")
   ctx.write("\x1b[?1049h")
   ctx.write("\x1b[H")
   ctx.write(altScreenFill(rows, m).join("\r\n"))
   ctx.write("\x1b[?1049l")
-  const afterFrame = capture
-    ? await capture({ role: "target", label: "scrollback.alt-screen: primary row after 1049" })
-    : undefined
+  // N1: the fence's reply comes first, so the frame is taken after the leave has settled, not on a fixed wait alone.
   const after = await fenced("the leave")
+  const afterFrame = await capturePrimaryRow("target", "scrollback.alt-screen: primary row after 1049")
   if (after.reading === undefined) {
     return notTestedResult(after.note ?? ALT_SCREEN_HISTORY_UNREADABLE, { ...state, k0, m })
   }

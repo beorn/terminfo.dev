@@ -1195,8 +1195,9 @@ const ALT_SCREEN_47: AltScreenMode = { mode: 47, clearsOnEnter: false, clearsOnE
 /**
  * #45532 case 4b (@cto 8c2560c8): modes 47 and 1047 must act on ONE alternate screen. Text written under
  * 1047 has to be visible through mode 47 before any exit read; a library that keeps two buffers could read a
- * false Supported from the wrong one. This runs as its own short sequence before the measured roundtrip, so it
- * cannot disturb the exit-clear read: enter 1047, write the mark, enter 47, read that row, then leave both.
+ * false Supported from the wrong one. This runs as its own short sequence after the measured roundtrip, and only
+ * when that roundtrip read Supported, so it cannot disturb the exit-clear read: enter 1047, write the mark,
+ * enter 47, read that row, then leave both.
  * Returns null when the two modes agree (or when the geometry is too small for the roundtrip to grade anyway).
  */
 function altScreenSharedWith47(ctx: LibProbeSource): ProbeCallbackResult | null {

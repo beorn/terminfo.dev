@@ -7,7 +7,7 @@
  */
 import { expect, test } from "vitest"
 import { ALL_PROBES } from "./index.ts"
-import type { LibProbeSource, TermProbeSource } from "./types.ts"
+import type { CaptureCells, LibProbeSource, TermProbeSource } from "./types.ts"
 
 const id = "scrollback.alt-screen"
 const probe = ALL_PROBES.find((one) => one.id === id)
@@ -178,8 +178,16 @@ test("the same reader without that declaration stays To do at K0 = 0", () => {
   expect(result.note, JSON.stringify(result)).toContain("the seeding never reached history")
 })
 
-/** The app arm over the same terminal model: `write` stands in for `feed`, and the captures carry what it is given. */
-function termLibrary(digest: (role: string) => string | undefined, mode: Mode = "separate"): TermProbeSource {
+/**
+ * The app arm over the same terminal model: `write` stands in for `feed`, and the captures carry what it is given —
+ * including that a frame carries a regionDigest only when the request named cells (types.ts, PixelObservationFrame),
+ * as a real collector's does. `asked` records each request's cells, so a test can see what the probe named.
+ */
+function termLibrary(
+  digest: (role: string) => string | undefined,
+  mode: Mode = "separate",
+  asked: { role: string; cells?: CaptureCells }[] = [],
+): TermProbeSource {
   const source = library(mode)
   return {
     rows: 24,
@@ -187,8 +195,10 @@ function termLibrary(digest: (role: string) => string | undefined, mode: Mode = 
     write: (text: string) => source.feed(text),
     queryCursorPosition: async () => ({ row: 1, col: 1 }),
     getScrollback: () => source.getScrollback(),
-    capture: async ({ role, label }: { role: string; label: string; region?: unknown }) => {
-      const regionDigest = digest(role)
+    captureGeometry: { geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 } },
+    capture: async ({ role, label, cells }: { role: string; label: string; cells?: CaptureCells }) => {
+      asked.push({ role, ...(cells === undefined ? {} : { cells }) })
+      const regionDigest = cells === undefined ? undefined : digest(role)
       return { role, label, ref: `shot-${role}`, ...(regionDigest === undefined ? {} : { regionDigest }) }
     },
   } as unknown as TermProbeSource
@@ -197,6 +207,16 @@ function termLibrary(digest: (role: string) => string | undefined, mode: Mode = 
 test("the app arm reads Supported only when both captures carry the same region digest", async () => {
   const result = await probe.term!(termLibrary(() => "primary-row-digest"))
   expect(result.observation?.outcome, JSON.stringify(result)).toBe("supported")
+})
+
+test("both app captures name the same primary-row cells, so a real frame can carry a region digest", async () => {
+  const asked: { role: string; cells?: CaptureCells }[] = []
+  const result = await probe.term!(termLibrary(() => "primary-row-digest", "separate", asked))
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("supported")
+  // Two frames, control then target, over one region: the row the leave must bring back.
+  expect(asked.map((one) => one.role)).toEqual(["control", "target"])
+  expect(asked[0]?.cells, JSON.stringify(asked)).toBeDefined()
+  expect(asked[1]?.cells).toEqual(asked[0]?.cells)
 })
 
 test("the app arm reads To do when a capture carries no region digest, never Supported", async () => {
