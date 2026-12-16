@@ -2143,6 +2143,28 @@ export async function controlledWrapEffect(
 // The existing DECCOLM size-reply pattern is shared by its Lib and App readers.
 const deccolmSizeReply = /\x1b\[8;([1-9][0-9]*);([1-9][0-9]*)t/
 
+type DeccolmSize = { readonly rows: number; readonly cols: number }
+
+/**
+ * What the CSI 18 t trial can decide (#45557, LIST-C modes.deccolm). "unchanged" is deliberately not a No: a reply
+ * that names the window's grid (Ghostty) can hold still while DECCOLM resizes the terminal's own grid, so the app arm
+ * measures the wrap position instead.
+ */
+export type DeccolmSizeTrial = "switch" | "unchanged" | "refused" | "unresolved"
+export function deccolmSizeTrial(
+  initial: DeccolmSize,
+  reset: DeccolmSize,
+  set: DeccolmSize,
+  resetAgain: DeccolmSize,
+): DeccolmSizeTrial {
+  if ([reset, set, resetAgain].some((reading) => reading.rows !== initial.rows) || reset.cols !== resetAgain.cols) {
+    return "refused"
+  }
+  if (reset.cols === 80 && set.cols === 132 && resetAgain.cols === 80) return "switch"
+  if (reset.cols === initial.cols && set.cols === reset.cols && resetAgain.cols === reset.cols) return "unchanged"
+  return "unresolved"
+}
+
 async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 3)
   if (decrpm === 4) return decrpmResult(decrpm, 3)
@@ -2166,42 +2188,43 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       const resetAgain = await size()
       confirmedAtInitial = resetAgain !== null && resetAgain.rows === initial.rows && resetAgain.cols === initial.cols
       const response = JSON.stringify({ decrpm, initial, reset, set, resetAgain })
-      if (
-        !reset ||
-        !set ||
-        !resetAgain ||
-        [reset, set, resetAgain].some((reading) => reading.rows !== initial.rows) ||
-        reset.cols !== resetAgain.cols
-      ) {
+      if (!reset || !set || !resetAgain) {
         return {
           ...methodUnavailable("DECCOLM size controls did not establish valid stable reset/set/reset readings"),
           response,
         }
       }
-      const pass = reset.cols === 80 && set.cols === 132 && resetAgain.cols === 80
-      const unchanged = reset.cols === initial.cols && set.cols === reset.cols && resetAgain.cols === reset.cols
-      if (!pass && !unchanged) {
+      const trial = deccolmSizeTrial(initial, reset, set, resetAgain)
+      if (trial === "refused") {
+        return {
+          ...methodUnavailable("DECCOLM size controls did not establish valid stable reset/set/reset readings"),
+          response,
+        }
+      }
+      if (trial === "unresolved") {
         return {
           ...replyFailure("DECCOLM size readings did not resolve to 80/132/80 or a qualified unchanged width"),
           response,
         }
       }
-      const note = `${prefix}; controlled CSI 18 t width reports ${pass ? "establish 80/132 switching" : "show no column-mode effect"}`
-      delivered = {
-        pass,
-        response,
-        note,
-        observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply", note },
-        assertions: [
-          {
-            assertionType: "query_reply",
-            kind: pass ? "positive" : "negative",
-            expected: "CSI 18 t reports 80 columns after reset, 132 after set, then 80 after reset again",
-            observed: response,
-          },
-        ],
+      if (trial === "switch") {
+        const note = `${prefix}; controlled CSI 18 t width reports establish 80/132 switching`
+        delivered = {
+          pass: true,
+          response,
+          note,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "positive",
+              expected: "CSI 18 t reports 80 columns after reset, 132 after set, then 80 after reset again",
+              observed: response,
+            },
+          ],
+        }
+        return delivered
       }
-      return delivered
     } finally {
       // DECCOLM can only set 80 or 132. Put back the size this probe found when it left it;
       // skip a redundant CSI 8 resize if resetAgain already confirmed the initial size (#39042).
@@ -2241,7 +2264,11 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   })
   if (!result) throw new Error("DECCOLM owned width frame disappeared")
   const detail = result.note ?? result.observation?.note
-  const note = `${prefix}; CSI 18 t gave no usable size; controlled width frame${detail ? `; ${detail}` : ""}`
+  const note = `${prefix}; CSI 18 t ${
+    initial
+      ? `stayed at ${initial.rows}x${initial.cols} across ?3l/?3h, which can be the window grid and does not decide it`
+      : "gave no usable size"
+  }; controlled width frame${detail ? `; ${detail}` : ""}`
   result.note = note
   if (result.observation) result.observation.note = note
   return result
@@ -3245,6 +3272,27 @@ const modeDefinitions: ProbeDefinition[] = [
           decrpm,
           reply18t: { initial: initial18t, enabled: enabled18t, restored: restored18t },
         })
+        if (ctx.backendName === "xterm" && result.observation?.outcome === "unsupported") {
+          // xterm.js ignores mode 3 unless Terminal is built with windowOptions.setWinLines, and our adapter leaves it
+          // off so the standard reset string cannot shrink a 120-column terminal. That is our adapter's gap, not a
+          // measured No (#45557, LIST-C modes.deccolm); the probe-only option gets its own issue.
+          const note = [
+            "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557",
+            ...replyNotes,
+          ].join("; ")
+          return {
+            pass: false,
+            response: result.response,
+            note,
+            observation: {
+              outcome: "inconclusive",
+              reason: "insufficient-evidence",
+              assertionType: "buffer_state",
+              note,
+            },
+            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+          }
+        }
         if (replyNotes.length) {
           if (result.observation) {
             result.observation.note = [result.observation.note, ...replyNotes].filter(Boolean).join("; ")

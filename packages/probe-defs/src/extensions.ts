@@ -434,6 +434,14 @@ const ITERM2_RED_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mP4z8CAFTEMLQkAKP8/wc53yE8AAAAASUVORK5CYII="
 
 /**
+ * The OSC 1337 File= header our image test writes. `size=` is the decoded byte count, and the xterm.js image add-on
+ * drops a file header without it (#45557, LIST-C extensions.iterm2-images).
+ */
+export function iterm2ImageBody(png: string): string {
+  return `1337;File=inline=1;width=3;height=3;preserveAspectRatio=0;size=${Buffer.from(png, "base64").length}:${png}`
+}
+
+/**
  * Font-ligature sample: one line fits the minimum capture geometry; two isolated-character
  * controls use these same cell positions without putting an operator pair together.
  */
@@ -9602,7 +9610,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           throw new Error("extensions.iterm2-images: a pixel arm reached the region oracle without an owned capture")
         }
         try {
-          const body = `1337;File=inline=1;width=3;height=3;preserveAspectRatio=0:${ITERM2_RED_PNG}`
+          const body = iterm2ImageBody(ITERM2_RED_PNG)
           const decided = await decideWithPaletteRedRetry(
             ctx,
             "extensions.iterm2-images",

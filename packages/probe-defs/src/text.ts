@@ -1306,7 +1306,9 @@ export const textProbes: ProbeDefinition[] = [
       "text.hts",
       (ctx) => {
         try {
-          ctx.feed("\x1b[3g\x1b[6G\x1bH\x1b[1G\t")
+          // CUP, not CHA: vt100.js and vt220.js have no CSI 6 G, so the stop landed in the wrong column and the tab
+          // ran to the right edge (#45557, LIST-C text.hts).
+          ctx.feed("\x1b[3g\x1b[1;6H\x1bH\x1b[1;1H\t")
           const cursor = ctx.getCursor()
           return parserStateResult(cursor.x === 5 && cursor.y === 0, "HTS makes the tab advance to column 6", {
             cursor,

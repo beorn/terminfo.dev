@@ -2391,11 +2391,14 @@ export async function captureSameRunPhases(
   phases: readonly SameRunPhase[],
   refuse: (run: SameRunCapture, note: string) => ProbeCallbackResult,
   decide: (run: SameRunCapture, digest: (name: string) => string) => ProbeCallbackResult,
+  // Extra empty cell rows below the sample, so a style drawn just under the cell (a second underline line) stays
+  // inside the crop (#45557, LIST-C sgr.underline.double).
+  cropRowsBelow = 0,
 ): Promise<ProbeCallbackResult | null> {
   if (!ctx.capture || ctx.captureKind === "text-cells") return null
   const read = collectorRegionRead(ctx)
   if (!read) return null
-  const region = { top: 3, left: 3, bottom: 3, right: 2 + sampleCells }
+  const region = { top: 3, left: 3, bottom: 3 + cropRowsBelow, right: 2 + sampleCells }
   const spec = { region, sentinel: SENTINEL, cursorRow: 2, minRows: 3, minCols: region.right + 1 }
   const reported = await captureRegionGeometry(ctx, id, spec, true)
   if ("pass" in reported) return reported

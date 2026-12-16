@@ -103,10 +103,11 @@ const KEYPAD_ADD_APPLICATION = "\x1bOk"
 const KEYPAD_ADD_NUMERIC = "+"
 const PIXEL_MOUSE_SET = "\x1b[?1016h"
 const PIXEL_MOUSE_RESET = "\x1b[?1016l"
-const URXVT_MOUSE_SET = "\x1b[?1015h"
 const URXVT_MOUSE_RESET = "\x1b[?1015l"
+/** SGR off before 1015 on: a terminal that prefers 1006 would answer this click as SGR (#45557). */
+export const URXVT_CLICK_SETUP = "\x1b[?1006l\x1b[?1015h"
 const URXVT_OR_SGR_MOUSE = /\x1b\[(?:<\d+;\d+;\d+[Mm]|\d+;\d+;\d+M)/
-const URXVT_MOUSE = /^\x1b\[\d+;\d+;\d+M/
+const URXVT_MOUSE = /^\x1b\[(\d+);\d+;\d+M/
 const X10_MOUSE_SET = "\x1b[?9h"
 const X10_MOUSE_RESET = "\x1b[?9l"
 const X10_OR_SGR_MOUSE = /\x1b\[(?:<\d+;\d+;\d+[Mm]|M[\s\S]{3})/
@@ -1091,8 +1092,11 @@ function pixelCoordsWithin(control: string, report: string, geometry: PixelGeome
   )
 }
 
-function isUrxvtMouse(report: string): boolean {
-  return URXVT_MOUSE.test(report)
+export function isUrxvtMouse(report: string): boolean {
+  // urxvt's encoding adds 32 to the button code; a bare ESC[0;x;yM is a different encoding that happens to share
+  // this shape (#45557, LIST-C input.urxvt-mouse).
+  const match = URXVT_MOUSE.exec(report)
+  return match !== null && Number(match[1]) >= 32
 }
 
 function isX10Mouse(report: string): boolean {
@@ -1123,7 +1127,7 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       SGR_MOUSE,
       "XTEST delivery control failed: click under 1000+1006 did not reach the app",
     )
-    ctx.write(URXVT_MOUSE_SET)
+    ctx.write(URXVT_CLICK_SETUP)
     try {
       const report = (await readInput(URXVT_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
       if (!report) {
@@ -1132,7 +1136,8 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
         )
       }
       const observed = { mode: "1015", control, report }
-      const expected = "OS XTEST click report under 1015 as CSI btn;x;yM without < after 1000+1006 delivery control"
+      const expected =
+        "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
       if (isUrxvtMouse(report)) {
         return interactionResult("urxvt-mouse:1", expected, observed)
       }

@@ -3485,14 +3485,15 @@ test.each([
         },
       },
     ])
-    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "unsupported" }])
+    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "probe-todo" }])
     const diagnostic =
       batch.observations[0]?.note ?? batch.results[0]?.tests.find((test) => test.id === "criterion")?.reason
     if (disagree) {
       expect(batch.observations).toEqual([])
       expect(diagnostic).toContain("18t/sweep disagreement")
     } else {
-      expect(batch.assertions.length).toBeGreaterThan(0)
+      // The xterm.js adapter leaves setWinLines off, so the sweep cannot move; the row is To do, not a No.
+      expect(diagnostic).toContain("setWinLines")
     }
     if (note) {
       expect(diagnostic).toContain(note)
@@ -3503,6 +3504,17 @@ test.each([
     expect(batch.assertions.every((assertion) => assertion.observed === batch.rawReplies[definition.id])).toBe(true)
   },
 )
+
+// @failure lib/xtermjs is graded Unsupported for DECCOLM although our adapter leaves setWinLines off, so mode 3 cannot
+// move its grid at all.
+// @level l1
+// @consumer modes.deccolm library arm through the real xterm.js adapter (#45557, LIST-C).
+test("real xtermjs reads modes.deccolm To do: its adapter leaves setWinLines off", async () => {
+  const batch = await collectBatch(async () => createXtermBackend(), "xtermjs", registryDefinitions(["modes.deccolm"]))
+  expect(batch.results).toMatchObject([
+    { featureId: "modes.deccolm", status: "probe-todo", reason: expect.stringContaining("setWinLines") },
+  ])
+})
 
 // Callback-only tests missed the eight real collector refusals. Replay only their retained
 // state through the deciding callback and collector; this fixture does not execute these engines.
@@ -6446,6 +6458,17 @@ test.runIf(OWNED_LAYOUT).each([
   } finally {
     value.destroy()
   }
+})
+
+// @failure text.hts places its tab stop with CHA, which vt100.js and vt220.js do not have, so the tab runs to the edge.
+// @level l1
+// @consumer text.hts library arm through the real vt100 and vt220 engines (#45557, LIST-C).
+test.each([
+  ["vt100", createVt100Backend],
+  ["vt220", createVt220Backend],
+] as const)("real %s reads text.hts Supported from a CUP-placed tab stop", async (name, create) => {
+  const batch = await collectBatch(create, name, registryDefinitions(["text.hts"]))
+  expect(batch.results, name).toMatchObject([{ featureId: "text.hts", status: "supported" }])
 })
 
 // NR-A, @cto 947dcd40 slice A: the real engine's own reports decide these rows; the identity is the audited subject.

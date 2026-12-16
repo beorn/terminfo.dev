@@ -5,7 +5,13 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { italicPixels, sgrPixelsOf, underlineCurlyPixels } from "./sgr-attribute-pixels.ts"
+import {
+  italicPixels,
+  sgrPixelsOf,
+  underlineCropRowsBelow,
+  underlineCurlyPixels,
+  underlineDoublePixels,
+} from "./sgr-attribute-pixels.ts"
 import type { PixelObservationFrame } from "./types.ts"
 
 function pixelFrame(rows: readonly string[]): PixelObservationFrame {
@@ -70,4 +76,49 @@ test.each([
   expect(italicPixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null }).status).toBe(
     status,
   )
+})
+
+/** Three glyph rows, then full-width lines on the named rows of an otherwise empty crop. */
+function bandFrame(lines: readonly number[]): PixelObservationFrame {
+  const rows = ["0111100", "0011000", "0000000", ...Array<string>(6).fill("0000000")]
+  for (const row of lines) rows[row] = "1111111"
+  return pixelFrame(rows.map((row) => row.repeat(8)))
+}
+
+test.each([
+  [{ target: [3], single: [3] }, "unsupported"],
+  [{ target: [3, 4], single: [3] }, "supported"],
+  [{ target: [3, 5], single: [3] }, "supported"],
+  // A terminal that draws a plain single line for 4:2 at a size where one line is two pixels thick: both are two
+  // pixels, so the one line below is not "half again" the same-run single and the row still reads No.
+  [{ target: [3, 4], single: [3, 4] }, "unsupported"],
+] as const)(
+  "double underline reads lines on rows %j with the single reference on %j as %s",
+  ({ target, single }, status) => {
+    const plain = sgrPixelsOf(bandFrame([]), 8)!
+    const singleFrame = sgrPixelsOf(bandFrame(single), 8)!
+    const targetFrame = sgrPixelsOf(bandFrame(target), 8)!
+    expect(
+      underlineDoublePixels({
+        plain,
+        target: targetFrame,
+        unchanged: false,
+        sameAs: () => false,
+        reference: (name) => (name === "single underline" ? singleFrame : null),
+      }).status,
+    ).toBe(status)
+  },
+)
+
+test("only the double underline widens its crop; the other styles keep the old size", () => {
+  expect(underlineCropRowsBelow("sgr.underline.double")).toBe(1)
+  for (const id of [
+    "sgr.underline.single",
+    "sgr.underline.curly",
+    "sgr.underline.dotted",
+    "sgr.underline.dashed",
+    "sgr.bold",
+  ]) {
+    expect(underlineCropRowsBelow(id), id).toBe(0)
+  }
 })

@@ -500,7 +500,27 @@ export const underlineDoublePixels: SgrPixelPredicate = (reading) => {
   if (inverse) return inverse
   const below = linePlacement(target, plain).below
   if (below.length === 2) return { status: "supported", note: "two full-width lines below the glyphs" }
-  if (below.length === 1) return { status: "unsupported", note: "drawn as single underline" }
+  if (below.length === 1) {
+    // Two lines can touch and read as one thicker line (xterm). Compare that thickness with the same-run single
+    // underline before calling it a No (#45557, LIST-C sgr.underline.double).
+    const single = reading.reference("single underline")
+    const singleBelow = single === null ? [] : linePlacement(single, plain).below
+    const singleThick = singleBelow.length === 1 ? singleBelow[0]?.thick : undefined
+    const thick = below[0]?.thick ?? 0
+    if (singleThick === undefined) {
+      return {
+        status: "probe-todo",
+        note: "one line below the glyphs, and the same-run single underline is missing, so its thickness cannot be compared",
+      }
+    }
+    if (thick >= singleThick * 1.5) {
+      return {
+        status: "supported",
+        note: `one ${String(thick)} px line below the glyphs, at least half again the same-run single underline's ${String(singleThick)} px`,
+      }
+    }
+    return { status: "unsupported", note: "drawn as single underline" }
+  }
   return {
     status: "probe-todo",
     note: `no solid lines below the glyphs (${partialBelowGlyphs(target, plain).rows.length} partial rows)`,
@@ -709,6 +729,15 @@ export const hiddenPixels: SgrPixelPredicate = (reading) => {
  * that drew nothing leaves the capture blind — so a broken or blind control never becomes a
  * predicate's evidence.
  */
+/**
+ * Only the double underline can paint a second line just below the cell's own pixel rows; the plain row under the
+ * sample is empty, so one extra row keeps that line inside the compared crop. The single, curly, dotted and dashed
+ * styles keep their old crop size so their retained captures stay comparable (#45557, @cto 3dc332a8).
+ */
+export function underlineCropRowsBelow(id: string): number {
+  return id === "sgr.underline.double" ? 1 : 0
+}
+
 export function attributePixelCapture(
   id: string,
   predicate: SgrPixelPredicate,
@@ -716,6 +745,7 @@ export function attributePixelCapture(
 ): SgrCapture {
   const capture = async (ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult | null> => {
     const sample = fixture.sample
+    const cropRowsBelow = underlineCropRowsBelow(id)
     const phases = [
       { name: "plain", sequence: "", sample },
       { name: "target", sequence: fixture.sequence, sample },
@@ -765,6 +795,7 @@ export function attributePixelCapture(
         )
         return result(run, id, verdict.status, `${id}: ${verdict.note}`)
       },
+      cropRowsBelow,
     )
   }
   return capture
