@@ -409,7 +409,7 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
           const stdout = file.endsWith("PlistBuddy")
             ? args.includes("Print :CFBundleIdentifier")
               ? "com.googlecode.iterm2"
-              : "3.6.11"
+              : "3.7.9"
             : file.endsWith("defaults") && args[0] === "read"
               ? readback
               : ""
@@ -2136,8 +2136,7 @@ test.each([
 // TERMINFO_TARGET_ID and that version the Darwin cwd reader refuses and osc633-p is never decided.
 test.each([
   { app: "ghostty", plist: "1.4.0", cli: undefined, exit: 0, id: "ghostty", version: "1.4.0", error: "" },
-  // 34570: the hosted iTerm2 prompt reader binds to TERMINFO_TARGET_VERSION 3.6.11 (run 44133870892 refused without it).
-  { app: "iterm2", plist: "3.6.11", cli: undefined, exit: 0, id: "iterm2", version: "3.6.11", error: "" },
+  { app: "iterm2", plist: "3.7.9", cli: undefined, exit: 0, id: "iterm2", version: "3.7.9", error: "" },
   // 34870: the hosted Terminal.app cwd reader binds to TERMINFO_TARGET_VERSION 2.15 (run 44385516596 refused without it).
   { app: "terminal-app", plist: "2.15", cli: undefined, exit: 0, id: "terminal-app", version: "2.15", error: "" },
   {
