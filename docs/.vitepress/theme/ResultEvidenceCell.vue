@@ -260,6 +260,11 @@ const showShots = computed(
     !derived.value &&
     (hasObservedPicture.value || Boolean(expectedIllustration.value)),
 )
+const pairPictures = computed(() => ({
+  expected: showShots.value && hasExpectedPicture.value,
+  received: showShots.value && hasObservedPicture.value,
+}))
+const pairHasPicture = computed(() => pairPictures.value.expected || pairPictures.value.received)
 
 const expectedSentence = computed(() =>
   plainExpectedSentence({
@@ -294,6 +299,7 @@ const cardModel = computed(() => {
     parserState: cellTrace.value?.cell.parserState,
     captures: captures.value,
     hasExpectedPicture: hasExpectedPicture.value,
+    hasPicture: pairHasPicture.value,
     joinedFrom: joined.value?.from,
   })
 })
@@ -305,28 +311,12 @@ const cardModel = computed(() => {
 const expectedCapture = computed(() => (cardModel.value.expectedPicture ? undefined : captures.value?.expected))
 const expectedSpecimen = computed(() => cardModel.value.expectedPicture ?? expectedVisual.value)
 
-const pairPictures = computed(() => ({
-  expected: showShots.value && hasExpectedPicture.value,
-  received: showShots.value && hasObservedPicture.value,
-}))
-const pairHasPicture = computed(() => pairPictures.value.expected || pairPictures.value.received)
+const reasonText = computed(() => cardModel.value.topLine ?? cardModel.value.verdict?.text ?? "")
+const receivedWordsShown = computed(() => Boolean(evidenceError.value) || !pairPictures.value.received)
 
-const reasonFromReceived = computed(() => {
-  const { received, verdict } = cardModel.value
-  if (!received?.words || !verdict || evidenceError.value) return false
-  if (verdict.tone === "no") {
-    return (pairHasPicture.value || Boolean(received.code || received.codeMuted)) && !/^[“"]/.test(received.words)
-  }
-  return received.ownSentence === true
-})
-const reasonText = computed(() =>
-  reasonFromReceived.value ? (cardModel.value.received?.words ?? "") : (cardModel.value.verdict?.text ?? ""),
+const expectedColumn = computed(
+  () => pairPictures.value.expected || !pairHasPicture.value || Boolean(cardModel.value.expected.code),
 )
-const receivedWordsShown = computed(
-  () => Boolean(evidenceError.value) || (!reasonFromReceived.value && !pairPictures.value.received),
-)
-
-const expectedColumn = computed(() => pairPictures.value.expected || !pairHasPicture.value || Boolean(cardModel.value.expected.code))
 const pairStacked = computed(() => {
   if (pairHasPicture.value) {
     const wide = (shot: { width: number; height: number } | undefined) =>

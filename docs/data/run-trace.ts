@@ -87,6 +87,10 @@ interface TraceRecord {
   untestableCause?: string
   /** Cropped screen capture images emitted under /api/v3/captures/<sha256>.png (#38269). */
   captures?: TraceCaptures
+  /** True when the run stored that the command left the screen or the app state as it was. */
+  unchanged?: boolean
+  /** True when the run stored an answer the card may not print: bytes that are not text the test sent. */
+  withheldReply?: boolean
   assertions: TraceAssertion[]
 }
 
@@ -952,6 +956,13 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   return "no-readback-surface"
 }
 
+/** True when the stored facts carry a value the card may not print: bytes that are not the test's own text. */
+function storesWithheld(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(storesWithheld)
+  if (value === null || typeof value !== "object") return false
+  return Object.entries(value).some(([key, inner]) => key === "withheld" || storesWithheld(inner))
+}
+
 function traceRecord(
   version: Pick<CurrentSelectedVersion, "runId" | "subject" | "readArtifact" | "readTextArtifact">,
   result: ProbeResult,
@@ -1000,7 +1011,19 @@ function traceRecord(
     ...(parserState !== undefined && { parserState }),
     assertions: assertions.map(({ kind, expected, observed }) => ({ kind, expected, observed })),
   }
-  const sentences = DECIDED.has(result.status) ? evidenceSentences(featureId, evidenceFacts(evidence)) : undefined
+  const facts = DECIDED.has(result.status) ? evidenceFacts(evidence) : undefined
+  const sentences = facts ? evidenceSentences(featureId, facts) : undefined
+  const unchanged =
+    facts === undefined
+      ? undefined
+      : facts.kind === "screen" || facts.kind === "text-readback"
+        ? facts.outcome === "unchanged" || facts.outcome === "ignored"
+        : facts.kind === "pointer"
+          ? facts.unchanged
+          : facts.kind === "app-state" && facts.read === "state"
+            ? facts.target === "unchanged"
+            : undefined
+  const withheldReply = facts === undefined ? undefined : storesWithheld(facts)
   const observedShape = OBSERVED_SHAPES[featureId]
   const traced = assertions.map((assertion, index): TraceAssertion => {
     const published = headless || (observedShape !== undefined && observedShape(assertion.observed))
@@ -1050,6 +1073,8 @@ function traceRecord(
     ...(clipboardRead !== undefined && { clipboardRead }),
     ...(untestableCause !== undefined && { untestableCause }),
     ...(captures && { captures }),
+    ...(unchanged !== undefined && { unchanged }),
+    ...(withheldReply !== undefined && { withheldReply }),
     assertions: traced,
   }
 }

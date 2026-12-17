@@ -94,7 +94,12 @@ export function validateMeasuredCard(model: CardModel, where: string, ctx: Valid
     if (!model.expected?.code) {
       violations.push(`${where}: reply-family Expected must include bytes in the code column`)
     }
-    if (!model.received?.code && model.received?.codeMuted !== "nothing") {
+    if (
+      !model.received?.code &&
+      model.received?.codeMuted !== "nothing" &&
+      model.received?.silent !== true &&
+      model.received?.withheld !== true
+    ) {
       violations.push(
         `${where}: reply-family Received must show bytes (or codeMuted="nothing") in columns, not a spanning sentence`,
       )

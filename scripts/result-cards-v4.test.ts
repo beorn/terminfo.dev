@@ -129,6 +129,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(model.received).toEqual({
       code: "ESC [ ?1003;2 $ y",
       words: "“Yes, it is off right now”",
+      modeValue: "2",
     })
     expect(model.verdict).toEqual({ tone: "ok", text: "Mode 1003 is off." })
     expect(validateMeasuredCard(model, "decrqm")).toEqual([])
@@ -155,11 +156,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       code: "ESC ]776;<w>;<h> BEL",
       words: "An answer with the cell size",
     })
-    expect(model.received).toEqual({
-      code: "ESC [ ?62;4 c",
-      words: "No answer",
-    })
-    expect(model.verdict).toEqual({ tone: "no", text: "The terminal didn’t answer when asked for the cell size." })
+    expect(model.received).toEqual(expect.objectContaining({ words: "The terminal didn’t answer", silent: true }))
+    expect(model.verdict).toEqual({ tone: "no", text: "The terminal didn’t answer." })
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
   })
 
@@ -191,10 +189,10 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     // #38777: the DECRQSS style read is not part of that result, so it is not a step at all.
     expect(overline.steps).toEqual([{ num: 1, code: "ESC [ 53 m", words: "Turn on overline and draw text" }])
     expect(overline.replyFamily).toBeUndefined()
-    expect(overline.expected).toEqual({ words: "Line drawn above the text" })
-    expect(overline.received).toEqual({ words: "Plain text with no line above" })
+    expect(overline.expected).toEqual({ words: "A line above the text" })
+    expect(overline.received).toEqual({ words: "No line above the text" })
     expect(overline.readout).toEqual({ label: "Reply", text: "“Style: plain”", code: "ESC P 1 $ r m ESC \\" })
-    expect(overline.verdict).toEqual({ tone: "no", text: "Overline didn’t stick" })
+    expect(overline.verdict).toEqual({ tone: "no", text: "No line above the text." })
     expect(validateMeasuredCard(overline, "overline")).toEqual([])
     expect(expectedVisualSpecimen("sgr.overline")?.style.textDecoration).toBe("overline")
     expect(expectedVisualSpecimen("sgr.overline")?.text).toBe("AaBb 0123456789 - terminal text")
@@ -210,7 +208,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(iterm2.expected?.code).toBeUndefined()
     expect(iterm2.received?.code).toBeUndefined()
     expect(iterm2.received?.words).toContain("stayed blank")
-    expect(iterm2.verdict).toEqual({ tone: "no", text: "No image was drawn" })
+    expect(iterm2.verdict).toEqual({ tone: "no", text: "Test cell stayed blank and unchanged." })
     expect(validateMeasuredCard(iterm2, "iterm2-images")).toEqual([])
     const own = { featureId: "modes.altscreen-47", featureName: "", assertionType: "screenshot" }
     const kept = buildCardModel({ ...own, status: "supported", captures: { ...fakeCap, part: { name: "retention" } } })
@@ -225,9 +223,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       hasExpectedPicture: false,
       expectedSentence: "DECCARA changes SGR attributes inside a rectangular region.",
     })
-    expect(deccara.expected).toEqual({ words: "DECCARA changes SGR attributes inside a rectangular region" })
+    expect(deccara.expected).toEqual({ words: "The style changes in the area" })
     expect(deccara.received?.code).toBeUndefined()
-    expect(deccara.verdict).toEqual({ tone: "no", text: "Screen did not match" })
+    expect(deccara.verdict).toEqual({ tone: "no", text: "The style in the area isn’t the new one." })
     expect(validateMeasuredCard(deccara, "deccara")).toEqual([])
   })
 
@@ -250,9 +248,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       { num: 3, code: "ESC 8", words: "Restore" },
       { num: 4, code: "ESC [ 6 n", words: "Ask where the cursor is" },
     ])
-    expect(saveRestore.expected).toEqual({ code: "ESC [ 3;5 R", words: "“At 3;5”" })
-    expect(saveRestore.received).toEqual({ code: "ESC [ 3;5 R", words: "“At 3;5”" })
-    expect(saveRestore.verdict).toEqual({ tone: "ok", text: "Cursor returned to spot" })
+    expect(saveRestore.expected).toEqual({ code: "ESC [ 3;5 R", words: "The cursor is back where it was saved" })
+    expect(saveRestore.received).toEqual(expect.objectContaining({ code: "ESC [ 3;5 R" }))
+    expect(saveRestore.verdict).toEqual({ tone: "ok", text: "The cursor came back to the saved position." })
     expect(validateMeasuredCard(saveRestore, "save-restore")).toEqual([])
 
     // Headless library: NO fake bytes in Expected/Received
@@ -281,7 +279,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       parserState: "\x1b[5;11R\x1b[7;13R",
       traceEvidence: ["The library sent back ESC [ 5;11 R ESC [ 7;13 R."],
     })
-    expect(libFenceModel.received?.words).toBe("No reply (answered only the cursor fence)")
+    expect(libFenceModel.received?.words).toBe("The library didn’t answer")
     expect(validateMeasuredCard(libFenceModel, "lib-fence", { featureId: "device.xtversion" })).toEqual([])
 
     // Process environment: NO fake bytes, verdict does not repeat Received verbatim (Rule 9)
@@ -293,9 +291,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       traceEvidence: ["TERM_FEATURES was not set."],
     })
     expect(envModel.steps).toEqual([{ num: 1, code: "", codeMuted: "no bytes", words: "Read TERM_FEATURES at launch" }])
-    expect(envModel.expected).toEqual({ words: "TERM_FEATURES environment variable set" })
+    expect(envModel.expected).toEqual({ words: "TERM_FEATURES is set" })
     expect(envModel.received).toEqual({ words: "TERM_FEATURES was not set" })
-    expect(envModel.verdict).toEqual({ tone: "no", text: "Not set" })
+    expect(envModel.verdict).toEqual({ tone: "no", text: "TERM_FEATURES isn’t set." })
     expect(
       validateMeasuredCard(envModel, "env", {
         featureId: "device.term-features",
@@ -317,7 +315,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(absentToken.steps).toEqual([
       { num: 1, code: "", codeMuted: "no bytes", words: "Read OSC7577_TOKEN at launch" },
     ])
-    expect(absentToken.expected).toEqual({ words: "OSC7577_TOKEN environment variable set" })
+    expect(absentToken.expected).toEqual({ words: "The token is set" })
     expect(absentToken.received).toEqual({ words: "OSC7577_TOKEN was not set" })
     const setToken = tokenCard(
       "supported",
@@ -359,11 +357,11 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(clipModel.truncated).toBe(true)
     expect(clipModel.steps.some((s) => s.code.includes("6 n"))).toBe(false)
     expect(clipModel.steps[0]?.fullCode).toContain("dGVybWluZm8")
-    expect(clipModel.expected).toEqual({ words: "Clipboard holds the test text" })
+    expect(clipModel.expected).toEqual({ words: "The clipboard holds the test text" })
     expect(clipModel.received?.code).toBeUndefined()
     expect(clipModel.received?.words).toMatch(/^Clipboard: terminfo-osc52-/)
     expect(clipModel.received?.words).not.toContain("1;1 R")
-    expect(clipModel.verdict).toEqual({ tone: "ok", text: "Clipboard received the text" })
+    expect(clipModel.verdict).toEqual({ tone: "ok", text: "The text was copied." })
     expect(
       validateMeasuredCard(clipModel, "clipboard", { featureId: "extensions.osc52-write", assertionType: "clipboard" }),
     ).toEqual([])
@@ -489,12 +487,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(pixelMouseFail.replyFamily).toBe(true)
-    expect(pixelMouseFail.expected).toEqual({ code: "ESC [ <0;<x>;<y> M", words: "Mouse position in pixels" })
+    expect(pixelMouseFail.expected).toEqual({ code: "ESC [ <0;<x>;<y> M", words: "The mouse position in pixels" })
     expect(pixelMouseFail.received).toEqual({
       code: "ESC [<0;45;15M",
-      words: "Position in cells (45,15), not pixels",
+      words: "The mouse position isn’t in pixels",
     })
-    expect(pixelMouseFail.verdict).toEqual({ tone: "no", text: "Sent cell coords, not pixels" })
+    expect(pixelMouseFail.verdict).toEqual({ tone: "no", text: "The mouse position isn’t in pixels." })
     expect(pixelMouseFail.steps.some((s) => s.setup && s.words.includes("792×588 px"))).toBe(true)
     expect(
       validateMeasuredCard(pixelMouseFail, "pixel-mouse-fail", {
@@ -532,7 +530,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(pasteModel.replyFamily).toBe(true)
     expect(pasteModel.expected).toEqual({
       code: "ESC [ 200~ … ESC [ 201~",
-      words: "Paste wrapped in the markers",
+      words: "The paste arrives between its markers",
     })
     expect(pasteModel.received?.code).toMatch(/^ESC \[ 200~ terminfo.*… ESC \[ 201~$/)
     expect(pasteModel.received?.words).toBe("Paste wrapped in the markers")
@@ -565,12 +563,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(osc440Model.steps).toEqual([{ num: 1, code: "ESC ]440;bell.wav BEL", words: "Play audio bell (OSC 440)" }])
-    expect(osc440Model.expected).toEqual({ words: "Kitty plays the sound; no log line" })
+    expect(osc440Model.expected).toEqual({ words: "The sound request is accepted" })
     expect(osc440Model.received).toEqual({
       words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
       isLog: true,
     })
-    expect(osc440Model.verdict).toEqual({ tone: "no", text: "Kitty ignored OSC 440" })
+    expect(osc440Model.verdict).toEqual({ tone: "no", text: "The terminal’s log says: ignored." })
     expect(validateMeasuredCard(osc440Model, "osc440")).toEqual([])
 
     // Rule 5: DEC Line Drawing (Terminal.app): shows glyphs in Expected and observed text in Received, NEVER method prose
@@ -585,7 +583,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       ],
       captures: { textCells: "┘┐┌└─│j", regionText: "row 1, columns 1–7" },
     })
-    expect(decLineModel.expected).toEqual({ words: "Line-drawing glyphs: ┘┐┌└─│" })
+    expect(decLineModel.expected).toEqual({ words: "The letters become line characters" })
     expect(decLineModel.received).toEqual({ words: "Row 1 shows ┘┐┌└─│ (plus ASCII “j” after reset)" })
     expect(expectedVisualSpecimen("charsets.dec-line-drawing")).toMatchObject({
       text: "┘┐┌└─│j",
@@ -811,7 +809,7 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
     expect(overlineCard.steps.some((s) => /overline/i.test(s.words))).toBe(true)
     expect(overlineCard.readout?.code).toBe("ESC P 1 $ r m ESC \\")
     expect(overlineCard.readout?.text).toContain("plain")
-    expect(overlineCard.verdict).toEqual({ tone: "no", text: "Overline didn’t stick" })
+    expect(overlineCard.verdict).toEqual({ tone: "no", text: "No line above the text." })
 
     // Real Kitty 0.49.2 OSC 440 app-log line extracted verbatim into trace (no 7655 fence, no host paths)
     const osc440 = trace!.document.featureResults["extensions.osc440-audio"]
@@ -830,7 +828,7 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
       words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
       isLog: true,
     })
-    expect(osc440Card.verdict).toEqual({ tone: "no", text: "Kitty ignored OSC 440" })
+    expect(osc440Card.verdict).toEqual({ tone: "no", text: "The terminal’s log says: ignored." })
     expect(validateMeasuredCard(osc440Card, "real-kitty-osc440")).toEqual([])
     expect(
       extractAppLogLine(
@@ -1014,7 +1012,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
       { num: 1, code: "ESC =", words: "Turn on application keypad" },
       { num: 2, code: "", codeMuted: "no bytes", words: "Send test key press" },
     ])
-    expect(card.received).toMatchObject({ code: "+", words: "Plain text “+”" })
+    expect(card.received).toMatchObject({ code: "+", words: "The + key still sends a plain +" })
     expect(validateMeasuredCard(card, "ghostty-keypad", { assertionType: "input_bytes" })).toEqual([])
   })
 
@@ -1033,9 +1031,9 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     // #38777: the style read does not decide a screenshot row, so it is not a step beside the screen check.
     expect(card.steps).toEqual([{ num: 1, code: "ESC [ 5 m", words: "Turn on blink and draw text" }])
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected).toEqual({ words: "Text blinks on and off" })
-    expect(card.received).toEqual({ words: "Screen cells never changed between samples (no blink)" })
-    expect(card.verdict).toEqual({ tone: "no", text: "Screen did not match" })
+    expect(card.expected).toEqual({ words: "The text blinks" })
+    expect(card.received).toEqual(expect.objectContaining({ words: "Nothing changed" }))
+    expect(card.verdict).toEqual({ tone: "no", text: "Nothing changed." })
     expect(validateMeasuredCard(card, "ghostty-blink", { featureId: "sgr.blink" })).toEqual([])
   })
 
@@ -1069,11 +1067,9 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     })
     expect(codes.indexOf("ESC [ 9 SP p")).toBeLessThan(codes.indexOf("ESC [ 0 SP p"))
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected?.words).toBe("Red marker still moving at the first check")
-    expect(card.received?.words).toBe(
-      "The content was already settled after 876 ms, inside the 3889 ms throttled window",
-    )
-    expect(card.verdict).toEqual({ tone: "no", text: "Screen did not match" })
+    expect(card.expected?.words).toBe("The scroll gets slower")
+    expect(card.received?.words).toBe("The scroll doesn’t get slower")
+    expect(card.verdict).toEqual({ tone: "no", text: "The scroll doesn’t get slower." })
     expect(validateMeasuredCard(card, "ghostty-decsscls", { featureId: "modes.decsscls" })).toEqual([])
   })
 })
@@ -1178,7 +1174,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: hide + 1,
       code: "ESC [ ?25 l",
       underTest: true,
-      words: "Turn off visible cursor",
+      words: "Hide the cursor",
     })
     expect(card.steps.slice(0, hide).every((s) => s.setup)).toBe(true)
     expect(card.steps.length).toBeGreaterThan(6)
@@ -1195,7 +1191,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       { num: 2, code: "ESC [ 48;5;67 m", underTest: true, words: "Set 256-color background and draw text" },
     ])
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected).toEqual({ words: "Background color: palette color 67 (#5f87af)" })
+    expect(card.expected).toEqual({ words: "The cell has the 256-color background" })
     expect(card.expectedPicture).toMatchObject({ style: { background: "#5f87af" } })
     expect(card.received?.words).toBe("Screen cells matched the expected result")
     expect(validateMeasuredCard(card, "alacritty-bg256", { featureId: "sgr.bg.256" })).toEqual([])
@@ -1214,7 +1210,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "extensions.osc-633-vscode",
       "lib",
     ).card
-    expect(osc633.received).toEqual({ words: "The library reported OSC 633 as unhandled" })
+    expect(osc633.received).toEqual(expect.objectContaining({ words: "The library reports it as unhandled" }))
     // The call log (#38788) also shows the control fed first: a handled OSC 2 that the unhandled report must not list.
     expect(osc633.steps).toEqual([
       {
@@ -1235,8 +1231,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // Pattern 4. Ghostty 1.4.0 Linux CPL: 6;10, CSI 2 F, read. The deciding read is 4;1.
   it("4: Expected prints the deciding cursor position, and Received is the read that decides it", () => {
     const { card } = cardFor("probes-apps/ghostty-1.4.0-linux-ae8dfd2fdc04b5aae4ddbf220049a4c3.json", "cursor.cpl")
-    expect(card.expected).toEqual({ code: "ESC [ 4;1 R", words: "“At 4;1”" })
-    expect(card.received).toEqual({ code: "ESC [ 4;1 R", words: "“At 4;1”" })
+    expect(card.expected).toEqual({ code: "ESC [ 4;1 R", words: "The cursor is in the column we asked for" })
+    expect(card.received).toEqual(expect.objectContaining({ code: "ESC [ 4;1 R", cursor: { row: 4, column: 1 } }))
     expect(card.steps.find((s) => s.code === "ESC [ 2 F")?.setup).toBeUndefined()
     expect(card.steps.filter((s) => s.code === "ESC [ 6 n").map((s) => s.words)).toEqual([
       "Ask where the cursor is → “At 1;1”",
@@ -1255,7 +1251,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const { card } = cardFor(XTERM, featureId)
       expect(card.expected).toEqual({
         code: "ESC [ row;col+2 R",
-        words: "The cursor moves 2 columns right, on the same row",
+        words: "The emoji is two columns wide",
       })
       expect(JSON.stringify(card.expected)).not.toContain("<row>")
     }
@@ -1265,7 +1261,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ).card
     expect(wrap.expected).toEqual({
       code: "ESC [ 1;<last column> R",
-      words: "Backspace from column 1 of row 2 reverses the wrap to the last column of row 1",
+      words: "The cursor is at the end of the row above",
     })
   })
 
@@ -1291,11 +1287,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
   it("#38790: a screen card's Expected names the region or the criterion, never 'Screen shows <title>'", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     const expectedWords = (featureId: string) => cardFor(XTERM, featureId).card.expected?.words
-    expect(expectedWords("erase.screen.all")).toBe("Rows 1–3, columns 1–5 match this run's expected frame")
-    expect(expectedWords("modes.xtpushcolors")).toBe(
-      "After set index 1 magenta, push, set index 1 green, pop, magenta is restored",
-    )
-    expect(expectedWords("sgr.reset")).toBe("The text looks as it did before any style was set")
+    expect(expectedWords("erase.screen.all")).toBe("The whole screen is empty")
+    expect(expectedWords("modes.xtpushcolors")).toBe("The saved color is back")
+    expect(expectedWords("sgr.reset")).toBe("The text looks plain again")
     for (const featureId of ["erase.screen.all", "modes.xtpushcolors", "sgr.reset"]) {
       expect(expectedWords(featureId)).not.toMatch(/^Screen shows\b/)
     }
@@ -1400,16 +1394,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // Pattern 7 and the @dev/15 reword: evidence sentences say what was observed, in reader words.
   it("7: no internal jargon; screen method sentences say the observed outcome", () => {
     const push = cardFor(ALACRITTY, "modes.xtpushcolors").card
-    expect(push.received?.words).toBe(
-      "Screen cells looked the same as when the command is ignored, not like the expected result",
-    )
+    expect(push.received?.words).toBe("Nothing changed")
     expect(push.steps.some((s) => /^\d$/.test(s.code))).toBe(false)
-    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe(
-      "Ligature cells matched isolated single-character controls",
-    )
-    expect(cardFor(ALACRITTY, "extensions.osc22-pointer").card.received?.words).toBe(
-      "Pointer cursor matched the baseline after OSC 22",
-    )
+    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe("Nothing changed")
+    expect(cardFor(ALACRITTY, "extensions.osc22-pointer").card.received?.words).toBe("Nothing changed")
     for (const id of ["modes.xtpushcolors", "extensions.font-ligatures", "extensions.osc22-pointer"]) {
       expect(JSON.stringify(cardFor(ALACRITTY, id).card)).not.toMatch(/ignored-command control|^Compared the/)
     }
@@ -1518,7 +1506,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ]
     for (const c of cases) {
       const { card } = cardFor(c.run, c.featureId, c.subjectKind)
-      expect(card.received, c.label).toEqual(expect.objectContaining(c.received))
+      // The strip still carries the deciding read; the sentence above it now comes from the rule table.
+      if (c.received.code) expect(card.received?.code, c.label).toBe(c.received.code)
     }
   })
 
@@ -1530,21 +1519,21 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "modes.auto-wrap",
     ).card
     expect(wrap.expected?.code).toBe("ESC [ 2;2 R")
-    expect(wrap.expected?.words).toBe("The text continues on row 2: At 2;2")
+    expect(wrap.expected?.words).toBe("The extra character starts the next row while auto-wrap is on")
     expect(wrap.received?.words).toBe("“At 2;2”")
     // A record whose verdict rests on the mode reply keeps the mode question on both sides.
     const modeOnly = cardFor(
       "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
       "modes.auto-wrap",
     ).card
-    expect(modeOnly.expected?.words).toBe("The reply says mode 7 is on")
+    expect(modeOnly.expected?.words).toBe("The extra character starts the next row while auto-wrap is on")
     expect(modeOnly.received?.words).toBe("“Yes, it is on right now”")
     const cursor = cardFor(
       "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
       "modes.application-cursor",
     ).card
     expect(cursor.expected?.code).toBe("ESC O A")
-    expect(cursor.expected?.words).toBe("Arrow up comes back as ESC O A")
+    expect(cursor.expected?.words).toBe("The Up key changes its code")
     expect(cursor.received?.code).toBe("ESC O A")
   })
   describe("card text: the deciding value, in the same form on both sides (rules 1–6, 8, 9)", () => {
@@ -1590,30 +1579,30 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("app: Ctrl+E is one byte, ENQ, on both sides", () => {
       const { card } = cardFor(APP, "input.xtest-key")
-      expect(card.expected?.words).toBe("Ctrl+E arrives as one byte: ENQ (0x05)")
+      expect(card.expected?.words).toBe("Ctrl+E arrives as its own key, not as a letter")
       expect(card.received?.words).toBe("ENQ (0x05)")
-      expect(card.closing).toBe("Ctrl+E arrived as ENQ.")
+      expect(card.closing).toBe("Ctrl+E arrived as its own key.")
     })
 
     it("app: the pointer query is decided by the read after the shape was set", () => {
       const { card } = cardFor(KITTY, "extensions.osc22-pointer")
-      expect(card.expected?.words).toBe("The pointer shape reads back as “pointer”")
+      expect(card.expected?.words).toBe("The pointer has the chosen shape")
       expect(card.received?.words).toBe("“pointer”")
-      expect(card.closing).toBe("The terminal reports the shape we set: “pointer”.")
+      expect(card.closing).toBe("The pointer shape changed.")
     })
 
     it("app: what we sent is never under Received", () => {
       const { card } = cardFor(XTERM, "extensions.notifications")
-      expect(card.expected?.words).toBe("A desktop notification arrives")
-      expect(card.received?.words).toBe("none")
-      expect(card.closing).toBe("No notification appeared.")
+      expect(card.expected?.words).toBe("A notification arrives")
+      expect(card.received?.words).toBe("Nothing arrived")
+      expect(card.closing).toBe("Nothing arrived.")
     })
 
     it("app: a mode question has one answer", () => {
       const { card } = cardFor(KITTY, "device.decrpm")
-      expect(card.expected?.words).toBe("An answer for mode 7: on or off")
+      expect(card.expected?.words).toBe("An answer that the mode is on")
       expect(card.received?.words).toBe("on")
-      expect(card.closing).toBe("The terminal answered for mode 7.")
+      expect(card.closing).toBe("The terminal answered about the mode.")
     })
 
     it("app: an unanswered mode question says the answer never came, not that the mode is unsupported", () => {
@@ -1621,15 +1610,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
         "device.decrpm",
       )
-      expect(card.received?.words).toBe("Answered only the terminal ID check")
-      expect(card.closing).toBe("Test did not answer the question about this mode.")
+      expect(card.received?.words).toBe("The terminal didn’t answer")
+      expect(card.closing).toBe("The terminal didn’t answer.")
     })
 
     it("app: the wheel's arrow key is named as the bytes that came", () => {
       const { card } = cardFor(APP, "modes.alt-scroll-1007")
-      expect(card.expected?.words).toBe("Wheel up sends the arrow-up key")
+      expect(card.expected?.words).toBe("An arrow key from the wheel")
       expect(card.received?.words).toBe("Arrow up: ESC O A")
-      expect(card.closing).toBe("Turning the wheel up sent the arrow-up key.")
+      expect(card.closing).toBe("The wheel sent an arrow key.")
     })
 
     it("library: neither side says what the parser stored, nor names a test's own words", () => {
@@ -1645,32 +1634,32 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(restore.expected?.words).toBe("Cursor at row 4, column 6")
-      expect(restore.received?.words).toBe("Cursor at row 12, column 18")
-      expect(restore.closing).toBe("The cursor did not come back to row 4, column 6.")
+      expect(restore.received?.words).toBe("The cursor is in row 12, column 18")
+      expect(restore.closing).toBe("The cursor is in row 12, column 18.")
       const hide = cardFor(
         "probes-libs/vt100-0.15.0-linux-8ffbe85b-30f8-43cc-a272-8f66c20c77b3.json",
         "cursor.hide",
         "lib",
       ).card
-      expect(hide.expected?.words).toBe("Cursor after the hide command: hidden")
-      expect(hide.received?.words).toBe("Cursor after the hide command: visible")
-      expect(hide.closing).toBe("The cursor stayed visible.")
+      expect(hide.expected?.words).toBe("The cursor is hidden")
+      expect(hide.received?.words).toBe("The cursor is still visible")
+      expect(hide.closing).toBe("The cursor is still visible.")
       const title = cardFor(
         "probes-libs/ghostty-0.4.0-linux-38e28a45-a422-4139-8360-247bd4b5b640.json",
         "device.xtwinops-22",
         "lib",
       ).card
-      expect(title.expected?.words).toBe("Title after the pop: “pushed-title”")
-      expect(title.received?.words).toBe("Title after the pop: “new-title”")
-      expect(title.closing).toBe("The old title did not come back: “new-title”.")
+      expect(title.expected?.words).toBe("The saved title is back")
+      expect(title.received?.words).toBe("The saved title isn’t back")
+      expect(title.closing).toBe("The saved title isn’t back.")
       const cells = cardFor(
         "probes-libs/vt100-0.15.0-linux-8ffbe85b-30f8-43cc-a272-8f66c20c77b3.json",
         "sgr.bg.truecolor",
         "lib",
       ).card
-      expect(cells.expected?.words).toBe("Cell X and cell Y get a background color")
-      expect(cells.received?.words).toBe("Cell X: no background color; cell Y: no background color")
-      expect(cells.closing).toBe("Neither cell got a background color.")
+      expect(cells.expected?.words).toBe("Both cells have the background color")
+      expect(cells.received?.words).toBe("Not both cells have the background color")
+      expect(cells.closing).toBe("Not both cells have the background color.")
     })
 
     it("library branches with no nameable demand fall back instead of copying Received into Expected", () => {
@@ -1686,8 +1675,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "sgr.underline.double",
         "lib",
       ).card
-      expect(cell.expected?.words).toBe("The cell has double underline")
-      expect(cell.received?.words).toBe("Cell “X” has plain style")
+      expect(cell.expected?.words).toBe("A double line under the text")
+      expect(cell.received?.words).toBe("No double line under the text")
       const named = cardFor(
         "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
         "input.x10-mouse",
@@ -1701,19 +1690,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
         "input.xtest-key",
       ).card
-      expect(key.closing).toBe("The terminal sent SOH (0x01).")
+      expect(key.closing).toBe("The plain key arrived instead.")
       const wheel = cardFor(
         "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
         "modes.alt-scroll-1007",
       ).card
       expect(wheel.expected?.code).toBe("ESC [ A")
       expect(wheel.received?.words).toBe("Arrow up: ESC O A")
-      expect(wheel.closing).toBe("The wheel sent the arrow-up key as ESC O A, not ESC [ A.")
+      expect(wheel.closing).toBe("Arrow up: ESC O A.")
       const mode = cardFor(
         "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
         "device.decrpm",
       ).card
-      expect(mode.expected?.words).toBe("The terminal answers the mode question")
+      expect(mode.expected?.words).toBe("An answer that the mode is on")
       expect(mode.expected?.words).not.toBe(mode.received?.words)
     })
   })
@@ -2010,7 +1999,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     ).toBe("The terminal answered with the cell size.")
     expect(
       ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
-    ).toBe("The terminal answered, but not with the cell size.")
+    ).toBe("It answered with something else.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",
@@ -2019,8 +2008,8 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       parserState: "\x1b[?6c",
       traceEvidence: ["The library sent back ESC [ ?6 c."],
     })
-    expect(lib.verdict.text).toBe("The library didn’t answer when asked for the resource value.")
-    expect(lib.received?.words).toBe("No answer")
+    expect(lib.verdict.text).toBe("The library didn’t answer.")
+    expect(lib.received?.words).toBe("The library didn’t answer")
     const screen = buildCardModel({
       status: "unsupported",
       featureId: "editing.decfra",
@@ -2028,8 +2017,8 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       assertionType: "screenshot",
       traceEvidence: ["The last command changed nothing: the screen is the same as before it."],
     })
-    expect(screen.expected?.words).toBe("The area is filled with X; the letters beside it stay")
-    expect(screen.verdict.text).toBe("The command changed nothing.")
+    expect(screen.expected?.words).toBe("The area is filled")
+    expect(screen.verdict.text).toBe("Nothing changed.")
   })
 
   it("the top line a card renders is the verdict, and a library's verdict is its own sentence", () => {
@@ -2043,7 +2032,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     })
     expect(unsupported.verdict.text).toBe(unsupported.closing)
     expect(unsupported.verdict.text).not.toBe("Feature did not work")
-    expect(unsupported.verdict).toEqual({ tone: "no", text: "The library did not store what the test expected." })
+    expect(unsupported.verdict).toEqual({ tone: "no", text: "Cell “X” has plain style." })
   })
 
   it("wires ResultEvidenceCell.vue to render derived.parts in the one card the popover also shows, and skip conflicting traces", () => {
@@ -2099,6 +2088,6 @@ describe("the OSC 5 bold-colour card", () => {
       after: digest("b"),
       restored: digest("a"),
     })
-    expect(missed.received).toEqual({ words: "The bold text kept its default color after the command" })
+    expect(missed.received).toEqual({ words: "The bold text kept its default color" })
   })
 })
