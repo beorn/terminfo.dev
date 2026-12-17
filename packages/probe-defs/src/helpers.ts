@@ -190,6 +190,14 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/vterm/src/index.ts": "cb5719799dcdd5ae24e6fcf0dcad9965035ce54c",
     "packages/vterm/src/backend.ts": "57f73e60c2a52c16147a6000b7c823be66afbd95",
   },
+  // #45557, read at Termless 0.15.1 (backend e1bbe2ea): getCwd, getNotifications and getOsc777Payloads are filled
+  // only by the parser.registerOscHandler(7/9/777) callbacks this adapter registers; xterm.js keeps no such store,
+  // so those rows stay "passed to the app". OSC 10/11/12 instead arrive on xterm.js's own typed onColor events and
+  // already grade from the report request's answer. index.ts is the audited 550e1011.
+  xtermjsR0151: {
+    "packages/xtermjs/src/index.ts": "550e10110ec2baaf326d2958319b03ee8208feba",
+    "packages/xtermjs/src/backend.ts": "e1bbe2ea971368fff2f977eccc216f2f1e75f356",
+  },
   // #38825: the adapter records vterm.js's onClipboardWrite as the OSC 52 write witness; nothing else changed.
   vtermClipboardWrites: {
     "packages/vterm/src/index.ts": "cb5719799dcdd5ae24e6fcf0dcad9965035ce54c",
