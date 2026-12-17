@@ -1513,23 +1513,23 @@ it("refuses a structural terminal owner even with the same claimed capture ID", 
 
 it("allows query-only DECRPM and refuses callbacks requiring disposable ownership", async () => {
   const writes: string[] = []
+  const ownedRows = ["modes.color-scheme-reporting", "cursor.move.absolute", "device.xtwinops-20", "extensions.osc99-kitty-notify"]
   process.stdout.write = ((text: string) => {
     writes.push(text)
     if (text === "\x1b[?7$p\x1b[c") process.stdin.emit("data", Buffer.from("\x1b[?7;2$y"))
     return true
   }) as typeof process.stdout.write
   const batch = await runProbeBatch({
-    ids: ["device.decrpm", "modes.color-scheme-reporting", "cursor.move.absolute", "device.xtwinops-20"],
+    ids: ["device.decrpm", ...ownedRows],
   })
   expect(writes).toEqual(["\x1b[?7$p\x1b[c"])
   const retained = batch.rawReplies["device.decrpm.callLog"]
-  expect(retained).toBeDefined()
   expect(JSON.stringify(readCallLog(JSON.parse(retained!)))).toBe(retained)
   expect(batch.observations.find((item) => item.featureId === "device.decrpm")).toMatchObject({
     outcome: "supported",
     assertionType: "query_reply",
   })
-  for (const id of ["modes.color-scheme-reporting", "cursor.move.absolute", "device.xtwinops-20"]) {
+  for (const id of ownedRows) {
     expect(batch.results.find((item) => item.featureId === id)).toMatchObject({ status: "probe-todo" })
     expect(JSON.parse(batch.rawReplies[id]!)).toMatchObject({ writes: [], queries: [], events: [] })
   }

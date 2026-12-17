@@ -10204,33 +10204,31 @@ const extensionDefinitions: ProbeDefinition[] = [
 
   // Query capabilities first; the owned desktop observer can measure delivery when the query is silent.
   {
-    ...queryOnly(
-      probe(
-        "extensions.osc99-kitty-notify",
-        (ctx) => {
-          const id = ctx.randomUUID()
-          const sequence = `\x1b]99;i=${id}:p=?;\x1b\\`
-          const pattern = new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
-          if (ctx.queryWithSentinelOutcome) {
-            return notificationQueryResult(ctx.queryWithSentinelOutcome(sequence, pattern), id)
-          }
-          const raw = ctx.feedCapture(sequence)
-          return notificationQueryResult(rawQueryOutcome(raw, raw.match(pattern)), id, true)
-        },
-        async (ctx) => {
-          const id = sourceRandomUUID(ctx)
-          const reply = await ctx.queryWithSentinelOutcome(
-            `\x1b]99;i=${id}:p=?;\x1b\\`,
-            new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
-          )
-          if (reply.match) return notificationQueryResult(reply, id)
-          if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
-          return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
-            reply: reply.raw,
-          })
-        },
-        "query_reply",
-      ),
+    ...probe(
+      "extensions.osc99-kitty-notify",
+      (ctx) => {
+        const id = ctx.randomUUID()
+        const sequence = `\x1b]99;i=${id}:p=?;\x1b\\`
+        const pattern = new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
+        if (ctx.queryWithSentinelOutcome) {
+          return notificationQueryResult(ctx.queryWithSentinelOutcome(sequence, pattern), id)
+        }
+        const raw = ctx.feedCapture(sequence)
+        return notificationQueryResult(rawQueryOutcome(raw, raw.match(pattern)), id, true)
+      },
+      async (ctx) => {
+        const id = sourceRandomUUID(ctx)
+        const reply = await ctx.queryWithSentinelOutcome(
+          `\x1b]99;i=${id}:p=?;\x1b\\`,
+          new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
+        )
+        if (reply.match) return notificationQueryResult(reply, id)
+        if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
+        return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
+          reply: reply.raw,
+        })
+      },
+      "query_reply",
     ),
     libAssertionType: "query_reply",
   },
