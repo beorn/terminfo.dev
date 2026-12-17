@@ -31,7 +31,7 @@ import {
 } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
-function retainCursorStyleReply(result: ProbeCallbackResult, reply: string): ProbeCallbackResult {
+function appendNote(result: ProbeCallbackResult, reply: string): ProbeCallbackResult {
   const note = (prior?: string) => (prior ? `${prior}; ${reply}` : reply)
   if (result.observation) {
     return {
@@ -542,7 +542,7 @@ export const cursorProbes: ProbeDefinition[] = [
         }
         try {
           const focusRefusal = await focusWithPlainKeyReadback(ctx)
-          if (focusRefusal) return retainCursorStyleReply(focusRefusal, reply)
+          if (focusRefusal) return appendNote(focusRefusal, reply)
           const measured = ctx.captureGeometry ?? (await queryPixelGeometry(ctx))
           if ("missing" in measured) {
             return replyFailure(`Cursor shape cannot locate its pixels: ${measured.missing}; ${reply}`)
@@ -566,7 +566,7 @@ export const cursorProbes: ProbeDefinition[] = [
             () => capture("Steady block stability first"),
             () => capture("Steady block stability second"),
           )
-          if (pair.refusal) return retainCursorStyleReply(pair.refusal, reply)
+          if (pair.refusal) return appendNote(pair.refusal, reply)
           const block = pair.second
           ctx.write("\x1b[6 q")
           const bar = await capture("Steady bar cursor", "target")
@@ -600,7 +600,7 @@ export const cursorProbes: ProbeDefinition[] = [
             frames,
             screenshotRef: bar.frame.ref,
           })
-          if (cropRefusal) return retainCursorStyleReply(cropRefusal, reply)
+          if (cropRefusal) return appendNote(cropRefusal, reply)
           const status =
             madeUp.regionDigest !== block.regionDigest
               ? "probe-invalid"
@@ -1225,21 +1225,30 @@ export const cursorProbes: ProbeDefinition[] = [
             alternatives: [
               {
                 label: "the X is in the first column of the last row, not the last column",
-                writes: `\x1b[${targetRow};1HX${park}`,
+                writes: `\x1b[${targetRow};1HX`,
               },
             ],
             cursorAfterEdit: true,
             sentinel: { row: 1, col: 1 },
             cursorRow: 2,
             seed: clear + park,
-            edit: `\x1b[${targetRow};${targetCol}HX${park}`,
+            // No park after the X: the readback parks each step, and the cursor read after the edit
+            // must land on the glyph it painted, not on this probe's own park.
+            edit: `\x1b[${targetRow};${targetCol}HX`,
             expected: `${clear}\x1b[${rows};${cols}HX${park}`,
             minRows: rows,
             minCols: cols,
             timeoutMs: 5000,
             pollMs: 250,
           })
-          if (painted) return painted
+          if (painted) {
+            // The position reply and the painted cell answer different questions: a terminal can
+            // report the corner and still paint the first column, so both travel with the verdict.
+            return appendNote(
+              painted,
+              `the position reply after the same CUP read ${String(final.row)};${String(final.col)}`,
+            )
+          }
         }
         return notTestedResult(
           "The position reply reached the corner, but the run could not read a character written there",
