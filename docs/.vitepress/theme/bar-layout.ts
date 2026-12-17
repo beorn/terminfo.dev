@@ -93,13 +93,10 @@ export function detailPaneSide(input: {
   return "right"
 }
 
-/** The cascading result pane's tallest frame; a shorter viewport lowers it (#38757). */
-export const DETAIL_PANE_MAX_HEIGHT = 560
-
 /**
  * Vertical placement of the cascading result pane, in px from the hover card's top (#37631, #38757). The pane opens
  * beside the hovered row and moves up only as far as its whole frame needs to fit the viewport; it is never taller
- * than the viewport allows, so a longer card scrolls inside it instead of painting past its frame. The seam arrow
+ * than the viewport less its margins, so a longer card scrolls inside it instead of painting past its frame. The seam arrow
  * keeps pointing at the row's centre. `paneHeight` is the pane's rendered height (0 before it renders).
  */
 export function detailPanePlacement(input: {
@@ -112,11 +109,7 @@ export function detailPanePlacement(input: {
   readonly margin?: number
 }): { top: number; notchTop: number; maxHeight: number } {
   const margin = input.margin ?? 12
-  const maxHeight = Math.min(
-    DETAIL_PANE_MAX_HEIGHT,
-    Math.round(input.viewportHeight * 0.74),
-    input.viewportHeight - 2 * margin,
-  )
+  const maxHeight = input.viewportHeight - 2 * margin
   const height = Math.min(input.paneHeight || maxHeight, maxHeight)
   const rowOffset = input.rowTop - input.popTop
   const besideRow = Math.max(0, Math.min(rowOffset - 10, Math.max(0, input.popHeight - 160)))

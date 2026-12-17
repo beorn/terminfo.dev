@@ -15,7 +15,6 @@ import { publicResultFor } from "../../data/release-scope.ts"
 import { data } from "../../data/probes.data"
 import {
   clearActivePopover,
-  DETAIL_PANE_MAX_HEIGHT,
   detailPanePlacement,
   detailPaneSide,
   featureAnchorId,
@@ -88,7 +87,7 @@ const activeFeatureId = ref<string | null>(null)
 const paneSide = ref<DetailPaneSide>("right")
 const detailTop = ref(0)
 const detailNotchTop = ref(24)
-const detailMaxHeight = ref(DETAIL_PANE_MAX_HEIGHT)
+const detailMaxHeight = ref<number>()
 /** The hovered row the pane sits beside, kept so a pane that grows (evidence loading) is placed again. */
 let detailRow: HTMLElement | null = null
 const current = computed(() => RESULT_CATEGORIES.find((category) => category.id === tab.value) ?? RESULT_CATEGORIES[0]!)
@@ -508,6 +507,8 @@ onBeforeUnmount(close)
                   :subject-name="label"
                   :version="version"
                   :cell="publicResultFor(version, item.id)"
+                  :title-href="item.href"
+                  @title="onSelectItem(item, $event)"
                 />
               </div>
             </template>
@@ -524,7 +525,7 @@ onBeforeUnmount(close)
           :style="{
             top: `${detailTop}px`,
             '--detail-notch-top': `${detailNotchTop}px`,
-            '--detail-max-height': `${detailMaxHeight}px`,
+            '--detail-max-height': detailMaxHeight === undefined ? undefined : `${detailMaxHeight}px`,
           }"
           role="region"
           :aria-label="`${activeItem.name} result for ${label}`"
@@ -539,6 +540,8 @@ onBeforeUnmount(close)
             :subject-name="label"
             :version="version"
             :cell="activeCell"
+            :title-href="activeItem.href"
+            @title="onSelectItem(activeItem, $event)"
           />
         </div>
       </div>

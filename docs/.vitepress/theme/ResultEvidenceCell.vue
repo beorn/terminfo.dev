@@ -58,6 +58,8 @@ const props = withDefaults(
     emitSelect?: boolean
     /** Visually mark the trigger button as currently expanded. */
     active?: boolean
+    /** An inline card's title links where the list item it opened from links, and emits `title` on click. */
+    titleHref?: string
   }>(),
   { display: "compact", inline: false, closable: false, emitSelect: false, active: false },
 )
@@ -65,6 +67,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   select: []
   close: []
+  title: [event: MouseEvent]
 }>()
 
 const sourceRun = computed<PublicRunMetadata | undefined>(() => {
@@ -739,7 +742,7 @@ onBeforeUnmount(() => {
     @keydown="onInlineKeydown"
   >
     <div class="rc-top">
-      <p class="rc-title">{{ featureName }}<span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span></p>
+      <p class="rc-title"><a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)">{{ featureName }}</a><template v-else>{{ featureName }}</template><span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span></p>
       <div class="rc-top-right">
         <span class="rc-pill" :class="pillClass">
           <svg v-if="isUntestable" class="rc-ico" viewBox="0 0 24 24" aria-hidden="true">

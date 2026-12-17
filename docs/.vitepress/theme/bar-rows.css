@@ -256,7 +256,7 @@
   flex-direction: column;
   box-sizing: border-box;
   width: min(430px, calc(100vw - 32px));
-  max-height: var(--detail-max-height, min(74vh, 560px));
+  max-height: var(--detail-max-height, calc(100vh - 24px));
   overflow: visible;
   padding: 16px 16px 14px;
   border: 1px solid var(--vp-c-text-3);
