@@ -213,6 +213,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(iterm2.received?.words).toContain("stayed blank")
     expect(iterm2.verdict).toEqual({ tone: "no", text: "No image was drawn" })
     expect(validateMeasuredCard(iterm2, "iterm2-images")).toEqual([])
+    const own = { featureId: "modes.altscreen-47", featureName: "", assertionType: "screenshot" }
+    const kept = buildCardModel({ ...own, status: "supported", captures: { ...fakeCap, part: { name: "retention" } } })
+    expect(kept.received?.ownSentence).toBe(true)
 
     const deccara = buildCardModel({
       status: "unsupported",
@@ -1171,7 +1174,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/wezterm-0-unstable-2026-11-20-linux-186b73311b6bc9ab7ef95bad6b055ac1.json",
       "cursor.hide",
     )
-    expect(card.steps.at(-1)).toEqual({ num: card.steps.length, code: "ESC [ ?25 l", words: "Turn off visible cursor" })
+    expect(card.steps.at(-1)).toEqual({
+      num: card.steps.length,
+      code: "ESC [ ?25 l",
+      underTest: true,
+      words: "Turn off visible cursor",
+    })
     expect(card.steps.slice(0, -1).every((s) => s.setup)).toBe(true)
   })
 
@@ -1183,7 +1191,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(card.steps.some((s) => /^Ask\b/.test(s.words))).toBe(false)
     expect(card.steps).toEqual([
       { num: 1, code: "ESC [ 3;3 H", setup: true, words: "Move to 3;3" },
-      { num: 2, code: "ESC [ 48;5;67 m", words: "Set 256-color background and draw text" },
+      { num: 2, code: "ESC [ 48;5;67 m", underTest: true, words: "Set 256-color background and draw text" },
     ])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "Background color: palette color 67 (#5f87af)" })
@@ -1275,7 +1283,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "ESC H",
       "ESC H ×16",
     ])
-    expect(card.steps.at(-1)).toEqual({ num: 6, code: "ESC H ×16", words: "Set a tab stop here" })
+    expect(card.steps.at(-1)).toEqual({ num: 6, code: "ESC H ×16", underTest: true, words: "Set a tab stop here" })
   })
 
   // #38790 (@cpo/term e5905ee6). A screen card's Expected used to read "Screen shows <title>". It now says what the
@@ -1301,7 +1309,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json",
       "text.combining",
     ).card
-    expect(combining.steps).toContainEqual({ num: 5, code: "é", words: "Text written: e + U+0301" })
+    expect(combining.steps).toContainEqual({ num: 5, code: "é", underTest: true, words: "Text written: e + U+0301" })
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
     expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")

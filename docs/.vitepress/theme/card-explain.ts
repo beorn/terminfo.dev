@@ -42,6 +42,8 @@ export interface CardStepRow {
   readonly codeMuted?: "no bytes" | "not recorded"
   /** True for short setup/seed rows styled grey (Style 5, #38269). */
   readonly setup?: boolean
+  /** True for a row that sends the command under test; the full-list view marks these. */
+  readonly underTest?: boolean
   readonly words: string
 }
 
@@ -77,6 +79,8 @@ export interface CardReceivedRow {
   readonly words: string
   /** True when `words` is a verbatim parser/app log line (rendered monospace blue). */
   readonly isLog?: boolean
+  /** True when `words` is the test's own sentence for its verdict, so a Supported card can give it as the reason. */
+  readonly ownSentence?: boolean
 }
 
 /** Style 5 bottom result line: centered, 3–6 words, green ✓ on pass or red ✕ on fail (#38269). */
@@ -3764,6 +3768,7 @@ export function buildCardModel(input: {
       code: r.code,
       ...(r.fullCode ? { fullCode: r.fullCode } : {}),
       ...(setup ? { setup: true } : {}),
+      ...(r.underTest ? { underTest: true } : {}),
       words: r.words,
     }
   })
@@ -3973,7 +3978,7 @@ export function buildCardModel(input: {
     } else {
       words = status === "supported" ? "Screen matched expected output" : "Screen did not match expected output"
     }
-    received = { words }
+    received = partWords ? { words, ownSentence: true } : { words }
     // Context replies stay readable for helper callers, never with a verdict mark: the screen decided this row.
     if (replyParts.length > 0) {
       const combined = trimCode(replyParts.map((r) => r.code).join("  "))

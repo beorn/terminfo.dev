@@ -629,3 +629,40 @@ a.result-row:focus-visible {
     grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 3rem;
   }
 }
+
+@media (max-width: 600px) {
+  .support-pop {
+    inset: 12px !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    transform: none !important;
+  }
+  .support-pop-panel {
+    flex: 1;
+    max-height: none;
+  }
+  .support-pop-detail-inline {
+    margin: 0;
+    padding: 12px 12px 16px;
+    border: 0;
+    border-block: 1px solid var(--vp-c-divider);
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .support-pop-detail-inline .rc-card--inline .rc-top {
+    background: var(--vp-c-bg);
+  }
+  .result-list > li.result-item-active:has(+ .result-detail-row) {
+    display: none;
+  }
+  .support-pop-detail-inline .rc-close-mini {
+    width: 44px;
+    height: 44px;
+    margin: -12px -14px -12px -4px;
+    border: 0;
+    background: none;
+    font-size: 18px;
+  }
+}

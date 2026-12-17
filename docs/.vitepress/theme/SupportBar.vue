@@ -374,8 +374,23 @@ function onSwitchTab(categoryId: CategoryId) {
   activeFeatureId.value = null
 }
 
+let quietHover = false
+function closeInline() {
+  const row = pop.value?.querySelector<HTMLElement>(".result-item-active .result-row") ?? null
+  activeFeatureId.value = null
+  void nextTick(() => {
+    quietHover = true
+    row?.focus()
+    quietHover = false
+  })
+}
+watch(activeFeatureId, (id) => {
+  if (id === null || paneSide.value !== "below") return
+  void nextTick(() => pop.value?.querySelector(".result-detail-row")?.scrollIntoView({ block: "start" }))
+})
+
 function onHoverItem(item: ResultItem, rowEl: HTMLElement | null) {
-  if (!props.version) return
+  if (!props.version || quietHover) return
   activeFeatureId.value = item.id
   updateDetailPlacement(rowEl)
 }
@@ -508,7 +523,9 @@ onBeforeUnmount(close)
                   :version="version"
                   :cell="publicResultFor(version, item.id)"
                   :title-href="item.href"
+                  closable
                   @title="onSelectItem(item, $event)"
+                  @close="closeInline"
                 />
               </div>
             </template>

@@ -19,6 +19,8 @@ import { displayMeasuredDate, displayOs, displayVersion } from "./display-versio
 import {
   buildCardModel,
   expectedVisualSpecimen,
+  type CardModel,
+  type CardStepRow,
   shortTerminalName,
   vendorExtensionOrigin,
   whoLineParts,
@@ -98,6 +100,8 @@ const cellTrace = ref<LoadedCellTrace | null>(null)
 const evidenceLoading = ref(false)
 const evidenceError = ref<string | null>(null)
 const detailsOpen = ref(false)
+const STEPS_FOLD = 12
+const allStepsOpen = ref(false)
 let evidenceRequest = 0
 let evidenceController: AbortController | null = null
 const id = useId()
@@ -181,7 +185,9 @@ const settingQualifier = computed(
     nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
     rowSettingQualifier(currentResult.value),
 )
-const shortLabel = computed(() => qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value))
+const shortLabel = computed(() =>
+  qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
+)
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
 const carriedAttempt = computed(() =>
@@ -297,6 +303,69 @@ const cardModel = computed(() => {
  */
 const expectedCapture = computed(() => (cardModel.value.expectedPicture ? undefined : captures.value?.expected))
 const expectedSpecimen = computed(() => cardModel.value.expectedPicture ?? expectedVisual.value)
+
+const pairPictures = computed(() => ({
+  expected: showShots.value && hasExpectedPicture.value,
+  received: showShots.value && hasObservedPicture.value,
+}))
+const pairHasPicture = computed(() => pairPictures.value.expected || pairPictures.value.received)
+
+const reasonFromReceived = computed(() => {
+  const { received, verdict } = cardModel.value
+  if (!received?.words || !verdict || evidenceError.value) return false
+  if (verdict.tone === "no") return pairHasPicture.value || Boolean(received.code || received.codeMuted)
+  return received.ownSentence === true
+})
+const reasonText = computed(() =>
+  reasonFromReceived.value ? (cardModel.value.received?.words ?? "") : (cardModel.value.verdict?.text ?? ""),
+)
+const receivedWordsShown = computed(
+  () => Boolean(evidenceError.value) || (!reasonFromReceived.value && !pairPictures.value.received),
+)
+
+const pairStacked = computed(() => {
+  if (pairHasPicture.value) {
+    const wide = (shot: { width: number; height: number } | undefined) =>
+      shot !== undefined && shot.height > 0 && shot.width / shot.height > 5
+    const drawn = [
+      pairPictures.value.expected && !expectedCapture.value ? expectedSpecimen.value?.text : undefined,
+      pairPictures.value.received && !captures.value?.observed ? captures.value?.textCells : undefined,
+    ]
+    return (
+      (pairPictures.value.expected && wide(expectedCapture.value)) ||
+      (pairPictures.value.received && wide(captures.value?.observed)) ||
+      drawn.some((text) => (text?.trim().length ?? 0) > 14)
+    )
+  }
+  const { expected, received } = cardModel.value
+  return [expected?.code, received?.codeMuted ?? received?.code].some((code) => (code?.length ?? 0) > 22)
+})
+
+const stepsFolded = computed(() => cardModel.value.steps.length > STEPS_FOLD && !allStepsOpen.value)
+const shownSteps = computed(() => (stepsFolded.value ? foldedSteps(cardModel.value) : cardModel.value.steps))
+
+function foldedSteps(model: CardModel): readonly CardStepRow[] {
+  return model.steps.filter((step) => step.underTest)
+}
+
+const stepsList = ref<HTMLElement | null>(null)
+function openAllSteps(): void {
+  allStepsOpen.value = true
+  void nextTick(() => stepsList.value?.focus())
+}
+
+/** "?47" and "#2" stay on one line: a line may otherwise break after the question mark. */
+function keepCodes(words: string): string {
+  return words.replace(/([?#])(?=\d)/g, "$1\u2060")
+}
+
+function pictureRatio(shot: { width: number; height: number }): Record<string, string> {
+  return shot.height > 0 ? { "--rc-ratio": String(shot.width / shot.height) } : {}
+}
+
+function lowerFirstWord(words: string): string {
+  return /^[A-Z][a-z]/.test(words) ? words[0].toLowerCase() + words.slice(1) : words
+}
 
 const tracePaneCopy = computed(() => {
   if (!cellTrace.value) return undefined
@@ -422,6 +491,7 @@ function invalidateEvidence(): void {
   evidenceLoading.value = false
   evidenceError.value = null
   detailsOpen.value = false
+  allStepsOpen.value = false
 }
 
 function toggleDetails(): void {
@@ -742,7 +812,10 @@ onBeforeUnmount(() => {
     @keydown="onInlineKeydown"
   >
     <div class="rc-top">
-      <p class="rc-title"><a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)">{{ featureName }}</a><template v-else>{{ featureName }}</template><span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span></p>
+      <p class="rc-title">
+        <a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)">{{ featureName }}</a
+        ><template v-else>{{ featureName }}</template><span v-if="vendorTag" class="rc-vendor">{{ vendorTag }}</span>
+      </p>
       <div class="rc-top-right">
         <span class="rc-pill" :class="pillClass">
           <svg v-if="isUntestable" class="rc-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -800,114 +873,116 @@ onBeforeUnmount(() => {
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
 
-      <div class="rc-steps">
-        <div v-for="step in cardModel.steps" :key="step.num" class="rc-st" :class="{ 'rc-setup': step.setup }">
-          <span class="rc-n">{{ step.num }}</span>
-          <code :class="{ 'rc-act': Boolean(step.codeMuted) }" :title="step.fullCode || undefined">{{
-            step.codeMuted || step.code
-          }}</code>
-          <span class="rc-w">{{ step.words }}</span>
-        </div>
-
-        <div v-if="cardModel.expected && cardModel.received && cardModel.verdict" class="rc-pair">
-          <div class="rc-lbl">Expected</div>
-          <div class="rc-st rc-exp" :class="{ 'rc-st--nobytes': !cardModel.expected.code }">
-            <span class="rc-n" aria-hidden="true">←</span>
+      <template v-if="cardModel.expected && cardModel.received && cardModel.verdict">
+        <p class="rc-why">{{ keepCodes(reasonText) }}</p>
+        <p v-if="pairHasPicture && cardModel.expected.words" class="rc-expect-line">
+          Expected: {{ keepCodes(lowerFirstWord(cardModel.expected.words)) }}
+        </p>
+        <div class="rc-two" :class="{ 'rc-two--stacked': pairStacked }">
+          <div class="rc-col">
+            <div class="rc-lbl">Expected</div>
+            <div v-if="pairPictures.expected" class="rc-pic">
+              <div
+                class="rc-term"
+                :class="{ 'rc-term--zoomable': Boolean(captures?.expected || captures?.observed || captures?.full) }"
+                :role="captures?.expected || captures?.observed || captures?.full ? 'button' : undefined"
+                :tabindex="captures?.expected || captures?.observed || captures?.full ? 0 : undefined"
+                :aria-label="
+                  captures?.expected || captures?.observed || captures?.full
+                    ? `Enlarge expected screenshot for ${featureName} in ${shortName}`
+                    : undefined
+                "
+                :title="captures?.expected || captures?.observed || captures?.full ? 'Click to enlarge' : undefined"
+                @click="captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined"
+                @keydown.enter.prevent="
+                  captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined
+                "
+                @keydown.space.prevent="
+                  captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined
+                "
+              >
+                <img
+                  v-if="expectedCapture"
+                  :src="withBase(expectedCapture.url)"
+                  :width="expectedCapture.width"
+                  :height="expectedCapture.height"
+                  :style="pictureRatio(expectedCapture)"
+                  alt="Expected terminal rendering"
+                />
+                <span v-else-if="expectedSpecimen" :style="expectedSpecimen.style">{{ expectedSpecimen.text }}</span>
+                <img
+                  v-else-if="expectedIllustration"
+                  :src="expectedIllustration"
+                  alt="Illustrative expected Unicode cells"
+                />
+              </div>
+            </div>
             <code v-if="cardModel.expected.code" :title="cardModel.expected.fullCode || undefined">{{
               cardModel.expected.code
             }}</code>
-            <span class="rc-w">{{ cardModel.expected.words }}</span>
+            <span v-if="!pairHasPicture" class="rc-w">{{ keepCodes(cardModel.expected.words) }}</span>
           </div>
-          <div v-if="showShots && hasExpectedPicture" class="rc-pic">
-            <div
-              class="rc-term"
-              :class="{ 'rc-term--zoomable': Boolean(captures?.expected || captures?.observed || captures?.full) }"
-              :role="captures?.expected || captures?.observed || captures?.full ? 'button' : undefined"
-              :tabindex="captures?.expected || captures?.observed || captures?.full ? 0 : undefined"
-              :aria-label="
-                captures?.expected || captures?.observed || captures?.full
-                  ? `Enlarge expected screenshot for ${featureName} in ${shortName}`
-                  : undefined
-              "
-              :title="captures?.expected || captures?.observed || captures?.full ? 'Click to enlarge' : undefined"
-              @click="captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined"
-              @keydown.enter.prevent="
-                captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined
-              "
-              @keydown.space.prevent="
-                captures?.expected || captures?.observed || captures?.full ? openFullShot() : undefined
-              "
-            >
-              <img
-                v-if="expectedCapture"
-                :src="withBase(expectedCapture.url)"
-                :width="expectedCapture.width"
-                :height="expectedCapture.height"
-                :class="{ 'rc-term-img--small': isSmallCrop(expectedCapture) }"
-                alt="Expected terminal rendering"
-              />
-              <span v-else-if="expectedSpecimen" :style="expectedSpecimen.style">{{ expectedSpecimen.text }}</span>
-              <img
-                v-else-if="expectedIllustration"
-                :src="expectedIllustration"
-                alt="Illustrative expected Unicode cells"
-              />
+          <div class="rc-col">
+            <div class="rc-lbl">Received</div>
+            <div v-if="pairPictures.received" class="rc-pic">
+              <div
+                class="rc-term"
+                :class="{ 'rc-term--zoomable': Boolean(captures?.observed || captures?.full) }"
+                :role="captures?.observed || captures?.full ? 'button' : undefined"
+                :tabindex="captures?.observed || captures?.full ? 0 : undefined"
+                :aria-label="
+                  captures?.observed || captures?.full
+                    ? `Enlarge ${shortName} screenshot for ${featureName}`
+                    : undefined
+                "
+                :title="captures?.observed || captures?.full ? 'Click to enlarge' : undefined"
+                @click="captures?.observed || captures?.full ? openFullShot() : undefined"
+                @keydown.enter.prevent="captures?.observed || captures?.full ? openFullShot() : undefined"
+                @keydown.space.prevent="captures?.observed || captures?.full ? openFullShot() : undefined"
+              >
+                <img
+                  v-if="captures?.observed"
+                  :src="withBase(captures.observed.url)"
+                  :width="captures.observed.width"
+                  :height="captures.observed.height"
+                  :style="pictureRatio(captures.observed)"
+                  :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
+                />
+                <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
+              </div>
             </div>
-          </div>
-
-          <div class="rc-lbl">Received</div>
-          <div
-            class="rc-st rc-rep"
-            :class="{ 'rc-st--nobytes': !cardModel.received.code && !cardModel.received.codeMuted }"
-          >
-            <span class="rc-n" aria-hidden="true">←</span>
             <code
               v-if="cardModel.received.code || cardModel.received.codeMuted"
               :class="{ 'rc-act': Boolean(cardModel.received.codeMuted) }"
               :title="cardModel.received.fullCode || undefined"
               >{{ cardModel.received.codeMuted || cardModel.received.code }}</code
             >
-            <span class="rc-w" :class="{ 'rc-w--log': cardModel.received.isLog }">{{
-              evidenceError || cardModel.received.words
+            <span v-if="receivedWordsShown" class="rc-w" :class="{ 'rc-w--log': cardModel.received.isLog }">{{
+              evidenceError || keepCodes(cardModel.received.words)
             }}</span>
           </div>
-          <div v-if="showShots && hasObservedPicture" class="rc-pic">
-            <div
-              class="rc-term"
-              :class="{ 'rc-term--zoomable': Boolean(captures?.observed || captures?.full) }"
-              :role="captures?.observed || captures?.full ? 'button' : undefined"
-              :tabindex="captures?.observed || captures?.full ? 0 : undefined"
-              :aria-label="
-                captures?.observed || captures?.full ? `Enlarge ${shortName} screenshot for ${featureName}` : undefined
-              "
-              :title="captures?.observed || captures?.full ? 'Click to enlarge' : undefined"
-              @click="captures?.observed || captures?.full ? openFullShot() : undefined"
-              @keydown.enter.prevent="captures?.observed || captures?.full ? openFullShot() : undefined"
-              @keydown.space.prevent="captures?.observed || captures?.full ? openFullShot() : undefined"
-            >
-              <img
-                v-if="captures?.observed"
-                :src="withBase(captures.observed.url)"
-                :width="captures.observed.width"
-                :height="captures.observed.height"
-                :class="{ 'rc-term-img--small': isSmallCrop(captures.observed) }"
-                :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
-              />
-              <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
-            </div>
-          </div>
+        </div>
+      </template>
 
-          <div class="rc-verdict" :class="cardModel.verdict.tone === 'ok' ? 'rc-verdict--ok' : 'rc-verdict--no'">
-            <span class="rc-vt"
-              ><span aria-hidden="true">{{ cardModel.verdict.tone === "ok" ? "✓" : "✕" }}</span>
-              {{ cardModel.verdict.text }}</span
-            >
-            <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
-              {{ detailsOpen ? "Details ⌄" : detailsSummaryLabel }}
-            </button>
+      <template v-if="cardModel.steps.length > 0">
+        <div class="rc-lbl rc-sent">What we sent</div>
+        <div v-if="shownSteps.length > 0 || !stepsFolded" ref="stepsList" class="rc-steps" tabindex="-1">
+          <div v-for="step in shownSteps" :key="step.num" class="rc-st" :class="{ 'rc-setup': step.setup }">
+            <span class="rc-n">{{ step.num }}</span>
+            <code :class="{ 'rc-act': Boolean(step.codeMuted) }" :title="step.fullCode || undefined">{{
+              step.codeMuted || step.code
+            }}</code>
+            <span class="rc-w">{{ keepCodes(step.words) }}</span>
           </div>
         </div>
-      </div>
+        <button v-if="stepsFolded" type="button" class="rc-dl rc-all-steps" @click="openAllSteps">
+          All {{ cardModel.steps.length }} steps ›
+        </button>
+      </template>
+
+      <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
+        {{ detailsOpen ? "Details ⌄" : detailsSummaryLabel }}
+      </button>
 
       <div v-if="hasDetails && detailsOpen" class="rc-details-body">
         <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
