@@ -1,10 +1,5 @@
 #!/usr/bin/env bun
-import {
-  readRetainedDaemonProbeResponse,
-  requestDaemonProbe,
-  finalizeCollectedDraft,
-  refTestEvidenceFromEnvironment,
-} from "./daemon-client.ts"
+import { readRetainedDaemonProbeResponse, requestDaemonProbe, finalizeCollectedDraft } from "./daemon-client.ts"
 /**
  * terminfo.dev CLI — can your terminal do that?
  *
@@ -154,9 +149,7 @@ program
         }
         const { getTrustedSuiteReceipt } = await import("./serve.ts")
         const receipt = await getTrustedSuiteReceipt()
-        const captured = finalizeCollectedDraft(retained.run, undefined, {
-          refTest: refTestEvidenceFromEnvironment(),
-        })
+        const captured = finalizeCollectedDraft(retained.run)
         const raw = `${JSON.stringify(captured)}\n`
         const decoded = decodeCollectorDraft("daemon final writer", raw, receipt.manifest, receipt.collectorRevision)
         if ("kind" in decoded && decoded.kind === "empty-selection") {
@@ -196,7 +189,7 @@ program
         else console.log(message)
         return
       }
-      const captured = finalizeCollectedDraft(collected.run, undefined, { refTest: refTestEvidenceFromEnvironment() })
+      const captured = finalizeCollectedDraft(collected.run)
       const raw = `${JSON.stringify(captured)}\n`
       const decoded = decodeCollectorDraft(
         "inline collector",
