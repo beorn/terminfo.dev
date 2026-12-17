@@ -87,6 +87,8 @@ interface TraceRecord {
   untestableCause?: string
   /** Cropped screen capture images emitted under /api/v3/captures/<sha256>.png (#38269). */
   captures?: TraceCaptures
+  /** The input the run stored for the tested event itself (not the control click); null when none came back. */
+  storedReport?: string | null
   /** True when the run stored that the command left the screen or the app state as it was. */
   unchanged?: boolean
   /** True when the run stored an answer the card may not print: bytes that are not text the test sent. */
@@ -1023,7 +1025,9 @@ function traceRecord(
           : facts.kind === "app-state" && facts.read === "state"
             ? facts.target === "unchanged"
             : undefined
-  const withheldReply = facts === undefined ? undefined : storesWithheld(facts)
+  const decidingAttempt = facts?.kind === "reply-failure" ? facts.attempts[facts.attempts.length - 1] : undefined
+  const withheldReply =
+    facts === undefined ? undefined : decidingAttempt ? storesWithheld(decidingAttempt.received) : storesWithheld(facts)
   const observedShape = OBSERVED_SHAPES[featureId]
   const traced = assertions.map((assertion, index): TraceAssertion => {
     const published = headless || (observedShape !== undefined && observedShape(assertion.observed))
@@ -1046,8 +1050,15 @@ function traceRecord(
       : undefined
   const untestableCause =
     result.status === "untestable" ? classifyUntestableCause(featureId, version.subject.kind, result.reason) : undefined
+  const callback = storedRecord(raw.rawReplies, `${featureId}.callbackResponse`, where)
+  const reportValue =
+    callback !== null && typeof callback === "object" && "report" in callback
+      ? (callback as { report?: unknown }).report
+      : undefined
+  const storedReport = reportValue === null ? null : typeof reportValue === "string" ? reportValue : undefined
   return {
     ...(reasonCode !== undefined && { reason: reasonCode }),
+    ...(storedReport !== undefined && { storedReport }),
     ...(sentences && { evidence: sentences }),
     // A decided cell's reply must have a declared shape (the build fails otherwise); an undecided cell never
     // reaches a public card, so a reply with no declared shape is simply not published.
