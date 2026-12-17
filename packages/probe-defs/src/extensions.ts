@@ -1110,7 +1110,7 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
 type Osc5BoldColourStatus = "supported" | "unsupported" | "probe-todo" | "probe-invalid"
 
 /**
- * #45557 (@cpo/term, LIST-C): OSC 5 index 0 can paint the bold colour without answering the query. One
+ * OSC 5 index 0 can paint the bold colour without answering the query. One
  * same-run capture draws a bold sample and a plain sample, sets the colour, and repaints: the bold sample
  * must change, plain text must not, a made-up OSC must change nothing, and OSC 105;0 must return the bold
  * sample to its default frame.
