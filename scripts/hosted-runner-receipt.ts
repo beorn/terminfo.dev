@@ -3,7 +3,7 @@
  * importing only the parser and Node built-ins. Later workflows add OS sources to the same owner. */
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join } from "node:path"
 import { sampleHostedIdentity, parseDisposableReceipt } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 import {
@@ -68,7 +68,7 @@ function plistValue(plistPath: string, key: string): string {
 
 /** The apps this apparatus installs from a Homebrew cask, and the ones it installs another way.
  * A bundle this producer has no measured installer for is refused by name rather than described. */
-const CASK_APP_IDS = new Set(["ghostty", "wezterm"])
+const CASK_APP_IDS = new Set(["ghostty"])
 
 /** Terminal.app is an OS component, not something this job installed: its source artifact is the
  * sealed system volume's snapshot and code signature, measured exactly as the owned Terminal.app
@@ -157,6 +157,45 @@ function measureAppLaunch(): Record<string, unknown> {
     // The workflow installs this retained pinned ZIP directly; canonical editor IDs are not cask tokens.
     const installer = join(required("RUNNER_TEMP"), "editor-installer.zip")
     sourceArtifact = { path: installer, sha256: hashBytes("the installed editor-installer.zip", installer) }
+  } else if (appId === "wezterm") {
+    // A job that fetched WezTerm's pinned ZIP itself records its app name and both digests, and leaves exactly one
+    // WezTerm-macos archive beside the record; the cask cache path names a download such a job never asked Homebrew
+    // to make. Read that archive when this job wrote a record, refusing a digest its bytes do not match; otherwise
+    // the app came from the cask and its cache entry is the installer.
+    const artifacts = join(required("RUNNER_TEMP"), "measurement-artifacts")
+    const recordPath = join(artifacts, "wezterm-installer.json")
+    if (existsSync(recordPath)) {
+      let record: { app?: unknown; actualSha256?: unknown }
+      try {
+        record = JSON.parse(readFileSync(recordPath, "utf8")) as typeof record
+      } catch (cause) {
+        throw new Error(`Hosted receipt appLaunch: cannot read WezTerm's installer record ${recordPath}`, { cause })
+      }
+      if (record.app !== "wezterm" || typeof record.actualSha256 !== "string") {
+        throw new Error(
+          `Hosted receipt appLaunch: WezTerm's installer record ${recordPath} does not name its app and digest; refusing by name`,
+        )
+      }
+      const archives = readdirSync(artifacts).filter(
+        (name) => name.startsWith("WezTerm-macos-") && name.endsWith(".zip"),
+      )
+      if (archives.length !== 1) {
+        throw new Error(
+          `Hosted receipt appLaunch: ${artifacts} holds ${String(archives.length)} WezTerm-macos archives for a job that recorded one download; refusing by name`,
+        )
+      }
+      const installer = join(artifacts, archives[0]!)
+      const sha256 = hashBytes("the downloaded WezTerm installer", installer)
+      if (sha256 !== record.actualSha256) {
+        throw new Error(
+          `Hosted receipt appLaunch: the downloaded WezTerm installer at ${installer} hashes to ${sha256}, not the recorded ${record.actualSha256}; refusing by name`,
+        )
+      }
+      sourceArtifact = { path: installer, sha256 }
+    } else {
+      const installer = measured("brew --cache --cask wezterm", "brew", ["--cache", "--cask", "wezterm"]).trim()
+      sourceArtifact = { path: installer, sha256: hashBytes("the cached wezterm cask installer", installer) }
+    }
   } else if (CASK_APP_IDS.has(appId)) {
     const installer = measured(`brew --cache --cask ${appId}`, "brew", ["--cache", "--cask", appId]).trim()
     sourceArtifact = { path: installer, sha256: hashBytes(`the cached ${appId} cask installer`, installer) }
