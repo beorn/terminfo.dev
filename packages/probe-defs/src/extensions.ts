@@ -1310,6 +1310,9 @@ function oscSimpleQueryProbe(
       ),
     ),
     libAssertionType: "query_reply",
+    // The effect capture paints and reads a screen region, so it needs the measured grid; without this
+    // declaration the collector refuses the first cell read and the row grades Test broken.
+    ...(effectCapture ? { termNeedsGeometry: true } : {}),
   }
 }
 

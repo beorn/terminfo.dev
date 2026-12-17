@@ -22,6 +22,19 @@ const RECT = { x: 16, y: 32, width: 8, height: 16 }
 const SAMPLE = "3,3,3,3"
 const WITNESS = "1,1,1,1"
 
+/** The measured grid, refused exactly as the collector refuses it when the declaration is missing. */
+function geometry(): { rows: number; cols: number } {
+  const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5-special-color")
+  if (probe?.termNeedsGeometry !== true) {
+    const error = new Error(
+      "App callback extensions.osc5-special-color accessed undeclared or unavailable terminal geometry",
+    )
+    error.name = "UndeclaredTerminalGeometry"
+    throw error
+  }
+  return { rows: 24, cols: 80 }
+}
+
 interface Paint {
   readonly bold: boolean
   readonly seen: "none" | "made-up" | "set" | "reset"
@@ -73,8 +86,14 @@ function fakeTerminal(options: {
   const ctx: TermProbeSource = {
     kind: "live",
     now: () => Date.now(),
-    rows: 24,
-    cols: 80,
+    // The collector's own source refuses a cell read unless the definition declares terminal geometry,
+    // so the fake refuses it too: a capture test is red without the declaration.
+    get rows() {
+      return geometry().rows
+    },
+    get cols() {
+      return geometry().cols
+    },
     write(sequence) {
       writes.push(sequence)
       if (sequence.includes("\x1b]5;0;rgb:12/34/56")) colourSet = true
