@@ -870,7 +870,7 @@ onBeforeUnmount(() => {
           Expected: {{ keepCodes(lowerFirstWord(cardModel.expected.words)) }}
         </p>
         <div class="rc-two" :class="{ 'rc-two--stacked': pairStacked }">
-          <div class="rc-col">
+          <div v-if="pairPictures.expected || !pairHasPicture || cardModel.expected.code" class="rc-col">
             <div class="rc-lbl">Expected</div>
             <div v-if="pairPictures.expected" class="rc-pic">
               <div
