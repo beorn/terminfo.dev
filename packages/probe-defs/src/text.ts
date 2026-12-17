@@ -13,6 +13,8 @@ import {
   graphemeModeQualifier,
   measureUnderGraphemeMode,
   retryDeclaredWidthUnderGraphemeMode,
+  countWord,
+  declaredWidthMiss,
   type GraphemeAttempt,
 } from "./helpers.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
@@ -536,7 +538,7 @@ function emojiWidthResult(
       ? "The sample split into one-column cells, each scalar in its own cell, so no two-column glyph was drawn"
       : reading.width === 2 && !reading.wide
         ? "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn"
-        : "Declared sample measured a width other than two parser columns"
+        : declaredWidthMiss(reading.width)
     const pass = outcome.kind === "passed"
     return parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`)
   } finally {
@@ -1725,8 +1727,8 @@ export const textProbes: ProbeDefinition[] = [
         const note = pass
           ? graphemeModeQualifier.text
           : retry.kind === "not-tried"
-            ? retry.why
-            : `with mode 2027 on the sample measured ${retry.width}`
+            ? `${declaredWidthMiss(width)} ${retry.why}`
+            : `${declaredWidthMiss(width)} With mode 2027 on it took ${countWord(retry.width)} columns.`
         return {
           pass,
           note,
@@ -1804,8 +1806,8 @@ export const textProbes: ProbeDefinition[] = [
         const note = pass
           ? graphemeModeQualifier.text
           : retry.kind === "not-tried"
-            ? retry.why
-            : `with mode 2027 on the sample measured ${retry.width}`
+            ? `${declaredWidthMiss(width)} ${retry.why}`
+            : `${declaredWidthMiss(width)} With mode 2027 on it took ${countWord(retry.width)} columns.`
         return {
           pass,
           note,

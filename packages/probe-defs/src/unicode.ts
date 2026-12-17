@@ -13,6 +13,8 @@ import {
   graphemeModeQualifier,
   measureUnderGraphemeMode,
   retryDeclaredWidthUnderGraphemeMode,
+  countWord,
+  declaredWidthMiss,
   type GraphemeAttempt,
 } from "./helpers.ts"
 
@@ -197,8 +199,8 @@ export const unicodeProbes: ProbeDefinition[] = [
         const note = pass
           ? graphemeModeQualifier.text
           : retry.kind === "not-tried"
-            ? retry.why
-            : `with mode 2027 on the sample measured ${retry.width}`
+            ? `${declaredWidthMiss(width)} ${retry.why}`
+            : `${declaredWidthMiss(width)} With mode 2027 on it took ${countWord(retry.width)} columns.`
         return {
           pass,
           note,

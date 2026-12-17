@@ -207,7 +207,7 @@ test(`${SHARED_ROW} never turns on a mode the terminal does not know`, () => {
     const engine = fakeEngine({ answers })
     const result = definition(SHARED_ROW).lib!(engine.source)
     expect(result.observation?.outcome, `${answers}: ${result.note ?? result.response}`).toBe("unsupported")
-    expect(result.note).toContain("does not recognise DEC private mode 2027")
+    expect(result.note).toContain("The terminal doesn't know the mode that would change this (2027)")
     expect(
       engine.feeds.some((text) => text.includes("\x1b[?2027h")),
       `${answers}: no blind DECSET`,
@@ -219,7 +219,7 @@ test(`${SHARED_ROW} does not turn on a mode that was already set`, () => {
   const engine = fakeEngine({ modeOn: true, answers: "set", joinsOff: false, joinsOn: false })
   const result = definition(SHARED_ROW).lib!(engine.source)
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
-  expect(result.note).toContain("already set")
+  expect(result.note).toContain("was already on in the default measurement")
   expect(
     engine.feeds.some((text) => text.includes("\x1b[?2027h")),
     "no DECSET when the mode was already set",
