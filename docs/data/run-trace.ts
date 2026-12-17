@@ -393,12 +393,18 @@ function sliceTextCells(
   return { textCells, regionText: `${rowPart}, ${colPart}` }
 }
 
+const NAMED_PART: Readonly<Record<string, string>> = {
+  "modes.altscreen-1047": "clear-on-exit",
+  "modes.altscreen-47": "retention",
+}
+
 /**
  * A capture probe that measures in parts labels each part's frames "<feature> <part>: …", in run order. The result's
  * reason starts with the label of the part that decided it; that part's pictures and steps are the ones the card shows.
+ * A supported result whose reason names no part shows the part its feature is named after, where it has one.
  */
 export function decidingPart(
-  result: Pick<ProbeResult, "frames" | "reason">,
+  result: Pick<ProbeResult, "frames" | "reason"> & Partial<Pick<ProbeResult, "featureId" | "status">>,
 ): { prefix: string; name: string; index: number; of: number } | undefined {
   const prefixes: string[] = []
   for (const frame of result.frames ?? []) {
@@ -406,8 +412,11 @@ export function decidingPart(
     const prefix = cut < 0 ? undefined : frame.label.slice(0, cut)
     if (prefix !== undefined && !prefixes.includes(prefix)) prefixes.push(prefix)
   }
-  if (prefixes.length < 2 || !result.reason) return undefined
-  const prefix = prefixes.filter((p) => result.reason!.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0]
+  if (prefixes.length < 2) return undefined
+  const named = result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
+  const prefix =
+    prefixes.filter((p) => result.reason?.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0] ??
+    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`) ? `${result.featureId} ${named}` : undefined)
   if (prefix === undefined) return undefined
   const name = prefix.slice(prefix.indexOf(" ") + 1)
   return { prefix, name: prefix.includes(" ") ? name : "", index: prefixes.indexOf(prefix), of: prefixes.length }
