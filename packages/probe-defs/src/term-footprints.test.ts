@@ -1,7 +1,7 @@
 /**
- * @failure A mutation cell is admitted under a window-scoped owner basis without declaring what it
- *   may touch, or a declaration silently widens a footprint a reviewer never saw - so an
- *   app-instance or machine mutation runs inside a throwaway window that cannot contain it.
+ * @failure A mutation cell is admitted under an owner basis that cannot prove it contains the cell,
+ *   or a declaration silently widens a footprint a reviewer never saw - so an app-instance or
+ *   machine mutation runs inside a throwaway window that cannot contain it.
  * @level l2
  * @consumer 34148 Terminal.app throwaway-window authority (@cto a4fc490d condition 1)
  * @reach none
@@ -74,11 +74,12 @@ describe("term footprints (#34148)", () => {
     expect(WINDOW.length + APP_INSTANCE.length + MACHINE.length).toBe(30)
   })
 
-  test("a window basis admits the 26 and refuses the 3 + 1 by name", () => {
-    for (const id of WINDOW) expect(basisScopeAdmits("window", id), `${id} is admitted`).toBe(true)
-    for (const id of [...APP_INSTANCE, ...MACHINE]) {
+  test("a window-scoped basis refuses every declared cell by name", () => {
+    for (const id of [...WINDOW, ...APP_INSTANCE, ...MACHINE]) {
       expect(basisScopeAdmits("window", id), `${id} is refused`).toBe(false)
-      expect(basisScopeRefusal("window", id), `${id}'s refusal names its footprint`).toContain(TERM_FOOTPRINTS[id])
+      const refusal = basisScopeRefusal("window", id)
+      expect(refusal, `${id}'s refusal names its footprint`).toContain(TERM_FOOTPRINTS[id])
+      expect(refusal, `${id}'s refusal names the scope`).toContain("window-scoped")
     }
   })
 
@@ -93,16 +94,6 @@ describe("term footprints (#34148)", () => {
       expect(basisScopeAdmits("process", id), id + " stays admitted under the existing process arm").toBe(true)
     }
     expect(basisScopeAdmits("process", "modes.bracketed-paste"), "the pasteboard cell is admitted today").toBe(true)
-  })
-
-  test("a window-scoped basis admits window cells and refuses the rest by name", () => {
-    for (const id of WINDOW) expect(basisScopeAdmits("window", id), id + " is admitted").toBe(true)
-    for (const id of [...APP_INSTANCE, ...MACHINE]) {
-      expect(basisScopeAdmits("window", id), id + " is refused").toBe(false)
-      const refusal = basisScopeRefusal("window", id)
-      expect(refusal, id + " refusal names its footprint").toContain(TERM_FOOTPRINTS[id])
-      expect(refusal).toContain("window-scoped")
-    }
   })
 
   test("a basis that declares no scope covers nothing, and an undeclared cell refuses", () => {

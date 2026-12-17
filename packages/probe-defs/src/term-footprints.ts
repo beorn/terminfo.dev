@@ -1,10 +1,11 @@
 /**
  * What a mutation probe may touch, declared once per probe id.
  *
- * A window-scoped owner basis admits a cell only when its footprint is `window`. `app-instance` and
- * `machine` cells refuse, and the refusal names the footprint (#34148, @cto a4fc490d condition 1).
- * A probe that needs a disposal grant and is missing here has an UNDECLARED footprint and refuses at
- * admission — never a default.
+ * A process-scoped owner basis is the only one a collector issues, and it admits every footprint. A
+ * window-scoped basis refuses every cell by name: the window arm and its restore ledger are gone, so no
+ * basis can prove it contains a mutation (#34148, @cto a4fc490d condition 1). A probe that needs a
+ * disposal grant and is missing here has an UNDECLARED footprint and refuses at admission — never a
+ * default.
  *
  * The split is decided from what the callback does, not the feature's name. Two entries were checked
  * against their bodies because their names suggest wider effects:
@@ -21,8 +22,8 @@ export type TermFootprint = "window" | "app-instance" | "machine"
 
 /**
  * What a verified owner basis covers. The process arm (a terminal process this run started) covers
- * its whole app instance and admits every footprint, exactly as it does today. The window arm covers
- * the one window the run opened, so it admits `window` cells only.
+ * its whole app instance and admits every footprint, exactly as it does today. `window` stays in the
+ * type only so stored runs that name it still load; no arm may issue it, and it admits nothing.
  */
 export type OwnerBasisScope = "process" | "window"
 
@@ -102,20 +103,22 @@ export function termFootprintFor(id: string): TermFootprint | undefined {
  * - an undeclared footprint refuses
  * - `process` covers everything the run's own terminal process owns, which is the whole instance —
  *   the behaviour every existing process-owned run has today, unchanged
- * - `window` admits `window` cells only
+ * - `window` admits nothing: no arm issues it, and a window-scoped basis cannot prove it contains a cell
  */
 export function basisScopeAdmits(scope: OwnerBasisScope | undefined, id: string): boolean {
   if (scope === undefined) return false
   const footprint = TERM_FOOTPRINTS[id]
   if (footprint === undefined) return false
-  return scope === "process" ? true : footprint === "window"
+  return scope === "process"
 }
 
 /** The refusal sentence names the cell, its declared footprint and the basis scope it met. */
 export function basisScopeRefusal(scope: OwnerBasisScope | undefined, id: string): string {
   const footprint = TERM_FOOTPRINTS[id]
   const what = footprint === undefined ? `footprint undeclared for ${id}` : `${id} declares footprint ${footprint}`
-  return scope === undefined
-    ? `${what}; this owner basis declares no scope, so it covers nothing`
-    : `${what}; a ${scope}-scoped owner basis does not cover it`
+  if (scope === undefined) return `${what}; this owner basis declares no scope, so it covers nothing`
+  if (scope === "window") {
+    return `${what}; no collector issues a window-scoped owner basis, so it covers nothing`
+  }
+  return `${what}; a ${scope}-scoped owner basis does not cover it`
 }

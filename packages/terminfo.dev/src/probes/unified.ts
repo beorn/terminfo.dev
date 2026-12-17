@@ -2214,13 +2214,11 @@ async function runProbeBatchInRun(
       // one more collector-error while the remaining rows keep writing to a terminal nobody reads.
       if (options.signal?.aborted) throw error
       const name = error instanceof Error ? error.name : "Error"
-      // #34148 fold 2 and fold 3: a restore that cannot be proved, and a cell that changed the app
-      // instance, both leave state behind. Grading the next cell against it would launder that state
-      // into that cell's result, so both stop the RUN here rather than becoming this cell's
-      // collector-error (@cto 34148 REVISE blocking 1). Their `.ledger` / `.spillover` record is
-      // written before the throw, so the failure draft keeps the diff.
+      // #34148 fold 2: a restore that cannot be proved leaves state behind. Grading the next cell
+      // against it would launder that state into that cell's result, so it stops the RUN here rather
+      // than becoming this cell's collector-error (@cto 34148 REVISE blocking 1).
       // 34645: a held viewport the wall could not prove back at the bottom leaves state behind the same way.
-      if (name === "MutationRestoreRefused" || name === "SpilloverRefused" || name === "ViewportReturnRefused") {
+      if (name === "MutationRestoreRefused" || name === "ViewportReturnRefused") {
         throw error
       }
       const rawMessage = error instanceof Error ? error.message : String(error)

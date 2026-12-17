@@ -1552,11 +1552,12 @@ const verifiedTerminalOwners = new WeakMap<
     out: NodeJS.WriteStream
     processOwnerBasis?: string
     /**
-     * What the basis covers. The process arm covers the whole app instance ("process"); a window arm
-     * covers only the window it opened ("window"). A basis that names no scope covers nothing, and
-     * admission refuses it rather than guessing (#34148, @cto condition 1 as revised).
+     * What the basis covers. Only the process arm issues one, and it covers the whole app instance
+     * ("process"). A basis that names no scope covers nothing, and admission refuses it rather than
+     * guessing; "window" stays readable for stored runs but no arm may issue it (#34148, @cto
+     * condition 1 as revised).
      */
-    processOwnerBasisScope?: OwnerBasisScope
+    processOwnerBasisScope?: "process"
   }
 >()
 
@@ -1842,7 +1843,7 @@ export async function createOwnedTerminal(options: {
   let expectedWindowId: number | undefined
   let processOwnerBasis: string | undefined
   /** The process arm issues a basis that covers its whole instance. */
-  let processOwnerBasisScope: OwnerBasisScope | undefined
+  let processOwnerBasisScope: "process" | undefined
   let darwinAttachment: DarwinMuxAttachmentProof | undefined
   /** The owned-process arm's own proof, re-run before a later history read (31741). */
   let processOwnerRecheck: (() => void) | undefined

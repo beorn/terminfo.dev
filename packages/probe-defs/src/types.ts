@@ -2171,9 +2171,9 @@ export interface ProbeDefinition {
    */
   termNeedsDisposable?: true
   /**
-   * What this mutation may touch. A window-scoped owner basis admits `window` only; `app-instance`
-   * and `machine` refuse by name, and an absence refuses as undeclared (#34148). Populated from
-   * `term-footprints.ts`, so the 27 declarations stay one reviewable table.
+   * What this mutation may touch. A process-scoped owner basis admits it; a window-scoped basis and
+   * an absence refuse by name (#34148). Populated from `term-footprints.ts`, so the 27 declarations
+   * stay one reviewable table.
    */
   termFootprint?: import("./term-footprints.ts").TermFootprint
   /** App callback requires measured geometry from its owned output stream. */
