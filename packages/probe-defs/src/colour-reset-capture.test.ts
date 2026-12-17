@@ -1,11 +1,15 @@
 /**
- * @failure An OSC colour reset row grades "Untestable (no setup)" from an unchanged query even when the query was answered by something other than the program under test (a multiplexer forwarding it, the Windows console layer), so a program whose own painted cells show the set took is published as nothing to reset (#44175, cpo 2026-12-14 "show to do, not Untestable").
+ * @failure An OSC colour reset row decides from an unchanged query although the query can be answered by
+ *   something other than the program under test: a painted set the program's own cells show ignored is
+ *   published as Untestable, and one the app applied only to its panes as Unsupported. The painted cells
+ *   decide when they can; without them the row stays To do.
  * @level l1
  * @consumer extensions.osc110-reset-fg (colorResetAppProbe) on a pixel arm and on a text arm.
  * @testonly none
  */
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
+import { COLOUR_NOT_CHANGED_FIRST, NO_COLOUR_TO_RESET } from "./extensions.ts"
 import { ALL_PROBES } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
@@ -118,26 +122,25 @@ test("#44175: a query answered elsewhere with painted cells that took is to do, 
   expect(model.requests.length).toBeGreaterThan(0)
 })
 
-test("#44175: a query answered elsewhere with painted cells that did nothing stays Untestable (no setup)", async () => {
+test("a query answered elsewhere with painted cells that did nothing is Unsupported with nothing to reset", async () => {
   const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error(`${RESET_ROW} has no term arm`)
   const model = paintedTerminal(false)
   const result = await read(source(model, "pixels"))
-  expect(result.tests).toEqual([
-    expect.objectContaining({ status: "untestable", reason: expect.stringContaining("Untestable (no setup)") }),
-  ])
+  expect(result.tests).toBeUndefined()
+  expect(result.observation).toEqual(
+    expect.objectContaining({ outcome: "unsupported", note: expect.stringContaining(NO_COLOUR_TO_RESET) }),
+  )
+  expect(result.assertions).toEqual([expect.objectContaining({ kind: "negative" })])
 })
 
-test("#44175: a text-only arm keeps the query criterion and hands over no capture", async () => {
+test("a text-only arm keeps the set unproved and stays To do", async () => {
   const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error(`${RESET_ROW} has no term arm`)
   const model = paintedTerminal(true)
   const result = await read(source(model, "text-cells"))
   expect(result.tests).toEqual([
-    expect.objectContaining({
-      status: "untestable",
-      reason: expect.stringContaining("did not change the queried colour"),
-    }),
+    expect.objectContaining({ status: "probe-todo", reason: expect.stringContaining(COLOUR_NOT_CHANGED_FIRST) }),
   ])
   expect(model.requests).toEqual([])
 })

@@ -1,18 +1,25 @@
 /**
- * @failure An OSC reset probe grades Unsupported from a failed setup step (the set never changed the
- *   queried colour), which is evidence about our setup, not about the reset (FIXLIST B7, Zellij 0.46.0).
+ * @failure A reset row grades its result from a set step that never changed the colour: the query-only arm
+ *   says Unsupported or Untestable although this run never saw a change for the reset to undo. An unproved
+ *   set stays To do; a set the run's own state proves ignored is Unsupported and
+ *   says there is nothing to reset.
  * @level l1
- * @consumer extensions.osc104/110/111/112 reset app arm (`colorResetAppProbe`), fed a set that does not take.
+ * @consumer extensions.osc110-reset-fg (colorResetAppProbe and colorResetProbe arms), fed a set that does not take.
  * @testonly none
  */
 import { expect, test } from "vitest"
+import { COLOUR_NOT_CHANGED_FIRST, NO_COLOUR_TO_RESET } from "./extensions.ts"
 import { ALL_PROBES } from "./index.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { TermProbeSource } from "./types.ts"
 
-test("B7: a set that does not take leaves the reset unverified, never Unsupported", async () => {
-  const read = ALL_PROBES.find((entry) => entry.id === "extensions.osc110-reset-fg")?.term
+const RESET_ROW = "extensions.osc110-reset-fg"
+const START = "rgb:aa/aa/aa"
+
+test("an app arm that never moved the queried colour stays To do", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error("extensions.osc110-reset-fg has no term arm")
-  const raw = "\x1b]10;rgb:aa/aa/aa\x07"
+  const raw = `\x1b]10;${START}\x07`
   const pattern = /\x1b\]10;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
   const writes: string[] = []
   const ctx = {
@@ -30,11 +37,23 @@ test("B7: a set that does not take leaves the reset unverified, never Unsupporte
   const result = await read(ctx)
   expect(result.observation).toBeUndefined()
   expect(result.tests).toEqual([
-    expect.objectContaining({
-      status: "untestable",
-      reason: expect.stringContaining("Untestable (no setup)"),
-    }),
+    expect.objectContaining({ status: "probe-todo", reason: expect.stringContaining(COLOUR_NOT_CHANGED_FIRST) }),
   ])
   // The probe still ran its reset and read the result back, whatever the setup result.
   expect(writes).toContain("\x1b]110\x07")
+})
+
+test("a library whose own state ignores the set has nothing to reset", async () => {
+  const probe = ALL_PROBES.find((entry) => entry.id === RESET_ROW)
+  if (!probe?.lib) throw new Error("extensions.osc110-reset-fg has no lib arm")
+  const raw = `\x1b]10;${START}\x07`
+  const result = await probe.lib({
+    ...inertLibProbeSource(),
+    // The library keeps reporting the colour it already had: its set had no effect.
+    feedCapture: (sequence: string) => (sequence === "\x1b]10;?\x07" ? raw : ""),
+  })
+  expect(result.observation).toEqual(expect.objectContaining({ outcome: "unsupported", note: NO_COLOUR_TO_RESET }))
+  expect(result.assertions).toEqual([
+    expect.objectContaining({ kind: "negative", expected: expect.stringContaining("changes the color") }),
+  ])
 })
