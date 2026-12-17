@@ -1307,9 +1307,7 @@ function oscSimpleQueryProbe(
     ),
     libAssertionType: "query_reply",
     // The effect capture paints and reads a screen region, so it needs the measured grid; without this
-    // declaration the collector refuses the first cell read and the row grades Test broken. Its phases
-    // also outlast the default wall: 27-29 captures at 1.1-1.8 s each on the Electron apps, so 45 s
-    // lets the row finish at that cadence instead of stopping about one capture short.
+    // declaration the collector refuses the first cell read and the row grades Test broken.
     ...(effectCapture ? { termNeedsGeometry: true, wallMs: 45_000 } : {}),
   }
 }

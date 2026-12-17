@@ -1696,9 +1696,6 @@ export const textProbes: ProbeDefinition[] = [
         if (width !== 2) {
           const response = JSON.stringify({ ascii, base, selector, width })
           const expected = "VS16 sample occupies two columns after ASCII calibration and a one-column bare base"
-          // WezTerm's width follows its own Unicode version switch, so the default reading is tried first and, on
-          // that engine alone, the same sample once more with the switch on. A run that cannot measure the switch
-          // stays To do: the app must not say no to a question it answers under its own setting.
           if (ctx.backendName === "wezterm") {
             const measureUnderSwitch = async () => {
               ctx.write(WEZTERM_UNICODE_PUSH)
