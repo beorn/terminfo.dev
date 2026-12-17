@@ -956,6 +956,11 @@ const declarations: readonly AppSemanticCapability[] = [
     [
       [
         "iterm2",
+        "3.7.9",
+        "iTerm2 3.7.9 on macOS returns a hyperlinked cell's URL over its API: at tag v3.7.9, sources/PTYSession/PTYSession.m:24274 protoStyleForCharacter:externalAttributes: assigns style.URL from the cell's external attribute at :24404-24410, and CellStyle declares url = 21 (proto/api.proto:1468). At 3.6.11 the same method built the ITMURL and never assigned it, which is what made this row untestable then. This collector's owned cell read does not carry the link to a probe (TermProbeSource has no cell or hyperlink reader), so no row can decide OSC 8 in this run; a reader that returns a cell's link replaces this declaration.",
+      ],
+      [
+        "iterm2",
         "3.6.11",
         "iTerm2 3.6.11 on macOS declares a per-cell link in its API but never sends it. GetBufferRequest.include_styles returns CellStyle, whose optional URL url = 21 is declared (iterm2-api.proto:1383-1425, identical to upstream proto/api.proto at tag v3.6.11), and the owned cell read already asks for styles (iterm2-protocol.ts readITermCells, include_styles true). At tag v3.6.11, sources/PTYSession.m protoStyleForCharacter:externalAttributes: (:18681-18776) builds an ITMURL from the cell's external attribute (:18771-18775) and returns the style without assigning style.url, so every cell arrives with no link. The Python API and it2api wrap the same message and inherit the omission; a copy-with-control-sequences action needs a pointer the owned-host no-input rule forbids.",
       ],
@@ -978,6 +983,11 @@ const declarations: readonly AppSemanticCapability[] = [
         "cursor",
         "3.32.4",
         "Cursor 3.32.4 on macOS runs the same generated extension and reports the VS Code 1.147.0 extension API (editor-activation.json in hosted run 45529254438), whose Terminal interface (src/vscode-dts/vscode.d.ts at tag 1.147.0) has no buffer, cell or link read; command output is plain text. Cursor is closed source, so its internals are unprobed; through the API it ships, no cell's link can be read. Its renderer link layer needs a non-default debug launch and its hover tooltip a pointer the owned-host no-input rule forbids.",
+      ],
+      [
+        "cursor",
+        "3.35.4",
+        "Cursor 3.35.4 on macOS reports the VS Code 1.150.0 extension API (editor-activation.json in hosted run 50128137615), whose Terminal interface (src/vscode-dts/vscode.d.ts at tag 1.150.0:7677-7745) carries name, processId, creationOptions, exitStatus, state, shellIntegration and send/show/hide/dispose; TerminalShellExecution.read() (:7996) returns command output as plain text. Cursor is closed source, so its internals are unprobed; through the API it ships, no cell's link can be read. Its renderer link layer needs a non-default debug launch and its hover tooltip a pointer the owned-host no-input rule forbids.",
       ],
       [
         "terminal-app",
