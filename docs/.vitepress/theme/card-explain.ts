@@ -1214,6 +1214,22 @@ export function summarizeLibraryState(
           return `row ${moved + 1} was ${was ? `“${was}”` : "empty"}, now ${now ? `“${now}”` : "empty"}`
         }
       }
+      // "before “ABCDE”, after the row is empty" is not a sentence. Name the row that changed, the way the
+      // moved-row branch above does.
+      if (rowsBefore && rowsAfter) {
+        const emptied = rowsBefore.findIndex(
+          (row, index) => describeCellRun(row) !== "" && describeCellRun(rowsAfter[index]!) === "",
+        )
+        if (emptied >= 0 && after === "the row is empty") {
+          return `row ${emptied + 1} was “${clipWords(describeCellRun(rowsBefore[emptied]!), 32)}”, now empty`
+        }
+        const filled = rowsBefore.findIndex(
+          (row, index) => describeCellRun(row) === "" && describeCellRun(rowsAfter[index]!) !== "",
+        )
+        if (filled >= 0 && before === "the row is empty") {
+          return `row ${filled + 1} was empty, now “${clipWords(describeCellRun(rowsAfter[filled]!), 32)}”`
+        }
+      }
       if (before && after) return `before ${before}, after ${after}`
     }
     const described = describeLibraryValue(rec)
