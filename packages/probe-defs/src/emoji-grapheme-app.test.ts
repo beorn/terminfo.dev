@@ -73,11 +73,12 @@ test("a known mode that joins the sample passes off by default and is turned off
   expect(writes).toEqual([MODE_ON, MODE_OFF])
 })
 
-test("a terminal that does not know the mode is never turned on blind and stays Unsupported", async () => {
+test("a terminal that does not know the mode is not turned on and stays Unsupported", async () => {
   const { ctx, writes } = fakeTerminal({ honours: true, decrpm: "unknown" })
   const result = await definition("unicode.grapheme-cursor").term!(ctx)
   expect(result.observation).toEqual(expect.objectContaining({ outcome: "unsupported" }))
-  expect(result.observation?.note).toContain("does not recognise")
+  expect(result.observation?.note).toContain("The emoji took three columns instead of two.")
+  expect(result.observation?.note).toContain("The terminal doesn't know the mode that would change this (2027).")
   expect(writes).toEqual([])
 })
 
@@ -92,7 +93,7 @@ test("a known mode that still misses stays Unsupported with the second reading",
   const { ctx, writes } = fakeTerminal({ honours: false })
   const result = await definition("unicode.grapheme-cursor").term!(ctx)
   expect(result.observation).toEqual(expect.objectContaining({ outcome: "unsupported" }))
-  expect(result.observation?.note).toContain("measured 3")
+  expect(result.observation?.note).toContain("With mode 2027 on it took three columns.")
   expect(writes).toEqual([MODE_ON, MODE_OFF])
 })
 

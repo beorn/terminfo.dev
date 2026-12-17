@@ -1387,6 +1387,17 @@ export type GraphemeModeOutcome<T> =
  * turned on, and an unread or 0 reply is "mode not known" and never turned on blind. A second try that cannot be
  * measured stays unmeasured.
  */
+/** Spells a small count as a word for a reader-facing sentence, and leaves larger counts as digits. */
+export function countWord(n: number): string {
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+  return words[n] ?? String(n)
+}
+
+/** The first sentence of a missed declared width: what the run measured, before any reason follows. */
+export function declaredWidthMiss(width: number): string {
+  return `The emoji took ${countWord(width)} column${width === 1 ? "" : "s"} instead of two.`
+}
+
 export function measureUnderGraphemeMode<T>(
   ctx: LibProbeSource,
   measure: () => GraphemeAttempt<T>,
@@ -1405,7 +1416,7 @@ export function measureUnderGraphemeMode<T>(
       reading: first.reading,
       retried: false,
       decrpm,
-      why: `the terminal does not recognise DEC private mode 2027 (DECRQM answered ${ps === null ? "nothing readable" : "0"}), so it is neither known nor turned on`,
+      why: `The terminal doesn't know the mode that would change this (2027).`,
     }
   }
   if (ps === 1 || ps === 3) {
@@ -1414,7 +1425,7 @@ export function measureUnderGraphemeMode<T>(
       reading: first.reading,
       retried: false,
       decrpm,
-      why: "mode 2027 was already set in the default measurement, and the sample still did not join",
+      why: "Mode 2027 was already on in the default measurement, and the sample still missed.",
     }
   }
   if (ps === 4) {
@@ -1423,7 +1434,7 @@ export function measureUnderGraphemeMode<T>(
       reading: first.reading,
       retried: false,
       decrpm,
-      why: "mode 2027 is permanently reset (DECRQM answered 4), so it is not turned on",
+      why: "Mode 2027 is permanently reset here.",
     }
   }
   ctx.feed(GRAPHEME_MODE_ON)
@@ -1487,21 +1498,21 @@ export async function retryDeclaredWidthUnderGraphemeMode(
     return {
       kind: "not-tried",
       decrpm: ps,
-      why: `the terminal does not recognise DEC private mode ${GRAPHEME_MODE_NUMBER} (DECRQM answered ${ps === null ? "nothing readable" : "0"}), so it was not turned on blind`,
+      why: `The terminal doesn't know the mode that would change this (${GRAPHEME_MODE_NUMBER}).`,
     }
   }
   if (ps === 1 || ps === 3) {
     return {
       kind: "not-tried",
       decrpm: ps,
-      why: `mode ${GRAPHEME_MODE_NUMBER} was already set in the default measurement, and the sample still missed`,
+      why: `Mode ${GRAPHEME_MODE_NUMBER} was already on in the default measurement, and the sample still missed.`,
     }
   }
   if (ps === 4) {
     return {
       kind: "not-tried",
       decrpm: ps,
-      why: `mode ${GRAPHEME_MODE_NUMBER} is permanently reset (DECRQM answered 4), so it was not turned on`,
+      why: `Mode ${GRAPHEME_MODE_NUMBER} is permanently reset here.`,
     }
   }
   ctx.write(GRAPHEME_MODE_ON)
