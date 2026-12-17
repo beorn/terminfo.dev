@@ -1068,9 +1068,8 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
         )
       }
       if (applied.rgb !== known) {
-        return inconclusive(
-          `${id}: OSC ${setCode} reported ${applied.rgb} after setting ${known}, so the set did not take and a reset means nothing`,
-        )
+        // The query kept answering a colour other than the one just set: this run never had a change to reset.
+        return colourNotChangedFirstResult(JSON.stringify({ initial: initial.raw, set: applied.raw, known }))
       }
       ctx.write(`\x1b]${resetCode}\x07`)
       const resetRead = await read(ctx)
@@ -1692,19 +1691,8 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
         }
       }
       if (!sameRgbText(changed, requested)) {
-        if (highlightColorSlot) {
-          return {
-            pass: false,
-            response,
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "query_reply",
-              note: `OSC ${setCode} highlight seed was not verified, so OSC ${resetCode} was not qualified`,
-            },
-          }
-        }
-        return colorSetNotVerifiedResult(response, setCode, resetCode)
+        // A library's own colour state answered both reads, so an unchanged read is the set being ignored.
+        return highlightColorSlot ? colourNotChangedFirstResult(response) : colourSetIgnoredResult(response, true)
       }
       const pass = sameRgbText(restored, original)
       if (!pass && DEFAULT_COLOUR_RESETS.has(resetCode) && !sameRgbText(restored, changed)) {
@@ -1767,15 +1755,32 @@ function foregroundValue(response: string): string | null {
   return foregroundReply.exec(response)?.[1] ?? null
 }
 
-// #44175 B7: a reset probe whose set step did not change the queried colour has no verified setup, so it
-// cannot decide that the reset is unsupported. Zellij 0.46.0 applies the set to its pane colours but forwards
-// the query to the outer terminal, and its stored row was graded Unsupported from exactly this failed setup.
-// The probe-system README's rule is "only unchanged setup declares Untestable (no setup)".
-function colorSetNotVerifiedResult(response: string, setCode: number, resetCode: number): ProbeCallbackResult {
-  return declaredUntestableResult(
-    `Untestable (no setup): OSC ${setCode} did not change the queried colour, so OSC ${resetCode} has no verified setup to reset.`,
-    { response },
-  )
+/**
+ * A reset row whose own set step never changed the colour. Two readings, and the run decides which one it earned:
+ * when this run's own controls prove the set was ignored, the program does not let programs change the colour at
+ * all, so the reset itself is untested (no setup) and says there is nothing to reset. A query-only arm that merely
+ * saw the colour stay put cannot tell whether the program changed what it draws, so it stays To do. Neither
+ * sentence is decided from another run's result, and neither grades the reset Unsupported: only a change that
+ * demonstrably worked and did not come back is Unsupported.
+ */
+export const NO_COLOUR_TO_RESET = "This terminal doesn't let programs change this color, so there is nothing to reset."
+export const NO_COLOUR_TO_RESET_LIBRARY =
+  "This library doesn't let programs change this color, so there is nothing to reset."
+export const COLOUR_NOT_CHANGED_FIRST =
+  "The test couldn't change the color first, so this run doesn't show whether the reset works."
+
+/** The same-run controls saw the set ignored: there is no colour change for the reset to undo. */
+function colourSetIgnoredResult(response: string, library: boolean): ProbeCallbackResult {
+  return declaredUntestableResult(library ? NO_COLOUR_TO_RESET_LIBRARY : NO_COLOUR_TO_RESET, { response })
+}
+
+/** The run never saw the set take: the reset stays open rather than graded on a setup that did nothing. */
+function colourNotChangedFirstResult(response: string): ProbeCallbackResult {
+  return {
+    pass: false,
+    response,
+    tests: [{ id: "criterion", status: "probe-todo", reason: COLOUR_NOT_CHANGED_FIRST }],
+  }
 }
 
 /**
@@ -1849,6 +1854,7 @@ async function colorSetupAppCapture(
   ctx: TermProbeSource,
   id: string,
   setCode: number,
+  resetCode: number,
   reset: string,
   fallback: ProbeCallbackResult,
 ): Promise<ProbeCallbackResult> {
@@ -1899,11 +1905,9 @@ async function colorSetupAppCapture(
     true,
   )
   if (setup?.observation?.outcome === "unsupported") {
-    return declaredUntestableResult(
-      // 33345: criterion text verbatim from @cto bb54b152; it states what was seen, never whose gap it is.
-      `Untestable (no setup): in this run OSC ${setCode} set did not change the painted colour, while a made-up OSC control stayed stable and a same-run SGR reference painted distinctly, so the reset or colour stack has nothing to act on.`,
-      { initial: fallback.response, control, setup },
-    )
+    // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
+    // prove the set was ignored: this run has no colour change for the reset to undo.
+    return colourSetIgnoredResult(JSON.stringify({ resetCode, initial: fallback.response, control, setup }), false)
   }
   // #44175 (Zellij 0.46.0 OSC 104, @cpo/term d03f5adb): a third distinct frame means the set changed the painted
   // sample (after != seed), only not into the SGR reference, so setup is not absent either; it joins the Open
@@ -1982,11 +1986,8 @@ async function cursorColorSetupAppCapture(
       )
     }
     if (target.regionDigest === before) {
-      return declaredUntestableResult(
-        // 33345: criterion text verbatim from @cto bb54b152.
-        "Untestable (no setup): in this run OSC 12 set left the visible steady cursor unchanged, while the shown, hidden, restored and made-up OSC controls passed, so OSC 112 has no changed cursor colour to reset.",
-        state,
-      )
+      // Every visible-cursor control passed and OSC 12 still left the cursor cell unchanged: nothing to reset.
+      return colourSetIgnoredResult(JSON.stringify(state), false)
     }
     // 33102: the reset is written before the read that judges it. Written only in cleanup, every app that DID
     // colour its cursor stopped at "restoration remains unmeasured" with the changed frame already in hand.
@@ -2596,7 +2597,7 @@ async function colorResetAppProbe(
         : spec.setCode === 12
           ? cursorColorSetupAppCapture(ctx, result)
           : spec.setCode === 4 || spec.setCode === 10
-            ? colorSetupAppCapture(ctx, `extensions.osc${spec.resetCode}`, spec.setCode, reset, result)
+            ? colorSetupAppCapture(ctx, `extensions.osc${spec.resetCode}`, spec.setCode, spec.resetCode, reset, result)
             : result
     }
     return oscReplyResult(before.outcome.raw, null, `Complete OSC ${spec.setCode} color reply`, before.outcome.sentinel)
@@ -2660,20 +2661,22 @@ async function colorResetAppProbe(
     }
   }
   if (!sameRgbText(changed.rgb, requested)) {
-    // #44175 (cpo 2026-12-14): the query can be answered by something other than the program under test —
-    // a multiplexer forwards it to the outer terminal, the Windows console layer answers it — so the queried
-    // colour never moves even though the program applied the set to its own panes. Painted cells are the
-    // witness there, and only a painted set that did nothing is Untestable (no setup).
+    // The query can be answered by something other than the program under test — a multiplexer forwards it to
+    // the outer terminal, the Windows console layer answers it — so an unchanged queried colour is only the
+    // starting point. A pixel capture decides: a set the paint proves the terminal ignored leaves nothing to
+    // reset and reads Untestable, and every arm without that proof stays To do.
+    const notChanged = colourNotChangedFirstResult(response)
     if ((spec.setCode === 4 || spec.setCode === 10) && ctx.capture && ctx.captureKind !== "text-cells") {
       return colorSetupAppCapture(
         ctx,
         `extensions.osc${spec.resetCode}`,
         spec.setCode,
+        spec.resetCode,
         reset,
-        colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode),
+        notChanged,
       )
     }
-    return colorSetNotVerifiedResult(response, spec.setCode, spec.resetCode)
+    return notChanged
   }
   const pass = sameRgbText(restored.rgb, before.rgb)
   if (!pass && DEFAULT_COLOUR_RESETS.has(spec.resetCode) && !sameRgbText(restored.rgb, changed.rgb)) {
@@ -3814,6 +3817,7 @@ async function colorStackTermProbe(
       ctx,
       `extensions.osc${operation === "push" ? "30001" : "30101"}`,
       10,
+      110,
       "\x1b]110\x07",
       notTestedResult(
         "Open: the text-colour query (OSC 10) got no answer, leaving saving and restoring colours unseen",

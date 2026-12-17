@@ -22,7 +22,7 @@ const SAMPLES: Record<string, string> = {
 }
 const QUALIFIER = "off by default (CSI ? 2027 h)"
 const WEZTERM_QUALIFIER = "off by default (OSC 1337;UnicodeVersion=14)"
-/** WezTerm's own Unicode version switch: the width it ships behind a setting (@cpo/term 93add4da). */
+/** WezTerm's own Unicode version switch: the width it ships behind a setting. */
 const UNICODE_VERSION_ON = "\x1b]1337;UnicodeVersion=14\x07"
 
 function definition(id: string): ProbeDefinition {
