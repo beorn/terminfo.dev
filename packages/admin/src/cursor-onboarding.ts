@@ -18,18 +18,14 @@ import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-/** Bundle substrings measured in the reviewed Cursor 3.32.4 darwin-arm64 build (commit 0925c4b8,
- * zip SHA-256 2d15a199…64ae, pinned in .github/workflows/macos-measurement.yml), measured directly
- * from the downloaded darwin-arm64 zip on 2026-11-24: the first four pins are unchanged from
- * 3.30.14, the main-process storage reader renamed its join helper from fe to he, and the four
- * workbench storage pins renamed the application-user key binding from Che to VF and the
- * cmdLineHookState local from v to g while keeping the exact same storage path, scope (-1),
- * key literal, and toast guard. Grok Build 3.34.23 on both architectures keeps those behaviors
- * and renames the join helper to ue and the application-user binding to TF; each 3.35.4 launch proves
- * every pin below again before it runs, and refuses loudly when the build renamed one.
- * Paths are relative to the app bundle; `because` names what the
- * launch relies on. */
-export const CURSOR_BUNDLE_PINS = [
+/** Each launch proves the installed bundle still ships every quirk below before Cursor runs; a
+ * `byVersion` pin names one substring per measured Cursor version and refuses any version it does
+ * not list. Paths are relative to the app bundle; `because` names what the launch relies on. */
+type CursorBundlePin =
+  | { readonly file: string; readonly substring: string; readonly because: string }
+  | { readonly file: string; readonly byVersion: Readonly<Record<string, string>>; readonly because: string }
+
+export const CURSOR_BUNDLE_PINS: readonly CursorBundlePin[] = [
   // The main process argv schema accepts the flag, so it reaches the window's environment.
   {
     file: "Contents/Resources/app/out/main.js",
@@ -58,28 +54,40 @@ export const CURSOR_BUNDLE_PINS = [
   // Cursor's own reader of application storage names <user-data-dir>/User/globalStorage/state.vscdb.
   {
     file: "Contents/Resources/app/out/main.js",
-    substring:
-      'getGlobalStoragePath(){return he(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
-    grokBuildSubstring:
-      'getGlobalStoragePath(){return ue(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
+    byVersion: {
+      "Cursor 3.32.4":
+        'getGlobalStoragePath(){return he(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
+      "Cursor 3.34.23":
+        'getGlobalStoragePath(){return ue(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
+      "Cursor 3.35.4":
+        'getGlobalStoragePath(){return ge(this.environmentMainService.userDataPath,"User","globalStorage","state.vscdb")}',
+    },
     because: "the seeded application storage may not reach the command-line toast",
   },
   // The application-user record is stored under this key...
   {
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
-    substring:
-      'VF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
-    grokBuildSubstring:
-      'TF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
+    byVersion: {
+      "Cursor 3.32.4":
+        'VF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
+      "Cursor 3.34.23":
+        'TF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
+      "Cursor 3.35.4":
+        'FF="src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"',
+    },
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...in application scope (-1)...
   {
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
-    substring:
-      "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,VF,",
-    grokBuildSubstring:
-      "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,TF,",
+    byVersion: {
+      "Cursor 3.32.4":
+        "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,VF,",
+      "Cursor 3.34.23":
+        "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,TF,",
+      "Cursor 3.35.4":
+        "[this.applicationUserPersistentStorage,this._setApplicationUserPersistentStorage]=this.loadPersistentStorage(-1,0,FF,",
+    },
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...and the command-line prompt reads cmdLineHookState from it and is skipped when it is ignored.
@@ -118,8 +126,10 @@ export function assertCursorBundlePinsShipped(appPath: string): void {
   const version = cursorVersion(appPath)
   const contents = new Map<string, string>()
   for (const pin of CURSOR_BUNDLE_PINS) {
-    const substring =
-      version === "Cursor 3.34.23" && "grokBuildSubstring" in pin ? pin.grokBuildSubstring : pin.substring
+    const substring = "byVersion" in pin ? pin.byVersion[version] : pin.substring
+    if (substring === undefined) {
+      throw new Error(`${version} is not measured: no pin for ${pin.file}`)
+    }
     const path = join(appPath, pin.file)
     let text = contents.get(path)
     if (text === undefined) {
