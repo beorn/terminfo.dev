@@ -2,7 +2,8 @@
  * #44175 (@cto f8672cfd, bad6bc50): the words a Supported cell carries when its run turned on a setting the app
  * ships off or behind a prompt. Pure, so the site theme and the data loaders share the one wording.
  */
-import { graphemeModeQualifier, type RunNonDefaultSetting } from "@terminfo/probe-defs"
+import type { RunNonDefaultSetting } from "@terminfo/probe-defs"
+import { graphemeModeQualifier } from "@terminfo/probe-defs/grapheme-mode-qualifier"
 
 /** The qualifier for this feature's row, or undefined when the run's setting does not list the feature. */
 export function nonDefaultSettingQualifier(

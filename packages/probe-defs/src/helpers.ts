@@ -1252,20 +1252,7 @@ export function decrpmStatus(ps: string | undefined): "set" | "reset" | "unknown
 export const GRAPHEME_MODE_NUMBER = 2027
 export const GRAPHEME_MODE_ON = "\x1b[?2027h"
 export const GRAPHEME_MODE_OFF = "\x1b[?2027l"
-/**
- * #45557 (@cto 3fc38628): the one wording of the status qualifier a row carries when it passes only with the mode
- * on, written and recognised here so a writer and a reader cannot drift apart. `text` goes into the passing row's
- * reason; `fromReason` recognises exactly that text in a stored reason, so an older record needs no new field.
- */
-export const graphemeModeQualifier = {
-  /** The wording #45558 approved. */
-  text: "off by default (CSI ? 2027 h)",
-  /** The qualifier a stored Supported reason carries, or undefined when the reason is not this wording. */
-  fromReason(reason: string | undefined): string | undefined {
-    const stored = reason?.trim()
-    return stored === graphemeModeQualifier.text ? stored : undefined
-  },
-} as const
+export { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 
 /** One attempt: a reading, or the reason the sample could not be measured at all. */
 export type GraphemeAttempt<T> = { readonly reading: T } | { readonly unmeasured: string }
