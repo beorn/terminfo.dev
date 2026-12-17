@@ -247,6 +247,16 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty/src/load-native.ts": "56f1eb8218a5d450635d8ab7ff0ec507eddd960c",
     "vendor/ghostty-web/dist/ghostty-web.js": "dc4d7cab5e0629d17d352cf114a4ffee91aed890",
   },
+  // #45557, read at Termless 0.15.1 (backend 46d2a075): getToasts, getProgress and getCwd return the loaded
+  // ghostty-web terminal's own stores, and getUnhandledSequences derives its entries from the engine's
+  // "[ghostty-vt] warning(osc): …" diagnostics; the adapter registers no OSC handlers. Against ghosttyCsiNrg,
+  // backend.ts changes only the pushWarning specifier and getCursor().style null.
+  ghosttyR0151: {
+    "packages/ghostty/src/index.ts": "f4b9d9f3e13cc515b23abc739cab21bf971e8585",
+    "packages/ghostty/src/backend.ts": "46d2a07575c8a35866a4621fd328133a5fad52da",
+    "packages/ghostty/src/load-native.ts": "56f1eb8218a5d450635d8ab7ff0ec507eddd960c",
+    "vendor/ghostty-web/dist/ghostty-web.js": "dc4d7cab5e0629d17d352cf114a4ffee91aed890",
+  },
   libvterm: {
     "packages/libvterm/src/index.ts": "2b4708b1081e701b99893ca055ded781dc46cf25",
     "packages/libvterm/src/backend.ts": "eb513ccd443e30c7a869a8ba41f8126e1c0ddf00",
