@@ -80,7 +80,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
     "packages/ghostty-native/src/backend.ts": "3cf300e48453e1c9b501b5778fda2f25a31846d2",
   },
-  // Termless 0.15.1 (c4d4e452, 235ff2ab): backend.ts wires libghostty-vt's unknown-sequence report; index.ts unchanged.
+  // Termless 0.15.1 wires libghostty-vt's unknown-sequence report.
   ghosttyNativeVt110R0151: {
     "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
     "packages/ghostty-native/src/backend.ts": "0a9cad4948474be7720c15bb8b1e6fce35eeaeec",
@@ -145,7 +145,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
     "packages/kitty/build/native-mode-layout.receipt.json": "879e8c8d67f03be52055baa9eb7204d3eaf820e8",
   },
-  // Termless 0.15.1 (c4d4e452): packages/kitty/src/diagnostics.ts is new and backend.ts moves to 7b0d08f9.
+  // Termless 0.15.1 adds packages/kitty/src/diagnostics.ts.
   kitty0151: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "7b0d08f9d6e8e71c02d36429156015bac262eb99",
@@ -305,8 +305,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/alacritty/native/src/lib.rs": "5d3a2c69d4f8e2160097c4fdde6389e166593854",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
-  // Termless 0.15.0 (1360b62f): backend.ts adds getUnhandledSequences over the native unhandled-OSC collector added
-  // in native/src/lib.rs; index.ts and src/load-native.ts are unchanged.
+  // Termless 0.15.0 adds getUnhandledSequences over the native unhandled-OSC collector.
   alacritty0150: {
     "packages/alacritty/src/index.ts": "b4154cbd6ef4a83ce2cbf3dcf26ff13d645efd05",
     "packages/alacritty/src/backend.ts": "e7bab44b6fa2dec41539c03dab3e164e6805b14f",
@@ -343,7 +342,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/wezterm/native/src/lib.rs": "78ee118e3ae1ada92196bceb4c19022cffa9e474",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
-  // Termless 0.15.0: backend.ts adds getUnhandledSequences; index.ts and load-native.ts unchanged.
+  // Termless 0.15.0 adds getUnhandledSequences.
   wezterm0150: {
     "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
     "packages/wezterm/src/backend.ts": "e228a74cb68ff9d0c287cb45ade9822105882876",

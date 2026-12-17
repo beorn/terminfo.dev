@@ -1088,7 +1088,8 @@ describe("WezTerm D2 audited interface absence", () => {
         { path: "src/load-native.ts", blobOid: "34e142550085450ab02138184626716ad0d6b546" },
       ],
     })
-    const report = (named: readonly string[], ident = weztermIdentity("0.15.0", "c".repeat(64))): LibProbeSource => {
+    const weztermAddon = "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4"
+    const report = (named: readonly string[], ident = weztermIdentity("0.15.0", weztermAddon)): LibProbeSource => {
       let title = ""
       const entries: { kind: "osc" | "csi"; code: string }[] = []
       return source({
@@ -1109,7 +1110,7 @@ describe("WezTerm D2 audited interface absence", () => {
       ["extensions.osc666-termprop", [], "probe-todo"],
       ["extensions.osc133-d", [], "untestable"],
       ["modes.decsscls", [], "probe-todo"],
-      ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", "d".repeat(64))],
+      ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", weztermAddon)],
     ] as const)("%s with %j is %s", (id, named, status, ident) => {
       const result = probe(id, named, ident)
       if (status === "unsupported") expect(result.observation?.outcome).toBe(status)
@@ -1355,6 +1356,10 @@ describe("audited OSC interface absence", () => {
     const alacritty0150 = {
       ...alacritty,
       adapterVersion: "0.15.0",
+      loadedBinary: {
+        ...alacritty.loadedBinary,
+        sha256: "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995",
+      },
       adapterSources: [
         { path: "packages/alacritty/src/index.ts", blobOid: "b4154cbd6ef4a83ce2cbf3dcf26ff13d645efd05" },
         { path: "packages/alacritty/src/backend.ts", blobOid: "e7bab44b6fa2dec41539c03dab3e164e6805b14f" },

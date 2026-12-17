@@ -266,7 +266,7 @@ export function hasAuditedOscInterfaceAbsence(
           identity.provenance.lockSha256 === "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204" &&
           ((identity.loadedBinary.sha256 === "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc" &&
             auditedAdapterSources(identity, "ghosttyNativeVt110")) ||
-            // Termless 0.15.1 (c4d4e452, 235ff2ab) wires libghostty's unknown-sequence report, which names OSC numbers only.
+            // Termless 0.15.1 wires libghostty's unknown-sequence report, which names OSC numbers only.
             (identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
@@ -320,6 +320,8 @@ export function hasAuditedOscInterfaceAbsence(
           auditedAdapterSources(identity, "weztermPixelMouse")) ||
         (identity.adapterVersion !== undefined &&
           adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
+          // The 0.15.1 adapter's addon; a rebuild or an npm copy is not what the rows measured.
+          identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" &&
           auditedAdapterSources(identity, "wezterm0150")))
     )
   }
@@ -334,8 +336,7 @@ export function hasAuditedOscInterfaceAbsence(
         (identity.engineVersion === "0.18.1" &&
           identity.provenance.sourceCommit === "15500532f4148421548b66c24500624799d01a07" &&
           identity.provenance.lockSha256 === "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d" &&
-          (identity.loadedBinary.sha256 === "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f" ||
-            identity.loadedBinary.sha256 === "585ccdd1d1ca99d6d52440ec396ca664a2961cd6829a5af5eadbd5096bec6223") &&
+          identity.loadedBinary.sha256 === "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f" &&
           auditedAdapterSources(identity, "vt100Rust0181")))
     )
   }
@@ -381,7 +382,9 @@ export function hasAuditedOscInterfaceAbsence(
         auditedAdapterSources(identity, "alacritty0110") ||
         auditedAdapterSources(identity, "alacrittyClipboardReads") ||
         auditedAdapterSources(identity, "alacrittyKittyKeyboard") ||
-        auditedAdapterSources(identity, "alacritty0150"))
+        (auditedAdapterSources(identity, "alacritty0150") &&
+          // The 0.15.1 adapter's addon; the rows were measured on these bytes.
+          identity.loadedBinary.sha256 === "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995"))
     )
   }
   if (
