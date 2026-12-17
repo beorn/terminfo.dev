@@ -312,9 +312,9 @@ jobs:
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/alacritty")"
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/alacritty/alacritty.exe")"
               WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/Alacritty-v0.17.0-portable.exe")"
-              # #45777 (@cto c31de2b4): Alacritty's `--ref-test` records the bytes its ConPTY delivers, before
-              # the parser. Run it from its own scratch directory so the recording cannot mix with a collection,
-              # and hand the collector both the recording and the conpty.dll Alacritty actually loaded.
+              # Alacritty's `--ref-test` records the bytes its ConPTY delivers, before the parser. Run it from
+              # its own scratch directory so the recording cannot mix with a collection, and hand the collector
+              # both the recording and the conpty.dll Alacritty actually loaded.
               REF_TEST_DIR="$RUNNER_TEMP/alacritty-ref-test"
               mkdir -p "$REF_TEST_DIR"
               REF_TEST_RECORDING_WIN="$(cygpath -w "$REF_TEST_DIR/alacritty.recording")"

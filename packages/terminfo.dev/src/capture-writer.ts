@@ -16,13 +16,7 @@ const UTF8 = new TextEncoder()
 const CHANGE_RECORD_BYTES = 64
 const CHANGE_SHOWN_BYTES = 40
 
-/**
- * Alacritty's `--ref-test` recording (#45777, @cto c31de2b4): every byte the ConPTY behind Alacritty
- * delivered, in order, written by `pty_read` BEFORE the parser sees it. A row whose sent bytes appear in
- * it unchanged never passed through a rewriting console. `conpty` names the console that delivered it --
- * Alacritty's own conpty.dll or the system's, with the version and digest the run measured -- because the
- * recording proves nothing about any other console.
- */
+/** Alacritty's --ref-test records the bytes its ConPTY delivers, before the parser. */
 export interface RefTestEvidence {
   readonly bytes: Uint8Array
   readonly conpty: { readonly image: string; readonly version: string; readonly sha256: string }
@@ -81,8 +75,8 @@ function rowSentBytes(run: ConsoleHostRun, cell: Pick<ProbeResult, "featureId" |
   return bytes.length === 0 ? `the row's trace ${ref} wrote no bytes` : bytes
 }
 
-function findBytes(haystack: Uint8Array, needle: Uint8Array): number {
-  outer: for (let at = 0; at + needle.length <= haystack.length; at++) {
+function findBytes(haystack: Uint8Array, needle: Uint8Array, from = 0): number {
+  outer: for (let at = from; at + needle.length <= haystack.length; at++) {
     for (let index = 0; index < needle.length; index++) if (haystack[at + index] !== needle[index]) continue outer
     return at
   }
@@ -99,10 +93,10 @@ function showBytes(bytes: Uint8Array, limit = CHANGE_SHOWN_BYTES): string {
 }
 
 /** Name how the recording differs from what the row sent: the longest unchanged head, then what follows it. */
-function changedBytesReason(sent: Uint8Array, recording: Uint8Array): string {
+function changedBytesReason(sent: Uint8Array, recording: Uint8Array, from: number): string {
   const head = `the console host changed this row's bytes (sent "${showBytes(sent)}")`
   for (let size = Math.min(sent.length, CHANGE_RECORD_BYTES); size >= 1; size--) {
-    const at = findBytes(recording, sent.subarray(0, size))
+    const at = findBytes(recording, sent.subarray(0, size), from)
     if (at < 0) continue
     let unchanged = size
     while (unchanged < sent.length && recording[at + unchanged] === sent[unchanged]) unchanged++
@@ -114,16 +108,29 @@ function changedBytesReason(sent: Uint8Array, recording: Uint8Array): string {
   return `${head}; the recording never carries its first byte`
 }
 
-type RefTestVerdict =
+export type RefTestVerdict =
   | { readonly verdict: "absent" | "unchanged" }
   | { readonly verdict: "held"; readonly reason: string }
 
-/** Compare one row's sent bytes with the run's `--ref-test` recording. Only an exact copy releases it; an
- * empty recording is a loud failure, never "nothing changed" (@cto c31de2b4). */
+/** The order rows' bytes reached the TTY: probes run one at a time and each row's attempt records when it
+ * began, so ascending start time is send order. A row this run never began has no place in it and sent
+ * nothing the walk can match. */
+function sendOrder(results: readonly ProbeResult[]): ProbeResult[] {
+  const began = (result: ProbeResult) =>
+    result.attempt.scope === "none" ? undefined : Date.parse(result.attempt.startedAt)
+  const started = results.filter((result) => began(result) !== undefined)
+  const idle = results.filter((result) => began(result) === undefined)
+  return [...started.sort((a, b) => began(a)! - began(b)!), ...idle]
+}
+
+/** Walk the rows in send order: each row's bytes must appear after the previous row's own copy, so a short
+ * sequence another row also sent cannot release a row whose copy was changed. Every unmatched row holds and
+ * leaves the cursor where it was. An empty recording is a loud failure, never "nothing changed". */
 function refTestVerdict(
   run: ConsoleHostRun,
   cell: Pick<ProbeResult, "featureId" | "rawReplyRef">,
   refTest: RefTestEvidence | undefined,
+  cursor: { at: number },
 ): RefTestVerdict {
   if (refTest === undefined) return { verdict: "absent" }
   if (refTest.bytes.length === 0) {
@@ -131,15 +138,16 @@ function refTestVerdict(
   }
   const sent = rowSentBytes(run, cell)
   if (typeof sent === "string") return { verdict: "held", reason: `${sent}, so the recording cannot show it unchanged` }
-  return findBytes(refTest.bytes, sent) < 0
-    ? { verdict: "held", reason: changedBytesReason(sent, refTest.bytes) }
-    : { verdict: "unchanged" }
+  const found = findBytes(refTest.bytes, sent, cursor.at)
+  if (found < 0) return { verdict: "held", reason: changedBytesReason(sent, refTest.bytes, cursor.at) }
+  cursor.at = found + sent.length
+  return { verdict: "unchanged" }
 }
 
 export function consoleHostHold(
   run: ConsoleHostRun,
   cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef">,
-  { missingReply = "throw", refTest }: { missingReply?: "throw" | "hold"; refTest?: RefTestEvidence } = {},
+  { missingReply = "throw", refTest }: { missingReply?: "throw" | "hold"; refTest?: RefTestVerdict } = {},
 ): string | undefined {
   const { kind, id, os } = run.subject
   if ((kind !== "term" && kind !== "mux") || os?.toLowerCase() !== "windows") return undefined
@@ -150,8 +158,8 @@ export function consoleHostHold(
   // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
   if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
-    // #45777 (@cto c31de2b4): the run's own --ref-test recording is this row's proof of the console hop.
-    const recorded = refTestVerdict(run, cell, refTest)
+    // The run's own --ref-test recording is this row's proof of the console hop.
+    const recorded = refTest ?? { verdict: "absent" as const }
     if (recorded.verdict === "unchanged") return undefined
     if (recorded.verdict === "held") return recorded.reason
     return `the Windows console host ${consoleHostBinary(run)} can change the commands or draw the screen; this result does not isolate the terminal`
@@ -177,7 +185,7 @@ export function consoleHostHold(
     : [replySource("", stored)]
   if (sources.every((source) => source === "terminal")) {
     if (status === "supported") return undefined
-    const recorded = refTestVerdict(run, cell, refTest)
+    const recorded = refTest ?? { verdict: "absent" as const }
     if (recorded.verdict === "unchanged") return undefined
     if (recorded.verdict === "held") return recorded.reason
     return "the terminal replied, but the Windows console host can still filter the feature's commands or response"
@@ -229,15 +237,22 @@ export function finalizeCollectedDraft(
     }
   }
   const captured = globalThis.structuredClone(run)
-  // The recording itself is transient; the run keeps the console that produced it and a digest of it, so a
-  // reader of the run can see which ConPTY the results were released against (@cto c31de2b4).
+  // Walk every row with a trace in send order before any row is settled, so a skipped row's copy still moves
+  // the cursor past itself and no later row is released against a copy that was not its own.
+  const walk = options.refTest === undefined ? [] : sendOrder(captured.results)
+  const verdicts = new Map<string, RefTestVerdict>()
   if (options.refTest !== undefined) {
+    const cursor = { at: 0 }
+    for (const row of walk) verdicts.set(row.featureId, refTestVerdict(captured, row, options.refTest, cursor))
+    // The recording itself is transient; the run keeps the console that produced it, a digest of it, and the
+    // order its rows were matched in, so a reader can see which ConPTY the results were released against.
     captured.rawReplies["collector.alacrittyRefTest"] = JSON.stringify({
       recording: {
         bytes: options.refTest.bytes.length,
         sha256: createHash("sha256").update(options.refTest.bytes).digest("hex"),
       },
       conpty: options.refTest.conpty,
+      order: walk.filter((row) => row.rawReplyRef !== undefined).map((row) => row.featureId),
     })
   }
   if (intended) {
@@ -246,7 +261,7 @@ export function finalizeCollectedDraft(
     captured.rawReplies["collector.intent"] = JSON.stringify(intended)
   }
   captured.results = captured.results.map((result) => {
-    const reason = consoleHostHold(captured, result, { refTest: options.refTest })
+    const reason = consoleHostHold(captured, result, { refTest: verdicts.get(result.featureId) })
     if (reason === undefined) return result
     return {
       ...result,

@@ -147,14 +147,50 @@ const alacrittyRow = (writes: string[] = [sentBytes]) =>
     },
   )
 
-test("a row the --ref-test recording carries unchanged is released and the recording's console is kept", () => {
-  const bytes = new TextEncoder().encode(`\u001b[2Jfooter${sentBytes}`)
-  const captured = finalizeCollectedDraft(alacrittyRow(), undefined, { refTest: { bytes, conpty } })
-  expect(captured.results[0]).toMatchObject({ featureId: "sgr.curly-underline", status: "supported" })
-  expect(captured.results[0]!.reason).toBeUndefined()
+const changedCopy = "\u001b[4mX\u001b[0m"
+const alacrittyRows = (rows: { featureId: string; startedAt: string }[]) => {
+  const run = alacrittyRow()
+  const attempt = (startedAt: string) => ({ scope: "probe" as const, startedAt })
+  run.results = rows.map(({ featureId, startedAt }) => ({
+    featureId,
+    attempt: attempt(startedAt),
+    status: "supported",
+    tests: [{ id: "reply", status: "supported", attempt: attempt(startedAt) }],
+    assertionType: "screenshot",
+    rawReplyRef: featureId,
+  }))
+  run.rawReplies = Object.fromEntries(
+    rows.map(({ featureId }) => [
+      featureId,
+      JSON.stringify({ writes: [sentBytes], queries: [], events: [{ kind: "write", sequence: sentBytes }] }),
+    ]),
+  )
+  return run
+}
+
+test("a row is released only against its own copy in send order, and the recording's console is kept", () => {
+  // Two rows send the same bytes, and the draft lists them against the order the run began them, so only the
+  // attempt's start time says which copy in the recording is whose. The first row's copy is unchanged and the
+  // second row's own copy is changed: the short earlier copy must not release the second row.
+  const first = "sgr.curly-underline"
+  const second = "sgr.strikethrough"
+  const run = alacrittyRows([
+    { featureId: second, startedAt: "2026-12-16T20:00:02.000Z" },
+    { featureId: first, startedAt: "2026-12-16T20:00:01.000Z" },
+  ])
+  const bytes = new TextEncoder().encode(`\u001b[2Jfooter${sentBytes}${changedCopy}`)
+  const captured = finalizeCollectedDraft(run, undefined, { refTest: { bytes, conpty } })
+  const released = captured.results.find((result) => result.featureId === first)!
+  const held = captured.results.find((result) => result.featureId === second)!
+  expect(released).toMatchObject({ status: "supported" })
+  expect(released.reason).toBeUndefined()
+  expect(held).toMatchObject({ status: "probe-todo" })
+  expect(held.reason).toContain("console host changed this row's bytes")
+  expect(held.reason).toContain('sent "\\x1b[4:3m')
   expect(JSON.parse(captured.rawReplies["collector.alacrittyRefTest"]!)).toEqual({
     recording: { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") },
     conpty,
+    order: [first, second],
   })
 })
 
