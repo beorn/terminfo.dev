@@ -325,6 +325,12 @@ type DeclaredWidthSample = {
    * its own one-column cell advances the same two columns with no flag and no widening.
    */
   oneCell?: boolean
+  /**
+   * WezTerm keeps its Unicode 14 width behind its own OSC 1337;UnicodeVersion setting rather than DECSET 2027
+   * (@cpo/term 93add4da): after the mode-2027 attempt misses, the same sample is measured once more with that switch
+   * on, on the WezTerm engine only.
+   */
+  unicodeVersionSwitch?: boolean
 }
 
 /** Why an app's flag row is not graded (#38772, @cpo/term 448f3c70). */
@@ -353,7 +359,7 @@ function isLoneSurrogate(value: string): boolean {
  */
 function emojiWidthResult(
   ctx: LibProbeSource,
-  { sample, maxColumns, narrowBase, oneCell }: DeclaredWidthSample,
+  { sample, maxColumns, narrowBase, oneCell, unicodeVersionSwitch }: DeclaredWidthSample,
 ): ProbeCallbackResult {
   const expected = "Declared-width sample occupies two parser columns after qualified setup"
   const home = "\x1b[1;1H\x1b[2K"
@@ -484,14 +490,41 @@ function emojiWidthResult(
       const split = oneCell === true && width === 2 && !isBlank(target[1] ?? "")
       return { reading: { width, wide, split, state: measured } }
     }
-    const outcome = measureUnderGraphemeMode(
-      ctx,
-      attempt,
-      (reading) => reading.width === 2 && !reading.split && reading.wide,
-    )
+    const passed = (reading: { width: number; wide: boolean; split: boolean }) =>
+      reading.width === 2 && !reading.split && reading.wide
+    let outcome = measureUnderGraphemeMode(ctx, attempt, passed)
+    let qualifier = outcome.kind === "passed" && outcome.retried ? graphemeModeQualifier.text : undefined
+    // #45557 (@cpo/term 93add4da): WezTerm's width follows its own Unicode version switch, so after the DECSET 2027
+    // attempt misses, the same sample is measured once more with OSC 1337;UnicodeVersion=14 in the same run.
+    if (outcome.kind !== "passed" && unicodeVersionSwitch === true && ctx.backendName === "wezterm") {
+      const decrpm = outcome.decrpm
+      ctx.feed("\x1b]1337;UnicodeVersion=14\x07")
+      const third = attempt()
+      if ("unmeasured" in third) {
+        outcome = {
+          kind: "unmeasured",
+          why: `the try under OSC 1337;UnicodeVersion=14 could not be measured: ${third.unmeasured}`,
+          decrpm,
+        }
+        qualifier = undefined
+      } else if (passed(third.reading)) {
+        outcome = { kind: "passed", reading: third.reading, retried: true, decrpm }
+        qualifier = graphemeModeQualifier.weztermUnicodeVersion
+      } else {
+        outcome = {
+          kind: "failed",
+          reading: third.reading,
+          retried: true,
+          decrpm,
+          why: `${outcome.why}; the sample still did not join with OSC 1337;UnicodeVersion=14`,
+        }
+        qualifier = undefined
+      }
+    }
     const response = {
       default: states[0],
       ...(states[1] === undefined ? {} : { withMode: states[1] }),
+      ...(states[2] === undefined ? {} : { withUnicodeVersion: states[2] }),
       ...(outcome.decrpm === null ? {} : { decrpm: outcome.decrpm }),
     }
     if (outcome.kind === "unmeasured") {
@@ -504,12 +537,7 @@ function emojiWidthResult(
         ? "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn"
         : "Declared sample measured a width other than two parser columns"
     const pass = outcome.kind === "passed"
-    return parserStateResult(
-      pass,
-      expected,
-      response,
-      pass ? (outcome.retried ? graphemeModeQualifier.text : undefined) : `${miss}; ${outcome.why}`,
-    )
+    return parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`)
   } finally {
     ctx.feed(home)
   }
@@ -847,8 +875,7 @@ export const textProbes: ProbeDefinition[] = [
         const ready = asciiReady && cell.char === "🎉"
         // #43032 (@cto 2df3fe09): calibration passed, no cell was written and the cursor stayed home, so the engine
         // dropped the scalar: a measured Unsupported. A scalar drawn at width 1 keeps the width verdict above.
-        const dropped =
-          !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
+        const dropped = !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
         return parserStateResult(
           ready ? cell.wide === true : dropped ? false : null,
           "Emoji occupies a wide parser cell",
@@ -923,8 +950,7 @@ export const textProbes: ProbeDefinition[] = [
         const ready = asciiReady && cell.char === "中"
         // #43032 (@cto 2df3fe09): calibration passed, no cell was written and the cursor stayed home, so the engine
         // dropped the scalar: a measured Unsupported. A scalar drawn at width 1 keeps the width verdict above.
-        const dropped =
-          !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
+        const dropped = !ready && asciiReady && cursorMeasured && isBlank(cell.char) && cursor.x === 0 && cursor.y === 0
         return parserStateResult(
           ready ? cell.wide === true : dropped ? false : null,
           "CJK sample occupies a wide parser cell",
@@ -1581,7 +1607,14 @@ export const textProbes: ProbeDefinition[] = [
   {
     ...probe(
       "text.wide.emoji-vs16",
-      (ctx) => emojiWidthResult(ctx, { sample: "\u263A\uFE0F", maxColumns: 2, narrowBase: "\u263A", oneCell: true }),
+      (ctx) =>
+        emojiWidthResult(ctx, {
+          sample: "\u263A\uFE0F",
+          maxColumns: 2,
+          narrowBase: "\u263A",
+          oneCell: true,
+          unicodeVersionSwitch: true,
+        }),
       async (ctx) => {
         const refusal = tooSmall(ctx, 1, 3)
         if (refusal) return refusal

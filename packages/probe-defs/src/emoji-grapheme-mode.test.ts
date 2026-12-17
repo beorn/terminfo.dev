@@ -7,6 +7,7 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { LibProbeSource, ProbeDefinition } from "./types.ts"
 
@@ -20,6 +21,9 @@ const SAMPLES: Record<string, string> = {
   "unicode.grapheme-cursor": "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
 }
 const QUALIFIER = "off by default (CSI ? 2027 h)"
+const WEZTERM_QUALIFIER = "off by default (OSC 1337;UnicodeVersion=14)"
+/** WezTerm's own Unicode version switch: the width it ships behind a setting (@cpo/term 93add4da). */
+const UNICODE_VERSION_ON = "\x1b]1337;UnicodeVersion=14\x07"
 
 function definition(id: string): ProbeDefinition {
   const found = ALL_PROBES.find((entry) => entry.id === id)
@@ -39,6 +43,10 @@ interface FakeOptions {
   joinsOff?: boolean
   /** Drop the sentinel marker while the mode is on, so the second try cannot be measured. */
   markerDroppedOn?: boolean
+  /** The backend the probe runs as; the Unicode version switch is WezTerm's alone. */
+  backendName?: string
+  /** Whether OSC 1337;UnicodeVersion=14 joins the sample (2027 never does in this variant). */
+  joinsWithUnicodeVersion?: boolean
 }
 
 /** A grid that joins a declared sample into one wide cell only while mode 2027 is on. */
@@ -52,6 +60,7 @@ function fakeEngine(options: FakeOptions = {}) {
   let x = 0
   let y = 0
   let mode = modeOn
+  let unicode14 = false
   let replies = ""
   const feeds: string[] = []
   const write = (char: string, wide: boolean) => {
@@ -60,18 +69,23 @@ function fakeEngine(options: FakeOptions = {}) {
     x += wide ? 2 : 1
   }
   const writeCluster = (cluster: string) => {
-    if (mode ? joinsOn : joinsOff) write(cluster, true)
+    if ((mode ? joinsOn : joinsOff) || (unicode14 && options.joinsWithUnicodeVersion === true)) write(cluster, true)
     else for (const scalar of Array.from(cluster)) write(scalar, false)
   }
   const feed = (text: string) => {
     feeds.push(text)
-    for (let index = 0; index < text.length; ) {
+    for (let index = 0; index < text.length;) {
       const rest = text.slice(index)
       if (rest.startsWith("\x1b[?2027$p")) {
         const answer = options.answers ?? (mode ? "set" : "reset")
         const ps = answer === "set" ? 1 : answer === "reset" ? 2 : answer === "permanent" ? 4 : 0
         if (answer !== "silent") replies += `\x1b[?2027;${ps}$y`
         index += 9
+        continue
+      }
+      if (rest.startsWith(UNICODE_VERSION_ON)) {
+        unicode14 = true
+        index += UNICODE_VERSION_ON.length
         continue
       }
       if (rest.startsWith("\x1b[?2027h") || rest.startsWith("\x1b[?2027l")) {
@@ -106,7 +120,7 @@ function fakeEngine(options: FakeOptions = {}) {
     }
   }
   const source = {
-    backendName: "fake-grapheme",
+    backendName: options.backendName ?? "fake-grapheme",
     kind: "lib",
     cols,
     feed,
@@ -132,7 +146,10 @@ test.each(ROWS)("%s measures the default first and never touches 2027 when that 
   const response = JSON.parse(result.response ?? "{}")
   expect(response.default, "the default reading is retained").toBeDefined()
   expect(response.withMode).toBeUndefined()
-  expect(engine.feeds.some((text) => text.includes("\x1b[?2027h")), "no DECSET after a default pass").toBe(false)
+  expect(
+    engine.feeds.some((text) => text.includes("\x1b[?2027h")),
+    "no DECSET after a default pass",
+  ).toBe(false)
 })
 
 test.each(ROWS)("%s turns 2027 on only after a miss and reads it off by default", (id) => {
@@ -147,13 +164,54 @@ test.each(ROWS)("%s turns 2027 on only after a miss and reads it off by default"
   expect(engine.mode(), "the state read (reset) is restored").toBe(false)
 })
 
+test("text.wide.emoji-vs16 measures WezTerm's own Unicode version switch after 2027 misses", () => {
+  const engine = fakeEngine({ backendName: "wezterm", joinsOn: false, joinsWithUnicodeVersion: true })
+  const result = definition("text.wide.emoji-vs16").lib!(engine.source)
+  expect(result.observation?.outcome, result.note ?? result.response).toBe("supported")
+  expect(result.note, "the status names WezTerm's switch").toBe(WEZTERM_QUALIFIER)
+  const response = JSON.parse(result.response ?? "{}")
+  expect(response.default, "the default reading is retained").toBeDefined()
+  expect(response.withMode, "the 2027 reading is retained").toBeDefined()
+  expect(response.withUnicodeVersion, "the switch reading is retained").toBeDefined()
+  expect(engine.mode(), "the 2027 state read is restored").toBe(false)
+})
+
+test("the Unicode version switch is never fed to another engine", () => {
+  const engine = fakeEngine({ joinsOn: false, joinsWithUnicodeVersion: true })
+  const result = definition("text.wide.emoji-vs16").lib!(engine.source)
+  expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
+  expect(
+    engine.feeds.some((text) => text.includes(UNICODE_VERSION_ON)),
+    "no WezTerm switch elsewhere",
+  ).toBe(false)
+})
+
+test("WezTerm stays unsupported when its own switch does not join the sample", () => {
+  const engine = fakeEngine({ backendName: "wezterm", joinsOn: false })
+  const result = definition("text.wide.emoji-vs16").lib!(engine.source)
+  expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
+  expect(result.note).toContain("still did not join with mode 2027 on")
+  expect(result.note).toContain("still did not join with OSC 1337;UnicodeVersion=14")
+  expect(engine.mode(), "the 2027 state read is restored").toBe(false)
+})
+
+test("the qualifier recogniser reads both off-by-default wordings and nothing else", () => {
+  expect(graphemeModeQualifier.fromReason(QUALIFIER)).toBe(QUALIFIER)
+  expect(graphemeModeQualifier.fromReason(` ${WEZTERM_QUALIFIER} `)).toBe(WEZTERM_QUALIFIER)
+  expect(graphemeModeQualifier.fromReason("off by default")).toBeUndefined()
+  expect(graphemeModeQualifier.fromReason(undefined)).toBeUndefined()
+})
+
 test(`${SHARED_ROW} never turns on a mode the terminal does not know`, () => {
   for (const answers of ["unknown", "silent"] as const) {
     const engine = fakeEngine({ answers })
     const result = definition(SHARED_ROW).lib!(engine.source)
     expect(result.observation?.outcome, `${answers}: ${result.note ?? result.response}`).toBe("unsupported")
     expect(result.note).toContain("does not recognise DEC private mode 2027")
-    expect(engine.feeds.some((text) => text.includes("\x1b[?2027h")), `${answers}: no blind DECSET`).toBe(false)
+    expect(
+      engine.feeds.some((text) => text.includes("\x1b[?2027h")),
+      `${answers}: no blind DECSET`,
+    ).toBe(false)
   }
 })
 
@@ -162,7 +220,10 @@ test(`${SHARED_ROW} does not turn on a mode that was already set`, () => {
   const result = definition(SHARED_ROW).lib!(engine.source)
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
   expect(result.note).toContain("already set")
-  expect(engine.feeds.some((text) => text.includes("\x1b[?2027h")), "no DECSET when the mode was already set").toBe(false)
+  expect(
+    engine.feeds.some((text) => text.includes("\x1b[?2027h")),
+    "no DECSET when the mode was already set",
+  ).toBe(false)
 })
 
 test(`${SHARED_ROW} never turns on a mode the terminal reports permanently reset`, () => {
@@ -171,7 +232,10 @@ test(`${SHARED_ROW} never turns on a mode the terminal reports permanently reset
   const result = definition(SHARED_ROW).lib!(engine.source)
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
   expect(result.note).toContain("permanently reset")
-  expect(engine.feeds.some((text) => text.includes("\x1b[?2027h")), "no DECSET for a permanent reset").toBe(false)
+  expect(
+    engine.feeds.some((text) => text.includes("\x1b[?2027h")),
+    "no DECSET for a permanent reset",
+  ).toBe(false)
 })
 
 test(`${SHARED_ROW} stays unsupported when the second try still does not join`, () => {
