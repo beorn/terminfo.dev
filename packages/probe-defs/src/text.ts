@@ -496,7 +496,7 @@ function emojiWidthResult(
     let qualifier = outcome.kind === "passed" && outcome.retried ? graphemeModeQualifier.text : undefined
     // #45557 (@cpo/term 93add4da): WezTerm's width follows its own Unicode version switch, so after the DECSET 2027
     // attempt misses, the same sample is measured once more with OSC 1337;UnicodeVersion=14 in the same run.
-    if (outcome.kind !== "passed" && unicodeVersionSwitch === true && ctx.backendName === "wezterm") {
+    if (outcome.kind === "failed" && unicodeVersionSwitch === true && ctx.backendName === "wezterm") {
       const decrpm = outcome.decrpm
       ctx.feed("\x1b]1337;UnicodeVersion=14\x07")
       const third = attempt()
