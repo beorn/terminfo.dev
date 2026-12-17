@@ -104,6 +104,8 @@ export interface CardModel {
   /** One-line explanation for non-measured kinds (Untestable, Derived, Differs, No result yet). */
   readonly closing: string
   readonly contextNote?: string
+  /** A note that belongs under the step list, when rows the probe sent are not listed. */
+  readonly stepsNote?: string
   readonly truncated: boolean
   /**
    * Shown in the Expected picture slot instead of the captured expected frame when that frame is the command under
@@ -1315,21 +1317,20 @@ function libraryFedBytes(assertions: readonly TraceAssertion[] | undefined, pars
 /**
  * A library card's steps from the bytes its probe fed, read from the run's call log (#38788): one row per command
  * in feed order. The declared command, or a no-command text feature's sample ("Text written: e + U+0301"), is the
- * step under test; what comes before it is setup. A run of the same command reads once with its count, and a card
- * over six rows keeps the steps under test first, then the setup nearest before them.
+ * step under test; what comes before it is setup. A run of the same command reads once with its count.
  */
 function libraryFedSteps(
   fed: readonly string[],
   featureId: string,
   declaredSequence: string | undefined,
   trimCode: (code: string) => { code: string; fullCode?: string },
-): CardStepRow[] {
+): { steps: CardStepRow[]; droppedPlumbing: number } {
   const pattern = declaredCommandPattern(declaredSequence)
   const commands = fed.flatMap((write) => splitRawCommands(write)).filter((c) => !c.isText || c.raw.trim() !== "")
   const testsText = !declaredSequence && /^(?:text\.|unicode\.|charsets\.utf8$)/.test(featureId)
   const nonAscii = (c: { raw: string; isText: boolean }) => c.isText && /[^\x00-\x7f]/.test(c.raw)
   const sampleIsNonAscii = testsText && commands.some(nonAscii)
-  const rows: Array<{ code: string; words: string; underTest: boolean; count: number }> = []
+  const rows: Array<{ code: string; words: string; raw: string; underTest: boolean; count: number }> = []
   // A repeat of the command under test folds into its run across plain cursor placements, as on app cards (#38818).
   let runHead: (typeof rows)[number] | undefined
   let heldPlacements: Array<(typeof rows)[number]> = []
@@ -1343,7 +1344,7 @@ function libraryFedSteps(
     const code = c.isText ? c.raw : formatControlBytes(c.raw)
     const words = c.isText && underTest ? textWrittenWords(c.raw) : explainSentCommand(c.raw, c.isText).words
     if (runHead && !c.isText && !underTest && /^\x1b\[\d*(?:;\d*)?[Hf]$/.test(c.raw)) {
-      heldPlacements.push({ code, words, underTest, count: 1 })
+      heldPlacements.push({ code, words, raw: c.raw, underTest, count: 1 })
       continue
     }
     if (runHead && runHead.code === code && runHead.words === words) {
@@ -1353,25 +1354,15 @@ function libraryFedSteps(
     }
     for (const held of heldPlacements) push(held)
     heldPlacements = []
-    push({ code, words, underTest, count: 1 })
+    push({ code, words, raw: c.raw, underTest, count: 1 })
     runHead = underTest ? rows[rows.length - 1] : undefined
   }
   for (const held of heldPlacements) push(held)
-  let kept = rows.map((_, i) => i)
-  if (rows.length > 6) {
-    const keep = new Set<number>()
-    rows.forEach((r, i) => {
-      if (r.underTest && keep.size < 6) keep.add(i)
-    })
-    const first = rows.findIndex((r) => r.underTest)
-    for (let i = (first >= 0 ? first : rows.length) - 1; i >= 0 && keep.size < 6; i--) keep.add(i)
-    for (let i = 0; i < rows.length && keep.size < 6; i++) keep.add(i)
-    kept = [...keep].sort((a, b) => a - b)
-  }
-  const firstKeptUnderTest = kept.findIndex((i) => rows[i]?.underTest)
-  return kept.flatMap((rowIndex, n) => {
-    const r = rows[rowIndex]
-    if (!r) return []
+  const sendsEscapes = commands.some((c) => !c.isText && c.raw.startsWith("\x1b"))
+  const kept = rows.length > 6 ? dropNoiseRows(rows, !featureTestsCursorPosition(featureId) && sendsEscapes) : rows
+  const droppedPlumbing = rows.length - kept.length
+  const firstKeptUnderTest = kept.findIndex((r) => r.underTest)
+  const steps = kept.flatMap((r, n): CardStepRow[] => {
     const t = trimCode(r.count > 1 ? `${r.code} ×${r.count}` : r.code)
     const setup = firstKeptUnderTest >= 0 && n < firstKeptUnderTest
     return [
@@ -1380,10 +1371,12 @@ function libraryFedSteps(
         code: t.code,
         ...(t.fullCode ? { fullCode: t.fullCode } : {}),
         ...(setup ? { setup: true } : {}),
+        ...(r.underTest ? { underTest: true } : {}),
         words: r.words,
       },
     ]
   })
+  return { steps, droppedPlumbing }
 }
 
 function readbackSourceLabel(featureId: string, assertionType?: string): string {
@@ -1437,6 +1430,12 @@ function sanitizeCardText(text: string | undefined): string | undefined {
 
 function capitalizeFirst(text: string): string {
   return text ? text[0]!.toUpperCase() + text.slice(1) : text
+}
+
+/** "DECRARA — reverse attrs in rectangle" names the test as a sentence does: "DECRARA (reverse attrs in rectangle)". */
+function testSubjectName(featureName: string): string {
+  const [name, gloss] = featureName.split(" — ")
+  return gloss ? `${name} (${gloss})` : featureName
 }
 
 function shortWhoForVerdict(shortSubjectName?: string): string {
@@ -2396,6 +2395,22 @@ function isLinePlumbing(raw: string): boolean {
   return /^(?:[\r\n]+|\t+|\x08+)$/.test(raw)
 }
 
+interface NoiseRow {
+  readonly code: string
+  readonly words: string
+  readonly raw: string
+  readonly underTest: boolean
+  readonly isQuery?: boolean
+}
+
+/** The step list omits bare line plumbing; the card says so only when it did. */
+const STEPS_PLUMBING_NOTE = "Line breaks and tabs between the steps aren’t listed."
+
+/** Rows a card of this size can drop because they say nothing: bare CR/LF/tab/backspace plumbing. */
+function dropNoiseRows<T extends NoiseRow>(rows: readonly T[], dropPlumbing: boolean): T[] {
+  return dropPlumbing ? rows.filter((r) => r.underTest || !isLinePlumbing(r.raw)) : [...rows]
+}
+
 /** A write that only resets or restores state: a style reset, clear, mode restore or keypad restore. */
 function isTeardownWrite(raw: string): boolean {
   return (
@@ -2445,7 +2460,6 @@ function buildInputBytesModel(opts: {
   received: CardReceivedRow
   verdict: CardVerdict
   readouts: CardReadoutRow[]
-  stepsOmitted: boolean
 } {
   const { status, featureId, featureName, shortSubjectName, declaredSequence, exchange, trimCode } = opts
   const ok = status === "supported"
@@ -2569,20 +2583,7 @@ function buildInputBytesModel(opts: {
     }
   }
 
-  let stepsOmitted = false
-  let kept = builtSteps
-  if (builtSteps.length > 5) {
-    const keep = new Set<number>()
-    builtSteps.forEach((s, idx) => {
-      if (s.isPrimary) keep.add(idx)
-    })
-    builtSteps.forEach((_, idx) => {
-      if (keep.size < 5 && !keep.has(idx)) keep.add(idx)
-    })
-    kept = builtSteps.filter((_, idx) => keep.has(idx))
-    stepsOmitted = true
-  }
-  const steps: CardStepRow[] = kept.map((r, i) => ({
+  const steps: CardStepRow[] = builtSteps.map((r, i) => ({
     num: i + 1,
     code: r.code,
     ...(r.fullCode ? { fullCode: r.fullCode } : {}),
@@ -2733,7 +2734,7 @@ function buildInputBytesModel(opts: {
         ...(received.fullCode ? { fullCode: received.fullCode } : {}),
         mark: tone,
       }
-      return { steps, expected, received, verdict: focusVerdict, readouts: [readout], stepsOmitted }
+      return { steps, expected, received, verdict: focusVerdict, readouts: [readout] }
     }
     const t = trimCode(formatControlBytes(displayRaw))
     let words: string
@@ -2815,7 +2816,7 @@ function buildInputBytesModel(opts: {
     ...(received.codeMuted ? { codeMuted: received.codeMuted } : {}),
     mark: tone,
   }
-  return { steps, expected, received, verdict, readouts: [readout], stepsOmitted }
+  return { steps, expected, received, verdict, readouts: [readout] }
 }
 
 const XTERM_BASE_COLORS = [
@@ -3414,7 +3415,6 @@ export function buildCardModel(input: {
   const singleMark: "ok" | "no" = status === "supported" ? "ok" : "no"
 
   let codeTruncated = false
-  let stepsOmitted = false
   const trimCode = (code: string): { code: string; fullCode?: string } => {
     const t = truncateCode(code)
     if (t.truncated) {
@@ -3426,14 +3426,9 @@ export function buildCardModel(input: {
 
   // Measured: Headless library result (no fake bytes; words only in Expected/Received)
   if (subjectKind === "lib") {
-    // The bytes the probe fed when the trace names them; the declared syntax only when it does not (#38777).
     const fed = libraryFedBytes(exchange?.assertions, parserState)
     const fedCommands = fed ? splitRawCommands(fed).filter((c) => !c.isText) : []
-    const seqTrim = fed
-      ? trimCode(formatControlBytes(fed))
-      : declaredSequence
-        ? trimCode(formatControlBytes(declaredSequence))
-        : undefined
+    const seqTrim = fed ? trimCode(formatControlBytes(fed)) : undefined
     const fedWords =
       fed && fedCommands.length === 1 && fedCommands[0]
         ? `Feed to the library: ${explainSentCommand(fedCommands[0].raw, false).words}`
@@ -3443,8 +3438,9 @@ export function buildCardModel(input: {
     const encodedKey = /\blibrary key-event encoder (\S+) report\b/.exec(
       exchange?.assertions?.find((a) => a.expected)?.expected ?? "",
     )?.[1]
-    const libSteps: CardStepRow[] = fedWrites
-      ? libraryFedSteps(fedWrites, featureId, declaredSequence, trimCode)
+    const fedSteps = fedWrites ? libraryFedSteps(fedWrites, featureId, declaredSequence, trimCode) : undefined
+    const libSteps: CardStepRow[] = fedSteps
+      ? fedSteps.steps
       : encodedKey && !fed
         ? [{ num: 1, code: encodedKey, words: `Ask the library's own key encoder for key ${encodedKey}` }]
         : seqTrim
@@ -3461,7 +3457,7 @@ export function buildCardModel(input: {
                 num: 1,
                 code: "",
                 codeMuted: "not recorded",
-                words: "This run did not record the bytes fed to the library",
+                words: `This run did not record the exact bytes. The test sends ${testSubjectName(featureName)}.`,
               },
             ]
     const rawLibSummary =
@@ -3530,6 +3526,7 @@ export function buildCardModel(input: {
     return {
       measured: true,
       steps: libSteps,
+      ...(fedSteps && fedSteps.droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
       expected,
       received,
       verdict,
@@ -3611,11 +3608,7 @@ export function buildCardModel(input: {
       trimCode,
     })
     const readout = built.readouts[0]
-    const contextNote = codeTruncated
-      ? "Long data is shortened with …; Details shows all of it."
-      : built.stepsOmitted
-        ? "Extra setup steps are omitted; Details shows all of them."
-        : undefined
+    const contextNote = codeTruncated ? "Long data is shortened with …; Details shows all of it." : undefined
     return {
       measured: true,
       replyFamily: true,
@@ -4091,25 +4084,31 @@ export function buildCardModel(input: {
     const folded: StepRow[] = []
     let pendingPlacements: StepRow[] = []
     let runCount = 0
+    let runWords = ""
+    let movedInRun = false
     for (const r of rows) {
       const runHead = folded[folded.length - 1]
       if (runCount > 0 && isCursorPlacement(r)) {
         pendingPlacements.push(r)
         continue
       }
-      if (runCount > 0 && runHead && isFoldable(r) && runHead.raw === r.raw && runHead.words === r.words) {
+      if (runCount > 0 && runHead && isFoldable(r) && runHead.raw === r.raw && runWords === r.words) {
         runCount++
+        if (pendingPlacements.length > 0) movedInRun = true
         pendingPlacements = []
         folded[folded.length - 1] = {
           ...runHead,
           code: `${r.code} ×${runCount}`,
           ...(r.fullCode ? { fullCode: `${r.fullCode} ×${runCount}` } : {}),
+          ...(movedInRun ? { words: `${runWords}, ${runCount} times, each after a move to the next place` } : {}),
         }
         continue
       }
       folded.push(...pendingPlacements, r)
       pendingPlacements = []
       runCount = isFoldable(r) ? 1 : 0
+      runWords = runCount > 0 ? r.words : ""
+      movedInRun = false
     }
     folded.push(...pendingPlacements)
     return folded
@@ -4117,65 +4116,16 @@ export function buildCardModel(input: {
   const shownPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
 
   let keptOrdered = shownPool
+  let droppedPlumbing = 0
   if (shownPool.length > 6) {
-    // Too many rows to show: the command under test must survive the cut (#38757, #38777). A screen-graded row that
-    // does not test cursor movement draws its fixture with bare CR, LF, tab and backspace runs; that line plumbing is
-    // never the command under test, so it never takes a slot from an escape command the probe sent.
+    const dropsPlumbing = screenGraded || subjectKind === "lib"
     const dropPlumbing =
-      screenGraded && !keepCursorMoves && shownPool.some((r) => !r.isSeed && r.raw.startsWith("\x1b"))
-    // A screen probe repeats its fixture writes once per phase (control, then target); a repeat says nothing new and
-    // must not push the target's own command off the card. Clears and erases can be the command under test, so a
-    // repeated clear stays.
-    const repeatsEarlierWrite = (row: StepRow, idx: number): boolean =>
-      screenGraded &&
-      !row.isQuery &&
-      !row.underTest &&
-      !isResetOrClearCommand(row.raw) &&
-      !/^\x1b\[\d*[JK]$/.test(row.raw) &&
-      shownPool.some((e, j) => j < idx && !e.isQuery && e.code === row.code && e.words === row.words)
-    const pool = shownPool.filter(
-      (r, idx) => r.underTest || (!(dropPlumbing && isLinePlumbing(r.raw)) && !repeatsEarlierWrite(r, idx)),
-    )
-    const mustKeep = new Set<number>()
-    const firstUT = pool.findIndex((r) => r.underTest)
-    if (firstUT >= 0) {
-      // The commands under test first, then the read that decides them, then the setup nearest before the first
-      // command under test, then what follows: every card keeps the command it is about.
-      let lastUT = firstUT
-      pool.forEach((row, idx) => {
-        if (row.underTest) lastUT = idx
-      })
-      pool.forEach((row, idx) => {
-        if (row.underTest && mustKeep.size < 6) mustKeep.add(idx)
-      })
-      const decisive = decisiveRow ? pool.indexOf(decisiveRow) : -1
-      if (decisive >= 0 && mustKeep.size < 6) mustKeep.add(decisive)
-      for (let idx = firstUT - 1; idx >= 0 && mustKeep.size < 6; idx--) {
-        if (!pool[idx]?.teardown) mustKeep.add(idx)
-      }
-      for (let idx = lastUT + 1; idx < pool.length && mustKeep.size < 6; idx++) {
-        if (!pool[idx]?.teardown) mustKeep.add(idx)
-      }
-    } else if (screenGraded) {
-      pool.forEach((row, idx) => {
-        if (row.isQuery) mustKeep.add(idx)
-      })
-      pool.forEach((row, idx) => {
-        if (!row.isQuery && !row.isSeed && mustKeep.size < 6) mustKeep.add(idx)
-      })
-    } else {
-      pool.forEach((row, idx) => {
-        if (row.isQuery) mustKeep.add(idx)
-      })
-      pool.forEach((row, idx) => {
-        if (!row.isQuery && !row.isSeed && mustKeep.size < 6) mustKeep.add(idx)
-      })
+      dropsPlumbing && !keepCursorMoves && shownPool.some((r) => !r.isSeed && r.raw.startsWith("\x1b"))
+    if (dropsPlumbing) {
+      const before = shownPool.length
+      keptOrdered = dropNoiseRows(shownPool, dropPlumbing)
+      droppedPlumbing = before - keptOrdered.length
     }
-    pool.forEach((_, idx) => {
-      if (mustKeep.size < 6 && !mustKeep.has(idx)) mustKeep.add(idx)
-    })
-    keptOrdered = pool.filter((_, idx) => mustKeep.has(idx))
-    stepsOmitted = true
   }
   // Grey marks true setup only (#38777). When the card names the command under test, everything sent before it is
   // setup, what follows it is the test (text drawn under the new state) unless it only resets, and a question before
@@ -4547,15 +4497,12 @@ export function buildCardModel(input: {
   }
 
   const readout = readouts[0]
-  const contextNote = codeTruncated
-    ? "Long data is shortened with …; Details shows all of it."
-    : stepsOmitted
-      ? "Extra setup steps are omitted; Details shows all of them."
-      : undefined
+  const contextNote = codeTruncated ? "Long data is shortened with …; Details shows all of it." : undefined
   return {
     measured: true,
     ...(isReplyFamily ? { replyFamily: true } : {}),
     steps: shownSteps,
+    ...(droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
     expected,
     received,
     verdict,

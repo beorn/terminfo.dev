@@ -967,6 +967,7 @@ onBeforeUnmount(() => {
             <span class="rc-w">{{ keepCodes(step.words) }}</span>
           </div>
         </div>
+        <p v-if="cardModel.stepsNote && !stepsFolded" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
         <button v-if="stepsFolded" type="button" class="rc-dl rc-all-steps" @click="openAllSteps">
           All {{ cardModel.steps.length }} steps ›
         </button>

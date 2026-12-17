@@ -1174,13 +1174,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/wezterm-0-unstable-2026-11-20-linux-186b73311b6bc9ab7ef95bad6b055ac1.json",
       "cursor.hide",
     )
-    expect(card.steps.at(-1)).toEqual({
-      num: card.steps.length,
+    const hide = card.steps.findIndex((s) => s.code === "ESC [ ?25 l")
+    expect(card.steps[hide]).toEqual({
+      num: hide + 1,
       code: "ESC [ ?25 l",
       underTest: true,
       words: "Turn off visible cursor",
     })
-    expect(card.steps.slice(0, -1).every((s) => s.setup)).toBe(true)
+    expect(card.steps.slice(0, hide).every((s) => s.setup)).toBe(true)
+    expect(card.steps.length).toBeGreaterThan(6)
   })
 
   // Patterns 2 and 5. Alacritty 0.17 sgr.bg.256 is graded by the screen; the DECRQSS style read is context, and the
@@ -1223,7 +1225,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         setup: true,
         words: "Set window title",
       },
-      { num: 2, code: "ESC ]633;A BEL", words: "Send VS Code shell mark" },
+      { num: 2, code: "ESC ]633;A BEL", underTest: true, words: "Send VS Code shell mark" },
     ])
     for (const card of [decera, osc633]) {
       expect(JSON.stringify(card)).not.toContain("State recorded in parser buffer")
@@ -1270,20 +1272,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor
   // placements each followed by ESC H, the command under test. The six card rows used to be six identical ESC H.
-  it("#38818: a run of the command under test reads once with its count, leaving room for the steps before it", () => {
+  it("#38818: a run of the command under test reads once with its count, in the run's own order", () => {
     const { card } = cardFor(
       "probes-apps/com.microsoft.VSCode-1.142.0-macos-cde4ac6b9c6463b5248a8dfa3d92bf22.json",
       "text.tab",
     )
-    expect(card.steps.map((s) => s.code)).toEqual([
-      "ESC [ 1;1 H",
-      "ESC [ 6 n",
-      "ESC [ 1;9 H",
-      "ESC H",
-      "ESC H",
-      "ESC H ×16",
-    ])
-    expect(card.steps.at(-1)).toEqual({ num: 6, code: "ESC H ×16", underTest: true, words: "Set a tab stop here" })
+    const codes = card.steps.map((s) => s.code).join(" ")
+    expect(codes).toMatch(/ESC \[ 1;6 H .* ESC H ×16 ESC \[ 1;1 H$/)
+    expect(card.steps[15]).toEqual({
+      num: 16,
+      code: "ESC H ×16",
+      underTest: true,
+      words: "Set a tab stop here, 16 times, each after a move to the next place",
+    })
   })
 
   // #38790 (@cpo/term e5905ee6). A screen card's Expected used to read "Screen shows <title>". It now says what the
@@ -1309,7 +1310,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json",
       "text.combining",
     ).card
-    expect(combining.steps).toContainEqual({ num: 5, code: "é", underTest: true, words: "Text written: e + U+0301" })
+    expect(combining.steps).toContainEqual({ num: 20, code: "é", underTest: true, words: "Text written: e + U+0301" })
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
     expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")
@@ -1327,14 +1328,53 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const LIB = "probes-libs/alacritty-0.26.0-linux-4ed8d168-4729-4426-91e1-f70165d8055e.json"
     const combining = cardFor(LIB, "text.combining", "lib")
     expect(combining.cell.writes).toEqual(["AB", "\x1b[1;1H\x1b[2K", "éX"])
-    expect(combining.card.steps.at(-1)).toEqual({ num: 4, code: "éX", words: "Text written: e + U+0301 + X" })
+    expect(combining.card.steps.at(-1)).toEqual({
+      num: 4,
+      code: "éX",
+      underTest: true,
+      words: "Text written: e + U+0301 + X",
+    })
     expect(combining.card.steps.slice(0, -1).every((s) => s.setup)).toBe(true)
     const tab = cardFor(LIB, "text.tab", "lib").card
-    expect(tab.steps.map((s) => s.code)).toContain("ESC H ×9")
-    expect(new Set(tab.steps.map((s) => s.code)).size).toBe(tab.steps.length)
+    expect(tab.steps.map((s) => s.code).join(" ")).toBe(
+      "ESC [ 3 g ESC [ 1;9 H ESC H ESC [ 1;1 H HT X ESC [ 3 g ESC [ 1;9 H ESC H ×9 ESC [ 1;1 H",
+    )
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", underTest: true, words: "Set a tab stop here" })
+    const reflow = cardFor(LIB, "extensions.reflow", "lib").card
+    expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
+    expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
+    expect(tab.stepsNote).toBeUndefined()
     const fill = cardFor(LIB, "editing.decfra", "lib").card.steps.at(-1)
     expect(fill?.words).toBe("Fill rows 1–3, cols 1–5 with “X” (DECFRA)")
     for (const card of [combining.card, tab]) expect(JSON.stringify(card.steps)).not.toContain("not recorded")
+  })
+
+  it("a card taller than six rows keeps every step in the run's own order", () => {
+    const { card } = cardFor(
+      "probes-libs/alacritty-0.26.0-linux-4ed8d168-4729-4426-91e1-f70165d8055e.json",
+      "sgr.bg.truecolor",
+      "lib",
+    )
+    expect(card.steps.map((s) => `${s.code} | ${s.words}`).join("\n")).toBe(
+      "C | Draw text\nESC [ 41 m | Set background color\nA | Draw text\nESC [ 44 m | Set background color\nB | Draw text\nESC [ 48;2;0;255;128 m | Set 24-bit background\nX | Draw text\nESC [ 48;2;17;97;201 m | Set 24-bit background\nY | Draw text",
+    )
+    expect(card.contextNote).toBeUndefined()
+  })
+
+  it("a library run with no call log ends after the test's name", () => {
+    const { card } = cardFor(
+      "probes-libs/kitty-0.49.2-linux-bcd4fb6a-2a7f-479c-bfd3-cf50a8256154.json",
+      "editing.decrara",
+      "lib",
+    )
+    expect(card.steps).toEqual([
+      {
+        num: 1,
+        code: "",
+        codeMuted: "not recorded",
+        words: "This run did not record the exact bytes. The test sends DECRARA (reverse attrs in rectangle).",
+      },
+    ])
   })
 
   // Pattern 6. Alacritty never answered the OSC 13 starting-color query; no color was set.
