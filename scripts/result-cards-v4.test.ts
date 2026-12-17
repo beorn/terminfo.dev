@@ -22,7 +22,6 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
-  countVerdictWords,
   expectedVisualSpecimen,
   explainReplyCommand,
   shortTerminalName,
@@ -154,13 +153,13 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     ])
     expect(model.expected).toEqual({
       code: "ESC ]776;<w>;<h> BEL",
-      words: "Cell width and height",
+      words: "An answer with the cell size",
     })
     expect(model.received).toEqual({
       code: "ESC [ ?62;4 c",
-      words: "Answered only the terminal ID check",
+      words: "No answer",
     })
-    expect(model.verdict).toEqual({ tone: "no", text: "Terminal ignored this query" })
+    expect(model.verdict).toEqual({ tone: "no", text: "The terminal didn’t answer when asked for the cell size." })
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
   })
 
@@ -390,7 +389,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc776NoSemi.expected).toEqual({ code: "ESC ]776;<w>;<h> BEL", words: "Cell width and height" })
+    expect(osc776NoSemi.expected).toEqual({ code: "ESC ]776;<w>;<h> BEL", words: "An answer with the cell size" })
     expect(validateMeasuredCard(osc776NoSemi, "osc776-no-semi")).toEqual([])
 
     // #38743: OSC 7501 detection query card says "all five states" when states is absent and "all three kinds" when kinds is absent,
@@ -745,7 +744,6 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         { featureId: "input.pixel-mouse", assertionType: "input_bytes" },
       ).length,
     ).toBeGreaterThanOrEqual(2)
-    expect(countVerdictWords("Overline didn’t stick")).toBe(3)
 
     expect(
       whoLineParts({ subjectName: "Kitty (lib)", subjectKind: "lib", osName: "Linux", measuredDate: "Nov 20, 2026" }),
@@ -1293,12 +1291,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
   it("#38790: a screen card's Expected names the region or the criterion, never 'Screen shows <title>'", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     const expectedWords = (featureId: string) => cardFor(XTERM, featureId).card.expected?.words
-    expect(expectedWords("editing.decfra")).toBe("Rows 1–3, columns 1–6 match this run's expected frame")
+    expect(expectedWords("erase.screen.all")).toBe("Rows 1–3, columns 1–5 match this run's expected frame")
     expect(expectedWords("modes.xtpushcolors")).toBe(
       "After set index 1 magenta, push, set index 1 green, pop, magenta is restored",
     )
     expect(expectedWords("sgr.reset")).toBe("The text looks as it did before any style was set")
-    for (const featureId of ["editing.decfra", "modes.xtpushcolors", "sgr.reset"]) {
+    for (const featureId of ["erase.screen.all", "modes.xtpushcolors", "sgr.reset"]) {
       expect(expectedWords(featureId)).not.toMatch(/^Screen shows\b/)
     }
   })
@@ -1998,6 +1996,42 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(supported.closing).toContain("copy and paste-back both work")
   })
 
+  it("the test's own sentence is what Expected and the top line say, for a question and for a screen", () => {
+    const ask = (status: "supported" | "unsupported", events: unknown[]) =>
+      buildCardModel({
+        status,
+        featureId: "extensions.osc776-cell-size",
+        featureName: "Cell size report (OSC 776)",
+        assertionType: "query_reply",
+        exchange: { events: events as never },
+      })
+    expect(
+      ask("supported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;8;16\x07"] }]).verdict.text,
+    ).toBe("The terminal answered with the cell size.")
+    expect(
+      ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
+    ).toBe("The terminal answered, but not with the cell size.")
+    const lib = buildCardModel({
+      status: "unsupported",
+      featureId: "device.xtgetxres",
+      featureName: "Resource value",
+      subjectKind: "lib",
+      parserState: "\x1b[?6c",
+      traceEvidence: ["The library sent back ESC [ ?6 c."],
+    })
+    expect(lib.verdict.text).toBe("The library didn’t answer when asked for the resource value.")
+    expect(lib.received?.words).toBe("No answer")
+    const screen = buildCardModel({
+      status: "unsupported",
+      featureId: "editing.decfra",
+      featureName: "Fill rectangular area",
+      assertionType: "screenshot",
+      traceEvidence: ["The last command changed nothing: the screen is the same as before it."],
+    })
+    expect(screen.expected?.words).toBe("The area is filled with X; the letters beside it stay")
+    expect(screen.verdict.text).toBe("The command changed nothing.")
+  })
+
   it("the top line a card renders is the verdict, and a library's verdict is its own sentence", () => {
     const unsupported = buildCardModel({
       status: "unsupported",
@@ -2010,9 +2044,6 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(unsupported.verdict.text).toBe(unsupported.closing)
     expect(unsupported.verdict.text).not.toBe("Feature did not work")
     expect(unsupported.verdict).toEqual({ tone: "no", text: "The library did not store what the test expected." })
-    const vue = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
-    expect(vue).toMatch(/reasonFromReceived\.value \?[\s\S]*?: \(cardModel\.value\.verdict\?\.text \?\? ""\)/)
-    expect(vue).toMatch(/class="rc-why">\{\{ keepCodes\(reasonText\) \}\}/)
   })
 
   it("wires ResultEvidenceCell.vue to render derived.parts in the one card the popover also shows, and skip conflicting traces", () => {

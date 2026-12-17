@@ -1445,10 +1445,6 @@ function shortWhoForVerdict(shortSubjectName?: string): string {
   return words.length <= 2 ? clean : "Terminal"
 }
 
-export function countVerdictWords(text: string): number {
-  return text.trim().split(/\s+/).filter(Boolean).length
-}
-
 function isAppLogCalibrationCmd(raw: string, featureId: string): boolean {
   if (/^\x1b\](?:7654|7655);/.test(raw)) return true
   if (!featureId.includes("title") && /^\x1b\]2;/.test(raw)) return true
@@ -3265,7 +3261,101 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
 /**
  * Build the complete Style 5 card model for any decided or undecided cell (#38269, card-style5-rule-0010.md).
  */
-export function buildCardModel(input: {
+
+/**
+ * The card's own words for a test (#45920): for a test that asks the terminal a question, the noun it asks for;
+ * for every other test, the sentence Expected shows and the sentence a pass shows.
+ */
+const TEST_SENTENCES: Readonly<
+  Record<string, { readonly asked: string } | { readonly expected: string; readonly yes: string }>
+> = {
+  "device.xtwinops-20": { asked: "the icon label" },
+  "device.xtwinops-21": { asked: "the window title" },
+  "device.xtgetxres": { asked: "the resource value" },
+  "device.xtreportcolors": { asked: "the color stack" },
+  "editing.decrqcra": { asked: "the checksum" },
+  "extensions.osc5-special-color": { asked: "the bold color" },
+  "extensions.osc701-locale": { asked: "the locale" },
+  "extensions.osc702-version": { asked: "its version" },
+  "extensions.osc776-cell-size": { asked: "the cell size" },
+  "extensions.osc7770-font-size": { asked: "the font size" },
+  "extensions.osc7777-font-window-size": { asked: "the window size" },
+  "extensions.osc1337-capabilities": { asked: "its capabilities" },
+  "editing.deccra": {
+    expected: "A copy of the block in the new place; the original stays",
+    yes: "The block was copied.",
+  },
+  "editing.decera": { expected: "The area is empty; the letters beside it stay", yes: "The area was erased." },
+  "editing.decfra": {
+    expected: "The area is filled with X; the letters beside it stay",
+    yes: "The area was filled with X.",
+  },
+  "editing.decrara": {
+    expected: "The area is no longer inverse; the text stays",
+    yes: "The inverse was cleared in the area.",
+  },
+  "editing.decsera": {
+    expected: "ABCD is gone; the protected P stays",
+    yes: "Only the unprotected letters were erased.",
+  },
+  "extensions.osc66-text-sizing": {
+    expected: "Each piece of text moves the cursor two columns",
+    yes: "The cursor moved as expected.",
+  },
+  "modes.xtpopsgr": {
+    expected: "The text is bold again after the style is restored",
+    yes: "The saved style came back.",
+  },
+  "modes.xtpushsgr": {
+    expected: "The text is bold and italic again after the style is restored",
+    yes: "The saved style came back.",
+  },
+}
+
+/** What a card shows when a test's own sentence table does not cover it. */
+const UNCHANGED_SENTENCE = "The command changed nothing."
+const DIFFERENT_SENTENCE = "The result is different from what we expected."
+
+/** The words a card gives for a measured test: Expected, the answer line, and the top line for pass and fail. */
+function applyTestSentences(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
+  const entry = TEST_SENTENCES[featureId]
+  if (!entry || !model.measured || !model.verdict) return model
+  const who = subjectKind === "lib" ? "library" : subjectKind === "mux" ? "multiplexer" : "terminal"
+  const tone = model.verdict.tone
+  let silent = false
+  let verdictText: string
+  let expected = entry.expected
+  if ("asked" in entry) {
+    expected = `An answer with ${entry.asked}`
+    silent =
+      model.received?.codeMuted === "nothing" ||
+      /only the (?:terminal|device) ID check|^No reply|ESC \[ \?6 c/i.test(model.received?.words ?? "")
+    verdictText =
+      tone === "ok"
+        ? `The ${who} answered with ${entry.asked}.`
+        : silent
+          ? `The ${who} didn’t answer when asked for ${entry.asked}.`
+          : `The ${who} answered, but not with ${entry.asked}.`
+  } else {
+    verdictText =
+      tone === "ok"
+        ? entry.yes
+        : /changed nothing|same as before/i.test(model.received?.words ?? "")
+          ? UNCHANGED_SENTENCE
+          : DIFFERENT_SENTENCE
+  }
+  const received =
+    "asked" in entry && tone === "no" && silent ? { ...model.received, words: "No answer" } : model.received
+  return {
+    ...model,
+    expected: model.expected ? { ...model.expected, words: expected } : model.expected,
+    ...(received ? { received } : {}),
+    verdict: { tone, text: verdictText },
+    closing: verdictText,
+  }
+}
+
+interface BuildCardInput {
   readonly status: AppCellStatus | undefined
   readonly featureId: string
   readonly featureName: string
@@ -3290,7 +3380,11 @@ export function buildCardModel(input: {
   readonly hasExpectedPicture?: boolean
   /** Per-context statuses when `status === "differs-by-context"`. */
   readonly joinedFrom?: ReadonlyArray<{ readonly context: string; readonly status: string }>
-}): CardModel {
+}
+
+type CardModelInner = CardModel
+
+function buildCardModelInner(input: BuildCardInput): CardModel {
   const {
     status,
     featureId,
@@ -3503,7 +3597,6 @@ export function buildCardModel(input: {
       (status === "supported"
         ? "The library stored what we expected."
         : "The library did not store what the test expected.")
-    // The card shows verdict.text at the top, so a library card's verdict is the sentence the card says out loud.
     const verdict: CardVerdict = { tone: status === "supported" ? "ok" : "no", text: closing }
     const readout: CardReadoutRow = {
       label: "Library says",
@@ -4498,6 +4591,10 @@ export function buildCardModel(input: {
     truncated: codeTruncated,
     ...(colorRepaint ? { expectedPicture: colorRepaint.visual } : {}),
   }
+}
+
+export function buildCardModel(input: BuildCardInput): CardModel {
+  return applyTestSentences(buildCardModelInner(input), input.featureId, input.subjectKind)
 }
 
 /**
