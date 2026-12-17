@@ -52,6 +52,13 @@ export type ScreenDetail =
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
   | { kind: "viewport-hold" }
   | { kind: "pointer"; unchanged: boolean }
+  | {
+      kind: "bold-colour"
+      /** What the bold sample showed after the set, beside plain text and a made-up command. */
+      saw: "kept-set" | "kept-default" | "spread"
+      /** False when the reset afterwards did not return the bold sample to its default frame. */
+      resetRestored: boolean
+    }
 
 export type ScreenOutcome =
   | "unchanged"
@@ -914,6 +921,10 @@ function screenSamplesOutcome(
     const samples = obj.samples
     if (!isRecord(samples)) continue
     const region = readRegion(obj.region) ?? regionOf(stored)
+    if (stored.featureId === "extensions.osc5-special-color") {
+      const boldColour = boldColourScreen(samples, region, stored.status)
+      if (boldColour) return boldColour
+    }
     if (isDigest(samples.target) && isDigest(samples.plain)) {
       if (samples.target === samples.plain) return { region, outcome: "plain" }
       if (isDigest(samples["single underline"]) && samples.target === samples["single underline"]) {
@@ -943,6 +954,36 @@ function screenSamplesOutcome(
     }
   }
   return undefined
+}
+
+/**
+ * OSC 5 index 0 paints the bold colour without answering the query, so its card reads the same-run frames: the
+ * bold sample after the set, its default frame, and plain text and a made-up command as controls. A reset that did
+ * not restore the default frame joins the method sentence rather than the result.
+ */
+function boldColourScreen(
+  samples: Record<string, unknown>,
+  region: Region | undefined,
+  status: string,
+): ScreenResult | undefined {
+  const { bold, plain, madeUp, target, after, restored } = samples
+  if (![bold, plain, madeUp, target, after, restored].every(isDigest)) return undefined
+  const saw =
+    status === "supported"
+      ? target !== bold && after === plain
+        ? "kept-set"
+        : undefined
+      : target === bold
+        ? "kept-default"
+        : after !== plain
+          ? "spread"
+          : undefined
+  if (!saw) return undefined
+  return {
+    region,
+    outcome: saw === "kept-set" ? "held" : saw === "spread" ? "changed" : "plain",
+    detail: { kind: "bold-colour", saw, resetRestored: restored === bold },
+  }
 }
 
 function screenSpecializedDetail(
@@ -1513,6 +1554,17 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         "Scrolled into history and wrote new output while watching the viewport.",
         "The screen returned to the bottom instead of holding its scrolled position.",
+      ]
+    case "bold-colour":
+      return [
+        detail.resetRestored
+          ? "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls."
+          : "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls; the reset afterwards did not restore its default frame.",
+        detail.saw === "kept-set"
+          ? "The bold text kept its color after the command."
+          : detail.saw === "spread"
+            ? "The command changed the color of normal text too."
+            : "The bold text kept its default color after the command.",
       ]
     case "pointer":
       return [

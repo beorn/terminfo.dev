@@ -981,3 +981,56 @@ describe("the trace reader refuses an unreadable measuredAt by name (#45464, @ct
     ).toThrow(/probes-apps\/865b253b5b4e5c2db50ca74ede4d9c45\.json records an unparsable measuredAt "not-a-date"/)
   })
 })
+
+describe("the OSC 5 bold-colour row words its same-run frames", () => {
+  const digest = (hex: string) => `sha256:${hex.repeat(64)}`
+  const frames = {
+    bold: digest("a"),
+    plain: digest("b"),
+    madeUp: digest("c"),
+    target: digest("d"),
+    after: digest("b"),
+    restored: digest("a"),
+  }
+  const record = (status: "supported" | "unsupported", samples: Record<string, string>): StoredEvidence => ({
+    runId: "e8221a05f29086c82a14f5a95d06a71a",
+    featureId: "extensions.osc5-special-color",
+    subjectKind: "term",
+    os: "linux",
+    status,
+    assertionType: "screenshot",
+    frameKinds: ["pixels"],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback: { stability: "stable", samples },
+    assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "OSC 5;0 set", observed: "{}" }],
+  })
+  const words = (status: "supported" | "unsupported", samples: Record<string, string>) =>
+    evidenceSentences("extensions.osc5-special-color", evidenceFacts(record(status, samples)))
+
+  test("a set that paints the bold sample puts the controls in the method sentence and the plain result on the card", () => {
+    expect(words("supported", frames)).toEqual([
+      "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls.",
+      "The bold text kept its color after the command.",
+    ])
+  })
+
+  test("a set that leaves the bold sample at its default names the default colour", () => {
+    expect(words("unsupported", { ...frames, target: frames.bold })[1]).toBe(
+      "The bold text kept its default color after the command.",
+    )
+  })
+
+  test("a set that repaints plain text too says so", () => {
+    expect(words("unsupported", { ...frames, after: frames.target })[1]).toBe(
+      "The command changed the color of normal text too.",
+    )
+  })
+
+  test("a reset that did not restore the default frame joins the method sentence", () => {
+    expect(words("supported", { ...frames, restored: frames.target })[0]).toBe(
+      "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls; the reset afterwards did not restore its default frame.",
+    )
+  })
+})

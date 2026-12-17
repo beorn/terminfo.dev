@@ -1114,7 +1114,7 @@ type Osc5BoldColourStatus = "supported" | "unsupported" | "probe-todo" | "probe-
  * must change, plain text must not, a made-up OSC must change nothing, and OSC 105;0 must return the bold
  * sample to its default frame.
  */
-function osc5BoldColourResult(id: string, run: SameRunCapture, digest: (name: string) => string): ProbeCallbackResult {
+function osc5BoldColourResult(run: SameRunCapture, digest: (name: string) => string): ProbeCallbackResult {
   const samples = {
     bold: digest("bold"),
     plain: digest("plain"),
@@ -1156,30 +1156,27 @@ function osc5BoldColourResult(id: string, run: SameRunCapture, digest: (name: st
     }
   }
   if (samples.bold === samples.plain) {
-    return result(
-      "probe-todo",
-      `${id}: this capture draws bold and plain text identically, so a bold-only colour cannot show`,
-    )
+    return result("probe-todo", "This capture draws bold and plain text identically, so a bold-only color cannot show.")
   }
   if (samples.madeUp !== samples.bold) {
-    return result("probe-invalid", `${id}: made-up OSC 9999 changed the bold sample; Test broken`)
+    return result("probe-invalid", "A made-up command changed the bold sample; Test broken.")
   }
   if (samples.target === samples.bold) {
     return result(
       "unsupported",
-      `${id}: OSC 5;0 set left the bold sample at its default frame, while the bold and plain samples differ and the made-up OSC changed nothing`,
+      "The bold text kept its default color after the command, while plain text stayed unchanged and a made-up command changed nothing.",
     )
   }
   if (samples.after !== samples.plain) {
-    return result("unsupported", `${id}: The command changed the color of normal text too, not only of bold text.`)
+    return result("unsupported", "The command changed the color of normal text too, not only of bold text.")
   }
   const cleanup =
     samples.restored === samples.bold
       ? ""
-      : "; OSC 105;0 did not return the bold sample to its default frame, so later rows may see the set colour"
+      : " The reset did not return the bold sample to its default frame, so later rows may see the set color."
   return result(
     "supported",
-    `${id}: OSC 5;0 set repainted the bold sample and left the plain sample unchanged${cleanup}`,
+    `The bold text kept the color the command set, while plain text stayed unchanged.${cleanup}`,
   )
 }
 
@@ -1205,7 +1202,7 @@ async function osc5BoldColourCapture(
     1,
     phases,
     (run, note) => notTestedResult(note, { stability: run.stability }),
-    (run, digest) => osc5BoldColourResult(id, run, digest),
+    (run, digest) => osc5BoldColourResult(run, digest),
   )
   return captured ?? fallback
 }
@@ -1310,8 +1307,10 @@ function oscSimpleQueryProbe(
     ),
     libAssertionType: "query_reply",
     // The effect capture paints and reads a screen region, so it needs the measured grid; without this
-    // declaration the collector refuses the first cell read and the row grades Test broken.
-    ...(effectCapture ? { termNeedsGeometry: true } : {}),
+    // declaration the collector refuses the first cell read and the row grades Test broken. Its phases
+    // also outlast the default wall: 27-29 captures at 1.1-1.8 s each on the Electron apps, so 45 s
+    // lets the row finish at that cadence instead of stopping about one capture short.
+    ...(effectCapture ? { termNeedsGeometry: true, wallMs: 45_000 } : {}),
   }
 }
 
