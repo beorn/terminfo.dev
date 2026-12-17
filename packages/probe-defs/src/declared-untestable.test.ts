@@ -1479,6 +1479,12 @@ describe("audited OSC interface absence", () => {
     ] satisfies Partial<LibProbeSource>[]) {
       expect(isDeclaredUntestable(notify(d2Source(extra)))).toBe(false)
     }
+    const throwing = () => {
+      throw new Error("unread diagnostics")
+    }
+    const threw = notify(d2Source({ getUnhandledSequences: throwing }))
+    expect(fold("extensions.osc777-notify", threw)).toMatchObject({ status: "probe-todo", reason: /report threw/ })
+    expect(JSON.stringify(threw)).toContain("unread diagnostics")
     for (const id of [
       "extensions.osc0-icon-title",
       "extensions.osc1-icon",
@@ -1488,10 +1494,8 @@ describe("audited OSC interface absence", () => {
       const probe = ALL_PROBES.find((probe) => probe.id === id)!.lib!
       expect(isDeclaredUntestable(probe(d2Source())), id).toBe(true)
       expect(isDeclaredUntestable(probe(d2Source({ runtimeIdentity: undefined }))), id).toBe(false)
-      expect(
-        isDeclaredUntestable(probe(d2Source({ runtimeIdentity: { ...alacritty, engineVersion: "0.26.1" } }))),
-        id,
-      ).toBe(false)
+      const otherVersion = probe(d2Source({ runtimeIdentity: { ...alacritty, engineVersion: "0.26.1" } }))
+      expect(isDeclaredUntestable(otherVersion), id).toBe(false)
       if (id === "extensions.osc0-icon-title" || id === "extensions.osc1-icon") {
         expect(isDeclaredUntestable(probe(d2Source({ getIconLabel: () => "public icon" }))), id).toBe(false)
       }
@@ -1500,8 +1504,7 @@ describe("audited OSC interface absence", () => {
       }
     }
     const decsscls = ALL_PROBES.find((probe) => probe.id === "modes.decsscls")!.lib!
-    const decssclsResult = decsscls(d2Source())
-    expect(fold("modes.decsscls", decssclsResult)).toMatchObject({
+    expect(fold("modes.decsscls", decsscls(d2Source()))).toMatchObject({
       status: "untestable",
       reason: expect.stringMatching(/CSI 9 SP p \(DECSSCLS\) scroll-speed state.*this CSI has no handler/i),
     })

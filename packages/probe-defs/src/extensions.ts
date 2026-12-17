@@ -73,6 +73,7 @@ import {
   reportsDecidedOutcome,
   unhandledSequenceVerdict,
   UNHANDLED_OSC_CONTROL_TITLE,
+  UNHANDLED_REPORT_THROWS,
   type StackReading,
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
@@ -373,7 +374,8 @@ export function hasAuditedOscInterfaceAbsence(
       (auditedAdapterSources(identity, "alacritty23b6874c") ||
         auditedAdapterSources(identity, "alacritty0110") ||
         auditedAdapterSources(identity, "alacrittyClipboardReads") ||
-        auditedAdapterSources(identity, "alacrittyKittyKeyboard"))
+        auditedAdapterSources(identity, "alacrittyKittyKeyboard") ||
+        auditedAdapterSources(identity, "alacritty0150"))
     )
   }
   if (
@@ -965,7 +967,17 @@ function noColorSetupResult(
   // A duplicate or otherwise unqualified report is still a report, not absent setup.
   if (library?.getUnhandledSequences) {
     library.feed(sequence)
-    if (library.getUnhandledSequences().some((entry) => entry.kind === "osc" && entry.code === code)) return reported
+    let report: readonly { readonly kind: "osc" | "csi"; readonly code: string }[]
+    try {
+      report = library.getUnhandledSequences()
+    } catch (error) {
+      return notTestedResult(UNHANDLED_REPORT_THROWS, {
+        sequence,
+        code,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    if (report.some((entry) => entry.kind === "osc" && entry.code === code)) return reported
   }
   return noSetupResult(
     reported,

@@ -290,6 +290,14 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/alacritty/native/src/lib.rs": "5d3a2c69d4f8e2160097c4fdde6389e166593854",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
+  // Termless 0.15.0 (1360b62f): backend.ts adds getUnhandledSequences over the native unhandled-OSC collector added
+  // in native/src/lib.rs; index.ts and src/load-native.ts are unchanged.
+  alacritty0150: {
+    "packages/alacritty/src/index.ts": "b4154cbd6ef4a83ce2cbf3dcf26ff13d645efd05",
+    "packages/alacritty/src/backend.ts": "e7bab44b6fa2dec41539c03dab3e164e6805b14f",
+    "packages/alacritty/native/src/lib.rs": "2b210d6b9b8b9cdc493e4e8fe90e1c319049e157",
+    "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
+  },
   wezterm: {
     "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
     "packages/wezterm/src/backend.ts": "4b376877280d09535bc67a6f99fc5d68b40529e3",
@@ -812,6 +820,14 @@ export function parserStateResult(
 /** The one reason text a library's own unhandled report may print (@cto 2026-11-05 07:25 appendix, condition 6). */
 export const UNHANDLED_SEQUENCE_REASON = "library reported this sequence as unhandled"
 
+/**
+ * A report reader that throws decides nothing. Kitty 0.51.1 rebuilds its report from the whole diagnostic log on
+ * each read and throws on a wording it can't read, so from that entry on every read throws; the row grades To do
+ * naming the report rather than crash.
+ */
+export const UNHANDLED_REPORT_THROWS =
+  "To do: the library's unhandled-sequence report threw instead of answering, so no control in this run could read it."
+
 /** The handled OSC 2 the report's control uses; its title reader proves the library acted on it. */
 export const UNHANDLED_OSC_CONTROL_TITLE = "terminfo-unhandled-report-control"
 
@@ -873,11 +889,31 @@ export function unhandledSequenceVerdict(
   if (first === undefined) return undefined
   const read = ctx.getUnhandledSequences?.bind(ctx)
   if (!read) return undefined
-  const before = read()
+  let reportFailed = false
+  let reportError: string | undefined
+  const readReport = (): readonly UnhandledSequence[] => {
+    try {
+      return read()
+    } catch (error) {
+      reportFailed = true
+      reportError ??= error instanceof Error ? error.message : String(error)
+      return []
+    }
+  }
+  const reportFailedResult = () => notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: reportError })
+  const feedCleanup = (cleanup: string | undefined) => {
+    if (cleanup !== undefined) ctx.feed(cleanup)
+  }
+  const before = readReport()
+  if (reportFailed) return reportFailedResult()
   ctx.feed(control.feed)
-  const afterControl = read()
+  const afterControl = readReport()
+  if (reportFailed) {
+    feedCleanup(control.cleanup)
+    return reportFailedResult()
+  }
   const controlApplied = control.applied()
-  if (control.cleanup !== undefined) ctx.feed(control.cleanup)
+  feedCleanup(control.cleanup)
   let qualifying: { readonly feed: string; readonly baseline: readonly UnhandledSequence[] } | undefined
   if (afterControl.length === before.length && controlApplied) {
     qualifying = { feed: control.feed, baseline: afterControl }
@@ -890,11 +926,16 @@ export function unhandledSequenceVerdict(
     const proved = afterControl[before.length]
     if (proved !== undefined && proved.kind === fallback.proves.kind && proved.code === fallback.proves.code) {
       const fallbackControl = fallback.arm()
-      const baseline = read()
+      const baseline = readReport()
+      if (reportFailed) return reportFailedResult()
       ctx.feed(fallbackControl.feed)
-      const afterFallback = read()
+      const afterFallback = readReport()
+      if (reportFailed) {
+        feedCleanup(fallbackControl.cleanup)
+        return reportFailedResult()
+      }
       const fallbackHeld = afterFallback.length === baseline.length && fallbackControl.applied()
-      if (fallbackControl.cleanup !== undefined) ctx.feed(fallbackControl.cleanup)
+      feedCleanup(fallbackControl.cleanup)
       if (fallbackHeld) qualifying = { feed: fallbackControl.feed, baseline: afterFallback }
     }
   }
@@ -902,11 +943,12 @@ export function unhandledSequenceVerdict(
   const afterTarget = (() => {
     try {
       ctx.feed(target.feed)
-      return read()
+      return readReport()
     } finally {
       if (target.cleanup !== undefined) ctx.feed(target.cleanup)
     }
   })()
+  if (reportFailed) return reportFailedResult()
   const added = afterTarget.slice(qualifying.baseline.length)
   const matches =
     target.code !== undefined
