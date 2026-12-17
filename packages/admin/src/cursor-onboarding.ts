@@ -91,14 +91,25 @@ export const CURSOR_BUNDLE_PINS: readonly CursorBundlePin[] = [
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...and the command-line prompt reads cmdLineHookState from it and is skipped when it is ignored.
+  // 3.35.4 renames this local from g (3.32.4/3.34.23) to f; measured directly from Grok Build
+  // 3.35.4's workbench.desktop.main.js (pkg sha256 15e38dc1…, commit 0f20f0917e) after the first
+  // hosted run refused the stale `g` at 3.35.4 (run 50121678314).
   {
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
-    substring: "g=this.reactiveStorageService.applicationUserPersistentStorage.cmdLineHookState",
+    byVersion: {
+      "Cursor 3.32.4": "g=this.reactiveStorageService.applicationUserPersistentStorage.cmdLineHookState",
+      "Cursor 3.34.23": "g=this.reactiveStorageService.applicationUserPersistentStorage.cmdLineHookState",
+      "Cursor 3.35.4": "f=this.reactiveStorageService.applicationUserPersistentStorage.cmdLineHookState",
+    },
     because: "the seeded cmdLineHookState may not stop the command-line toast",
   },
   {
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
-    substring: "!this.nativeWorkbenchEnvironmentService.isGlass&&!g.ignored&&g.timesShown<2",
+    byVersion: {
+      "Cursor 3.32.4": "!this.nativeWorkbenchEnvironmentService.isGlass&&!g.ignored&&g.timesShown<2",
+      "Cursor 3.34.23": "!this.nativeWorkbenchEnvironmentService.isGlass&&!g.ignored&&g.timesShown<2",
+      "Cursor 3.35.4": "!this.nativeWorkbenchEnvironmentService.isGlass&&!f.ignored&&f.timesShown<2",
+    },
     because: "the seeded cmdLineHookState may not stop the command-line toast",
   },
 ] as const
