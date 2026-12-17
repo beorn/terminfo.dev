@@ -1577,6 +1577,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(card.closing).toBe("The terminal answered for mode 7.")
     })
 
+    it("app: an unanswered mode question says the answer never came, not that the mode is unsupported", () => {
+      const { card } = cardFor(
+        "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
+        "device.decrpm",
+      )
+      expect(card.received?.words).toBe("Answered only the terminal ID check")
+      expect(card.closing).toBe("Test did not answer the question about this mode.")
+    })
+
     it("app: the wheel's arrow key is named as the bytes that came", () => {
       const { card } = cardFor(APP, "modes.alt-scroll-1007")
       expect(card.expected?.words).toBe("Wheel up sends the arrow-up key")

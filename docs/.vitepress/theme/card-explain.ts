@@ -2279,6 +2279,7 @@ function buildStyle5Verdict(opts: {
   subjectKind?: string
   assertionType?: string
   sawDecrqm: boolean
+  decrqmAnswered?: boolean
   saveRestore: boolean
   isScreen: boolean
   isAppLog: boolean
@@ -2294,6 +2295,7 @@ function buildStyle5Verdict(opts: {
     subjectKind,
     assertionType,
     sawDecrqm,
+    decrqmAnswered,
     saveRestore,
     isScreen,
     isAppLog,
@@ -2339,7 +2341,10 @@ function buildStyle5Verdict(opts: {
     return make(ok ? "Terminal sent expected input" : "Expected input not sent")
   }
   if (sawDecrqm && !isScreen) {
-    return make(ok ? `${who} knows this mode` : `${who} does not support mode`)
+    if (ok) return make(`${who} knows this mode`)
+    return decrqmAnswered
+      ? make(`${who} does not know this mode`)
+      : { tone, text: `${who} did not answer the question about this mode.` }
   }
   if (saveRestore) {
     return make(ok ? "Cursor returned to spot" : "Cursor did not return")
@@ -4501,6 +4506,14 @@ export function buildCardModel(input: {
     }
   }
 
+  // The answer to a DECRQM question, read in the same order the closing line uses.
+  const decrqmAnswer =
+    sawDecrqm && !isScreen
+      ? [...replyParts]
+          .reverse()
+          .map((r) => modeReplyValue(r.raw))
+          .find((m) => m !== undefined)
+      : undefined
   let verdict = buildStyle5Verdict({
     status,
     featureId,
@@ -4508,6 +4521,7 @@ export function buildCardModel(input: {
     subjectKind,
     assertionType,
     sawDecrqm,
+    decrqmAnswered: decrqmAnswer !== undefined,
     saveRestore,
     isScreen,
     isAppLog,
@@ -4522,10 +4536,7 @@ export function buildCardModel(input: {
   }
   // Rule 5 for a mode question: the closing line states the answer this run read, not the fact that it knows modes.
   if (sawDecrqm && !isScreen && decrqmMode) {
-    const answer = [...replyParts]
-      .reverse()
-      .map((r) => modeReplyValue(r.raw))
-      .find((m) => m !== undefined)
+    const answer = decrqmAnswer
     if (answer) {
       verdict = {
         tone: verdict.tone,
