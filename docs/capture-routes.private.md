@@ -198,12 +198,9 @@ native compatibility or replace independent review of the captured result.
 
 The [footprint table](../packages/probe-defs/src/term-footprints.ts) declares whether each
 mutating cell reaches a window, an app instance or the machine. Admission refuses an undeclared
-footprint by cell ID. The live collector issues process-owned bases. A `window` footprint records
-the reach a future window-scoped grant could cover. Before issuing such a grant, name each shared
-transient effect and its restore, prove that a failed restore aborts the run, and retain a
-cross-window spillover observation for each admitted cell. The
-[admission table](../packages/terminfo.dev/src/probes/window-basis-admission.ts) uses frozen,
-reviewed corpus observations.
+footprint by cell ID. The live collector issues process-owned bases only: a grant that covers
+the whole instance the run started. A `window` footprint records the reach a cell has, not a
+grant the collector can issue.
 
 ## Headless runtime prerequisites
 

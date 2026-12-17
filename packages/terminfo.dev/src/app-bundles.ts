@@ -3,11 +3,10 @@
  *
  * It is a leaf on purpose: no imports at all. `packages/terminfo.dev` is the published CLI, so a table it needs
  * must not drag the admin package in behind it, and the admin registry must not keep a second copy that can drift.
- * `packages/admin/src/app.ts` builds every APPS row's bundle id FROM here, and the ordinary-open collector reads
- * the same entries statically.
+ * `packages/admin/src/app.ts` builds every APPS row's bundle id FROM here.
  *
  * A key is the terminfo subject id (which is also the admin app id). A subject with no key here has no bundle, and
- * a caller that needs one refuses by name rather than guessing (§ the ordinary-open start refusals).
+ * a caller that needs one refuses by name rather than guessing.
  */
 export const APP_BUNDLE_IDS = {
   alacritty: "org.alacritty",

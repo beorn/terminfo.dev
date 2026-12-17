@@ -375,9 +375,9 @@ export function createClipboardTransaction(
      * the sha256 of foreign text in a diagnostic is a guessable fingerprint of a short secret, so
      * those runs record the read's length and never its digest. Linux and hosted runs keep it.
      *
-     * `"absent"` is the ordinary-open case (@cto 2026-11-13): the pasteboard belongs to the person
-     * using the app, so neither its digest NOR its length may be published — only whether a value was
-     * present at all.
+     * `"absent"` is the old ordinary-open case (@cto 2026-11-13), still readable in stored runs: the
+     * pasteboard belonged to the person using the app, so neither its digest NOR its length may be
+     * published — only whether a value was present at all.
      */
     readonly foreignReadDigest?: "record" | "omit" | "absent"
     readonly muxState?: {

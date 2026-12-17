@@ -1684,8 +1684,8 @@ export interface ClipboardFixture {
   /**
    * The clipboard-read setting this run's owned configuration applied, when it applied one (@cto 2026-11-13): a
    * record names its profile and the exact setting, so a profile reading is never mistaken for the default
-   * configuration a person gets when they open the app. Absent on a default-configuration reading, and absent on a
-   * Mac ordinary-open run, where the app keeps its own settings.
+   * configuration a person gets when they open the app. Absent on a default-configuration reading, and absent in
+   * older Mac ordinary-open records, where the app kept its own settings.
    */
   readonly readProfile?: { readonly profile: string; readonly setting: string }
   /**

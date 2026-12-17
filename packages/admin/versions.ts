@@ -36,7 +36,6 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/admin/src/terminal-app-plist.ts",
   "packages/admin/src/iterm2-launch.ts",
   "packages/terminfo.dev/src/terminal-app-window.ts",
-  "packages/terminfo.dev/src/witness-window.ts",
   "packages/terminfo.dev/src/probe-output.ts",
   // #39295: the retained-pixel reader the SGR collectors import — axes, the retained PNG source and the PNG decoder.
   // They run during capture, so a change to any of them must move the suite id.
@@ -46,12 +45,6 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/png-decode.ts",
   "packages/admin/corpus-placement.ts",
   "packages/admin/suite-retention.ts",
-  "packages/terminfo.dev/src/probes/attribute-ledger.ts",
-  "packages/terminfo.dev/src/probes/spillover-witness.ts",
-  "packages/terminfo.dev/src/probes/window-basis-admission.ts",
-  "packages/terminfo.dev/src/probes/window-basis-rulings.ts",
-  "packages/terminfo.dev/src/probes/window-basis-table.ts",
-  "packages/terminfo.dev/src/probes/window-basis-writes.ts",
   "packages/terminfo.dev/src/probes/unified.ts",
   // #39690: the collector writes collector.rowTiming through this one serializer, so it is in the capture closure.
   "packages/run-parser/src/harness-records.ts",
@@ -87,8 +80,6 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/windows-wezterm-text.ts",
   "packages/terminfo.dev/src/disposable-receipt.ts",
   "packages/terminfo.dev/src/app-bundles.ts",
-  "packages/terminfo.dev/src/ordinary-open-receipt.ts",
-  "packages/terminfo.dev/src/ordinary-open-run.ts",
   "packages/terminfo.dev/src/linux-capture.ts",
   "packages/terminfo.dev/src/capture-core.ts",
   "packages/terminfo.dev/src/pre-paint-meter.ts",

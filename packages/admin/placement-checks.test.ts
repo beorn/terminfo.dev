@@ -84,8 +84,6 @@ test("flips are listed, never refused, and an exact accepted count places", () =
 // route the rulings allow, each with its exact command and the ruling that allows it.
 const ROUTES = (source: string, count: number) => [
   "Allowed routes (pick the one that matches this run):",
-  "- A witness on a different OS context: keep it freeze-only (trace replacement), with no served placement: " +
-    "bun scripts/generate-window-basis-table.ts --freeze <git revision> (@cto 179ac183, #40818)",
   "- An observation that contradicts a published verdict, with a visible control: retire it through the override, " +
     `with the cause and control in the reason: bun packages/admin/src/index.ts place ${source} --accept-downgrades ${count} --reason "<why>" ` +
     "(@cto 6615611e, #40702)",

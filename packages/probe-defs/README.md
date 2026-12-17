@@ -169,11 +169,9 @@ Version-specific launch, ownership, geometry and cleanup belong to the
 [capture route guide](../../docs/capture-routes.private.md) and the relevant collector.
 Text frames carry no cell attributes.
 
-Window-basis admission uses a frozen selection of corpus observations. The
-[table generator](../../scripts/generate-window-basis-table.ts) applies the
-[reviewed replacements](../terminfo.dev/src/probes/window-basis-rulings.ts). A
-replacement must name completed committed evidence. For current process-owned issuance
-and the evidence required for a future window-scoped grant, see
+Window-footprint cells are graded only under a process-owned basis: the collector issues a
+grant for the whole instance the run started, never for one window. A `window` footprint
+records the reach a cell has, not a grant. See
 [Mutation scope and restoration](../../docs/capture-routes.private.md#mutation-scope-and-restoration).
 
 ## How execution becomes status

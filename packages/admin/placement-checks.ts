@@ -159,8 +159,6 @@ const ADMIN = "bun packages/admin/src/index.ts"
 export function downgradeRoutes(source: string, count: number): string[] {
   return [
     "Allowed routes (pick the one that matches this run):",
-    "- A witness on a different OS context: keep it freeze-only (trace replacement), with no served placement: " +
-      "bun scripts/generate-window-basis-table.ts --freeze <git revision> (@cto 179ac183, #40818)",
     "- An observation that contradicts a published verdict, with a visible control: retire it through the override, " +
       `with the cause and control in the reason: ${ADMIN} place ${source} --accept-downgrades ${count} --reason "<why>" ` +
       "(@cto 6615611e, #40702)",

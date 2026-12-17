@@ -49,19 +49,7 @@ import {
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 
-import {
-  MutationRestoreRefused,
-  type AttributeReads,
-  type LedgerAttribute,
-  attributeKey,
-  ledgerOmega,
-  readbackFor,
-  RESTORE_TO_PRE_READ,
-  touchedAttributes,
-} from "./attribute-ledger.ts"
-import { SpilloverRefused, spilloverVerdict, witnessAdmission } from "./spillover-witness.ts"
 import { SentinelFrameMoved } from "../sentinel-read.ts"
-import { windowBasisAdmission } from "./window-basis-admission.ts"
 import {
   query,
   queryOutcome,
@@ -94,12 +82,6 @@ import {
   type OwnedTerminal,
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
-import {
-  checkOrdinaryOpenLiveAncestry,
-  ordinaryOpenAdmission,
-  type LiveAncestryReader,
-  type OrdinaryOpenReceipt,
-} from "../ordinary-open-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher } from "../app-semantic-state.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
@@ -120,26 +102,6 @@ export interface Probe {
 }
 
 /** Build a TermProbeSource from the tty.ts helpers */
-/**
- * The cell's own reply to the readback query for `attribute`, taken from the last such query recorded
- * before the first write that touched it. A probe that reads its pre-state itself (DECRQM, OSC 4) needs
- * no pre-pass entry: that reply IS the pre-state (@cto e6ae2880 condition 3).
- */
-function priorReply(events: readonly TTYTraceEvent[], attribute: LedgerAttribute, pattern: RegExp): string | undefined {
-  const key = attributeKey(attribute)
-  const writes: string[] = []
-  let candidate: string | undefined
-  for (const event of events) {
-    if (event.kind === "query") {
-      if (pattern.test(event.raw)) candidate = event.raw
-      continue
-    }
-    writes.push(event.sequence)
-    if (touchedAttributes(writes).attributes.some((touched) => attributeKey(touched) === key)) return candidate
-  }
-  return candidate
-}
-
 export function createTermProbeSource({
   probe,
   geometry,
@@ -557,12 +519,6 @@ export function captureAdapterEligible(
 /** Probes that press the App's paste key: clipboard-paste, and bracketed-paste, whose App effect reuses it. */
 const PASTE_PROBE_IDS: ReadonlySet<string> = new Set(["extensions.clipboard-paste", "modes.bracketed-paste"])
 
-/**
- * A live ancestry walk that refused mid-probe. Its own type so the ordinary-open fixture wrapper can tell "the
- * method is gone" (a named probe-todo) from a real adapter failure, which must still propagate as itself.
- */
-class OrdinaryOpenAncestryRefusal extends Error {}
-
 /** Why this run's recording pasteboard did not admit a clipboard row (#31741). */
 function clipboardGateRefusal(
   clipboard: Pick<LinuxClipboardAdapter, "pasteboard" | "pasteboardApp" | "profile" | "muxAttachmentProof"> | undefined,
@@ -755,29 +711,6 @@ async function runProbeBatchInRun(
      * nobody is reading; the caller's lease and trace owners still run their real cleanup paths.
      */
     signal?: AbortSignal
-    /**
-     * Fold 3's witness window (#34148): a second window the SAME run opened in the SAME app instance and
-     * never writes to. Present only when the grant covers two windows; `read` asks that window the same
-     * query the cell's own attribute uses. Absent means every window cell refuses by name — there is no
-     * "assume window" path (@cto e6ae2880 condition 5).
-     */
-    witnessWindow?: {
-      readonly app: string
-      read(attribute: LedgerAttribute): Promise<string | undefined>
-    }
-    /**
-     * An app a person opened normally (@cto 2026-11-13): the receipt that names it and the adapter the Mac run
-     * path built from the receipt's own subject. This grants NOTHING beyond the three OSC 52 rows — it is never
-     * OR'd into `authorizedToWrite` — and every probe it might cover has to pass a LIVE ancestry walk first.
-     */
-    ordinaryOpen?: {
-      readonly receipt: OrdinaryOpenReceipt
-      readonly clipboard: NonNullable<OwnedTerminal["clipboard"]>
-      /** The bundle id the one Mac app registry names for the subject; without it the receipt binds to no app. */
-      readonly expectedBundleId: string | undefined
-      /** Overridable only so a test can drive the walk; production reads the real parent chain. */
-      readonly readAncestry?: LiveAncestryReader
-    }
     /** Sees every probe write before it is sent: an owned reader that must know what was drawn. */
     onWrite?: (text: string) => void
     captureRunId?: string
@@ -878,31 +811,6 @@ async function runProbeBatchInRun(
     bindReceiptToRun(disposable, options.subject, "collector.disposableOwnership")
   }
   const authorizedToWrite = ownsTerminal || Boolean(disposable)
-  // Ordinary-open (@cto 2026-11-13): a person launched the app themselves and a receipt names the live process
-  // chain that reached it. This is NOT ownership and never enters `authorizedToWrite`; it grants only the three
-  // OSC 52 rows, and each of those still has to pass a LIVE ancestry walk at the moment it runs.
-  const ordinaryOpen = options.ordinaryOpen
-  // Never a pass when the registry names no bundle: the live walk refuses that case itself, so this wrapper
-  // cannot turn a missing bundle id into admission (@cto 2026-11-13).
-  const ordinaryOpenLiveRefusal = (): string | undefined => {
-    if (!ordinaryOpen) return undefined
-    const verdict = checkOrdinaryOpenLiveAncestry({
-      receipt: ordinaryOpen.receipt,
-      expectedBundleId: ordinaryOpen.expectedBundleId,
-      probePid: process.pid,
-      ...(ordinaryOpen.readAncestry && { reader: ordinaryOpen.readAncestry }),
-    })
-    return verdict.ok ? undefined : verdict.probeTodo
-  }
-  // Resolves when the live walk passes, rejects with the row's named refusal when it does not. Written without
-  // `async` because the walk is synchronous: the promise is the contract the fixture takes, not a wrapper around
-  // an await, and an async function with nothing to await hides that.
-  const ordinaryOpenVerify = ordinaryOpen
-    ? () => {
-        const probeTodo = ordinaryOpenLiveRefusal()
-        return probeTodo === undefined ? Promise.resolve() : Promise.reject(new OrdinaryOpenAncestryRefusal(probeTodo))
-      }
-    : undefined
   if (disposable?.appLaunch) {
     batch.appLaunch = disposable.appLaunch
     if (disposable.appLaunch.argv === undefined) {
@@ -1185,9 +1093,6 @@ async function runProbeBatchInRun(
     }
   }
   let sizeLeftBehind: string | undefined
-  // Fold 3's witness readings, kept across cells: the witness is never written by this run, so a value
-  // that changes between two cells is the spill, and the cell that just ran is the one that caused it.
-  const witnessBefore = new Map<string, string>()
   for (const probe of selected) {
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
@@ -1217,76 +1122,18 @@ async function runProbeBatchInRun(
     // event; its reading is still this row's recorded evidence, so the assertion must cite the row's trace.
     let appSemanticRead = false
     const needsOwnership = probe.termWrites !== "query" || probe.termNeedsDisposable === true
-    // #34148 fold 2 & #34080: only disposable cells under a window-scoped basis need the restore ledger and
-    // witness check. Non-disposable cells are already admitted by `authorizedToWrite` on owned windows, and the
-    // process arm owns the whole instance and leaves it; gating non-disposable cells here would refuse them as
-    // unlisted in `WINDOW_BASIS_PRE_SEED` (which is derived only for `termNeedsDisposable` cells).
-    const windowBasis = probe.termNeedsDisposable === true && !disposable && processOwnerBasis?.scope === "window"
-    const witness = windowBasis
-      ? witnessAdmission({
-          app: options.witnessWindow?.app ?? options.subject?.id,
-          witness: options.witnessWindow !== undefined,
-        })
-      : undefined
-    // Admission runs on EVERY row of an ordinary-open run, not only rows that need ownership, and the fixture
-    // hand-out below keys on an explicit `admitted: true`. Otherwise a row that is not marked as needing ownership
-    // would be handed the adapter unadmitted, and with no registry bundle id it would also skip the walk
-    // (@cto 2026-11-13, fail-open path 1). A row the receipt does not admit is refused BY NAME, never silently.
-    const ordinaryOpenGrant = ordinaryOpen
-      ? (() => {
-          const subject = options.subject
-          if (!subject) {
-            return {
-              admitted: false as const,
-              unprovable: true,
-              refusal: "an ordinary-open receipt binds an app by name, and this run names no subject",
-            }
-          }
-          const admission = ordinaryOpenAdmission({
-            receipt: ordinaryOpen.receipt,
-            probeId: probe.id,
-            subject,
-            measuredVersion: subject.version,
-            expectedBundleId: ordinaryOpen.expectedBundleId,
-          })
-          // One shape for every refusal: the receipt's own gate returns `admit`, and handing that arm back
-          // unmapped made `admitted` unreadable to both consumers below (root typecheck, 2026-11-13).
-          if (!admission.admit) {
-            return { admitted: false as const, refusal: admission.refusal, unprovable: admission.unprovable }
-          }
-          const liveRefusal = ordinaryOpenLiveRefusal()
-          return liveRefusal === undefined
-            ? { admitted: true as const }
-            : { admitted: false as const, unprovable: true, refusal: liveRefusal }
-        })()
-      : undefined
-    // A `window` footprint says how far a cell's effect reaches; it does not say the reach is provable.
-    // The admission table decides that here, before any byte: a ruling exclusion (DECSTR, the cells with
-    // no retained trace) or a write only the tokenizer can name refuses by name rather than being graded
-    // on a restore nothing can read back (@cto 69ad9f37, 0.29.2 ruling point 2).
-    const windowAdmission =
-      windowBasis && basisScopeAdmits(processOwnerBasis.scope, probe.id) ? windowBasisAdmission(probe.id) : undefined
-    const windowRefusal = windowAdmission?.admitted === false ? windowAdmission.reason : undefined
     const refusedBecause = !needsOwnership
       ? undefined
-      : ordinaryOpen !== undefined && !authorizedToWrite
-        ? ordinaryOpenGrant?.admitted === true
-          ? undefined
-          : (ordinaryOpenGrant?.refusal ?? "an ordinary-open receipt was not admitted for this row")
-        : !authorizedToWrite
-          ? "neither a verified owned terminal nor a verified disposable-ownership receipt was presented"
-          : probe.termNeedsDisposable === true && !disposable && !processOwnerBasis
-            ? "no verified disposable-ownership receipt was presented"
-            : probe.termNeedsDisposable === true &&
-                !disposable &&
-                processOwnerBasis &&
-                !basisScopeAdmits(processOwnerBasis.scope, probe.id)
-              ? basisScopeRefusal(processOwnerBasis.scope, probe.id)
-              : windowRefusal !== undefined
-                ? windowRefusal
-                : witness?.admitted === false
-                  ? witness.refusal
-                  : undefined
+      : !authorizedToWrite
+        ? "neither a verified owned terminal nor a verified disposable-ownership receipt was presented"
+        : probe.termNeedsDisposable === true && !disposable && !processOwnerBasis
+          ? "no verified disposable-ownership receipt was presented"
+          : probe.termNeedsDisposable === true &&
+              !disposable &&
+              processOwnerBasis &&
+              !basisScopeAdmits(processOwnerBasis.scope, probe.id)
+            ? basisScopeRefusal(processOwnerBasis.scope, probe.id)
+            : undefined
     if (refusedBecause) {
       batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries, events })
       const pending = batch.results.find((result) => result.featureId === probe.id)
@@ -1382,93 +1229,6 @@ async function runProbeBatchInRun(
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal,
     })
-    // Fold 2's pre-pass: exactly the attributes this cell may touch, read before its first write. The
-    // list is derived from the cell's own retained trace (scripts/generate-window-basis-table.ts), so a
-    // class nobody reads for itself still has a pre-state, and one that does not come back is absent
-    // from the ledger rather than assumed restored (@cto e6ae2880 conditions 1 and 3).
-    const ledgerPreReads = new Map<string, string>()
-    const preStateGaps = new Map<string, string>()
-    if (windowAdmission?.admitted === true) {
-      for (const attribute of windowAdmission.preSeed) {
-        const key = attributeKey(attribute)
-        if (options.witnessWindow) {
-          // The witness baseline is taken immediately before THIS cell, so its verdict is about this
-          // cell's effect and not about drift between earlier cells. A reading it cannot take is removed,
-          // and the cell then ungrades by name instead of being graded against a reading nobody took
-          // (@cto 34148 REVISE 2).
-          const value = await options.witnessWindow.read(attribute)
-          if (value === undefined) witnessBefore.delete(key)
-          else witnessBefore.set(key, value)
-        }
-        const readback = readbackFor(attribute)
-        if ("unprovable" in readback) continue
-        const outcome = await probeSource.queryWithSentinelOutcome?.(readback.query, readback.pattern)
-        const parsed = outcome?.reason === "reply" ? readback.read(outcome.raw) : null
-        if (outcome !== undefined && parsed !== null) ledgerPreReads.set(key, outcome.raw)
-        else {
-          // Three different facts, and the fixer needs to be told which one: the terminal answered DA1 and
-          // stayed silent on this query, nothing arrived before the wall, or what arrived could not be read
-          // as this attribute's state.
-          preStateGaps.set(
-            key,
-            outcome === undefined
-              ? "the probe source recorded no outcome for the query"
-              : outcome.reason === "sentinel"
-                ? "the terminal answered the sentinel but not this query"
-                : outcome.reason === "timeout"
-                  ? "no reply arrived before the query's wall"
-                  : "the reply could not be read as this attribute's state",
-          )
-        }
-      }
-    }
-    // Two ways an admitted cell can still be unprovable, both decided HERE, before its first byte, so
-    // neither ever becomes the run-fatal ledger refusal (@dev/brain d5b4517c6 review, @cto 06:41).
-    // (1) No pre-read at all. The ledger's own fallback is consulted first, so a state the probe already
-    // answered earlier in the run still counts and a cell the ledger COULD prove is not refused.
-    // (2) A pre-read that differs from the value this cell's own cleanup writes: a probe resets to the
-    // DEFAULT, not to the state it found, so a terminal already in the non-default state cannot be
-    // restored by it.
-    if (windowAdmission?.admitted === true) {
-      const refusals = windowAdmission.preSeed
-        .map((attribute) => {
-          const key = attributeKey(attribute)
-          const readback = readbackFor(attribute)
-          if ("unprovable" in readback) return `${key} has no readback at all`
-          const raw = ledgerPreReads.get(key) ?? priorReply(events, attribute, readback.pattern)
-          if (raw === undefined) {
-            const gap = preStateGaps.get(key) ?? "no earlier reply for this attribute was recorded"
-            return `the terminal did not answer the pre-read for ${key} before this cell (${gap}), so the restore cannot be proven`
-          }
-          const value = readback.read(raw)
-          if (value === null) {
-            return `the reply for ${key} could not be read as its state, so the restore cannot be proven`
-          }
-          const target = windowAdmission.restoreTarget[key]
-          if (target === undefined) return `${key} has no derived cleanup target, so the restore cannot be proven`
-          // The target is the value just read: the ledger proves the post-read equals it (#39207, @cto 5034aa6f).
-          if (target === RESTORE_TO_PRE_READ) return undefined
-          return value === target
-            ? undefined
-            : `${key} is ${value} (already non-default) and this cell's cleanup writes ${target}`
-        })
-        .filter((entry): entry is string => entry !== undefined)
-      if (refusals.length > 0) {
-        const reason =
-          `${probe.id} is not admitted on a window basis: this terminal cannot be restored by it — ` +
-          `${refusals.join("; ")}. A cell is never graded on a restore it cannot prove.`
-        batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries, events })
-        const pending = batch.results.find((result) => result.featureId === probe.id)
-        if (!pending) throw new Error(`Native prerequisite ${probe.id} is outside initialized catalogue`)
-        pending.reason = reason
-        pending.rawReplyRef = probe.id
-        pending.tests = [
-          { id: "prerequisite", status: "probe-todo", attempt: { scope: "none" }, reason, rawReplyRef: probe.id },
-        ]
-        options.onCheckpoint?.(batch)
-        continue
-      }
-    }
     if (ownsTerminal) {
       // The verified owner knows which rows its reader observes. Other rows retain their original term
       // callbacks, including wrappers whose unavailable reading does not fall back.
@@ -1556,10 +1316,12 @@ async function runProbeBatchInRun(
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
     }
-    if (probe.id === "modes.synchronized-output" && ownsTerminal && (
-      syncOutputRenderedSubject(options.subject) ||
-      (options.subject?.kind === "term" && options.capture && options.captureKind !== "text-cells")
-    )) {
+    if (
+      probe.id === "modes.synchronized-output" &&
+      ownsTerminal &&
+      (syncOutputRenderedSubject(options.subject) ||
+        (options.subject?.kind === "term" && options.capture && options.captureKind !== "text-cells"))
+    ) {
       probeSource.syncOutputRenderedHold = true
     }
     // 33204: the held-window arm's bar, from the run subject's audited-build data. Data, not a branch: an
@@ -1649,28 +1411,6 @@ async function runProbeBatchInRun(
           (event) => clipboardEvents.push(event),
           verify,
         )
-    } else if (ordinaryOpen && ordinaryOpenVerify && ordinaryOpenGrant?.admitted === true) {
-      // @cto 2026-11-13: this adapter was built by the collector's Mac run path from the receipt's own subject, and
-      // the gate only admits it. The live ancestry walk in `ordinaryOpenVerify` repeats on every fixture use.
-      const ordinaryOpenClipboard = ordinaryOpen.clipboard
-      probeSource.withClipboardFixture = async (work) => {
-        try {
-          return await ordinaryOpenClipboard.withClipboardFixture(
-            (fixture) => work(fixture),
-            (event) => clipboardEvents.push(event),
-            ordinaryOpenVerify,
-          )
-        } catch (error) {
-          // A walk that passed at the gate and fails inside the fixture keeps the row's named probe-todo wording
-          // (@dev/16 19:42 item 3); any other adapter failure still propagates as itself.
-          if (!(error instanceof OrdinaryOpenAncestryRefusal)) throw error
-          return {
-            pass: false,
-            note: error.message,
-            tests: [{ id: "prerequisite", status: "probe-todo" as const, reason: error.message }],
-          }
-        }
-      }
     } else if (clipboard && verify) {
       // #31741: the run HAS a pasteboard, so the row must not be told it has no fixture — that reason
       // named a thing the same artifact records as present. Say what the gate actually found instead.
@@ -2195,8 +1935,8 @@ async function runProbeBatchInRun(
         // after it is what the timed-out row is judged against (#33431).
         if (geometryCheck) geometryCheck.post = await readGeometry()
       }
-      // Outside the per-probe catch, like the window-basis refusal below: the run stops here, with this row's
-      // evidence retained, and nothing after it is graded on a window that may still be held.
+      // Outside the per-probe catch: the run stops here, with this row's evidence retained, and nothing
+      // after it is graded on a window that may still be held.
       if (viewportNotSettled) throw viewportNotSettled
       if (liveCompleted) {
         if (serializedCallLog === undefined) {
@@ -2212,80 +1952,6 @@ async function runProbeBatchInRun(
       }
       if (result === undefined) {
         throw new Error(`No replay or harness result produced for ${probe.id}`)
-      }
-      if (windowBasis) {
-        // Fold 2's verdict: every attribute this cell's own writes touched is read back now and compared
-        // with the state before its first write. A refusal is thrown OUTSIDE the per-probe catch, so the
-        // run stops with the diff retained and nothing after it is graded (@cto e6ae2880 conditions 1, 3, 4).
-        const writes = events.filter((event) => event.kind === "write").map((event) => event.sequence)
-        // The pre-seed is classification context only: a union entry (OSC 7110, DECSTR) may name an attribute
-        // admission already pre-read before this run's own write touches it (#39207).
-        const context = windowAdmission?.admitted === true ? windowAdmission.preSeed : []
-        const { attributes, unclassified } = touchedAttributes(writes, context)
-        const reads = new Map<string, AttributeReads>()
-        for (const attribute of attributes) {
-          const key = attributeKey(attribute)
-          const readback = readbackFor(attribute)
-          if ("unprovable" in readback) continue
-          const before = ledgerPreReads.get(key) ?? priorReply(events, attribute, readback.pattern)
-          const outcome = await probeSource.queryWithSentinelOutcome?.(readback.query, readback.pattern)
-          reads.set(key, {
-            ...(before === undefined ? {} : { before }),
-            ...(outcome?.reason === "reply" ? { after: outcome.raw } : {}),
-          })
-        }
-        const omega = ledgerOmega({ writes, reads, context })
-        batch.rawReplies[`${probe.id}.ledger`] = JSON.stringify({
-          basis: "window",
-          touched: omega.touched,
-          unclassified,
-          reads: Object.fromEntries(
-            [...reads].map(([key, value]) => [key, { before: value.before ?? null, after: value.after ?? null }]),
-          ),
-          omega,
-        })
-        // The restore ledger is run-fatal FIRST: a state that may be left behind must not be graded,
-        // nor may the next cell run against it (@cto 34148 REVISE blocking 1).
-        if (omega.status === "refused") throw new MutationRestoreRefused(probe.id, omega)
-        if (options.witnessWindow && witness?.admitted === true) {
-          // Fold 3: the witness is never written by this run, so any change in it is this cell's spill.
-          const witnessReads: Record<string, { before: string | null; after: string | null }> = {}
-          let ungraded: string | undefined
-          for (const attribute of attributes) {
-            const key = attributeKey(attribute)
-            const before = witnessBefore.get(key)
-            const after = await options.witnessWindow.read(attribute)
-            const verdict = spilloverVerdict({ attribute, before, after })
-            witnessReads[key] = { before: before ?? null, after: after ?? null }
-            // A spill is run-fatal: the declaration is wrong and the app instance has changed.
-            if (verdict.status === "spilled") {
-              batch.rawReplies[`${probe.id}.spillover`] = JSON.stringify({ reads: witnessReads, verdict })
-              throw new SpilloverRefused(probe.id, verdict)
-            }
-            // No reading before this cell is NOT a spill and not a pass: the restore is proved, so the
-            // cell is ungraded by name and the reading it did get seeds later cells (@cto REVISE 2).
-            if (verdict.status === "refused") {
-              ungraded ??= verdict.reason
-              if (after !== undefined) witnessBefore.set(key, after)
-              continue
-            }
-            if (after === undefined) throw new Error(`witness unchanged verdict for ${key} carried no reading`)
-            witnessBefore.set(key, after)
-          }
-          batch.rawReplies[`${probe.id}.spillover`] = JSON.stringify({
-            reads: witnessReads,
-            verdict: ungraded === undefined ? "unchanged" : { status: "refused", reason: ungraded },
-          })
-          // The restore is proved, so nothing was leaked; the reach is unmeasured. That is coverage,
-          // not a run failure: record the cell as PROBE TODO naming the missing reading (@cto REVISE 2).
-          if (ungraded !== undefined) {
-            result = {
-              pass: false,
-              notTested: { reason: "no-semantic-observable", noObservable: ungraded },
-              ...(result.response === undefined ? {} : { response: result.response }),
-            }
-          }
-        }
       }
       result = withReplyFailureEvidence(probe.id, result, {
         producer: "TTY",
