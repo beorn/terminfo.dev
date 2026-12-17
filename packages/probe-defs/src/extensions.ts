@@ -8437,8 +8437,32 @@ const extensionDefinitions: ProbeDefinition[] = [
             ],
           }
         }
+        const uri = "https://example.com/osc8-proof"
         ctx.write("\x1b[1;1H\x1b[2K")
-        ctx.write("A\x1b]8;;https://example.com/osc8-proof\x07LINK\x1b]8;;\x07Z")
+        ctx.write(`A\x1b]8;;${uri}\x07LINK\x1b]8;;\x07Z`)
+        // An app store that returns the cell's link decides the row on the library arm's table; all-null stays No result.
+        if (ctx.getHyperlinkAt !== undefined) {
+          const links: { reported: true; uri: string | null }[] = []
+          for (let col = 0; col < 6; col++) links.push({ reported: true, uri: await ctx.getHyperlinkAt(0, col) })
+          if (links.every((link) => link.uri === null)) return notTestedResult(NO_SAME_PATH_CONTROL, { links })
+          const expected = JSON.stringify(
+            [null, uri, uri, uri, uri, null].map((link) => ({ reported: true, uri: link })),
+          )
+          const observed = JSON.stringify(links)
+          const pass = observed === expected
+          return {
+            pass,
+            response: observed,
+            observation: {
+              outcome: pass ? "supported" : "unsupported",
+              assertionType: "buffer_state",
+              ...(!pass && { note: "OSC 8 cell URI differs from the exact requested link or leaked past close" }),
+            },
+            assertions: [
+              { assertionType: "buffer_state" as const, kind: pass ? "positive" : "negative", expected, observed },
+            ],
+          }
+        }
         const pos = await ctx.queryCursorPosition()
         if (!pos) {
           return {

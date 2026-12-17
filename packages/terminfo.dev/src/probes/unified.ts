@@ -1222,8 +1222,11 @@ async function runProbeBatchInRun(
     // The refusal paths below retain "this row sent no bytes" as a fact, so they read a counter the row's
     // own source feeds rather than asserting an empty list (@dev/11 peer on 34677).
     const rowWrites: string[] = []
+    // One link grid per read burst, dropped on every write so a stale link cannot answer for a new screen.
+    let linkGrid: (string | null)[][] | undefined
     const probeSource = createTermProbeSource({
       onWrite(text) {
+        linkGrid = undefined
         rowWrites.push(text)
         rowSentRis ||= text.includes("\x1bc")
         options.onWrite?.(text)
@@ -1247,6 +1250,27 @@ async function runProbeBatchInRun(
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
+      const readLinks = options.ownedTerminal?.readLinks
+      if (readLinks) {
+        probeSource.getHyperlinkAt = async (row, col) => {
+          linkGrid ??= await withTTYOperation(
+            async () => {
+              const read = await readLinks()
+              if (read.status === "refused") throw new Error(read.reason)
+              return read.links
+            },
+            out,
+            verify,
+          )
+          const links = linkGrid[row]
+          if (links === undefined || col < 0 || col >= links.length) {
+            throw new Error(
+              `link read: cell ${String(row)},${String(col)} is outside the ${String(linkGrid.length)}-row grid`,
+            )
+          }
+          return links[col] ?? null
+        }
+      }
       const reset = options.ownedTerminal?.resetScrollback
       if (reset) probeSource.resetScrollback = () => withTTYOperation(reset, out, verify)
       // The collector's measured absence of a pane read has to reach the rows through THIS handoff, not only

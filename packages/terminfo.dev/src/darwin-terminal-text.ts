@@ -309,7 +309,31 @@ export interface ITermLineContents {
   readonly text?: string
   readonly code_points_per_cell: readonly { readonly num_code_points?: number; readonly repeats?: number }[]
   readonly continuation?: number
-  readonly style: readonly { readonly image?: number; readonly repeats?: number }[]
+  readonly style: readonly {
+    readonly image?: number
+    readonly repeats?: number
+    /** The cell's link (CellStyle.url = 21); absent at 3.6.11, whose server never assigns it. */
+    readonly url?: { readonly url?: string }
+  }[]
+}
+
+/** Per-column links from the style runs {@link mapITermBufferToCells} validates; that mapper runs first,
+ * so a row whose style coverage and cell map disagree refuses here too. */
+export function mapITermBufferLinks(
+  contents: readonly ITermLineContents[],
+  cols: number,
+  rows: number,
+): (string | null)[][] | string {
+  const refusal = mapITermBufferToCells(contents, cols, rows)
+  if (typeof refusal === "string") return refusal
+  return contents.map((line) => {
+    const links: (string | null)[] = []
+    for (const style of line.style) {
+      for (let index = 0; index < (style.repeats ?? 0); index++) links.push(style.url?.url ?? null)
+    }
+    while (links.length < cols) links.push(null)
+    return links.slice(0, cols)
+  })
 }
 
 /**

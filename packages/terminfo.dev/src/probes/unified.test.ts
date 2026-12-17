@@ -16,6 +16,7 @@ import { detectOS } from "../detect.ts"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
+import { mapITermBufferLinks, type ITermLineContents } from "../darwin-terminal-text.ts"
 import { afterEach, beforeEach, describe, expect, it, vi, type TestContext } from "vitest"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import {
@@ -38,6 +39,7 @@ import {
   declaredUntestableResult,
   isDeclaredUntestable,
   recordExecutedProbe,
+  NO_SAME_PATH_CONTROL,
 } from "../../../probe-defs/src/helpers.ts"
 import { finalizeVisualResult } from "../../../probe-defs/src/sgr.ts"
 import { raiseRefusedCapture } from "../../../probe-defs/src/refused-capture.ts"
@@ -9216,5 +9218,41 @@ describe("#30932 AC3 + #30933: runProbeBatch derives domain status strictly from
     } finally {
       probe.term = original
     }
+  })
+})
+
+describe("OSC 8 app link read", () => {
+  const uri = "https://example.com/osc8-proof"
+  const line = (style: ITermLineContents["style"]): ITermLineContents => ({ text: "ALINKZ", code_points_per_cell: [{ repeats: 6 }], style })
+  const arm = ALL_PROBES.find((probe) => probe.id === "extensions.osc8")?.term
+  if (!arm) throw new Error("extensions.osc8 has no term arm")
+  const source = (links?: (string | null)[]) =>
+    ({
+      kind: "live",
+      rows: 24,
+      cols: 80,
+      write: () => undefined,
+      queryCursorPosition: async () => ({ row: 1, col: 6 }),
+      ...(links && { getHyperlinkAt: async (_row: number, col: number) => links[col] ?? null }),
+    }) as unknown as TermProbeSource
+
+  it("maps a style run's URL over its repeats and refuses a read that misses the grid", () => {
+    expect(mapITermBufferLinks([line([{ repeats: 1 }, { repeats: 4, url: { url: uri } }, { repeats: 1 }])], 6, 1)).toEqual([[null, uri, uri, uri, uri, null]])
+    expect(mapITermBufferLinks([line([{ repeats: 6 }])], 6, 1)).toEqual([[null, null, null, null, null, null]])
+    expect(mapITermBufferLinks([line([{ repeats: 5 }])], 6, 1)).toBe("iTerm2 row 1 style coverage is 5 cells, but its cell map has 6")
+    expect(mapITermBufferLinks([line([{ repeats: 6 }])], 6, 2)).toBe("iTerm2 returned 1 rows where the measured screen has 2")
+  })
+
+  it("an app store's exact link table decides the row", async () => {
+    const outcome = async (table: (string | null)[]) => (await arm(source(table))).observation?.outcome
+    expect(await outcome([null, uri, uri, uri, uri, null])).toBe("supported")
+    expect(await outcome([null, uri, uri, uri, uri, "https://example.com/other"])).toBe("unsupported")
+    expect(await outcome([null, uri, uri, uri, uri, uri])).toBe("unsupported")
+  })
+
+  it("no links is No result, and no reader keeps the cursor fallback", async () => {
+    const none = await arm(source([null, null, null, null, null, null]))
+    expect(none.notTested?.noObservable).toBe(NO_SAME_PATH_CONTROL)
+    expect((await arm(source())).tests?.[0]?.status).toBe("probe-todo")
   })
 })

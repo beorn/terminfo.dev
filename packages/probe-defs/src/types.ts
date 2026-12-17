@@ -1930,6 +1930,9 @@ export interface TermProbeSource {
   resetScrollback?: () => Promise<TerminalScrollbackReset>
   /** This run's owned public title surface; empty is a title, and a failed read throws its cause. */
   readTitle?: () => Promise<string>
+  /** One cell's link from the terminal's own store (iTerm2 3.7.9's CellStyle.url); same meaning as the
+   * library reader: absent = no reader, null = unlinked, string = URI. A failed read throws its cause. */
+  getHyperlinkAt?: (row: number, col: number) => Promise<string | null>
   /** A tmux pane's stored OSC 9;4 progress (`#{pane_pb_state}`/`#{pane_pb_progress}`, #44175 B6); null is a
    * measured unreadable report, absent means no reader. Only the mux that exposes these fields installs it. */
   readMuxProgress?: () => Promise<{ state: number; value: number | null } | null>

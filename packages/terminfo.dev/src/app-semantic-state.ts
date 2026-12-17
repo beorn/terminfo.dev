@@ -950,15 +950,9 @@ const declarations: readonly AppSemanticCapability[] = [
     reason: `Untestable (no way): Terminal.app 2.15 on macOS exposes no observable in this version and setup that could carry ${effect}. ${TERMINAL_APP_215_INVENTORY} No reachable read shows this sequence's effect; this records the observation surface, not whether Terminal.app parses the sequence.`,
   })),
   // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
-  // OSC 8 has no query form, so only a per-cell link read could decide it, and none exists on these exact versions.
-  // A reader that returns a cell's link replaces its row (WezTerm 20240203 reads one, 34646).
+  // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
   ...(
     [
-      [
-        "iterm2",
-        "3.7.9",
-        "iTerm2 3.7.9 on macOS returns a hyperlinked cell's URL over its API: at tag v3.7.9, sources/PTYSession/PTYSession.m:24274 protoStyleForCharacter:externalAttributes: assigns style.URL from the cell's external attribute at :24404-24410, and CellStyle declares url = 21 (proto/api.proto:1468). At 3.6.11 the same method built the ITMURL and never assigned it, which is what made this row untestable then. This collector's owned cell read does not carry the link to a probe (TermProbeSource has no cell or hyperlink reader), so no row can decide OSC 8 in this run; a reader that returns a cell's link replaces this declaration.",
-      ],
       [
         "iterm2",
         "3.6.11",

@@ -5,7 +5,12 @@ import { join } from "node:path"
 import { connect } from "node:net"
 import protobuf from "protobufjs"
 import type WebSocketType from "ws"
-import { mapITermBufferToCells, type ITermLineContents, type TerminalTextRead } from "./darwin-terminal-text.ts"
+import {
+  mapITermBufferLinks,
+  mapITermBufferToCells,
+  type ITermLineContents,
+  type TerminalTextRead,
+} from "./darwin-terminal-text.ts"
 
 /** The existing CLI builder embeds the exact vendored bytes; source execution reads that file. */
 declare const __TERMINFO_ITERM_PROTO__: string | undefined
@@ -302,6 +307,45 @@ export async function readITermCells(options: {
     }
   }
 }
+
+/** Every cell's link from the same buffer request the physical read makes; the cell mapper runs first,
+ * so a row whose style coverage and cell map disagree refuses by name. */
+export async function readITermLinks(options: {
+  tty: string
+  cols: number
+  rows: number
+  onReply?: (bytes: Uint8Array) => void
+}): Promise<{ status: "read"; links: (string | null)[][] } | { status: "refused"; reason: string }> {
+  try {
+    return await withITermApiSession({ ...options, deadlineMs: 5000 }, async ({ rpc, session, match, variable }) => {
+      const size = object(match.grid_size, "session grid")
+      if (size.width !== options.cols || size.height !== options.rows) {
+        throw new Error(
+          `API session grid is ${String(size.width)}x${String(size.height)}, measured grid is ${options.cols}x${options.rows}`,
+        )
+      }
+      const buffer = await rpc(
+        "get_buffer_request",
+        { session, line_range: { screen_contents_only: true }, include_styles: true },
+        "get_buffer_response",
+      )
+      const reread = await variable(session, "tty")
+      if (reread !== options.tty) {
+        throw new Error(`API session TTY changed during the link read: expected ${options.tty}, now ${String(reread)}`)
+      }
+      const contents = array(buffer.contents, "get_buffer_response.contents") as ITermLineContents[]
+      const links = mapITermBufferLinks(contents, options.cols, options.rows)
+      return typeof links === "string"
+        ? { status: "refused" as const, reason: links }
+        : { status: "read" as const, links }
+    })
+  } catch (cause) {
+    return { status: "refused", reason: `iTerm2 link read: ${cause instanceof Error ? cause.message : String(cause)}` }
+  }
+}
+
+/** One link read's outcome: the per-column links, or the cause it refused by name. */
+export type ITermLinkRead = Awaited<ReturnType<typeof readITermLinks>>
 
 /** One iTerm2 Coord as the API returns it; `y` is an int64 decoded as a decimal string. */
 export interface ITermCoordRange {

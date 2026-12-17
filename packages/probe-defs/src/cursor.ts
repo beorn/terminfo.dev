@@ -1242,8 +1242,16 @@ export const cursorProbes: ProbeDefinition[] = [
             pollMs: 250,
           })
           if (painted) {
-            // The position reply and the painted cell answer different questions: a terminal can
-            // report the corner and still paint the first column, so both travel with the verdict.
+            // iTerm2 3.7.9 leaves the cursor one column past the edge on out-of-range CUP and its DSR clamps
+            // that position (VT100Grid.m:601, :1601; VT100ScreenMutableState+TerminalDelegate.m:2466), so the X wraps.
+            if (painted.criterionBranch === "alternative-frame" && final.row === rows && final.col === cols) {
+              return appendNote(
+                painted,
+                `The cursor reports row ${String(rows)}, column ${String(cols)}, but the X appears in column 1 of the last row`,
+              )
+            }
+            // Otherwise the position reply and the painted cell answer different questions; both travel
+            // with the verdict so a wrong position is never read as a wrong drawing.
             return appendNote(
               painted,
               `the position reply after the same CUP read ${String(final.row)};${String(final.col)}`,

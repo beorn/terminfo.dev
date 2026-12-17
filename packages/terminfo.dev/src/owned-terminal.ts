@@ -115,7 +115,7 @@ import {
   type TerminalTextRead,
 } from "./darwin-terminal-text.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
-import { readITermCells, withITermPromptSession } from "./iterm2-protocol.ts"
+import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
 import {
   HOSTED_WINDOWS_EXECUTABLE,
@@ -517,6 +517,8 @@ export interface OwnedTerminal {
     directory: string
     onRetained: Parameters<typeof retain>[3]
   }): Promise<ConsoleCellRead | TerminalTextRead>
+  /** The app's own per-cell links, bound to this owned TTY and measured grid; absent where it has none. */
+  readonly readLinks?: () => Promise<ITermLinkRead>
   /** The qualification recipe of a terminal-owned `readCells`: the macOS text snapshot, or Windows
    * Terminal through UI Automation. Absent where the read is the console host's buffer. */
   readonly textRecipe?: TextQualificationRecipe
@@ -3350,6 +3352,18 @@ export async function createOwnedTerminal(options: {
         darwinTextTty !== undefined && {
           textRecipe:
             darwinTextApp === "iterm2" ? ("iterm2-api-text-cells-v1" as const) : ("macos-text-cells-v1" as const),
+          ...(darwinTextApp === "iterm2" && {
+            readLinks: async (): Promise<ITermLinkRead> => {
+              const geometry = await owner.readGeometry()
+              if (geometry.status !== "measured") {
+                return {
+                  status: "refused",
+                  reason: `the iTerm2 link read needs a measured grid: ${geometry.diagnostic}`,
+                }
+              }
+              return readITermLinks({ tty: darwinTextTty, cols: geometry.cols, rows: geometry.rows })
+            },
+          }),
           async readCells(checkpoint?: Parameters<NonNullable<OwnedTerminal["readCells"]>>[0]) {
             if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned cell read has no live bound capture")
             const geometry = await owner.readGeometry()
