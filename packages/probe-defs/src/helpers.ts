@@ -190,7 +190,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/vterm/src/index.ts": "cb5719799dcdd5ae24e6fcf0dcad9965035ce54c",
     "packages/vterm/src/backend.ts": "57f73e60c2a52c16147a6000b7c823be66afbd95",
   },
-  // #45557, read at Termless 0.15.1 (backend e1bbe2ea): getCwd, getNotifications and getOsc777Payloads are filled
+  // Read at Termless 0.15.1 (backend e1bbe2ea): getCwd, getNotifications and getOsc777Payloads are filled
   // only by the parser.registerOscHandler(7/9/777) callbacks this adapter registers; xterm.js keeps no such store,
   // so those rows stay "passed to the app". OSC 10/11/12 instead arrive on xterm.js's own typed onColor events and
   // already grade from the report request's answer. index.ts is the audited 550e1011.
@@ -215,14 +215,14 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
     "packages/vt220/src/backend.ts": "ca67d652812c593b5210f9d3516631e0ee1b37e4",
   },
-  // #45557, read against vt100HostHistory (06031ba5..e6de329b, Termless 0.15.1): backend.ts changes only
+  // Read against vt100HostHistory (06031ba5..e6de329b, Termless 0.15.1): backend.ts changes only
   // getCursor().style, "block" -> null (vt100.js keeps no cursor-style state); feed, parser, the forwarded
   // unhandled-sequence report and paste encoding are unchanged. index.ts is the audited 99833d73.
   vt100R0151: {
     "packages/vt100/src/index.ts": "99833d737402f9d1d8e3e257e3a255d8aa1facc3",
     "packages/vt100/src/backend.ts": "e6de329b050149923f6bb8dd66965ec2644ce89b",
   },
-  // #45557, read against vt220HostHistory (ca67d652..badf868a, Termless 0.15.1): the same one-line getCursor().style
+  // Read against vt220HostHistory (ca67d652..badf868a, Termless 0.15.1): the same one-line getCursor().style
   // change as vt100R0151. index.ts is the audited 601dd26e.
   vt220R0151: {
     "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
@@ -247,7 +247,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty/src/load-native.ts": "56f1eb8218a5d450635d8ab7ff0ec507eddd960c",
     "vendor/ghostty-web/dist/ghostty-web.js": "dc4d7cab5e0629d17d352cf114a4ffee91aed890",
   },
-  // #45557, read at Termless 0.15.1 (backend 46d2a075): getToasts, getProgress and getCwd return the loaded
+  // Read at Termless 0.15.1 (backend 46d2a075): getToasts, getProgress and getCwd return the loaded
   // ghostty-web terminal's own stores, and getUnhandledSequences derives its entries from the engine's
   // "[ghostty-vt] warning(osc): …" diagnostics; the adapter registers no OSC handlers. Against ghosttyCsiNrg,
   // backend.ts changes only the pushWarning specifier and getCursor().style null.

@@ -6,7 +6,7 @@
  */
 const QUALIFIERS = {
   graphemeMode: "off by default (CSI ? 2027 h)",
-  /** WezTerm's own Unicode version switch, carried by text.wide.emoji-vs16 (@cpo/term 93add4da). */
+  /** WezTerm's own Unicode version switch, carried by text.wide.emoji-vs16. */
   weztermUnicodeVersion: "off by default (OSC 1337;UnicodeVersion=14)",
 } as const
 

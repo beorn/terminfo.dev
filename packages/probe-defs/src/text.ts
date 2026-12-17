@@ -326,9 +326,9 @@ type DeclaredWidthSample = {
    */
   oneCell?: boolean
   /**
-   * WezTerm keeps its Unicode 14 width behind its own OSC 1337;UnicodeVersion setting rather than DECSET 2027
-   * (@cpo/term 93add4da): after the mode-2027 attempt misses, the same sample is measured once more with that switch
-   * on, on the WezTerm engine only.
+   * WezTerm keeps its Unicode 14 width behind its own OSC 1337;UnicodeVersion setting rather than DECSET 2027:
+   * after the mode-2027 attempt misses, the same sample is measured once more with that switch on, on the
+   * WezTerm engine only.
    */
   unicodeVersionSwitch?: boolean
 }
@@ -494,7 +494,7 @@ function emojiWidthResult(
       reading.width === 2 && !reading.split && reading.wide
     let outcome = measureUnderGraphemeMode(ctx, attempt, passed)
     let qualifier = outcome.kind === "passed" && outcome.retried ? graphemeModeQualifier.text : undefined
-    // #45557 (@cpo/term 93add4da): WezTerm's width follows its own Unicode version switch, so after the DECSET 2027
+    // WezTerm's width follows its own Unicode version switch, so after the DECSET 2027
     // attempt misses, the same sample is measured once more with OSC 1337;UnicodeVersion=14 in the same run.
     if (outcome.kind === "failed" && unicodeVersionSwitch === true && ctx.backendName === "wezterm") {
       const decrpm = outcome.decrpm

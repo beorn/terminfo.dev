@@ -318,7 +318,7 @@ test.each(["vt100", "vt220"])(
   },
 )
 
-// #45557 (@cpo/term 667944dd): vt100 and vt220 expose no OSC 7 or OSC 9 reader, and the engine's own
+// vt100 and vt220 expose no OSC 7 or OSC 9 reader, and the engine's own
 // report carries both commands. The report decides those rows once its OSC 2 and SGR 1 controls qualify.
 const VT100_READERLESS_OSCS = ["vt100", "vt220"].flatMap((backendName) =>
   [

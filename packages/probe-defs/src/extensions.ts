@@ -3319,7 +3319,7 @@ export function unhandledOscReportResult(
   )
 }
 
-/** vt100 and vt220 expose no reader for these commands; their own report decides them (#45557, @cpo/term 667944dd). */
+/** vt100 and vt220 expose no reader for these commands; their own report decides them. */
 function vt100ReportResult(ctx: LibProbeSource, sequence: string, result: ProbeCallbackResult): ProbeCallbackResult {
   return ctx.backendName === "vt100" || ctx.backendName === "vt220"
     ? unhandledOscReportResult(ctx, sequence, result)
