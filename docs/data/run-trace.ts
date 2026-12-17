@@ -394,6 +394,25 @@ function sliceTextCells(
 }
 
 /**
+ * A capture probe that measures in parts labels each part's frames "<feature> <part>: …", in run order. The result's
+ * reason starts with the label of the part that decided it; that part's pictures and steps are the ones the card shows.
+ */
+export function decidingPart(
+  result: Pick<ProbeResult, "frames" | "reason">,
+): { prefix: string; name: string; index: number; of: number } | undefined {
+  const prefixes: string[] = []
+  for (const frame of result.frames ?? []) {
+    const cut = frame.label.indexOf(": ")
+    const prefix = cut < 0 ? undefined : frame.label.slice(0, cut)
+    if (prefix !== undefined && !prefixes.includes(prefix)) prefixes.push(prefix)
+  }
+  if (prefixes.length < 2 || !result.reason) return undefined
+  const prefix = prefixes.filter((p) => result.reason!.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0]
+  if (prefix === undefined) return undefined
+  const name = prefix.slice(prefix.indexOf(" ") + 1)
+  return { prefix, name: prefix.includes(" ") ? name : "", index: prefixes.indexOf(prefix), of: prefixes.length }
+}
+/**
  * Item 5 (#38269): crop read-cell and terminal-grid-only PNGs from a decided screen-capture cell,
  * or extract the captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS).
  * Strict zero-leak rule:
@@ -409,7 +428,10 @@ function extractCellCaptures(
   captureImages: Map<string, string>,
 ): TraceCaptures | undefined {
   if (!result.frames || result.frames.length === 0) return undefined
-  const pixelFrames = version.readArtifact ? result.frames.filter(isPixelFrame) : []
+  const part = decidingPart(result)
+  const pixelFrames = version.readArtifact
+    ? result.frames.filter((f) => isPixelFrame(f) && (!part || f.label.startsWith(`${part.prefix}: `)))
+    : []
   const nonWitnessPixels = pixelFrames.filter((f) => !/paint witness|—\s*baseline/i.test(f.label))
   const target =
     nonWitnessPixels.find((f) => f.role === "target" && f.regionRectangle !== undefined) ??
@@ -789,7 +811,9 @@ function traceRecord(
   // A library cell publishes what the probe fed it, from the call log, as its writes (#38788).
   const fedWrites =
     headless && DECIDED.has(result.status) ? libraryFedWrites(raw.rawReplies, featureId, where) : undefined
-  const captures = DECIDED.has(result.status) ? extractCellCaptures(version, result, captureImages) : undefined
+  const cellCaptures = DECIDED.has(result.status) ? extractCellCaptures(version, result, captureImages) : undefined
+  const part = cellCaptures && decidingPart(result)
+  const captures = part ? { ...cellCaptures, part: { name: part.name, index: part.index, of: part.of } } : cellCaptures
   const logLine = DECIDED.has(result.status) ? extractAppLogLine(assertions, featureId) : undefined
   const clipboardRead =
     result.status === "supported" && result.assertionType === "clipboard"

@@ -107,6 +107,8 @@ export interface TraceCaptures {
   /** Captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS). */
   textCells?: string
   regionText?: string
+  /** Which of a several-part capture these pictures come from (the part that decided the result), counted from 0. */
+  part?: { name: string; index: number; of: number }
 }
 
 export interface TraceCellRecord {

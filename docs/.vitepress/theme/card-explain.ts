@@ -362,7 +362,7 @@ export function whoLineParts(input: {
 }
 
 function isCollectorScaffoldingWrite(raw: string): boolean {
-  if (/^\x1b7\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m\x1b8$/u.test(raw)) {
+  if (/^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8|\x1b\[\d+;\d+H)$/u.test(raw)) {
     return true
   }
   if (/^\x1b\[1;1H(?:\d+-[0-9a-f]{16,}|\s+)$/u.test(raw)) return true
@@ -1812,6 +1812,26 @@ function expectedReplyForProbe(opts: {
   return apply("ESC …", "Matching reply sequence")
 }
 
+type PartWords = { expected: string; received: (status: string, evidence: string) => string }
+const RETENTION_WORDS: PartWords = {
+  expected: "Opening the alternate screen again with ?47 shows what was drawn there before.",
+  received: (status, evidence) =>
+    status === "supported"
+      ? "The old text is still there, as expected."
+      : /the same as when the command is ignored/i.test(evidence)
+        ? "The screen is empty: the old text wasn't kept."
+        : "The old text is no longer there.",
+}
+const PART_WORDS: Readonly<Record<string, PartWords>> = {
+  "modes.altscreen-1047 clear-on-exit": {
+    expected: "Leaving ?1047 clears the alternate screen, so opening it again with ?47 shows it empty.",
+    received: (status) =>
+      status === "supported" ? "The screen is empty, as expected." : "The old text is still there: leaving didn't clear the screen.",
+  },
+  "modes.altscreen-1047 retention": RETENTION_WORDS,
+  "modes.altscreen-47 retention": RETENTION_WORDS,
+}
+
 function expectedNonReplyWords(opts: {
   featureId: string
   featureName: string
@@ -3100,8 +3120,16 @@ export function buildCardModel(input: {
     activeSteps = [...(chosen ? [chosen] : []), ...queriesOnly]
   }
 
-  // Multi-frame 0/1/2 visual probes
-  const w0Idx = activeSteps.findIndex((s) => s.kind === "write" && /^\x1b\[\d+;1H0$/u.test(s.sequence))
+  const frameZeros: number[] = []
+  let lastFrame: string | undefined
+  activeSteps.forEach((s, i) => {
+    const frame = s.kind === "write" ? /^\x1b\[\d+;1H(\d)$/u.exec(s.sequence)?.[1] : undefined
+    if (frame === undefined) return
+    if (frame === "0" && lastFrame !== "0") frameZeros.push(i)
+    lastFrame = frame
+  })
+  const part = captures?.part
+  const w0Idx = part && frameZeros.length === part.of ? frameZeros[part.index]! : (frameZeros[0] ?? -1)
   const w1Idx =
     w0Idx >= 0
       ? activeSteps.findIndex((s, i) => i > w0Idx && s.kind === "write" && /^\x1b\[\d+;1H1$/u.test(s.sequence))
@@ -3649,8 +3677,10 @@ export function buildCardModel(input: {
       : undefined
 
   // Build Style 5 EXPECTED row
-  const expected: CardExpectedRow =
-    colorRepaint && !isReplyFamily
+  const partWords = part?.name ? PART_WORDS[`${featureId} ${part.name}`] : undefined
+  const expected: CardExpectedRow = partWords
+    ? { words: partWords.expected }
+    : colorRepaint && !isReplyFamily
       ? { words: colorRepaint.words }
       : isReplyFamily
         ? decidingReplyExpectation({
@@ -3756,8 +3786,15 @@ export function buildCardModel(input: {
     }
   } else if (isScreen) {
     let words: string
-    if (captures?.textCells) {
+    if (partWords) {
+      words = partWords.received(status, cleanEv ?? "")
+    } else if (captures?.textCells) {
       words = summarizeTextCellsReceived(captures, featureId)
+    } else if (cleanEv && /^(?:Those cells|It) did not change\.?$/i.test(cleanEv.trim())) {
+      words =
+        orderedSteps.filter((s) => s.underTest).length > 1
+          ? "The commands changed nothing: the screen is the same as before them."
+          : "The last command changed nothing: the screen is the same as before it."
     } else if (cleanEv && !/shown below/i.test(cleanEv)) {
       words = capitalizeFirst(cleanEv.replace(/^Those cells\b/i, "Screen cells").replace(/^It\b/i, "Screen"))
     } else if (
