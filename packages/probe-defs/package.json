@@ -24,7 +24,7 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@termless/core": "0.14.0"
+    "@termless/core": "0.15.1"
   },
   "devDependencies": {
     "tsdown": "0.23.10",
