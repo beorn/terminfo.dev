@@ -12,6 +12,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
 
@@ -172,9 +173,13 @@ export const unicodeProbes: ProbeDefinition[] = [
         }
         return {
           pass: width === 2,
-          note: width === 2 ? undefined : `width=${width}, expected 2`,
+          note: width === 2 ? undefined : `The emoji took ${columnsWord(width)} instead of two.`,
           response: String(width),
-          observation: { outcome: width === 2 ? "supported" : "unsupported", assertionType: "query_reply" },
+          observation: {
+            outcome: width === 2 ? "supported" : "unsupported",
+            assertionType: "query_reply",
+            ...(width === 2 ? {} : { note: `The emoji took ${columnsWord(width)} instead of two.` }),
+          },
           assertions: [
             {
               assertionType: "query_reply" as const,

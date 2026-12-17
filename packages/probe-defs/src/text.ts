@@ -12,6 +12,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
@@ -1699,10 +1700,16 @@ export const textProbes: ProbeDefinition[] = [
           )
         }
         const pass = width === 2
+        const note = pass ? undefined : `The emoji took ${columnsWord(width)} instead of two.`
         return {
           pass,
+          ...(note === undefined ? {} : { note }),
           response: JSON.stringify({ ascii, base, selector, width }),
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
+          observation: {
+            outcome: pass ? "supported" : "unsupported",
+            assertionType: "query_reply",
+            ...(note === undefined ? {} : { note }),
+          },
           assertions: [
             {
               assertionType: "query_reply" as const,
@@ -1749,10 +1756,16 @@ export const textProbes: ProbeDefinition[] = [
           return renderedWidthFailure(width, "text.wide.emoji-zwj", "sample", JSON.stringify({ ascii, width }))
         }
         const pass = width === 2
+        const note = pass ? undefined : `The emoji took ${columnsWord(width)} instead of two.`
         return {
           pass,
+          ...(note === undefined ? {} : { note }),
           response: JSON.stringify({ ascii, width }),
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
+          observation: {
+            outcome: pass ? "supported" : "unsupported",
+            assertionType: "query_reply",
+            ...(note === undefined ? {} : { note }),
+          },
           assertions: [
             {
               assertionType: "query_reply" as const,
