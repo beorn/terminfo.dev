@@ -364,7 +364,11 @@ export function whoLineParts(input: {
 }
 
 function isCollectorScaffoldingWrite(raw: string): boolean {
-  if (/^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8|\x1b\[\d+;\d+H)$/u.test(raw)) {
+  if (
+    /^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8|\x1b\[\d+;\d+H)$/u.test(
+      raw,
+    )
+  ) {
     return true
   }
   if (/^\x1b\[1;1H(?:\d+-[0-9a-f]{16,}|\s+)$/u.test(raw)) return true
@@ -1214,8 +1218,6 @@ export function summarizeLibraryState(
           return `row ${moved + 1} was ${was ? `“${was}”` : "empty"}, now ${now ? `“${now}”` : "empty"}`
         }
       }
-      // "before “ABCDE”, after the row is empty" is not a sentence. Name the row that changed, the way the
-      // moved-row branch above does.
       if (rowsBefore && rowsAfter) {
         const emptied = rowsBefore.findIndex(
           (row, index) => describeCellRun(row) !== "" && describeCellRun(rowsAfter[index]!) === "",
@@ -1814,6 +1816,7 @@ function expectedReplyForProbe(opts: {
     if (featureId === "input.x10-mouse") return apply("ESC [ M <bxy>", "Legacy X10 3-byte mouse report")
     if (featureId === "modes.utf8-mouse-1005") return apply("ESC [ M <utf8>", "UTF-8 encoded mouse coordinates")
     if (featureId === "modes.alt-scroll-1007") return apply("ESC [ A / ESC [ B", "Arrow keys on wheel scroll")
+    if (featureId === "modes.application-cursor") return apply("ESC O A", "Arrow key sequence")
     if (featureId === "modes.application-keypad") return apply("ESC O …", "Application keypad sequence")
     if (featureId === "reset.soft") return apply("ESC [ A", "Normal arrow key after soft reset")
     if (featureId.includes("mouse") || featureId.includes("click") || featureId.includes("wheel")) {
@@ -1924,7 +1927,9 @@ const PART_WORDS: Readonly<Record<string, PartWords>> = {
   "modes.altscreen-1047 clear-on-exit": {
     expected: "Leaving ?1047 clears the alternate screen, so opening it again with ?47 shows it empty.",
     received: (status) =>
-      status === "supported" ? "The screen is empty, as expected." : "The old text is still there: leaving didn't clear the screen.",
+      status === "supported"
+        ? "The screen is empty, as expected."
+        : "The old text is still there: leaving didn't clear the screen.",
   },
   "modes.altscreen-1047 retention": RETENTION_WORDS,
   "modes.altscreen-47 retention": RETENTION_WORDS,
@@ -2104,14 +2109,16 @@ function relativeCursorExpectation(text: string): { code: string; words: string 
  * probe's own assertion; when the assertion names no value, the base format row stands.
  */
 function decidingReplyExpectation(opts: {
+  featureId: string
   base: CardExpectedRow
   assertions?: readonly TraceAssertion[]
   status: "supported" | "unsupported"
   replies: ReadonlyArray<{ raw: string; code: string; words: string }>
   decisive?: ReadonlyArray<{ raw: string; code: string; words: string }>
+  decidingReply?: string
   trimCode: (code: string) => { code: string; fullCode?: string }
 }): CardExpectedRow {
-  const { base, assertions, status, replies, decisive, trimCode } = opts
+  const { featureId, base, assertions, status, replies, decisive, decidingReply, trimCode } = opts
   const text = assertions?.find((a) => a.expected)?.expected
   if (!text) return base
   const apply = (rawCode: string, words: string): CardExpectedRow => {
@@ -2144,6 +2151,10 @@ function decidingReplyExpectation(opts: {
   if (initial) return apply(`ESC ]${initial[1]};rgb:${initial[2]} BEL`, `Initial color rgb:${initial[2]}`)
   const restored = /\b(rgb:[0-9a-f]+\/[0-9a-f]+\/[0-9a-f]+) is restored\b/i.exec(text)
   if (restored && base.code) return { ...base, words: `${restored[1]} restored` }
+  if (featureId === "modes.auto-wrap" && status === "supported") {
+    const at = typeof decidingReply === "string" ? /^\x1b\[(\d+);(\d+)R$/.exec(decidingReply) : null
+    if (at) return apply(formatControlBytes(decidingReply!), `The text continues on row ${at[1]}: At ${at[1]};${at[2]}`)
+  }
   if (base.code === CPR_FORMAT_CODE) {
     const sentence = plainAssertionSentence(text)
     // A pass is decided by the last position read; on a fail only the probe's criterion says what was wanted.
@@ -2600,6 +2611,14 @@ function buildInputBytesModel(opts: {
       words: isMod ? "Modified key sequence" : "Plain key, not modified sequence",
     }
     customVerdict = ok ? "Sent modified key sequence" : "Sent plain key instead"
+  } else if (featureId === "modes.application-cursor") {
+    // ESC O A is one key report: splitting the reply into commands leaves a bare "ESC O" and cuts the "A" off.
+    const t = trimCode(formatControlBytes(rawReply).replace(/^ESC O(?=[A-Za-z])/, "ESC O "))
+    received = {
+      code: t.code,
+      ...(t.fullCode ? { fullCode: t.fullCode } : {}),
+      words: "Arrow key sequence",
+    }
   } else {
     // Pick the first control reply token if multiple events concatenated (e.g. press + release). Focus tracking is
     // the exception: focus-out and focus-in are two different reports and the verdict rests on both.
@@ -3813,6 +3832,8 @@ export function buildCardModel(input: {
       ? { words: colorRepaint.words }
       : isReplyFamily
         ? decidingReplyExpectation({
+            featureId,
+            decidingReply: exchange?.decidingReply,
             base: expectedReplyForProbe({
               featureId,
               featureName,
@@ -3861,7 +3882,7 @@ export function buildCardModel(input: {
     received = { words: logLine, isLog: true }
   } else if (isReplyFamily && !screenGraded) {
     // With the command under test named, Received is the reply to the read that decides it; the other answers sit on
-    // their own question rows (#38777). When the stored assertion names the read it compared, that reply wins over
+    // their own question rows. When the stored assertion names the read it compared, that reply wins over
     // the step-order guess: after a probe's own cleanup, the last query's reply is the wrong moment.
     const deciding = ((): Array<{ raw: string; code: string; words: string }> => {
       const raw = exchange?.decidingReply

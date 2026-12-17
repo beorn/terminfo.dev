@@ -327,6 +327,14 @@ function publishedExchange(
  * is the same kind of read. Only an already-publishable reply is named, so this adds no value the trace does not
  * already show: it points at one of its own queries, or at the readback the probe itself compared.
  */
+/** The stored field each feature's verdict compares, where the feature's own name does not say it. */
+const DECISIVE_READ_FIELD: Readonly<Record<string, string>> = {
+  "extensions.osc30001-color-stack-push": "restored",
+  "extensions.osc30101-color-stack-pop": "restored",
+  "modes.application-cursor": "set",
+  "modes.auto-wrap": "set",
+}
+
 function decidingReply(
   stored: StoredExchange | undefined,
   assertions: readonly TraceAssertion[],
@@ -394,6 +402,20 @@ function decidingReply(
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue
     const record = parsed as Record<string, unknown>
+    const decisive = featureId === undefined ? undefined : DECISIVE_READ_FIELD[featureId]
+    const readings = record.readings
+    const decisiveRead =
+      decisive !== undefined && readings !== null && typeof readings === "object" && !Array.isArray(readings)
+        ? (readings as Record<string, unknown>)[decisive]
+        : undefined
+    const readRaw =
+      typeof decisiveRead === "string"
+        ? decisiveRead
+        : decisiveRead !== null && typeof decisiveRead === "object"
+          ? (decisiveRead as { raw?: unknown }).raw
+          : undefined
+    if (decisive !== undefined && typeof readRaw === "string" && readRaw.length > 1)
+      named.push({ key: decisive, value: readRaw })
     for (const [key, value] of Object.entries(record)) {
       if (typeof value !== "string") continue
       const fixture = record[`${key}Fixture`]
@@ -401,6 +423,8 @@ function decidingReply(
       const read = (fixture as Record<string, unknown>)[value]
       if (typeof read === "string" && read.length > 1) named.push({ key, value: read })
     }
+    const bare = decisive === undefined ? undefined : record[decisive]
+    if (typeof bare === "string" && bare.length > 1) named.push({ key: decisive!, value: bare })
     collect(parsed)
   }
   const tail = featureId?.split(".").at(-1)?.split("-").at(-1)
@@ -410,9 +434,12 @@ function decidingReply(
     for (const reply of replies) if (reply.keys.includes(wanted)) return reply.full
     return undefined
   }
+  const decisive = DECISIVE_READ_FIELD[featureId ?? ""]
+  const chosen =
+    decisive === undefined ? [] : named.filter((entry) => entry.key === decisive).map((entry) => entry.value)
   const own = named.filter((entry) => tail !== undefined && entry.key === tail).map((entry) => entry.value)
   const rest = named.filter((entry) => tail === undefined || entry.key !== tail).map((entry) => entry.value)
-  for (const window of [...own, ...rest]) {
+  for (const window of [...chosen, ...own, ...rest]) {
     const reply = matching(window)
     if (reply !== undefined) return reply
   }
@@ -433,17 +460,17 @@ function decidingReply(
   // A cursor-position read is stored as a row and column, not as the reply's text: the card must show the report
   // the probe compared, not the checks it made before the command.
   const positions: Array<[number, number]> = []
-  const collectPositions = (value: unknown): void => {
+  const collectPositions = (value: unknown, sink: Array<[number, number]> = positions): void => {
     if (Array.isArray(value)) {
-      for (const item of value) collectPositions(item)
+      for (const item of value) collectPositions(item, sink)
       return
     }
     if (value === null || typeof value !== "object") return
     const record = value as Record<string, unknown>
     if (Number.isSafeInteger(record.row) && Number.isSafeInteger(record.col)) {
-      positions.push([record.row as number, record.col as number])
+      sink.push([record.row as number, record.col as number])
     }
-    for (const item of Object.values(record)) collectPositions(item)
+    for (const item of Object.values(record)) collectPositions(item, sink)
   }
   for (const assertion of assertions) {
     if (typeof assertion.observed !== "string" || !assertion.observed.trimStart().startsWith("{")) continue
@@ -451,6 +478,26 @@ function decidingReply(
       collectPositions(JSON.parse(assertion.observed))
     } catch {
       // silent-fallback-allow: an observed record that is not JSON names no read window
+    }
+  }
+  const decisivePositions: Array<[number, number]> = []
+  if (decisive !== undefined) {
+    for (const assertion of assertions) {
+      if (typeof assertion.observed !== "string" || !assertion.observed.trimStart().startsWith("{")) continue
+      try {
+        const parsed: unknown = JSON.parse(assertion.observed)
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue
+        const window = (parsed as Record<string, unknown>)[decisive]
+        if (window !== undefined) collectPositions(window, decisivePositions)
+      } catch {
+        // silent-fallback-allow: an observed record that is not JSON names no read window
+      }
+    }
+  }
+  for (const [row, col] of [...decisivePositions].reverse()) {
+    for (const reply of replies) {
+      const cpr = /^\x1b\[(\d+);(\d+)R$/.exec(reply.full)
+      if (cpr && Number(cpr[1]) === row && Number(cpr[2]) === col) return reply.full
     }
   }
   for (const [row, col] of positions.reverse()) {
@@ -556,10 +603,13 @@ export function decidingPart(
     if (prefix !== undefined && !prefixes.includes(prefix)) prefixes.push(prefix)
   }
   if (prefixes.length < 2) return undefined
-  const named = result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
+  const named =
+    result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
   const prefix =
     prefixes.filter((p) => result.reason?.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0] ??
-    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`) ? `${result.featureId} ${named}` : undefined)
+    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`)
+      ? `${result.featureId} ${named}`
+      : undefined)
   if (prefix === undefined) return undefined
   const name = prefix.slice(prefix.indexOf(" ") + 1)
   return { prefix, name: prefix.includes(" ") ? name : "", index: prefixes.indexOf(prefix), of: prefixes.length }

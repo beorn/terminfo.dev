@@ -1432,11 +1432,72 @@ describe("card-explain #38777 — command under test, deciding values, library s
         subjectKind: "mux",
         received: { code: "ESC [ 1;61 R", words: "“At 1;61”" },
       },
+      {
+        label: "Kitty color-stack push: the colour the push restores, stored as the record's own restored read",
+        run: "probes-apps/kitty-0.49.2-linux-0f6a17be820e41ecf3404199ff00fbb7.json",
+        featureId: "extensions.osc30001-color-stack-push",
+        subjectKind: "term",
+        received: { code: "ESC ]10;rgb:dddd/dddd/dddd ESC \\", words: "color rgb:dddd/dddd/dddd" },
+      },
+      {
+        label: "Kitty color-stack pop: the colour the pop restores, stored as the record's own restored read",
+        run: "probes-apps/kitty-0.49.2-linux-0f6a17be820e41ecf3404199ff00fbb7.json",
+        featureId: "extensions.osc30101-color-stack-pop",
+        subjectKind: "term",
+        received: { code: "ESC ]10;rgb:dddd/dddd/dddd ESC \\", words: "color rgb:dddd/dddd/dddd" },
+      },
+      {
+        label: "auto-wrap: the position read with DECAWM set, not the read after the probe reset it",
+        run: "probes-apps/alacritty-0.17.0-linux-c2049b254fd896cfe77287b24d4b1046.json",
+        featureId: "modes.auto-wrap",
+        subjectKind: "term",
+        received: { code: "ESC [ 2;2 R", words: "“At 2;2”" },
+      },
+      {
+        label: "application cursor: ESC O A is one key report, not a bare ESC O with the A cut off",
+        run: "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
+        featureId: "modes.application-cursor",
+        subjectKind: "term",
+        received: { code: "ESC O A", words: "Arrow key sequence" },
+      },
+      {
+        label: "alacritty EL2: the row the erase emptied, named rather than called 'the row'",
+        run: "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
+        featureId: "erase.line.all",
+        subjectKind: "lib",
+        received: { words: "Row 1 was “ABCDE”, now empty" },
+      },
     ]
     for (const c of cases) {
       const { card } = cardFor(c.run, c.featureId, c.subjectKind)
       expect(card.received, c.label).toEqual(expect.objectContaining(c.received))
     }
+  })
+
+  // auto-wrap and application cursor ask a mode-status question first, then read the effect. Where the verdict rests
+  // on that second read, Expected must ask for the same reply Received shows.
+  it("auto-wrap and application cursor state the reply their Received shows", () => {
+    const wrap = cardFor(
+      "probes-apps/alacritty-0.17.0-linux-c2049b254fd896cfe77287b24d4b1046.json",
+      "modes.auto-wrap",
+    ).card
+    expect(wrap.expected?.code).toBe("ESC [ 2;2 R")
+    expect(wrap.expected?.words).toBe("The text continues on row 2: At 2;2")
+    expect(wrap.received?.words).toBe("“At 2;2”")
+    // A record whose verdict rests on the mode reply keeps the mode question on both sides.
+    const modeOnly = cardFor(
+      "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
+      "modes.auto-wrap",
+    ).card
+    expect(modeOnly.expected?.words).toBe("“Yes, on” or “Yes, off”")
+    expect(modeOnly.received?.words).toBe("“Yes, it is on right now”")
+    const cursor = cardFor(
+      "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
+      "modes.application-cursor",
+    ).card
+    expect(cursor.expected?.code).toBe("ESC O A")
+    expect(cursor.expected?.words).toBe("Arrow key sequence")
+    expect(cursor.received?.code).toBe("ESC O A")
   })
 })
 
