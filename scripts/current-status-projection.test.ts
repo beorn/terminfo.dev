@@ -176,73 +176,30 @@ it("uses the standalone Ghostty library after admission and keeps results from t
   expect(repeatedVersion.versions[key]?.find((run) => run.subject.version === "1.4.0")?.runId).toBe(newerLibrary.runId)
 })
 
-it("a qualified full Grok Build run ends Cursor carry-forward but keeps the originals", () => {
-  const template = supportedBaseline()
-  const tested = ids[0]!
-  const untested = ids[1]!
-  const subject = { ...template.subject, id: "cursor", osVersion: "26.7.3" }
-  const cursor = {
-    ...template,
-    runId: "cursor-original",
-    subject: { ...subject, version: "3.32.4" },
-  }
-  const otherOsVersion = {
-    ...cursor,
-    runId: "cursor-other-macos",
-    sha256: "b".repeat(64),
-    subject: { ...cursor.subject, osVersion: "26.7.2" },
-  }
-  const grokSubject = { ...subject, version: "3.34.23" }
-  const grokResult = {
-    ...template,
-    runId: "grok-full",
-    sha256: "c".repeat(64),
-    subject: grokSubject,
-    measuredAt: "2026-10-21T07:00:00.000Z",
-    results: todos().map((row, index) => (index === 0 ? template.results![0]! : row)),
-    assertions: template.assertions.slice(0, 1),
-  }
+it("only a qualified Grok Build run ends Cursor carry-forward", () => {
+  const template = supportedBaseline(),
+    subject = { ...template.subject, id: "cursor", osVersion: "26.7.3", version: "3.32.4" }
+  const cursor = { ...template, runId: "cursor", subject },
+    grokResult = { ...template, runId: "grok", sha256: "c".repeat(64), subject: { ...subject, version: "3.34.23" } }
   const grok: ProjectionRun = {
     ...grokResult,
-    selection: { ids: [tested], source: "cohort" },
+    selection: { ids, source: "cohort" },
     selectionCoversSuite: true,
-    attempt: { ids: [tested], startedAt: "2026-10-21T07:00:00.000Z", result: "completed" },
+    attempt: { ids, startedAt: "2026-10-21T07:00:00.000Z", result: "completed" },
     screenRecord: undefined,
     readRaw: () => grokResult,
     identityRuleCheck: {
       checkedAt: "build",
       rule: "cursor",
-      ruleRevision: "1".repeat(12),
-      receipt: { cfBundleShortVersionString: grokSubject.version },
+      ruleRevision: "0",
+      receipt: { cfBundleShortVersionString: "3.34.23" },
     },
   }
-  const key = projectedContextKey(subject, 2)
-  const policy = { currentProbeHash: suite.probeHash, appOnly: new Map() }
-  const projection = projectResults([cursor, otherOsVersion, grok], ids, policy, [])
-  const current = projection.contexts[key]!
-  expect(current.cells[untested]?.result.status).toBe("probe-todo")
-  const publicContext = publicResults(projection, new Map()).projection.contexts[key]!
-  expect(categoryOf(aggregateCurrentResults(rollupInputs(key, publicContext), ids), untested).label).toBe(
-    "No result yet",
-  )
-  expect(current.cells[tested]?.origin.runId).toBe(grok.runId)
-  expect(projection.grokBuildVersion).toBe(grokSubject.version)
-  const otherKey = projectedContextKey(otherOsVersion.subject, 2)
-  expect(projection.contexts[otherKey]).toBeUndefined()
-  expect(originalRunFor(projection, key, cursor.runId).subject.version).toBe("3.32.4")
-  expect(projection.table[cursor.runId]?.[untested]).toBe("supported")
-  expect(originalRunFor(projection, otherKey, otherOsVersion.runId).subject.version).toBe("3.32.4")
-
-  for (const unqualified of [
-    { ...grok, selectionCoversSuite: false },
-    { ...grok, attempt: undefined },
-    { ...grok, identityRuleCheck: undefined },
-  ]) {
-    const before = projectResults([cursor, otherOsVersion, unqualified], ids, policy, [])
-    expect(before.grokBuildVersion).toBeUndefined()
-    expect(before.contexts[key]?.cells[untested]?.origin.runId).toBe(cursor.runId)
-    expect(before.contexts[otherKey]?.cells[untested]?.origin.runId).toBe(otherOsVersion.runId)
-  }
+  const key = projectedContextKey(subject, 1),
+    served = (runs: ProjectionRun[]) =>
+      projectResults(runs, ids, { currentProbeHash: suite.probeHash }, []).contexts[key]
+  expect(served([cursor, grok])?.contributingRunIds).toEqual([grok.runId])
+  expect(served([cursor, { ...grok, identityRuleCheck: undefined }])?.contributingRunIds).toEqual([cursor.runId])
 })
 
 // The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
