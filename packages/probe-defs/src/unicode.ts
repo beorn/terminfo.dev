@@ -12,6 +12,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  retryDeclaredWidthUnderGraphemeMode,
   type GraphemeAttempt,
 } from "./helpers.ts"
 
@@ -166,21 +167,49 @@ export const unicodeProbes: ProbeDefinition[] = [
         // UTF-8: an 8-bit run counts bytes where the row counts columns (#28752, #28828).
         const decoding = await utf8DecodingRefusal(ctx, "unicode.grapheme-cursor")
         if (decoding) return decoding
-        const width = await ctx.measureRenderedWidth("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}")
+        const sample = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"
+        const width = await ctx.measureRenderedWidth(sample)
         if (typeof width !== "number") {
           return renderedWidthFailure(width, "unicode.grapheme-cursor", "sample", JSON.stringify({ width }))
         }
+        if (width === 2) {
+          return {
+            pass: true,
+            response: String(width),
+            observation: { outcome: "supported", assertionType: "query_reply" },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "positive" as const,
+                expected: "2",
+                observed: String(width),
+              },
+            ],
+          }
+        }
+        // The default missed: try mode 2027 once, and only where this terminal knows the mode.
+        const retry = await retryDeclaredWidthUnderGraphemeMode(ctx, sample)
+        const response = JSON.stringify({ width, retry })
+        if (retry.kind === "unmeasured") {
+          return renderedWidthFailure(retry.reading, "unicode.grapheme-cursor", "mode-2027", response)
+        }
+        const pass = retry.kind === "measured" && retry.width === 2
+        const note = pass
+          ? graphemeModeQualifier.text
+          : retry.kind === "not-tried"
+            ? retry.why
+            : `with mode 2027 on the sample measured ${retry.width}`
         return {
-          pass: width === 2,
-          note: width === 2 ? undefined : `width=${width}, expected 2`,
-          response: String(width),
-          observation: { outcome: width === 2 ? "supported" : "unsupported", assertionType: "query_reply" },
+          pass,
+          note,
+          response,
+          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply", note },
           assertions: [
             {
               assertionType: "query_reply" as const,
-              kind: width === 2 ? "positive" : "negative",
+              kind: pass ? "positive" : "negative",
               expected: "2",
-              observed: String(width),
+              observed: response,
             },
           ],
         }
