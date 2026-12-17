@@ -527,7 +527,7 @@ const ARM_CASES: ArmCase[] = [
   { id: "extensions.sixel-geometry-report", when: "silent", replies: {}, outcome: "unsupported" },
   { id: "extensions.osc21-kitty-color", when: "silent", replies: {}, outcome: "unsupported" },
   { id: "extensions.kitty-graphics", when: "silent", replies: {}, outcome: "unsupported" },
-  { id: "extensions.kitty-graphics.transmit", when: "silent", replies: {}, outcome: "probe-todo" },
+  { id: "extensions.kitty-graphics.transmit", when: "silent", replies: {}, outcome: "unsupported" },
 ]
 
 test.each(ARM_CASES)(
@@ -536,7 +536,6 @@ test.each(ARM_CASES)(
     const { lib, term } = armsOf(id)
     const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? DA1 : (replies[text] ?? "")))
     // Hide the icon reader while retaining the real title reader: title success alone cannot prove OSC 0.
-    // Its library criterion and the Kitty transfer effect need more than the app arm's query outcome.
     const queryOnly = <T extends { getIconLabel?: unknown }>(source: T): T => {
       delete source.getIconLabel
       return source
@@ -551,29 +550,11 @@ test.each(ARM_CASES)(
         noObservable: expect.any(String),
       })
       const live = await term(replayingLive(outcomes))
-      if (id === "extensions.osc0-icon-title") {
-        expect(headless.notTested?.noObservable).toContain("icon name")
-        // The silent target queries are unavailable label instruments (CTO1676cf8a Q3), not a broken probe.
-        expect(live.tests).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
-      } else {
-        expect(headless.notTested?.noObservable).toContain("stored the image")
-        // CTO87a56285: the App's two controlled silent windows decide its transmit negative;
-        // the Library effect criterion remains open on these identical reply windows.
-        expect(live.observation).toMatchObject({
-          outcome: "inconclusive",
-          reason: "fenced-silence",
-          assertionType: "query_reply",
-        })
-        expect(live.assertions).toMatchObject([{ kind: "negative" }, { kind: "negative" }])
-      }
+      expect(headless.notTested?.noObservable).toContain("icon name")
+      expect(live.tests).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
       const plain = lib(queryOnly(sourceOf(scripted(() => ""))))
       expect(plain.observation, id).toBeUndefined()
-      if (id === "extensions.osc0-icon-title") expect(plain.notTested?.reason, id).toBe("no-semantic-observable")
-      else {
-        expect(plain.tests).toContainEqual(
-          expect.objectContaining({ status: "probe-invalid", reason: expect.stringContaining("allocation") }),
-        )
-      }
+      expect(plain.notTested?.reason, id).toBe("no-semantic-observable")
       return
     }
     if (outcome === "probe-invalid") {
@@ -588,13 +569,20 @@ test.each(ARM_CASES)(
     if (outcome === "unsupported") {
       expect(headless.observation?.note, id).toMatch(/^DA1 answered at \+\d+ms; no reply through the \d+ ms window$/)
     }
+    if (id === "extensions.kitty-graphics.transmit") {
+      expect(outcomes).toMatchObject([{ reason: "sentinel" }, { reason: "sentinel" }])
+      expect(headless.assertions).toMatchObject([{ kind: "negative" }, { kind: "negative" }])
+    }
     expect(headless).toStrictEqual(await term(replayingLive(outcomes)))
     // Without the member the arm keeps today's capture-only reading, where silence never decides a probe result.
     const plain = lib(queryOnly(sourceOf(scripted((text) => replies[text] ?? ""))))
     if (Object.keys(replies).length === 0) {
       expect(plain.observation, id).toBeUndefined()
       expect(plain.tests, id).toContainEqual(
-        expect.objectContaining({ status: "probe-invalid", reason: expect.any(String) }),
+        expect.objectContaining({
+          status: "probe-invalid",
+          reason: id === "extensions.kitty-graphics.transmit" ? expect.stringContaining("allocation") : expect.any(String),
+        }),
       )
     } else {
       // A complete SGR refusal advances to DECSTBM; its empty capture retains a failure, not an observation.
