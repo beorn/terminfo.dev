@@ -1190,6 +1190,23 @@
   color: var(--vp-c-text-2);
   text-wrap: pretty;
 }
+.rc-card--inline .rc-col > .rc-val {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--vp-c-text-1);
+  text-wrap: pretty;
+}
+.rc-val-full {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
 .rc-card--inline .rc-col > .rc-w--log {
   font-family: var(--vp-font-family-mono);
   overflow-wrap: anywhere;

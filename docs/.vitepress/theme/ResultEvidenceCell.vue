@@ -312,7 +312,9 @@ const expectedCapture = computed(() => (cardModel.value.expectedPicture ? undefi
 const expectedSpecimen = computed(() => cardModel.value.expectedPicture ?? expectedVisual.value)
 
 const reasonText = computed(() => cardModel.value.topLine ?? cardModel.value.verdict?.text ?? "")
-const receivedWordsShown = computed(() => Boolean(evidenceError.value) || !pairPictures.value.received)
+const receivedWordsShown = computed(
+  () => Boolean(evidenceError.value) || (!pairPictures.value.received && !cardModel.value.received?.repeatsTopLine),
+)
 
 const expectedColumn = computed(
   () => pairPictures.value.expected || !pairHasPicture.value || Boolean(cardModel.value.expected.code),
@@ -332,7 +334,9 @@ const pairStacked = computed(() => {
     )
   }
   const { expected, received } = cardModel.value
-  return [expected?.code, received?.codeMuted ?? received?.code].some((code) => (code?.length ?? 0) > 22)
+  return [expected?.code, received?.codeMuted ?? received?.code ?? received?.value].some(
+    (code) => (code?.length ?? 0) > 22,
+  )
 })
 
 const stepsFolded = computed(() => cardModel.value.steps.length > STEPS_FOLD && !allStepsOpen.value)
@@ -414,6 +418,7 @@ const hasDetails = computed(() =>
     parserStatePre.value ||
     showJoinedGrades.value ||
     detailsEnvironment.value ||
+    cardModel.value.received?.value ||
     evidenceError.value,
   ),
 )
@@ -939,6 +944,9 @@ onBeforeUnmount(() => {
               :title="cardModel.received.fullCode || undefined"
               >{{ cardModel.received.codeMuted || cardModel.received.code }}</code
             >
+            <span v-if="cardModel.received.value" class="rc-val" :title="cardModel.received.value">{{
+              keepCodes(cardModel.received.value)
+            }}</span>
             <span v-if="receivedWordsShown" class="rc-w" :class="{ 'rc-w--log': cardModel.received.isLog }">{{
               evidenceError || keepCodes(cardModel.received.words)
             }}</span>
@@ -983,6 +991,10 @@ onBeforeUnmount(() => {
             @click="openFullShot"
           />
         </div>
+        <div v-if="cardModel.received?.value" class="rc-bytes">
+          <span class="rc-bytes-label">What we read back</span>
+          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
+        </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
           <span class="rc-bytes-label">Setup &amp; sent bytes</span>
@@ -1018,6 +1030,10 @@ onBeforeUnmount(() => {
             :alt="`${shortName} full terminal grid screenshot`"
             @click="openFullShot"
           />
+        </div>
+        <div v-if="cardModel.received?.value" class="rc-bytes">
+          <span class="rc-bytes-label">What we read back</span>
+          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
