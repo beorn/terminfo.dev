@@ -326,6 +326,7 @@ const receivedWordsShown = computed(
   () => Boolean(evidenceError.value) || (!reasonFromReceived.value && !pairPictures.value.received),
 )
 
+const expectedColumn = computed(() => pairPictures.value.expected || !pairHasPicture.value || Boolean(cardModel.value.expected.code))
 const pairStacked = computed(() => {
   if (pairHasPicture.value) {
     const wide = (shot: { width: number; height: number } | undefined) =>
@@ -869,8 +870,8 @@ onBeforeUnmount(() => {
         <p v-if="pairHasPicture && cardModel.expected.words" class="rc-expect-line">
           Expected: {{ keepCodes(lowerFirstWord(cardModel.expected.words)) }}
         </p>
-        <div class="rc-two" :class="{ 'rc-two--stacked': pairStacked }">
-          <div v-if="pairPictures.expected || !pairHasPicture || cardModel.expected.code" class="rc-col">
+        <div class="rc-two" :class="{ 'rc-two--stacked': pairStacked || !expectedColumn }">
+          <div v-if="expectedColumn" class="rc-col">
             <div class="rc-lbl">Expected</div>
             <div v-if="pairPictures.expected" class="rc-pic">
               <div
