@@ -968,11 +968,27 @@ export function explainReplyCommand(raw: string): { words: string; fallback: boo
     const [button, column, row] = [...raw.slice(3)].map((ch) => ch.charCodeAt(0) - 32) as [number, number, number]
     return { words: describeMouseReport(button, column, row), fallback: false }
   }
-  if (/^\x1b\[[ABCD]$/.test(raw)) return { words: "arrow key sequence", fallback: false }
+  // An arrow reported in application cursor mode comes back as ESC O A; name the bytes that came, not their family.
+  if (/^\x1bO[ABCD]$/.test(raw)) {
+    return { words: `ESC O ${raw[2]} (SS3 ${raw[2]})`, fallback: false }
+  }
+  if (/^\x1b\[[ABCD]$/.test(raw)) return { words: `ESC [ ${raw[2]} (CSI ${raw[2]})`, fallback: false }
+  // A bare control byte is a key's byte: name it, with its number (ENQ is what Ctrl+E sends).
+  if (raw.length === 1 && raw.charCodeAt(0) < 0x20) {
+    return {
+      words: `${formatControlBytes(raw)} (0x${raw.charCodeAt(0).toString(16).padStart(2, "0")})`,
+      fallback: false,
+    }
+  }
   if (/^\x1b_G[\s\S]*?;OK\x1b\\$/.test(raw)) return { words: "“OK”", fallback: false }
   if (/^\x1b\](?:4|5|10|11|12|13|14|15|16|17|18|19|21);/.test(raw)) {
     const rgb = /rgb:[0-9a-f]+\/[0-9a-f]+\/[0-9a-f]+/i.exec(raw)?.[0]
     return { words: rgb ? `color ${rgb}` : "reported color", fallback: false }
+  }
+  const pointerShape = /^\x1b\]22;([^\x07\x1b]*)(?:\x07|\x1b\\)$/.exec(raw)
+  if (pointerShape) {
+    const shape = pointerShape[1]
+    return { words: shape === "0" || shape === "" ? "“default”" : `“${shape}”`, fallback: false }
   }
   if (/^\x1b\]22;/.test(raw)) return { words: "reported pointer shape", fallback: false }
   if (/^\x1b\]99;/.test(raw)) return { words: "reported notification capabilities", fallback: false }
@@ -1047,21 +1063,43 @@ function isCursorRecord(value: unknown): value is { row: number; col: number } {
  */
 function libraryCursorPosition(rec: { row: number; col: number; x?: unknown; y?: unknown }): string {
   const zeroBased = typeof rec.x === "number" || typeof rec.y === "number" || rec.row === 0 || rec.col === 0
-  return zeroBased ? `${rec.row + 1};${rec.col + 1}` : `${rec.row};${rec.col}`
+  return zeroBased ? `row ${rec.row + 1}, column ${rec.col + 1}` : `row ${rec.row}, column ${rec.col}`
 }
 
 function clipWords(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
 }
 
-const LIBRARY_BOOKKEEPING_KEY_RE = /\b(?:raw|reason|query|fed|writes?|sequence|target write|backend|keys|probe)\b/
+/**
+ * A long state in a few complete items, never a word cut in half: the rest of the items stay in Details.
+ */
+function shortenList(text: string, max: number): string {
+  if (text.length <= max) return text
+  const items = text.split(", ")
+  let out = ""
+  for (const item of items) {
+    const next = out ? `${out}, ${item}` : item
+    if (next.length > max - 20) break
+    out = next
+  }
+  return out ? `${out}; more in Details` : clipWords(text, max)
+}
+
+const LIBRARY_BOOKKEEPING_KEY_RE =
+  /\b(?:raw|reason|query|fed|writes?|written|sent|input|payload|feeds?|sequence|target write|backend|keys|probe)\b/
 
 /** Probe-author key words in reader words: a control is a comparison, a fixture the test text, a sentinel a marker. */
 const STATE_KEY_RENAMES: ReadonlyArray<[RegExp, string]> = [
-  [/\bcontrols?\b|\bcontrolled\b/g, "comparison"],
+  [/\bcontrols?\b|\bcontrolled\b/g, "check"],
   [/\bfixtures?\b/g, "test text"],
   [/\bcalibration\b/g, "reference"],
   [/\bsentinels?\b/g, "marker"],
+  [/\bbaseline\b/g, "start"],
+  [/\bseeds?\b/g, "start"],
+  [/\btargets?\b/g, "under test"],
+  [/\bslots?\b/g, "place"],
+  [/\bplacement\b/g, "position"],
+  [/\bparser\b/g, ""],
 ]
 
 /** camelCase state keys as reader words: `resetMode` → "reset mode", `cursorAfter` → "cursor after". */
@@ -1239,7 +1277,7 @@ export function summarizeLibraryState(
       if (before && after) return `before ${before}, after ${after}`
     }
     const described = describeLibraryValue(rec)
-    if (described) return `Library state: ${clipWords(described, 100)}`
+    if (described) return shortenList(described, 100)
   }
   const ev = traceEvidence?.[0]
   if (ev && !/shown below/i.test(ev)) {
@@ -1792,6 +1830,8 @@ function expectedReplyForProbe(opts: {
   sentCommands: readonly string[]
   queryCommands: readonly string[]
   assertionType?: string
+  /** The probe's own criterion, read when Expected can name the exact byte or key. */
+  criterion?: string
   trimCode: (code: string) => { code: string; fullCode?: string }
 }): CardExpectedRow {
   const {
@@ -1803,6 +1843,7 @@ function expectedReplyForProbe(opts: {
     sentCommands,
     queryCommands,
     assertionType,
+    criterion,
     trimCode,
   } = opts
   const apply = (rawCode: string, words: string): CardExpectedRow => {
@@ -1819,19 +1860,36 @@ function expectedReplyForProbe(opts: {
     if (featureId === "input.urxvt-mouse") return apply("ESC [ 32;… M", "urxvt decimal mouse report")
     if (featureId === "input.x10-mouse") return apply("ESC [ M <bxy>", "Legacy X10 3-byte mouse report")
     if (featureId === "modes.utf8-mouse-1005") return apply("ESC [ M <utf8>", "UTF-8 encoded mouse coordinates")
-    if (featureId === "modes.alt-scroll-1007") return apply("ESC [ A / ESC [ B", "Arrow keys on wheel scroll")
-    if (featureId === "modes.application-cursor") return apply("ESC O A", "Arrow key sequence")
+    if (featureId === "modes.alt-scroll-1007") {
+      // One result: the wheel sends the arrow-up key in this terminal's cursor-key encoding.
+      const form = /\bas (SS3|CSI) A\b/i.exec(criterion ?? "")?.[1]?.toUpperCase()
+      const code = form === "SS3" ? "ESC O A" : "ESC [ A"
+      return apply(code, "Wheel up sends the arrow-up key")
+    }
+    if (featureId === "modes.application-cursor") return apply("ESC O A", "Arrow up comes back as ESC O A")
     if (featureId === "modes.application-keypad") return apply("ESC O …", "Application keypad sequence")
     if (featureId === "reset.soft") return apply("ESC [ A", "Normal arrow key after soft reset")
     if (featureId.includes("mouse") || featureId.includes("click") || featureId.includes("wheel")) {
       return apply("ESC [ <… M", "Mouse coordinates escape sequence")
     }
     if (featureId.includes("modify-other-keys")) return apply("ESC [ 27;… ~", "Modified key sequence")
+    if (featureId === "input.xtest-key") {
+      const key = /\bctrl\+([a-z])\b/i.exec(criterion ?? "")?.[1]
+      if (key) {
+        const byte = 0x01 + (key.toLowerCase().charCodeAt(0) - 97)
+        const named = formatControlBytes(String.fromCharCode(byte))
+        return apply(
+          named,
+          `Ctrl+${key.toUpperCase()} arrives as one byte: ${named} (0x${byte.toString(16).padStart(2, "0")})`,
+        )
+      }
+    }
     return apply("ESC [ …", "Expected key escape sequence")
   }
   if (sawDecrqm) {
     const m = decrqmMode ?? "N"
-    return apply(`ESC [ ?${m};1|2 $ y`, "“Yes, on” or “Yes, off”")
+    // One result, not two allowed answers: the question is answered, and the deciding reply names the value.
+    return apply(`ESC [ ?${m};… $ y`, "The terminal answers the mode question")
   }
   if (queryCommands.some((q) => /^\x1bP\$q/.test(q))) {
     if (featureId.startsWith("sgr.")) {
@@ -1969,15 +2027,15 @@ function expectedNonReplyWords(opts: {
   if (assertionType === "process_environment") return `${environmentRead(featureId).variable} environment variable set`
   if (assertionType === "clipboard" || featureId.includes("osc52")) return "Clipboard holds the test text"
   if (assertionType === "notification" || featureId.includes("notif")) {
-    return "Desktop notification delivered with test text"
+    return "A desktop notification arrives"
   }
   if (subjectKind === "lib") {
     if (featureId.startsWith("sgr.")) {
       const sgr = sgrExpectedStyleName(featureId, sentCommands)
-      return `Parser cell has ${sgr.label}`
+      return `The cell has ${sgr.label}`
     }
     const clean = sanitizeCardText(expectedSentence)
-    return clean && !isMethodDescription(clean) && clean.length <= 95 ? clean : `Parser records ${featureName}`
+    return clean && !isMethodDescription(clean) && clean.length <= 95 ? clean : `The library records ${featureName}`
   }
   if (featureId === "extensions.osc7-cwd") return "Working folder updated to test path"
   if (featureId === "device.xtwinops-22" || featureId === "device.xtwinops-23") {
@@ -2155,9 +2213,37 @@ function decidingReplyExpectation(opts: {
   if (initial) return apply(`ESC ]${initial[1]};rgb:${initial[2]} BEL`, `Initial color rgb:${initial[2]}`)
   const restored = /\b(rgb:[0-9a-f]+\/[0-9a-f]+\/[0-9a-f]+) is restored\b/i.exec(text)
   if (restored && base.code) return { ...base, words: `${restored[1]} restored` }
+  // A pointer query is decided by the read after the shape was set; the criterion names that shape.
+  const pointer = /\bpointer query reports (\w+) after\b/i.exec(text)
+  if (pointer) return { ...base, words: `The pointer shape reads back as “${pointer[1]}”` }
   if (featureId === "modes.auto-wrap" && status === "supported") {
     const at = typeof decidingReply === "string" ? /^\x1b\[(\d+);(\d+)R$/.exec(decidingReply) : null
     if (at) return apply(formatControlBytes(decidingReply!), `The text continues on row ${at[1]}: At ${at[1]};${at[2]}`)
+  }
+  // A mode question is decided by the reply that came: Expected names that one value, in Received's words.
+  const modeReply = [...replies]
+    .reverse()
+    .map((r) => ({ r, m: /^\x1b\[(\??)(\d+);(\d+)\$y/.exec(r.raw) }))
+    .find((x) => x.m !== null && (featureId !== "modes.auto-wrap" || base.code === "ESC [ ?7;… $ y"))
+  if (modeReply?.m) {
+    const value = modeValueWords(modeReply.m[3]!)
+    if (value) {
+      if (featureId === "device.decrpm") {
+        const mode = modeReply.m[2]
+        return apply(`ESC [ ?${mode};… $ y`, `An answer for mode ${mode}: on or off`)
+      }
+      // Expected is what the test asked for, never the reply that came back. On a pass the demanded state is the
+      // one the reply shows, so the sentence stands; on a failed card only the stored criterion says what was
+      // wanted, because the reply is the wrong answer by definition.
+      if (status !== "supported") {
+        const demanded = plainAssertionSentence(text)
+        if (demanded) return apply(`ESC [ ?${modeReply.m[2]};… $ y`, demanded)
+      }
+      return apply(
+        `ESC [ ?${modeReply.m[2]};${modeReply.m[3]} $ y`,
+        `The reply says mode ${modeReply.m[2]} is ${value}`,
+      )
+    }
   }
   if (base.code === CPR_FORMAT_CODE) {
     const sentence = plainAssertionSentence(text)
@@ -2232,7 +2318,7 @@ function buildStyle5Verdict(opts: {
     return make(ok ? `${who} handled this command` : `${who} ignored this command`)
   }
   if (subjectKind === "lib") {
-    return make(ok ? "Parser stored expected state" : "Parser missed expected state")
+    return make(ok ? "The library stored what we expected." : "The library did not store what the test expected.")
   }
   if (assertionType === "process_environment") {
     return make(ok ? "Variable was set" : "Not set")
@@ -2241,7 +2327,7 @@ function buildStyle5Verdict(opts: {
     return make(ok ? "Clipboard received the text" : "Clipboard did not change")
   }
   if (assertionType === "notification") {
-    return make(ok ? "Desktop notification was delivered" : "No notification was delivered")
+    return make(ok ? "The notification appeared." : "No notification appeared.")
   }
   if (assertionType === "input_bytes") {
     if (featureId.includes("paste")) {
@@ -2526,6 +2612,7 @@ function buildInputBytesModel(opts: {
     sentCommands: [],
     queryCommands: [],
     assertionType: "input_bytes",
+    criterion: exchange?.assertions?.find((a) => a.expected)?.expected,
     trimCode,
   })
 
@@ -2628,7 +2715,8 @@ function buildInputBytesModel(opts: {
     // the exception: focus-out and focus-in are two different reports and the verdict rests on both.
     const parts = splitRawCommands(rawReply, true).filter((p) => !isDa1Reply(p.raw))
     const primaryPart = parts[0]
-    const displayRaw = primaryPart ? primaryPart.raw : rawReply
+    // An arrow in application cursor mode is ESC O A; the splitter can read ESC O as one token and A as text.
+    const displayRaw = /^\x1bO[ABCD]$/.test(rawReply) ? rawReply : primaryPart ? primaryPart.raw : rawReply
     if (featureId === "modes.focus-tracking" && parts.length > 1) {
       const joined = trimCode(formatControlBytes(parts.map((p) => p.raw).join("  ")))
       received = {
@@ -2648,7 +2736,13 @@ function buildInputBytesModel(opts: {
     }
     const t = trimCode(formatControlBytes(displayRaw))
     let words: string
-    if (primaryPart?.isText) {
+    if (/^\x1bO[ABCD]$/.test(displayRaw)) {
+      // ESC O and its arrow letter are one key, not two tokens.
+      words =
+        featureId === "modes.alt-scroll-1007"
+          ? `Arrow up: ESC O ${displayRaw[2]}`
+          : `ESC O ${displayRaw[2]} (SS3 ${displayRaw[2]})`
+    } else if (primaryPart?.isText) {
       words = `Plain text “${primaryPart.raw}”`
     } else if (/^\x1b\[M/.test(displayRaw) && featureId === "modes.utf8-mouse-1005") {
       words = ok ? "UTF-8 encoded mouse report" : "Byte-clamped mouse report"
@@ -2662,9 +2756,35 @@ function buildInputBytesModel(opts: {
       words = capitalizeFirst(explainReplyCommand(displayRaw).words)
     }
     received = {
-      code: t.code,
+      code: /^\x1bO[ABCD]$/.test(displayRaw) ? `ESC O ${displayRaw[2]}` : t.code,
       ...(t.fullCode ? { fullCode: t.fullCode } : {}),
       words,
+    }
+  }
+
+  // Rule 5: the closing line carries the result of this run, in the same unit as Received.
+  if (!customVerdict && rawReply) {
+    const named = received.words.replace(/^Plain text /, "text ")
+    const shown = /^\x1bO[ABCD]$/.test(rawReply) ? `ESC O ${rawReply[2]}` : formatControlBytes(rawReply)
+    if (featureId === "modes.alt-scroll-1007") {
+      // The probe's criterion names the encoding it asked for; the reply may carry the key in the other one.
+      const asked = /\bas (SS3|CSI) A\b/i.exec(exchange?.assertions?.find((a) => a.expected)?.expected ?? "")?.[1]
+      const askedBytes =
+        asked?.toUpperCase() === "SS3" ? "ESC O A" : asked?.toUpperCase() === "CSI" ? "ESC [ A" : undefined
+      customVerdict = ok
+        ? "Turning the wheel up sent the arrow-up key."
+        : askedBytes && askedBytes !== shown
+          ? `The wheel sent the arrow-up key as ${shown}, not ${askedBytes}.`
+          : `The wheel sent ${shown}, not the arrow key.`
+    } else if (featureId === "input.xtest-key") {
+      const key = /\bctrl\+([a-z])\b/i.exec(exchange?.assertions?.find((a) => a.expected)?.expected ?? "")?.[1]
+      customVerdict = key
+        ? ok
+          ? `Ctrl+${key.toUpperCase()} arrived as ${received.code ?? named}.`
+          : `The terminal sent ${named}.`
+        : `The terminal sent ${named}.`
+    } else {
+      customVerdict = ok ? `The terminal sent ${named}.` : `The terminal sent ${named} instead.`
     }
   }
 
@@ -2844,6 +2964,305 @@ function repaintColorExpectation(
   return undefined
 }
 
+/** A cell record's color as #rrggbb, the same unit the SGR cards already use. */
+function cellColorHex(rec: Record<string, unknown>, key: "bg" | "fg" | "underlineColor"): string | undefined {
+  const c = rec[key] as { r?: unknown; g?: unknown; b?: unknown } | null
+  if (!c || typeof c.r !== "number" || typeof c.g !== "number" || typeof c.b !== "number") return undefined
+  return `#${hexByte(c.r)}${hexByte(c.g)}${hexByte(c.b)}`
+}
+
+/** "row 4, column 6": rows and columns count from 1 on every card; the pair 4;6 stays in the code. */
+function rowColumnWords(rec: { row: number; col: number; x?: unknown; y?: unknown }): string {
+  const zeroBased = typeof rec.x === "number" || typeof rec.y === "number" || rec.row === 0 || rec.col === 0
+  const row = zeroBased ? rec.row + 1 : rec.row
+  const col = zeroBased ? rec.col + 1 : rec.col
+  return `row ${row}, column ${col}`
+}
+
+/** A DECRQM value in reader words: 0 not recognized, 1 set, 2 reset, 3 permanently set, 4 permanently reset. */
+function modeValueWords(are: string): string | undefined {
+  return are === "0"
+    ? "not recognized"
+    : are === "1"
+      ? "on"
+      : are === "2"
+        ? "off"
+        : are === "3"
+          ? "always on"
+          : are === "4"
+            ? "always off"
+            : undefined
+}
+
+/** A mode report's value in reader words, from the reply the library stored. */
+function modeReplyValue(raw: string): { mode: string; value: string } | undefined {
+  const m = /\x1b\[(\??)(\d+);(\d+)\$y/.exec(raw)
+  if (!m) return undefined
+  const value = modeValueWords(m[3]!)
+  return value ? { mode: m[2]!, value } : undefined
+}
+
+type LibraryCardText = { expected: string; received: string; closing: string; history: string[] }
+
+/** Unwrap a stored library state, including the { evidence: { body: "<json>" } } probe wrapper. */
+function libraryStateRecord(state: unknown): Record<string, unknown> | undefined {
+  if (typeof state === "string") {
+    const mode = modeReplyValue(state)
+    return mode ? { modeReply: state } : undefined
+  }
+  if (!state || typeof state !== "object" || Array.isArray(state)) return undefined
+  const rec = state as Record<string, unknown>
+  const wrapped = rec.evidence as { body?: unknown } | undefined
+  if (wrapped && typeof wrapped === "object" && typeof wrapped.body === "string") {
+    try {
+      return libraryStateRecord(JSON.parse(wrapped.body)) ?? rec
+    } catch {
+      return rec
+    }
+  }
+  return rec
+}
+
+/**
+ * The one function behind a library card's sentence: it names the reads the verdict compared and nothing else
+ * (rules 1, 3–6, 8, 9 of the card-text rules). Undefined means no value can be named — the card then says only that
+ * the library stored what the test expected.
+ */
+function libraryDecidingText(state: unknown, ok: boolean, featureId: string): LibraryCardText | undefined {
+  const rec = libraryStateRecord(state)
+  if (!rec) return undefined
+
+  // Cursor save and restore: the saved position is what the restore asks for, the last read is what came back.
+  // A cursor movement test stores setup/final too, but there setup is the starting point, never the demand.
+  const savesAndRestores =
+    featureId === "cursor.ansi-restore" || featureId === "cursor.ansi-save" || featureId === "cursor.save-restore"
+  const finalCursor = isCursorRecord(rec.final) ? rec.final : isCursorRecord(rec.restored) ? rec.restored : undefined
+  if (
+    savesAndRestores &&
+    finalCursor &&
+    (isCursorRecord(rec.setup) || isCursorRecord(rec.displaced) || isCursorRecord(rec.origin))
+  ) {
+    // The saved position is what a restore asks for; the final read is what came back. On a pass they are the same.
+    const wantedCursor = isCursorRecord(rec.setup) ? rec.setup : finalCursor
+    const at = `Cursor at ${rowColumnWords(finalCursor)}`
+    const wanted = `Cursor at ${rowColumnWords(wantedCursor)}`
+    const history: string[] = []
+    if (isCursorRecord(rec.setup)) history.push(`saved at ${rowColumnWords(rec.setup)}`)
+    if (isCursorRecord(rec.displaced)) history.push(`moved to ${rowColumnWords(rec.displaced)}`)
+    if (isCursorRecord(rec.origin)) history.push(`started at ${rowColumnWords(rec.origin)}`)
+    return {
+      expected: wanted,
+      received: at,
+      closing: ok
+        ? `The cursor came back to ${rowColumnWords(wantedCursor)}.`
+        : `The cursor did not come back to ${rowColumnWords(wantedCursor)}.`,
+      history,
+    }
+  }
+
+  // Cursor visibility: the read after the hide command decides. `hidden` holds the visibility the probe read back.
+  if (typeof rec.shown === "boolean" && typeof rec.hidden === "boolean") {
+    const command = featureId.endsWith(".show") ? "show" : "hide"
+    const desired = command === "hide" ? "hidden" : "visible"
+    const afterHide = rec.hidden ? "visible" : "hidden"
+    const afterShow = rec.shown ? "visible" : "hidden"
+    const received = `Cursor after the ${command} command: ${command === "hide" ? afterHide : afterShow}`
+    const history: string[] = []
+    if (typeof rec.before === "boolean") history.push(`before: ${rec.before ? "visible" : "hidden"}`)
+    if (command === "hide") {
+      history.push(`after the show command: ${afterShow}`)
+      history.push(`after the hide command: ${afterHide}`)
+    } else {
+      history.push(`after the hide command: ${afterHide}`)
+      history.push(`after the show command: ${afterShow}`)
+    }
+    if (typeof rec.restored === "boolean") history.push(`after the restore: ${rec.restored ? "visible" : "hidden"}`)
+    return {
+      expected: `Cursor after the ${command} command: ${desired}`,
+      received,
+      closing: ok
+        ? command === "hide"
+          ? "The cursor was hidden by the command."
+          : "The cursor was shown by the command."
+        : command === "hide"
+          ? "The cursor stayed visible."
+          : "The cursor stayed hidden.",
+      history,
+    }
+  }
+
+  // Window title push and pop: the title that came back decides; both pairs are history.
+  const pop = rec.popFixture as Record<string, unknown> | undefined
+  const push = rec.pushFixture as Record<string, unknown> | undefined
+  const titlePair = (p: Record<string, unknown> | undefined) =>
+    p && typeof p.original === "string" && typeof p.restored === "string" ? p : undefined
+  const popPair = titlePair(pop)
+  const pushPair = titlePair(push)
+  if (popPair || pushPair) {
+    const pair = popPair ?? pushPair!
+    const wanted = `Title after the pop: “${pair.original}”`
+    const received = `Title after the pop: “${pair.restored}”`
+    const history: string[] = []
+    if (typeof rec.before === "string") history.push(rec.before === "" ? "before: no title" : `before: “${rec.before}”`)
+    if (pushPair) history.push(`push: “${pushPair.original}” → “${pushPair.changed}” → “${pushPair.restored}”`)
+    if (popPair) history.push(`pop: “${popPair.original}” → “${popPair.changed}” → “${popPair.restored}”`)
+    return {
+      expected: wanted,
+      received,
+      closing: ok
+        ? `The old title came back: “${pair.original}”.`
+        : `The old title did not come back: “${pair.restored}”.`,
+      history,
+    }
+  }
+
+  // Cells the command painted: only the cells the test asked for, by their letter and color.
+  const targetCells = Object.entries(rec)
+    .filter(
+      ([k, v]) =>
+        /^target/i.test(k) && v && typeof v === "object" && typeof (v as { char?: unknown }).char === "string",
+    )
+    .map(([, v]) => v as Record<string, unknown>)
+  if (targetCells.length === 2) {
+    const describe = (cell: Record<string, unknown>) => {
+      const bg = cellColorHex(cell, "bg")
+      const fg = cellColorHex(cell, "fg")
+      const underline = cellColorHex(cell, "underlineColor")
+      const where = bg ? "background" : fg ? "text" : underline ? "underline" : undefined
+      const hex = bg ?? fg ?? underline
+      return { char: String(cell.char).toUpperCase(), where, hex }
+    }
+    const [a, b] = targetCells.map(describe) as [ReturnType<typeof describe>, ReturnType<typeof describe>]
+    // A failed card whose cells carry colors cannot name the colors the test asked for (they are not stored), so
+    // it says only the general sentence rather than passing the reads off as the demand.
+    if (!ok && (a.hex || b.hex)) return undefined
+    if (a.hex && b.hex && a.where && b.where) {
+      const received = `Cell ${a.char}: ${a.hex}; cell ${b.char}: ${b.hex}`
+      const sameUnit = a.where === b.where
+      return {
+        expected: received,
+        received,
+        closing: sameUnit
+          ? a.where === "background"
+            ? "Both cells got the background color we asked for."
+            : a.where === "text"
+              ? "Both cells got the text color we asked for."
+              : "Both cells got the underline color we asked for."
+          : "Both cells got the color we asked for.",
+        history: [],
+      }
+    }
+    // A failed cell test can still name the two cells it read: a cell with no color is the read the verdict used.
+    if (!ok) {
+      const where = featureId.includes("bg") ? "background" : featureId.includes("underline") ? "underline" : "text"
+      const cellWords = (cell: ReturnType<typeof describe>) => `cell ${cell.char}: ${cell.hex ?? `no ${where} color`}`
+      const gotOne = a.hex ? a.char : b.hex ? b.char : undefined
+      return {
+        expected: `Cell ${a.char} and cell ${b.char} get a ${where} color`,
+        received: `${capitalizeFirst(cellWords(a))}; ${cellWords(b)}`,
+        closing: gotOne ? `Only cell ${gotOne} got the ${where} color.` : `Neither cell got a ${where} color.`,
+        history: [],
+      }
+    }
+  }
+
+  // Pointer shape readings: the shape the command set decides.
+  const readings = rec.readings as Record<string, unknown> | undefined
+  const shapeOf = (value: unknown): string | undefined =>
+    typeof value === "string"
+      ? value
+      : value && typeof value === "object" && typeof (value as { shape?: unknown }).shape === "string"
+        ? (value as { shape: string }).shape
+        : undefined
+  const targetShape = readings && typeof readings === "object" ? shapeOf(readings.target) : undefined
+  if (readings && targetShape) {
+    // The shape asked for is not in the stored state; on a failed card the read that came back is no substitute.
+    if (!ok) return undefined
+    const received = `“${targetShape}”`
+    const history = Object.entries(readings)
+      .map(([k, v]) => {
+        const shape = shapeOf(v)
+        return shape ? `${k}: “${shape}”` : undefined
+      })
+      .filter((line): line is string => Boolean(line))
+    return {
+      expected: received,
+      received,
+      closing: `The library reports the shape we set: “${targetShape}”.`,
+      history,
+    }
+  }
+
+  // A mode reply: one answer, said in reader words.
+  const setReply =
+    typeof rec.setReply === "string" ? rec.setReply : typeof rec.modeReply === "string" ? rec.modeReply : undefined
+  if (setReply) {
+    const mode = modeReplyValue(setReply)
+    if (mode) {
+      if (!ok) return undefined
+      const reset = typeof rec.resetReply === "string" ? modeReplyValue(rec.resetReply) : undefined
+      const received =
+        reset && reset.value !== mode.value
+          ? `Mode ${mode.mode}: ${mode.value} after setting it, ${reset.value} after resetting it`
+          : `Mode ${mode.mode}: ${mode.value} after setting it`
+      const history: string[] = []
+      if (typeof rec.setMode === "boolean") history.push(`the library's mode read: ${rec.setMode ? "on" : "off"}`)
+      if (typeof rec.resetMode === "boolean") history.push(`after reset: ${rec.resetMode ? "on" : "off"}`)
+      if (reset) history.push(`reply after resetting: ${reset.value}`)
+      return {
+        expected: received,
+        received,
+        closing:
+          mode.value === "not recognized"
+            ? `The library did not recognize mode ${mode.mode}.`
+            : ok
+              ? `The library's reply says mode ${mode.mode} is ${mode.value}.`
+              : `The library's reply says mode ${mode.mode} is ${mode.value}, not what the test asked for.`,
+        history,
+      }
+    }
+  }
+
+  // One cell snapshot: the character and the style it carries.
+  if (typeof rec.char === "string") {
+    if (!ok) return undefined
+    const received = capitalizeFirst(describeLibraryCell(rec))
+    return {
+      expected: received,
+      received,
+      closing: ok
+        ? `The library stored the style on cell “${rec.char}”.`
+        : `The library did not store the style on cell “${rec.char}”.`,
+      history: [],
+    }
+  }
+
+  // One named reading: the sentence keeps its name and its value.
+  const named = Object.entries(rec).filter(
+    ([k, v]) =>
+      typeof v === "string" &&
+      v !== "" &&
+      !LIBRARY_BOOKKEEPING_KEY_RE.test(stateKeyWords(k)) &&
+      !/^(?:setup|evidence|control|baseline|seed|fixture|target|reason|raw|bytes)/i.test(k),
+  )
+  if (named.length === 1) {
+    if (!ok) return undefined
+    const [key, value] = named[0] as [string, string]
+    const label = capitalizeFirst(stateKeyWords(key))
+    const received = `${label}: “${value}”`
+    return {
+      expected: received,
+      received,
+      closing: ok
+        ? `The library stored the ${stateKeyWords(key)} it was asked for.`
+        : `The library did not store the ${stateKeyWords(key)} the test asked for.`,
+      history: [],
+    }
+  }
+
+  return undefined
+}
+
 /**
  * Build the complete Style 5 card model for any decided or undecided cell (#38269, card-style5-rule-0010.md).
  */
@@ -2941,7 +3360,7 @@ export function buildCardModel(input: {
       measured: false,
       steps: [],
       readouts: [],
-      closing: specific ? `${specific} Not a no.` : "",
+      closing: specific,
       truncated: false,
     }
   }
@@ -3051,7 +3470,7 @@ export function buildCardModel(input: {
       ?.map((a) => /\bcursor row=(\d+), col=(\d+)(\s*\(0-based\))?/.exec(a.expected))
       .find((m): m is RegExpExecArray => Boolean(m))
     const libTargetWords = libTarget
-      ? `Cursor at ${Number(libTarget[1]) + (libTarget[3] ? 1 : 0)};${Number(libTarget[2]) + (libTarget[3] ? 1 : 0)}`
+      ? `Cursor at row ${Number(libTarget[1]) + (libTarget[3] ? 1 : 0)}, column ${Number(libTarget[2]) + (libTarget[3] ? 1 : 0)}`
       : undefined
     const isLibCprFenceOnly =
       !featureTestsCursorPosition(featureId) &&
@@ -3062,8 +3481,12 @@ export function buildCardModel(input: {
         ? "No reply (answered only the cursor fence)"
         : "State recorded in parser buffer"
       : rawLibSummary
+    // The one function names the reads the verdict compared; when it cannot, the card says only that the library
+    // stored what the test expected, and the stored values stay in Details.
+    const deciding = libraryDecidingText(parserState, status === "supported", featureId)
     const expected: CardExpectedRow = {
       words:
+        deciding?.expected ??
         libTargetWords ??
         plainAssertionSentence(exchange?.assertions?.find((a) => a.expected)?.expected) ??
         expectedNonReplyWords({
@@ -3078,7 +3501,9 @@ export function buildCardModel(input: {
           sentCommands: declaredSequence ? [declaredSequence] : [],
         }),
     }
-    const received: CardReceivedRow = { words: capitalizeFirst(libSummary) }
+    const received: CardReceivedRow = {
+      words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
+    }
     const verdict = buildStyle5Verdict({
       status,
       featureId,
@@ -3096,7 +3521,7 @@ export function buildCardModel(input: {
     })
     const readout: CardReadoutRow = {
       label: "Library says",
-      text: libSummary,
+      text: deciding ? [deciding.received, ...deciding.history].join("; ") : libSummary,
       code: "",
       codeMuted: "read directly",
       mark: singleMark,
@@ -3109,7 +3534,11 @@ export function buildCardModel(input: {
       verdict,
       readouts: [readout],
       readout,
-      closing: verdict.text,
+      closing:
+        deciding?.closing ??
+        (status === "supported"
+          ? "The library stored what we expected."
+          : "The library did not store what the test expected."),
       truncated: codeTruncated,
     }
   }
@@ -3882,6 +4311,7 @@ export function buildCardModel(input: {
       : undefined
   const readouts: CardReadoutRow[] = []
   let received: CardReceivedRow
+  let pointerShapeRead: string | undefined
 
   if (isAppLog && logLine) {
     received = { words: logLine, isLog: true }
@@ -3911,6 +4341,13 @@ export function buildCardModel(input: {
         code: combined.code,
         ...(combined.fullCode ? { fullCode: combined.fullCode } : {}),
         words: combinedWords,
+      }
+      if (featureId === "device.decrpm") {
+        const answer = [...shownReplies]
+          .reverse()
+          .map((r) => modeReplyValue(r.raw))
+          .find((m) => m !== undefined)
+        if (answer) received = { ...received, words: answer.value }
       }
       const markAllowed =
         deciding.length > 0 ||
@@ -4003,13 +4440,9 @@ export function buildCardModel(input: {
           : "Clipboard did not hold the test text",
     }
   } else if (assertionType === "notification") {
-    received = {
-      words: cleanEv
-        ? capitalizeFirst(cleanEv)
-        : status === "supported"
-          ? "Notification arrived at desktop service"
-          : "No notification arrived",
-    }
+    // Rule 6: the text we sent is what the test wrote, never what the terminal did. "none" is the absence the
+    // failure rested on; a pass names the one notification the desktop service saw, and only that.
+    received = { words: status === "supported" ? "a notification arrived" : "none" }
   } else if (featureId === "extensions.osc2-title" || featureId === "extensions.osc7-cwd") {
     const label = featureId === "extensions.osc2-title" ? "Window title" : "Working folder"
     const unit = featureId === "extensions.osc2-title" ? "test titles" : "test paths"
@@ -4051,6 +4484,22 @@ export function buildCardModel(input: {
           : "Terminal did not apply the change",
     }
   }
+  // A pointer shape query is decided by the read taken after the shape was set, not by the first or restored read.
+  if (featureId === "extensions.osc22-pointer" && isReplyFamily && !screenGraded) {
+    const events = exchange?.events ?? []
+    for (let i = 0; i < events.length; i++) {
+      const write = events[i]
+      const set = write?.kind === "write" ? /^\x1b\]22;([^\x07\x1b]+)\x07$/.exec(write.sequence ?? "") : null
+      if (!set || set[1] === "0") continue
+      const read = events[i + 1]
+      const shape = read?.kind === "query" ? read.match?.[1] : undefined
+      if (shape === set[1]) {
+        const t = trimCode(formatControlBytes(read?.match?.[0] ?? ""))
+        received = { code: t.code, ...(t.fullCode ? { fullCode: t.fullCode } : {}), words: `“${shape}”` }
+        pointerShapeRead = shape
+      }
+    }
+  }
 
   let verdict = buildStyle5Verdict({
     status,
@@ -4070,6 +4519,26 @@ export function buildCardModel(input: {
   // Rule 9: never repeat Received word-for-word in Verdict
   if (verdict.text.trim().toLowerCase() === received.words.trim().toLowerCase()) {
     verdict = { tone: verdict.tone, text: status === "supported" ? "Matched expected" : "Did not match" }
+  }
+  // Rule 5 for a mode question: the closing line states the answer this run read, not the fact that it knows modes.
+  if (sawDecrqm && !isScreen && decrqmMode) {
+    const answer = [...replyParts]
+      .reverse()
+      .map((r) => modeReplyValue(r.raw))
+      .find((m) => m !== undefined)
+    if (answer) {
+      verdict = {
+        tone: verdict.tone,
+        text:
+          featureId === "device.decrpm"
+            ? `The terminal answered for mode ${answer.mode}.`
+            : `Mode ${answer.mode} is ${answer.value}.`,
+      }
+    }
+  }
+  // Rule 5 for a pointer query: the closing line states the shape this run read back.
+  if (pointerShapeRead) {
+    verdict = { tone: verdict.tone, text: `The terminal reports the shape we set: “${pointerShapeRead}”.` }
   }
 
   const readout = readouts[0]

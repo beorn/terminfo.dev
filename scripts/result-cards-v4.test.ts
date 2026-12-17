@@ -107,7 +107,7 @@ describe("crop-png — pure-TS PNG cropping strictly inside calibrated terminal 
 })
 
 describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#38269, card-style5-rule-0010.md)", () => {
-  it("formats DECRQM mouse card (passes: green): drops DA1 fence, Expected/Received reply bytes, 4-word verdict", () => {
+  it("formats DECRQM mouse card (passes: green): drops DA1 fence, Expected/Received reply bytes, one answered mode", () => {
     const model = buildCardModel({
       status: "supported",
       featureId: "input.mouse-any-event",
@@ -124,14 +124,14 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(model.measured).toBe(true)
     expect(model.steps).toEqual([{ num: 1, code: "ESC [ ?1003 $ p", words: "Ask: do you know mode 1003?" }])
     expect(model.expected).toEqual({
-      code: "ESC [ ?1003;1|2 $ y",
-      words: "“Yes, on” or “Yes, off”",
+      code: "ESC [ ?1003;… $ y",
+      words: "The terminal answers the mode question",
     })
     expect(model.received).toEqual({
       code: "ESC [ ?1003;2 $ y",
       words: "“Yes, it is off right now”",
     })
-    expect(model.verdict).toEqual({ tone: "ok", text: "Alacritty knows this mode" })
+    expect(model.verdict).toEqual({ tone: "ok", text: "Mode 1003 is off." })
     expect(validateMeasuredCard(model, "decrqm")).toEqual([])
   })
 
@@ -269,7 +269,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(libModel.received?.code).toBeUndefined()
     expect(libModel.received?.codeMuted).toBeUndefined()
     expect(libModel.received?.words).toContain("bold")
-    expect(libModel.verdict).toEqual({ tone: "ok", text: "Parser stored expected state" })
+    expect(libModel.verdict).toEqual({ tone: "ok", text: "The library stored what we expected." })
     expect(validateMeasuredCard(libModel, "lib")).toEqual([])
 
     // Headless library with CPR fence-only reply hides ESC [ 5;11 R fence on non-cursor probes
@@ -662,7 +662,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(untestable.measured).toBe(false)
     expect(untestable.expected).toBeUndefined()
     expect(untestable.verdict).toBeUndefined()
-    expect(untestable.closing).toBe("A screen flash lasts ~100 ms; our screenshots can’t catch it. Not a no.")
+    expect(untestable.closing).toBe("A screen flash lasts ~100 ms; our screenshots can’t catch it.")
     expect(validateUntestableCard(untestable, "osc555-untestable")).toEqual([])
 
     const untestableMissingReason = buildCardModel({
@@ -677,7 +677,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
           measured: false,
           steps: [],
           readouts: [],
-          closing: "Could not be tested automatically here. Not a no.",
+          closing: "Could not be tested automatically here.",
           truncated: false,
         },
         "untestable-generic",
@@ -1094,7 +1094,7 @@ it("explains an Untestable mode reply without grading the effect", () => {
     const observed = card(`\x1b[?2004;${state}$y`)
     expect(observed).toMatchObject({
       measured: false,
-      closing: "The terminal recognized mode 2004. This run could not verify its effect. Not a no.",
+      closing: "The terminal recognized mode 2004. This run could not verify its effect.",
     })
     expect(validateUntestableCard(observed, `alacritty-bracketed-paste-state-${state}`)).toEqual([])
   }
@@ -1498,15 +1498,176 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
       "modes.auto-wrap",
     ).card
-    expect(modeOnly.expected?.words).toBe("“Yes, on” or “Yes, off”")
+    expect(modeOnly.expected?.words).toBe("The reply says mode 7 is on")
     expect(modeOnly.received?.words).toBe("“Yes, it is on right now”")
     const cursor = cardFor(
       "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
       "modes.application-cursor",
     ).card
     expect(cursor.expected?.code).toBe("ESC O A")
-    expect(cursor.expected?.words).toBe("Arrow key sequence")
+    expect(cursor.expected?.words).toBe("Arrow up comes back as ESC O A")
     expect(cursor.received?.code).toBe("ESC O A")
+  })
+  describe("card text: the deciding value, in the same form on both sides (rules 1–6, 8, 9)", () => {
+    const LIB = "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json"
+    const APP = "probes-apps/alacritty-0.17.0-linux-4828c88a9bd250a9d8ed53793526662d.json"
+    const KITTY = "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json"
+    const LIBKITTY = "probes-libs/kitty-0.51.1-linux-8d72c0bb-cd42-44fa-bebf-723534c2baee.json"
+    const XTERM = "probes-apps/xterm-412-linux-3f767f8501c088b27a9dbb6ccdc04f42.json"
+
+    it("library: a restored cursor comes back to a 1-based row and column", () => {
+      const { card } = cardFor(LIB, "cursor.ansi-restore", "lib")
+      expect(card.expected?.words).toBe("Cursor at row 4, column 6")
+      expect(card.received?.words).toBe("Cursor at row 4, column 6")
+      expect(card.closing).toBe("The cursor came back to row 4, column 6.")
+    })
+
+    it("library: the read after the hide command decides, and nothing beyond the record is claimed", () => {
+      const { card } = cardFor(LIB, "cursor.hide", "lib")
+      expect(card.expected?.words).toBe("Cursor after the hide command: hidden")
+      expect(card.received?.words).toBe("Cursor after the hide command: hidden")
+      expect(card.closing).toBe("The cursor was hidden by the command.")
+    })
+
+    it("library: the title that came back decides, and both push pairs stay in Details", () => {
+      const { card } = cardFor(LIB, "device.xtwinops-22", "lib")
+      expect(card.expected?.words).toBe("Title after the pop: “pushed-title”")
+      expect(card.received?.words).toBe("Title after the pop: “pushed-title”")
+      expect(card.closing).toBe("The old title came back: “pushed-title”.")
+    })
+
+    it("library: two cells are named by letter and hex color, in the same unit", () => {
+      const { card } = cardFor(LIB, "sgr.bg.truecolor", "lib")
+      expect(card.expected?.words).toBe("Cell X: #00ff80; cell Y: #1161c9")
+      expect(card.received?.words).toBe("Cell X: #00ff80; cell Y: #1161c9")
+      expect(card.closing).toBe("Both cells got the background color we asked for.")
+    })
+
+    it("library: a pointer shape is named, not called a reported shape", () => {
+      const { card } = cardFor(LIBKITTY, "extensions.osc22-pointer", "lib")
+      expect(card.received?.words).toBe("“pointer”")
+      expect(card.closing).toBe("The library reports the shape we set: “pointer”.")
+    })
+
+    it("app: Ctrl+E is one byte, ENQ, on both sides", () => {
+      const { card } = cardFor(APP, "input.xtest-key")
+      expect(card.expected?.words).toBe("Ctrl+E arrives as one byte: ENQ (0x05)")
+      expect(card.received?.words).toBe("ENQ (0x05)")
+      expect(card.closing).toBe("Ctrl+E arrived as ENQ.")
+    })
+
+    it("app: the pointer query is decided by the read after the shape was set", () => {
+      const { card } = cardFor(KITTY, "extensions.osc22-pointer")
+      expect(card.expected?.words).toBe("The pointer shape reads back as “pointer”")
+      expect(card.received?.words).toBe("“pointer”")
+      expect(card.closing).toBe("The terminal reports the shape we set: “pointer”.")
+    })
+
+    it("app: what we sent is never under Received", () => {
+      const { card } = cardFor(XTERM, "extensions.notifications")
+      expect(card.expected?.words).toBe("A desktop notification arrives")
+      expect(card.received?.words).toBe("none")
+      expect(card.closing).toBe("No notification appeared.")
+    })
+
+    it("app: a mode question has one answer", () => {
+      const { card } = cardFor(KITTY, "device.decrpm")
+      expect(card.expected?.words).toBe("An answer for mode 7: on or off")
+      expect(card.received?.words).toBe("on")
+      expect(card.closing).toBe("The terminal answered for mode 7.")
+    })
+
+    it("app: the wheel's arrow key is named as the bytes that came", () => {
+      const { card } = cardFor(APP, "modes.alt-scroll-1007")
+      expect(card.expected?.words).toBe("Wheel up sends the arrow-up key")
+      expect(card.received?.words).toBe("Arrow up: ESC O A")
+      expect(card.closing).toBe("Turning the wheel up sent the arrow-up key.")
+    })
+
+    it("library: neither side says what the parser stored, nor names a test's own words", () => {
+      const { card } = cardFor(LIB, "device.xtwinops-22", "lib")
+      const text = `${card.expected?.words ?? ""} ${card.received?.words ?? ""} ${card.closing}`
+      expect(text).not.toMatch(/\b(parser|seed|target|comparison|slot|baseline|placement|control)\b/i)
+    })
+
+    it("library fail cards name what the test asked for, and the read that came back separately", () => {
+      const restore = cardFor(
+        "probes-libs/libvterm-0.3.3-linux-2d974adf-5345-4aa6-bafa-980953111cd2.json",
+        "cursor.ansi-restore",
+        "lib",
+      ).card
+      expect(restore.expected?.words).toBe("Cursor at row 4, column 6")
+      expect(restore.received?.words).toBe("Cursor at row 12, column 18")
+      expect(restore.closing).toBe("The cursor did not come back to row 4, column 6.")
+      const hide = cardFor(
+        "probes-libs/vt100-0.15.0-linux-8ffbe85b-30f8-43cc-a272-8f66c20c77b3.json",
+        "cursor.hide",
+        "lib",
+      ).card
+      expect(hide.expected?.words).toBe("Cursor after the hide command: hidden")
+      expect(hide.received?.words).toBe("Cursor after the hide command: visible")
+      expect(hide.closing).toBe("The cursor stayed visible.")
+      const title = cardFor(
+        "probes-libs/ghostty-0.4.0-linux-38e28a45-a422-4139-8360-247bd4b5b640.json",
+        "device.xtwinops-22",
+        "lib",
+      ).card
+      expect(title.expected?.words).toBe("Title after the pop: “pushed-title”")
+      expect(title.received?.words).toBe("Title after the pop: “new-title”")
+      expect(title.closing).toBe("The old title did not come back: “new-title”.")
+      const cells = cardFor(
+        "probes-libs/vt100-0.15.0-linux-8ffbe85b-30f8-43cc-a272-8f66c20c77b3.json",
+        "sgr.bg.truecolor",
+        "lib",
+      ).card
+      expect(cells.expected?.words).toBe("Cell X and cell Y get a background color")
+      expect(cells.received?.words).toBe("Cell X: no background color; cell Y: no background color")
+      expect(cells.closing).toBe("Neither cell got a background color.")
+    })
+
+    it("library branches with no nameable demand fall back instead of copying Received into Expected", () => {
+      const mode = cardFor(
+        "probes-libs/alacritty-0.26.0-linux-26f43180-a48a-4f02-bcbc-af5720ad28e4.json",
+        "modes.color-scheme-reporting",
+        "lib",
+      ).card
+      expect(mode.expected?.words).toBe("DECRPM mode 2031 set after DECSET")
+      expect(mode.received?.words).not.toBe(mode.expected?.words)
+      const cell = cardFor(
+        "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
+        "sgr.underline.double",
+        "lib",
+      ).card
+      expect(cell.expected?.words).toBe("The cell has double underline")
+      expect(cell.received?.words).toBe("Cell “X” has plain style")
+      const named = cardFor(
+        "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
+        "input.x10-mouse",
+        "lib",
+      ).card
+      expect(named.expected?.words).not.toBe(named.received?.words)
+    })
+
+    it("app unsupported cards say what came, never that the key or the wheel worked", () => {
+      const key = cardFor(
+        "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
+        "input.xtest-key",
+      ).card
+      expect(key.closing).toBe("The terminal sent SOH (0x01).")
+      const wheel = cardFor(
+        "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
+        "modes.alt-scroll-1007",
+      ).card
+      expect(wheel.expected?.code).toBe("ESC [ A")
+      expect(wheel.received?.words).toBe("Arrow up: ESC O A")
+      expect(wheel.closing).toBe("The wheel sent the arrow-up key as ESC O A, not ESC [ A.")
+      const mode = cardFor(
+        "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
+        "device.decrpm",
+      ).card
+      expect(mode.expected?.words).toBe("The terminal answers the mode question")
+      expect(mode.expected?.words).not.toBe(mode.received?.words)
+    })
   })
 })
 
