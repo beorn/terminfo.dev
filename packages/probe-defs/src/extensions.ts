@@ -11274,18 +11274,13 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
     "OSC 633 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
 }
 
-/**
- * The Termless 0.15.x WezTerm adapter: its audited sources and the addon bytes the rows were measured on.
- * Every gate that trusts the 0.15 adapter goes through here, so a WezTerm build we didn't produce cannot
- * reach a decided grade through the engine's own report (#45557, @dev/20's flipped osc666 row).
- */
+/** Every gate that trusts the Termless 0.15 WezTerm adapter goes through here. */
 function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): boolean {
   return (
     identity?.kind === "native" &&
     identity.engineVersion === "0.1.0-fork.5" &&
     identity.adapterVersion !== undefined &&
     adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
-    // The 0.15.1 adapter's addon; a rebuild or an npm copy is not what the rows measured.
     identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" &&
     auditedAdapterSources(identity, "wezterm0150")
   )

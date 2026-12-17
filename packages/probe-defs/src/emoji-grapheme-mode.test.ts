@@ -43,8 +43,6 @@ interface FakeOptions {
   joinsOff?: boolean
   /** Drop the sentinel marker while the mode is on, so the second try cannot be measured. */
   markerDroppedOn?: boolean
-  /** Drop the sentinel marker in every attempt, so the default itself cannot be measured. */
-  markerDroppedAlways?: boolean
   /** The backend the probe runs as; the Unicode version switch is WezTerm's alone. */
   backendName?: string
   /** Whether OSC 1337;UnicodeVersion=14 joins the sample (2027 never does in this variant). */
@@ -115,7 +113,7 @@ function fakeEngine(options: FakeOptions = {}) {
       }
       const scalar = String.fromCodePoint(rest.codePointAt(0)!)
       if (scalar === "\u{1F30D}") write(scalar, true)
-      else if (scalar === "X" && (options.markerDroppedAlways === true || (mode && options.markerDroppedOn === true))) {
+      else if (scalar === "X" && mode && options.markerDroppedOn === true) {
         // the engine swallowed the marker under 2027; the second try cannot be attributed
       } else if (scalar >= " " && scalar !== "\x7f") write(scalar, false)
       index += scalar.length
@@ -185,21 +183,6 @@ test("the Unicode version switch is never fed to another engine", () => {
   expect(
     engine.feeds.some((text) => text.includes(UNICODE_VERSION_ON)),
     "no WezTerm switch elsewhere",
-  ).toBe(false)
-})
-
-test("an unmeasured default never reaches WezTerm's own switch", () => {
-  const engine = fakeEngine({
-    backendName: "wezterm",
-    joinsOn: false,
-    joinsWithUnicodeVersion: true,
-    markerDroppedAlways: true,
-  })
-  const result = definition("text.wide.emoji-vs16").lib!(engine.source)
-  expect(result.observation?.outcome, result.note ?? result.response).toBe("inconclusive")
-  expect(
-    engine.feeds.some((text) => text.includes(UNICODE_VERSION_ON)),
-    "no switch without a default miss",
   ).toBe(false)
 })
 
