@@ -264,8 +264,11 @@ export function hasAuditedOscInterfaceAbsence(
         (identity.engineVersion === "1.1.0" &&
           identity.provenance.sourceCommit === "58deb5fb92503433c9da25047f9e7932b0ef1a2c" &&
           identity.provenance.lockSha256 === "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204" &&
-          identity.loadedBinary.sha256 === "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc" &&
-          auditedAdapterSources(identity, "ghosttyNativeVt110")))
+          ((identity.loadedBinary.sha256 === "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc" &&
+            auditedAdapterSources(identity, "ghosttyNativeVt110")) ||
+            // Termless 0.15.1 (c4d4e452, 235ff2ab) wires libghostty's unknown-sequence report, which names OSC numbers only.
+            (identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" &&
+              auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
   if (cohort === "host-effect-h4") {
@@ -1119,7 +1122,13 @@ function oscSimpleQueryProbe(
     applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
   })
   const retainEffectGap = (ctx: LibProbeSource, result: ProbeCallbackResult) => {
-    if (!unmeasuredEffect || !isFencedSilence(result.observation)) return result
+    // Ghostty 1.1.0's adapter captures a silent OSC 5 as zero reply bytes, not a fenced silence.
+    const zeroReplySilence =
+      ctx.runtimeIdentity?.kind === "native" &&
+      ctx.runtimeIdentity.engineVersion === "1.1.0" &&
+      hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2") &&
+      (result.response ?? "") === ""
+    if (!unmeasuredEffect || (!isFencedSilence(result.observation) && !zeroReplySilence)) return result
     const state = { raw: result.response, replyNote: result.note }
     if (unhandledOscCode !== undefined) {
       const reported = unhandledSequenceVerdict(
@@ -3279,6 +3288,7 @@ export function unhandledOscReportResult(
   ctx: LibProbeSource,
   sequence: string,
   result: ProbeCallbackResult,
+  preFed?: readonly UnhandledSequence[],
 ): ProbeCallbackResult {
   if (reportsDecidedOutcome(result)) return result
   const code = /^\x1b\](\d+)/.exec(sequence)?.[1]
@@ -3305,6 +3315,7 @@ export function unhandledOscReportResult(
           }
         },
       },
+      preFed,
     ) ?? result
   )
 }
@@ -3316,7 +3327,18 @@ function promptMarkResult(
   noObservable: string,
   sourceReview?: { probeId: string; selector: number | "133;D"; markType?: "prompt" | "command" | "output" },
 ): ProbeCallbackResult {
-  return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview))
+  const before = reportBeforeTarget(ctx)
+  return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
+}
+
+// WezTerm and kitty rebuild the report from the whole log on each read, so a row's own body feeds its target first.
+function reportBeforeTarget(ctx: LibProbeSource): readonly UnhandledSequence[] | undefined {
+  if ((ctx.backendName !== "wezterm" && ctx.backendName !== "kitty") || !ctx.getUnhandledSequences) return undefined
+  try {
+    return ctx.getUnhandledSequences()
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -11168,6 +11190,31 @@ const KITTY_D2_NEGATIVES: Readonly<
   "modes.decsscls": { feed: "\x1b[9 p", code: { kind: "csi", code: " p" } },
 }
 
+const KITTY_015_LOG_ROWS: ReadonlySet<string> = new Set([
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc440-audio",
+])
+
+const KITTY_015_LOG_UNREAD = "The library logs this as unhandled; our adapter doesn't read that message yet."
+
+// Kitty 0.51.1 words OSC 13-18 rejections with prose after the code list.
+function kittyUnreadReportResult(
+  ctx: LibProbeSource,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+  id: string,
+): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "kitty" || !KITTY_015_LOG_ROWS.has(id)) return undefined
+  if (!auditedAdapterSources(ctx.runtimeIdentity, "kitty0151")) return undefined
+  const result = lib(ctx)
+  if (reportsDecidedOutcome(result)) return result
+  return notTestedResult(KITTY_015_LOG_UNREAD, {
+    backend: ctx.backendName,
+    featureId: id,
+    runtimeIdentity: evidenceRuntimeIdentity(ctx.runtimeIdentity),
+  })
+}
+
 const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
   "extensions.osc113-reset-pointer-fg":
     "OSC 113 has a recognized empty handler arm; pointer foreground is absent from the public palette, there is no query reply, and PaletteChanged carries no value",
@@ -11375,6 +11422,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
     lib(ctx) {
       const handoff = appJobHandoff(ctx, definition.id, lib)
       if (handoff) return handoff
+      const kittyUnread = kittyUnreadReportResult(ctx, lib, definition.id)
+      if (kittyUnread) return kittyUnread
       if ((ctx.backendName === "vt100" || ctx.backendName === "vt220") && decClipboard) {
         return unhandledOscReportResult(ctx, "\x1b]52;c;dGVybWluZm8=\x07", lib(ctx))
       }
@@ -11452,15 +11501,16 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (
         ghosttyVt110 &&
         (definition.id === "extensions.osc-633-vscode" || definition.id === "extensions.osc633-e") &&
-        hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2") &&
-        typeof ctx.getUnhandledSequences !== "function"
+        hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2")
       ) {
         const result = lib(ctx)
         if (reportsDecidedOutcome(result)) return result
         return {
           ...result,
           ...notTestedResult(
-            "Open: libghostty-vt 1.1.0 can report OSC 633 through its unknown-sequence callback. This adapter leaves that capture disabled.",
+            typeof ctx.getUnhandledSequences === "function"
+              ? "Open: libghostty-vt 1.1.0 can report OSC 633, but only as a number: this adapter has no reader for the mark it carries."
+              : "Open: libghostty-vt 1.1.0 can report OSC 633 through its unknown-sequence callback. This adapter leaves that capture disabled.",
             { featureId: definition.id, ...(result.response !== undefined && { body: result.response }) },
           ),
         }
@@ -11496,6 +11546,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           }
           return entry.replaceAll("Ghostty 1.3.1", "Ghostty 1.4.0")
         },
+        // The 1.1.0 unknown-sequence report carries OSC numbers only; none of the declared rows' codes is one.
+        ghosttyVt110 ? { genericReportIsObservable: false } : {},
       )
       if (ghosttyNativeDeclared) return ghosttyNativeDeclared
       const alacrittyUnread = alacrittyUnreadReportResult(ctx, lib, definition.id)
@@ -11607,9 +11659,10 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (vtermDeclared) return vtermDeclared
       const weztermFeed = ctx.backendName === "wezterm" ? WEZTERM_D2_TARGETS[definition.id] : undefined
       if (weztermFeed !== undefined && weztermReportsUnhandled(ctx)) {
+        const before = reportBeforeTarget(ctx)
         const result = lib(ctx)
         if (reportsDecidedOutcome(result)) return result
-        return unhandledOscReportResult(ctx, weztermFeed, result)
+        return unhandledOscReportResult(ctx, weztermFeed, result, before)
       }
       if (WEZTERM_015_LOG_ROWS.has(definition.id) && wezterm015Adapter(ctx)) {
         const result = lib(ctx)
@@ -11685,6 +11738,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
                   ? kittyTarget
                   : undefined
       if (!target) return lib(ctx)
+      const before = reportBeforeTarget(ctx)
       const result = lib(ctx)
       if (reportsDecidedOutcome(result)) return result
       const cursor = ctx.getCursor()
@@ -11713,6 +11767,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
                 }),
               }
             : undefined,
+          before,
         ) ?? result
       )
     },

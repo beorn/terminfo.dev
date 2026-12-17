@@ -80,6 +80,11 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
     "packages/ghostty-native/src/backend.ts": "3cf300e48453e1c9b501b5778fda2f25a31846d2",
   },
+  // Termless 0.15.1 (c4d4e452, 235ff2ab): backend.ts wires libghostty-vt's unknown-sequence report; index.ts unchanged.
+  ghosttyNativeVt110R0151: {
+    "packages/ghostty-native/src/index.ts": "35c9e35a5d60625ce1135b65ff38ae9278495a18",
+    "packages/ghostty-native/src/backend.ts": "0a9cad4948474be7720c15bb8b1e6fce35eeaeec",
+  },
   kittyH4: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "4cfc0a1707e4c92211c501cd27d8e1944ebe66db",
@@ -135,6 +140,16 @@ export const ADAPTER_SOURCE_AUDITS = {
   kitty0511: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "e00e156284a10096634cf86a8fea3aceefdae05d",
+    "packages/kitty/build/bridge.py": "94e5f97e5933625355b5c988721027f684f9f204",
+    "packages/kitty/build/layout.c": "f58c0e943ad60daf20d54360184e039e16ff3826",
+    "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
+    "packages/kitty/build/native-mode-layout.receipt.json": "879e8c8d67f03be52055baa9eb7204d3eaf820e8",
+  },
+  // Termless 0.15.1 (c4d4e452): packages/kitty/src/diagnostics.ts is new and backend.ts moves to 7b0d08f9.
+  kitty0151: {
+    "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
+    "packages/kitty/src/backend.ts": "7b0d08f9d6e8e71c02d36429156015bac262eb99",
+    "packages/kitty/src/diagnostics.ts": "d1c49d63e55be0f1b73bd88c0b05bf110c6c4fe0",
     "packages/kitty/build/bridge.py": "94e5f97e5933625355b5c988721027f684f9f204",
     "packages/kitty/build/layout.c": "f58c0e943ad60daf20d54360184e039e16ff3826",
     "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
@@ -416,7 +431,7 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
     identity.engineVersion === "0.51.1" &&
     identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862"
   ) {
-    return auditedAdapterSources(identity, "kitty0511")
+    return auditedAdapterSources(identity, "kitty0511") || auditedAdapterSources(identity, "kitty0151")
   }
   return false
 }
@@ -827,11 +842,7 @@ export function parserStateResult(
 /** The one reason text a library's own unhandled report may print (@cto 2026-11-05 07:25 appendix, condition 6). */
 export const UNHANDLED_SEQUENCE_REASON = "library reported this sequence as unhandled"
 
-/**
- * A report reader that throws decides nothing. Kitty 0.51.1 rebuilds its report from the whole diagnostic log on
- * each read and throws on a wording it can't read, so from that entry on every read throws; the row grades To do
- * naming the report rather than crash.
- */
+/** The To do sentence when the library's unhandled-sequence report throws instead of answering. */
 export const UNHANDLED_REPORT_THROWS =
   "To do: the library's unhandled-sequence report threw instead of answering, so no control in this run could read it."
 
@@ -890,6 +901,7 @@ export function unhandledSequenceVerdict(
     /** Called only when the primary control's own entry proves the engine handles none of this path. */
     readonly arm: () => { readonly feed: string; readonly applied: () => boolean; readonly cleanup?: string }
   },
+  preFed?: readonly UnhandledSequence[],
 ): ProbeCallbackResult | undefined {
   const codes = target.code !== undefined ? [target.code] : target.codes
   const first = codes[0]
@@ -910,6 +922,43 @@ export function unhandledSequenceVerdict(
   const reportFailedResult = () => notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: reportError })
   const feedCleanup = (cleanup: string | undefined) => {
     if (cleanup !== undefined) ctx.feed(cleanup)
+  }
+  const label = codes
+    .map((code) => `${code.kind === "osc" ? "OSC" : code.code.endsWith("m") ? "SGR" : "CSI"} ${code.code}`)
+    .join(", ")
+  const graded = (added: readonly UnhandledSequence[], controlFeed: string): ProbeCallbackResult | undefined => {
+    const matches =
+      target.code !== undefined
+        ? added.length > 0 && added.every((actual) => actual.kind === first.kind && actual.code === first.code)
+        : added.length === codes.length &&
+          codes.every((code, index) => {
+            const actual = added[index]
+            return actual !== undefined && actual.kind === code.kind && actual.code === code.code
+          })
+    if (!matches) return undefined
+    return parserStateResult(
+      false,
+      `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
+      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
+      UNHANDLED_SEQUENCE_REASON,
+    )
+  }
+  if (preFed !== undefined) {
+    const afterBody = readReport()
+    if (reportFailed) return reportFailedResult()
+    let targetRead = afterBody
+    if (targetRead.length === preFed.length) {
+      ctx.feed(target.feed)
+      targetRead = readReport()
+      if (reportFailed) return reportFailedResult()
+    }
+    ctx.feed(control.feed)
+    const afterControl = readReport()
+    const controlApplied = control.applied()
+    feedCleanup(control.cleanup)
+    if (reportFailed) return reportFailedResult()
+    if (afterControl.length !== targetRead.length || !controlApplied) return undefined
+    return graded(targetRead.slice(preFed.length), control.feed)
   }
   const before = readReport()
   if (reportFailed) return reportFailedResult()
@@ -956,25 +1005,7 @@ export function unhandledSequenceVerdict(
     }
   })()
   if (reportFailed) return reportFailedResult()
-  const added = afterTarget.slice(qualifying.baseline.length)
-  const matches =
-    target.code !== undefined
-      ? added.length > 0 && added.every((actual) => actual.kind === first.kind && actual.code === first.code)
-      : added.length === codes.length &&
-        codes.every((code, index) => {
-          const actual = added[index]
-          return actual !== undefined && actual.kind === code.kind && actual.code === code.code
-        })
-  if (!matches) return undefined
-  const label = codes
-    .map((code) => `${code.kind === "osc" ? "OSC" : code.code.endsWith("m") ? "SGR" : "CSI"} ${code.code}`)
-    .join(", ")
-  return parserStateResult(
-    false,
-    `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-    { evidence, unhandled: { control: qualifying.feed, target: target.code ?? target.codes, added } },
-    UNHANDLED_SEQUENCE_REASON,
-  )
+  return graded(afterTarget.slice(qualifying.baseline.length), qualifying.feed)
 }
 
 /**

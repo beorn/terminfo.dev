@@ -678,7 +678,7 @@ describe("H-4 exact host-effect declarations", () => {
   })
 
   test.each(["extensions.osc-633-vscode", "extensions.osc633-e"])(
-    "native Ghostty VT 1.1.0 %s needs the unwired unknown-sequence report",
+    "native Ghostty VT 1.1.0 %s stays To do on the unknown-sequence report",
     (id) => {
       const sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
       const runtimeIdentity: HeadlessRuntimeIdentity = {
@@ -707,7 +707,11 @@ describe("H-4 exact host-effect declarations", () => {
         reason: expect.stringContaining("unknown-sequence callback"),
       })
       expect(result.response).toContain("retained OSC evidence")
-      expect(wrapped.lib!({ ...source, getUnhandledSequences: () => [] })).toBe(prior)
+      const withReport = wrapped.lib!({ ...source, getUnhandledSequences: () => [] })
+      expect(fold(id, withReport)).toMatchObject({
+        status: "probe-todo",
+        reason: expect.stringContaining("no reader for the mark"),
+      })
     },
   )
 

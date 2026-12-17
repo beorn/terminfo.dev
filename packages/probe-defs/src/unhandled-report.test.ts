@@ -20,9 +20,36 @@ import { sgrProbes } from "./sgr.ts"
 import { ALL_PROBES, isDeclaredUntestable } from "./index.ts"
 import { inertLibProbeSource, replayTermProbeSource } from "./testing/group-harness.ts"
 import type { HeadlessRuntimeIdentity, LibProbeSource, UnhandledSequence } from "./types.ts"
-import { parserStateResult, recordExecutedProbe } from "./helpers.ts"
+import { parserStateResult, recordExecutedProbe, unhandledSequenceVerdict } from "./helpers.ts"
 
 const REASON = "library reported this sequence as unhandled"
+
+// WezTerm and kitty rebuild the report from the whole log on each read, so the baseline must be read before the feed.
+test("a target fed by the row's own body is graded from the report read before it", () => {
+  const report: UnhandledSequence[] = []
+  let title = ""
+  const source: LibProbeSource = {
+    ...inertLibProbeSource(),
+    backendName: "wezterm",
+    getUnhandledSequences: () => report.slice(),
+    getTitle: () => title,
+    feed: (text) => {
+      const control = /\x1b\]2;([^\x07]*)\x07/.exec(text)
+      if (control) title = control[1] ?? ""
+      if (text.startsWith("\x1b]633;") && !report.some((entry) => entry.kind === "osc" && entry.code === "633")) {
+        report.push({ kind: "osc", code: "633" })
+      }
+    },
+  }
+  const target = { feed: "\x1b]633;A\x07", code: { kind: "osc" as const, code: "633" } }
+  const control = { feed: "\x1b]2;pre-fed control\x07", applied: () => title === "pre-fed control" }
+  const before = source.getUnhandledSequences!()
+  source.feed(target.feed)
+  const graded = unhandledSequenceVerdict(source, target, control, {}, undefined, before)
+  expect(graded?.observation?.outcome).toBe("unsupported")
+  expect(JSON.stringify(graded)).toContain(REASON)
+  expect(unhandledSequenceVerdict(source, target, control, {})).toBeUndefined()
+})
 
 // A report or declaration cannot replace a deciding callback supplied by the registry.
 test.each([
