@@ -309,10 +309,16 @@ beforeEach(() => {
   )
   vi.mocked(spawn).mockReturnValue({ unref: vi.fn() } as unknown as ReturnType<typeof spawn>)
   // Cursor's launch reads its installed bundle to prove its pinned launch quirks are still honoured.
-  const shippedCursorBundle = CURSOR_BUNDLE_PINS.map((pin) => pin.substring).join(";")
-  vi.mocked(readFileSync).mockImplementation((path) =>
-    String(path).startsWith("/Applications/Cursor.app/Contents/Resources/") ? shippedCursorBundle : "/dev/ttys009\n",
-  )
+  const shippedCursorVersion = "Cursor 3.32.4"
+  const shippedCursorBundle = CURSOR_BUNDLE_PINS.map((pin) =>
+    "byVersion" in pin ? pin.byVersion[shippedCursorVersion] : pin.substring,
+  ).join(";")
+  vi.mocked(readFileSync).mockImplementation((path) => {
+    const p = String(path)
+    if (p === "/Applications/Cursor.app/Contents/Info.plist")
+      return "<key>CFBundleShortVersionString</key><string>3.32.4</string>"
+    return p.startsWith("/Applications/Cursor.app/Contents/Resources/") ? shippedCursorBundle : "/dev/ttys009\n"
+  })
 })
 
 // The hosted caller needs recipe preparation without the local daemon. Existing handleApp
@@ -376,7 +382,9 @@ test("WezTerm preparation hands the collector its one declared non-default setti
   const version = "20240203-110809-5046fc22"
   vi.mocked(execFileSync).mockReturnValueOnce(`wezterm ${version}\n`)
   vi.mocked(readFileSync).mockImplementation(((path: string) =>
-    path === "/private/run/wezterm-private-run.lua" ? "return { enable_kitty_keyboard = true }\n" : "/dev/ttys009\n") as never)
+    path === "/private/run/wezterm-private-run.lua"
+      ? "return { enable_kitty_keyboard = true }\n"
+      : "/dev/ttys009\n") as never)
   try {
     const prepared = prepareCliLaunch("wezterm", {
       id: "private-run",
@@ -399,7 +407,11 @@ test("WezTerm preparation hands the collector its one declared non-default setti
 
 test("an app without a declared setting hands the collector none", () => {
   vi.mocked(execFileSync).mockReturnValueOnce("alacritty 0.17.0\n")
-  const prepared = prepareCliLaunch("alacritty", { id: "private-run", directory: "/private/run", scriptPath: "/private/run/serve.sh" })
+  const prepared = prepareCliLaunch("alacritty", {
+    id: "private-run",
+    directory: "/private/run",
+    scriptPath: "/private/run/serve.sh",
+  })
   expect(prepared.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
 })
 
@@ -415,7 +427,9 @@ test("the Linux launcher generates the WezTerm setting from the one declaration"
   expect(linux).toContain("packages/admin/src/non-default-settings.json")
   expect(linux).not.toMatch(new RegExp(`${setting.setting}\\s*=\\s*${setting.value}`))
   // The exact jq program the launcher runs gives the app def's config line.
-  const linuxLine = realExec("jq", ["-r", ".wezterm | \"return { \\(.setting) = \\(.value) }\"", declaration], { encoding: "utf8" })
+  const linuxLine = realExec("jq", ["-r", '.wezterm | "return { \\(.setting) = \\(.value) }"', declaration], {
+    encoding: "utf8",
+  })
   expect(linux).toContain(`jq -r '"return { \\(.setting) = \\(.value) }"'`)
   expect(linuxLine).toBe(weztermConfigText(setting))
 })
@@ -431,7 +445,7 @@ test("the macOS CI step generates the WezTerm --config from the one declaration"
   expect(workflow).toContain("packages/admin/src/non-default-settings.json")
   expect(workflow).not.toMatch(new RegExp(`${setting.setting}\\s*=\\s*${setting.value}`))
   // The exact jq program the step runs gives the app def's setting=value.
-  const ciArg = realExec("jq", ["-r", ".wezterm | \"\\(.setting)=\\(.value)\"", declaration], { encoding: "utf8" }).trim()
+  const ciArg = realExec("jq", ["-r", '.wezterm | "\\(.setting)=\\(.value)"', declaration], { encoding: "utf8" }).trim()
   expect(workflow).toContain(`jq -r '"\\(.setting)=\\(.value)"'`)
   expect(ciArg).toBe(`${setting.setting}=${setting.value}`)
 })
