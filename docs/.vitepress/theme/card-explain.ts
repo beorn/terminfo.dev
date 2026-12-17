@@ -120,6 +120,8 @@ export interface ExchangeInput {
   readonly events?: readonly TraceEvent[]
   /** The trace cell's assertions: what the probe graded, used for the value Expected names (#38777). */
   readonly assertions?: readonly TraceAssertion[]
+  /** The reply the status was decided from, when the stored assertion names it. */
+  readonly decidingReply?: string
 }
 
 const MAX_CODE_CHARS = 40
@@ -370,7 +372,7 @@ function isCollectorScaffoldingWrite(raw: string): boolean {
   return false
 }
 
-export function splitRawCommands(raw: string): Array<{ raw: string; isText: boolean }> {
+export function splitRawCommands(raw: string, replies = false): Array<{ raw: string; isText: boolean }> {
   const normalized = raw.replace(/\\x1b/gi, "\x1b")
   const out: Array<{ raw: string; isText: boolean }> = []
   let i = 0
@@ -379,6 +381,13 @@ export function splitRawCommands(raw: string): Array<{ raw: string; isText: bool
     if (ch === 0x1b) {
       const next = normalized[i + 1]
       if (next === "[") {
+        // An X10 mouse report is CSI M followed by three bytes, not a CSI command with M as its final byte.
+        const x10 = normalized.slice(i + 3, i + 6)
+        if (replies && normalized[i + 2] === "M" && x10.length === 3 && /^[\x20-\x7e]{3}$/.test(x10)) {
+          out.push({ raw: normalized.slice(i, i + 6), isText: false })
+          i += 6
+          continue
+        }
         const m = /^\x1b\[[?>=<]?[0-9:;]*[ -/]*[@-~]/.exec(normalized.slice(i))
         if (m) {
           out.push({ raw: m[0], isText: false })
@@ -585,6 +594,15 @@ function featureTestsCursorPosition(featureId?: string): boolean {
 function isSaveRestoreFeature(featureId?: string): boolean {
   return featureId === "cursor.save-restore" || featureId === "cursor.ansi-save" || featureId === "cursor.ansi-restore"
 }
+
+/**
+ * Reply-typed features whose verdict rests on a picture comparison, not on the replies: the probe's own criterion
+ * compares frames, and the replies only acknowledge the command. Named one by one so a row is added deliberately.
+ */
+const SCREEN_GRADED_REPLY_FEATURES: ReadonlySet<string> = new Set([
+  "extensions.kitty-graphics.unicode-placeholders",
+  "extensions.kitty-graphics.animation",
+])
 
 function isDa1Feature(featureId?: string): boolean {
   return featureId === "device.da1" || featureId === "device.primary-da" || featureId === "extensions.sixel-da1"
@@ -876,6 +894,14 @@ export function explainSentCommand(
 }
 
 /** Decode one reply command into plain words (never empty; falls back to family name). */
+function describeMouseReport(button: number, column: number, row: number): string {
+  const where = `at ${column};${row}`
+  if (button & 64) return `mouse wheel ${["up", "down", "left", "right"][button & 3] ?? "event"} ${where}`
+  const held = ["left", "middle", "right"][button & 3] ?? "left"
+  if (button & 32) return `mouse moved with the ${held} button held ${where}`
+  return `mouse ${(button & 3) === 3 ? "release" : `${held} press`} ${where}`
+}
+
 export function explainReplyCommand(raw: string): { words: string; fallback: boolean } {
   const decrpm = DEC_MODE_REPORT.exec(raw)
   if (decrpm) {
@@ -924,12 +950,16 @@ export function explainReplyCommand(raw: string): { words: string; fallback: boo
   if (/^\x1b\[\?2;\d+S$/.test(raw)) return { words: "Sixel geometry status", fallback: false }
   const sgrMouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(raw)
   if (sgrMouse) {
+    const pressed = sgrMouse[4] === "M" ? Number(sgrMouse[1]) : (Number(sgrMouse[1]) & ~3) | 3
     return {
-      words: `mouse ${sgrMouse[4] === "M" ? "press" : "release"} at ${sgrMouse[2]};${sgrMouse[3]}`,
+      words: describeMouseReport(pressed, Number(sgrMouse[2]), Number(sgrMouse[3])),
       fallback: false,
     }
   }
-  if (/^\x1b\[M[\s\S]{3}$/.test(raw)) return { words: "X10 mouse event", fallback: false }
+  if (/^\x1b\[M[\s\S]{3}$/.test(raw)) {
+    const [button, column, row] = [...raw.slice(3)].map((ch) => ch.charCodeAt(0) - 32) as [number, number, number]
+    return { words: describeMouseReport(button, column, row), fallback: false }
+  }
   if (/^\x1b\[[ABCD]$/.test(raw)) return { words: "arrow key sequence", fallback: false }
   if (/^\x1b_G[\s\S]*?;OK\x1b\\$/.test(raw)) return { words: "“OK”", fallback: false }
   if (/^\x1b\](?:4|5|10|11|12|13|14|15|16|17|18|19|21);/.test(raw)) {
@@ -1032,6 +1062,31 @@ function stateKeyWords(key: string): string {
   return STATE_KEY_RENAMES.reduce((w, [re, to]) => w.replace(re, to), words)
 }
 
+/**
+ * A measured cell run as text. Blank cells at either end are the row's margin and stay trimmed; a blank cell between
+ * glyphs shows as the space the terminal drew, so a change at a blank cell stays visible rather than reading as a
+ * glyph of its own.
+ */
+function describeCellRun(cells: readonly string[]): string {
+  // A cleared cell is stored as no text; margin cells at either end are trimmed whether they are empty or a space.
+  const margin = (cell: string): boolean => cell === "" || cell === " "
+  let start = 0
+  while (start < cells.length && margin(cells[start]!)) start++
+  let end = cells.length
+  while (end > start && margin(cells[end - 1]!)) end--
+  return cells
+    .slice(start, end)
+    .map((c) => (c === "" ? " " : c))
+    .join("")
+}
+
+/** A stored grid of text cells (one string per cell), or undefined for any other shape. */
+function cellRows(value: unknown): string[][] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined
+  if (!value.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === "string"))) return undefined
+  return value as string[][]
+}
+
 /** One parser-state value in a few words: a cell's style, a cursor position, the text of a row, bytes, yes / no. */
 function describeLibraryValue(value: unknown, depth = 0): string | undefined {
   if (value === null || value === undefined) return undefined
@@ -1049,13 +1104,19 @@ function describeLibraryValue(value: unknown, depth = 0): string | undefined {
     // A grid of rows: the first row's text, or its first cell when the rows hold cell records.
     const firstRow: unknown = Array.isArray(value[0]) ? value[0] : undefined
     if (Array.isArray(firstRow)) {
-      if (firstRow.every((c) => typeof c === "string")) return `“${clipWords(firstRow.join("").trimEnd(), 32)}”`
+      if (firstRow.every((c) => typeof c === "string")) {
+        const run = describeCellRun(firstRow)
+        return run ? `“${clipWords(run, 32)}”` : "the row is empty"
+      }
       const cell: unknown = (firstRow as unknown[]).find(
         (c) => Boolean(c) && typeof c === "object" && typeof (c as { char?: unknown }).char === "string",
       )
       return cell ? describeLibraryCell(cell as Record<string, unknown>) : undefined
     }
-    if (value.every((v) => typeof v === "string")) return `“${clipWords((value as string[]).join("").trimEnd(), 32)}”`
+    if (value.every((v) => typeof v === "string")) {
+      const run = describeCellRun(value as string[])
+      return run ? `“${clipWords(run, 32)}”` : "the row is empty"
+    }
     const first = describeLibraryValue(value[0], depth)
     return first ? (value.length > 1 ? `${first} (+${value.length - 1} more)` : first) : undefined
   }
@@ -1130,9 +1191,30 @@ export function summarizeLibraryState(
     }
     if (Object.keys(rec).length === 0) return "the library state was empty"
     if ("before" in rec && "after" in rec) {
+      // "Unchanged" is a statement about the state, not about how its text renders: a blank cell that appeared or a
+      // row that moved is a change even when the visible glyphs read the same.
+      if (JSON.stringify(rec.before) === JSON.stringify(rec.after)) {
+        const same = describeLibraryValue(rec.before, 1)
+        return same ? `unchanged: ${same}` : "unchanged"
+      }
+      const rowsBefore = cellRows(rec.before)
+      const rowsAfter = cellRows(rec.after)
       const before = describeLibraryValue(rec.before, 1)
       const after = describeLibraryValue(rec.after, 1)
-      if (before && after) return before === after ? `unchanged: ${after}` : `before ${before}, after ${after}`
+      // When the first row reads the same either side but the states differ, the change is elsewhere in the grid:
+      // name the row that moved (or the row count) instead of printing two identical first rows.
+      if (rowsBefore && rowsAfter && before === after) {
+        if (rowsBefore.length !== rowsAfter.length) {
+          return `before ${rowsBefore.length} rows, after ${rowsAfter.length} rows`
+        }
+        const moved = rowsBefore.findIndex((row, index) => row.join("\u0000") !== rowsAfter[index]!.join("\u0000"))
+        if (moved >= 0) {
+          const was = clipWords(describeCellRun(rowsBefore[moved]!), 32)
+          const now = clipWords(describeCellRun(rowsAfter[moved]!), 32)
+          return `row ${moved + 1} was ${was ? `“${was}”` : "empty"}, now ${now ? `“${now}”` : "empty"}`
+        }
+      }
+      if (before && after) return `before ${before}, after ${after}`
     }
     const described = describeLibraryValue(rec)
     if (described) return `Library state: ${clipWords(described, 100)}`
@@ -2283,14 +2365,17 @@ function buildInputBytesModel(opts: {
     if (ev?.kind === "query" && ev.sequence === "") lastInputReadIdx = i
   }
 
-  // Pick the decisive target input read (first empty-sequence query after enabling the tested mode).
+  // Pick the decisive target input read: the first empty-sequence read after enabling the tested mode that
+  // actually got bytes. A read that came back empty is the probe looking again (or the teardown check), never the
+  // delivery the verdict rests on.
   let targetEvent: { kind: "query"; sequence: string; match?: string[] | null; reason?: string } | undefined
   if (enableIdx >= 0) {
     for (let i = enableIdx + 1; i < events.length; i++) {
       const ev = events[i]
       if (!ev || ev.kind !== "query" || ev.sequence !== "") continue
-      // Skip a plain-"a" delivery control right after enable if another read follows (e.g., modify-other-keys).
       const m0 = ev.match?.[0]
+      if (typeof m0 !== "string" || m0.length === 0) continue
+      // Skip a plain-"a" delivery control right after enable if another read follows (e.g., modify-other-keys).
       if (m0 === "a" && events.slice(i + 1).some((later) => later.kind === "query" && later.sequence === "")) {
         continue
       }
@@ -2326,7 +2411,7 @@ function buildInputBytesModel(opts: {
       const trimmed = trimCode(formatControlBytes(mainCmd.raw))
       let words = explainSentCommand(mainCmd.raw, false, false).words
       if (typeof ev.match?.[0] === "string" && ev.match[0].length > 0) {
-        const replyPart = splitRawCommands(ev.match[0]).find((p) => !isDa1Reply(p.raw))
+        const replyPart = splitRawCommands(ev.match[0], true).find((p) => !isDa1Reply(p.raw))
         if (replyPart) {
           const replyWords = replyPart.isText ? `“${replyPart.raw}”` : explainReplyCommand(replyPart.raw).words
           words = `${words} → ${replyWords}`
@@ -2414,8 +2499,15 @@ function buildInputBytesModel(opts: {
   })
 
   // Clean trailing plain-"a" delivery control from combined escape replies (e.g. "\x1b[<0;31;11M\x1b[<0;31;11ma").
+  // A typed reply (plain text, a pasted nonce) is never the read a control-mode card compares; those cards keep the
+  // delivery the probe's input read returned.
+  const decidingRaw =
+    typeof exchange?.decidingReply === "string" && exchange.decidingReply.startsWith("\x1b")
+      ? exchange.decidingReply
+      : undefined
   let rawReply =
-    typeof targetEvent?.match?.[0] === "string" && targetEvent.match[0].length > 0 ? targetEvent.match[0] : undefined
+    decidingRaw ??
+    (typeof targetEvent?.match?.[0] === "string" && targetEvent.match[0].length > 0 ? targetEvent.match[0] : undefined)
   if (rawReply && rawReply.startsWith("\x1b") && rawReply.endsWith("a") && !rawReply.endsWith("\x1b[a")) {
     rawReply = rawReply.slice(0, -1)
   }
@@ -2493,10 +2585,28 @@ function buildInputBytesModel(opts: {
     }
     customVerdict = ok ? "Sent modified key sequence" : "Sent plain key instead"
   } else {
-    // Pick the first control reply token if multiple events concatenated (e.g. press + release).
-    const parts = splitRawCommands(rawReply).filter((p) => !isDa1Reply(p.raw))
+    // Pick the first control reply token if multiple events concatenated (e.g. press + release). Focus tracking is
+    // the exception: focus-out and focus-in are two different reports and the verdict rests on both.
+    const parts = splitRawCommands(rawReply, true).filter((p) => !isDa1Reply(p.raw))
     const primaryPart = parts[0]
     const displayRaw = primaryPart ? primaryPart.raw : rawReply
+    if (featureId === "modes.focus-tracking" && parts.length > 1) {
+      const joined = trimCode(formatControlBytes(parts.map((p) => p.raw).join("  ")))
+      received = {
+        code: joined.code,
+        ...(joined.fullCode ? { fullCode: joined.fullCode } : {}),
+        words: parts.map((p) => explainReplyCommand(p.raw).words).join(", "),
+      }
+      const focusVerdict: CardVerdict = { tone, text: ok ? "Focus out and in reported" : "Focus reports wrong" }
+      const readout: CardReadoutRow = {
+        label: "Terminal sent",
+        text: received.words,
+        code: received.code ?? "",
+        ...(received.fullCode ? { fullCode: received.fullCode } : {}),
+        mark: tone,
+      }
+      return { steps, expected, received, verdict: focusVerdict, readouts: [readout], stepsOmitted }
+    }
     const t = trimCode(formatControlBytes(displayRaw))
     let words: string
     if (primaryPart?.isText) {
@@ -3071,7 +3181,10 @@ export function buildCardModel(input: {
   const isScreen = hasCaptures || assertionType === "screenshot" || assertionType === "visual"
   // A screenshot/visual row is decided by the screen. A reply read along the way (a DECRQM mode read, a DECRQSS style
   // report) is context: a grey step carrying its own answer, never the Expected/Received pair under the verdict (#38757).
-  const screenGraded = assertionType === "screenshot" || assertionType === "visual"
+  // A few reply-typed rows are graded on a picture too — their probe compares frames and the replies only acknowledge
+  // the command — and for those the screen decides the card as well.
+  const screenGraded =
+    assertionType === "screenshot" || assertionType === "visual" || SCREEN_GRADED_REPLY_FEATURES.has(featureId)
   const isAppLog = Boolean(logLine)
   const hasAppLogPlumbing = isAppLog || rawSteps.some((s) => /\x1b\](?:7654|7655);/.test(s.sequence))
   const isNonReplyStateProbe =
@@ -3422,7 +3535,7 @@ export function buildCardModel(input: {
     if (isQuery && typeof step.match?.[0] === "string" && step.match[0].length > 0) {
       let stepAddedReply = false
       const stepFirstReply = replyParts.length
-      for (const part of splitRawCommands(step.match[0])) {
+      for (const part of splitRawCommands(step.match[0], true)) {
         if (!da1Feature && isDa1Reply(part.raw)) continue
         const decrpmMatch = DEC_MODE_REPORT.exec(part.raw)
         if (decrpmMatch) {
@@ -3730,10 +3843,22 @@ export function buildCardModel(input: {
 
   if (isAppLog && logLine) {
     received = { words: logLine, isLog: true }
-  } else if (isReplyFamily) {
+  } else if (isReplyFamily && !screenGraded) {
     // With the command under test named, Received is the reply to the read that decides it; the other answers sit on
-    // their own question rows (#38777).
-    const shownReplies = decisiveRow ? (decisiveReplies ?? []) : replyParts
+    // their own question rows (#38777). When the stored assertion names the read it compared, that reply wins over
+    // the step-order guess: after a probe's own cleanup, the last query's reply is the wrong moment.
+    const deciding = ((): Array<{ raw: string; code: string; words: string }> => {
+      const raw = exchange?.decidingReply
+      if (typeof raw !== "string" || raw.length === 0) return []
+      return splitRawCommands(raw, true)
+        .filter((part) => !isDa1Reply(part.raw))
+        .flatMap((part) => {
+          const code = part.isText ? part.raw : formatControlBytes(part.raw)
+          if (!code) return []
+          return [{ raw: part.raw, code, words: part.isText ? `“${part.raw}”` : explainReplyCommand(part.raw).words }]
+        })
+    })()
+    const shownReplies = deciding.length > 0 ? deciding : decisiveRow ? (decisiveReplies ?? []) : replyParts
     if (decisiveRow && shownReplies.length === 0 && !hasEndMarkerProof) {
       received = { codeMuted: "nothing", words: "No reply" }
       readouts.push({ label: "Reply", text: "no reply", code: "", codeMuted: "nothing", mark: singleMark })
@@ -3745,7 +3870,9 @@ export function buildCardModel(input: {
         ...(combined.fullCode ? { fullCode: combined.fullCode } : {}),
         words: combinedWords,
       }
-      const markAllowed = !hasCaptures && (queryReplyCount <= 1 || status === "supported" || Boolean(decisiveRow))
+      const markAllowed =
+        deciding.length > 0 ||
+        (!hasCaptures && (queryReplyCount <= 1 || status === "supported" || Boolean(decisiveRow)))
       readouts.push({
         label: readbackSourceLabel(featureId, assertionType),
         text: combinedWords,

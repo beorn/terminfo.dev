@@ -124,6 +124,8 @@ export interface TraceCellRecord {
   parserState?: unknown
   /** Allowlisted verbatim parser/app log line for report-reader probes (Style 5, #38269). */
   logLine?: string
+  /** The reply the status was decided from, when the stored assertion names it. */
+  decidingReply?: string
   /** Allowlisted probe-owned clipboard read-back nonce for OSC 52 write probes (Style 5, #38269). */
   clipboardRead?: string
   /** Closed reason slug explaining why an untestable cell could not be tested automatically (Style 5, #38269). */

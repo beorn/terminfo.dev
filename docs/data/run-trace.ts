@@ -79,6 +79,8 @@ interface TraceRecord {
   parserState?: unknown
   /** Allowlisted verbatim parser/app log line for report-reader probes (Style 5, #38269). */
   logLine?: string
+  /** The reply the status was decided from, when the stored assertion names it. */
+  decidingReply?: string
   /** Allowlisted probe-owned clipboard read-back nonce for OSC 52 write probes (Style 5, #38269). */
   clipboardRead?: string
   /** Closed reason slug explaining why an untestable cell could not be tested automatically (Style 5, #38269). */
@@ -317,6 +319,147 @@ function publishedExchange(
       JSON.stringify((queries ?? []).map((query) => ({ kind: "query", ...query })))
   if (eventsEqualWritesAndQueries) return { events }
   return { ...(writes && { writes }), ...(queries && { queries }), ...(events && { events }) }
+}
+
+/**
+ * The reply the status was decided from, when the stored assertion names it. A live probe keeps the reads it compares
+ * in the assertion's observed record, and a read it recorded in its callback (a placement ack, an animation command)
+ * is the same kind of read. Only an already-publishable reply is named, so this adds no value the trace does not
+ * already show: it points at one of its own queries, or at the readback the probe itself compared.
+ */
+function decidingReply(
+  stored: StoredExchange | undefined,
+  assertions: readonly TraceAssertion[],
+  callback?: unknown,
+  featureId?: string,
+): string | undefined {
+  if (!stored) return undefined
+  const norm = (value: string): string =>
+    value
+      .replace(/^(?:\x1b\[\?[0-9;]+c)+/, "")
+      .replace(/(?:\x1b\\|\x07)$/, "")
+      .trim()
+  // A reply carries its full text and its own captures: the capture is what an observed record usually quotes
+  // (rgb:1212/3434/5656), while the full text is what the card prints (\x1b]10;rgb:1212/3434/5656\x1b\\).
+  const replies: Array<{ full: string; keys: readonly string[] }> = []
+  const addReply = (match: readonly unknown[] | null | undefined): void => {
+    if (typeof match?.[0] !== "string") return
+    const keys = match.filter((part): part is string => typeof part === "string").map(norm)
+    replies.push({ full: match[0], keys })
+  }
+  if (stored.events !== undefined) {
+    for (const event of stored.events) if (event.kind === "query") addReply(event.match)
+  } else {
+    for (const query of stored.queries ?? []) addReply(query.match)
+  }
+  // Reads the probe recorded in its callback: a pasted image's acknowledgement, an animation command's refusal.
+  if (callback !== null && typeof callback === "object" && !Array.isArray(callback)) {
+    const recorded = (callback as { replies?: unknown }).replies
+    if (Array.isArray(recorded)) {
+      for (const reply of recorded) {
+        const readback =
+          reply !== null && typeof reply === "object" ? (reply as { readback?: unknown }).readback : undefined
+        if (readback === null || typeof readback !== "object") continue
+        const { match, raw } = readback as { match?: unknown; raw?: unknown }
+        if (Array.isArray(match)) addReply(match)
+        else if (typeof raw === "string") addReply([raw])
+      }
+    }
+  }
+  if (replies.length < 2) return undefined
+  // The observed record is walked depth-first, so a nested readback's text is a window like a top-level value.
+  const windows: string[] = []
+  const collect = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.length > 1) windows.push(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) collect(item)
+    } else if (value !== null && typeof value === "object") {
+      for (const item of Object.values(value as Record<string, unknown>)) collect(item)
+    }
+  }
+  // A record that names which of its fixtures it read — pop: "restored", popFixture: {restored} — names the decisive
+  // window itself; when several are named, the feature's own name (color-stack-pop) picks it, not a sibling fixture.
+  const named: Array<{ key: string; value: string }> = []
+  for (const assertion of assertions) {
+    if (typeof assertion.observed !== "string" || !assertion.observed.trimStart().startsWith("{")) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(assertion.observed)
+    } catch {
+      // silent-fallback-allow: an observed record that is not JSON names no read window
+      continue
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue
+    const record = parsed as Record<string, unknown>
+    for (const [key, value] of Object.entries(record)) {
+      if (typeof value !== "string") continue
+      const fixture = record[`${key}Fixture`]
+      if (fixture === null || typeof fixture !== "object" || Array.isArray(fixture)) continue
+      const read = (fixture as Record<string, unknown>)[value]
+      if (typeof read === "string" && read.length > 1) named.push({ key, value: read })
+    }
+    collect(parsed)
+  }
+  const tail = featureId?.split(".").at(-1)?.split("-").at(-1)
+  const matching = (window: string): string | undefined => {
+    const wanted = norm(window)
+    if (!wanted) return undefined
+    for (const reply of replies) if (reply.keys.includes(wanted)) return reply.full
+    return undefined
+  }
+  const own = named.filter((entry) => tail !== undefined && entry.key === tail).map((entry) => entry.value)
+  const rest = named.filter((entry) => tail === undefined || entry.key !== tail).map((entry) => entry.value)
+  for (const window of [...own, ...rest]) {
+    const reply = matching(window)
+    if (reply !== undefined) return reply
+  }
+  // A record that compares several reads starts from a baseline and then reads again after its own changes. The card
+  // shows the last read that differs from that baseline: the read taken with the command in effect, not the setup
+  // before it or the probe's teardown after it.
+  const first = windows[0] === undefined ? undefined : norm(windows[0])
+  for (let i = windows.length - 1; i >= 0; i--) {
+    const window = windows[i]
+    if (window === undefined || norm(window) === first) continue
+    const reply = matching(window)
+    if (reply !== undefined) return reply
+  }
+  for (const window of [...windows].reverse()) {
+    const reply = matching(window)
+    if (reply !== undefined) return reply
+  }
+  // A cursor-position read is stored as a row and column, not as the reply's text: the card must show the report
+  // the probe compared, not the checks it made before the command.
+  const positions: Array<[number, number]> = []
+  const collectPositions = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) collectPositions(item)
+      return
+    }
+    if (value === null || typeof value !== "object") return
+    const record = value as Record<string, unknown>
+    if (Number.isSafeInteger(record.row) && Number.isSafeInteger(record.col)) {
+      positions.push([record.row as number, record.col as number])
+    }
+    for (const item of Object.values(record)) collectPositions(item)
+  }
+  for (const assertion of assertions) {
+    if (typeof assertion.observed !== "string" || !assertion.observed.trimStart().startsWith("{")) continue
+    try {
+      collectPositions(JSON.parse(assertion.observed))
+    } catch {
+      // silent-fallback-allow: an observed record that is not JSON names no read window
+    }
+  }
+  for (const [row, col] of positions.reverse()) {
+    for (const reply of replies) {
+      const cpr = /^\x1b\[(\d+);(\d+)R$/.exec(reply.full)
+      if (cpr && Number(cpr[1]) === row && Number(cpr[2]) === col) return reply.full
+    }
+  }
+  return undefined
 }
 
 const DECIDED = new Set<ProbeResult["status"]>(["supported", "unsupported", "untestable"])
@@ -841,6 +984,16 @@ function traceRecord(
         (reply) =>
           (sentences !== undefined || REPLY_SHAPES[featureId] !== undefined) && replyPublishable(evidence, reply),
       )),
+    ...(DECIDED.has(result.status) &&
+      stored !== undefined &&
+      (() => {
+        const decided = decidingReply(stored, evidence.assertions, evidence.callback, featureId)
+        return decided !== undefined &&
+          (sentences !== undefined || REPLY_SHAPES[featureId] !== undefined) &&
+          replyPublishable(evidence, decided)
+          ? { decidingReply: decided }
+          : {}
+      })()),
     ...(parserState !== undefined && { parserState }),
     ...(fedWrites !== undefined && fedWrites.length > 0 && { writes: fedWrites }),
     ...(logLine !== undefined && { logLine }),

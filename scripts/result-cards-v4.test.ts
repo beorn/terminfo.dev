@@ -26,6 +26,7 @@ import {
   expectedVisualSpecimen,
   explainReplyCommand,
   shortTerminalName,
+  splitRawCommands,
   truncateCode,
   vendorExtensionOrigin,
   whoLineParts,
@@ -1035,6 +1036,17 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(validateMeasuredCard(card, "ghostty-blink", { featureId: "sgr.blink" })).toEqual([])
   })
 
+  it("X10 mouse reports name the button and the cell", () => {
+    expect(explainReplyCommand("\x1b[M ?+").words).toBe("mouse left press at 31;11")
+    expect(explainReplyCommand("\x1b[M!?+").words).toBe("mouse middle press at 31;11")
+    expect(explainReplyCommand('\x1b[M"?+').words).toBe("mouse right press at 31;11")
+    expect(explainReplyCommand("\x1b[M#?+").words).toBe("mouse release at 31;11")
+    expect(explainReplyCommand("\x1b[M`?+").words).toBe("mouse wheel up at 31;11")
+    expect(explainReplyCommand("\x1b[M@?+").words).toBe("mouse moved with the left button held at 31;11")
+    expect(splitRawCommands("\x1b[M ?+\x1b[M#?+", true).map((part) => part.raw)).toEqual(["\x1b[M ?+", "\x1b[M#?+"])
+    expect(splitRawCommands("\x1b[M ?+", false).map((part) => part.raw)).toEqual(["\x1b[M", " ?+"])
+  })
+
   // Finding 5: DECSSCLS. The probe (packages/probe-defs/src/modes.ts DECSSCLS_JUMP / DECSSCLS_SLOW) runs a jump-scroll
   // control with CSI 9 SP p, then the target at 9 lines per second with CSI 0 SP p; the DECRQM ?4 read only records
   // the smooth-scroll mode to restore. The write under test is never hidden and the context query is styled as context.
@@ -1352,6 +1364,78 @@ describe("card-explain #38777 — command under test, deciding values, library s
     )
     for (const id of ["modes.xtpushcolors", "extensions.font-ligatures", "extensions.osc22-pointer"]) {
       expect(JSON.stringify(cardFor(ALACRITTY, id).card)).not.toMatch(/ignored-command control|^Compared the/)
+    }
+  })
+
+  // Recorded cards whose verdict was right while Received showed another moment of the test: the reply after the
+  // probe's own cleanup, the empty read after a delivery, two acknowledgements instead of the pixel comparison, and a
+  // blank cell the text summary could not see. Each Received must be the read the stored assertion names.
+  it("Received is the observation the verdict rests on (recorded cards)", () => {
+    const ZELLIJ = "probes-mux/zellij-0.46.0-linux-c06a0d82f15358abe677f2e3a5f1a233.json"
+    const cases: ReadonlyArray<{
+      readonly label: string
+      readonly run: string
+      readonly featureId: string
+      readonly subjectKind: "term" | "mux" | "lib"
+      readonly received: { readonly words: string; readonly code?: string }
+    }> = [
+      {
+        label: "Screen 5.0.3 OSC 111: the reset's own read, not the reply after our cleanup restore",
+        run: "probes-mux/screen-5.0.3-linux-d8d79b06152b6ae1c0f24d620d21c187.json",
+        featureId: "extensions.osc111-reset-bg",
+        subjectKind: "mux",
+        received: { code: "ESC ]11;rgb:aaaa/bbbb/cccc ESC \\", words: "color rgb:aaaa/bbbb/cccc" },
+      },
+      {
+        label: "Zellij focus tracking: the read that got ESC [ O and ESC [ I, not the empty check after switching off",
+        run: ZELLIJ,
+        featureId: "modes.focus-tracking",
+        subjectKind: "mux",
+        received: { code: "ESC [ O  ESC [ I", words: "“focus out”, “focus in”" },
+      },
+      {
+        label: "Zellij Kitty placeholders: the picture comparison, not the two OK acknowledgements",
+        run: ZELLIJ,
+        featureId: "extensions.kitty-graphics.unicode-placeholders",
+        subjectKind: "mux",
+        received: {
+          words: "The terminal refused the placeholder image, and the cells look the same with and without it",
+        },
+      },
+      {
+        label: "vterm insert-chars: a blank cell inserted at column 3 is a change, not the same text",
+        run: "probes-libs/vterm-0.10.1-linux-a83eee05-fe66-4ab9-913d-d08d16a74bc8.json",
+        featureId: "editing.insert-chars",
+        subjectKind: "lib",
+        received: { words: "Before “ABCDEZQH”, after “AB CDEZQH”" },
+      },
+      {
+        label: "Kitty color-stack pop: the readback after the pop, not the last query's cleanup",
+        run: "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
+        featureId: "extensions.osc30101-color-stack-pop",
+        subjectKind: "term",
+        received: { code: "ESC ]10;rgb:1212/3434/5656 ESC \\", words: "color rgb:1212/3434/5656" },
+      },
+      {
+        label: "Zellij Kitty animation: the refused command, not the placement acknowledgements",
+        run: ZELLIJ,
+        featureId: "extensions.kitty-graphics.animation",
+        subjectKind: "mux",
+        received: {
+          words: "The terminal refused the animation command, and the frames look the same throughout playback",
+        },
+      },
+      {
+        label: "herdr clearing tab stops: the read after the clear, not the checks before it",
+        run: "probes-mux/herdr-0.9.5-linux-37c955b39528d17e6d32fd3994e9b9a4.json",
+        featureId: "text.tbc",
+        subjectKind: "mux",
+        received: { code: "ESC [ 1;61 R", words: "“At 1;61”" },
+      },
+    ]
+    for (const c of cases) {
+      const { card } = cardFor(c.run, c.featureId, c.subjectKind)
+      expect(card.received, c.label).toEqual(expect.objectContaining(c.received))
     }
   })
 })
