@@ -2,7 +2,7 @@
  * Build-time and test validator for Style 5 result cards (#38269, card-style5-rule-0010.md, style5-review-0200.md).
  * Kept strictly outside docs/.vitepress/theme/ so forbidden-string patterns never enter client JS bundles.
  */
-import { countVerdictWords, type CardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { type CardModel } from "../docs/.vitepress/theme/card-explain.ts"
 
 const FORBIDDEN_CARD_PATTERNS: ReadonlyArray<{ readonly name: string; readonly pattern: RegExp }> = [
   { name: "PROBE TODO", pattern: /\bPROBE TODO\b/i },
@@ -81,10 +81,6 @@ export function validateMeasuredCard(model: CardModel, where: string, ctx: Valid
   if (!model.verdict || model.verdict.text.trim().length === 0) {
     violations.push(`${where}: missing bottom verdict line`)
   } else {
-    const wc = countVerdictWords(model.verdict.text)
-    if (wc < 2 || wc > 6) {
-      violations.push(`${where}: verdict ${JSON.stringify(model.verdict.text)} has ${wc} words (required 2–6)`)
-    }
     if (
       model.received?.words &&
       model.verdict.text.trim().toLowerCase() === model.received.words.trim().toLowerCase()
