@@ -156,9 +156,15 @@ function measureAppLaunch(): Record<string, unknown> {
     const installer = join(required("RUNNER_TEMP"), "cmux.dmg")
     sourceArtifact = { path: installer, sha256: hashBytes("the installed cmux.dmg", installer) }
   } else if (appId === "cursor" || appId === "com.microsoft.VSCode") {
-    // The workflow installs this retained pinned ZIP directly; canonical editor IDs are not cask tokens.
-    const installer = join(required("RUNNER_TEMP"), "editor-installer.zip")
-    sourceArtifact = { path: installer, sha256: hashBytes("the installed editor-installer.zip", installer) }
+    // The workflow installs one retained pinned installer: Cursor and VS Code a .zip, Grok Build a
+    // universal .pkg (the download names it by URL extension). Name the one this job actually wrote;
+    // canonical editor IDs are not cask tokens.
+    const temp = required("RUNNER_TEMP")
+    const installerName = existsSync(join(temp, "editor-installer.pkg"))
+      ? "editor-installer.pkg"
+      : "editor-installer.zip"
+    const installer = join(temp, installerName)
+    sourceArtifact = { path: installer, sha256: hashBytes(`the installed ${installerName}`, installer) }
   } else if (appId === "wezterm") {
     // A job that fetched WezTerm's pinned ZIP itself records its app name and both digests, and leaves exactly one
     // WezTerm-macos archive beside the record; the cask cache path names a download such a job never asked Homebrew
