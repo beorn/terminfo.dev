@@ -1680,7 +1680,7 @@ test("hosted editor installer reports both digests before installing altered arc
         throw new Error(`Unexpected installer dependency: ${id}`)
       },
     }),
-  ).rejects.toThrow(`expected 087e72d83b63962d5b8f7e5da3eee46ce03bafe08cc36b8832918462e7dff509, actual ${actual}`)
+  ).rejects.toThrow(`expected 15e38dc1f185536f84e277de1191c7d2e93a3d35ac7f8fc60166e5714f38d0df, actual ${actual}`)
   expect(launched.map((argv) => argv[0])).toEqual(["curl"])
   expect(JSON.parse(retained.get("/runner/measurement-artifacts/editor-installer.json")!)).toMatchObject({
     actualSha256: actual,
