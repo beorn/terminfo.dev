@@ -1787,12 +1787,12 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(supported.closing).toContain("copy and paste-back both work")
   })
 
-  it("wires ResultEvidenceCell.vue to render derived.parts in both inline and popover views and skip conflicting traces", () => {
+  it("wires ResultEvidenceCell.vue to render derived.parts in the one card the popover also shows, and skip conflicting traces", () => {
     const vue = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(vue).toMatch(/const derivedPartsInfo = computed\(/)
     expect(vue).toMatch(/const isDerivedParts = computed\(/)
     expect(vue).toMatch(/const isOuterAbsent = computed\(/)
-    expect(vue.match(/v-else-if="isDerivedParts"/g)?.length).toBe(2)
+    expect(vue.match(/v-else-if="isDerivedParts"/g)?.length).toBe(1)
     expect(vue).toMatch(/if \(isOuterAbsent\.value \|\| isDerivedParts\.value\) return/)
   })
 })
