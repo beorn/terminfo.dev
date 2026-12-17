@@ -1379,6 +1379,17 @@ export type GraphemeModeOutcome<T> =
     }
   | { readonly kind: "unmeasured"; readonly why: string; readonly decrpm: string | null }
 
+/** Spells a small count as a word for a reader-facing sentence, and leaves larger counts as digits. */
+export function countWord(n: number): string {
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+  return words[n] ?? String(n)
+}
+
+/** "one column", "two columns": the count and its singular rule for a reader-facing sentence. */
+export function columnsWord(n: number): string {
+  return `${countWord(n)} column${n === 1 ? "" : "s"}`
+}
+
 /**
  * Measure a declared-width sample in the terminal's default mode first, and try DECSET 2027 only after a miss
  * (@cpo/term ef7ef92c, @cto 80c74184). The mode is read with DECRQM `CSI ? 2027 $ p` and restored exactly to the
