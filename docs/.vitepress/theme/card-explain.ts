@@ -3263,7 +3263,7 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
  */
 
 /**
- * The card's own words for a test (#45920): for a test that asks the terminal a question, the noun it asks for;
+ * The card's own words for a test: for a test that asks the terminal a question, the noun it asks for;
  * for every other test, the sentence Expected shows and the sentence a pass shows.
  */
 const TEST_SENTENCES: Readonly<
@@ -3381,8 +3381,6 @@ interface BuildCardInput {
   /** Per-context statuses when `status === "differs-by-context"`. */
   readonly joinedFrom?: ReadonlyArray<{ readonly context: string; readonly status: string }>
 }
-
-type CardModelInner = CardModel
 
 function buildCardModelInner(input: BuildCardInput): CardModel {
   const {
