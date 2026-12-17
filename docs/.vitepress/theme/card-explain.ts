@@ -1106,6 +1106,8 @@ const STATE_KEY_RENAMES: ReadonlyArray<[RegExp, string]> = [
 function stateKeyWords(key: string): string {
   const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
   return STATE_KEY_RENAMES.reduce((w, [re, to]) => w.replace(re, to), words)
+    .replace(/\s{2,}/g, " ")
+    .trim()
 }
 
 /**
@@ -3048,6 +3050,8 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
     (isCursorRecord(rec.setup) || isCursorRecord(rec.displaced) || isCursorRecord(rec.origin))
   ) {
     // The saved position is what a restore asks for; the final read is what came back. On a pass they are the same.
+    // A fail with no saved read has no demand to name: Expected would be the observed read, so the card falls back.
+    if (!isCursorRecord(rec.setup) && !ok) return undefined
     const wantedCursor = isCursorRecord(rec.setup) ? rec.setup : finalCursor
     const at = `Cursor at ${rowColumnWords(finalCursor)}`
     const wanted = `Cursor at ${rowColumnWords(wantedCursor)}`
