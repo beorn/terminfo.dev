@@ -18,6 +18,7 @@ import {
   recordExecutedProbe,
   parserStateResult,
   notTestedResult,
+  UNHANDLED_SEQUENCE_REASON,
 } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import { hasAuditedOscInterfaceAbsence, withD2LibraryObservation } from "./extensions.ts"
@@ -1059,6 +1060,57 @@ describe("WezTerm D2 audited interface absence", () => {
       const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(source({ backendName: "unlisted" }))
       expect(fold(id, result).status, id).toBe("probe-todo")
     }
+  })
+
+  // @failure A row the report decides keeps PROBE TODO, a silent report overrides a reason that still holds, or a
+  //   CSI the library logs is graded Untestable.
+  // @level l1
+  // @consumer The WezTerm rows sorted by the engine's own unhandled report.
+  describe("0.15 report sorting", () => {
+    const weztermIdentity = (adapterVersion: string, binary: string): HeadlessRuntimeIdentity => ({
+      ...identity,
+      adapterVersion,
+      loadedBinary: { ...identity.loadedBinary, sha256: binary },
+      provenance: {
+        ...identity.provenance,
+        sha256: binary,
+        sourceCommit: "c4d4e4520fc22fcbeb4a69ee7522c5771fbadc91",
+        lockSha256: "2".repeat(64),
+      },
+      adapterSources: [
+        { path: "packages/wezterm/src/index.ts", blobOid: "512606c5270ffd0cff55c1b70f5b3eda18a92df0" },
+        { path: "packages/wezterm/src/backend.ts", blobOid: "e228a74cb68ff9d0c287cb45ade9822105882876" },
+        { path: "packages/wezterm/native/src/lib.rs", blobOid: "3671fa118d6c21e1504fbb27bce9ce6be5e0c893" },
+        { path: "src/load-native.ts", blobOid: "34e142550085450ab02138184626716ad0d6b546" },
+      ],
+    })
+    const report = (named: readonly string[], ident = weztermIdentity("0.15.0", "c".repeat(64))): LibProbeSource => {
+      let title = ""
+      const entries: { kind: "osc" | "csi"; code: string }[] = []
+      return source({
+        runtimeIdentity: ident,
+        getTitle: () => title,
+        getUnhandledSequences: () => entries.map((entry) => ({ ...entry })),
+        feed: (sequence) => {
+          if (sequence.startsWith("\x1b]2;")) title = sequence.replace(/^\x1b]2;/, "").replace(/\x07$/, "")
+          const code = /^\x1b\](\d+)(?:;|\x07)/.exec(sequence)?.[1]
+          if (code !== undefined && named.includes(code)) entries.push({ kind: "osc", code })
+        },
+      })
+    }
+    const probe = (id: string, named: readonly string[], ident?: HeadlessRuntimeIdentity) =>
+      ALL_PROBES.find((entry) => entry.id === id)!.lib!(report(named, ident))
+    test.each([
+      ["extensions.osc666-termprop", ["666"], "unsupported"],
+      ["extensions.osc666-termprop", [], "probe-todo"],
+      ["extensions.osc133-d", [], "untestable"],
+      ["modes.decsscls", [], "probe-todo"],
+      ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", "d".repeat(64))],
+    ] as const)("%s with %j is %s", (id, named, status, ident) => {
+      const result = probe(id, named, ident)
+      if (status === "unsupported") expect(result.observation?.outcome).toBe(status)
+      else expect(fold(id, result)).toMatchObject({ status })
+    })
   })
 })
 

@@ -314,7 +314,10 @@ export function hasAuditedOscInterfaceAbsence(
         (identity.provenance.lockSha256 === "c692daca661c77d06ab3c864317b15b6ea56226019a97e4e523ee4309e9ea886" &&
           identity.loadedBinary.sha256 === "067bbc8ffe35b6ec9a6e7be047ae8aa68ffba8940e1d01b0821b882ab24d9130" &&
           identity.provenance.sourceCommit === "3ace861dbc73a6db51e3a8fe88ba47a0c268d62b" &&
-          auditedAdapterSources(identity, "weztermPixelMouse")))
+          auditedAdapterSources(identity, "weztermPixelMouse")) ||
+        (identity.adapterVersion !== undefined &&
+          adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
+          auditedAdapterSources(identity, "wezterm0150")))
     )
   }
   if (cohort === "vt100-rust-d2") {
@@ -11172,7 +11175,6 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
     "OSC 114 has a recognized empty handler arm; pointer background is absent from the public palette, there is no query reply, and PaletteChanged carries no value",
   "extensions.osc22-pointer":
     "OSC 22 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
-  "modes.decsscls": "DECSSCLS has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "extensions.osc176-app-id":
     "OSC 176 has no host route through the public library API; the opt-in log-facade line is off in this embedding",
   "extensions.osc3008-context":
@@ -11185,11 +11187,12 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
     "OSC 666 has no host route through the public library API; the opt-in log-facade line is off in this embedding",
   "extensions.osc710-font-normal":
     "OSC 710 has no host route through the public library API; the opt-in log-facade line is off in this embedding",
+  "modes.decsscls": "DECSSCLS has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "editing.decsace": "DECSACE has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "extensions.osc52-read":
     "OSC 52 QuerySelection has a recognized empty handler arm and emits no clipboard query reply",
   "extensions.osc52-clipboard":
-    "OSC 52 QuerySelection has a recognized empty handler arm and emits no clipboard query reply, so the write cannot round trip to the app",
+    "The library ignores clipboard queries, so what was written can't be read back. The write itself is checked by the separate write test",
   "extensions.osc133-d": "OSC 133 D has a recognized empty handler arm and retains no command-exit status",
   "extensions.semantic-prompts":
     "OSC 133 D retains no command-exit status, so the public semantic marks cannot expose a complete prompt-command cycle",
@@ -11200,6 +11203,40 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
   "extensions.osc633-e": "OSC 633 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "extensions.osc-633-vscode":
     "OSC 633 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
+}
+
+function wezterm015Adapter(ctx: LibProbeSource): boolean {
+  const identity = ctx.runtimeIdentity
+  return (
+    ctx.backendName === "wezterm" &&
+    identity?.kind === "native" &&
+    identity.engineVersion === "0.1.0-fork.5" &&
+    identity.adapterVersion !== undefined &&
+    adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
+    auditedAdapterSources(identity, "wezterm0150")
+  )
+}
+
+function weztermReportsUnhandled(ctx: LibProbeSource): boolean {
+  return wezterm015Adapter(ctx) && typeof ctx.getUnhandledSequences === "function"
+}
+
+const WEZTERM_015_LOG_ROWS: ReadonlySet<string> = new Set(["editing.decsace", "modes.decsscls"])
+
+const WEZTERM_015_LOG_UNREAD = "The library logs this as unhandled; our adapter doesn't read that message yet."
+
+const WEZTERM_D2_TARGETS: Readonly<Record<string, string>> = {
+  "extensions.osc22-pointer": "\x1b]22;pointer\x07",
+  "extensions.osc176-app-id": "\x1b]176;terminfo-test\x07",
+  "extensions.osc3008-context": "\x1b]3008;start=terminfo-probe;type=command\x1b\\",
+  "extensions.osc440-audio": "\x1b]440;bell.wav\x07",
+  "extensions.osc555-flash": "\x1b]555\x07",
+  "extensions.osc633-a": "\x1b]633;A\x07",
+  "extensions.osc633-b": "\x1b]633;B\x07",
+  "extensions.osc633-c": "\x1b]633;C\x07",
+  "extensions.osc633-e": "\x1b]633;E;ls -la;nonce123\x07",
+  "extensions.osc666-termprop": "\x1b]666;test-prop=value\x07",
+  "extensions.osc710-font-normal": "\x1b]710;monospace\x07",
 }
 
 // CTO21:07 Slice C: only these DEC cells gain report routes. Lists are the
@@ -11568,6 +11605,22 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         (source) => source.capabilities.extensions.has("semantic-command-end"),
       )
       if (vtermDeclared) return vtermDeclared
+      const weztermFeed = ctx.backendName === "wezterm" ? WEZTERM_D2_TARGETS[definition.id] : undefined
+      if (weztermFeed !== undefined && weztermReportsUnhandled(ctx)) {
+        const result = lib(ctx)
+        if (reportsDecidedOutcome(result)) return result
+        return unhandledOscReportResult(ctx, weztermFeed, result)
+      }
+      if (WEZTERM_015_LOG_ROWS.has(definition.id) && wezterm015Adapter(ctx)) {
+        const result = lib(ctx)
+        if (reportsDecidedOutcome(result)) return result
+        const unread = notTestedResult(WEZTERM_015_LOG_UNREAD, {
+          backend: ctx.backendName,
+          featureId: definition.id,
+          runtimeIdentity: evidenceRuntimeIdentity(ctx.runtimeIdentity),
+        })
+        return result.hostRecipeCauses ? { ...unread, hostRecipeCauses: result.hostRecipeCauses } : unread
+      }
       const weztermDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
@@ -11577,6 +11630,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         "wezterm-d2",
         undefined,
         (entry) => `WezTerm tattoy-wezterm-term 0.1.0-fork.5: ${entry}.`,
+        weztermReportsUnhandled(ctx) ? { genericReportIsObservable: false } : {},
       )
       if (weztermDeclared) return weztermDeclared
       if (appJob && kittyTarget && ctx.backendName === "ghostty-native") {

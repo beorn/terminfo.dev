@@ -328,6 +328,13 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/wezterm/native/src/lib.rs": "78ee118e3ae1ada92196bceb4c19022cffa9e474",
     "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
   },
+  // Termless 0.15.0: backend.ts adds getUnhandledSequences; index.ts and load-native.ts unchanged.
+  wezterm0150: {
+    "packages/wezterm/src/index.ts": "512606c5270ffd0cff55c1b70f5b3eda18a92df0",
+    "packages/wezterm/src/backend.ts": "e228a74cb68ff9d0c287cb45ade9822105882876",
+    "packages/wezterm/native/src/lib.rs": "3671fa118d6c21e1504fbb27bce9ce6be5e0c893",
+    "src/load-native.ts": "34e142550085450ab02138184626716ad0d6b546",
+  },
   // #41852, read against wezterm (Termless 642d6de0, before the mouse binding): backend.ts (4b376877..6d6b31c9) only
   // drops encodeMouse, its MouseEvent/MouseEncodingExtension types and "mouse-encoding"; lib.rs (69a9d1eb..a4ef23cf)
   // drops encode_mouse and inlines key_down and send_paste where the later encode_input helper factored them out,
