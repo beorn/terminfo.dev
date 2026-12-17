@@ -2303,11 +2303,8 @@ function buildStyle5Verdict(opts: {
   const tone: "ok" | "no" = ok ? "ok" : "no"
   const who = shortWhoForVerdict(shortSubjectName)
 
-  const make = (text: string): CardVerdict => {
-    const wc = countVerdictWords(text)
-    if (wc >= 2 && wc <= 6) return { tone, text }
-    return { tone, text: ok ? "Feature worked as expected" : "Feature did not work" }
-  }
+  const make = (text: string): CardVerdict =>
+    text.trim() ? { tone, text } : { tone, text: ok ? "Feature worked as expected" : "Feature did not work" }
 
   if (isAppLog) {
     const osc = oscCodeForFeature(featureId, sentCommands)
@@ -3501,21 +3498,13 @@ export function buildCardModel(input: {
     const received: CardReceivedRow = {
       words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
     }
-    const verdict = buildStyle5Verdict({
-      status,
-      featureId,
-      shortSubjectName,
-      subjectKind,
-      assertionType,
-      sawDecrqm: false,
-      saveRestore: false,
-      isScreen: false,
-      isAppLog: false,
-      hasEndMarkerProof: false,
-      hadNullQuery: false,
-      replyCount: 0,
-      sentCommands: declaredSequence ? [declaredSequence] : [],
-    })
+    const closing =
+      deciding?.closing ??
+      (status === "supported"
+        ? "The library stored what we expected."
+        : "The library did not store what the test expected.")
+    // The card shows verdict.text at the top, so a library card's verdict is the sentence the card says out loud.
+    const verdict: CardVerdict = { tone: status === "supported" ? "ok" : "no", text: closing }
     const readout: CardReadoutRow = {
       label: "Library says",
       text: deciding ? [deciding.received, ...deciding.history].join("; ") : libSummary,
@@ -3532,11 +3521,7 @@ export function buildCardModel(input: {
       verdict,
       readouts: [readout],
       readout,
-      closing:
-        deciding?.closing ??
-        (status === "supported"
-          ? "The library stored what we expected."
-          : "The library did not store what the test expected."),
+      closing,
       truncated: codeTruncated,
     }
   }

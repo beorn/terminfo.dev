@@ -269,7 +269,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(libModel.received?.code).toBeUndefined()
     expect(libModel.received?.codeMuted).toBeUndefined()
     expect(libModel.received?.words).toContain("bold")
-    expect(libModel.verdict).toEqual({ tone: "ok", text: "The library stored what we expected." })
+    expect(libModel.verdict).toEqual({ tone: "ok", text: "The library stored the style on cell “X”." })
+    expect(libModel.closing).toBe(libModel.verdict.text)
     expect(validateMeasuredCard(libModel, "lib")).toEqual([])
 
     // Headless library with CPR fence-only reply hides ESC [ 5;11 R fence on non-cursor probes
@@ -1995,6 +1996,23 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(supported.closing).toContain("OSC 52 write")
     expect(supported.closing).toContain("OSC 52 read")
     expect(supported.closing).toContain("copy and paste-back both work")
+  })
+
+  it("the top line a card renders is the verdict, and a library's verdict is its own sentence", () => {
+    const unsupported = buildCardModel({
+      status: "unsupported",
+      featureId: "sgr.bold",
+      featureName: "Bold (SGR 1)",
+      subjectKind: "lib",
+      declaredSequence: "ESC [ 1 m",
+      parserState: { char: "X", bold: false, fg: null, bg: null },
+    })
+    expect(unsupported.verdict.text).toBe(unsupported.closing)
+    expect(unsupported.verdict.text).not.toBe("Feature did not work")
+    expect(unsupported.verdict).toEqual({ tone: "no", text: "The library did not store what the test expected." })
+    const vue = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toMatch(/reasonFromReceived\.value \?[\s\S]*?: \(cardModel\.value\.verdict\?\.text \?\? ""\)/)
+    expect(vue).toMatch(/class="rc-why">\{\{ keepCodes\(reasonText\) \}\}/)
   })
 
   it("wires ResultEvidenceCell.vue to render derived.parts in the one card the popover also shows, and skip conflicting traces", () => {
