@@ -124,6 +124,7 @@ function measureAppLaunch(): Record<string, unknown> {
   const appId = required("APP_ID")
   const bundlePath = realpathSync(required("APP_BUNDLE"))
   const plistPath = join(bundlePath, "Contents", "Info.plist")
+  const cfBundleShortVersionString = plistValue(plistPath, "CFBundleShortVersionString")
   let executablePath: string
   try {
     executablePath = realpathSync(join(bundlePath, "Contents", "MacOS", plistValue(plistPath, "CFBundleExecutable")))
@@ -142,8 +143,9 @@ function measureAppLaunch(): Record<string, unknown> {
   if (appId === "terminal-app") {
     sourceArtifact = measureSealedSystemVolume(bundlePath, executablePath)
   } else if (appId === "iterm2") {
-    const installer = join(required("RUNNER_TEMP"), "iTerm2-3_6_11.zip")
-    sourceArtifact = { path: installer, sha256: hashBytes("the installed iTerm2-3_6_11.zip", installer) }
+    const installerName = `iTerm2-${cfBundleShortVersionString.replaceAll(".", "_")}.zip`
+    const installer = join(required("RUNNER_TEMP"), installerName)
+    sourceArtifact = { path: installer, sha256: hashBytes(`the installed ${installerName}`, installer) }
   } else if (appId === "alacritty") {
     const installer = join(required("RUNNER_TEMP"), "Alacritty.dmg")
     sourceArtifact = { path: installer, sha256: hashBytes("the installed Alacritty.dmg", installer) }
@@ -206,7 +208,7 @@ function measureAppLaunch(): Record<string, unknown> {
   }
   return {
     bundlePath,
-    cfBundleShortVersionString: plistValue(plistPath, "CFBundleShortVersionString"),
+    cfBundleShortVersionString,
     cfBundleVersion: plistValue(plistPath, "CFBundleVersion"),
     executablePath,
     executableSha256: hashBytes(`the ${appId} executable`, executablePath),
