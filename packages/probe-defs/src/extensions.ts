@@ -61,6 +61,7 @@ import {
   sameFrame,
   sameRgb as sameRgbCells,
   fencedSilenceResult,
+  isFencedSilence,
   sentinelNegativeResult,
   sentinelSilenceResult,
   measuredSilence,
@@ -670,21 +671,14 @@ function sixelDa1Result(raw: string, frame: string | null): ProbeCallbackResult 
 /** XTSMGRAPHICS item 2, read: the current Sixel geometry in pixels. */
 const SIXEL_GEOMETRY_QUERY = "\x1b[?2;1;0S"
 const SIXEL_GEOMETRY_REPLY = /\x1b\[\?2;[0-9;]*S/
+const SIXEL_GEOMETRY_REFUSED = /\x1b\[\?2;3(?:;[0-9;]*)?S/
 const SIXEL_GEOMETRY_EXPECTED = "XTSMGRAPHICS item 2 read returns status 0 and two positive pixel dimensions"
 
-/** Live's reading of one Sixel geometry outcome, shared by both arms (#30554). */
-function sixelGeometryOutcomeResult(reply: TerminalQueryOutcome): ProbeCallbackResult {
-  return sixelGeometryResult(reply.raw, replyFrame(reply), reply.sentinel)
-}
-
-/**
- * A read of current Sixel geometry. Status 3 (failure) is the terminal's own report on this query and reads
- * Unsupported (#32569); other protocol statuses and silence never establish a negative.
- */
 function sixelGeometryResult(
   raw: string,
   frame: string | null,
   sentinel?: { atMs: number; graceMs: number },
+  da1?: string,
 ): ProbeCallbackResult {
   // xterm replies with CSI ? Pi ; Ps ; Pv S, but omits the value on failure, so the
   // measured failure frame is two parameters (CSI ? 2 ; 3 S). Requiring a third
@@ -718,12 +712,23 @@ function sixelGeometryResult(
   }
   const status = Number(reply[1])
   if (status === 3) {
-    // 32569: a report comes before no setup, so the failure answer to this exact query is the measured negative
-    // (@cto third-table ruling 2026-11-06). Statuses 1 and 2 name an error in the item or action sent.
-    const note = "Sixel geometry query reported protocol status 3 (failure): Sixel is off in this launch"
+    const attributes = da1 === undefined ? null : sixelDa1Reply.exec(da1)
+    if (attributes === null) {
+      return notTestedResult(
+        "Sixel geometry returned status 3. DA1 did not answer, so whether Sixel is on in this launch is unknown.",
+        { geometry: raw, da1 },
+      )
+    }
+    if (!attributes[1]?.split(";").slice(1).includes("4")) {
+      return notTestedResult("Sixel geometry returned status 3. DA1 does not advertise Sixel in this launch.", {
+        geometry: raw,
+        da1,
+      })
+    }
+    const note = "Sixel geometry query returned status 3: the terminal refused the geometry read"
     return {
       pass: false,
-      response: raw,
+      response: JSON.stringify({ geometry: raw, da1 }),
       note,
       observation: { outcome: "unsupported", assertionType: "query_reply", note },
       assertions: [
@@ -1082,7 +1087,44 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
   }
 }
 
-function oscSimpleQueryProbe(id: string, query: string, pattern: RegExp, expected: string): ProbeDefinition {
+function oscSimpleQueryProbe(
+  id: string,
+  query: string,
+  pattern: RegExp,
+  expected: string,
+  unmeasuredEffect?: string,
+  unhandledOscCode?: string,
+): ProbeDefinition {
+  // A fenced silence leaves the effect unmeasured, so the cell is To do unless the library's own report
+  // decides it Unsupported. That report decides only when the same run proves both controls: a handled OSC 2
+  // whose own title reader shows it applied and added no entry, and a made-up OSC the reader does report.
+  // The target is this exact query, so no other command can satisfy it.
+  const reportControl = (ctx: LibProbeSource) => ({
+    feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
+    applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
+  })
+  const retainEffectGap = (ctx: LibProbeSource, result: ProbeCallbackResult) => {
+    if (!unmeasuredEffect || !isFencedSilence(result.observation)) return result
+    const state = { raw: result.response, replyNote: result.note }
+    if (unhandledOscCode !== undefined) {
+      const reported = unhandledSequenceVerdict(
+        ctx,
+        { feed: query, code: { kind: "osc", code: unhandledOscCode } },
+        reportControl(ctx),
+        state,
+      )
+      const madeUp =
+        reported &&
+        unhandledSequenceVerdict(
+          ctx,
+          { feed: "\x1b]9999;terminfo-unhandled-report-control\x07", code: { kind: "osc", code: "9999" } },
+          reportControl(ctx),
+          state,
+        )
+      if (reported && madeUp) return reported
+    }
+    return notTestedResult(unmeasuredEffect, state)
+  }
   return {
     ...queryOnly(
       probe(
@@ -1124,9 +1166,10 @@ function oscSimpleQueryProbe(id: string, query: string, pattern: RegExp, expecte
               return notTestedResult(NO_SAME_PATH_CONTROL, { query: query, raw })
             }
           }
-          return result
+          return retainEffectGap(ctx, result)
         },
-        async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected),
+        async (ctx) =>
+          retainEffectGap(ctx, oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected)),
         "query_reply",
       ),
     ),
@@ -10028,6 +10071,8 @@ const extensionDefinitions: ProbeDefinition[] = [
     "\x1b]5;0;?\x07",
     /\x1b\]5;0;rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}(?:\x07|\x1b\\)/i,
     "Complete OSC 5 index-0 color reply",
+    "The OSC 5 query was silent. Whether OSC 5 sets the bold colour remains unmeasured.",
+    "5",
   ),
 
   // OSC 12 — cursor color query
@@ -10504,17 +10549,21 @@ const extensionDefinitions: ProbeDefinition[] = [
       probe(
         "extensions.sixel-geometry-report",
         (ctx) => {
-          if (ctx.queryWithSentinelOutcome) {
-            return sixelGeometryOutcomeResult(ctx.queryWithSentinelOutcome(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY))
-          }
-          const raw = ctx.feedCapture(SIXEL_GEOMETRY_QUERY)
-          const frame = SIXEL_GEOMETRY_REPLY.exec(raw)?.[0] ?? null
-          return sixelGeometryResult(raw, frame)
+          const reply = ctx.queryWithSentinelOutcome?.(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY)
+          const raw = reply ? reply.raw : ctx.feedCapture(SIXEL_GEOMETRY_QUERY)
+          const frame = reply ? replyFrame(reply) : (SIXEL_GEOMETRY_REPLY.exec(raw)?.[0] ?? null)
+          const da1 = frame && SIXEL_GEOMETRY_REFUSED.test(frame) ? ctx.feedCapture("\x1b[c") : undefined
+          return sixelGeometryResult(raw, frame, reply?.sentinel, da1)
         },
-        async (ctx) =>
-          sixelGeometryOutcomeResult(
-            await ctx.queryWithSentinelOutcome(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY, 1000),
-          ),
+        async (ctx) => {
+          const reply = await ctx.queryWithSentinelOutcome(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY, 1000)
+          const frame = replyFrame(reply)
+          const da1 =
+            frame && SIXEL_GEOMETRY_REFUSED.test(frame)
+              ? (await ctx.queryOutcome("\x1b[c", sixelDa1Reply)).raw
+              : undefined
+          return sixelGeometryResult(reply.raw, frame, reply.sentinel, da1)
+        },
         "query_reply",
       ),
     ),

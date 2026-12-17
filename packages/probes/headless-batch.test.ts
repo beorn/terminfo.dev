@@ -3178,9 +3178,6 @@ test("Wezterm prompt PROBE TODO rows survive actual collection and capture bindi
   ).toBe(true)
 })
 
-// #32099: callback-only tests miss a result rejected by an inherited query_reply declaration. Real engines must take
-// different branches through the same definitions, including xterm's actual mode2031 Ps0 negative; since #32246 the
-// vterm engines' former source reviews are untyped PROBE TODO rows that must still survive collection and parsing.
 test("measured mode and mouse criteria survive collection and capture parsing", async () => {
   const ids = ["modes.synchronized-output", "modes.color-scheme-reporting", "input.pixel-mouse"]
   for (const [name, producer] of [
@@ -3292,35 +3289,37 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
       results: batch.results,
       assertions: batch.assertions,
     }
-    for (const id of ids) {
+    const expected = ids.map((featureId) =>
+      name !== "xtermjs"
+        ? { featureId, status: "unsupported", assertionType: "buffer_state" }
+        : featureId === "modes.color-scheme-reporting"
+          ? { featureId, status: "probe-todo", reason: expect.stringContaining("scheme-change report") }
+          : {
+              featureId,
+              status: "supported",
+              assertionType: featureId === "input.pixel-mouse" ? "input_bytes" : "query_reply",
+            },
+    )
+    for (const row of expected) {
+      const id = row.featureId
       expect(
         captured.results.find((entry) => entry.featureId === id),
         id,
-      ).toMatchObject(
-        name !== "xtermjs"
-          ? { status: "unsupported", assertionType: "buffer_state" }
-          : {
-              status: id === "modes.color-scheme-reporting" ? "unsupported" : "supported",
-              assertionType: id === "input.pixel-mouse" ? "input_bytes" : "query_reply",
-            },
-      )
-      // DEC1: historical source metadata cannot select the current measured report criterion.
+      ).toMatchObject(row)
       if (name !== "xtermjs") {
         const row = captured.results.find((entry) => entry.featureId === id)!
         expect(row, id).not.toHaveProperty("criterionBranch")
-        expect(row, id).toHaveProperty("assertionType", "buffer_state")
       }
       expect(JSON.stringify(batch.ungradedDiagnostics[id] ?? {}), id).not.toContain("collector-error")
       if (name === "xtermjs") {
         expect(
           batch.assertions.filter((assertion) => assertion.featureId === id),
           id,
-        ).toMatchObject([
-          {
-            assertionType: id === "input.pixel-mouse" ? "input_bytes" : "query_reply",
-            kind: id === "modes.color-scheme-reporting" ? "negative" : "positive",
-          },
-        ])
+        ).toMatchObject(
+          id === "modes.color-scheme-reporting"
+            ? []
+            : [{ assertionType: id === "input.pixel-mouse" ? "input_bytes" : "query_reply", kind: "positive" }],
+        )
         expect(JSON.parse(batch.rawReplies[id]!), id).toMatchObject(
           id === "input.pixel-mouse"
             ? {
@@ -3343,16 +3342,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
       new Map([[manifest.probeHash, manifest]]),
     )
     expect(parsed.results).toHaveLength(3)
-    for (const row of parsed.results ?? []) {
-      expect(row).toMatchObject(
-        name !== "xtermjs"
-          ? { status: "unsupported", assertionType: "buffer_state" }
-          : {
-              status: row.featureId === "modes.color-scheme-reporting" ? "unsupported" : "supported",
-              assertionType: row.featureId === "input.pixel-mouse" ? "input_bytes" : "query_reply",
-            },
-      )
-    }
+    expect(parsed.results).toEqual(expect.arrayContaining(expected.map((row) => expect.objectContaining(row))))
   }
 })
 
@@ -3774,24 +3764,37 @@ test("null mode metadata classes A/B retain measured wrapping, unknown cleanup a
     })
     return value
   }
-  const batch = await collectBatch(
-    factory,
-    "libvterm",
-    registryDefinitions([
-      "modes.auto-wrap",
-      "cursor.reverse-wrap",
-      "modes.application-keypad",
-      "modes.color-scheme-reporting",
-      "modes.left-right-margin",
-      "modes.altscreen-47",
-      "modes.altscreen-1047",
-    ]),
-  )
+  // A neighbouring probe's own control may legitimately reset auto-wrap, so each probe keeps its own
+  // write window and this test reads only the auto-wrap probe's.
+  const ownWrites = new Map<string, string[]>()
+  const scopedProbes = registryDefinitions([
+    "modes.auto-wrap",
+    "cursor.reverse-wrap",
+    "modes.application-keypad",
+    "modes.color-scheme-reporting",
+    "modes.left-right-margin",
+    "modes.altscreen-47",
+    "modes.altscreen-1047",
+  ]).map((definition) => {
+    const original = definition.lib
+    if (!original) return definition
+    const scoped: ProbeDefinition = {
+      ...definition,
+      lib(ctx: LibProbeSource) {
+        const start = writes.length
+        const result = original(ctx)
+        ownWrites.set(definition.id, writes.slice(start))
+        return result
+      },
+    }
+    return scoped
+  })
+  const batch = await collectBatch(factory, "libvterm", scopedProbes)
   expect.soft(batch.observations.find((row) => row.featureId === "modes.auto-wrap")).toMatchObject({
     outcome: "supported",
     assertionType: "buffer_state",
   })
-  expect.soft(writes).not.toContain("\x1b[?7l")
+  expect.soft(ownWrites.get("modes.auto-wrap") ?? []).not.toContain("\x1b[?7l")
   // Mode 2031 now measures DECRPM recognition and resets its enabled query state, even with null metadata.
   expect.soft(writes).toContain("\x1b[?2031l")
   expect.soft(JSON.parse(batch.rawReplies["modes.application-keypad"]!)).toMatchObject({

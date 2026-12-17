@@ -356,8 +356,6 @@ it("accepts only the recorded SGR screenshot in its own pixel captures without s
   }
 })
 
-// Callback-only reply markers must never become stored evidence fields. Existing tests
-// did not pass callback metadata through the public finalizer's structural boundary.
 it("strips callback-only reply metadata from stored result and draft serialization", () => {
   const callback = withReplyFailureEvidence("sgr.bold", replyFailure("No cursor reply"), {
     producer: "TTY",
@@ -396,9 +394,6 @@ it("strips callback-only reply metadata from stored result and draft serializati
   expect(JSON.stringify(draft)).not.toContain("replyFailureTestIds")
 })
 
-// One formatter owns the evidence template; unrelated failure reasons and grades stay untouched.
-// Configured raw query callbacks must opt into evidence before the recorder stores their failure.
-// Existing protocol fixtures pin grades, but did not pass these empty branches through the formatter.
 it.each([
   ["lib", "cursor.position-report"],
   ["term", "cursor.position-report"],
@@ -557,8 +552,6 @@ it.each([
   expect(stored).not.toHaveProperty("replyFailureTestIds")
 })
 
-// These nullable CPR exits lost reply evidence after a public projection. Existing
-// protocol tests pin measured outcomes, but never carry these failures through the recorder.
 it.each([
   ["cursor.ansi-save", [null], undefined],
   ["cursor.ansi-save", [[3, 5], null], "\x1b[u"],
@@ -719,10 +712,12 @@ it("retains erased DECAWM evidence when wrap cursor controls cannot qualify", as
   expect(stored).not.toHaveProperty("replyFailureTestIds")
 })
 
-// Mode2031's missing protocol facility is TODO. Soft reset can use input effects,
-// but this context supplies no actuator; preserve the real reply failure only for null.
 it.each([
   ["modes.color-scheme-reporting", 2031, null],
+  ["modes.color-scheme-reporting", 2031, 1],
+  ["modes.decsclm", 4, 0],
+  ["modes.decsclm", 4, 1],
+  ["modes.decsclm", 4, 4],
   ["reset.soft", 1, null],
   ["reset.soft", 1, 0],
 ] as const)("retains initial mode evidence for %s with Ps %s/%s", async (id, mode, ps) => {
@@ -738,32 +733,46 @@ it.each([
       return ps === null ? null : pattern.exec(received)
     },
   } as unknown as TermProbeSource)
+  const permanentlyReset = ps === 4
   expect(writes).toEqual([])
-  expect(callback.observation).toBeUndefined()
-  expect(callback.assertions).toBeUndefined()
-  if (id === "modes.color-scheme-reporting" || ps === 0) expect(callback).not.toHaveProperty("replyFailureTestIds")
+  if (permanentlyReset) {
+    expect(callback.observation?.outcome).toBe("unsupported")
+    expect(callback.note).toContain("permanently reset")
+  } else {
+    expect(callback.observation).toBeUndefined()
+    expect(callback.assertions).toBeUndefined()
+  }
+  if (id !== "reset.soft" || ps === 0) expect(callback).not.toHaveProperty("replyFailureTestIds")
   else expect(callback).toHaveProperty("replyFailureTestIds", ["criterion"])
-  const stored = record(
-    withReplyFailureEvidence(id, callback, {
-      producer: "TTY",
-      attempts: [
-        {
-          sequence,
-          received,
-          timeoutMs: 37,
-          match: ps === null ? null : [received],
-          reason: ps === null ? "timeout" : "reply",
-        },
-      ],
-    }),
-  )
-  expect(stored.status).toBe("probe-todo")
-  if (id === "modes.color-scheme-reporting") {
-    expect(stored.reason).toBe("no DECRPM reply")
-  } else if (ps === 0) {
+  const stored = callback.notTested
+    ? recordExecutedProbe({
+        featureId: id,
+        attempt,
+        coverage: { ...callback.notTested, featureId: id },
+        assertions: [],
+      })
+    : record(
+        withReplyFailureEvidence(id, callback, {
+          producer: "TTY",
+          attempts: [
+            {
+              sequence,
+              received,
+              timeoutMs: 37,
+              match: ps === null ? null : [received],
+              reason: ps === null ? "timeout" : "reply",
+            },
+          ],
+        }),
+      )
+  expect(stored.status).toBe(permanentlyReset ? "unsupported" : "probe-todo")
+  if (id !== "reset.soft" && !permanentlyReset) {
+    const reason = id === "modes.decsclm" ? "scroll cadence" : ps === null ? "no DECRPM reply" : "scheme-change report"
+    expect(stored.reason).toContain(reason)
+  } else if (id === "reset.soft" && ps === 0) {
     expect(stored.reason).toBe("Soft-reset effect needs owned key injection and input readback")
     expect(callback.note).toContain("DECRPM mode 1 returned Ps 0")
-  } else {
+  } else if (id === "reset.soft") {
     expect(stored.reason).toBe("Soft-reset effect needs owned key injection and input readback")
     expect(stored.tests[0]?.replyFailure).toEqual({
       producer: "TTY",
@@ -780,7 +789,6 @@ it.each([
   expect(stored).not.toHaveProperty("replyFailureTestIds")
 })
 
-// A refused DECRQSS reply becomes null without proving that the terminal emitted no bytes.
 it("retains unusable cursor-style reply evidence without a pixel fallback", async () => {
   const writes: string[] = []
   const sequence = "\x1bP$q q\x1b\\"
@@ -972,8 +980,6 @@ it("keeps a read-method gap open while a broken fixture stays invalid", () => {
   expect(broken.status).toBe("probe-invalid")
 })
 
-// CTO consolidation contract: the registry owns unknown/duplicate IDs and catalogue ordering.
-// Existing collector tests prove dispatch; they cannot pin this shared typed boundary.
 it("resolves explicit probe IDs once in catalogue order with typed invalid and empty outcomes", () => {
   const first = ALL_PROBES[0]!
   const second = ALL_PROBES[1]!

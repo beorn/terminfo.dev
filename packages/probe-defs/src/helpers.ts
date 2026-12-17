@@ -2993,6 +2993,11 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+const MODE_EFFECT_GAPS: Readonly<Partial<Record<number, string>>> = {
+  4: "Timed captures of scroll cadence in smooth and jump modes remain unmeasured.",
+  2031: "An unsolicited scheme-change report (CSI ? 997 ; Ps n) after a light or dark theme switch remains unmeasured.",
+}
+
 /**
  * DECRPM mode probe. Responsiveness after enabling a mode does not prove that mode,
  * and blindly disabling it could change a mode the user already had enabled.
@@ -3018,9 +3023,12 @@ export function decrpmModeProbe(
         if (snapshot !== 1 && snapshot !== 3 && ctx.syncOutputRenderedHold) {
           return syncOutputRenderedHold(ctx, snapshot)
         }
-        return notTestedResult(`${decrpmEffectNote(snapshot, modeNum)}. The rendered hold and release remain unmeasured.`, {
-          snapshot,
-        })
+        return notTestedResult(
+          `${decrpmEffectNote(snapshot, modeNum)}. The rendered hold and release remain unmeasured.`,
+          {
+            snapshot,
+          },
+        )
       }
       let ps = snapshot
       if (snapshot === 2) {
@@ -3031,25 +3039,47 @@ export function decrpmModeProbe(
           ctx.write(`\x1b[?${modeNum}l`)
         }
       }
-      const response = JSON.stringify({
+      const state = {
         snapshot,
         ...(snapshot === 2 ? { afterSet: ps } : {}),
-      })
+      }
       if (ps === null) {
         return {
           pass: false,
-          response,
+          response: JSON.stringify(state),
           note: "no DECRPM reply",
           tests: [{ id: "criterion", status: "probe-todo", reason: "no DECRPM reply" }],
         }
       }
+      const effectGap = MODE_EFFECT_GAPS[modeNum]
+      if (effectGap) {
+        if (ps === 4) {
+          const response = JSON.stringify(state)
+          const note = `DECRPM mode ${modeNum} reported permanently reset: the terminal states this mode cannot be enabled`
+          return {
+            pass: false,
+            response,
+            note,
+            observation: { outcome: "unsupported", assertionType: "query_reply", note },
+            assertions: [
+              {
+                assertionType: "query_reply",
+                kind: "negative",
+                expected: `DECRPM mode ${modeNum} not permanently reset`,
+                observed: response,
+              },
+            ],
+          }
+        }
+        return notTestedResult(effectGap, state)
+      }
+      const response = JSON.stringify(state)
       const supported = ps === 1 || ps === 3
       const reading = decrpmReading(ps)
-      // Preserve the existing tail for other modes, including DECSCLM.
       const facet =
         modeUnmeasuredFacet(modeNum) ??
         "presentation (tearing, scroll cadence, inverted frame) unmeasured; protocol measured"
-      const note = `${snapshot === 2 && ps === 2 ? "recognized but DECSET refused (mode kept reset)" : `DECRPM mode ${modeNum}: ${reading}`}; ${facet}${modeNum === 2031 ? "; the separate CSI ? 996 n query is unmeasured here" : ""}`
+      const note = `${snapshot === 2 && ps === 2 ? "recognized but DECSET refused (mode kept reset)" : `DECRPM mode ${modeNum}: ${reading}`}; ${facet}`
       return {
         pass: supported,
         response,
@@ -3129,10 +3159,8 @@ export function headlessDecrpmArm(
               )
             : notTestedResult(note, state)
         }
-        const facet = modeNum === 4 ? "smooth-scroll presentation unmeasured in lib arm" : modeUnmeasuredFacet(modeNum)
-        const presentation = facet === undefined ? "" : `; ${facet}`
         if (modeNum === 4 && insertBefore !== null && insertAfter !== null && insertBefore !== insertAfter) {
-          const note = `DEC private4 changed ANSI insertMode; engine conflation (#32002)${presentation}`
+          const note = "DEC private4 changed ANSI insertMode"
           return {
             pass: false,
             response,
@@ -3148,6 +3176,38 @@ export function headlessDecrpmArm(
             ],
           }
         }
+        const effectGap = MODE_EFFECT_GAPS[modeNum]
+        if (effectGap) {
+          if (setPs === 4) {
+            const note = `DECRPM mode ${modeNum} reported permanently reset after the set attempt: the terminal states this mode cannot be enabled`
+            return {
+              pass: false,
+              response,
+              note,
+              observation: { outcome: "unsupported", assertionType: "query_reply", note },
+              assertions: [
+                {
+                  assertionType: "query_reply",
+                  kind: "negative",
+                  expected: `DECRPM mode ${modeNum} not permanently reset after DECSET`,
+                  observed: setReply,
+                },
+              ],
+            }
+          }
+          return setPs === 1 && resetPs === 2
+            ? parserStateResult(
+                true,
+                `Mode ${modeNum} reports Ps 1 after set and Ps 2 after reset`,
+                state,
+                effectGap,
+                undefined,
+                "query_reply",
+              )
+            : notTestedResult(effectGap, state)
+        }
+        const facet = modeUnmeasuredFacet(modeNum)
+        const presentation = facet === undefined ? "" : `; ${facet}`
         // A present negative cannot decide engine absence when the same set was observed enabled.
         // Let that disagreement reach the strict report/readback criterion below.
         const psZeroFallback = setPs === 0 && args[2]?.psZeroStateFallback === true
@@ -3178,10 +3238,9 @@ export function headlessDecrpmArm(
             "Open: our test received no usable reply to the mode query (DECRPM), and this run has no qualified control for that reply, so it cannot tell whether the mode works.",
           )
         }
-        const insertBindingGap = modeNum === 4 && (insertBefore === null || insertAfter === null)
         const bindingGap = setMode !== true || resetMode !== false
         const psZeroPair = setPs === 0 && resetPs === 0
-        if (psZeroPair && args[2]?.psZeroStateFallback === true && !bindingGap && !insertBindingGap) {
+        if (psZeroPair && args[2]?.psZeroStateFallback === true && !bindingGap) {
           const readback = modeStateReadback(ctx, modeNum, key, state)
           if (readback.pass && readback.note !== undefined) {
             const facet = modeUnmeasuredFacet(modeNum)
@@ -3193,14 +3252,12 @@ export function headlessDecrpmArm(
           }
           return readback
         }
-        if (bindingGap || insertBindingGap || setPs !== 1 || resetPs !== 2) {
+        if (bindingGap || setPs !== 1 || resetPs !== 2) {
           const reply =
             psZeroPair && args[2]?.psZeroStateFallback === true ? `DECRPM mode ${modeNum}: set Ps 0, reset Ps 0; ` : ""
-          const reason = insertBindingGap
-            ? `adapter binding ${ctx.backendName} insertMode`
-            : bindingGap
-              ? `${reply}adapter binding ${ctx.backendName} ${key}`
-              : `DECRPM mode ${modeNum}: set Ps ${setPs}, reset Ps ${resetPs}`
+          const reason = bindingGap
+            ? `${reply}adapter binding ${ctx.backendName} ${key}`
+            : `DECRPM mode ${modeNum}: set Ps ${setPs}, reset Ps ${resetPs}`
           return {
             pass: false,
             response,
@@ -3360,13 +3417,11 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
 }
 
 function modeUnmeasuredFacet(modeNum: number): string | undefined {
-  return modeNum === 2031
-    ? "scheme-change report (CSI ? 997 ; Ps n, unsolicited) unmeasured; recognition measured"
-    : modeNum === 5
-      ? "presentation (inverted frame) unmeasured; protocol measured"
-      : modeNum === 2026
-        ? "presentation (tearing, scroll cadence) unmeasured; protocol measured"
-        : undefined
+  return modeNum === 5
+    ? "presentation (inverted frame) unmeasured; protocol measured"
+    : modeNum === 2026
+      ? "presentation (tearing, scroll cadence) unmeasured; protocol measured"
+      : undefined
 }
 
 const DECRPM_WORDS: Record<DecrpmPs, string> = {

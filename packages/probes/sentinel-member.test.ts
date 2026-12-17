@@ -47,8 +47,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// A source-backed SCRIPTED unit adapter, not a proof of Termless delivery. The real comparer
-// binds its imported entry bytes and independently reads the engine binding from the owning lock.
 async function scriptedRuntimeFixture() {
   const root = mkdtempSync(join(tmpdir(), "terminfo-scripted-replies-"))
   const entry = join(root, "index.mjs")
@@ -127,14 +125,11 @@ let fixture: Awaited<ReturnType<typeof scriptedRuntimeFixture>>
 beforeAll(async () => {
   fixture = await scriptedRuntimeFixture()
 })
-// This suite scripts engine replies and identity input. Real identity production owns its own suite;
-// lifecycle assertions below independently prove WHEN and HOW OFTEN this owner is consulted.
 beforeEach(() => {
   vi.spyOn(runtimeIdentityOwner, "headlessRuntimeIdentity").mockResolvedValue(fixture.runtime.identity)
 })
 afterAll(() => fixture?.destroy())
 
-// Unit setup for capture/classifier cases; actual engine delivery is checked separately below.
 function proven(onSentinel: () => void = () => {}): ProvenReplyPath {
   return { graceMs: 250, onSentinel }
 }
@@ -165,8 +160,6 @@ test("an unproven context has no sentinel member", () => {
 
 test("a proven engine that answers DA1 and nothing else gives live's sentinel outcome and facts", () => {
   const onSentinel = vi.fn()
-  // H6: retain each actual target/sentinel capture, including partial bytes on errors.
-  // Existing outcome checks cannot prove the collector has the separate request records.
   const captures: Array<{ query: string; response: string; error: string | null }> = []
   const backend = scripted((text) => (text === DA1_QUERY ? DA1 : ""))
   backend.init({ cols: 80, rows: 24 })
@@ -219,8 +212,6 @@ test.each([
     reason: "reply",
     match: ["\x1b[3;7R", "3", "7"],
   },
-  // Only a DA1 answer in a capture of its own ends the query (@cto 86260f80 rule 4): a DA1-shaped reply in the
-  // query's capture is that query's reply, so without DA1's own answer nothing answered the sentinel.
   { name: "a DA1-shaped reply while DA1 never answers", query: DA1, answer: "", reason: "timeout", match: null },
   {
     name: "a DA1-shaped reply and a reply while DA1 never answers",
@@ -248,8 +239,6 @@ test.each([
   expect(onSentinel).not.toHaveBeenCalled()
 })
 
-// #30559 (@cto 86260f80 rules 1 and 2): DA1 answered in its own capture after bytes that match nothing. The
-// outcome is live's, `sentinel` with its facts, which arms G1; the probe refuses a negative result over those bytes.
 test.each([
   { name: "unmatched bytes, then DA1", query: "\x1b]11;rgb:0000/0000/0000\x1b\\", answer: DA1 },
   { name: "a DA1-shaped reply to the query itself, then DA1", query: DA1, answer: DA1 },
@@ -349,9 +338,6 @@ test("a silent or unmatched query with a DA1-shaped pattern cannot match the ter
   expect(realGenuineSentinel).not.toHaveBeenCalled()
 })
 
-// An adapter that answers a query only after its engine has run the whole feed puts that answer after the
-// engine's DA1 answer when both share one feed, as libvterm's 14t did until #30549. The member's separate DA1
-// capture keeps the order a terminal gives, so such a reply is never read as "after the sentinel".
 test("a reply an adapter makes after the whole feed stays a reply because DA1 has a capture of its own", () => {
   const winops = "\x1b[4;408;640t"
   const backend = scripted((text) => {
@@ -375,8 +361,6 @@ const engines: Record<string, () => Promise<TerminalBackend>> = {
   libvterm: resolveLibvterm,
 }
 
-// Independent positive controls: these are real engine replies, including libvterm, whose
-// single DA1 answer does not establish complete delivery for arbitrary output.
 test.each([
   ["xtermjs", "\x1b[?1;2c"],
   ["vt100", "\x1b[?1;2c"],
@@ -401,8 +385,6 @@ function definitionOf(id: string): ProbeDefinition {
   return definition
 }
 
-// #32286: generic sentinel tests miss a registered mode callback bypassing the proven reader.
-// DA1 qualifies transport only; the independent exact ignored-command report decides DEC1.
 test.runIf(OWNED_LAYOUT).each([
   ["vt100", "\x1b[?1;2c"],
   ["vt220", "\x1b[?62;1;2;6;7;8;9c"],
@@ -510,7 +492,6 @@ interface ArmCase {
   outcome: "unsupported" | "inconclusive" | "probe-invalid" | "probe-todo"
 }
 
-// One real arm per reply-criterion family, both two-step arms, and DECRQSS's second step after an SGR refusal.
 const ARM_CASES: ArmCase[] = [
   { id: "extensions.osc0-icon-title", when: "silent", replies: {}, outcome: "probe-todo" },
   { id: "device.xtversion", when: "silent", replies: {}, outcome: "unsupported" },
@@ -562,7 +543,6 @@ test.each(ARM_CASES)(
       expect(headless.replyFailureTestIds, id).toEqual(["criterion"])
       expect(headless.observation, id).toBeUndefined()
     } else {
-      // A fenced silence is marked, and the recorder grades it through the row's rule; these rows declare none.
       const graded = isFencedSilence(headless.observation) ? fencedSilenceStatus() : headless.observation?.outcome
       expect(graded, id).toBe(outcome)
     }
@@ -574,18 +554,17 @@ test.each(ARM_CASES)(
       expect(headless.assertions).toMatchObject([{ kind: "negative" }, { kind: "negative" }])
     }
     expect(headless).toStrictEqual(await term(replayingLive(outcomes)))
-    // Without the member the arm keeps today's capture-only reading, where silence never decides a probe result.
     const plain = lib(queryOnly(sourceOf(scripted((text) => replies[text] ?? ""))))
     if (Object.keys(replies).length === 0) {
       expect(plain.observation, id).toBeUndefined()
       expect(plain.tests, id).toContainEqual(
         expect.objectContaining({
           status: "probe-invalid",
-          reason: id === "extensions.kitty-graphics.transmit" ? expect.stringContaining("allocation") : expect.any(String),
+          reason:
+            id === "extensions.kitty-graphics.transmit" ? expect.stringContaining("allocation") : expect.any(String),
         }),
       )
     } else {
-      // A complete SGR refusal advances to DECSTBM; its empty capture retains a failure, not an observation.
       expect(plain.observation, id).toBeUndefined()
       expect(plain.tests, id).toContainEqual(
         expect.objectContaining({
@@ -598,9 +577,40 @@ test.each(ARM_CASES)(
   },
 )
 
-// #30559 (@cto 86260f80): DA1 answers after bytes that match nothing, here an OSC reply and Terminal.app's DA1-shaped
-// answer to DA3. Both collectors give the sentinel outcome over those bytes and the probe refuses a negative result over
-// them, so the headless arm publishes live's "no-response", never "timeout" where DA1 answered.
+test.each(["", "\x1b]5;0;rgb:1234/5678/abcd\x07"])("OSC 5 separates the colour reply from silence: %j", async (raw) => {
+  const { lib, term } = armsOf("extensions.osc5-special-color")
+  const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? DA1 : raw))
+  const result = lib(ctx)
+  if (raw) {
+    expect(result.observation?.outcome).toBe("supported")
+  } else {
+    expect(result.observation).toBeUndefined()
+    expect(result.notTested?.noObservable).toContain("bold colour")
+  }
+  expect(await term(replayingLive(outcomes))).toStrictEqual(result)
+})
+
+test.each([
+  ["\x1b[?62;4c", "terminal refused the geometry read"],
+  ["\x1b[?62;1c", "DA1 does not advertise Sixel"],
+  ["", "DA1 did not answer"],
+])("Sixel geometry checks DA1 after status 3: %j", async (da1, reason) => {
+  const { lib, term } = armsOf("extensions.sixel-geometry-report")
+  const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? da1 : "\x1b[?2;3S"))
+  const result = lib(ctx)
+  expect(result.note).toContain(reason)
+  expect(result.observation?.outcome).toBe(da1.includes(";4") ? "unsupported" : undefined)
+  expect(
+    await term({
+      ...replayingLive(outcomes),
+      async queryOutcome(query, pattern) {
+        expect(query).toBe(DA1_QUERY)
+        return { raw: da1, rawBase64: base64(da1), match: pattern.exec(da1), reason: "reply" }
+      },
+    }),
+  ).toStrictEqual(result)
+})
+
 test.each([
   { id: "device.xtversion", query: "\x1b[>0q", reply: "\x1b]11;rgb:0000/0000/0000\x1b\\" },
   { id: "device.tertiary-da", query: "\x1b[=c", reply: DA1 },
