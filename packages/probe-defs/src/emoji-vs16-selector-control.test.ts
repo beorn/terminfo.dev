@@ -56,11 +56,11 @@ test("a lone selector that measured no cell needs no wide-character control", as
 test("a wide-character control that measures neither two nor three columns is To do", async () => {
   const result = await definition().term!(widths({ ...base, [PAIR]: 4 }))
   expect(result.tests?.[0]?.status).toBe("probe-todo")
-  expect(result.observation?.note).toContain("U+4E16 + U+FE0F measured 4 columns")
+  expect(result.observation?.note).toContain("U+4E16 + U+FE0F measured four columns")
 })
 
 test("a wide character that is not two columns on its own is To do", async () => {
   const result = await definition().term!(widths({ ...base, [WIDE]: 1, [PAIR]: 2 }))
   expect(result.tests?.[0]?.status).toBe("probe-todo")
-  expect(result.observation?.note).toContain("U+4E16 alone measured 1 columns")
+  expect(result.observation?.note).toContain("U+4E16 alone measured one column")
 })
