@@ -227,8 +227,8 @@ jobs:
           const app = process.env.APP_ID;
           const artifacts = {
             cursor: {
-              arm64: ["https://downloads.cursor.com/production/33714e40ca193af7d35bce37ea8f21bc8f26ec32/darwin/arm64/Cursor-darwin-arm64.zip", "087e72d83b63962d5b8f7e5da3eee46ce03bafe08cc36b8832918462e7dff509"],
-              x64: ["https://downloads.cursor.com/production/33714e40ca193af7d35bce37ea8f21bc8f26ec32/darwin/x64/Cursor-darwin-x64.zip", "84dab2f24b13f2334a52c0e30e531e8c48e4f8d76daef7c044cfbce07cd611d5"]
+              arm64: ["https://downloads.cursor.com/production/212f328bc5d0111a7380463c78912885b648b440/darwin/universal/GrokBuild-darwin-universal.pkg", "15e38dc1f185536f84e277de1191c7d2e93a3d35ac7f8fc60166e5714f38d0df"],
+              x64: ["https://downloads.cursor.com/production/212f328bc5d0111a7380463c78912885b648b440/darwin/universal/GrokBuild-darwin-universal.pkg", "15e38dc1f185536f84e277de1191c7d2e93a3d35ac7f8fc60166e5714f38d0df"]
             },
             "com.microsoft.VSCode": {
               arm64: ["https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin-arm64.zip", "8c989517a3b48e8e76e27265c82bfe37b4817919aa67d6303aa5a0e7531a6624"],
@@ -238,7 +238,9 @@ jobs:
           const selected = artifacts[app]?.[process.arch];
           if (!selected) throw new Error("No reviewed editor installer for " + app + "/" + process.arch);
           const [url, expectedSha256] = selected;
-          const installer = process.env.RUNNER_TEMP + "/editor-installer.zip";
+          // Grok Build ships a universal .pkg ("Grok Build.app"); VS Code a .zip. The bytes are proved before either install.
+          const universalPkg = url.endsWith(".pkg");
+          const installer = process.env.RUNNER_TEMP + (universalPkg ? "/editor-installer.pkg" : "/editor-installer.zip");
           const out = process.env.RUNNER_TEMP + "/measurement-artifacts";
           async function run(argv) {
             const result = Bun.spawn(argv, { stdout: "inherit", stderr: "inherit" });
@@ -249,10 +251,11 @@ jobs:
           const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
           writeFileSync(out + "/editor-installer.json", JSON.stringify({ app, arch: process.arch, url, expectedSha256, actualSha256 }));
           if (actualSha256 !== expectedSha256) throw new Error("Editor installer checksum mismatch: expected " + expectedSha256 + ", actual " + actualSha256);
-          await run(["ditto", "-x", "-k", installer, "/Applications"]);
+          if (universalPkg) await run(["sudo", "installer", "-pkg", installer, "-target", "/"]);
+          else await run(["ditto", "-x", "-k", installer, "/Applications"]);
           HOSTED_EDITOR_INSTALL
           )"
-              cp "$RUNNER_TEMP/editor-installer.zip" "$RUNNER_TEMP/measurement-artifacts/editor-installer.zip"
+              for installer in "$RUNNER_TEMP"/editor-installer.zip "$RUNNER_TEMP"/editor-installer.pkg; do [ -e "$installer" ] && cp "$installer" "$RUNNER_TEMP/measurement-artifacts/"; done
               ;;
             alacritty|ghostty|warp|cmux)
               bun --eval "$(cat <<'HOSTED_DMG_INSTALL'

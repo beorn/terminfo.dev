@@ -25,7 +25,8 @@ import { DatabaseSync } from "node:sqlite"
  * workbench storage pins renamed the application-user key binding from Che to VF and the
  * cmdLineHookState local from v to g while keeping the exact same storage path, scope (-1),
  * key literal, and toast guard. Grok Build 3.34.23 on both architectures keeps those behaviors
- * and renames the join helper to ue and the application-user binding to TF.
+ * and renames the join helper to ue and the application-user binding to TF; each 3.35.4 launch proves
+ * every pin below again before it runs, and refuses loudly when the build renamed one.
  * Paths are relative to the app bundle; `because` names what the
  * launch relies on. */
 export const CURSOR_BUNDLE_PINS = [
