@@ -10691,6 +10691,81 @@ const ALACRITTY_D2_ABSENCES: Readonly<Record<string, string>> = {
   "extensions.osc710-font-normal": "OSC 710 font selection",
 }
 
+const ALACRITTY_015_REPORTABLE_ROWS: ReadonlySet<string> = new Set([
+  "extensions.osc1-icon",
+  "extensions.osc9-progress",
+  "extensions.osc777-notify",
+  "extensions.osc133-a",
+  "extensions.osc133-b",
+  "extensions.osc133-c",
+  "extensions.osc133-d",
+  "extensions.osc133-p",
+  "extensions.semantic-prompts",
+  "extensions.osc633-a",
+  "extensions.osc633-b",
+  "extensions.osc633-c",
+  "extensions.osc633-d",
+  "extensions.osc633-e",
+  "extensions.osc-633-vscode",
+  "extensions.osc633-p",
+  "input.kitty-click-events",
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc117-reset-highlight-bg",
+  "extensions.osc119-reset-highlight-fg",
+  "extensions.osc176-app-id",
+  "extensions.osc3008-context",
+  "extensions.osc440-audio",
+  "extensions.osc555-flash",
+  "extensions.osc666-termprop",
+  "extensions.osc710-font-normal",
+])
+
+const ALACRITTY_015_REPORT_UNREAD = "The library can report this since 0.15.0; our adapter doesn't read it yet."
+
+const ALACRITTY_015_LOGGED_ROWS: ReadonlySet<string> = new Set(["editing.decsace", "modes.decsscls", "sgr.blink"])
+
+const ALACRITTY_015_LOG_UNREAD = "The library logs this as unhandled; our adapter doesn't read that message yet."
+
+function adapterVersionAtLeast(version: string, major: number, minor: number): boolean {
+  const match = /^(\d+)\.(\d+)\./.exec(version)
+  if (!match) return false
+  const parsedMajor = Number(match[1])
+  const parsedMinor = Number(match[2])
+  return parsedMajor > major || (parsedMajor === major && parsedMinor >= minor)
+}
+
+function alacrittyUnreadReportResult(
+  ctx: LibProbeSource,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+  id: string,
+): ProbeCallbackResult | undefined {
+  const adapterVersion = ctx.runtimeIdentity?.adapterVersion
+  const reason = ALACRITTY_015_REPORTABLE_ROWS.has(id)
+    ? ALACRITTY_015_REPORT_UNREAD
+    : ALACRITTY_015_LOGGED_ROWS.has(id)
+      ? ALACRITTY_015_LOG_UNREAD
+      : undefined
+  if (
+    reason === undefined ||
+    ctx.backendName !== "alacritty" ||
+    typeof ctx.getUnhandledSequences === "function" ||
+    !hasAuditedOscInterfaceAbsence(ctx, "osc-absence") ||
+    adapterVersion === undefined ||
+    !adapterVersionAtLeast(adapterVersion, 0, 15)
+  ) {
+    return undefined
+  }
+  const result = lib(ctx)
+  if (reportsDecidedOutcome(result)) return result
+  const unread = notTestedResult(reason, {
+    backend: ctx.backendName,
+    featureId: id,
+    runtimeIdentity: evidenceRuntimeIdentity(ctx.runtimeIdentity),
+  })
+  return result.hostRecipeCauses ? { ...unread, hostRecipeCauses: result.hostRecipeCauses } : unread
+}
+
 // NR-H library-job declarations retain their separately reviewed xterm parser-hook reasons.
 const OSC_PASS_THROUGH_REASON =
   "Untestable: the library hands this command to the app, as it does any OSC it does not handle itself, and does nothing with it."
@@ -11386,6 +11461,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         },
       )
       if (ghosttyNativeDeclared) return ghosttyNativeDeclared
+      const alacrittyUnread = alacrittyUnreadReportResult(ctx, lib, definition.id)
+      if (alacrittyUnread) return alacrittyUnread
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,

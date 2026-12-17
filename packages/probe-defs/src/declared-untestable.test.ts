@@ -1291,6 +1291,34 @@ describe("audited OSC interface absence", () => {
     }
   })
 
+  // @failure The 0.15.0 Alacritty pin keeps a row whose command reaches its unhandled report at Untestable,
+  // or grades a row whose command never reaches that OSC-only report as reportable.
+  // @level l1
+  // @consumer ALL_PROBES library callbacks folded by the shipping result finalizer
+  test("Alacritty 0.15.0 grades its unread report rows To do and the three without an event Untestable", () => {
+    const alacritty0150 = {
+      ...alacritty,
+      adapterVersion: "0.15.0",
+      adapterSources: [
+        { path: "packages/alacritty/src/index.ts", blobOid: "b4154cbd6ef4a83ce2cbf3dcf26ff13d645efd05" },
+        { path: "packages/alacritty/src/backend.ts", blobOid: "e7bab44b6fa2dec41539c03dab3e164e6805b14f" },
+        { path: "packages/alacritty/native/src/lib.rs", blobOid: "2b210d6b9b8b9cdc493e4e8fe90e1c319049e157" },
+        { path: "src/load-native.ts", blobOid: "34e142550085450ab02138184626716ad0d6b546" },
+      ],
+    } satisfies HeadlessRuntimeIdentity
+    const source = d2Source({ runtimeIdentity: alacritty0150 })
+    for (const [id, reason] of [
+      ["extensions.osc1-icon", "The library can report this since 0.15.0; our adapter doesn't read it yet."],
+      ["editing.decsace", "The library logs this as unhandled; our adapter doesn't read that message yet."],
+    ] as const) {
+      const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(source)
+      expect(isDeclaredUntestable(result), id).toBe(false)
+      expect(fold(id, result), id).toMatchObject({ status: "probe-todo", reason })
+    }
+    const eventless = ALL_PROBES.find((probe) => probe.id === "extensions.osc0-icon-title")!.lib!(source)
+    expect(isDeclaredUntestable(eventless)).toBe(true)
+  })
+
   // @failure A Kitty image cell is declared "no way" at the wrong identity, or a library that has a
   // public image path is declared instead of being routed to a reader (CTO 8be19f1f).
   // @level l1
