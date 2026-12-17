@@ -91,9 +91,7 @@ export const CURSOR_BUNDLE_PINS: readonly CursorBundlePin[] = [
     because: "the seeded application storage may not reach the command-line toast",
   },
   // ...and the command-line prompt reads cmdLineHookState from it and is skipped when it is ignored.
-  // 3.35.4 renames this local from g (3.32.4/3.34.23) to f; measured directly from Grok Build
-  // 3.35.4's workbench.desktop.main.js (pkg sha256 15e38dc1…, commit 0f20f0917e) after the first
-  // hosted run refused the stale `g` at 3.35.4 (run 50121678314).
+  // Grok Build 3.35.4 renamed this local to f; Cursor 3.32.4 and 3.34.23 use g.
   {
     file: "Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
     byVersion: {

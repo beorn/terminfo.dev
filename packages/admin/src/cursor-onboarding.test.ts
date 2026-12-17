@@ -1,8 +1,8 @@
 /**
  * @failure A Cursor or Grok Build launch against a version with no measured pin checks a stale
  * substring from another version, or passes, instead of refusing by name — the run that renamed the
- * 3.35.4 storage strings failed exactly this way, and the first hosted Grok Build run (50121678314)
- * then refused the 3.35.4 command-line-toast local, which is f where 3.32.4/3.34.23 use g.
+ * 3.35.4 storage strings failed exactly this way, and Grok Build 3.35.4 uses f for the
+ * command-line-toast local where 3.32.4/3.34.23 use g.
  * @level l1
  * @consumer assertCursorBundlePinsShipped, which gates every Cursor and Grok Build app launch.
  * @testonly none
