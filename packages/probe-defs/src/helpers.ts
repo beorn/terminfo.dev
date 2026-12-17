@@ -428,7 +428,9 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
   }
   if (
     identity.engineVersion === "0.51.1" &&
-    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862"
+    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" &&
+    // The 0.51.1 adapter's engine binary; the rows were measured on these bytes.
+    identity.loadedBinary.sha256 === "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
   ) {
     return auditedAdapterSources(identity, "kitty0511") || auditedAdapterSources(identity, "kitty0151")
   }

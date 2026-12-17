@@ -1111,6 +1111,7 @@ describe("WezTerm D2 audited interface absence", () => {
       ["extensions.osc133-d", [], "untestable"],
       ["modes.decsscls", [], "probe-todo"],
       ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", weztermAddon)],
+      ["extensions.osc133-d", [], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
     ] as const)("%s with %j is %s", (id, named, status, ident) => {
       const result = probe(id, named, ident)
       if (status === "unsupported") expect(result.observation?.outcome).toBe(status)
