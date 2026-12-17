@@ -1172,10 +1172,7 @@ function osc5BoldColourResult(id: string, run: SameRunCapture, digest: (name: st
     )
   }
   if (samples.after !== samples.plain) {
-    return result(
-      "unsupported",
-      `${id}: OSC 5;0 set changed text that is not bold, so the changed sample is not the index-0 bold colour`,
-    )
+    return result("unsupported", `${id}: The command changed the color of normal text too, not only of bold text.`)
   }
   const cleanup =
     samples.restored === samples.bold

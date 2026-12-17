@@ -137,10 +137,10 @@ test("a set that paints nothing keeps the row Unsupported with the screen as evi
   expect(result.note).toContain("left the bold sample at its default frame")
 })
 
-test("a set that repaints plain text too is not the index-0 bold colour", async () => {
+test("a set that repaints plain text too says what it saw", async () => {
   const result = await statusOf({ setPaints: "all" })
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
-  expect(result.note).toContain("text that is not bold")
+  expect(result.note).toContain("changed the color of normal text too, not only of bold text")
 })
 
 test("a made-up OSC that changes the sample is Test broken, never a negative", async () => {
