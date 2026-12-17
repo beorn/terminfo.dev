@@ -1725,11 +1725,8 @@ export const textProbes: ProbeDefinition[] = [
         if (typeof wide !== "number") {
           return renderedWidthFailure(wide, "text.wide.emoji-vs16", "wide-base", response)
         }
-        if (wide !== 2 || (typeof pair === "number" && pair !== 2 && pair !== 3)) {
-          const note =
-            wide !== 2
-              ? `U+4E16 alone measured ${columnsWord(wide)}, so this run cannot tell whether the selector is its own cell`
-              : `U+4E16 + U+FE0F measured ${columnsWord(pair)}; this run cannot tell whether the selector is its own cell`
+        if (wide !== 2) {
+          const note = `U+4E16 alone measured ${columnsWord(wide)}, so this run cannot tell whether the selector is its own cell`
           return {
             pass: false,
             response,
@@ -1745,6 +1742,21 @@ export const textProbes: ProbeDefinition[] = [
         }
         if (typeof pair !== "number") {
           return renderedWidthFailure(pair, "text.wide.emoji-vs16", "wide-pair", response)
+        }
+        if (pair !== 2 && pair !== 3) {
+          const note = `U+4E16 + U+FE0F measured ${columnsWord(pair)}; this run cannot tell whether the selector is its own cell`
+          return {
+            pass: false,
+            response,
+            note,
+            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+            observation: {
+              outcome: "inconclusive",
+              reason: "insufficient-evidence",
+              assertionType: "query_reply",
+              note,
+            },
+          }
         }
         if (pair === 3) {
           const note =
