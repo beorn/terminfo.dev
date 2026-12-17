@@ -2547,8 +2547,8 @@ async function colorResetAppProbe(
   if (!sameRgbText(changed.rgb, requested)) {
     // The query can be answered by something other than the program under test — a multiplexer forwards it to
     // the outer terminal, the Windows console layer answers it — so an unchanged queried colour is only the
-    // starting point. Painted cells decide there: a set the paint proves ignored is Unsupported with nothing to
-    // reset, and every arm without that proof stays To do.
+    // starting point. A pixel capture decides: a set the paint proves the terminal ignored leaves nothing to
+    // reset and reads Untestable, and every arm without that proof stays To do.
     const notChanged = colourNotChangedFirstResult(response)
     if ((spec.setCode === 4 || spec.setCode === 10) && ctx.capture && ctx.captureKind !== "text-cells") {
       return colorSetupAppCapture(
