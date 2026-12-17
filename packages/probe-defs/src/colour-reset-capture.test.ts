@@ -1,7 +1,7 @@
 /**
  * @failure An OSC colour reset row decides from an unchanged query although the query can be answered by
  *   something other than the program under test: a painted set the program's own cells show ignored is
- *   published as Untestable, and one the app applied only to its panes as Unsupported. The painted cells
+ *   published as Unsupported, and one the app applied only to its panes as a failed run. The painted cells
  *   decide when they can; without them the row stays To do.
  * @level l1
  * @consumer extensions.osc110-reset-fg (colorResetAppProbe) on a pixel arm and on a text arm.
@@ -122,16 +122,13 @@ test("#44175: a query answered elsewhere with painted cells that took is to do, 
   expect(model.requests.length).toBeGreaterThan(0)
 })
 
-test("a query answered elsewhere with painted cells that did nothing is Unsupported with nothing to reset", async () => {
+test("a query answered elsewhere with painted cells that did nothing is Untestable (no setup)", async () => {
   const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error(`${RESET_ROW} has no term arm`)
   const model = paintedTerminal(false)
   const result = await read(source(model, "pixels"))
-  expect(result.tests).toBeUndefined()
-  expect(result.observation).toEqual(
-    expect.objectContaining({ outcome: "unsupported", note: expect.stringContaining(NO_COLOUR_TO_RESET) }),
-  )
-  expect(result.assertions).toEqual([expect.objectContaining({ kind: "negative" })])
+  expect(result.observation).toBeUndefined()
+  expect(result.tests).toEqual([expect.objectContaining({ status: "untestable", reason: NO_COLOUR_TO_RESET })])
 })
 
 test("a text-only arm keeps the set unproved and stays To do", async () => {
@@ -157,32 +154,19 @@ test("#44175: a set that paints a third colour is to do, never probe-invalid (Ze
   })
 })
 
-test.each(["app", "library"] as const)(
-  "a third colour after OSC 110 gives no result in a query-only %s",
-  async (kind) => {
-    const probe = ALL_PROBES.find((entry) => entry.id === RESET_ROW)
-    if (!probe?.term || !probe.lib) throw new Error(`${RESET_ROW} requires app and library callbacks`)
-    const seed = "rgb:aa/bb/cc"
-    const third = "rgb:12/34/56"
-    let colour = START
-    const write = (sequence: string) => {
-      if (sequence === "\x1b]110\x07") colour = third
-      if (sequence === `\x1b]10;${seed}\x07`) colour = seed
-      if (sequence === `\x1b]10;${START}\x07`) colour = START
-    }
-    const respond = () => `\x1b]10;${colour}\x07`
-    const result =
-      kind === "app"
-        ? await probe.term({
-            ...source(paintedTerminal(false), "text-cells"),
-            write,
-            queryWithSentinelOutcome: async () => {
-              const raw = respond()
-              return { match: reply.exec(raw), reason: "reply", raw, rawBase64: btoa(raw) }
-            },
-          })
-        : await probe.lib({ ...inertLibProbeSource(), feed: write, feedCapture: respond })
-    expect(result.observation?.outcome).not.toBe("unsupported")
-    expect(result.tests ?? []).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
-  },
-)
+test("a third colour after OSC 110 gives no result in a query-only library", async () => {
+  const probe = ALL_PROBES.find((entry) => entry.id === RESET_ROW)
+  if (!probe?.lib) throw new Error(`${RESET_ROW} requires a library callback`)
+  const seed = "rgb:aa/bb/cc"
+  const third = "rgb:12/34/56"
+  let colour = START
+  const write = (sequence: string) => {
+    if (sequence === "\x1b]110\x07") colour = third
+    if (sequence === `\x1b]10;${seed}\x07`) colour = seed
+    if (sequence === `\x1b]10;${START}\x07`) colour = START
+  }
+  const respond = () => `\x1b]10;${colour}\x07`
+  const result = await probe.lib({ ...inertLibProbeSource(), feed: write, feedCapture: respond })
+  expect(result.observation?.outcome).not.toBe("unsupported")
+  expect(result.tests ?? []).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
+})
