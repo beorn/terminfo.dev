@@ -25,6 +25,7 @@ import type {
   TerminalQueryOutcome,
   LibProbeSource,
   TermProbeSource,
+  RenderedWidthResult,
   UnhandledSequence,
   HostGap,
 } from "./types.ts"
@@ -1462,6 +1463,57 @@ export async function queryDecrpm(
   const query = kind === "private" ? `\x1b[?${modeNum}$p` : `\x1b[${modeNum}$p`
   const match = await ctx.queryWithSentinel(query, decrpmReplyPattern(modeNum, kind))
   return decrpmPs(match?.[1])
+}
+
+export type DeclaredWidthRetry =
+  | { readonly kind: "not-tried"; readonly why: string; readonly decrpm: DecrpmPs | null }
+  | { readonly kind: "measured"; readonly width: number; readonly decrpm: DecrpmPs }
+  | { readonly kind: "unmeasured"; readonly reading: RenderedWidthResult; readonly decrpm: DecrpmPs }
+
+/**
+ * The app arm of the declared-width rule: call only after the default measurement missed. DECRQM names the mode's
+ * state first, and only a known reset (2) is turned on for one more measurement and turned off again. A terminal
+ * that does not know the mode, already has it set, or holds it permanently reset is left alone, so the default
+ * reading's verdict stands. A second try that cannot be measured stays unmeasured.
+ */
+export async function retryDeclaredWidthUnderGraphemeMode(
+  ctx: TermProbeSource,
+  text: string,
+): Promise<DeclaredWidthRetry> {
+  const pattern = decrpmReplyPattern(GRAPHEME_MODE_NUMBER)
+  const outcome = await ctx.queryWithSentinelOutcome(`\x1b[?${GRAPHEME_MODE_NUMBER}$p`, pattern)
+  const ps = decrpmPs(pattern.exec(outcome.raw)?.[1])
+  if (ps === null || ps === 0) {
+    return {
+      kind: "not-tried",
+      decrpm: ps,
+      why: `the terminal does not recognise DEC private mode ${GRAPHEME_MODE_NUMBER} (DECRQM answered ${ps === null ? "nothing readable" : "0"}), so it was not turned on blind`,
+    }
+  }
+  if (ps === 1 || ps === 3) {
+    return {
+      kind: "not-tried",
+      decrpm: ps,
+      why: `mode ${GRAPHEME_MODE_NUMBER} was already set in the default measurement, and the sample still missed`,
+    }
+  }
+  if (ps === 4) {
+    return {
+      kind: "not-tried",
+      decrpm: ps,
+      why: `mode ${GRAPHEME_MODE_NUMBER} is permanently reset (DECRQM answered 4), so it was not turned on`,
+    }
+  }
+  ctx.write(GRAPHEME_MODE_ON)
+  let reading: RenderedWidthResult
+  try {
+    reading = await ctx.measureRenderedWidth(text)
+  } finally {
+    ctx.write(GRAPHEME_MODE_OFF)
+  }
+  return typeof reading === "number"
+    ? { kind: "measured", width: reading, decrpm: ps }
+    : { kind: "unmeasured", reading, decrpm: ps }
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  retryDeclaredWidthUnderGraphemeMode,
   type GraphemeAttempt,
 } from "./helpers.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
@@ -1698,17 +1699,45 @@ export const textProbes: ProbeDefinition[] = [
             JSON.stringify({ ascii, base, selector, width }),
           )
         }
-        const pass = width === 2
+        const expected = "VS16 sample occupies two columns after ASCII calibration and a one-column bare base"
+        if (width === 2) {
+          return {
+            pass: true,
+            response: JSON.stringify({ ascii, base, selector, width }),
+            observation: { outcome: "supported", assertionType: "query_reply" },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "positive" as const,
+                expected,
+                observed: JSON.stringify({ ascii, base, selector, width }),
+              },
+            ],
+          }
+        }
+        // The default missed: try mode 2027 once, and only where this terminal knows the mode.
+        const retry = await retryDeclaredWidthUnderGraphemeMode(ctx, "\u263A\uFE0F")
+        const response = JSON.stringify({ ascii, base, selector, width, retry })
+        if (retry.kind === "unmeasured") {
+          return renderedWidthFailure(retry.reading, "text.wide.emoji-vs16", "mode-2027", response)
+        }
+        const pass = retry.kind === "measured" && retry.width === 2
+        const note = pass
+          ? graphemeModeQualifier.text
+          : retry.kind === "not-tried"
+            ? retry.why
+            : `with mode 2027 on the sample measured ${retry.width}`
         return {
           pass,
-          response: JSON.stringify({ ascii, base, selector, width }),
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
+          note,
+          response,
+          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply", note },
           assertions: [
             {
               assertionType: "query_reply" as const,
               kind: pass ? "positive" : "negative",
-              expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
-              observed: JSON.stringify({ ascii, base, selector, width }),
+              expected,
+              observed: response,
             },
           ],
         }
@@ -1748,17 +1777,46 @@ export const textProbes: ProbeDefinition[] = [
         if (typeof width !== "number") {
           return renderedWidthFailure(width, "text.wide.emoji-zwj", "sample", JSON.stringify({ ascii, width }))
         }
-        const pass = width === 2
+        const sample = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"
+        const expected = "ZWJ sample occupies two columns after ASCII calibration"
+        if (width === 2) {
+          return {
+            pass: true,
+            response: JSON.stringify({ ascii, width }),
+            observation: { outcome: "supported", assertionType: "query_reply" },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "positive" as const,
+                expected,
+                observed: JSON.stringify({ ascii, width }),
+              },
+            ],
+          }
+        }
+        // The default missed: try mode 2027 once, and only where this terminal knows the mode.
+        const retry = await retryDeclaredWidthUnderGraphemeMode(ctx, sample)
+        const response = JSON.stringify({ ascii, width, retry })
+        if (retry.kind === "unmeasured") {
+          return renderedWidthFailure(retry.reading, "text.wide.emoji-zwj", "mode-2027", response)
+        }
+        const pass = retry.kind === "measured" && retry.width === 2
+        const note = pass
+          ? graphemeModeQualifier.text
+          : retry.kind === "not-tried"
+            ? retry.why
+            : `with mode 2027 on the sample measured ${retry.width}`
         return {
           pass,
-          response: JSON.stringify({ ascii, width }),
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
+          note,
+          response,
+          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply", note },
           assertions: [
             {
               assertionType: "query_reply" as const,
               kind: pass ? "positive" : "negative",
-              expected: "ZWJ sample occupies two columns after ASCII calibration",
-              observed: JSON.stringify({ ascii, width }),
+              expected,
+              observed: response,
             },
           ],
         }
