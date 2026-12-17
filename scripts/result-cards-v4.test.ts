@@ -33,6 +33,7 @@ import {
 } from "../docs/.vitepress/theme/card-explain.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import { formatControlBytes, readCellTrace } from "../docs/data/evidence-reader.ts"
+import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import {
@@ -1785,5 +1786,52 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(vue).toMatch(/const isOuterAbsent = computed\(/)
     expect(vue.match(/v-else-if="isDerivedParts"/g)?.length).toBe(2)
     expect(vue).toMatch(/if \(isOuterAbsent\.value \|\| isDerivedParts\.value\) return/)
+  })
+})
+
+describe("the OSC 5 bold-colour card", () => {
+  const digest = (hex: string) => `sha256:${hex.repeat(64)}`
+  const stored = (status: "supported" | "unsupported", samples: Record<string, string>): StoredEvidence => ({
+    runId: "e8221a05f29086c82a14f5a95d06a71a",
+    featureId: "extensions.osc5-special-color",
+    subjectKind: "term",
+    os: "linux",
+    status,
+    assertionType: "screenshot",
+    frameKinds: ["pixels"],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback: { stability: "stable", samples },
+    assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "OSC 5;0 set", observed: "{}" }],
+  })
+  const card = (status: "supported" | "unsupported", samples: Record<string, string>) =>
+    buildCardModel({
+      status,
+      featureId: "extensions.osc5-special-color",
+      featureName: "Special Color (OSC 5)",
+      assertionType: "screenshot",
+      traceEvidence: evidenceSentences("extensions.osc5-special-color", evidenceFacts(stored(status, samples))),
+    })
+
+  it("puts the result on the card face and leaves the controls to the method line", () => {
+    const kept = card("supported", {
+      bold: digest("a"),
+      plain: digest("b"),
+      madeUp: digest("c"),
+      target: digest("d"),
+      after: digest("b"),
+      restored: digest("a"),
+    })
+    expect(kept.received).toEqual({ words: "The bold text kept its color after the command" })
+    const missed = card("unsupported", {
+      bold: digest("a"),
+      plain: digest("b"),
+      madeUp: digest("c"),
+      target: digest("a"),
+      after: digest("b"),
+      restored: digest("a"),
+    })
+    expect(missed.received).toEqual({ words: "The bold text kept its default color after the command" })
   })
 })

@@ -43,3 +43,51 @@ test.each([
   const word = width === 8 ? "eight" : width === 6 ? "six" : "three"
   expect(result.observation?.note).toBe(`The emoji took ${word} columns instead of two.`)
 })
+
+/** A WezTerm-shaped source: widths change only while the pushed Unicode version is 14. */
+function weztermWidths(
+  off: Record<string, number>,
+  on: Record<string, number>,
+): { ctx: TermProbeSource; writes: string[] } {
+  const writes: string[] = []
+  let version14 = false
+  const ctx = {
+    kind: "live",
+    backendName: "wezterm",
+    cols: 80,
+    rows: 24,
+    now: () => Date.now(),
+    write(text: string) {
+      writes.push(text)
+      if (text.includes("UnicodeVersion=14")) version14 = true
+      if (text.includes("UnicodeVersion=pop")) version14 = false
+    },
+    measureRenderedWidth: async (text: string) => (version14 ? on : off)[text] ?? 1,
+    utf8Decoding: async () => "utf-8" as const,
+  }
+  return { ctx: ctx as unknown as TermProbeSource, writes }
+}
+
+const VS16_OFF = { AA: 2, "\u263A": 1, "\uFE0F": 1, "\u263A\uFE0F": 1 }
+
+test("the WezTerm arm tries the Unicode version switch once and pops the version it found", async () => {
+  const { ctx, writes } = weztermWidths(VS16_OFF, { ...VS16_OFF, "\u263A\uFE0F": 2 })
+  const result = await definition("text.wide.emoji-vs16").term!(ctx)
+  expect(result.observation?.outcome, result.observation?.note ?? result.response).toBe("supported")
+  expect(result.observation?.note).toBe("off by default (OSC 1337;UnicodeVersion=14)")
+  expect(writes.filter((text) => text.includes("UnicodeVersion"))).toEqual([
+    "\x1b]1337;UnicodeVersion=push\x07",
+    "\x1b]1337;UnicodeVersion=14\x07",
+    "\x1b]1337;UnicodeVersion=pop\x07",
+  ])
+})
+
+test("a WezTerm sample that still misses under the switch stays Unsupported and the version is popped", async () => {
+  const { ctx, writes } = weztermWidths(VS16_OFF, VS16_OFF)
+  const result = await definition("text.wide.emoji-vs16").term!(ctx)
+  expect(result.observation?.outcome, result.observation?.note ?? result.response).toBe("unsupported")
+  expect(result.observation?.note).toBe(
+    "The emoji took one column instead of two by default, and one column with OSC 1337;UnicodeVersion=14 on.",
+  )
+  expect(writes.at(-1)).toBe("\x1b]1337;UnicodeVersion=pop\x07")
+})

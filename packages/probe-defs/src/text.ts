@@ -342,6 +342,14 @@ const FLAGS_NEED_SCREENSHOT =
 const WIDE_BASE_REASON =
   "Bare base control: the base alone is not one column, so the sample's width cannot show the selector"
 
+/**
+ * WezTerm keeps its Unicode 14 width behind this OSC 1337 setting, so the app arm pushes the version it found,
+ * tries the sample under 14, and pops it back: the run leaves the terminal's width rules as it met them.
+ */
+const WEZTERM_UNICODE_PUSH = "\x1b]1337;UnicodeVersion=push\x07"
+const WEZTERM_UNICODE_14 = "\x1b]1337;UnicodeVersion=14\x07"
+const WEZTERM_UNICODE_POP = "\x1b]1337;UnicodeVersion=pop\x07"
+
 /** A lone UTF-16 surrogate half means the scalar was split rather than decoded faithfully. */
 function isLoneSurrogate(value: string): boolean {
   if (value.length !== 1) return false
@@ -1686,18 +1694,92 @@ export const textProbes: ProbeDefinition[] = [
           )
         }
         if (width !== 2) {
+          const response = JSON.stringify({ ascii, base, selector, width })
+          const expected = "VS16 sample occupies two columns after ASCII calibration and a one-column bare base"
+          // WezTerm's width follows its own Unicode version switch, so the default reading is tried first and, on
+          // that engine alone, the same sample once more with the switch on. A run that cannot measure the switch
+          // stays To do: the app must not say no to a question it answers under its own setting.
+          if (ctx.backendName === "wezterm") {
+            const measureUnderSwitch = async () => {
+              ctx.write(WEZTERM_UNICODE_PUSH)
+              try {
+                ctx.write(WEZTERM_UNICODE_14)
+                return {
+                  ascii: await ctx.measureRenderedWidth("AA"),
+                  base: await ctx.measureRenderedWidth("\u263A"),
+                  selector: await ctx.measureRenderedWidth("\uFE0F"),
+                  width: await ctx.measureRenderedWidth("\u263A\uFE0F"),
+                }
+              } finally {
+                ctx.write(WEZTERM_UNICODE_POP)
+              }
+            }
+            const switched = await measureUnderSwitch()
+            const switchedResponse = JSON.stringify({ ascii, base, selector, width, unicodeVersion: switched })
+            if (switched.width === 2 && switched.ascii === 2 && switched.base === 1) {
+              return {
+                pass: true,
+                note: graphemeModeQualifier.weztermUnicodeVersion,
+                response: switchedResponse,
+                observation: {
+                  outcome: "supported",
+                  assertionType: "query_reply",
+                  note: graphemeModeQualifier.weztermUnicodeVersion,
+                },
+                assertions: [
+                  {
+                    assertionType: "query_reply" as const,
+                    kind: "positive" as const,
+                    expected,
+                    observed: switchedResponse,
+                  },
+                ],
+              }
+            }
+            if (
+              typeof switched.width !== "number" ||
+              typeof switched.ascii !== "number" ||
+              typeof switched.base !== "number"
+            ) {
+              return notTestedResult(
+                "The Unicode version switch could not be measured, so this run cannot say whether the sample joins with it on.",
+                { ascii, base, selector, width, unicodeVersion: switched },
+              )
+            }
+            if (switched.width !== 2) {
+              const note = `The emoji took ${columnsWord(width)} instead of two by default, and ${columnsWord(switched.width)} with OSC 1337;UnicodeVersion=14 on.`
+              return {
+                pass: false,
+                note,
+                response: switchedResponse,
+                observation: { outcome: "unsupported", assertionType: "query_reply", note },
+                assertions: [
+                  {
+                    assertionType: "query_reply" as const,
+                    kind: "negative" as const,
+                    expected: `${expected}, or with OSC 1337;UnicodeVersion=14`,
+                    observed: switchedResponse,
+                  },
+                ],
+              }
+            }
+            return notTestedResult(
+              "The sample measured two columns under OSC 1337;UnicodeVersion=14, but the ASCII or bare-base control did not hold there.",
+              { ascii, base, selector, width, unicodeVersion: switched },
+            )
+          }
           const note = `The emoji took ${columnsWord(width)} instead of two.`
           return {
             pass: false,
             note,
-            response: JSON.stringify({ ascii, base, selector, width }),
+            response,
             observation: { outcome: "unsupported", assertionType: "query_reply", note },
             assertions: [
               {
                 assertionType: "query_reply" as const,
                 kind: "negative" as const,
-                expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
-                observed: JSON.stringify({ ascii, base, selector, width }),
+                expected,
+                observed: response,
               },
             ],
           }

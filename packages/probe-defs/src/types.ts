@@ -1919,6 +1919,11 @@ export interface TermProbeSource {
   randomUUID?: () => string
   /** Verified multiplexer identity when this run's subject is a multiplexer (#32774). */
   mux?: "tmux" | "screen"
+  /**
+   * The run subject's own id as the collector measured it ("wezterm", "xterm", …): the name an app-only rule may
+   * read. Absent on a run whose subject names no app.
+   */
+  readonly backendName?: string
   /** Same-session owned history. Absent when the terminal exposes no complete reading. */
   getScrollback?: () => Promise<TerminalScrollbackReading>
   /** Reset owned window history to empty at the run's configured capacity before baseline read (#32801, #32874). */

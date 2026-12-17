@@ -108,12 +108,15 @@ export function createTermProbeSource({
   utf8Decoding,
   captureGeometryRefusal,
   onWrite,
+  backendName,
 }: {
   onWrite?: (text: string) => void
   probe: ProbeDefinition
   geometry?: Pick<Extract<GeometryMeasurement, { status: "measured" }>, "rows" | "cols">
   utf8Decoding: () => Promise<Utf8DecodingReading>
   captureGeometryRefusal?: string
+  /** The run subject's own id, when it names an app; an app-only rule reads it from the source. */
+  backendName?: string
 }): TermProbeSource {
   const size = () => {
     if (probe.termNeedsGeometry !== true || !geometry) {
@@ -125,6 +128,7 @@ export function createTermProbeSource({
   }
   return {
     kind: "live",
+    ...(backendName !== undefined && { backendName }),
     // #30932 S2: the live clock, unchanged; the source recorder keeps every value it returns.
     now: () => Date.now(),
     // #30932 AC1: live identifier draw; the source recorder keeps every value it returns.
@@ -1228,6 +1232,7 @@ async function runProbeBatchInRun(
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal,
+      ...(options.subject?.kind === "term" && { backendName: options.subject.id }),
     })
     if (ownsTerminal) {
       // The verified owner knows which rows its reader observes. Other rows retain their original term

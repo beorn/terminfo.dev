@@ -147,13 +147,13 @@ async function statusOf(options: Parameters<typeof fakeTerminal>[0]): Promise<Pr
 test("a set that paints bold text decides Supported from the screen", async () => {
   const result = await statusOf({})
   expect(result.observation?.outcome, result.note ?? result.response).toBe("supported")
-  expect(result.note).toContain("repainted the bold sample")
+  expect(result.note).toContain("kept the color the command set")
 })
 
 test("a set that paints nothing keeps the row Unsupported with the screen as evidence", async () => {
   const result = await statusOf({ setPaints: "nothing" })
   expect(result.observation?.outcome, result.note ?? result.response).toBe("unsupported")
-  expect(result.note).toContain("left the bold sample at its default frame")
+  expect(result.note).toContain("kept its default color after the command")
 })
 
 test("a set that repaints plain text too says what it saw", async () => {
@@ -177,7 +177,7 @@ test("a capture that cannot see bold text keeps the row To do", async () => {
 test("an OSC 105;0 that does not restore names the leftover colour", async () => {
   const result = await statusOf({ resetRestores: false })
   expect(result.observation?.outcome, result.note ?? result.response).toBe("supported")
-  expect(result.note).toContain("OSC 105;0 did not return the bold sample")
+  expect(result.note).toContain("did not return the bold sample")
 })
 
 test("without a pixel capture a silent query keeps its measured gap", async () => {
