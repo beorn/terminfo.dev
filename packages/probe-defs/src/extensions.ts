@@ -88,10 +88,13 @@ import {
   captureRegionGeometry,
   captureRegionCallbackResult,
   captureStabilityPair,
+  captureSameRunPhases,
   cropPositionRefusal,
   collectorRegionRead,
   endCaptureLifecycle,
   THIRD_DISTINCT_FRAME,
+  type SameRunCapture,
+  type SameRunPhase,
 } from "./region-readback.ts"
 import {
   KITTY_BOUNDS,
@@ -1104,6 +1107,110 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
   }
 }
 
+type Osc5BoldColourStatus = "supported" | "unsupported" | "probe-todo" | "probe-invalid"
+
+/**
+ * OSC 5 index 0 can paint the bold colour without answering the query. One
+ * same-run capture draws a bold sample and a plain sample, sets the colour, and repaints: the bold sample
+ * must change, plain text must not, a made-up OSC must change nothing, and OSC 105;0 must return the bold
+ * sample to its default frame.
+ */
+function osc5BoldColourResult(id: string, run: SameRunCapture, digest: (name: string) => string): ProbeCallbackResult {
+  const samples = {
+    bold: digest("bold"),
+    plain: digest("plain"),
+    madeUp: digest("made-up"),
+    target: digest("target"),
+    after: digest("after"),
+    restored: digest("restored"),
+  }
+  const response = JSON.stringify({ stability: run.stability, samples })
+  const frame = run.measured.find((entry) => entry.name === "target")?.capture.frame
+  const result = (status: Osc5BoldColourStatus, note: string): ProbeCallbackResult => {
+    const decided = status === "supported" || status === "unsupported"
+    return {
+      pass: status === "supported",
+      note,
+      response,
+      tests: [{ id: "criterion", status, ...(decided ? { assertionRefs: [0] } : { reason: note }) }],
+      observation: {
+        outcome: decided ? status : "inconclusive",
+        assertionType: "screenshot",
+        ...(decided ? {} : { reason: "insufficient-evidence" as const }),
+        screenshotRef: frame?.ref,
+        frames: run.frames,
+        note,
+      },
+      ...(decided
+        ? {
+            assertions: [
+              {
+                assertionType: "screenshot" as const,
+                kind: status === "supported" ? ("positive" as const) : ("negative" as const),
+                expected:
+                  "OSC 5;0 set repaints a bold sample and leaves a plain sample unchanged, with a made-up OSC and OSC 105;0 as controls",
+                observed: response,
+              },
+            ],
+          }
+        : {}),
+    }
+  }
+  if (samples.bold === samples.plain) {
+    return result(
+      "probe-todo",
+      `${id}: this capture draws bold and plain text identically, so a bold-only colour cannot show`,
+    )
+  }
+  if (samples.madeUp !== samples.bold) {
+    return result("probe-invalid", `${id}: made-up OSC 9999 changed the bold sample; Test broken`)
+  }
+  if (samples.target === samples.bold) {
+    return result(
+      "unsupported",
+      `${id}: OSC 5;0 set left the bold sample at its default frame, while the bold and plain samples differ and the made-up OSC changed nothing`,
+    )
+  }
+  if (samples.after !== samples.plain) {
+    return result("unsupported", `${id}: The command changed the color of normal text too, not only of bold text.`)
+  }
+  const cleanup =
+    samples.restored === samples.bold
+      ? ""
+      : "; OSC 105;0 did not return the bold sample to its default frame, so later rows may see the set colour"
+  return result(
+    "supported",
+    `${id}: OSC 5;0 set repainted the bold sample and left the plain sample unchanged${cleanup}`,
+  )
+}
+
+async function osc5BoldColourCapture(
+  ctx: TermProbeSource,
+  fallback: ProbeCallbackResult,
+): Promise<ProbeCallbackResult> {
+  const id = "extensions.osc5-special-color"
+  const bold = "\x1b[1mX"
+  const plain = "X"
+  const phases: SameRunPhase[] = [
+    { name: "bold", sequence: "", sample: bold },
+    { name: "plain", sequence: "", sample: plain },
+    { name: "made-up", sequence: "\x1b]9999;terminfo-os5\x07", sample: bold },
+    { name: "target", sequence: "\x1b]5;0;rgb:12/34/56\x07", sample: bold, role: "target" },
+    // OSC 5;0 survives SGR 0, so the plain sample drawn after the set shows whether non-bold text changed.
+    { name: "after", sequence: "", sample: plain },
+    { name: "restored", sequence: "\x1b]105;0\x07", sample: bold },
+  ]
+  const captured = await captureSameRunPhases(
+    ctx,
+    id,
+    1,
+    phases,
+    (run, note) => notTestedResult(note, { stability: run.stability }),
+    (run, digest) => osc5BoldColourResult(id, run, digest),
+  )
+  return captured ?? fallback
+}
+
 function oscSimpleQueryProbe(
   id: string,
   query: string,
@@ -1111,6 +1218,7 @@ function oscSimpleQueryProbe(
   expected: string,
   unmeasuredEffect?: string,
   unhandledOscCode?: string,
+  effectCapture?: (ctx: TermProbeSource, fallback: ProbeCallbackResult) => Promise<ProbeCallbackResult>,
 ): ProbeDefinition {
   // A fenced silence leaves the effect unmeasured, so the cell is To do unless the library's own report
   // decides it Unsupported. That report decides only when the same run proves both controls: a handled OSC 2
@@ -1191,12 +1299,20 @@ function oscSimpleQueryProbe(
           }
           return retainEffectGap(ctx, result)
         },
-        async (ctx) =>
-          retainEffectGap(ctx, oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected)),
+        async (ctx) => {
+          const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected)
+          const silent = retainEffectGap(ctx, reading)
+          // A fenced silence is the effect gap: a program can paint this colour without answering. The
+          // capture decides it where the run can photograph the sample; otherwise the gap stays open.
+          return effectCapture && isFencedSilence(reading.observation) ? effectCapture(ctx, silent) : silent
+        },
         "query_reply",
       ),
     ),
     libAssertionType: "query_reply",
+    // The effect capture paints and reads a screen region, so it needs the measured grid; without this
+    // declaration the collector refuses the first cell read and the row grades Test broken.
+    ...(effectCapture ? { termNeedsGeometry: true } : {}),
   }
 }
 
@@ -10125,6 +10241,7 @@ const extensionDefinitions: ProbeDefinition[] = [
     "Complete OSC 5 index-0 color reply",
     "The OSC 5 query was silent. Whether OSC 5 sets the bold colour remains unmeasured.",
     "5",
+    osc5BoldColourCapture,
   ),
 
   // OSC 12 — cursor color query
