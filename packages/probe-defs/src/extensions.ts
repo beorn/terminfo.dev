@@ -5769,15 +5769,8 @@ async function liveClipboardProbe(
               },
             }
           }
-          return {
-            pass: false,
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "clipboard",
-              note: "OSC 52 bytes went to the run's own session PTY and the selection still held the run's own sentinel unchanged through the post-CPR deadline, but a roundtrip negative needs a mux selection owner and this subject has none",
-            },
-          }
+          const reason = "Open: this run can't check the terminal's clipboard on its own. No result yet."
+          return { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
         }
         const byteLength = Buffer.byteLength(measured)
         const sha256 = createHash("sha256").update(measured).digest("hex")
