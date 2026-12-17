@@ -1663,20 +1663,6 @@ export const textProbes: ProbeDefinition[] = [
             JSON.stringify({ ascii, base, selector, width }),
           )
         }
-        if (selector !== 0) {
-          const reason = `Lone selector control: U+FE0F alone took ${selector} column(s), so the sample's width may be the base plus a separate selector cell`
-          return {
-            pass: false,
-            response: JSON.stringify({ ascii, base, selector, width }),
-            tests: [{ id: "criterion", status: "probe-invalid", reason }],
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "query_reply",
-              note: reason,
-            },
-          }
-        }
         if (base !== 1) {
           const reason = `${WIDE_BASE_REASON}: U+263A alone measured ${base}`
           return {
@@ -1699,23 +1685,100 @@ export const textProbes: ProbeDefinition[] = [
             JSON.stringify({ ascii, base, selector, width }),
           )
         }
-        const pass = width === 2
-        const note = pass ? undefined : `The emoji took ${columnsWord(width)} instead of two.`
+        if (width !== 2) {
+          const note = `The emoji took ${columnsWord(width)} instead of two.`
+          return {
+            pass: false,
+            note,
+            response: JSON.stringify({ ascii, base, selector, width }),
+            observation: { outcome: "unsupported", assertionType: "query_reply", note },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "negative" as const,
+                expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
+                observed: JSON.stringify({ ascii, base, selector, width }),
+              },
+            ],
+          }
+        }
+        // A selector on its own can read as a cell, so this control is needed only for that reading: a wide
+        // character carries the same selector, and one extra column there is the selector's own cell.
+        if (selector === 0) {
+          return {
+            pass: true,
+            response: JSON.stringify({ ascii, base, selector, width }),
+            observation: { outcome: "supported", assertionType: "query_reply" },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "positive" as const,
+                expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
+                observed: JSON.stringify({ ascii, base, selector, width }),
+              },
+            ],
+          }
+        }
+        const wide = await ctx.measureRenderedWidth("\u4E16")
+        const pair = await ctx.measureRenderedWidth("\u4E16\uFE0F")
+        const response = JSON.stringify({ ascii, base, selector, wide, pair, width })
+        if (typeof wide !== "number") {
+          return renderedWidthFailure(wide, "text.wide.emoji-vs16", "wide-base", response)
+        }
+        if (wide !== 2 || (typeof pair === "number" && pair !== 2 && pair !== 3)) {
+          const note =
+            wide !== 2
+              ? `U+4E16 alone measured ${wide} columns, so this run cannot tell whether the selector is its own cell`
+              : `U+4E16 + U+FE0F measured ${String(pair)} columns; this run cannot tell whether the selector is its own cell`
+          return {
+            pass: false,
+            response,
+            note,
+            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+            observation: {
+              outcome: "inconclusive",
+              reason: "insufficient-evidence",
+              assertionType: "query_reply",
+              note,
+            },
+          }
+        }
+        if (typeof pair !== "number") {
+          return renderedWidthFailure(pair, "text.wide.emoji-vs16", "wide-pair", response)
+        }
+        if (pair === 3) {
+          const note =
+            "The selector took a cell of its own after a character that was already two columns wide (U+4E16 + U+FE0F took three columns), so the emoji's two columns are not one wide glyph."
+          return {
+            pass: false,
+            response,
+            note,
+            observation: { outcome: "unsupported", assertionType: "query_reply", note },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: "negative" as const,
+                expected:
+                  "VS16 sample occupies two columns while U+4E16 + U+FE0F adds no column, after ASCII calibration and a one-column bare base",
+                observed: response,
+              },
+            ],
+          }
+        }
+        const note =
+          "The emoji took two columns. The selector added no column after a character that was already wide, so the second column belongs to the emoji."
         return {
-          pass,
-          ...(note === undefined ? {} : { note }),
-          response: JSON.stringify({ ascii, base, selector, width }),
-          observation: {
-            outcome: pass ? "supported" : "unsupported",
-            assertionType: "query_reply",
-            ...(note === undefined ? {} : { note }),
-          },
+          pass: true,
+          note,
+          response,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
           assertions: [
             {
               assertionType: "query_reply" as const,
-              kind: pass ? "positive" : "negative",
-              expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
-              observed: JSON.stringify({ ascii, base, selector, width }),
+              kind: "positive" as const,
+              expected:
+                "VS16 sample occupies two columns while U+4E16 + U+FE0F adds no column, after ASCII calibration and a one-column bare base",
+              observed: response,
             },
           ],
         }
