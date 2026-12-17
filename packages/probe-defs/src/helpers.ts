@@ -207,6 +207,19 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
     "packages/vt220/src/backend.ts": "ca67d652812c593b5210f9d3516631e0ee1b37e4",
   },
+  // #45557, read against vt100HostHistory (06031ba5..e6de329b, Termless 0.15.1): backend.ts changes only
+  // getCursor().style, "block" -> null (vt100.js keeps no cursor-style state); feed, parser, the forwarded
+  // unhandled-sequence report and paste encoding are unchanged. index.ts is the audited 99833d73.
+  vt100R0151: {
+    "packages/vt100/src/index.ts": "99833d737402f9d1d8e3e257e3a255d8aa1facc3",
+    "packages/vt100/src/backend.ts": "e6de329b050149923f6bb8dd66965ec2644ce89b",
+  },
+  // #45557, read against vt220HostHistory (ca67d652..badf868a, Termless 0.15.1): the same one-line getCursor().style
+  // change as vt100R0151. index.ts is the audited 601dd26e.
+  vt220R0151: {
+    "packages/vt220/src/index.ts": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f",
+    "packages/vt220/src/backend.ts": "badf868a9543a38c26a5f1f2866e173b76ff7802",
+  },
   // #41852, read against xtermjsAt74b5c9c8 (82aac9a4..3038734b, Termless 642d6de0, which predates 74b5c9c8): the
   // adapter still declares reply-delivery. backend.ts imports adapterDeclaration and replyDelivery from
   // reply-delivery.ts (which never binds itself) instead of adapter-sources.ts, adds ReplyDeliveryExtension to its

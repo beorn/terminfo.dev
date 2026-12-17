@@ -3323,6 +3323,13 @@ export function unhandledOscReportResult(
   )
 }
 
+/** vt100 and vt220 expose no reader for these commands; their own report decides them (#45557, @cpo/term 667944dd). */
+function vt100ReportResult(ctx: LibProbeSource, sequence: string, result: ProbeCallbackResult): ProbeCallbackResult {
+  return ctx.backendName === "vt100" || ctx.backendName === "vt220"
+    ? unhandledOscReportResult(ctx, sequence, result)
+    : result
+}
+
 /** The OSC 133 / 633 shell marks, through the report arm above. */
 function promptMarkResult(
   ctx: LibProbeSource,
@@ -9259,16 +9266,24 @@ const extensionDefinitions: ProbeDefinition[] = [
           const identity = ctx.runtimeIdentity
           if (identity && hasAuditedOscInterfaceAbsence(ctx)) {
             const note = `${ctx.backendName} ${identity.engineVersion}: the audited library exposes no working-directory state or OSC 7 callback`
-            return declaredUntestableResult(note, {
-              backend: ctx.backendName,
-              runtimeIdentity: evidenceRuntimeIdentity(ctx.runtimeIdentity),
-              getCwd: false,
-            })
+            return vt100ReportResult(
+              ctx,
+              "\x1b]7;file://localhost/terminfo-cwd\x07",
+              declaredUntestableResult(note, {
+                backend: ctx.backendName,
+                runtimeIdentity: evidenceRuntimeIdentity(ctx.runtimeIdentity),
+                getCwd: false,
+              }),
+            )
           }
           const note = "Declared OSC 7 capability does not establish working-directory metadata delivery"
-          return reviewResult(HEADLESS_OBSERVABLE_REVIEW, `${note}, so this run cannot decide it`, note, {
-            declared: ctx.capabilities.extensions.has("osc7"),
-          })
+          return vt100ReportResult(
+            ctx,
+            "\x1b]7;file://localhost/terminfo-cwd\x07",
+            reviewResult(HEADLESS_OBSERVABLE_REVIEW, `${note}, so this run cannot decide it`, note, {
+              declared: ctx.capabilities.extensions.has("osc7"),
+            }),
+          )
         }
         const sameUrl = (observed: string | null, expected: string): boolean =>
           observed !== null &&
@@ -9661,15 +9676,23 @@ const extensionDefinitions: ProbeDefinition[] = [
           const identity = ctx.runtimeIdentity
           if (identity && hasAuditedOscInterfaceAbsence(ctx)) {
             const reason = `${ctx.backendName} ${identity.engineVersion} exposes no public completed OSC 9 notification callback or ordered event state on its existing parser instance`
-            return declaredUntestableResult(reason, {
-              backend: ctx.backendName,
-              runtimeIdentity: evidenceRuntimeIdentity(identity),
-            })
+            return vt100ReportResult(
+              ctx,
+              "\x1b]9;terminfo-notification\x07",
+              declaredUntestableResult(reason, {
+                backend: ctx.backendName,
+                runtimeIdentity: evidenceRuntimeIdentity(identity),
+              }),
+            )
           }
           const note = "Declared OSC 9 capability does not establish desktop notification delivery"
-          return reviewResult(HEADLESS_OBSERVABLE_REVIEW, `${note}, so this run cannot decide it`, note, {
-            declared: ctx.capabilities.extensions.has("osc9"),
-          })
+          return vt100ReportResult(
+            ctx,
+            "\x1b]9;terminfo-notification\x07",
+            reviewResult(HEADLESS_OBSERVABLE_REVIEW, `${note}, so this run cannot decide it`, note, {
+              declared: ctx.capabilities.extensions.has("osc9"),
+            }),
+          )
         }
         const before = [...ctx.getNotifications()]
         const firstMessage = "terminfo-notification-A"

@@ -318,6 +318,40 @@ test.each(["vt100", "vt220"])(
   },
 )
 
+// #45557 (@cpo/term 667944dd): vt100 and vt220 expose no OSC 7 or OSC 9 reader, and the engine's own
+// report carries both commands. The report decides those rows once its OSC 2 and SGR 1 controls qualify.
+const VT100_READERLESS_OSCS = ["vt100", "vt220"].flatMap((backendName) =>
+  [
+    ["extensions.osc7-cwd", "7"],
+    ["extensions.notifications", "9"],
+  ].map(([id, code]) => [backendName, id!, code!] as const),
+)
+
+test.each(VT100_READERLESS_OSCS)("%s %s decides Unsupported from its own report", (backendName, id, code) => {
+  const definition = ALL_PROBES.find((entry) => entry.id === id)!
+  const source = reportingSource({ records: [recordsOsc("2"), recordsOsc(code)], titleApplies: false })
+  Object.assign(source, { backendName })
+  const result = definition.lib!(source)
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(JSON.stringify(result)).toContain(REASON)
+})
+
+test.each(VT100_READERLESS_OSCS)("%s %s keeps its existing reading without those controls", (backendName, id, code) => {
+  const definition = ALL_PROBES.find((entry) => entry.id === id)!
+  for (const [label, spec, overrides] of [
+    ["no applied control", { boldApplies: false }, {}],
+    ["no report reader", {}, { getUnhandledSequences: undefined }],
+    ["no target entry", { records: [recordsOsc("2")] }, {}],
+    ["another engine", {}, { backendName: "vterm" }],
+  ] as const) {
+    const source = reportingSource({ records: [recordsOsc("2"), recordsOsc(code)], titleApplies: false, ...spec })
+    Object.assign(source, { backendName, ...overrides })
+    const result = definition.lib!(source)
+    expect(result.observation?.outcome, label).not.toBe("unsupported")
+    expect(JSON.stringify(result), label).not.toContain(REASON)
+  }
+})
+
 // DEC-additions-five N-5522 (@cto routes-48): both libraries report the OSC 5522 command itself and
 // add nothing for the CSI ?5522$p mode query, so the command's own code is the deciding entry.
 test.each(["vt100", "vt220"])(
