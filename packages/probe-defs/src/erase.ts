@@ -223,12 +223,12 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "erase.selective",
     textClaim: "characters",
-    expected: "Selective erase clears unprotected cells and keeps the DECSCA-protected cell",
+    expected: "DECSED from the cursor clears unprotected cells and keeps the DECSCA-protected cell",
     seed: '\x1b[1;1H\x1b[1"qP\x1b[0"qABCDE',
     before: [["P", "A", "B", "C", "D", "E"]],
     steps: [
       {
-        write: "\x1b[1;1H\x1b[?2J",
+        write: "\x1b[1;1H\x1b[?0J",
         cursor: {
           x: 0,
           y: 0,

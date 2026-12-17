@@ -714,7 +714,7 @@ it.each(["empty", "prerequisite", "completed", "cancelled", "failed", "unknown"]
   },
 )
 
-it.each(["absent", "failed to load", "inconclusive", "source-capable"])(
+it.each(["absent", "failed to load", "inconclusive", "source-capable", "qualified Alacritty", "Alacritty missing family"])(
   "retains %s font proof and its named TODO reason in final Linux visual evidence",
   (proofState) => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
@@ -740,15 +740,20 @@ it.each(["absent", "failed to load", "inconclusive", "source-capable"])(
       capturedAt: 1, label: "origin witness" }, trace: { captureCommand: "fixture raw capture" } }
     const digest = seed => createHash("sha256").update(seed).digest("hex")
     // Synthetic receipt bytes exercise custody, not a claim about installed fonts or HarfBuzz.
-    const proofState = process.env.FONT_CONTROL_PROOF_STATE
+    const fixtureCase = process.env.FONT_CONTROL_PROOF_STATE
+    const alacritty = fixtureCase === "qualified Alacritty" || fixtureCase === "Alacritty missing family"
+    const app = alacritty ? "alacritty" : "kitty", version = alacritty ? "0.17.0" : "0.49.2"
+    const proofState = alacritty ? "source-capable" : fixtureCase
     const fontReceipt = proofState === "absent" ? "DejaVu Sans Mono | /fixture/dejavu.ttf" : JSON.stringify({
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
+      sample: "!= -> => <= ==", launch: { path: "/fixture/mono.ttf", matched: "/fixture/mono.ttf",
+        args: fixtureCase === "Alacritty missing family" ? [] : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
     const fontKey = "collector.fontSource", visualId = "extensions.font-ligatures"
-    const provenance = { executable: { path: "/fixture/kitty", sha256: digest("fixture executable"), version: "kitty 0.49.2" },
+    const provenance = { executable: { path: "/fixture/" + app, sha256: digest("fixture executable"), version: app + " " + version },
       sourceArtifact: { url: "https://example.invalid/kitty.tar", sha256: digest("fixture source artifact") },
       runtime: { imageId: "sha256:" + digest("fixture image"), imageTarSha256: digest("fixture image tar"), arch: "amd64",
         nixLockRevision: "2".repeat(40), sourceRevision: revision, cleanTree: true, suiteHash: hash },
@@ -765,14 +770,14 @@ it.each(["absent", "failed to load", "inconclusive", "source-capable"])(
     ]
     const capturedCheckpoints = []
     mock.module("./packages/terminfo.dev/src/detect.ts", () => ({ detectTerminal: () => ({
-      name: "kitty", version: "0.49.2", os: "linux", osVersion: "fixture"
+      name: app, version, os: "linux", osVersion: "fixture"
     }) }))
     mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
       withRawMode: async callback => callback(), drainStdin: async () => {},
       queryWithSentinelOutcome: async (sequence, pattern) => {
         const reply = sequence === "\x1b[16t" ? "\x1b[6;22;9t"
           : sequence === "\x1b[14t" ? "\x1b[4;528;720t"
-          : sequence === "\x1b[18t" ? "\x1b[8;24;80t" : "\x1bP>|kitty(0.49.2)\x1b\\"
+          : sequence === "\x1b[18t" ? "\x1b[8;24;80t" : "\x1bP>|" + app + "(" + version + ")\x1b\\"
         return { raw: reply, rawBase64: Buffer.from(reply).toString("base64"), match: pattern.exec(reply), reason: "reply" }
       }
     }))
@@ -825,6 +830,8 @@ it.each(["absent", "failed to load", "inconclusive", "source-capable"])(
       return readingAt(grantedReadings.length + 1)
     } }))
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
+      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
+        ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
       const retained = []

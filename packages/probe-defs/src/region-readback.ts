@@ -3490,7 +3490,9 @@ export async function captureRegionReadbackDecision(
                   ? `${id}: the sequence left the screen untouched; the frame equals the seed and differs from the expected frame`
                   : spec.setupReference !== undefined && after === ignored
                     ? `${id}: the reset also cleared the preserved attribute`
-                    : `${id}: the frame equals the ignored-attribute frame, not the expected frame`,
+                    : id === "editing.deccra"
+                      ? `${id}: the source copied to the swapped destination at row 10, column 5`
+                      : `${id}: the frame equals the ignored-attribute frame, not the expected frame`,
             }),
       },
       assertions: [

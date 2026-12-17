@@ -177,6 +177,11 @@ function checksumResult(first: string, second: string, lateNote?: string): Probe
  *    source control its own lib arm asserted; one rectangle spanning both keeps the whole claim
  *    on both arms.
  */
+const copyBlankRow = [..."              "]
+const copySourceRows = [[..."ABCDE........."], [..."FGHIJ........."], copyBlankRow, copyBlankRow]
+const copyDestinationSeed = [[...".........12345"], [...".........67890"]]
+const copyDestinationClearance = Array.from({ length: 5 }, () => copyBlankRow)
+
 export const editingReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "editing.insert-chars",
@@ -382,25 +387,21 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
   {
     id: "editing.deccra",
     textClaim: "characters",
-    expected: "DECCRA copies measured 2x5 source cells to row 5 column 10 without changing the source",
+    expected:
+      "DECCRA copies measured 2x5 source cells to row 5 column 10, preserving the source and the area at row 10 column 5",
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HABCDE.........\x1b[2;1HFGHIJ.........\x1b[5;1H.........12345\x1b[6;1H.........67890",
-    before: [
-      ["A", "B", "C", "D", "E", ".", ".", ".", ".", ".", ".", ".", ".", "."],
-      ["F", "G", "H", "I", "J", ".", ".", ".", ".", ".", ".", ".", ".", "."],
-      [" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " "],
-      [" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " "],
-      [".", ".", ".", ".", ".", ".", ".", ".", ".", "1", "2", "3", "4", "5"],
-      [".", ".", ".", ".", ".", ".", ".", ".", ".", "6", "7", "8", "9", "0"],
-    ],
+    before: [...copySourceRows, ...copyDestinationSeed, ...copyDestinationClearance],
     steps: [{ write: "\x1b[1;1H\x1b[1;1;2;5;1;5;10$v" }],
-    after: [
-      ["A", "B", "C", "D", "E", ".", ".", ".", ".", ".", ".", ".", ".", "."],
-      ["F", "G", "H", "I", "J", ".", ".", ".", ".", ".", ".", ".", ".", "."],
-      [" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " "],
-      [" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " "],
-      [".", ".", ".", ".", ".", ".", ".", ".", ".", "A", "B", "C", "D", "E"],
-      [".", ".", ".", ".", ".", ".", ".", ".", ".", "F", "G", "H", "I", "J"],
+    after: [...copySourceRows, [...".........ABCDE"], [...".........FGHIJ"], ...copyDestinationClearance],
+    ignored: [
+      ...copySourceRows,
+      ...copyDestinationSeed,
+      copyBlankRow,
+      copyBlankRow,
+      copyBlankRow,
+      [..."    ABCDE     "],
+      [..."    FGHIJ     "],
     ],
     controls: [
       { row: 0, col: 0, char: "A" },
@@ -414,9 +415,7 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
       { row: 1, col: 3, char: "I" },
       { row: 1, col: 4, char: "J" },
     ],
-    cursorRow: 7,
-    sentinel: { row: 8, col: 1 },
-    seedNote: "DECCRA source and destination were not measured",
+    seedNote: "DECCRA source, destination and swapped destination were not measured",
     controlNote: "DECCRA source or outside control changed",
     reset: "",
   },

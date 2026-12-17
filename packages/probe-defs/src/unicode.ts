@@ -241,30 +241,32 @@ export const unicodeProbes: ProbeDefinition[] = [
         // decodes plain UTF-8: an 8-bit run advances by bytes (#28752, #28828).
         const decoding = await utf8DecodingRefusal(ctx, "unicode.wrap-boundary")
         if (decoding) return decoding
-        ctx.write("\x1b[1;1H\x1b[2J")
-        ctx.write("A".repeat(cols - 1))
-        ctx.write("\u4e2d") // CJK char (2 cols wide)
+        const seed = "\x1b[1;1H\x1b[2J" + "A".repeat(cols - 1)
+        const expected = "Wide character advances to row 2 from the last column verified by ASCII wrapping"
+        ctx.write(seed)
+        const edge = await ctx.queryCursorPosition()
+        if (!edge) {
+          return replyFailure(
+            "no parsable cursor position reply; the public projection returned null and retained no bytes",
+          )
+        }
+        ctx.write("AB")
+        const ascii = await ctx.queryCursorPosition()
+        if (edge.row !== 1 || edge.col !== cols || ascii?.row !== 2 || ascii.col !== 2) {
+          return notTestedResult("ASCII did not wrap at the recorded right edge", { cols, edge, ascii })
+        }
+        ctx.write(seed + "\u4e2d")
         const pos = await ctx.queryCursorPosition()
         if (!pos) {
           return replyFailure(
             "no parsable cursor position reply; the public projection returned null and retained no bytes",
           )
         }
-        const pass = pos.row === 2
-        return {
-          pass,
-          response: JSON.stringify(pos),
-          note: pass ? undefined : `cursor at row ${pos.row}, expected 2 (wide char should wrap)`,
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
-          assertions: [
-            {
-              assertionType: "query_reply" as const,
-              kind: pass ? "positive" : "negative",
-              expected: "cursor row 2 after wide wrap",
-              observed: JSON.stringify(pos),
-            },
-          ],
+        const measured = { cols, edge, ascii, pos }
+        if (pos.col < 1 || pos.col > cols || (pos.row !== 1 && pos.row !== 2)) {
+          return notTestedResult("Wide character cursor report disagrees with the verified grid", measured)
         }
+        return parserStateResult(pos.row === 2, expected, measured, undefined, undefined, "query_reply")
       },
     ),
     termNeedsGeometry: true,

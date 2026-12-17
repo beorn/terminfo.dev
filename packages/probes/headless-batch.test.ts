@@ -1043,9 +1043,9 @@ test.each([
   })
 })
 
-// @failure A real collector source drops backend.name and turns the adapter-binding TODO into an undefined label.
-// @consumer The registered six-mode callback through createLibProbeSource and canonical batch recording.
-test("adapter-binding TODO names the initialized backend", async () => {
+// @failure An adapter state read substitutes for the library's own DECRPM pair.
+// @consumer The registered callback through createLibProbeSource and canonical batch recording.
+test("synchronized-output recognises the library's own reply pair without adapter state", async () => {
   const definition = registryDefinitions(["modes.synchronized-output"])[0]!
   const batch = await collectBatch(
     async () => {
@@ -1058,9 +1058,9 @@ test("adapter-binding TODO names the initialized backend", async () => {
   )
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.results).toMatchObject([
-    { status: "probe-todo", tests: [{ id: "criterion", reason: "adapter binding xterm syncOutput" }] },
+    { status: "supported", assertionType: "query_reply", reason: expect.stringContaining("buffered output hold and release remains unmeasured") },
   ])
-  expect(batch.assertions).toEqual([])
+  expect(batch.assertions).toMatchObject([{ assertionType: "query_reply", kind: "positive" }])
 })
 
 function reflowEvidence(batch: Awaited<ReturnType<typeof collectBatch>>) {
@@ -3859,7 +3859,6 @@ test("separates mode readback from headless OS-input review without fabricating 
     "modes.alt-scroll-1007",
     "modes.application-keypad",
   ]
-  const modeIds = new Set(["modes.alt-scroll-1007", "modes.application-keypad"])
   const declaredInputIds = new Set([
     "input.xtest-key",
     "extensions.clipboard-paste",
@@ -3874,21 +3873,18 @@ test("separates mode readback from headless OS-input review without fabricating 
   const batch = await collectBatch(backend, "xtermjs", definitions)
   expect(batch.results).toHaveLength(ids.length)
   expect(batch.observations).toMatchObject([
-    { featureId: "modes.alt-scroll-1007", outcome: "unsupported", assertionType: "query_reply" },
     { featureId: "modes.application-keypad", outcome: "supported", assertionType: "buffer_state" },
   ])
   expect(batch.assertions).toMatchObject([
-    { featureId: "modes.alt-scroll-1007", kind: "negative" },
     { featureId: "modes.application-keypad", kind: "positive" },
   ])
   expect(batch.ungradedDiagnostics).toEqual({})
   for (const result of batch.results) {
-    if (modeIds.has(result.featureId)) {
-      expect(result.status).toBe(result.featureId === "modes.application-keypad" ? "supported" : "unsupported")
-      expect(result.assertionType).toBe(
-        result.featureId === "modes.application-keypad" ? "buffer_state" : "query_reply",
-      )
-      expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(false)
+    if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-keypad") {
+      const altScroll = result.featureId === "modes.alt-scroll-1007"
+      expect(result.status).toBe(altScroll ? "probe-todo" : "supported")
+      expect(result.assertionType).toBe(altScroll ? undefined : "buffer_state")
+      expect(batch.notTested.some((row) => row.featureId === result.featureId)).toBe(altScroll)
       continue
     }
     if (declaredInputIds.has(result.featureId)) {

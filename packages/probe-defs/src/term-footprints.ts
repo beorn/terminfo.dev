@@ -38,7 +38,9 @@ export const TERM_FOOTPRINT_NOTES: Readonly<Record<string, string>> = {
 
 export const TERM_FOOTPRINTS: Readonly<Record<string, TermFootprint>> = {
   // Window-confined: mode state, own grid, own window geometry.
+  "cursor.cup-boundaries": "window",
   "modes.alt-screen.enter": "window",
+  "modes.alt-scroll-1007": "window",
   "modes.application-cursor": "window",
   "modes.auto-wrap": "window",
   "modes.deccolm": "window",

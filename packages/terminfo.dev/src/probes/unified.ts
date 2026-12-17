@@ -796,6 +796,7 @@ async function runProbeBatchInRun(
      * default-colour assumption rests on. Absent on a run that is not a mux run.
      */
     colourControl?: { outer: OuterColourControl; harnessProfile: string; muxConfig: string }
+    qualifiedLigatureFont?: string
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
@@ -1552,7 +1553,13 @@ async function runProbeBatchInRun(
       }
     }
     if (captureGeometry) probeSource.captureGeometry = captureGeometry
-    if (probe.id === "modes.synchronized-output" && ownsTerminal && syncOutputRenderedSubject(options.subject)) {
+    if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
+      Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
+    }
+    if (probe.id === "modes.synchronized-output" && ownsTerminal && (
+      syncOutputRenderedSubject(options.subject) ||
+      (options.subject?.kind === "term" && options.capture && options.captureKind !== "text-cells")
+    )) {
       probeSource.syncOutputRenderedHold = true
     }
     // 33204: the held-window arm's bar, from the run subject's audited-build data. Data, not a branch: an

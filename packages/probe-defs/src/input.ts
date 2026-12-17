@@ -980,37 +980,39 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
   if (!input || !readInput) {
     return skippedDecModeFallback(ctx, 1007, "alt-scroll effect needs owned wheel injection and input readback")
   }
-  const control = await withMouseModes(ctx, async () =>
-    deliveryControl(
-      () => input.injectClick(1),
-      readInput,
-      SGR_MOUSE,
-      "XTEST delivery control failed: click under 1000+1006 did not reach the app",
-    ),
-  )
-  ctx.write(ALT_SCREEN_SET + ALT_SCROLL_SET)
+  const untilKey = new RegExp(`^(?:${ALT_SCROLL_OR_SGR.source})*a$`)
+  const wheel = async () =>
+    (
+      await readInput(untilKey, 1000, async () => {
+        await input.injectClick(4)
+        await input.injectKey("a")
+      })
+    )?.[0]
+  ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
   try {
-    const report = (await readInput(ALT_SCROLL_OR_SGR, 1000, () => input.injectClick(4)))?.[0]
-    const anyForm =
-      "OS XTEST wheel-4 report under 1007 as CSI A or SS3 A after 1000+1006 delivery control on alt-screen"
-    // #32569 (@cto third-table ruling 2026-11-06): the delivery control passed, so a silent wheel is Unsupported.
-    if (!report) return unsupportedInteraction("alt-scroll-1007:4", anyForm, { mode: "1007", control, report: null })
-    const observed = { mode: "1007", control, report }
-    const cursorUpForm = report === "\x1b[A" ? "CSI A" : report === "\x1bOA" ? "SS3 A" : undefined
-    const expected = cursorUpForm
-      ? `OS XTEST wheel-4 report under 1007 as ${cursorUpForm} after 1000+1006 delivery control on alt-screen`
-      : anyForm
-    if (cursorUpForm) {
-      return {
-        ...interactionResult("alt-scroll-1007:4", expected, observed),
-        observation: {
-          outcome: "supported",
-          assertionType: "input_bytes",
-          note: `XTEST wheel-4 under alternate-scroll 1007 produced ${cursorUpForm} cursor-up input after successful 1000+1006 delivery control on alt-screen`,
-        },
-      }
+    const control = await withMouseModes(ctx, wheel)
+    const reset = await wheel()
+    ctx.write(ALT_SCROLL_SET)
+    const set = await wheel()
+    const observed = { control, reset, set }
+    if (!control || !/^\x1b\[<64;\d+;\d+Ma$/.test(control)) {
+      return notTestedResult(
+        "The wheel-up control did not reach the pane as a mouse report followed by plain a",
+        observed,
+      )
     }
-    return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+    if (reset !== "a" || !set) {
+      return notTestedResult("The reset arm was not quiet or an arm missed its ending plain-a control", observed)
+    }
+    const expected = "Wheel-up emits CSI A or SS3 A only after DECSET 1007 on the alternate screen"
+    if (/^(?:\x1b\[A|\x1bOA)+a$/.test(set)) return interactionResult("alt-scroll-1007:4", expected, observed)
+    const alternate = await ctx.queryMode(1049)
+    return alternate === "set"
+      ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
+      : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
+          ...observed,
+          alternate,
+        })
   } finally {
     ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
   }

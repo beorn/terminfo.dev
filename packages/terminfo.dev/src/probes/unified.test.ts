@@ -9518,7 +9518,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
   const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
 
   /** The real source (no declared geometry), with its terminal I/O replaced by a WezTerm-shaped hold. */
-  function holdSource(raster: { cellWidth: number; cellHeight: number; textWidth: number; textHeight: number }) {
+  function holdSource(raster: { cellWidth: number; cellHeight: number; textWidth: number; textHeight: number }, snapshot = 2) {
     const source = createTermProbeSource({
       probe: definition(),
       utf8Decoding: async () => {
@@ -9558,7 +9558,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     source.queryWithSentinel = async (_sequence, pattern) => {
       if (held) return null
       decrpm++
-      return pattern.exec("\x1b[?2026;2$y")
+      return pattern.exec(`\x1b[?2026;${snapshot}$y`)
     }
     source.capture = async (request: CaptureRequest) => {
       shot++
@@ -9575,13 +9575,13 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     return { source, writes, decrpmReads: () => decrpm }
   }
 
-  it("keeps the declaration guard and paints at the calibrated last column (800 px / 10 px = 80)", async () => {
-    const { source, writes } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
+  it.each([0, 2])("keeps the geometry guard and measures paint with initial reply %s", async (snapshot) => {
+    const { source, writes } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, snapshot)
     expect(definition().termNeedsGeometry).toBeUndefined()
     expect(() => source.cols).toThrow(/accessed undeclared or unavailable terminal geometry/)
     const result = await definition().term!(source)
     expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
-    expect(JSON.parse(result.response!)).toMatchObject({ snapshot: 2, cell: { row: 1, col: 80 } })
+    expect(JSON.parse(result.response!)).toMatchObject({ snapshot, cell: { row: 1, col: 80 } })
     expect(writes.some((bytes) => bytes.includes("\x1b[1;80H"))).toBe(true)
   })
 
@@ -9608,16 +9608,14 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     expect(writes).toEqual([])
   })
 
-  it("a subject without the hold flag keeps the DECRPM criterion and reads no geometry", async () => {
+  it("a subject without the hold flag only records the DECRPM reply", async () => {
     const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
     delete source.syncOutputRenderedHold
     delete source.captureGeometry
-    let reads = 0
-    source.queryWithSentinel = async (_sequence, pattern) => pattern.exec(`\x1b[?2026;${++reads === 2 ? 1 : 2}$y`)
     const result = await definition().term!(source)
-    expect(JSON.parse(result.response!)).toEqual({ snapshot: 2, afterSet: 1, afterRestore: 2 })
-    expect(result.tests?.[0]?.status).not.toBe("probe-invalid")
-    expect(result.observation).toMatchObject({ outcome: "supported" })
+    expect(JSON.parse(result.response!)).toEqual({ snapshot: 2 })
+    expect(result.notTested?.noObservable).toContain("rendered hold and release remain unmeasured")
+    expect(result.observation).toBeUndefined()
   })
 
   it.each(["holds", "ignores-hold"] as const)(

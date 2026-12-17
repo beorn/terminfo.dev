@@ -2090,13 +2090,7 @@ export interface TermProbeSource {
    * other subject keeps the cursor arm, and the flag is the collector's statement about the frame, not a grade.
    */
   promptMarkBoundaryRendering?: true
-  /**
-   * 33628 (@cto ruling 1957), 34568: set only on modes.synchronized-output for audited owned subjects whose DECRPM
-   * reply cannot decide DECSET 2026 — WezTerm Linux/macOS (whose mux withholds replies while mode 2026 is held) and
-   * GNU Screen Linux (which answers no DECRPM query at all). The App/mux callback grades the rendered hold from
-   * colour-only frames (or declares Untestable naming both refusals when DECRPM is silent and the paint pair shows
-   * no hold). Every other subject keeps the reply criterion.
-   */
+  /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**
    * 33204 (@cto 1bae68f6 / 739d3e63): the audited flush timeout of this run's own build, in ms, installed only on

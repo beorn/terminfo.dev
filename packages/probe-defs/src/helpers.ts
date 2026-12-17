@@ -1335,7 +1335,11 @@ export function measureUnderGraphemeMode<T>(
     ctx.feed(GRAPHEME_MODE_OFF)
   }
   if ("unmeasured" in second) {
-    return { kind: "unmeasured", why: `the second try under mode 2027 could not be measured: ${second.unmeasured}`, decrpm }
+    return {
+      kind: "unmeasured",
+      why: `the second try under mode 2027 could not be measured: ${second.unmeasured}`,
+      decrpm,
+    }
   }
   return passed(second.reading)
     ? { kind: "passed", reading: second.reading, retried: true, decrpm }
@@ -2332,21 +2336,6 @@ export function cursorProbe(
 }
 
 /**
- * A reset DECRPM reply after DECSET 2026, with no capture fact to measure the effect against. The
- * reason carries the two answers it is built from, because "a reset reply" alone does not say what
- * the terminal actually answered: `Ps 2` before DECSET is "reset", and `Ps 2` after it is still
- * "reset", which is what makes the reply unobservable rather than a refusal (33648 AC3).
- */
-export function syncOutputResetUnmeasured(beforeSet: number, afterSet: number): string {
-  return `synchronized-output set-state control unobservable: DECRPM 2026 answered Ps ${beforeSet} before DECSET ?2026h and Ps ${afterSet} after it, so a reset reply cannot establish an enabled update; rendered effect unmeasured`
-}
-
-/** The same reply where the run's capture declares its fixed wait: the effect is out of this collector's reach. */
-export function syncOutputCaptureTooSlow(settleMs: number, beforeSet: number, afterSet: number): string {
-  return `synchronized-output set-state control unobservable: DECRPM 2026 answered Ps ${beforeSet} before DECSET ?2026h and Ps ${afterSet} after it, and that reset reply is not a refusal, but the rendered effect cannot be read in this run: the capture waits at least ${settleMs} ms before it reads the screen, so an update held for a shorter time cannot be seen`
-}
-
-/**
  * How long the no-set control, the release and the restored clear may each take to show on screen (33628). It bounds
  * those three reads only. The held phase has no wait of its own: it lasts as long as the control took to appear.
  */
@@ -2382,7 +2371,7 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * sequence, not tear-free rendering or scroll cadence in general. The callback runs only on a disposable terminal, and
  * the painted cell is left blank.
  */
-async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null): Promise<ProbeCallbackResult> {
+async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
     pass: false,
     ...(evidence === undefined ? {} : { response: JSON.stringify(evidence) }),
@@ -2516,13 +2505,13 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: 2 | null):
   if (measured.kind === "unresolved") {
     return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
-  if (measured.kind === "not-held" && snapshot === 2) {
+  if (measured.kind === "not-held" && (snapshot !== null || ctx.mux !== "screen")) {
     return open(
       `synchronized-output rendered hold unresolved: the held paint appeared ${measured.held.requestedMs - measured.heldAt} ms after DECSET 2026`,
       response,
     )
   }
-  const restoreDecrpmOk = snapshot === 2 ? afterRestore === 2 : afterRestore === null || afterRestore === 2
+  const restoreDecrpmOk = afterRestore === snapshot || (snapshot === null && afterRestore === 2)
   if (!restoreDecrpmOk) {
     return open(
       `synchronized-output restoration unproven: DECRPM 2026 read ${String(afterRestore)} after the reset`,
@@ -3022,26 +3011,29 @@ export function decrpmModeProbe(
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
       const snapshot = await queryDecrpm(ctx, modeNum)
-      let ps = snapshot
-      let afterRestore: DecrpmPs | null | undefined
-      // 33628 / 34568: qualified subjects whose replies are withheld while held (snapshot 2) or absent altogether
-      // (snapshot null) are graded by their same-run rendered hold instead.
-      if ((snapshot === 2 || snapshot === null) && modeNum === 2026 && ctx.syncOutputRenderedHold) {
-        return syncOutputRenderedHold(ctx, snapshot)
+      if (modeNum === 2026) {
+        if (snapshot === 2 && ctx.syncOutputFlushMs !== undefined) {
+          return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)
+        }
+        if (snapshot !== 1 && snapshot !== 3 && ctx.syncOutputRenderedHold) {
+          return syncOutputRenderedHold(ctx, snapshot)
+        }
+        return notTestedResult(`${decrpmEffectNote(snapshot, modeNum)}. The rendered hold and release remain unmeasured.`, {
+          snapshot,
+        })
       }
+      let ps = snapshot
       if (snapshot === 2) {
         try {
           ctx.write(`\x1b[?${modeNum}h`)
           ps = await queryDecrpm(ctx, modeNum)
         } finally {
           ctx.write(`\x1b[?${modeNum}l`)
-          if (modeNum === 2026) afterRestore = await queryDecrpm(ctx, modeNum)
         }
       }
       const response = JSON.stringify({
         snapshot,
         ...(snapshot === 2 ? { afterSet: ps } : {}),
-        ...(afterRestore === undefined ? {} : { afterRestore }),
       })
       if (ps === null) {
         return {
@@ -3049,27 +3041,6 @@ export function decrpmModeProbe(
           response,
           note: "no DECRPM reply",
           tests: [{ id: "criterion", status: "probe-todo", reason: "no DECRPM reply" }],
-        }
-      }
-      if (modeNum === 2026 && snapshot === 2 && ps === 2) {
-        // A reset reply after DECSET is not a refusal: a terminal may treat synchronized output as a
-        // render directive with no stored state. Where this run's capture declares its fixed wait, the
-        // reason states from that number why the effect cannot be read here (@cto e9641d54, #33032).
-        // 33204 (@cto 1bae68f6 / 739d3e63): where the run's audited build data declares its own flush timeout and a
-        // rendered capture exists, the effect is read from a held-window capture instead of being left open on the
-        // reply. No subject name, version or OS is read here; the number arrives as the run's declaration.
-        if (ctx.syncOutputFlushMs !== undefined) {
-          return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)
-        }
-        const reason =
-          ctx.captureSettleMs === undefined
-            ? syncOutputResetUnmeasured(snapshot, ps)
-            : syncOutputCaptureTooSlow(ctx.captureSettleMs, snapshot, ps)
-        return {
-          pass: false,
-          response,
-          note: reason,
-          tests: [{ id: "criterion", status: "probe-invalid", reason }],
         }
       }
       const supported = ps === 1 || ps === 3
@@ -3143,12 +3114,22 @@ export function headlessDecrpmArm(
         const response = JSON.stringify(state)
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
-        const facet =
-          modeNum === 4
-            ? "smooth-scroll presentation unmeasured in lib arm"
-            : modeNum === 1007
-              ? "wheel-to-cursor-key translation unmeasured; protocol measured"
-              : modeUnmeasuredFacet(modeNum)
+        if (modeNum === 2026 || modeNum === 1007) {
+          if (modeNum === 2026 && ctx.backendName === "alacritty") return modeStateReadback(ctx, modeNum, key, state)
+          const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
+          const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
+          return setPs === 1 && resetPs === 2
+            ? parserStateResult(
+                true,
+                `Mode ${modeNum} reports Ps 1 after set and Ps 2 after reset`,
+                state,
+                note,
+                undefined,
+                "query_reply",
+              )
+            : notTestedResult(note, state)
+        }
+        const facet = modeNum === 4 ? "smooth-scroll presentation unmeasured in lib arm" : modeUnmeasuredFacet(modeNum)
         const presentation = facet === undefined ? "" : `; ${facet}`
         if (modeNum === 4 && insertBefore !== null && insertAfter !== null && insertBefore !== insertAfter) {
           const note = `DEC private4 changed ANSI insertMode; engine conflation (#32002)${presentation}`
@@ -3188,7 +3169,7 @@ export function headlessDecrpmArm(
           }
         }
         if (setPs === null) {
-          if (args[2]?.stateReadback && (modeNum !== 2026 || ctx.backendName === "alacritty")) {
+          if (args[2]?.stateReadback) {
             return modeStateReadback(ctx, modeNum, key, state)
           }
           return osInputReviewResult(

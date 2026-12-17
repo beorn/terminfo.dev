@@ -1206,23 +1206,50 @@ export const cursorProbes: ProbeDefinition[] = [
             ),
           }
         }
-        const pass = final.row === rows && final.col === cols
-        return {
-          pass,
-          response,
-          observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
-          assertions: [
-            {
-              assertionType: "query_reply" as const,
-              kind: pass ? "positive" : "negative",
-              expected: `CUP ${targetRow};${targetCol} clamps to measured ${rows};${cols} after qualified edge`,
-              observed: response,
-            },
-          ],
+        const expected = `CUP ${targetRow};${targetCol} clamps to measured ${rows};${cols} after qualified edge`
+        if (final.row !== rows || final.col !== cols) {
+          return parserStateResult(
+            false,
+            expected,
+            { rows, cols, origin, edge, beforeTarget, final },
+            undefined,
+            undefined,
+            "query_reply",
+          )
         }
+        if (rows >= 3) {
+          const clear = "\x1b[0m\x1b[2J"
+          const park = "\x1b[2;1H"
+          const painted = await captureRegionCallbackResult(ctx, "cursor.cup-boundaries", {
+            region: { top: rows, left: cols, bottom: rows, right: cols },
+            sentinel: { row: 1, col: 1 },
+            cursorRow: 2,
+            seed: clear + park,
+            edit: `\x1b[${targetRow};${targetCol}HX${park}`,
+            expected: `${clear}\x1b[${rows};${cols}HX${park}`,
+            minRows: rows,
+            minCols: cols,
+            timeoutMs: 5000,
+            pollMs: 250,
+          })
+          if (painted) return painted
+        }
+        return notTestedResult(
+          "The position reply reached the corner, but the run could not read a character written there",
+          {
+            rows,
+            cols,
+            origin,
+            edge,
+            beforeTarget,
+            final,
+          },
+        )
       },
     ),
     termNeedsGeometry: true,
+    termNeedsDisposable: true,
+    cellReadback: true,
 
     libAssertionType: "buffer_state",
   },

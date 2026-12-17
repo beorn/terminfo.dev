@@ -2613,21 +2613,7 @@ const modeDefinitions: ProbeDefinition[] = [
     ...decrpmModeProbe(
       "modes.synchronized-output",
       2026,
-      (ctx) => {
-        const result = headlessDecrpmArm(2026, "syncOutput", { requireReadback: true, stateReadback: true })(ctx)
-        if (
-          result.observation?.outcome === "unsupported" &&
-          hasAuditedOscInterfaceAbsence(ctx, "wezterm-d2") &&
-          ctx.runtimeIdentity?.kind === "native" &&
-          ctx.runtimeIdentity.provenance.sourceCommit === "17d0ee52ebdfdfc4589d453cd6bed8a8af96fa2e"
-        ) {
-          // This native build's set/reset handlers explicitly leave this to the application mux.
-          const note = `${result.note}; standalone WezTerm terminal library does not apply synchronized output; handled by WezTerm's mux`
-          result.note = note
-          result.observation.note = note
-        }
-        return result
-      },
+      headlessDecrpmArm(2026, "syncOutput", { requireReadback: true }),
       true,
     ),
     libAssertionType: undefined,
@@ -3163,12 +3149,15 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
-  probe(
-    "modes.alt-scroll-1007",
-    headlessDecrpmArm(1007, "altScroll", { requireReadback: true }),
-    altScroll1007,
-    "input_bytes",
-  ),
+  {
+    ...probe(
+      "modes.alt-scroll-1007",
+      headlessDecrpmArm(1007, "altScroll", { requireReadback: true }),
+      altScroll1007,
+      "input_bytes",
+    ),
+    termNeedsDisposable: true,
+  },
 
   // ?1005 — UTF-8 mouse encoding (legacy)
   {

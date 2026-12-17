@@ -7250,6 +7250,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           1000,
         )
         const font = fontReply.match?.[1] ?? "unreported"
+        const { qualifiedLigatureFont } = ctx as typeof ctx & { qualifiedLigatureFont?: string }
         const phases = [
           { name: "first", text: "!  -  =  <  = ", columns: [3, 6, 9, 12, 15] },
           { name: "second", text: " =  >  >  =  =", columns: [4, 7, 10, 13, 16] },
@@ -7266,7 +7267,14 @@ const extensionDefinitions: ProbeDefinition[] = [
         const finish = (outcome: "supported" | "unsupported" | "inconclusive", note: string): ProbeCallbackResult => {
           const decided = outcome !== "inconclusive"
           const pair = completeFramePair(frames)
-          const response = JSON.stringify({ font, fontReply, pixelGeometry, geometrySource: reported.source, samples })
+          const response = JSON.stringify({
+            font,
+            fontReply,
+            qualifiedLigatureFont,
+            pixelGeometry,
+            geometrySource: reported.source,
+            samples,
+          })
           return {
             pass: outcome === "supported",
             note,
@@ -7441,6 +7449,12 @@ const extensionDefinitions: ProbeDefinition[] = [
             return finish(
               "supported",
               "Contiguous operators changed " + changed + " of ten same-cell character digests",
+            )
+          }
+          if (!qualifiedLigatureFont) {
+            return finish(
+              "inconclusive",
+              "The operator cells matched the isolated controls. This run did not verify a ligature-capable font with shaping enabled.",
             )
           }
           if (bleedColumns.length > 0) {

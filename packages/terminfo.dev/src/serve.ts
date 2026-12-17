@@ -474,6 +474,32 @@ export function readOuterColourControl(
   }
 }
 
+function qualifiedAlacrittyLigatureFont(font: string | undefined): string | undefined {
+  if (!font) return undefined
+  try {
+    const receipt = JSON.parse(font) as {
+      proofState?: unknown
+      sample?: unknown
+      requestedFamily?: unknown
+      launch?: { args?: unknown; path?: unknown; matched?: unknown }
+      source?: { sha256?: unknown }
+    } | null
+    if (receipt?.proofState !== "source-capable" || receipt.sample !== "!= -> => <= ==") return undefined
+    const { requestedFamily, launch, source } = receipt
+    if (typeof requestedFamily !== "string" || requestedFamily.length === 0) return undefined
+    if (typeof launch?.path !== "string" || launch.path.length === 0 || launch.path !== launch.matched) return undefined
+    if (
+      !Array.isArray(launch.args) ||
+      !launch.args.some((arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`)
+    ) return undefined
+    if (typeof source?.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(source.sha256)) return undefined
+    return `${requestedFamily} (${source.sha256})`
+  } catch (error) {
+    process.stderr.write(`Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`)
+    return undefined
+  }
+}
+
 function measuredExecutable(value: unknown): LiveExecutable {
   if (!value || typeof value !== "object") throw new Error("Runtime provenance has no executable")
   const executable = (value as { executable?: unknown }).executable
@@ -875,6 +901,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         kind === "windowsHosted" ||
         (isDarwinClaimKind(kind) && process.platform === "darwin"))
     const provenancePath = process.env.TERMINFO_RUNTIME_PROVENANCE
+    const appSubject = {
+      kind: "term",
+      id: terminal.name,
+      os: terminal.os,
+      osVersion: terminal.osVersion,
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+    } as const
     if ((captureDirectory || clipboardReceipt) && !provenancePath && !nonLinuxCapture) {
       throw new Error("Controlled Linux collection requires runtime provenance")
     }
@@ -2260,6 +2296,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   },
                 })
               }
+              const fontVersion = declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
+              const qualifiedLigatureFont =
+                capture && provenancePath && !muxSubject && terminal.os === "linux" && terminal.name === "alacritty" &&
+                fontVersion !== "unknown" && selectedIds.includes("extensions.font-ligatures")
+                  ? qualifiedAlacrittyLigatureFont(
+                      parseRunProvenance(provenanceSource, { ...appSubject, version: fontVersion }, { probeHash, sourceRevision }, provenancePath)?.fixture.font,
+                    )
+                  : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 out,
@@ -2298,6 +2342,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         sessionBus,
                       ),
                 ...(capture && { capture }),
+                ...(qualifiedLigatureFont && { qualifiedLigatureFont }),
                 ...(captureInstallationRefusal && { captureGeometryRefusal: captureInstallationRefusal }),
                 ...(capture && !textCapture && captureSettleMs !== undefined && { captureSettleMs }),
                 ...(capture && !textCapture && captureDuringSettle !== undefined && { captureDuringSettle }),
@@ -2380,8 +2425,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const subject: ProbeSubject = muxSubject
       ? { ...muxSubject, version: measuredVersion }
       : {
-          kind: "term",
-          id: terminal.name,
+          ...appSubject,
           // Windows Terminal uses its parsed launched-executable ProductVersion; other apps use terminal
           // identity replies. alacritty reports none at all -
           // XTVERSION answers with nothing and neither TERM_PROGRAM nor TERM_PROGRAM_VERSION is set - so
@@ -2392,12 +2436,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // none - and the provenance check still does its work: the binary's own `--version` must agree
           // with the declaration. A non-apparatus run has no declaration, so "unknown" stays as before.
           version: declaredAppVersion(measuredVersion, process.env.TERMINFO_TARGET_VERSION),
-          os: terminal.os,
-          osVersion: terminal.osVersion,
-          outerTerminal: null,
-          mux: null,
-          config: null,
-          permissions: null,
         }
     // @dev/16 12:22 R1: START binds the pre-probe version, the subject above carries the measured one. If the
     // probes turned out to measure a different build, these rows are about another app and are refused, not published.

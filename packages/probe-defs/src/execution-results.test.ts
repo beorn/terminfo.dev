@@ -1463,6 +1463,30 @@ it("preserves native callback note fallback for unmeasured widths and TERM_FEATU
   }
 })
 
+it.each([
+  [[1, 61], [1, 63], null, "probe-todo"],
+  [[1, 61], [2, 2], [1, 61], "unsupported"],
+  [[1, 61], [2, 2], [2, 3], "supported"],
+] as const)("wide wrap grades only after the ASCII edge control (%s, %s, %s)", async (edge, ascii, wide, status) => {
+  const wrap = unicodeProbes.find((row) => row.id === "unicode.wrap-boundary")?.term
+  if (!wrap) throw new Error("Missing wide-wrap callback")
+  const positions = [edge, ascii, wide]
+  const callback = await wrap({
+    rows: 24,
+    cols: 61,
+    write() {},
+    queryCursorPosition: async () => {
+      const pos = positions.shift()
+      return pos ? { row: pos[0], col: pos[1] } : null
+    },
+  } as TermProbeSource)
+  const featureId = "unicode.wrap-boundary"
+  const recorded = callback.notTested
+    ? recordExecutedProbe({ featureId, attempt, coverage: { ...callback.notTested, featureId }, assertions: [] })
+    : record(callback, featureId)
+  expect(recorded.status).toBe(status)
+})
+
 // Tab and checksum replies publish
 // explicit reply failures, so their reason is independent of the callback note.
 it("preserves explicit tab and checksum reply failures", async () => {

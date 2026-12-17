@@ -7,25 +7,8 @@
 import { expect, test } from "vitest"
 import { ALL_PROBES, type ProbeDefinition, type TermProbeSource } from "../index.ts"
 
-/**
- * The census @cto asked for on 28828 (2026-10-13): a BEHAVIOURAL check, so it drives every real
- * probe rather than scanning their sources. A probe's claim about a glyph it writes or measures is
- * only meaningful in a run whose launch decodes plain UTF-8; the ask is `utf8DecodingRefusal`,
- * which returns before the row writes anything. So: whatever a probe hands the terminal in a utf8
- * run, it must hand nothing non-ASCII in a run measured 8-bit — if it does, it graded the launch.
- *
- * M1 (@cto, same day): one recording terminal is not enough. A row that writes its glyph only
- * after a successful cursor or width answer stops at its first unsupported branch and never
- * reaches the write, so the census now runs TWO utf8 passes — a quiet one that answers nothing and
- * an answering one whose cursor position advances and whose widths are plausible — and judges the
- * UNION of both, each member in both 8-bit passes. The ninth row (unicode.east-asian-ambiguous) is
- * what the quiet pass alone found; the answering pass exists for the shape that hid behind it.
- *
- * M2 (@cto, same day): the 8-bit side now drives ALL app probes in both passes, not only the rows
- * the utf8 census happened to see, so the claim is "no app probe hands a non-ASCII string to an
- * 8-bit run" and no longer depends on what the utf8 pass saw. The union stays below as the
- * non-vacuity evidence that real probes do hand real glyphs to a utf8 run.
- */
+// Run every app probe with quiet and answering sources. Both 8-bit passes must reject non-ASCII
+// writes, including rows that only reach a glyph after a valid cursor or width answer in UTF-8.
 
 const GEOMETRY = { rows: 24, cols: 80 } as const
 
@@ -40,10 +23,19 @@ const APP_PROBES: ProbeDefinition[] = ALL_PROBES.filter((probe) => probe.term !=
  * 1 for an ASCII sample and 2 for anything else. Queries stay null or a timeout in BOTH, so neither
  * pass invents a terminal that answers a query.
  */
-function recordingTerm(decoding: "utf8" | "8-bit", answers: boolean): { ctx: TermProbeSource; handed: string[] } {
+function recordingTerm(
+  decoding: "utf8" | "8-bit",
+  answers: boolean,
+  probeId: string,
+): { ctx: TermProbeSource; handed: string[] } {
   const handed: string[] = []
   const note = (text: string) => handed.push(text)
   let column = 0
+  const wrapReports = [
+    { row: 1, col: GEOMETRY.cols },
+    { row: 2, col: 2 },
+    { row: 2, col: 3 },
+  ]
   const timeout = async (sequence: string) => {
     note(sequence)
     return { match: null, reason: "timeout" as const, raw: "", rawBase64: "" }
@@ -53,7 +45,11 @@ function recordingTerm(decoding: "utf8" | "8-bit", answers: boolean): { ctx: Ter
     now: () => Date.now(),
     randomUUID: () => globalThis.crypto.randomUUID(),
     write: note,
-    queryCursorPosition: async () => (answers ? { row: 1, col: ++column } : null),
+    async queryCursorPosition() {
+      if (!answers) return null
+      if (probeId === "unicode.wrap-boundary") return wrapReports.shift() ?? null
+      return { row: 1, col: ++column }
+    },
     measureRenderedWidth: async (text) => {
       note(text)
       return answers ? (NON_ASCII.test(text) ? 2 : 1) : { kind: "no-reply", step: "sample" }
@@ -82,7 +78,7 @@ function recordingTerm(decoding: "utf8" | "8-bit", answers: boolean): { ctx: Ter
 async function censusPass(decoding: "utf8" | "8-bit", answers: boolean): Promise<string[]> {
   const seen: string[] = []
   for (const probe of APP_PROBES) {
-    const run = recordingTerm(decoding, answers)
+    const run = recordingTerm(decoding, answers, probe.id)
     await probe.term!(run.ctx)
     if (run.handed.some((text) => NON_ASCII.test(text))) seen.push(probe.id)
   }
@@ -106,14 +102,15 @@ test("no probe hands a non-ASCII glyph to a run measured 8-bit without asking it
     (onlyAnswering.length > 0 ? ` — only the answering pass reaches: ${onlyAnswering.join(", ")}` : "")
   // Each pass is non-vacuous on its own, so neither can quietly stop seeing rows while the other
   // carries the count.
-  expect(quiet.length, censusLine).toBeGreaterThanOrEqual(8)
+  expect(quiet.length, censusLine).toBeGreaterThanOrEqual(7)
   expect(answering.length, censusLine).toBeGreaterThanOrEqual(8)
   expect(union.length, censusLine).toBeGreaterThanOrEqual(8)
+  expect(onlyAnswering, censusLine).toContain("unicode.wrap-boundary")
 
   const offenders: string[] = []
   for (const probe of APP_PROBES) {
     for (const answers of [false, true]) {
-      const latin1 = recordingTerm("8-bit", answers)
+      const latin1 = recordingTerm("8-bit", answers, probe.id)
       await probe.term!(latin1.ctx)
       const received = latin1.handed.filter((text) => NON_ASCII.test(text))
       // The whole claim: an 8-bit run is a named cause, never a grade, so it must receive no glyph —
