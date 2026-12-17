@@ -1221,7 +1221,14 @@ export const cursorProbes: ProbeDefinition[] = [
           const clear = "\x1b[0m\x1b[2J"
           const park = "\x1b[2;1H"
           const painted = await captureRegionCallbackResult(ctx, "cursor.cup-boundaries", {
-            region: { top: rows, left: cols, bottom: rows, right: cols },
+            region: { top: rows, left: 1, bottom: rows, right: cols },
+            alternatives: [
+              {
+                label: "the X is in the first column of the last row, not the last column",
+                writes: `\x1b[${targetRow};1HX${park}`,
+              },
+            ],
+            cursorAfterEdit: true,
             sentinel: { row: 1, col: 1 },
             cursorRow: 2,
             seed: clear + park,

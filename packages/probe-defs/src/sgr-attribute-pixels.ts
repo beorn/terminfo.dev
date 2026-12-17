@@ -572,7 +572,7 @@ function hasWaveAroundBand(target: SgrPixels, rows: readonly number[], frame?: O
   const rgb = frame?.rendering?.rgb
   const upper = rows[0]
   const lower = rows.at(-1)
-  if (!rgb || upper === undefined || lower === undefined || rows.length < 3) return false
+  if (!rgb || upper === undefined || lower === undefined || rows.length < 2) return false
   if (target.bands.includes(upper) || target.bands.includes(lower)) return false
 
   const { width, background, contrast } = target
@@ -612,6 +612,9 @@ export const underlineCurlyPixels: SgrPixelPredicate = (reading, targetFrame) =>
     return { status: "unsupported", note: "drawn as a straight underline" }
   }
   if (rows.length >= 3) return { status: "supported", note: `a wave across ${rows.length} rows below the glyphs` }
+  if (rows.length === 2 && hasWaveAroundBand(target, rows, targetFrame)) {
+    return { status: "supported", note: "alternating peaks and troughs across two rows below the glyphs" }
+  }
   return (
     noUnderlineDrawn(reading) ?? {
       status: "probe-todo",

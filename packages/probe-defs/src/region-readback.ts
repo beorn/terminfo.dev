@@ -158,6 +158,16 @@ export interface RegionReadback {
    * (33985). Every read of this decision carries it, so a read never paints its sentinel there.
    */
   avoid?: CellRegion
+  /**
+   * Frames to recognise when the compared region equals neither the seed nor the expected frame: a labelled
+   * alternative paint read in this same run. A match is a measured Unsupported that names what was seen.
+   */
+  alternatives?: readonly { readonly label: string; readonly writes: string }[]
+  /**
+   * Read the cursor position right after the edit write, before the park: a wrong position is then
+   * distinguishable from a wrong drawing. Stored as `cursorAfterEdit`, null when no reply parsed.
+   */
+  cursorAfterEdit?: true
   /** The row the fixture parks the cursor on before each witness; excluded from every region. */
   cursorRow: number
   /** Writes that paint the seed frame. */
@@ -2797,6 +2807,7 @@ export async function captureRegionReadbackDecision(
       ]
   const frames: ObservationFrame[] = []
   let targetScreenshotRef: string | undefined
+  let cursorAfterEdit: { row: number; col: number } | null | undefined
   const digests: string[] = []
   // Each digest's own crop rectangle, pushed in lockstep with it: two digests mean the same cells
   // only when their rectangles match (29580).
@@ -2880,6 +2891,7 @@ export async function captureRegionReadbackDecision(
       }
       ctx.write(stepWrites)
       await renewAfterWindowMove(stepWrites)
+      if (spec.cursorAfterEdit && step.role === "target") cursorAfterEdit = await ctx.queryCursorPosition()
       ctx.write(park)
       // YY already records this phase, including a corrupt control or unknown target. Restore its
       // future pen BEFORE the first witness space, so observer cleanup cannot change the witness
@@ -3147,6 +3159,7 @@ export async function captureRegionReadbackDecision(
       ...(setupReference !== undefined && { setupReference }),
       ...(noAttribute !== undefined && { noAttribute }),
       ...(walked !== undefined && { walked }),
+      ...(cursorAfterEdit !== undefined && { cursorAfterEdit }),
       ...(discriminator && { discriminator }),
     })
     const cropRefusal = cropPositionRefusal({
@@ -3346,6 +3359,40 @@ export async function captureRegionReadbackDecision(
     const matchedIgnored = ignored !== undefined && after === ignored
     const cellContentsChanged = discriminator?.cellContents === true && after !== expected
     const unsupported = untouched || matchedIgnored || cellContentsChanged
+    if (!supported && !unsupported && spec.alternatives?.length) {
+      for (const alternative of spec.alternatives) {
+        ctx.write(`${spec.seed}${alternative.writes}`)
+        ctx.write(park)
+        const alternate = await read({
+          role: "control",
+          label: `${id}: ${alternative.label}`,
+          region: spec.region,
+          pixelGeometry: pixelGeometry,
+        })
+        frames.push(alternate.frame)
+        if (alternate.regionDigest !== after) continue
+        return review({
+          pass: false,
+          criterionBranch: "alternative-frame",
+          tests: [{ id: "criterion", status: "unsupported", assertionRefs: [0] }],
+          response: observed,
+          observation: {
+            outcome: "unsupported",
+            assertionType,
+            ...cite(targetScreenshotRef, frames),
+            note: `${id}: ${alternative.label}`,
+          },
+          assertions: [
+            {
+              assertionType,
+              kind: "negative",
+              expected: `${id}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame after ${JSON.stringify(spec.edit)}`,
+              observed: `${after}, equal to the alternative paint "${alternative.label}"`,
+            },
+          ],
+        })
+      }
+    }
     if (!supported && !unsupported && rowGroups && rowGroupsNegative(groupReads)) {
       return rowGroupsUnsupported(id, spec.edit, rowGroups, groupReads, observed, {
         assertionType,
@@ -3487,7 +3534,7 @@ export async function captureRegionReadbackDecision(
               note: cellContentsChanged
                 ? `${id}: the report changed the captured screen contents`
                 : untouched
-                  ? `${id}: the sequence left the screen untouched; the frame equals the seed and differs from the expected frame`
+                  ? `${id}: this area did not change; the frame equals the seed and differs from the expected frame`
                   : spec.setupReference !== undefined && after === ignored
                     ? `${id}: the reset also cleared the preserved attribute`
                     : id === "editing.deccra"

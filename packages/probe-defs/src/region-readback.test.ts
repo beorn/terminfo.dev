@@ -81,8 +81,11 @@ type Painter = (writes: readonly string[]) => string
  * so an applied sequence must leave cells byte-identical to it. `applied` is what the sequence
  * leaves behind — the plainly written frame when the edit worked, the seed when it did nothing.
  */
-function painter(options: { applied: string }): Painter {
+function painter(options: { applied: string; alternative?: string }): Painter {
   return (writes) => {
+    if (options.alternative !== undefined && writes.some((entry) => entry.includes(options.alternative))) {
+      return options.applied
+    }
     if (writes.some((entry) => entry.includes("expected"))) return "edited"
     return writes.join("").includes(SEED + EDIT) ? options.applied : "seed"
   }
@@ -297,6 +300,12 @@ test("an edit that is a third distinct frame is inconclusive, stating the observ
   expect(result.observation.note).toContain("compared frames: seed, expected")
   expect(result.observation.note).not.toContain("matched none of the compared frames")
   expect(result.observation.note).not.toContain("simply")
+  const alternative = "\x1b[1;4H\x1b[1P"
+  const fake2 = ownedWindow({ repaintAfterPolls: 1, regionDigest: painter({ applied: "alternative", alternative }) })
+  const asks = { alternatives: [{ label: "the first column", writes: alternative }], cursorAfterEdit: true as const }
+  const named = await decide(fake2, asks)
+  expect(named.observation.note).toContain("the first column")
+  expect(JSON.parse(named.response ?? "{}").cursorAfterEdit).toEqual({ row: 4, col: 1 })
 })
 
 // osc104 (@cto plan GO, then coverage rule ±2 with floors): a pair whose target frame is the
