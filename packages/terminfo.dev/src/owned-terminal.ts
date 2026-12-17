@@ -817,7 +817,9 @@ export function linuxScrollbackArm(
 const TERMINAL_APP_HOSTED: HostedDarwinApp = {
   id: "terminal-app",
   comm: "Terminal",
-  titleRead: "window",
+  titleRead: "none",
+  titleUnavailable:
+    "Hosted Darwin title read unavailable for Terminal.app: this run can only read the whole window title, not the title the program set. These results come from a run on our own Mac.",
   captureWindowSelection: "largest",
 }
 
