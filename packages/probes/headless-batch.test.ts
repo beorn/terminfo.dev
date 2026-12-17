@@ -4820,7 +4820,7 @@ function definition(
 // Existing cases check one callback or trust RIS; libvterm retains reverse-screen state after RIS.
 for (const [name, create, reverseVideoOutcome] of [
   ["libvterm", resolveLibvterm, "supported"],
-  ["xtermjs", async () => createXtermBackend(), "unsupported"],
+  ["xtermjs", async () => createXtermBackend(), "inconclusive"],
 ] as const) {
   test(`${name} isolates independent mode and SGR probes in either order`, async () => {
     const definitions = ["modes.reverse-video", "sgr.inverse"].map((id) => {

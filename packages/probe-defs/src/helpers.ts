@@ -3105,20 +3105,18 @@ export function decrpmModeProbe(
  * Only the eight stateReadback callers may use controlled public state or effect when that reply is absent.
  * The reply stays primary; the synchronized-output effect arm is scoped to Alacritty.
  */
+type HeadlessDecrpmOptions =
+  | { requireReadback?: true; stateReadback: true; psZeroStateFallback?: true }
+  | { requireReadback: true; stateReadback?: true; psZeroStateFallback?: true }
+
 export function headlessDecrpmArm(
   modeNum: number,
   modeName: string,
-  options: { requireReadback?: true; stateReadback: true } | { requireReadback: true; stateReadback?: true },
+  options: HeadlessDecrpmOptions,
 ): (ctx: LibProbeSource) => ProbeCallbackResult
 export function headlessDecrpmArm(modeNum: number, modeName?: string): (ctx: LibProbeSource) => ProbeCallbackResult
 export function headlessDecrpmArm(
-  ...args:
-    | [modeNum: number, modeName?: string]
-    | [
-        modeNum: number,
-        modeName: string,
-        options: { requireReadback?: true; stateReadback: true } | { requireReadback: true; stateReadback?: true },
-      ]
+  ...args: [modeNum: number, modeName?: string] | [modeNum: number, modeName: string, options: HeadlessDecrpmOptions]
 ): (ctx: LibProbeSource) => ProbeCallbackResult {
   const [modeNum, modeName] = args
   return (ctx) => {
@@ -3171,7 +3169,8 @@ export function headlessDecrpmArm(
         }
         // A present negative cannot decide engine absence when the same set was observed enabled.
         // Let that disagreement reach the strict report/readback criterion below.
-        if ((setPs === 0 || setPs === 2 || setPs === 4) && setMode !== true) {
+        const psZeroFallback = setPs === 0 && args[2]?.psZeroStateFallback === true
+        if ((setPs === 0 || setPs === 2 || setPs === 4) && setMode !== true && !psZeroFallback) {
           const note = `DECRPM mode ${modeNum} after DECSET: ${decrpmReading(setPs)}${presentation}`
           return {
             pass: false,
@@ -3200,11 +3199,26 @@ export function headlessDecrpmArm(
         }
         const insertBindingGap = modeNum === 4 && (insertBefore === null || insertAfter === null)
         const bindingGap = setMode !== true || resetMode !== false
+        const psZeroPair = setPs === 0 && resetPs === 0
+        if (psZeroPair && args[2]?.psZeroStateFallback === true && !bindingGap && !insertBindingGap) {
+          const readback = modeStateReadback(ctx, modeNum, key, state)
+          if (readback.pass && readback.note !== undefined) {
+            const facet = modeUnmeasuredFacet(modeNum)
+            const note = `DECRPM mode ${modeNum}: set Ps 0, reset Ps 0; ${key} state measured; ${
+              facet ?? "presentation unmeasured"
+            }`
+            readback.note = note
+            if (readback.observation) readback.observation.note = note
+          }
+          return readback
+        }
         if (bindingGap || insertBindingGap || setPs !== 1 || resetPs !== 2) {
+          const reply =
+            psZeroPair && args[2]?.psZeroStateFallback === true ? `DECRPM mode ${modeNum}: set Ps 0, reset Ps 0; ` : ""
           const reason = insertBindingGap
             ? `adapter binding ${ctx.backendName} insertMode`
             : bindingGap
-              ? `adapter binding ${ctx.backendName} ${key}`
+              ? `${reply}adapter binding ${ctx.backendName} ${key}`
               : `DECRPM mode ${modeNum}: set Ps ${setPs}, reset Ps ${resetPs}`
           return {
             pass: false,
