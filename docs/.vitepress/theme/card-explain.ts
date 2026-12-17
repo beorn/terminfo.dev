@@ -1890,7 +1890,6 @@ function expectedReplyForProbe(opts: {
   }
   if (sawDecrqm) {
     const m = decrqmMode ?? "N"
-    // One result, not two allowed answers: the question is answered, and the deciding reply names the value.
     return apply(`ESC [ ?${m};… $ y`, "The terminal answers the mode question")
   }
   if (queryCommands.some((q) => /^\x1bP\$q/.test(q))) {
@@ -2215,14 +2214,12 @@ function decidingReplyExpectation(opts: {
   if (initial) return apply(`ESC ]${initial[1]};rgb:${initial[2]} BEL`, `Initial color rgb:${initial[2]}`)
   const restored = /\b(rgb:[0-9a-f]+\/[0-9a-f]+\/[0-9a-f]+) is restored\b/i.exec(text)
   if (restored && base.code) return { ...base, words: `${restored[1]} restored` }
-  // A pointer query is decided by the read after the shape was set; the criterion names that shape.
   const pointer = /\bpointer query reports (\w+) after\b/i.exec(text)
   if (pointer) return { ...base, words: `The pointer shape reads back as “${pointer[1]}”` }
   if (featureId === "modes.auto-wrap" && status === "supported") {
     const at = typeof decidingReply === "string" ? /^\x1b\[(\d+);(\d+)R$/.exec(decidingReply) : null
     if (at) return apply(formatControlBytes(decidingReply!), `The text continues on row ${at[1]}: At ${at[1]};${at[2]}`)
   }
-  // A mode question is decided by the reply that came: Expected names that one value, in Received's words.
   const modeReply = [...replies]
     .reverse()
     .map((r) => ({ r, m: /^\x1b\[(\??)(\d+);(\d+)\$y/.exec(r.raw) }))
@@ -2234,9 +2231,6 @@ function decidingReplyExpectation(opts: {
         const mode = modeReply.m[2]
         return apply(`ESC [ ?${mode};… $ y`, `An answer for mode ${mode}: on or off`)
       }
-      // Expected is what the test asked for, never the reply that came back. On a pass the demanded state is the
-      // one the reply shows, so the sentence stands; on a failed card only the stored criterion says what was
-      // wanted, because the reply is the wrong answer by definition.
       if (status !== "supported") {
         const demanded = plainAssertionSentence(text)
         if (demanded) return apply(`ESC [ ?${modeReply.m[2]};… $ y`, demanded)
@@ -2769,12 +2763,10 @@ function buildInputBytesModel(opts: {
     }
   }
 
-  // Rule 5: the closing line carries the result of this run, in the same unit as Received.
   if (!customVerdict && rawReply) {
     const named = received.words.replace(/^Plain text /, "text ")
     const shown = /^\x1bO[ABCD]$/.test(rawReply) ? `ESC O ${rawReply[2]}` : formatControlBytes(rawReply)
     if (featureId === "modes.alt-scroll-1007") {
-      // The probe's criterion names the encoding it asked for; the reply may carry the key in the other one.
       const asked = /\bas (SS3|CSI) A\b/i.exec(exchange?.assertions?.find((a) => a.expected)?.expected ?? "")?.[1]
       const askedBytes =
         asked?.toUpperCase() === "SS3" ? "ESC O A" : asked?.toUpperCase() === "CSI" ? "ESC [ A" : undefined
@@ -4538,7 +4530,6 @@ export function buildCardModel(input: {
   if (verdict.text.trim().toLowerCase() === received.words.trim().toLowerCase()) {
     verdict = { tone: verdict.tone, text: status === "supported" ? "Matched expected" : "Did not match" }
   }
-  // Rule 5 for a mode question: the closing line states the answer this run read, not the fact that it knows modes.
   if (sawDecrqm && !isScreen && decrqmMode) {
     const answer = decrqmAnswer
     if (answer) {
@@ -4551,7 +4542,6 @@ export function buildCardModel(input: {
       }
     }
   }
-  // Rule 5 for a pointer query: the closing line states the shape this run read back.
   if (pointerShapeRead) {
     verdict = { tone: verdict.tone, text: `The terminal reports the shape we set: “${pointerShapeRead}”.` }
   }
