@@ -13,6 +13,7 @@ import type { CapturedRunDraft, ProbeResult } from "@terminfo/probe-defs"
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { finalizeCollectedDraft } from "./capture-writer.ts"
+import { consoleHostFromTable } from "./windows-console-cells.ts"
 
 const declaredUntestable = {
   status: "untestable",
@@ -213,6 +214,18 @@ test("the console host's own results and other systems keep their status", () =>
   expect(settled(draft("wezterm", "macos", { ...declaredUntestable, assertionType: "screenshot" })).status).toBe(
     "untestable",
   )
+})
+
+test("a console host under the shell is named when the terminal has no direct host child", () => {
+  const table = [
+    { pid: 100, ppid: 1, comm: "mintty.exe" },
+    { pid: 101, ppid: 100, comm: "bash.exe" },
+    { pid: 102, ppid: 101, comm: "conhost.exe" },
+  ]
+  expect(consoleHostFromTable(100, table)).toEqual({
+    status: "named",
+    host: { image: "conhost.exe", pid: 102, ppid: 101 },
+  })
 })
 
 test.each([

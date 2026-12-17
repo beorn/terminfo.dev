@@ -123,9 +123,6 @@ const consoleHostImage = (comm: string): ConsoleHostImage | undefined => {
   return CONSOLE_HOST_IMAGES.find((image) => windowsCommBase(image) === base)
 }
 
-/** Every console-host descendant of `terminalPid` in the process table, breadth-first. Used only
- * when the terminal has no direct console-host child (Cygwin's forkpty under mintty keeps the
- * console below the native child), so a console hidden under the shell is found rather than missed. */
 function consoleHostDescendants(terminalPid: number, rows: readonly WindowsProcessRow[]): WindowsProcessRow[] {
   const byParent = new Map<number, WindowsProcessRow[]>()
   for (const row of rows) {
@@ -150,8 +147,8 @@ function consoleHostDescendants(terminalPid: number, rows: readonly WindowsProce
 
 /**
  * Select the console host that belongs to `terminalPid`, from the process TABLE — never from the
- * ancestry chain, which cannot contain a sibling. Exactly one child of the terminal may be a
- * console host; none or several refuses by name rather than picking one.
+ * ancestry chain, which cannot contain a sibling. Exactly one child or deeper descendant of the
+ * terminal may be a console host; none or several refuses by name rather than picking one.
  */
 export function consoleHostFromTable(
   terminalPid: number | undefined,
@@ -163,10 +160,7 @@ export function consoleHostFromTable(
       reason: "the collector's ancestry named no terminal process, so no console host can be selected",
     }
   }
-  // The terminal's own console host is normally a direct child (a sibling of the shell). Cygwin's
-  // forkpty under mintty can keep the console deeper, under the native child, so when no direct
-  // child is a console host, search every descendant. A host below the shell still means a console
-  // is in between, so it is named rather than skipped (#45777).
+  // Cygwin's forkpty under mintty can put the console host below the native child, not beside it.
   const direct = rows.filter((row) => row.ppid === terminalPid && consoleHostImage(row.comm) !== undefined)
   const children = direct.length > 0 ? direct : consoleHostDescendants(terminalPid, rows)
   const only = children[0]
