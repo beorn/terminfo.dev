@@ -483,6 +483,18 @@ jobs:
               status="$(cat "$OUT/collector-exit" | tr -d '\r\n ')"
               test "$status" = 0 || { echo "$APP_ID collector failed ($status); see collector.log artifact" >&2; exit 1; }
               test -s "$OUT/run.json" || { echo "$APP_ID collector returned no run.json" >&2; exit 1; }
+              if [[ "$APP_ID" = alacritty ]]; then
+                # The recording ships beside the receipt; a missing file or a different digest stops the run.
+                recording="$REF_TEST_DIR/alacritty.recording"
+                test -s "$recording" || { echo "Alacritty --ref-test recording is missing at $recording" >&2; exit 1; }
+                n="$(jq -er '.rawReplies["collector.alacrittyRefTest"] | fromjson | .recording.bytes' "$OUT/run.json")"
+                recorded="$(jq -er '.rawReplies["collector.alacrittyRefTest"] | fromjson | .recording.sha256' "$OUT/run.json")"
+                cp "$recording" "$OUT/alacritty-ref-test.recording"
+                full="$(wc -c < "$OUT/alacritty-ref-test.recording" | tr -d ' ')"
+                uploaded="$(head -c "$n" "$OUT/alacritty-ref-test.recording" | sha256sum | cut -d' ' -f1)"
+                test "$uploaded" = "$recorded" || { echo "Alacritty --ref-test recording's first $n bytes hash to $uploaded, not the run's $recorded" >&2; exit 1; }
+                echo "Alacritty --ref-test recording: $full bytes uploaded, first $n hashed against the run's digest"
+              fi
               exit 0
             fi
             sleep 1
@@ -499,6 +511,15 @@ jobs:
           APP="$(jq -er '.executable' "$RUNNER_TEMP/measurement-artifacts/$APP_ID-archive.json")"
           OUT="$(cygpath -w "$RUNNER_TEMP/measurement-artifacts")"
           bun packages/admin/src/windows-app-qualification.ts "$APP_ID" "$APP" "$OUT"
+
+      - name: Refuse an Alacritty run whose recording is not beside the receipt
+        if: always() && matrix.id == 'alacritty' && steps.collect.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No receipt ships without the recording whose digest it names.
+          recording="$RUNNER_TEMP/measurement-artifacts/alacritty-ref-test.recording"
+          test -s "$recording" || { echo "Alacritty --ref-test recording is not beside the receipt; refusing the upload" >&2; exit 1; }
 
       - name: Upload the receipt beside the exact collected run
         if: always() && matrix.id != 'vscode' && matrix.id != 'tabby' && matrix.id != 'conemu'

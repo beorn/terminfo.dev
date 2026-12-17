@@ -244,8 +244,8 @@ export function finalizeCollectedDraft(
   if (options.refTest !== undefined) {
     const cursor = { at: 0 }
     for (const row of walk) verdicts.set(row.featureId, refTestVerdict(captured, row, options.refTest, cursor))
-    // The recording itself is transient; the run keeps the console that produced it, a digest of it, and the
-    // order its rows were matched in, so a reader can see which ConPTY the results were released against.
+    // The run carries the console that produced the recording, its digest, and the order its rows were
+    // matched in; the workflow ships the recording file beside the receipt under that digest.
     captured.rawReplies["collector.alacrittyRefTest"] = JSON.stringify({
       recording: {
         bytes: options.refTest.bytes.length,
