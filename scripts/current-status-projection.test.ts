@@ -34,9 +34,7 @@ import {
   maskStoreHashes,
   originalRunFor,
   projectedContextKey,
-  type ProjectionRun,
 } from "../docs/data/selected-results.ts"
-import { categoryOf } from "../docs/data/result-categories.ts"
 import {
   aggregateCurrentResults,
   currentCoverageSentence,
@@ -132,13 +130,16 @@ function supportedBaseline() {
   })
 }
 
-it("uses the standalone Ghostty library after admission and keeps results from the app tags in history", () => {
-  const template = supportedBaseline()
-  const featureId = ids[0]!
-  const fixture = (version: string, sourceCommit: string) => ({
-    ...template,
+it("keeps an app's older run until a qualified newer build is admitted", () => {
+  const base = supportedBaseline(),
+    featureId = ids[0]!,
+    current = (runs: Parameters<typeof projectResults>[0]) =>
+      projectResults(runs, ids, { currentProbeHash: suite.probeHash, appOnly: new Map() }, [])
+  // A native Ghostty library build is admitted only from a listed source commit.
+  const ghostty = (version: string, sourceCommit: string) => ({
+    ...base,
     runId: `ghostty-native-${version}`,
-    subject: { ...template.subject, kind: "lib" as const, id: "ghostty-native", os: "linux", version },
+    subject: { ...base.subject, kind: "lib" as const, id: "ghostty-native", os: "linux", version },
     runtimeIdentity: {
       kind: "native" as const,
       engineVersion: version,
@@ -154,52 +155,42 @@ it("uses the standalone Ghostty library after admission and keeps results from t
       },
     },
   })
-  const prior = fixture("1.3.1", "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28")
-  const app = fixture("1.4.0", "83fb95624b0439ee660c2679b43b38c8b63769cd")
-  const library = fixture("1.1.0", "58deb5fb92503433c9da25047f9e7932b0ef1a2c")
-  const key = "lib:ghostty-native"
-  const policy = { currentProbeHash: suite.probeHash, appOnly: new Map() }
-  const current = (runs: Parameters<typeof projectResults>[0]) => projectResults(runs, ids, policy, [])
-
+  const prior = ghostty("1.3.1", "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28"),
+    app = ghostty("1.4.0", "83fb95624b0439ee660c2679b43b38c8b63769cd"),
+    library = ghostty("1.1.0", "58deb5fb92503433c9da25047f9e7932b0ef1a2c"),
+    key = "lib:ghostty-native"
   expect(current([prior, app]).contexts[key]?.cells[featureId]?.origin.runId).toBe(app.runId)
   const projection = current([prior, app, library])
   expect(projection.contexts[key]?.cells[featureId]?.origin.runId).toBe(library.runId)
   expect(originalRunFor(projection, key, app.runId).subject.version).toBe("1.4.0")
   expect(originalRunFor(projection, key, prior.runId).subject.version).toBe("1.3.1")
-
-  const anotherBuild = fixture("1.1.0", "e".repeat(40))
-  expect(current([app, anotherBuild]).contexts[key]?.cells[featureId]?.origin.runId).toBe(app.runId)
-  const newerLibrary = fixture("1.4.0", "f".repeat(40))
+  const unlisted = ghostty("1.1.0", "e".repeat(40))
+  expect(current([app, unlisted]).contexts[key]?.cells[featureId]?.origin.runId).toBe(app.runId)
+  const newerLibrary = ghostty("1.4.0", "f".repeat(40))
   newerLibrary.runId = "ghostty-library-1.4.0"
   const repeatedVersion = current([app, library, newerLibrary])
   expect(repeatedVersion.contexts[key]?.cells[featureId]?.origin.runId).toBe(newerLibrary.runId)
   expect(repeatedVersion.versions[key]?.find((run) => run.subject.version === "1.4.0")?.runId).toBe(newerLibrary.runId)
-})
-
-it("only a qualified Grok Build run ends Cursor carry-forward", () => {
-  const template = supportedBaseline(),
-    subject = { ...template.subject, id: "cursor", osVersion: "26.7.3", version: "3.32.4" }
-  const cursor = { ...template, runId: "cursor", subject },
-    grokResult = { ...template, runId: "grok", sha256: "c".repeat(64), subject: { ...subject, version: "3.34.23" } }
-  const grok: ProjectionRun = {
-    ...grokResult,
-    selection: { ids, source: "cohort" },
-    selectionCoversSuite: true,
-    attempt: { ids, startedAt: "2026-10-21T07:00:00.000Z", result: "completed" },
-    screenRecord: undefined,
-    readRaw: () => grokResult,
-    identityRuleCheck: {
-      checkedAt: "build",
-      rule: "cursor",
-      ruleRevision: "0",
-      receipt: { cfBundleShortVersionString: "3.34.23" },
-    },
-  }
-  const key = projectedContextKey(subject, 1),
-    served = (runs: ProjectionRun[]) =>
-      projectResults(runs, ids, { currentProbeHash: suite.probeHash }, []).contexts[key]
-  expect(served([cursor, grok])?.contributingRunIds).toEqual([grok.runId])
-  expect(served([cursor, { ...grok, identityRuleCheck: undefined }])?.contributingRunIds).toEqual([cursor.runId])
+  // Cursor keeps 3.32.4 cells until a suite-covering Grok Build run carries an identity receipt for its version.
+  const subject = { ...base.subject, id: "cursor", version: "3.32.4" },
+    cursor = { ...base, runId: "cursor", subject },
+    grok = {
+      ...base,
+      runId: "grok",
+      subject: { ...subject, version: "3.34.23" },
+      selectionCoversSuite: true,
+      readRaw: () => base,
+      attempt: { ids, startedAt: "2026-10-21T07:00:00.000Z", result: "completed" },
+      identityRuleCheck: {
+        checkedAt: "build",
+        rule: "cursor",
+        ruleRevision: "0",
+        receipt: { cfBundleShortVersionString: "3.34.23" },
+      },
+    } as Parameters<typeof projectResults>[0][number],
+    served = (runs: Parameters<typeof projectResults>[0]) => current(runs).contexts[projectedContextKey(subject, 1)]
+  expect(served([cursor, grok])?.contributingRunIds).toEqual(["grok"])
+  expect(served([cursor, { ...grok, identityRuleCheck: undefined }])?.contributingRunIds).toEqual(["cursor"])
 })
 
 // The old whole-suite tests cannot distinguish one unchanged probe from another probe's changed source.
