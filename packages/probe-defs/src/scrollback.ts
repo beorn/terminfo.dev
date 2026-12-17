@@ -1070,6 +1070,7 @@ export const scrollbackProbes: ProbeDefinition[] = [
   ...regionReadbackProbes(scrollbackReadbackRows),
   {
     ...probe("scrollback.alt-screen", altScreenSeparateScrollbackLib, altScreenSeparateScrollbackTerm, "screenshot"),
+    termNeedsGeometry: true,
     // The counts decide the row, but "the primary row came back" is the measured characters of that row in both
     // arms, so the row keeps the character claim its grid readback carried (#45532 case 3).
     textClaim: "characters",
