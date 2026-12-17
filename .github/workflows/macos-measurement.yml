@@ -238,7 +238,7 @@ jobs:
           const selected = artifacts[app]?.[process.arch];
           if (!selected) throw new Error("No reviewed editor installer for " + app + "/" + process.arch);
           const [url, expectedSha256] = selected;
-          // Grok Build ships a universal .pkg ("Grok Build.app"); VS Code a .zip. The bytes are proved before either install.
+          // Grok Build ships a universal .pkg ("Grok Build.app"); VS Code a .zip.
           const universalPkg = url.endsWith(".pkg");
           const installer = process.env.RUNNER_TEMP + (universalPkg ? "/editor-installer.pkg" : "/editor-installer.zip");
           const out = process.env.RUNNER_TEMP + "/measurement-artifacts";
@@ -255,7 +255,7 @@ jobs:
           else await run(["ditto", "-x", "-k", installer, "/Applications"]);
           HOSTED_EDITOR_INSTALL
           )"
-              for installer in "$RUNNER_TEMP"/editor-installer.zip "$RUNNER_TEMP"/editor-installer.pkg; do [ -e "$installer" ] && cp "$installer" "$RUNNER_TEMP/measurement-artifacts/"; done
+              if [ -e "$RUNNER_TEMP/editor-installer.zip" ]; then cp "$RUNNER_TEMP/editor-installer.zip" "$RUNNER_TEMP/measurement-artifacts/editor-installer.zip"; fi
               ;;
             alacritty|ghostty|warp|cmux)
               bun --eval "$(cat <<'HOSTED_DMG_INSTALL'
