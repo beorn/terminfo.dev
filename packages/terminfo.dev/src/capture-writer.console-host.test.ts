@@ -81,9 +81,23 @@ function draft(
 const settled = (run: CapturedRunDraft) => finalizeCollectedDraft(run).results[0]!
 
 test("a declared Untestable read from the screen becomes To do on Windows", () => {
-  const result = settled(draft("wezterm", "windows", { ...declaredUntestable, assertionType: "screenshot" }))
+  const result = settled(
+    draft(
+      "wezterm",
+      "windows",
+      { ...declaredUntestable, assertionType: "screenshot" },
+      {
+        "collector.terminalOwnership": JSON.stringify({
+          windowsHosted: { consoleHost: { image: "OpenConsole.exe" } },
+        }),
+      },
+    ),
+  )
   expect(result.status).toBe("probe-todo")
-  expect(result.reason).toContain("Windows console host")
+  // One sentence true of every console version, the 1.22 pass-through layer included.
+  expect(result.reason).toBe(
+    "This run doesn't show that the Windows console host OpenConsole.exe passed the commands on unchanged, so the result can't be pinned to the terminal.",
+  )
 })
 
 test.each(["term", "mux"] as const)("the backend-only reset method stays Untestable in a Windows %s", (kind) => {

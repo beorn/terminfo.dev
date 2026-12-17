@@ -56,7 +56,7 @@ export function consoleHostHold(
   // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
   if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
-    return `the Windows console host ${consoleHostBinary(run)} can change the commands or draw the screen; this result does not isolate the terminal`
+    return `This run doesn't show that the Windows console host ${consoleHostBinary(run)} passed the commands on unchanged, so the result can't be pinned to the terminal.`
   }
   const noReply = "no stored reply identifies the terminal after the console host's DA1"
   if (cell.rawReplyRef === undefined) return noReply

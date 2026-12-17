@@ -2300,7 +2300,6 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
     },
   })
   const ps = decrpmPs(reading.firstReply?.[1])
-  if (ps !== null && ps !== 0) return protocol
   if (!ctx.capture || ctx.captureKind === "text-cells") {
     return {
       pass: false,
@@ -2308,8 +2307,8 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
       tests: [
         {
           id: "criterion",
-          status: "probe-invalid",
-          reason: "Reverse-video effect needs owned pixel readback; text cells cannot show it",
+          status: "probe-todo",
+          reason: "Open: this run has no picture that shows whether the screen was inverted.",
         },
       ],
     }
@@ -2348,7 +2347,7 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
   // The pixel result stays whole; the collector's outer reader joins it with the record (muxReverseVideoGrade).
   if (outerControls) return { ...result, criterionBranch: MUX_OUTER_REVERSE_VIDEO_ROW.branch }
   const detail = result.note ?? result.observation?.note
-  const note = `${ps === 0 ? "DECRPM mode 5 returned Ps 0" : "No usable DECRPM reply for mode 5"}; controlled reverse-video pixel read on blank cells (compares background inversion by exact digest; under DECSCNM, WezTerm draws text in #545454 where SGR 7 uses #101010, on macOS 2c6ba7ae and Linux 4eae8c0d)${detail ? `; ${detail}` : ""}`
+  const note = `${ps === null ? "No usable DECRPM reply for mode 5" : `DECRPM mode 5 returned Ps ${String(ps)}`}; controlled reverse-video pixel read on blank cells (compares background inversion by exact digest; under DECSCNM, WezTerm draws text in #545454 where SGR 7 uses #101010, on macOS 2c6ba7ae and Linux 4eae8c0d)${detail ? `; ${detail}` : ""}`
   result.note = note
   if (result.observation) result.observation.note = note
   const missingFreshPixel = result.tests?.find(
