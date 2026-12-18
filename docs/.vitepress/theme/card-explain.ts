@@ -3471,15 +3471,15 @@ function swapSubject(sentence: string, who: string): string {
 function modeAnswerSentence(value: string | undefined, noun: string): string | undefined {
   const subject = noun === "this setting" ? "This setting" : "The mode"
   return value === "1"
-    ? `${subject} is on.`
+    ? `${subject} is on`
     : value === "2"
-      ? `${subject} is off.`
+      ? `${subject} is off`
       : value === "3"
-        ? `${subject} is always on.`
+        ? `${subject} is always on`
         : value === "4"
-          ? `${subject} is always off.`
+          ? `${subject} is always off`
           : value === "0"
-            ? "It doesn’t know this mode."
+            ? "It doesn’t know this mode"
             : undefined
 }
 
@@ -3524,11 +3524,16 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
     const answer = withExpected.modeAnswerOnly
       ? modeAnswerSentence(withExpected.received?.modeValue, modeNoun)
       : undefined
-    const yes = answer ?? (asked ? (entry.yes ?? `The terminal answered with ${entry.asked}.`) : entry.yes)
+    const yes = answer
+      ? "It knows this mode."
+      : asked
+        ? (entry.yes ?? `The terminal answered with ${entry.asked}.`)
+        : entry.yes
     if (!yes) return withExpected
     const text = swapSubject(yes, who)
-    const words = stripStoredRead(withExpected.received, text.replace(/\.+$/, ""))
-    return { ...withExpected, ...(words ? { received: words } : {}), verdict: { tone, text }, closing: text }
+    const stripped = stripStoredRead(withExpected.received, text.replace(/\.+$/, ""))
+    const received = stripped && answer ? { ...stripped, value: answer } : stripped
+    return { ...withExpected, ...(received ? { received } : {}), verdict: { tone, text }, closing: text }
   }
   const keypadPlain =
     featureId === "modes.application-keypad" && model.received?.code?.trim() === "+"

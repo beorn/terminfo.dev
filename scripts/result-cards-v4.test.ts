@@ -1551,13 +1551,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(wrap.expected?.code).toBe("ESC [ 2;2 R")
     expect(wrap.expected?.words).toBe("The extra character starts the next row while auto-wrap is on")
     expect(wrap.received?.words).toBe("The character wrapped to the next row")
-    // A record whose verdict rests on the mode reply says what the answer says, never the effect.
+    // A record whose verdict rests on the mode reply says the mode is known; the answer goes on the strip.
     const modeOnly = cardFor(
       "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
       "modes.auto-wrap",
     ).card
     expect(modeOnly.expected?.words).toBe("The extra character starts the next row while auto-wrap is on")
-    expect(modeOnly.received?.words).toBe("The mode is on")
+    expect(modeOnly.received?.words).toBe("It knows this mode")
+    expect(modeOnly.received?.value).toBe("The mode is on")
     const cursor = cardFor(
       "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
       "modes.application-cursor",
