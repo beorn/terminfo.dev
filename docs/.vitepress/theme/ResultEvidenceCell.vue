@@ -291,6 +291,7 @@ const cardModel = computed(() => {
     traceEvidence: cellTrace.value?.cell.evidence,
     logLine: cellTrace.value?.cell.logLine,
     clipboardRead: cellTrace.value?.cell.clipboardRead,
+    identityDa1: cellTrace.value?.identity.currentRuleCheck?.da1,
     exchange: cellTrace.value?.cell,
     parserState: cellTrace.value?.cell.parserState,
     captures: captures.value,

@@ -3912,6 +3912,8 @@ interface BuildCardInput {
   readonly measuredSoon?: boolean
   readonly clipboardRead?: string
   readonly exchange?: ExchangeInput
+  /** The terminal ID reply the run stored for itself (`identity.currentRuleCheck.da1`), when it kept one. */
+  readonly identityDa1?: string
   readonly parserState?: unknown
   readonly captures?: TraceCaptures
   readonly hasExpectedPicture?: boolean
@@ -4500,7 +4502,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     !da1Feature && hadNullQuery && (Boolean(da1FenceReply) || /device check/i.test(traceEvidence?.join(" ") ?? ""))
   // Rule 5 (@dev/15 c656093f): the device check answering is the proof the terminal was listening, even when the probe
   // kept that answer as unmatched bytes and published no match for it.
-  const fenceAnswered = Boolean(da1FenceReply) || hasEndMarkerProof
+  // A run that kept the ID reply in its own identity (`identity.currentRuleCheck.da1`) answered the fence too
+  // (@dev/15 2026-12-18, clipboard "It answered, so it was listening"); the stored reply is published on the step.
+  const storedIdentityDa1 = input.identityDa1 && isDa1Reply(input.identityDa1) ? input.identityDa1 : undefined
+  const fenceAnswered = Boolean(da1FenceReply) || hasEndMarkerProof || Boolean(storedIdentityDa1)
 
   type StepRow = CardStepRow & {
     isQuery: boolean
@@ -4971,11 +4976,22 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   // terminal ID) stays off the Actual strip. "It answered" is exactly what a reply to the fence proves.
   if (listeningAhead >= 0) {
     const at = Math.min(listeningAhead, shownSteps.length)
+    // With the reply in the run's own events the step only says it answered; when the reply survives only in the
+    // run's identity, the step publishes those stored bytes.
+    const answeredCode =
+      !da1FenceReply && storedIdentityDa1 ? trimCode(formatControlBytes(storedIdentityDa1)).code : undefined
     shownSteps.splice(at, 0, {
       num: at + 1,
       code: trimCode(formatControlBytes("\x1b[c")).code,
       words: "Check that the terminal is listening",
-      ...(fenceAnswered ? { note: "It answered, so it was listening", result: "pass" as const } : { setup: true }),
+      ...(fenceAnswered
+        ? {
+            note: answeredCode
+              ? `It answered ${answeredCode}, so it was listening`
+              : "It answered, so it was listening",
+            result: "pass" as const,
+          }
+        : { setup: true }),
     })
     shownSteps.forEach((r, i) => {
       shownSteps[i] = { ...r, num: i + 1 }

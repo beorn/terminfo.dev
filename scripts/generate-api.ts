@@ -486,6 +486,7 @@ export async function generateApi(
         traceEvidence: cell.evidence,
         logLine: cell.logLine,
         clipboardRead: cell.clipboardRead,
+        identityDa1: traceDoc.identity?.currentRuleCheck?.da1,
         exchange: cell,
         parserState: cell.parserState,
         captures: cell.captures,

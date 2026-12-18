@@ -395,6 +395,26 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       validateMeasuredCard(clipModel, "clipboard", { featureId: "extensions.osc52-write", assertionType: "clipboard" }),
     ).toEqual([])
     expect(extractClipboardReadNonce([{ observed: clipNonce }], [`\x1b]52;c;${clipB64}\x07`])).toBe(clipNonce)
+    // The ID reply a run kept only in its own identity still proves it was listening: the listening step says so and
+    // publishes the stored bytes (@dev/15 2026-12-18, "It answered, so it was listening").
+    const fenceModel = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc52-clipboard",
+      featureName: "Clipboard read and write (OSC 52)",
+      assertionType: "clipboard",
+      identityDa1: "\x1b[?62;52;c",
+      clipboardRead: clipNonce,
+      exchange: {
+        events: [
+          { kind: "write", sequence: `\x1b]52;c;${clipB64}\x07` },
+          { kind: "query", sequence: `\x1b]52;c;?\x07\x1b[c`, match: [`\x1b]52;c;${clipB64}\x1b\\`] },
+        ],
+      },
+    })
+    const listening = fenceModel.steps.find((s) => s.words === "Check that the terminal is listening")
+    expect(listening?.result).toBe("pass")
+    expect(listening?.note).toContain("It answered")
+    expect(listening?.note).toMatch(/62;52/)
     expect(
       extractClipboardReadNonce([{ observed: "user secret clipboard" }], [`\x1b]52;c;${clipB64}\x07`]),
     ).toBeUndefined()
