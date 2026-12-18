@@ -1278,12 +1278,6 @@
 .rc-card--inline .rc-details-body {
   margin-top: 8px;
 }
-.rc-card--inline .rc-foot {
-  justify-content: flex-start;
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--vp-c-text-2);
-}
 @media (max-width: 420px) {
   .rc-card--inline .rc-run-st > .rc-cmp {
     grid-column: 1 / -1;

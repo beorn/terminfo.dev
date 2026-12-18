@@ -394,7 +394,7 @@ const allSteps = ref(false)
 const stepLines = computed<{ step?: CardStepRow; fold?: string }[]>(() => {
   const { steps } = cardModel.value
   if (steps.length === 0) return hasFrame.value ? [{}] : []
-  if (allSteps.value || steps.length <= 4) return steps.map((step) => ({ step }))
+  if (allSteps.value) return steps.map((step) => ({ step }))
   const at = steps.indexOf(judgedStep.value!)
   const before = steps.slice(0, at)
   const after = steps.slice(at + 1)
@@ -516,8 +516,6 @@ const pillIcon = computed(() => {
   if (status.value.tone === "ungraded") return "!"
   return status.value.icon
 })
-
-const detailsSummaryLabel = computed(() => "Technical details ⌄")
 
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
 const accessibleName = computed(
@@ -1088,7 +1086,10 @@ onBeforeUnmount(() => {
     </template>
 
     <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
-      <summary class="rc-foot">{{ detailsSummaryLabel }}</summary>
+      <summary class="rc-foot rc-end">
+        <span>{{ testedDate ? `Tested ${testedDate}` : "" }}</span>
+        <span class="rc-dl">Technical details ⌄</span>
+      </summary>
       <div class="rc-details-body">
         <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
         <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
