@@ -1147,7 +1147,8 @@
 .vp-doc .rc-card--inline .rc-strip > .rc-line--fit {
   display: block;
   white-space: pre;
-  font-size: min(17px, calc(100cqw / (var(--rc-chars, 10) * 0.63)));
+  font-size: min(17px, calc(100cqw / (var(--rc-chars, 10) * 0.61)));
+  text-rendering: geometricPrecision;
 }
 .rc-card--inline .rc-strip > .rc-none {
   font-size: 14px;
