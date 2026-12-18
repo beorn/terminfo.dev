@@ -1482,7 +1482,7 @@ function injectedInputWords(criterion: string | undefined): string | undefined {
   if (wheel) {
     return `Mouse wheel ${wheel === "4" ? "up" : wheel === "5" ? "down" : `button ${wheel}`}, injected by the OS`
   }
-  if (/^(?:drag|move|motion)$/.test(event)) return `Mouse ${event}, injected by the OS`
+  if (/^(?:click|drag|move|motion)$/.test(event)) return `Mouse ${event}, injected by the OS`
   return `Key ${event}, injected by the OS`
 }
 
@@ -3812,6 +3812,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       : undefined
     const libSummary =
       controlOnly && status === "unsupported" ? "No reply (answered only the control checks)" : rawLibSummary
+    const libReplyBytes = deciding ? undefined : /^The library sent back (.+)$/.exec(libSummary)?.[1]
     const libUnchanged =
       Boolean(libState && "before" in libState && "after" in libState) &&
       JSON.stringify(libState!.before) === JSON.stringify(libState!.after)
@@ -3847,6 +3848,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     const libModeValue =
       [libState?.setReply, libState?.setMode].map(storedMode).find((value) => value !== undefined) ?? libDecrpm
     const received: CardReceivedRow = {
+      ...(libReplyBytes ? { code: libReplyBytes } : {}),
       words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
       ...(deciding ? { ownSentence: true } : {}),
       ...(controlOnly ? { silent: true } : {}),

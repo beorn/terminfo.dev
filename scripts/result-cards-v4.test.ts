@@ -1335,6 +1335,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
     expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")
+    expect(cardFor(GHOSTTY, "input.x10-mouse").card.steps.at(-1)?.words).toBe("Mouse click, injected by the OS")
     const scrollback = cardFor(
       "probes-apps/wezterm-0-unstable-2026-10-10-linux-1b5b35ecb719d1e0ea0ea426f63a92e1.json",
       "scrollback.accumulate",
@@ -1347,6 +1348,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // used to print "not recorded" or the declared syntax. It now lists what the probe fed, under-test step last.
   it("#38788: a library card shows the bytes its probe fed, read from the run's call log", () => {
     const LIB = "probes-libs/alacritty-0.26.0-linux-4ed8d168-4729-4426-91e1-f70165d8055e.json"
+    // A library reply sentence puts its bytes in the strip, like a terminal card, so the sentence stays the answer.
+    expect(cardFor(LIB, "device.secondary-da", "lib").card.received).toEqual({
+      code: "ESC [ >0;2600;1 c",
+      words: "The library answered with the terminal’s type and version",
+      repeatsTopLine: true,
+    })
     const combining = cardFor(LIB, "text.combining", "lib")
     expect(combining.cell.writes).toEqual(["AB", "\x1b[1;1H\x1b[2K", "éX"])
     expect(combining.card.steps.at(-1)).toEqual({
