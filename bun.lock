@@ -7,7 +7,7 @@
       "dependencies": {
         "@silvery/ansi": "0.31.1",
         "@silvery/commander": "0.31.1",
-        "@termless/core": "0.15.1",
+        "@termless/core": "0.15.2",
         "commander": "15.1.0",
         "loggily": "0.14.0",
         "silvery": "0.31.1",
@@ -18,7 +18,7 @@
         "@terminfo/probe-defs": "workspace:*",
         "@terminfo/probes": "workspace:*",
         "@terminfo/run-parser": "workspace:*",
-        "@termless/xtermjs": "0.15.1",
+        "@termless/xtermjs": "0.15.2",
         "@vue/server-renderer": "3.5.47",
         "lighthouse": "13.8.0",
         "oxfmt": "0.83.0",
@@ -39,7 +39,7 @@
         "@silvery/commander": "0.31.1",
         "@terminfo/catalog": "workspace:*",
         "@terminfo/probe-defs": "workspace:*",
-        "@termless/core": "0.15.1",
+        "@termless/core": "0.15.2",
         "loggily": "0.14.0",
         "react": "19.3.1",
         "silvery": "0.31.1",
@@ -65,7 +65,7 @@
       "name": "@terminfo/probe-defs",
       "version": "0.0.0",
       "dependencies": {
-        "@termless/core": "0.15.1",
+        "@termless/core": "0.15.2",
       },
       "devDependencies": {
         "tsdown": "0.23.10",
@@ -78,18 +78,18 @@
       "dependencies": {
         "@terminfo/probe-defs": "workspace:*",
         "@terminfo/run-parser": "workspace:*",
-        "@termless/alacritty": "0.15.1",
-        "@termless/core": "0.15.1",
-        "@termless/ghostty": "0.15.1",
-        "@termless/ghostty-native": "0.15.1",
-        "@termless/kitty": "0.15.1",
-        "@termless/libvterm": "0.15.1",
-        "@termless/vt100": "0.15.1",
-        "@termless/vt100-rust": "0.15.1",
-        "@termless/vt220": "0.15.1",
-        "@termless/vterm": "0.15.1",
-        "@termless/wezterm": "0.15.1",
-        "@termless/xtermjs": "0.15.1",
+        "@termless/alacritty": "0.15.2",
+        "@termless/core": "0.15.2",
+        "@termless/ghostty": "0.15.2",
+        "@termless/ghostty-native": "0.15.2",
+        "@termless/kitty": "0.15.2",
+        "@termless/libvterm": "0.15.2",
+        "@termless/vt100": "0.15.2",
+        "@termless/vt100-rust": "0.15.2",
+        "@termless/vt220": "0.15.2",
+        "@termless/vterm": "0.15.2",
+        "@termless/wezterm": "0.15.2",
+        "@termless/xtermjs": "0.15.2",
         "loggily": "0.14.0",
         "viprobe": "workspace:*",
         "vt100.js": "0.17.0",
@@ -107,8 +107,8 @@
         "@terminfo/probe-defs": "workspace:*",
       },
       "devDependencies": {
-        "@termless/vt100": "0.15.1",
-        "@termless/vt220": "0.15.1",
+        "@termless/vt100": "0.15.2",
+        "@termless/vt220": "0.15.2",
         "tsdown": "0.23.10",
         "typescript": "6.0.3",
       },
@@ -482,29 +482,29 @@
 
     "@terminfo/run-parser": ["@terminfo/run-parser@workspace:packages/run-parser"],
 
-    "@termless/alacritty": ["@termless/alacritty@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-GDdaNEEsVm8RadadotFb5/UrIRJNGuelknj5g4WBZDFmwS9dBZMiyEGMA5QJcJrNR52osidVSOTzGbU2/GTasQ=="],
+    "@termless/alacritty": ["@termless/alacritty@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-jd+G1ot+CubWyQ8hkXMqx2ssCayP+L074ikubYWvhN5TqyE/Eau666Y14hX0G6snAg3aG6e2CL77ytUKp/lcMA=="],
 
-    "@termless/core": ["@termless/core@0.15.1", "", { "optionalDependencies": { "@napi-rs/canvas": "1.2.1", "@resvg/resvg-js": "2.6.2", "@twemoji/svg": "15.0.0", "gifenc": "1.0.3", "playwright": "1.65.2", "upng-js": "2.1.0" }, "peerDependencies": { "@termless/ghostty": "^0.15.1", "node-pty": ">=1.0.0" }, "optionalPeers": ["@termless/ghostty", "node-pty"] }, "sha512-mJtD2Cwep+T5Guke3buu2byRwO1VIMPppYLF2an6d/WyQJtTNFFbQ8AN30T6oij3SVzgqCqKWOIKbSwFDZqPVw=="],
+    "@termless/core": ["@termless/core@0.15.2", "", { "optionalDependencies": { "@napi-rs/canvas": "1.2.1", "@resvg/resvg-js": "2.6.2", "@twemoji/svg": "15.0.0", "gifenc": "1.0.3", "playwright": "1.65.2", "upng-js": "2.1.0" }, "peerDependencies": { "@termless/ghostty": "^0.15.2", "node-pty": ">=1.0.0" }, "optionalPeers": ["@termless/ghostty", "node-pty"] }, "sha512-1/g/8LzW7sCdzXVLpxVKUpfuxbqQCN3N9xjWguxpqJ4N7IIakzqDX2b9XkW5gTufMn2M2oX1gjRZzHkRY9muHQ=="],
 
-    "@termless/ghostty": ["@termless/ghostty@0.15.1", "", { "dependencies": { "@napi-rs/canvas": "1.2.1", "ghostty-web": "0.4.0" }, "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-MfMxaW03DhiY4/DM01Wuj+1dGC2bDjD3c3S/QUtBAlyvFikAL7ZNYnaw5AD3RLQ0hyUc0sXqvPw2FtT7551HuA=="],
+    "@termless/ghostty": ["@termless/ghostty@0.15.2", "", { "dependencies": { "@napi-rs/canvas": "1.2.1", "ghostty-web": "0.4.0" }, "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-X8gfPXnVwllF17mq4Yg004WbicFvhVlXBf5Mt3dkAqByfw5TNCyMUIkXcyxo53+ZVC0zpX+gtATg7FzelbajfA=="],
 
-    "@termless/ghostty-native": ["@termless/ghostty-native@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-FSyly5h9ke6vaSJNH/BtEDJdmVvXHyd186KCc8ftn3hmLZqAbbu2WJWrW6B2sgBMsA1bTPKDUnHpGtHB9tPh4Q=="],
+    "@termless/ghostty-native": ["@termless/ghostty-native@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-5YsNoR4/Doi3hfk2iqUBs5I56mevtACqn5vRxRhZ1oZ3BW8fhYWzKKVJ/fvDxPT/9Z6TYjfhBgqaFA8XJ8xcaQ=="],
 
-    "@termless/kitty": ["@termless/kitty@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-gb12oC8BzdL/DjRD6mgYG7k/F91I9huhPxoun1UO2CQaf4JkMz7uZSsikLIo52b+OsRK0dGxcjT3gh6/mqxa3Q=="],
+    "@termless/kitty": ["@termless/kitty@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-3gGdVmdDtcUQwVSUXKmV7HkCkraXV7tzBY5RkZqFlyfLTcpPjkEQV8CcOmEUFduGCqDZKppNEjAYfmIreIUvEA=="],
 
-    "@termless/libvterm": ["@termless/libvterm@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-Dx6Wd8SjQ426Re366Zd31ND2zIKavGPWiMF0tBEdupvLYE3AThU9uYV5nFsPyjfCSRanKRPWwy6zGG5biVK2FQ=="],
+    "@termless/libvterm": ["@termless/libvterm@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-111nA1phZjmUxf/7+hoYPZAeYjlfez3A3shbWYeU2/fM3HAqoM1hDxj9qauCS29shmFtoH8aMn30GBRQ39pE9A=="],
 
-    "@termless/vt100": ["@termless/vt100@0.15.1", "", { "dependencies": { "vt100.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-AOrUrCb0+xQXstKPG5f9l1ZQraA19gBiqFEUIyCO+XNojppU5PnZ4Mi4FSfHkeDu0g6CnNQf0WcFOVsQMuMbEg=="],
+    "@termless/vt100": ["@termless/vt100@0.15.2", "", { "dependencies": { "vt100.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-DUehs/jS8z3np7nfMm3If6oSkpzn6GgitH6aN5AEBRFAOfmuWn/zvho8pJrKTqddLLaI4G9T+Kf0wTIOxNUXhg=="],
 
-    "@termless/vt100-rust": ["@termless/vt100-rust@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-hdUNQfWOnJ79IcRtGNT7plU8iYQe+q+zNce1c7wvfVqKwtLcK40ZZISvxvtSMIR8PYTjdjryjc3DFDgV7jIlJA=="],
+    "@termless/vt100-rust": ["@termless/vt100-rust@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-Exm9px1RMv29RkiSqY4IGuS4GP3stWR0/YtcZc62tYpjvh8iaVTZ7iJcZGK4m/GVNDrU7nxwrX9oe2KBkC7yAQ=="],
 
-    "@termless/vt220": ["@termless/vt220@0.15.1", "", { "dependencies": { "vt220.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-MGrdK7rppwi6YninX8x20a5slY0JVcwGbrvBbfTf23MZzcotsCDYFOdWNyOWb0CE4l9jhkoHH0WH1H9EeUO/eg=="],
+    "@termless/vt220": ["@termless/vt220@0.15.2", "", { "dependencies": { "vt220.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-2L97BNe7wHn8ZYhQQvV9VpyoZLaRDHqYGjy0nAcOXKLqT0io03joIrNS+iAfyjtZZ6Xmsc2k8EE5uEu3VayQCw=="],
 
-    "@termless/vterm": ["@termless/vterm@0.15.1", "", { "dependencies": { "vterm.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-fNwq16HSOvkZyBlUMfyOvPPgn9ff8fJuujLtE4nVC/EFngcc6iDzH5J8IVwiAV/I5tHbEROJN69/MOwfmywpfQ=="],
+    "@termless/vterm": ["@termless/vterm@0.15.2", "", { "dependencies": { "vterm.js": "0.17.0" }, "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-nK86jFVG32aFOQCvIKo190w28qLNuiWXDj9HjMjyHfF2VgrcBkmeiruoidTI5z+k/9qZs/Hvv9E49c3sI1DCBA=="],
 
-    "@termless/wezterm": ["@termless/wezterm@0.15.1", "", { "peerDependencies": { "@termless/core": "^0.15.1" } }, "sha512-2Thq46jIn/F8GG3tkkhcgj8TBSEP7gZ5skETt8tmSeIjUCTTnEte5u1Dbp0BCx4Np0H5Umck7LO76cHcTbgT+g=="],
+    "@termless/wezterm": ["@termless/wezterm@0.15.2", "", { "peerDependencies": { "@termless/core": "^0.15.2" } }, "sha512-FSAeT2q9iu6fAtfigk3omxeXx42qGPgC5s0ZLPFbka2Lq5C5LAm4bgKbzMDsEoUYaaz662FiHeWt5af+Jhsv5w=="],
 
-    "@termless/xtermjs": ["@termless/xtermjs@0.15.1", "", { "dependencies": { "@xterm/addon-unicode11": "0.9.0", "@xterm/headless": "6.0.0" }, "peerDependencies": { "@termless/core": "^0.15.1", "silvery": ">=0.27.0 <1.0.0" }, "optionalPeers": ["silvery"] }, "sha512-bTXW8UK8lsW/CaX+6EDpvhXT/lTSUG84X/WrHUd9fNf72L/2JDM2uHKDaflbUN/0l8IfYI7KuBXkiXS+H57A9Q=="],
+    "@termless/xtermjs": ["@termless/xtermjs@0.15.2", "", { "dependencies": { "@xterm/addon-unicode11": "0.9.0", "@xterm/headless": "6.0.0" }, "peerDependencies": { "@termless/core": "^0.15.2", "silvery": ">=0.27.0 <1.0.0" }, "optionalPeers": ["silvery"] }, "sha512-hY7zvhNi0rieTpxVV2JyiRJaW/+SJCdArlrmbvs/tSSD/m5XG0IRTIYMrTXki4tOPAmrQoBQnY1bAsMdRmmkDQ=="],
 
     "@twemoji/svg": ["@twemoji/svg@15.0.0", "", {}, "sha512-ZSPef2B6nBaYnfgdTbAy4jgW95o7pi2xPGwGCU+WMTxo7J6B1lMPTWwSq/wTuiMq+N0khQ90CcvYp1wFoQpo/w=="],
 

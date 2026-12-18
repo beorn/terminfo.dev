@@ -25,7 +25,7 @@
     "@silvery/commander": "0.31.1",
     "@terminfo/catalog": "workspace:*",
     "@terminfo/probe-defs": "workspace:*",
-    "@termless/core": "0.15.1",
+    "@termless/core": "0.15.2",
     "loggily": "0.14.0",
     "react": "19.3.1",
     "silvery": "0.31.1",

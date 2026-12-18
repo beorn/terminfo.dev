@@ -36,7 +36,7 @@
   "dependencies": {
     "@silvery/ansi": "0.31.1",
     "@silvery/commander": "0.31.1",
-    "@termless/core": "0.15.1",
+    "@termless/core": "0.15.2",
     "commander": "15.1.0",
     "loggily": "0.14.0",
     "silvery": "0.31.1"
@@ -47,7 +47,7 @@
     "@terminfo/probe-defs": "workspace:*",
     "@terminfo/probes": "workspace:*",
     "@terminfo/run-parser": "workspace:*",
-    "@termless/xtermjs": "0.15.1",
+    "@termless/xtermjs": "0.15.2",
     "@vue/server-renderer": "3.5.47",
     "lighthouse": "13.8.0",
     "oxfmt": "0.83.0",
