@@ -5752,6 +5752,8 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
   "extensions.osc22-pointer": ["ESC ]22;pointer ESC \\", "Kitty"],
   "extensions.osc10-fg-color": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
   "extensions.osc11-bg-color": ["ESC ]11;rgb:0000/0000/0000 ESC \\", "Kitty"],
+  "extensions.osc30001-color-stack-push": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
+  "extensions.osc30101-color-stack-pop": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
   "extensions.osc12-cursor-color": ["ESC ]12;rgb:cccc/cccc/cccc ESC \\", "Kitty"],
   "extensions.osc17-highlight-bg": ["ESC ]17;rgb:ffff/fafa/cdcd ESC \\", "Kitty"],
   "extensions.osc19-highlight-fg": ["ESC ]19;rgb:0000/0000/0000 ESC \\", "Kitty"],
@@ -5821,6 +5823,12 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
     const channels = saved.slice(1).map((channel) => channel + channel)
     return { ...model, expected: { ...plain, code: `${color}${channels.join("/")} BEL` } }
   }
+  const first =
+    color && /color-stack/.test(input.featureId) && model.steps.find((step) => /→ color rgb:/.test(step.words))
+  if (first) {
+    const code = `${color}${first.words.replace(/.*→ color rgb:/, "")} BEL`
+    if (!received?.code?.startsWith(code.slice(0, -4))) return { ...model, expected: { ...plain, code } }
+  }
   const exact = RIGHT_REPLIES[input.featureId]
   if (exact) return { ...model, expected: { ...plain, code: exact[0], ...(exact[1] ? { codeNote: exact[1] } : {}) } }
   const example = PASSING_REPLIES[input.featureId]
@@ -5828,24 +5836,46 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
   return { ...model, expected: { ...plain, code: example[0], codeNote: `For example, from ${example[1]}` } }
 }
 
-/** The width test reads the size three times; the read after the switch to 132 columns decides it. */
-function showWidthSwitch(model: CardModel, featureId: string): CardModel {
-  if (featureId !== "modes.deccolm" || !model.expected || !model.received) return model
-  const set = model.steps.findIndex((step) => step.words === "Turn on 132-column mode")
-  const read = set < 0 ? -1 : model.steps.findIndex((step, i) => i > set && / → grid \d+×\d+$/.test(step.words))
-  const size = /grid (\d+)×(\d+)$/.exec(model.steps[read]?.words ?? "")
-  const result = model.steps.findLast((step) => step.result !== undefined)?.result
-  if (!size || !result || (result === "supported") !== (size[2] === "132")) return model
-  const { fullCode: _expectedFull, ...expected } = model.expected
-  const { fullCode: _receivedFull, ...received } = model.received
+/** Three tests read the same value several times; the read that decides them isn’t the last one. */
+function showDecidingRead(model: CardModel, featureId: string): CardModel {
+  const { expected, received, steps } = model
+  const result = steps.findLast((step) => step.result !== undefined)?.result
+  if (!expected || !received || !result) return model
+  let read = -1
+  let wanted = ""
+  let got = ""
+  if (featureId === "modes.deccolm") {
+    const set = steps.findIndex((step) => step.words === "Turn on 132-column mode")
+    read = set < 0 ? -1 : steps.findIndex((step, i) => i > set && step.words.startsWith("Ask for the size in rows"))
+    const sizes = new Set((received.fullCode ?? received.code ?? "").match(/8;\d+;\d+(?= t)/g))
+    const size =
+      / → grid (\d+)×(\d+)$/.exec(steps[read]?.words ?? "") ??
+      (sizes.size === 1 ? /8;(\d+);(\d+)/.exec([...sizes][0]!) : null)
+    if (!size || (result === "pass") !== (size[2] === "132")) return model
+    wanted = `ESC [ 8;${size[1]};132 t`
+    got = `ESC [ 8;${size[1]};${size[2]} t`
+  } else if (featureId === "text.wrap" && result === "pass") {
+    const last = steps.findLastIndex((step) => step.result !== undefined)
+    read = steps.findLastIndex((step, i) => i < last && step.words.endsWith("→ “At 2;2”"))
+    wanted = got = "ESC [ 2;2 R"
+  } else if (featureId === "extensions.osc30101-color-stack-pop") {
+    const pops = steps.flatMap((step, i) => (step.words.startsWith("Pop color stack") ? [i] : []))
+    if (pops.length < 2) return model
+    read = steps.findIndex((step, i) => i > pops[0]! && i < pops[1]! && step.words.includes("→ color rgb:"))
+    wanted = expected.code ?? ""
+    got = `ESC ]10;${steps[read]?.words.replace(/.*→ color /, "")} BEL`
+  }
+  if (read < 0) return model
+  const { fullCode: _expectedFull, ...expectedRow } = expected
+  const { fullCode: _receivedFull, ...receivedRow } = received
   return {
     ...model,
-    steps: model.steps.map((step, i) => {
+    steps: steps.map((step, i) => {
       const { result: _result, ...plain } = step
       return i === read ? { ...plain, words: plain.words.replace(/ → .*/, ""), result } : plain
     }),
-    expected: { ...expected, code: `ESC [ 8;${size[1]};132 t` },
-    received: { ...received, code: `ESC [ 8;${size[1]};${size[2]} t` },
+    expected: { ...expectedRow, code: wanted },
+    received: { ...receivedRow, code: got },
   }
 }
 
@@ -5867,7 +5897,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     input.shortSubjectName,
   )
   return applyTopLine(
-    showRealReply(decorateStrips(showWidthSwitch(model, input.featureId), input.featureId), input),
+    showRealReply(decorateStrips(showDecidingRead(model, input.featureId), input.featureId), input),
     input.featureId,
     input.hasPicture === true,
   )
