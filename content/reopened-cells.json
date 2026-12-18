@@ -828,6 +828,994 @@
           "assertionIndex": 157
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "4b01b0117e18",
+          "6722b2437108",
+          "9da7e364260f",
+          "bd8cfc7bcfc3",
+          "cd5f6ddca739",
+          "de354c6e7853"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "730f063abacdd82c88b8b8c312f6f38d",
+          "assertionIndex": 45
+        },
+        {
+          "runId": "adb37c28a743c9dc2638cb712fff889c",
+          "assertionIndex": 42
+        },
+        {
+          "runId": "6fa9cc2b3098dd1d90dc89d2c60ad7a4",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "cf0ed3060c03d2f4db4563fd2431b82f",
+          "assertionIndex": 44
+        },
+        {
+          "runId": "f504922f67f074794c588cf3a14e2114",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "984b034da17ca52406e50e60a3b88bc4",
+          "assertionIndex": 37
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3a29b67b1bda",
+          "8a13490295be",
+          "a09688a36b13",
+          "acc2e2819744"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "fb8b4bc9aaf2d576362651475e048b0f",
+          "assertionIndex": 103
+        },
+        {
+          "runId": "215ec14c345af72378dce1e8f0f43c26",
+          "assertionIndex": 35
+        },
+        {
+          "runId": "5ab8f3a66e1671286c5adfb3e426a3d0",
+          "assertionIndex": 32
+        },
+        {
+          "runId": "25809562de630b7bcc855420470d2107",
+          "assertionIndex": 35
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cmux",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3671743a134f",
+          "7c7b609d47fa",
+          "a09688a36b13"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "fc2a046eceaef0d264cb6c823cac555f",
+          "assertionIndex": 36
+        },
+        {
+          "runId": "fbb32c273a4d8d7f24856e65145ad05f",
+          "assertionIndex": 36
+        },
+        {
+          "runId": "7c24aa3b67b921371aa7daa39e447b33",
+          "assertionIndex": 36
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "com.microsoft.VSCode",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3671743a134f",
+          "3a29b67b1bda",
+          "a09688a36b13"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "b628803434bf6d32890e6a80baad6517",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "fb4acb891b1a293eaa4a7d1524ed478a",
+          "assertionIndex": 44
+        },
+        {
+          "runId": "873938ddc8f45280b88bc09575072fb0",
+          "assertionIndex": 44
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "conhost",
+      "os": "windows",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "2112362a640c"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "1237d51b667c50bf3b83d979122d3464",
+          "assertionIndex": 27
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cursor",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3671743a134f",
+          "3a29b67b1bda",
+          "a09688a36b13"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "5594a6515b0f10904faafb1ac92b27cf",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "3137499a14aba27c806fad7e1df5bf63",
+          "assertionIndex": 44
+        },
+        {
+          "runId": "3f5bb794ee87d9e3c5c01423d8c870ed",
+          "assertionIndex": 44
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "07a42ec1d359",
+          "194fb28a0abb",
+          "4b01b0117e18",
+          "6722b2437108",
+          "7c7b609d47fa",
+          "bd8cfc7bcfc3",
+          "d1dfc188ec70",
+          "def9e878f4e7"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "3d1eb75c5fa11383e3a6327d32a2c1a0",
+          "assertionIndex": 38
+        },
+        {
+          "runId": "633c90aa4d9d9915dbfa8bbb0e1bc68e",
+          "assertionIndex": 35
+        },
+        {
+          "runId": "ae8dfd2fdc04b5aae4ddbf220049a4c3",
+          "assertionIndex": 52
+        },
+        {
+          "runId": "20c541bbecef128c9a15fbea7c536fe6",
+          "assertionIndex": 50
+        },
+        {
+          "runId": "5bc692e1cf0a739e51242a8dc7ae897b",
+          "assertionIndex": 51
+        },
+        {
+          "runId": "27e6b111f6ae6ebc6b3fa6f64d2be61e",
+          "assertionIndex": 53
+        },
+        {
+          "runId": "9d7ecb96f0321485738683e1d4563d79",
+          "assertionIndex": 51
+        },
+        {
+          "runId": "97f0b21b46a75ea76f81c85ff1611483",
+          "assertionIndex": 46
+        },
+        {
+          "runId": "d540ec8db9c78171cfbeb9f1b445c0da",
+          "assertionIndex": 51
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3671743a134f",
+          "7c7b609d47fa",
+          "a09688a36b13"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "b9abf4b7310fc98b923878efa65d1050",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "270afc18509cae0c91339bf510371c15",
+          "assertionIndex": 38
+        },
+        {
+          "runId": "07b867ebd533e046365f18b209ebfafc",
+          "assertionIndex": 38
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "iterm2",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7c7b609d47fa",
+          "8533e1c9630b",
+          "8c4bbc38ab81",
+          "c160394125b9"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "d153d57f0240394ad6e6c3a6632fd0e9",
+          "assertionIndex": 39
+        },
+        {
+          "runId": "baafb08bace3486d4f97bacbae912412",
+          "assertionIndex": 36
+        },
+        {
+          "runId": "086b26983a06db66e6ff9a1351a8bc54",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "ba314701f23289dcd29363ebb71e5566",
+          "assertionIndex": 36
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "194fb28a0abb",
+          "3a29b67b1bda",
+          "4b01b0117e18",
+          "6722b2437108",
+          "7c7b609d47fa",
+          "b9579e53d31b",
+          "bd8cfc7bcfc3",
+          "d1dfc188ec70",
+          "de354c6e7853"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "0f6a17be820e41ecf3404199ff00fbb7",
+          "assertionIndex": 40
+        },
+        {
+          "runId": "823f67b3ccaa872a72a44313abb10f26",
+          "assertionIndex": 62
+        },
+        {
+          "runId": "865b253b5b4e5c2db50ca74ede4d9c45",
+          "assertionIndex": 68
+        },
+        {
+          "runId": "8a04af6f8377b1c3ddd66746caa30cbf",
+          "assertionIndex": 39
+        },
+        {
+          "runId": "b09e6e5cab7a3a07c0754538b2d949d6",
+          "assertionIndex": 58
+        },
+        {
+          "runId": "ce4f24d228321812c6a4d4b36c76690b",
+          "assertionIndex": 62
+        },
+        {
+          "runId": "8ab7e181f64bafd912fd9b36f041e478",
+          "assertionIndex": 67
+        },
+        {
+          "runId": "539844bd99c5080400e866d488ea4923",
+          "assertionIndex": 65
+        },
+        {
+          "runId": "9116c33b31028ce459d54f3614ad867f",
+          "assertionIndex": 65
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "terminal-app",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3f5e2fa94e42",
+          "55d50ae2e670",
+          "65232d793f3a",
+          "8533e1c9630b",
+          "8c4bbc38ab81",
+          "bc67e61508a8",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "ff59a3b27ddab3d5b17d823e9108b38a",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "2438af903918065e2d4588cdfd3f7b72",
+          "assertionIndex": 38
+        },
+        {
+          "runId": "404cc558e74169b209dae16f8e365373",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "36ba1d0d5b0125496ead6bc106edbf3b",
+          "assertionIndex": 27
+        },
+        {
+          "runId": "8d3f270da62b731c35cbe8dd7120e552",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "6c7b23d2a721712056e28a8d935ab52a",
+          "assertionIndex": 31
+        },
+        {
+          "runId": "3bb71bd6abfacceadaee2bffe0ce9cd6",
+          "assertionIndex": 94
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "warp",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3671743a134f",
+          "8533e1c9630b",
+          "a9fe4087ad83",
+          "deaf0025c623"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "70c9b987db24a7ce69b4e85b9077df39",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "1c0264826ceb98dc33c57f15673862e1",
+          "assertionIndex": 32
+        },
+        {
+          "runId": "41ab1e8a4a9bf9c0e92f66af36479f39",
+          "assertionIndex": 33
+        },
+        {
+          "runId": "a2f6206ce2f9c514fa4a98e2c6289aa0",
+          "assertionIndex": 32
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3a29b67b1bda",
+          "463b6af7a56d",
+          "6722b2437108",
+          "6e9b6e1cd76b",
+          "885d8056854f"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "0a2dda31ce8560ccad58658c4f5eeb82",
+          "assertionIndex": 49
+        },
+        {
+          "runId": "1b5b35ecb719d1e0ea0ea426f63a92e1",
+          "assertionIndex": 61
+        },
+        {
+          "runId": "a60913e4ce907e298720b56dbfaef0ba",
+          "assertionIndex": 62
+        },
+        {
+          "runId": "186b73311b6bc9ab7ef95bad6b055ac1",
+          "assertionIndex": 61
+        },
+        {
+          "runId": "3821f12fae1e73ab32d0f1d5f666966d",
+          "assertionIndex": 61
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "macos",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "a09688a36b13",
+          "a9fe4087ad83",
+          "acc2e2819744"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "20c22f591d02749d8b53f3964c3413a0",
+          "assertionIndex": 39
+        },
+        {
+          "runId": "c167a1063784ca074bc719d3b7842101",
+          "assertionIndex": 41
+        },
+        {
+          "runId": "9bbd68b1a96630c7fd0c9ae4c15c9e89",
+          "assertionIndex": 41
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "xterm",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "2ca71652b194",
+          "6722b2437108",
+          "6e9b6e1cd76b",
+          "b9579e53d31b"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "524cbe6f4f80add55354810f35fd57c7",
+          "assertionIndex": 46
+        },
+        {
+          "runId": "9905a004f5250013a413d73fb7e5011a",
+          "assertionIndex": 47
+        },
+        {
+          "runId": "3f767f8501c088b27a9dbb6ccdc04f42",
+          "assertionIndex": 48
+        },
+        {
+          "runId": "feffe463d1d130621d7aca79756f9d86",
+          "assertionIndex": 47
+        }
+      ]
+    },
+    {
+      "kind": "mux",
+      "id": "herdr",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3a29b67b1bda",
+          "a3c3a1eced22"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "2fbd38d87c1a1fd837a06b4fc097a0bc",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "37c955b39528d17e6d32fd3994e9b9a4",
+          "assertionIndex": 37
+        }
+      ]
+    },
+    {
+      "kind": "mux",
+      "id": "tmux",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "4b01b0117e18",
+          "a09688a36b13"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "ea920f3547c0e7f0ced0f80b277f2939",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "0dc78842e310845a842b13b81f96a2b6",
+          "assertionIndex": 54
+        }
+      ]
+    },
+    {
+      "kind": "mux",
+      "id": "zellij",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3a29b67b1bda",
+          "c95f3b5b465f"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "7c2f430ae8edaa4e5f0300eaa730f27c",
+          "assertionIndex": 36
+        },
+        {
+          "runId": "c06a0d82f15358abe677f2e3a5f1a233",
+          "assertionIndex": 36
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "alacritty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "18d5adbaea71",
+          "d8263c417943"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "4ed8d168-4729-4426-91e1-f70165d8055e",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "30aa57b2-f889-4188-85f1-6ebab56568a2",
+          "assertionIndex": 36
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "ghostty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "58c0d9b8f628",
+          "d8263c417943"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "38e28a45-a422-4139-8360-247bd4b5b640",
+          "assertionIndex": 62
+        },
+        {
+          "runId": "6821b66e-8053-460a-aff9-89921a613600",
+          "assertionIndex": 62
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "ghostty-native",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "18d5adbaea71",
+          "d1dfc188ec70",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "04b3e3b0-1925-4027-a2a6-c83ce5b47352",
+          "assertionIndex": 216
+        },
+        {
+          "runId": "45c0089d-e3f1-4b1b-a911-553c4a614aa1",
+          "assertionIndex": 216
+        },
+        {
+          "runId": "aa00c951-8278-44c0-b631-f3ab45a8d4ff",
+          "assertionIndex": 217
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "18d5adbaea71",
+          "d1dfc188ec70",
+          "d8263c417943"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "bcd4fb6a-2a7f-479c-bfd3-cf50a8256154",
+          "assertionIndex": 72
+        },
+        {
+          "runId": "cfb43019-776e-4ce6-b17c-99c8fc10b109",
+          "assertionIndex": 72
+        },
+        {
+          "runId": "8d72c0bb-cd42-44fa-bebf-723534c2baee",
+          "assertionIndex": 72
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "libvterm",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "8c4bbc38ab81",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "da6c3113-6bfb-4dbe-a765-b405c4d70090",
+          "assertionIndex": 60
+        },
+        {
+          "runId": "42de3ebd-afa2-4e37-b91e-7fdb481f333a",
+          "assertionIndex": 60
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "vt100",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "532cda68a600",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "8ffbe85b-30f8-43cc-a272-8f66c20c77b3",
+          "assertionIndex": 67
+        },
+        {
+          "runId": "e4e1897c-655f-440a-86e9-2cdedb817847",
+          "assertionIndex": 65
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "vt100-rust",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "a6b4b500ba0d",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "e2efe487-c68b-40d4-9e24-5952f788e9a3",
+          "assertionIndex": 59
+        },
+        {
+          "runId": "abda7cb6-7eee-42be-a514-8af93e16c349",
+          "assertionIndex": 59
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "vt220",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "79f8fe9993e5",
+          "f0fca74e00c1"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "87944b84-eb2b-459e-b8db-107055d8f22f",
+          "assertionIndex": 67
+        },
+        {
+          "runId": "7a00e059-b40f-465d-a116-45604c619961",
+          "assertionIndex": 65
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7c14a210ba78",
+          "d8263c417943"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "13d0ae95-3484-4ade-b9a0-045583a8941b",
+          "assertionIndex": 55
+        },
+        {
+          "runId": "5602b03f-535a-45f4-becf-91a0961cff52",
+          "assertionIndex": 55
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "xtermjs",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "unsupported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "4b01b0117e18",
+          "58c0d9b8f628",
+          "d8263c417943"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "3b98a09c-b8ff-4bfd-8ad6-ebe919a37306",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "0238006e-0632-4415-b03e-e2761c035599",
+          "assertionIndex": 37
+        },
+        {
+          "runId": "5224bdc2-4351-4663-9ad2-75444302848d",
+          "assertionIndex": 37
+        }
+      ]
     }
   ]
 }

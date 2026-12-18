@@ -243,11 +243,13 @@ describe("loadReopenedCells", () => {
   // attribute its reply left out, on Ghostty 1.3.1 (eight features) and iTerm2 3.6.11 on macOS 26.6.2 (sgr.bg.bright).
   // #38772 (@cto 94288a3f) adds sixteen more remeasured rows for 19 cells: an Unsupported graded by a method since ruled
   // invalid, or one a later run of the same app version and OS disagrees with (/hh/var/@dev2/38772-stale-proposed.tsv).
-  it("the committed file holds the 6 remaining multiplexer rows and 26 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // #45920 (@cto 4257854b 2026-12-18): 28 rows reopen every cell-size grade whose own stored query was the bare
+  // `ESC ]776 BEL`, which rxvt-unicode reads as a set, never a query; the probe now sends `ESC ]776;? BEL`.
+  it("the committed file holds the 6 remaining multiplexer rows and 54 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(32)
+    expect(rows).toHaveLength(60)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -283,6 +285,34 @@ describe("loadReopenedCells", () => {
       "term/alacritty/linux/input.xtest-key",
       "term/kitty/linux/input.xtest-key",
       "term/alacritty/linux/modes.alt-scroll-1007",
+      "term/alacritty/linux/extensions.osc776-cell-size",
+      "term/alacritty/macos/extensions.osc776-cell-size",
+      "term/cmux/macos/extensions.osc776-cell-size",
+      "term/com.microsoft.VSCode/macos/extensions.osc776-cell-size",
+      "term/conhost/windows/extensions.osc776-cell-size",
+      "term/cursor/macos/extensions.osc776-cell-size",
+      "term/ghostty/linux/extensions.osc776-cell-size",
+      "term/ghostty/macos/extensions.osc776-cell-size",
+      "term/iterm2/macos/extensions.osc776-cell-size",
+      "term/kitty/linux/extensions.osc776-cell-size",
+      "term/terminal-app/macos/extensions.osc776-cell-size",
+      "term/warp/macos/extensions.osc776-cell-size",
+      "term/wezterm/linux/extensions.osc776-cell-size",
+      "term/wezterm/macos/extensions.osc776-cell-size",
+      "term/xterm/linux/extensions.osc776-cell-size",
+      "mux/herdr/linux/extensions.osc776-cell-size",
+      "mux/tmux/linux/extensions.osc776-cell-size",
+      "mux/zellij/linux/extensions.osc776-cell-size",
+      "lib/alacritty/linux/extensions.osc776-cell-size",
+      "lib/ghostty/linux/extensions.osc776-cell-size",
+      "lib/ghostty-native/linux/extensions.osc776-cell-size",
+      "lib/kitty/linux/extensions.osc776-cell-size",
+      "lib/libvterm/linux/extensions.osc776-cell-size",
+      "lib/vt100/linux/extensions.osc776-cell-size",
+      "lib/vt100-rust/linux/extensions.osc776-cell-size",
+      "lib/vt220/linux/extensions.osc776-cell-size",
+      "lib/wezterm/linux/extensions.osc776-cell-size",
+      "lib/xtermjs/linux/extensions.osc776-cell-size",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(6)
@@ -317,6 +347,34 @@ describe("loadReopenedCells", () => {
       "alacritty/input.xtest-key",
       "kitty/input.xtest-key",
       "alacritty/modes.alt-scroll-1007",
+      "alacritty/extensions.osc776-cell-size",
+      "alacritty/extensions.osc776-cell-size",
+      "cmux/extensions.osc776-cell-size",
+      "com.microsoft.VSCode/extensions.osc776-cell-size",
+      "conhost/extensions.osc776-cell-size",
+      "cursor/extensions.osc776-cell-size",
+      "ghostty/extensions.osc776-cell-size",
+      "ghostty/extensions.osc776-cell-size",
+      "iterm2/extensions.osc776-cell-size",
+      "kitty/extensions.osc776-cell-size",
+      "terminal-app/extensions.osc776-cell-size",
+      "warp/extensions.osc776-cell-size",
+      "wezterm/extensions.osc776-cell-size",
+      "wezterm/extensions.osc776-cell-size",
+      "xterm/extensions.osc776-cell-size",
+      "herdr/extensions.osc776-cell-size",
+      "tmux/extensions.osc776-cell-size",
+      "zellij/extensions.osc776-cell-size",
+      "alacritty/extensions.osc776-cell-size",
+      "ghostty/extensions.osc776-cell-size",
+      "ghostty-native/extensions.osc776-cell-size",
+      "kitty/extensions.osc776-cell-size",
+      "libvterm/extensions.osc776-cell-size",
+      "vt100/extensions.osc776-cell-size",
+      "vt100-rust/extensions.osc776-cell-size",
+      "vt220/extensions.osc776-cell-size",
+      "wezterm/extensions.osc776-cell-size",
+      "xtermjs/extensions.osc776-cell-size",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

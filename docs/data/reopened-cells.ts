@@ -23,7 +23,8 @@ export type ReopenedExit =
   | { kind: "remeasured"; suiteIds: string[] }
 
 export interface ReopenedCell {
-  kind: "term" | "mux"
+  /** The subject kind the row's cell is graded under; a library row reopens its `lib:` context like an app row. */
+  kind: "term" | "lib" | "mux"
   id: string
   os: string
   featureId: string
@@ -113,7 +114,9 @@ function checkRow(value: unknown, where: string): ReopenedCell {
     if (typeof field !== "string" || field.length === 0) throw new Error(`${where}: ${key} must be a non-empty string`)
     return field
   }
-  if (row.kind !== "term" && row.kind !== "mux") throw new Error(`${where}: kind must be term or mux`)
+  if (row.kind !== "term" && row.kind !== "lib" && row.kind !== "mux") {
+    throw new Error(`${where}: kind must be term, lib or mux`)
+  }
   const reason = checkPublicText(text("reason"), where, "reason")
   const reopenedOn = row.reopenedOn
   if (reopenedOn === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(reopenedOn)) {
