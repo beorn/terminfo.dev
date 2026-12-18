@@ -34,12 +34,17 @@ import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-
 import { formatControlBytes, readCellTrace } from "../docs/data/evidence-reader.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
+import { loadFeatures } from "@terminfo/catalog"
+import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
+import { publicResults } from "../docs/data/public-results.ts"
+import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import {
   classifyUntestableCause,
   currentTrace,
   extractAppLogLine,
   extractClipboardReadNonce,
+  type CurrentTraceDocument,
 } from "../docs/data/run-trace.ts"
 import { scanDist } from "./check-private-leak.ts"
 import { decidedShare, subjectTooltip } from "../docs/data/measured-soon.ts"
@@ -2299,4 +2304,61 @@ describe("the OSC 5 bold-colour card", () => {
     })
     expect(missed.received).toEqual({ words: "The bold text kept its default color" })
   })
+})
+
+describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920)", () => {
+  // The build prints "Cards with steps but no ✓ or ✕ on a step: 0 of N"; this test holds that count at zero over the
+  // published traces themselves, so a regression fails the suite and not just the build log. Slow: it builds every
+  // measured card from every sealed run.
+  it("shows a mark on at least one step of each Supported/Unsupported card that has steps", async () => {
+    const { projection } = await loadCurrentResults(contentDir)
+    const reviewed = compatibilitySubjects(projection, contentDir)
+    const published = publicResults(projection, reviewed)
+    const featuresJson = loadFeatures(contentDir)
+    const allFeatureIds = new Set(publicFeatureIds(featuresJson))
+    const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
+    for (const context of Object.values(published.projection.contexts)) {
+      for (const source of Object.values(context.sources)) {
+        if (source.trace?.url) {
+          runMetaByTraceUrl.set(source.trace.url, {
+            subjectName: source.subject.id,
+            subjectKind: source.subject.kind,
+          })
+        }
+      }
+    }
+    const unmarked: string[] = []
+    let steppedCards = 0
+    for (const [url, { document }] of published.documents) {
+      if (!url.startsWith("/api/v3/traces/") || !("featureResults" in document)) continue
+      const traceDoc = document as CurrentTraceDocument
+      const meta = runMetaByTraceUrl.get(url)
+      for (const [featureId, cell] of Object.entries(traceDoc.featureResults)) {
+        if (!allFeatureIds.has(featureId)) continue
+        if (cell.status !== "supported" && cell.status !== "unsupported") continue
+        const fMeta = featuresJson[featureId]
+        const model = buildCardModel({
+          status: cell.status,
+          featureId,
+          featureName: fMeta?.name ?? featureId,
+          shortSubjectName: meta?.subjectName,
+          subjectKind: meta?.subjectKind,
+          assertionType: cell.assertionType,
+          declaredSequence: fMeta?.sequence,
+          expectedSentence: fMeta?.body ?? fMeta?.probe,
+          traceEvidence: cell.evidence,
+          logLine: cell.logLine,
+          clipboardRead: cell.clipboardRead,
+          exchange: cell,
+          parserState: cell.parserState,
+          captures: cell.captures,
+        })
+        if (model.steps.length === 0) continue
+        steppedCards++
+        if (!model.steps.some((step) => step.result !== undefined)) unmarked.push(`${url}#${featureId}`)
+      }
+    }
+    expect(steppedCards).toBeGreaterThan(0)
+    expect(unmarked).toEqual([])
+  }, 300_000)
 })
