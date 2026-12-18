@@ -1130,7 +1130,7 @@
 .vp-doc .rc-card--inline .rc-strip > .rc-line {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   padding: 0;
   background: none;
