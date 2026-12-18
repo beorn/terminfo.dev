@@ -72,10 +72,6 @@ export interface CardReadoutRow {
 /** Style 5 EXPECTED row inside the result panel (#38269). Bytes only for reply families; never fake bytes. */
 export interface CardExpectedRow {
   readonly code?: string
-  /** Where the part that differs sits in `code`, end not included. */
-  readonly differs?: readonly [start: number, end: number]
-  /** The gray line under the strip that says what that part means. */
-  readonly codeNote?: string
   readonly fullCode?: string
   readonly words: string
   /** The span that differs inside this row's own `code`, as positions, end not included (rule 19). */
@@ -87,10 +83,6 @@ export interface CardExpectedRow {
 /** Style 5 RECEIVED row inside the result panel (#38269). Bytes only for reply families; verbatim log line for report kinds. */
 export interface CardReceivedRow {
   readonly code?: string
-  /** Where the part that differs sits in `code`, end not included. */
-  readonly differs?: readonly [start: number, end: number]
-  /** The gray line under the strip that says what that part means. */
-  readonly codeNote?: string
   readonly fullCode?: string
   /** The span that differs inside this row's own `code`, as positions, end not included (rule 19). */
   readonly differs?: readonly [start: number, end: number]
