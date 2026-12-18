@@ -5,7 +5,6 @@ next: false
 ---
 
 <script setup>
-import { ref, watch } from 'vue'
 import { publicResultFor } from '../data/release-scope'
 import { RESULT_CATEGORIES } from '../data/result-categories'
 import { useData } from 'vitepress'
@@ -22,17 +21,6 @@ const expectedSentence = plainExpectedSentence({
   featureName: p.featureName,
 })
 const vendorOrigin = vendorExtensionOrigin(p.featureId)
-
-const openBackendId = ref(null)
-watch(() => params.value?.featureId, () => {
-  openBackendId.value = null
-})
-function toggleBackendCard(id) {
-  openBackendId.value = openBackendId.value === id ? null : id
-}
-function closeBackendCard() {
-  openBackendId.value = null
-}
 
 const backendResults = JSON.parse(p.backendResults)
 const featureTags = JSON.parse(p.featureTags || '[]')
@@ -137,7 +125,7 @@ function termTooltip(r) {
   <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
   <span v-else-if="p.probeStatus === 'undeclared'" class="probe-badge probe-undeclared" title="This probe's assertion type is not declared yet.">assertion type undeclared</span>
   <br><span v-html="p.probeMethod"></span>
-  <p class="probe-note">Select any result below to see what was sent and observed.</p>
+  <p class="probe-note">Hover or tap any result below to see what was sent and observed.</p>
 </div>
 
 <div v-if="p.analysis" class="analysis">
@@ -176,16 +164,10 @@ function termTooltip(r) {
       <span>{{ group.label }}</span>
       <span class="feature-verdict-count">{{ group.items.length }}</span>
     </h3>
-    <ResultList :items="group.items" :active-id="openBackendId" class="feature-results" technical-notes>
+    <ResultList :items="group.items" class="feature-results" technical-notes>
       <template #after="{ item }">
         <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" emit-select :active="openBackendId === item.id" @select="toggleBackendCard(item.id)" />
-      </template>
-      <template #detail="{ item }">
-        <div class="feature-detail-card">
-          <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-            :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" inline closable @close="closeBackendCard" />
-        </div>
+          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" />
       </template>
     </ResultList>
   </section>
@@ -196,7 +178,7 @@ function termTooltip(r) {
 
 ## Headless Backends
 
-<p class="headless-note">Parser backends tested without a GUI; select any result to see what was sent and observed.</p>
+<p class="headless-note">Parser backends tested without a GUI; hover or tap any result to see what was sent and observed.</p>
 
 <div class="feature-verdict-groups">
   <section v-for="group in headlessVerdictGroups" :key="group.id" :id="'headless-verdict-' + group.id" class="feature-verdict-group">
@@ -205,16 +187,10 @@ function termTooltip(r) {
       <span>{{ group.label }}</span>
       <span class="feature-verdict-count">{{ group.items.length }}</span>
     </h3>
-    <ResultList :items="group.items" :active-id="openBackendId" class="feature-results result-list-muted" technical-notes>
+    <ResultList :items="group.items" class="feature-results result-list-muted" technical-notes>
       <template #after="{ item }">
         <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" emit-select :active="openBackendId === item.id" @select="toggleBackendCard(item.id)" />
-      </template>
-      <template #detail="{ item }">
-        <div class="feature-detail-card">
-          <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-            :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" inline closable @close="closeBackendCard" />
-        </div>
+          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" />
       </template>
     </ResultList>
   </section>
@@ -500,22 +476,6 @@ function termTooltip(r) {
   column-gap: 24px;
   row-gap: 2px;
   margin: 0.4em 0 1.2em;
-}
-
-.feature-results > .result-detail-row,
-.vp-doc .feature-results > .result-detail-row {
-  grid-column: 1 / -1;
-  margin: 6px 0 10px;
-}
-
-.feature-detail-card {
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 16px 18px 14px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  background: var(--vp-c-bg-elv);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
 }
 
 .feature-verdict-summary {

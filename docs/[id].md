@@ -155,7 +155,7 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## Headless Backends
 
-<p class="headless-note">Parser backends tested without a GUI; select any result to see what was sent and observed.</p>
+<p class="headless-note">Parser backends tested without a GUI; hover or tap any result to see what was sent and observed.</p>
 
 <DelegatedMatrix :resolve-cell="resolveMatrixCell">
 <div class="matrix-wrapper">

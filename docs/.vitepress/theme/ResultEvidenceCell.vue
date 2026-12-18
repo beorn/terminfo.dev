@@ -52,22 +52,17 @@ const props = withDefaults(
         })
     /** compact: the mark alone (matrices); text: mark and word; label: the word alone, for a list whose bullet is the mark (#37761). */
     display?: "compact" | "text" | "label"
-    /** Render the result card directly inline (used by SupportBar's cascading detail pane and feature pages, #37631, #38269). */
+    /** Render the result card directly inline (used by SupportBar's cascading detail pane, #37631). */
     inline?: boolean
     /** Show a close button on an inline card and emit `close` when dismissed. */
     closable?: boolean
-    /** Emit `select` on click instead of opening a floating overlay over neighboring badges (#38269). */
-    emitSelect?: boolean
-    /** Visually mark the trigger button as currently expanded. */
-    active?: boolean
     /** An inline card's title links where the list item it opened from links, and emits `title` on click. */
     titleHref?: string
   }>(),
-  { display: "compact", inline: false, closable: false, emitSelect: false, active: false },
+  { display: "compact", inline: false, closable: false },
 )
 
 const emit = defineEmits<{
-  select: []
   close: []
   title: [event: MouseEvent]
 }>()
@@ -637,10 +632,6 @@ function closeFullShot(): void {
 }
 
 function onTriggerClick(): void {
-  if (props.emitSelect) {
-    emit("select")
-    return
-  }
   void focusPreview()
 }
 
@@ -665,7 +656,6 @@ function keepPreview(): void {
 }
 
 function scheduleOpenPreview(): void {
-  if (props.emitSelect) return
   keepPreview()
   if (previewVisible.value) return
   cancelOpenTimer()
@@ -676,7 +666,6 @@ function scheduleOpenPreview(): void {
 }
 
 function scheduleHidePreview(event?: FocusEvent): void {
-  if (props.emitSelect) return
   cancelOpenTimer()
   if (previewPinned.value || fullShotDialog.value?.open) return
   const next = event?.relatedTarget
@@ -702,10 +691,17 @@ function positionPreview(): void {
   const height = preview.value.getBoundingClientRect().height
   const bounds = containerBounds()
   const width = Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)
-  const left = Math.max(bounds.left, Math.min(box.left, bounds.right - width))
+  // Beside the badge where it fits, so the badges above and below stay in reach; under or over it otherwise.
+  const beside =
+    box.right + 8 + width <= window.innerWidth - 8
+      ? box.right + 8
+      : box.left - 8 - width >= bounds.left
+        ? box.left - 8 - width
+        : undefined
+  const left = beside ?? Math.max(bounds.left, Math.min(box.left, bounds.right - width))
   const below = box.bottom + 8
   const above = box.top - height - 8
-  const preferred = below + height <= window.innerHeight - 8 ? below : above
+  const preferred = beside !== undefined ? box.top : below + height <= window.innerHeight - 8 ? below : above
   const top = Math.max(8, Math.min(preferred, window.innerHeight - height - 8))
   previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
 }
@@ -741,7 +737,6 @@ function onDocKeydown(event: KeyboardEvent): void {
 }
 
 function showPreview(pin = false): void {
-  if (props.emitSelect) return
   cancelOpenTimer()
   keepPreview()
   if (!trigger.value || typeof window === "undefined") return
@@ -767,7 +762,7 @@ function previewFocusables(): HTMLElement[] {
 }
 
 function onTriggerKeydown(event: KeyboardEvent): void {
-  if (props.emitSelect || !previewVisible.value) return
+  if (!previewVisible.value) return
   if (event.key === "Tab" && !event.shiftKey) {
     event.preventDefault()
     previewPinned.value = true
@@ -1209,11 +1204,11 @@ onBeforeUnmount(() => {
       ref="trigger"
       type="button"
       class="result-evidence__trigger"
-      :class="[`result-evidence__trigger--${status.tone}`, { 'result-evidence__trigger--active': active }]"
+      :class="[`result-evidence__trigger--${status.tone}`, { 'result-evidence__trigger--active': previewVisible }]"
       :aria-label="accessibleName"
-      :aria-expanded="emitSelect ? active : previewVisible"
-      :aria-controls="!emitSelect && previewVisible ? tooltipId : undefined"
-      :aria-describedby="!emitSelect && previewVisible ? tooltipId : undefined"
+      :aria-expanded="previewVisible"
+      :aria-controls="previewVisible ? tooltipId : undefined"
+      :aria-describedby="previewVisible ? tooltipId : undefined"
       @pointerenter="scheduleOpenPreview"
       @pointerleave="scheduleHidePreview()"
       @focus="onTriggerFocus"
