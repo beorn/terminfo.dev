@@ -80,13 +80,6 @@ export function validateMeasuredCard(model: CardModel, where: string, ctx: Valid
   }
   if (!model.verdict || model.verdict.text.trim().length === 0) {
     violations.push(`${where}: missing bottom verdict line`)
-  } else {
-    if (
-      model.received?.words &&
-      model.verdict.text.trim().toLowerCase() === model.received.words.trim().toLowerCase()
-    ) {
-      violations.push(`${where}: verdict repeats Received verbatim (${JSON.stringify(model.verdict.text)})`)
-    }
   }
 
   // Rule 8a: Reply families must show bytes | words in the row columns (never a sentence spanning both columns).

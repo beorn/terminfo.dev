@@ -782,7 +782,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         "bad-setup-leak",
         { featureId: "input.pixel-mouse", assertionType: "input_bytes" },
       ).length,
-    ).toBeGreaterThanOrEqual(2)
+      // The setup-reply leak is the violation here; the second one was the removed verbatim-repeat rule
+      // (@dev/15 2026-12-18: no page prints the closing line, so it may repeat Received).
+    ).toBeGreaterThanOrEqual(1)
 
     expect(
       whoLineParts({ subjectName: "Kitty (lib)", subjectKind: "lib", osName: "Linux", measuredDate: "Nov 20, 2026" }),

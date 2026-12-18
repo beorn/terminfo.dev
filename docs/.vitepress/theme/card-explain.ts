@@ -2950,10 +2950,6 @@ function buildInputBytesModel(opts: {
         replyCount: rawReply ? 1 : 0,
         sentCommands: [],
       })
-  if (verdict.text.trim().toLowerCase() === received.words.trim().toLowerCase()) {
-    verdict = { tone: verdict.tone, text: ok ? "Matched expected" : "Did not match" }
-  }
-
   const readout: CardReadoutRow = {
     label: "Terminal sent",
     text: received.words,
@@ -3702,6 +3698,20 @@ function sameLine(a: string, b: string): boolean {
   return flat(a) === flat(b)
 }
 
+/**
+ * Cards whose closing line is the run's own narrative ("The text was drawn bold."): no page prints it, so the
+ * Received row carries the Expected sentence in the present instead, and the closing line keeps its words
+ * (@dev/15 2026-12-18). Only these families are named; every other card keeps its own Received sentence.
+ */
+const RECEIVED_SAYS_EXPECTED = new Set([
+  "sgr.bold",
+  "text.wide.emoji",
+  "text.wide.emoji-vs16",
+  "text.wide.emoji-zwj",
+  "text.wide.emoji-flags",
+  "unicode.grapheme-cursor",
+])
+
 function applyTestSentences(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const app = side === "app"
@@ -3756,8 +3766,10 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
         : entry.yes
     if (!yes) return withExpected
     const text = swapSubject(yes, who)
-    const stripped = stripStoredRead(withExpected.received, text.replace(/\.+$/, ""))
-    const received = stripped && answer ? { ...stripped, value: answer } : stripped
+    const present = RECEIVED_SAYS_EXPECTED.has(featureId) ? withExpected.expected?.words : undefined
+    const stripped = stripStoredRead(withExpected.received, (present ?? text).replace(/\.+$/, ""))
+    const said = stripped && present ? { ...stripped, ownSentence: true } : stripped
+    const received = said && answer ? { ...said, value: answer } : said
     return { ...withExpected, ...(received ? { received } : {}), verdict: { tone, text }, closing: text }
   }
   const keypadPlain =
@@ -3863,7 +3875,7 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
   const useReceived =
     Boolean(received?.words) &&
     received?.ownSentence === true &&
-    !TEST_SENTENCES[featureId] &&
+    (!TEST_SENTENCES[featureId] || RECEIVED_SAYS_EXPECTED.has(featureId)) &&
     (verdict.tone === "no"
       ? (hasPicture || Boolean(received?.code || received?.codeMuted)) && !/^[“"]/.test(received?.words ?? "")
       : true)
@@ -4203,6 +4215,23 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       received.differs = [got.indexOf(";") + 1, got.indexOf(";") + 1 + value!.length]
       const note = MODE_VALUE_NOTE[value!]
       if (note) received.codeNote = note
+    }
+    // A run that stored the DECRQM reply but not the bytes it fed still proves the question it asked: the reply names
+    // the mode, so the card's one step is that question, and the mark belongs on it (rule 2), never on "not recorded".
+    if (
+      !fed &&
+      libModeReply &&
+      libSteps.length === 1 &&
+      (libSteps[0] as { codeMuted?: string }).codeMuted === "not recorded"
+    ) {
+      const asked = `\x1b[?${libModeReply[1]}$p`
+      const question = trimCode(formatControlBytes(asked))
+      libSteps.splice(0, libSteps.length, {
+        num: 1,
+        code: question.code,
+        ...(question.fullCode ? { fullCode: question.fullCode } : {}),
+        words: explainSentCommand(asked, false).words,
+      })
     }
     const closing =
       deciding?.closing ??
@@ -5309,10 +5338,6 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     replyCount: replyParts.length,
     sentCommands,
   })
-  // Rule 9: never repeat Received word-for-word in Verdict
-  if (verdict.text.trim().toLowerCase() === received.words.trim().toLowerCase()) {
-    verdict = { tone: verdict.tone, text: status === "supported" ? "Matched expected" : "Did not match" }
-  }
   if (sawDecrqm && !isScreen && decrqmMode) {
     const answer = decrqmAnswer
     if (answer) {
