@@ -323,7 +323,6 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(setToken.received).toEqual({
       words: "The token was in the environment",
       value: "OSC7577_TOKEN was set",
-      repeatsTopLine: true,
     })
     const badToken = tokenCard(
       "unsupported",
@@ -495,7 +494,6 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(pixelMouseFail.received).toEqual({
       code: "ESC [<0;45;15M",
       words: "The mouse position isn’t in pixels",
-      repeatsTopLine: true,
     })
     expect(pixelMouseFail.verdict).toEqual({ tone: "no", text: "The mouse position isn’t in pixels." })
     expect(pixelMouseFail.steps.some((s) => s.setup && s.words.includes("792×588 px"))).toBe(true)
@@ -592,7 +590,6 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(decLineModel.received).toEqual({
       words: "The letters became lines",
       value: "Row 1 shows ┘┐┌└─│ (plus ASCII “j” after reset)",
-      repeatsTopLine: true,
     })
     expect(expectedVisualSpecimen("charsets.dec-line-drawing")).toMatchObject({
       text: "┘┐┌└─│j",
@@ -630,7 +627,6 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(titleModel.received).toEqual({
       words: "The title was recorded",
       value: "Window title matched 4 of 4 test titles",
-      repeatsTopLine: true,
     })
     expect(validateMeasuredCard(titleModel, "osc2-title")).toEqual([])
 
@@ -1231,7 +1227,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(decera.received).toEqual({
       words: "The area was erased",
       value: "Before “aaaaaZ”, after “Z”",
-      repeatsTopLine: true,
     })
     const osc633 = cardFor(
       "probes-libs/kitty-0.51.1-linux-cfb43019-776e-4ce6-b17c-99c8fc10b109.json",
@@ -1348,11 +1343,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // used to print "not recorded" or the declared syntax. It now lists what the probe fed, under-test step last.
   it("#38788: a library card shows the bytes its probe fed, read from the run's call log", () => {
     const LIB = "probes-libs/alacritty-0.26.0-linux-4ed8d168-4729-4426-91e1-f70165d8055e.json"
-    // A library reply sentence puts its bytes in the strip, like a terminal card, so the sentence stays the answer.
     expect(cardFor(LIB, "device.secondary-da", "lib").card.received).toEqual({
       code: "ESC [ >0;2600;1 c",
       words: "The library answered with the terminal’s type and version",
-      repeatsTopLine: true,
     })
     const combining = cardFor(LIB, "text.combining", "lib")
     expect(combining.cell.writes).toEqual(["AB", "\x1b[1;1H\x1b[2K", "éX"])
@@ -1687,7 +1680,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(mux.received?.value).toMatch(/^Read the multiplexer's stored OSC 9;4 progress/)
       expect(mux.received?.code).toBeUndefined()
       expect(mux.received?.words).toBe("The progress was recorded")
-      expect(mux.received?.repeatsTopLine).toBe(true)
     })
 
     it("a readback that only repeats the sentence in another case is dropped, and so is a repeated line", () => {
@@ -1698,7 +1690,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
       ).card
       expect(lib.received?.words).toBe("A notification arrived")
       expect(lib.received?.value).toMatch(/^Before none/)
-      expect(lib.received?.repeatsTopLine).toBe(true)
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
       expect(bare.received).toEqual({ words: "The progress was recorded" })
@@ -1706,7 +1697,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("a Supported card gets no strip when the stored read is only the harness's phrase", () => {
       const { card } = cardFor(ALACRITTY, "sgr.bg.256")
-      expect(card.received).toEqual({ words: "The cell got the color", repeatsTopLine: true })
+      expect(card.received).toEqual({ words: "The cell got the color" })
     })
 
     it("library: neither side says what the parser stored, nor names a test's own words", () => {
@@ -2213,7 +2204,6 @@ describe("the OSC 5 bold-colour card", () => {
     expect(kept.received).toEqual({
       words: "The bold text got the special color",
       value: "The bold text kept its color after the command",
-      repeatsTopLine: true,
     })
     const missed = card("unsupported", {
       bold: digest("a"),

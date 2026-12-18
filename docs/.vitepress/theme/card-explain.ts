@@ -83,8 +83,6 @@ export interface CardReceivedRow {
   /** Set ONLY for reply families when the terminal sent nothing back. */
   readonly codeMuted?: "nothing"
   readonly words: string
-  /** True when `words` repeat the top line and the column has a strip or a picture to stand on. */
-  readonly repeatsTopLine?: boolean
   /** True when `words` is a verbatim parser/app log line (rendered monospace blue). */
   readonly isLog?: boolean
   /** True when `words` is the test's own sentence for its verdict, so a Supported card can give it as the reason. */
@@ -3562,15 +3560,7 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
       ? (hasPicture || Boolean(received?.code || received?.codeMuted)) && !/^[“"]/.test(received?.words ?? "")
       : true)
   const top = (useReceived ? received!.words : verdict.text).replace(/\.+$/, "")
-  const repeats =
-    Boolean(received?.words) &&
-    sameLine(received!.words, top) &&
-    Boolean(received?.code || received?.value || received?.codeMuted || hasPicture)
-  return {
-    ...model,
-    topLine: top,
-    ...(repeats ? { received: { ...received!, repeatsTopLine: true } } : {}),
-  }
+  return { ...model, topLine: top }
 }
 
 interface BuildCardInput {
