@@ -50,6 +50,8 @@ Each published run has at most one result per catalog ID; an undecided one is ab
 
 A composed `featureResults[featureId]` also carries `strength` and `conflictingProbes`. A cell whose probes disagree is not decided, so it is absent too, and the context is not complete.
 
+A context may carry `reopened`: a map from feature ID to one sentence saying why that feature's earlier result was withdrawn. The feature is absent from `featureResults` until it is measured again.
+
 `score.supported` counts the Supported results; `score.all` is the number of graded features (264 for a current 273-row run). A context is **tested** for a feature when it has a decided result for it, so tested is `supported + unsupported + untestable` from its `counts`, and the site shows "S supported · T of 264 tested".
 
 A context's `complete` is true when every graded feature has a decided result. Completion does not imply full support.
