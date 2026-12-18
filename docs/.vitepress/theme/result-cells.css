@@ -1045,7 +1045,7 @@
 .rc-card--inline .rc-cmp {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto auto auto 1fr;
   margin-top: 14px;
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
@@ -1053,7 +1053,7 @@
 }
 .rc-card--inline .rc-half {
   display: grid;
-  grid-row: span 3;
+  grid-row: span 4;
   grid-template-rows: subgrid;
   row-gap: 4px;
   min-width: 0;
@@ -1063,7 +1063,7 @@
   border-left: 1px solid var(--vp-c-divider);
 }
 .rc-card--inline .rc-half > .rc-strip {
-  grid-row: 3;
+  grid-row: 4;
 }
 .rc-card--inline .rc-half:not(:has(> .rc-strip)) {
   padding-bottom: 12px;

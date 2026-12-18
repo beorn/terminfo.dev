@@ -82,6 +82,63 @@ export function cardStepCode(step: CardStepRow): { code: string; ownLine?: true;
   }
 }
 
+/** Names of OSC commands; where one command both asks and sets, the question comes first. */
+const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = {
+  "66": "Draw text at another size",
+  "88": "Send a silent command (OSC 88)",
+  "666": "Set a terminal property (OSC 666)",
+  "701": ["Ask for the language setting (OSC 701)", "Set the language (OSC 701)"],
+  "702": "Ask for the version (OSC 702)",
+  "710": "Set the normal font (OSC 710)",
+  "720": "Scroll the view up (OSC 720)",
+  "5522": "Write to the clipboard (OSC 5522)",
+  "7577": ["Ask for program status (OSC 7577)", "Send program status (OSC 7577)"],
+  "7770": "Ask for the font size (OSC 7770)",
+  "7777": "Ask for the font and window size (OSC 7777)",
+  "888": "Send an unknown command, to compare",
+  "7110": "Send an unknown command, to compare",
+  "7207": "Send an unknown command, to compare",
+  "9999": "Send an unknown command, to compare",
+  "99999": "Send an unknown command, to compare",
+}
+
+const RESTORES: readonly (readonly [RegExp, RegExp])[] = [
+  [/^ESC \[ \?[\d;]+ s$/, /^ESC \[ \?[\d;]+ r$/],
+  [/^ESC \[ [\d;]*# [P{]$/, /^ESC \[ [\d;]*# [Q}]$/],
+  [/^ESC \[ s$/, /^ESC \[ u$/],
+  [/^ESC 7$/, /^ESC 8$/],
+]
+/** Steps that send nothing, where the result was seen: they stand on the card and carry its mark. */
+const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> = {
+  "extensions.reflow": { after: /./, words: "Change the window's width" },
+  "input.kitty-click-events": { after: /click_events=1/, words: "Click inside the prompt" },
+}
+
+/** The mark stands where the result was seen: on the restore that follows a save, or on the action we made. */
+function markWhereSeen(steps: readonly CardStepRow[], featureId: string): CardStepRow[] {
+  const at = steps.findIndex((step) => step.result !== undefined && step.note === undefined)
+  if (at < 0) return [...steps]
+  const { result, ...unmarked } = steps[at]!
+  const action = UNSENT_ACTION[featureId]
+  if (action && !steps.some((step) => step.words.endsWith(", injected by the OS"))) {
+    const after = steps.findLastIndex((step) => action.after.test(step.fullCode ?? step.code) && step.note === undefined)
+    if (after < 0) return [...steps]
+    const rows = steps.map((step, index) => (index === at ? unmarked : step))
+    const drawn = steps[after + 1]?.words === "Draw text" ? 1 : 0
+    rows.splice(after + 1 + drawn, 0, { num: 0, code: "", underTest: true, words: action.words, result: result! })
+    return rows.map((step, index) => ({ ...step, num: index + 1 }))
+  }
+  const restore = RESTORES.find(([save]) => save.test(steps[at]!.code))?.[1]
+  const to = restore ? steps.findIndex((step, index) => index > at && restore.test(step.code)) : -1
+  if (to < 0) return [...steps]
+  return steps.map((step, index) => {
+    if (index === at) return unmarked
+    if (index !== to) return step
+    const { setup: _setup, ...row } = step
+    return { ...row, underTest: true, result: result! }
+  })
+}
+
 export interface CardReadoutRow {
   readonly label: string
   readonly text: string
@@ -468,7 +525,7 @@ export function splitRawCommands(raw: string, replies = false): Array<{ raw: str
       if (next === "[") {
         // An X10 mouse report is CSI M followed by three bytes, not a CSI command with M as its final byte.
         const x10 = normalized.slice(i + 3, i + 6)
-        if (replies && normalized[i + 2] === "M" && x10.length === 3 && /^[\x20-\x7e]{3}$/.test(x10)) {
+        if (replies && normalized[i + 2] === "M" && x10.length === 3 && /^[^\x00-\x1f]{3}$/.test(x10)) {
           out.push({ raw: normalized.slice(i, i + 6), isText: false })
           i += 6
           continue
@@ -495,11 +552,15 @@ export function splitRawCommands(raw: string, replies = false): Array<{ raw: str
           i = stIdx + 2
           continue
         }
+      } else if (replies && next === "O" && /[A-Za-z]/.test(normalized[i + 2] ?? "")) {
+        out.push({ raw: normalized.slice(i, i + 3), isText: false })
+        i += 3
+        continue
       } else if (next && /[78cDEHM=>NO\\]/.test(next)) {
         out.push({ raw: normalized.slice(i, i + 2), isText: false })
         i += 2
         continue
-      } else if (next && /[()*/+-]/.test(next) && normalized[i + 2]) {
+      } else if (next && /[()*/+#%-]/.test(next) && normalized[i + 2]) {
         out.push({ raw: normalized.slice(i, i + 3), isText: false })
         i += 3
         continue
@@ -592,7 +653,7 @@ function declaredAlternativePattern(alt: string): string | undefined {
     if (!finalPattern) return undefined
     const params = rest.slice(0, -1).map(csiParamPattern).join("")
     // A literal `0` parameter is also the default, which a probe may send as nothing (`ESC [ K` for EL 0).
-    const paramPattern = params === "0" ? "0?" : params
+    const paramPattern = /^(?:\\\?)?0$/.test(params) ? `${params}?` : params
     return `\\x1b\\[${paramPattern}${finalPattern}`
   }
   if (kind === "osc") {
@@ -955,6 +1016,10 @@ export function explainSentCommand(
     if (code === "14") return { words: "Ask window size in pixels", fallback: false }
     if (code === "16") return { words: "Ask cell size in pixels", fallback: false }
     if (code === "18") return { words: "Ask grid size", fallback: false }
+    if (code === "20") return { words: "Ask for the icon label", fallback: false }
+    if (code === "21") return { words: "Ask for the window title", fallback: false }
+    const size = /^8;(\d+);(\d+)$/.exec(winops[1]!)
+    if (size) return { words: `Set the window size: ${size[1]} rows, ${size[2]} columns`, fallback: false }
     if (code === "22") return { words: "Save window title", fallback: false }
     if (code === "23") return { words: "Restore window title", fallback: false }
     return { words: `Window op (CSI ${winops[1]} t)`, fallback: false }
@@ -1012,12 +1077,33 @@ export function explainSentCommand(
         fallback: false,
       }
     }
+    const named = OSC_NAMES[code]
+    if (named) return { words: typeof named === "string" ? named : arg.startsWith("?") ? named[0] : named[1], fallback: false }
     if (code === "7654") return { words: "Send unknown OSC control (negative check)", fallback: false }
     if (code === "30001") return { words: "Push color stack (OSC 30001)", fallback: false }
     if (code === "30101") return { words: "Pop color stack (OSC 30101)", fallback: false }
     return { words: `OSC ${code} command`, fallback: true }
   }
 
+  const modes = /^\x1b\[\?([\d;]+)([srl])$/.exec(raw)
+  if (modes) {
+    const list = modes[1]!.split(";")
+    const which = list.length === 1 ? (list[0] === "7" ? "mode 7 (wrap at the edge)" : `mode ${list[0]}`) : "all mouse modes"
+    const verb = { s: "Save", r: "Restore", l: "Turn off" }[modes[2] as "s" | "r" | "l"]
+    return { words: `${verb} ${which}`, fallback: false }
+  }
+  if (/^\x1b\[\?[0-3]?J$/.test(raw)) return { words: "Selectively erase the screen", fallback: false }
+  const margins = /^\x1b\[(\d+);(\d+)s$/.exec(raw)
+  if (margins) return { words: `Set left and right margins: columns ${margins[1]}–${margins[2]}`, fallback: false }
+  if (raw === "\x1b[!p") return { words: "Soft reset", fallback: false }
+  const otherKeys = /^\x1b\[>4;(\d)m$/.exec(raw)
+  if (otherKeys) {
+    const words = otherKeys[1] === "0" ? "Turn off modified key reports" : `Turn on modified key reports (level ${otherKeys[1]})`
+    return { words, fallback: false }
+  }
+  if (raw === "\x1b#8") return { words: "Fill the screen with E", fallback: false }
+  if (raw === "\r\n") return { words: "Start a new line", fallback: false }
+  if (/^\x1bP[\d;]*q/.test(raw)) return { words: "Draw a Sixel image", fallback: false }
   if (raw.startsWith("\x1b_G")) return { words: "Send Kitty graphics command", fallback: false }
   if (raw.startsWith("\x1b[")) return { words: "CSI sequence", fallback: true }
   if (raw.startsWith("\x1bP")) return { words: "DCS sequence", fallback: true }
@@ -1624,7 +1710,8 @@ function sgrExpectedStyleName(featureId: string, sentCommands: readonly string[]
     "sgr.underline.dashed": { code: "4:5", label: "dashed underline" },
   }
   if (sgrMap[featureId]) return sgrMap[featureId]!
-  for (const raw of sentCommands) {
+  const color = /underline.*color/.test(featureId)
+  for (const raw of color ? sentCommands.filter((sent) => /^\x1b\[58[;:]/.test(sent)) : sentCommands) {
     const m = /^\x1b\[([0-9;:]+)m$/.exec(raw)
     if (m && m[1] !== "0") {
       return { code: m[1], label: SGR_NAMES[m[1]!]?.replace(/^Turn on /i, "") ?? describeSgrParameters(m[1] ?? "") }
@@ -1699,16 +1786,16 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "OSC 8 hyperlinks have no query reply, and this terminal exposes no API to read link metadata from cells."
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "Prompt marks (OSC 133) have no query reply, and this terminal exposes no default-launch API or log to read them back."
+    return "The terminal doesn’t answer prompt marks (OSC 133), and it has no log or other way for us to see whether it handled them."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "VS Code shell marks (OSC 633) have no query reply, and this terminal exposes no API or log to read them back."
+    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and it has no log or other way for us to see whether it handled them."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "App ID updates (OSC 176) have no query reply, and this terminal exposes no state or log to read them back."
+    return "The terminal doesn’t answer app ID updates (OSC 176), and it has no log or other way for us to see whether it handled them."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "Shell context tags (OSC 3008) have no query reply, and this terminal exposes no state or log to read them back."
+    return "The terminal doesn’t answer shell context tags (OSC 3008), and it has no log or other way for us to see whether it handled them."
   }
   if (featureId === "extensions.osc440-audio") {
     return "Audio bell playback (OSC 440) has no query reply, and this terminal exposes no audio or error-log readback."
@@ -1976,6 +2063,7 @@ function expectedReplyForProbe(opts: {
   assertionType?: string
   /** The probe's own criterion, read when Expected can name the exact byte or key. */
   criterion?: string
+  declaredSequence?: string
   trimCode: (code: string) => { code: string; fullCode?: string }
 }): CardExpectedRow {
   const {
@@ -2037,7 +2125,7 @@ function expectedReplyForProbe(opts: {
   if (queryCommands.some((q) => /^\x1bP\$q/.test(q))) {
     if (featureId.startsWith("sgr.")) {
       const sgr = sgrExpectedStyleName(featureId, sentCommands)
-      return apply(sgr.code ? `ESC P 1 $ r ${sgr.code} m …` : "ESC P 1 $ r … m ESC \\", `“Style: ${sgr.label}”`)
+      return apply(`ESC P 1 $ r ${sgr.code ? `0;${sgr.code}` : "…"} m ESC \\`, `“Style: ${sgr.label}”`)
     }
     return apply("ESC P 1 $ r … ESC \\", "Current setting reported")
   }
@@ -2067,7 +2155,8 @@ function expectedReplyForProbe(opts: {
     return apply("ESC [ ?… c", "Primary terminal ID")
   }
   if (queryCommands.some((q) => q === "\x1b[?u") || featureId.includes("kitty-keyboard")) {
-    return apply("ESC [ ?<flags> u", "Active keyboard flags")
+    const flags = /^ESC \[ > (\d+) u$/.exec(opts.declaredSequence ?? "")?.[1]
+    return apply(`ESC [ ?${flags ?? "…"} u`, "Active keyboard flags")
   }
   if (queryCommands.some((q) => /^\x1b_G/.test(q)) || featureId === "extensions.kitty-graphics") {
     return apply("ESC _ G … ;OK ESC \\", "“OK” acknowledgement")
@@ -2087,6 +2176,17 @@ function expectedReplyForProbe(opts: {
   if (queryCommands.some((q) => /^\x1b\[#R$/.test(q)) || featureId === "device.xtreportcolors") {
     return apply("ESC [ ?<n>;<max> # Q", "Color stack depth")
   }
+  const labelQ = queryCommands.find((q) => q === "\x1b[20t" || q === "\x1b[21t")
+  if (labelQ) {
+    const icon = labelQ === "\x1b[20t"
+    const label = sentCommands
+      .map((sent) => (icon ? /^\x1b\]1;([^\x07\x1b]+)/ : /^\x1b\]2;([^\x07\x1b]+)/).exec(sent)?.[1])
+      .find((text) => text !== undefined)
+    return apply(
+      `ESC ]${icon ? "L" : "l"}${label ?? "…"} ESC \\`,
+      icon ? "An answer with our icon label" : "An answer with our window title",
+    )
+  }
   const winopQ = queryCommands.find((q) => /^\x1b\[(14|16|18)(?:;\d+)*t$/.exec(q))
   if (winopQ) {
     const m = /^\x1b\[(14|16|18)/.exec(winopQ)!
@@ -2104,7 +2204,9 @@ function expectedReplyForProbe(opts: {
       return apply("ESC ]776;<w>;<h> BEL", "Cell width and height")
     }
     if (code && /^(?:4|5|10|11|12|13|14|15|16|17|18|19|21)$/.test(code)) {
-      return apply(`ESC ]${code};rgb:… BEL`, "Current RGB color")
+      const named = /^\x1b\]\d+;(?:(\d+);|([a-z_]+)=)\?/.exec(oscQ)
+      const which = named?.[1] ? `${named[1]};` : named?.[2] ? `${named[2]}=` : ""
+      return apply(`ESC ]${code};${which}rgb:… BEL`, "Current RGB color")
     }
     if (code === "22") return apply("ESC ]22;<shape> BEL", "Current pointer shape")
     if (code === "52") return apply("ESC ]52;c;<data> BEL", "Clipboard text returned")
@@ -2328,7 +2430,7 @@ function relativeCursorExpectation(text: string): { code: string; words: string 
     return { code: `ESC [ row;col+${n} R`, words: `The cursor moves ${columns} right, on the same row` }
   }
   const wrap = /\bto the last column of row (\d+)\b/i.exec(text)?.[1]
-  if (wrap) return { code: `ESC [ ${wrap};<last column> R`, words: `Back to the last column of row ${wrap}` }
+  if (wrap) return { code: `ESC [ ${wrap};… R`, words: `Back to the last column of row ${wrap}` }
   return undefined
 }
 
@@ -2357,6 +2459,7 @@ function decidingReplyExpectation(opts: {
   const target =
     /\bcursor row=(\d+), col=(\d+)(\s*\(0-based\))?/.exec(text) ??
     /\b(?:returns to|clamps to(?: measured)?)\s+(\d+);(\d+)\b()/.exec(text) ??
+    /\blands the cursor at row (\d+), column (\d+)\b()/.exec(text) ??
     (base.code === CPR_FORMAT_CODE
       ? (/\b(?:to|at)\s+(\d+);(\d+)\b()/.exec(text) ?? /\brow (\d+), col(?:umn)? (\d+)\b()/i.exec(text))
       : null)
@@ -2365,13 +2468,22 @@ function decidingReplyExpectation(opts: {
     const pos = `${Number(target[1]) + shift};${Number(target[2]) + shift}`
     return apply(`ESC [ ${pos} R`, `“At ${pos}”`)
   }
+  if (/\bDECRQSS reports\b/.test(text)) {
+    const last = replies.findLast((reply) => /^\x1bP1\$r[\d;:]*m/.test(reply.raw))
+    const words = /\breports none of\b/.test(text)
+      ? "The style is off again"
+      : featureId.includes("underline") && featureId.includes("color")
+        ? "The style has our underline color"
+        : base.words
+    return status === "supported" && last ? apply(last.code, words) : { ...base, words }
+  }
   const attribute = /\badvertises (?:(\w+) )?attribute (\d+)/i.exec(text)
   if (attribute) {
     const name = attribute[1] ? ` (${attribute[1]})` : ""
     return apply(`ESC [ ?…;${attribute[2]};… c`, `Terminal ID lists attribute ${attribute[2]}${name}`)
   }
   const mask = /\bflags include mask (\d+)/i.exec(text)
-  if (mask) return apply(`ESC [ ?… u`, `Keyboard flags include ${mask[1]}`)
+  if (mask) return apply(base.code?.endsWith(" u") ? base.code : "ESC [ ?… u", `Keyboard flags include ${mask[1]}`)
   const firstColor = replies.find((r) => /rgb:/i.test(r.raw))
   if (/\brestores the prior OSC \d+ colou?r/i.test(text) && firstColor) {
     return apply(firstColor.code, `Back to the color before the change (${firstColor.words})`)
@@ -2395,14 +2507,15 @@ function decidingReplyExpectation(opts: {
     if (value) {
       if (featureId === "device.decrpm") {
         const mode = modeReply.m[2]
-        return apply(`ESC [ ?${mode};… $ y`, `An answer for mode ${mode}: on or off`)
+        return apply(`ESC [ ${modeReply.m[1]}${mode};… $ y`, `An answer for mode ${mode}: on or off`)
       }
       if (status !== "supported") {
+        if (/^DECSTR resets\b/.test(text)) return apply(`ESC [ ${modeReply.m[1]}${modeReply.m[2]};2 $ y`, "The mode is off")
         const demanded = plainAssertionSentence(text)
-        if (demanded) return apply(`ESC [ ?${modeReply.m[2]};… $ y`, demanded)
+        if (demanded) return apply(`ESC [ ${modeReply.m[1]}${modeReply.m[2]};… $ y`, demanded)
       }
       return apply(
-        `ESC [ ?${modeReply.m[2]};${modeReply.m[3]} $ y`,
+        `ESC [ ${modeReply.m[1]}${modeReply.m[2]};${modeReply.m[3]} $ y`,
         `The reply says mode ${modeReply.m[2]} is ${value}`,
       )
     }
@@ -2422,6 +2535,11 @@ function decidingReplyExpectation(opts: {
     if (status === "supported" && decisiveCpr) {
       return apply(decisiveCpr.code, sentence ?? `“${decisiveCpr.words.replace(/[“”]/g, "")}”`)
     }
+    const advances = /^Each OSC 66 .* advances two columns/.test(text)
+      ? /^\x1b\[(\d+);(\d+)R$/.exec(replies.find((r) => /^\x1b\[\d+;\d+R$/.test(r.raw))?.raw ?? "")
+      : null
+    if (advances) return apply(`ESC [ ${advances[1]};${Number(advances[2]) + 4} R`, sentence ?? base.words)
+    if (/\boccupies two columns after ASCII calibration$/.test(text)) return apply("ESC [ 1;4 R", sentence ?? base.words)
     const relative = relativeCursorExpectation(text)
     if (relative) return apply(relative.code, sentence ?? relative.words)
     if (sentence) return { ...base, words: sentence }
@@ -2576,6 +2694,11 @@ function dropNoiseRows<T extends NoiseRow>(rows: readonly T[], dropPlumbing: boo
 }
 
 /** A write that only resets or restores state: a style reset, clear, mode restore or keypad restore. */
+/** The feature is the text itself, so the text drawn last decides, not the command before it. */
+function screenShowsText(featureId: string): boolean {
+  return /^(?:text|unicode|charsets|scrollback)\./.test(featureId)
+}
+
 function isTeardownWrite(raw: string): boolean {
   return (
     isResetOrClearCommand(raw) ||
@@ -4407,10 +4530,13 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     const markedLibSteps = libStepMarked
       ? libSteps
       : libSteps.map((step, index) => {
+          const last = libSteps.findLastIndex(
+            (row) => !(row.code === "ESC [ c" && !isDa1Feature(featureId)) && !/^ESC \[ \?[\d;]+ l$/.test(row.code),
+          )
           const at =
             libQuestionIdx >= 0
               ? libQuestionIdx
-              : libSteps.reduce((last, row, i) => (row.underTest ? i : last), libSteps.length - 1)
+              : libSteps.reduce((found, row, i) => (row.underTest ? i : found), last >= 0 ? last : libSteps.length - 1)
           return index === at
             ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
             : step
@@ -4418,7 +4544,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     return {
       measured: true,
       unknownCommand,
-      steps: markedLibSteps,
+      steps: markWhereSeen(markedLibSteps, featureId),
       ...(fedSteps && fedSteps.droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
       expected,
       received,
@@ -5098,6 +5224,9 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
             const row = keptOrdered[i]!
             if (row.isQuery || row.underTest) return i
           }
+          const did = (row: StepRow) => !isResetOrClearCommand(row.raw) && !isCursorPlacement(row)
+          const command = keptOrdered.findLastIndex((row) => did(row) && !row.isSeed && row.raw.startsWith("\x1b"))
+          if (command >= 0 && !screenShowsText(featureId)) return command
           for (let i = keptOrdered.length - 1; i >= 0; i--) {
             if (!isResetOrClearCommand(keptOrdered[i]!.raw)) return i
           }
@@ -5222,6 +5351,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
               sentCommands,
               queryCommands,
               assertionType,
+              declaredSequence,
               trimCode,
             }),
             assertions: exchange?.assertions,
@@ -5530,7 +5660,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     ...(modeAnswerOnly ? { modeAnswerOnly: true } : {}),
     unknownCommand,
     ...(isReplyFamily ? { replyFamily: true } : {}),
-    steps: shownSteps,
+    steps: markWhereSeen(shownSteps, featureId),
     ...(droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
     expected,
     received,

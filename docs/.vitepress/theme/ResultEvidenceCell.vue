@@ -381,6 +381,21 @@ const judgedStep = computed(() => {
     steps.at(-1)
   )
 })
+/** A passed question without a frame shows its answer, as the listening check does. */
+const answered = computed(() => {
+  const { actual } = card.value
+  if (hasFrame.value || !actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
+  return `It answered ${actual.code}`
+})
+const expectedShown = computed(() =>
+  Boolean(
+    expectedCapture.value ||
+    expectedSpecimen.value ||
+    expectedIllustration.value ||
+    card.value.expected?.code ||
+    card.value.expected?.codeNote,
+  ),
+)
 const allSteps = ref(false)
 /** At most four lines: the steps before and after the judged one fold, and either line opens them all. */
 const stepLines = computed<{ step?: CardStepRow; fold?: string }[]>(() => {
@@ -936,6 +951,7 @@ onBeforeUnmount(() => {
               }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
             >
             <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
+            <span v-else-if="step === judgedStep && answered" class="rc-run-note">{{ answered }}</span>
           </template>
           <template v-if="hasFrame && !fold && step === judgedStep">
             <div class="rc-cmp" :class="`rc-cmp--${cardModel.verdict.tone}`">
@@ -943,7 +959,7 @@ onBeforeUnmount(() => {
                 <div class="rc-lbl">Expected</div>
                 <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
                 <div
-                  v-if="showStrips"
+                  v-if="showStrips && expectedShown"
                   class="rc-strip"
                   :class="{ 'rc-strip--zoom': expectedZoom }"
                   :role="expectedZoom ? 'button' : undefined"
@@ -984,7 +1000,6 @@ onBeforeUnmount(() => {
                     }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark
                     >{{ pieces(card.expected)[2] }}</code
                   >
-                  <span v-else-if="!card.expected.codeNote" class="rc-none">No example</span>
                   <span v-if="card.expected.codeNote" class="rc-none rc-code-note">{{ card.expected.codeNote }}</span>
                 </div>
               </div>
