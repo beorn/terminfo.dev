@@ -517,7 +517,7 @@ const pillIcon = computed(() => {
   return status.value.icon
 })
 
-const detailsSummaryLabel = computed(() => "Details ›")
+const detailsSummaryLabel = computed(() => "Technical details ⌄")
 
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
 const accessibleName = computed(
