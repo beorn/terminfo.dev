@@ -318,53 +318,93 @@ const cardModel = computed(() => {
 const expectedCapture = computed(() => (cardModel.value.expectedPicture ? undefined : captures.value?.expected))
 const expectedSpecimen = computed(() => cardModel.value.expectedPicture ?? expectedVisual.value)
 
-
 const card = computed(() => ({ expected: cardModel.value.expected, actual: cardModel.value.received }))
-const withoutCode = (text: string) => text.replace(/\s*\([^()]*\)$/, "").replace(/^[A-Z0-9][A-Z0-9 ]*\s—\s(\S)/, (_, first: string) => first.toUpperCase())
+const withoutCode = (text: string) =>
+  text.replace(/\s*\([^()]*\)$/, "").replace(/^[A-Z0-9][A-Z0-9 ]*\s—\s(\S)/, (_, first: string) => first.toUpperCase())
 const cardTitle = computed(() => withoutCode(props.featureName))
 const stateText = computed(() => {
   const after = (cellTrace.value?.cell.parserState as { after?: unknown } | undefined)?.after
   if (!Array.isArray(after) || after.length === 0) return undefined
-  return after.slice(0, 3).map((row) => (Array.isArray(row) ? row.map((cell) => (typeof cell === "string" && cell !== "" ? cell : " ")).join("") : "")).join("\n")
+  return after
+    .slice(0, 3)
+    .map((row) =>
+      Array.isArray(row) ? row.map((cell) => (typeof cell === "string" && cell !== "" ? cell : " ")).join("") : "",
+    )
+    .join("\n")
 })
 const actualHasStrip = computed(() =>
-  Boolean(captures.value?.observed || captures.value?.textCells || stateText.value || (card.value.actual?.code && !card.value.actual.codeMuted)),
+  Boolean(
+    captures.value?.observed ||
+    captures.value?.textCells ||
+    stateText.value ||
+    (card.value.actual?.code && !card.value.actual.codeMuted),
+  ),
 )
 const answerExpected = computed(() => Boolean(card.value.expected.code || card.value.actual?.codeMuted))
 const showStrips = computed(() => actualHasStrip.value || answerExpected.value)
 const lineCount = (tokens: readonly string[], width: number) =>
-  tokens.reduce((lines, token) => (lines.at(-1)!.length + 1 + token.length <= width && lines.at(-1) !== "" ? [...lines.slice(0, -1), `${lines.at(-1)} ${token}`] : lines.at(-1) === "" ? [token] : [...lines, token]), [""]).length
+  tokens.reduce(
+    (lines, token) =>
+      lines.at(-1)!.length + 1 + token.length <= width && lines.at(-1) !== ""
+        ? [...lines.slice(0, -1), `${lines.at(-1)} ${token}`]
+        : lines.at(-1) === ""
+          ? [token]
+          : [...lines, token],
+    [""],
+  ).length
 const lineChars = (code: string | undefined) => {
   if (!code) return 0
   const tokens = code.split(" ").filter(Boolean)
-  for (let width = Math.max(...tokens.map((token) => token.length)); width < code.length; width++) if (lineCount(tokens, width) <= 2) return width
+  for (let width = Math.max(...tokens.map((token) => token.length)); width < code.length; width++)
+    if (lineCount(tokens, width) <= 2) return width
   return code.length
 }
-const stripChars = computed(() => Math.max(10, lineChars(card.value.expected.code), lineChars(card.value.actual?.codeMuted ? undefined : card.value.actual?.code)))
+const stripChars = computed(() =>
+  Math.max(
+    10,
+    lineChars(card.value.expected.code),
+    lineChars(card.value.actual?.codeMuted ? undefined : card.value.actual?.code),
+  ),
+)
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
 const whoDetails = computed(() => [
-  ...who.value.details.filter((detail) => !detail.startsWith("tested ")).map((detail) => (detail === "library (no window)" ? "library" : detail)),
+  ...who.value.details
+    .filter((detail) => !detail.startsWith("tested "))
+    .map((detail) => (detail === "library (no window)" ? "library" : detail)),
   ...(vendorTag.value ? [vendorTag.value.replace(/, tested in .*$/, "")] : []),
 ])
-const prepOpen = ref(false)
-const prepCount = computed(() => {
-  const { steps } = cardModel.value
-  const lead = steps.findIndex((step) => !step.setup)
-  return steps.length > 4 && lead > 1 ? lead : 0
-})
-const shownSteps = computed(() => cardModel.value.steps.slice(prepOpen.value ? 0 : prepCount.value))
 const hasFrame = computed(() => {
   const { verdict } = cardModel.value
   if (!card.value.expected || !card.value.actual || !verdict) return false
   return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
 })
-/** The step the frame stands under: the one that failed, else the last one under test. */
-const frameStep = computed(() => {
+const judgedStep = computed(() => {
   const { steps } = cardModel.value
-  if (!hasFrame.value) return undefined
-  return steps.find((step) => step.result === "fail") ?? steps.findLast((step) => step.underTest) ?? steps.at(-1)
+  return (
+    steps.find((step) => step.result === "fail") ??
+    steps.find((step) => step.underTest && step.result) ??
+    steps.findLast((step) => step.underTest) ??
+    steps.at(-1)
+  )
+})
+const allSteps = ref(false)
+/** At most four lines: the steps before and after the judged one fold, and either line opens them all. */
+const stepLines = computed<{ step?: CardStepRow; fold?: string }[]>(() => {
+  const { steps } = cardModel.value
+  if (steps.length === 0) return hasFrame.value ? [{}] : []
+  if (allSteps.value || steps.length <= 4) return steps.map((step) => ({ step }))
+  const at = steps.indexOf(judgedStep.value!)
+  const before = steps.slice(0, at)
+  const after = steps.slice(at + 1)
+  const afterLines = after.length > 1 ? [{ fold: `${after.length} more steps` }] : after.map((step) => ({ step }))
+  const prepare = before.every((step) => step.setup) ? "Prepare the screen, " : "First "
+  const beforeLines =
+    before.length + afterLines.length > 3
+      ? [{ fold: `${prepare}${before.length} steps` }]
+      : before.map((step) => ({ step }))
+  return [...beforeLines, { step: steps[at]! }, ...afterLines]
 })
 /** A strip's code in three pieces, the middle one being what differs. */
 const pieces = (row: { code?: string; differs?: readonly [number, number] }) => {
@@ -373,9 +413,12 @@ const pieces = (row: { code?: string; differs?: readonly [number, number] }) => 
   return [code.slice(0, from), code.slice(from, to), code.slice(to)]
 }
 const CARD_CODE_CHARS = 22
-const shortCode = (step: CardStepRow) => (step.fullCode || step.codeMuted || step.code.length > CARD_CODE_CHARS ? "" : step.code)
+const shortCode = (step: CardStepRow) =>
+  step.fullCode || step.codeMuted || step.code.length > CARD_CODE_CHARS ? "" : step.code
 const longCodes = computed(() => cardModel.value.steps.filter((step) => step.code !== "" && shortCode(step) === ""))
-const expectedZoom = computed(() => Boolean(expectedCapture.value && (captures.value?.observed || captures.value?.full)))
+const expectedZoom = computed(() =>
+  Boolean(expectedCapture.value && (captures.value?.observed || captures.value?.full)),
+)
 const actualZoom = computed(() => Boolean(captures.value?.observed || captures.value?.full))
 
 /** "?47" and "#2" stay on one line: a line may otherwise break after the question mark. */
@@ -845,8 +888,7 @@ onBeforeUnmount(() => {
 
     <div class="rc-who">
       <span class="rc-who-name"
-        >{{ who.name }}
-        <span v-if="who.version" class="term-version">{{ who.version }}</span></span
+        >{{ who.name }} <span v-if="who.version" class="term-version">{{ who.version }}</span></span
       >
       <span v-for="detail in whoDetails" :key="detail">· {{ detail }}</span>
     </div>
@@ -875,28 +917,24 @@ onBeforeUnmount(() => {
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
 
-      <ol v-if="cardModel.steps.length > 0 || hasFrame" class="rc-run">
-        <li v-if="prepCount > 0" class="rc-run-st">
-          <button type="button" class="rc-run-prep" :aria-expanded="prepOpen" @click="prepOpen = !prepOpen">
-            Prepare the screen, {{ prepCount }} steps {{ prepOpen ? "⌃" : "⌄" }}
-          </button>
-        </li>
-        <li
-          v-for="step in hasFrame && !frameStep ? [undefined] : shownSteps"
-          :key="step?.num ?? 0"
-          class="rc-run-st"
-          :class="{ 'rc-run-st--frame': step === frameStep }"
-        >
+      <ol v-if="stepLines.length > 0" class="rc-run">
+        <li v-for="({ step, fold }, line) in stepLines" :key="step?.num ?? `fold-${line}`" class="rc-run-st">
+          <button v-if="fold" type="button" class="rc-run-prep" @click="allSteps = true">{{ fold }} ⌄</button>
           <template v-if="step">
-            <span v-if="step.result" class="rc-run-mark" :class="`rc-run-mark--${step.result}`" role="img" :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'">{{
-              step.result === "pass" ? "✓" : "✕"
-            }}</span>
+            <span
+              v-if="step.result"
+              class="rc-run-mark"
+              :class="`rc-run-mark--${step.result}`"
+              role="img"
+              :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'"
+              >{{ step.result === "pass" ? "✓" : "✕" }}</span
+            >
             <span v-else class="rc-run-mark">{{ step.num }}</span>
             <span class="rc-run-w">{{ keepCodes(withoutCode(step.words)) }}</span>
             <code v-if="shortCode(step)">{{ shortCode(step) }}</code>
             <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
           </template>
-          <template v-if="hasFrame && step === frameStep">
+          <template v-if="hasFrame && !fold && step === judgedStep">
             <div class="rc-cmp" :class="`rc-cmp--${cardModel.verdict.tone}`">
               <div class="rc-half">
                 <div class="rc-lbl">Expected</div>
@@ -907,7 +945,9 @@ onBeforeUnmount(() => {
                   :class="{ 'rc-strip--zoom': expectedZoom }"
                   :role="expectedZoom ? 'button' : undefined"
                   :tabindex="expectedZoom ? 0 : undefined"
-                  :aria-label="expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined"
+                  :aria-label="
+                    expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined
+                  "
                   :title="expectedZoom ? 'Click to enlarge' : undefined"
                   @click="expectedZoom ? openFullShot() : undefined"
                   @keydown.enter.prevent="expectedZoom ? openFullShot() : undefined"
@@ -927,13 +967,19 @@ onBeforeUnmount(() => {
                     :style="[expectedSpecimen.style, { '--rc-chars': expectedSpecimen.text.length }]"
                     >{{ expectedSpecimen.text }}</span
                   >
-                  <img v-else-if="expectedIllustration" :src="expectedIllustration" alt="Illustrative expected Unicode cells" />
+                  <img
+                    v-else-if="expectedIllustration"
+                    :src="expectedIllustration"
+                    alt="Illustrative expected Unicode cells"
+                  />
                   <code
                     v-else-if="card.expected.code"
                     class="rc-line"
                     :style="{ '--rc-chars': stripChars }"
                     :title="card.expected.fullCode || undefined"
-                    >{{ pieces(card.expected)[0] }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark>{{ pieces(card.expected)[2] }}</code
+                    >{{ pieces(card.expected)[0]
+                    }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark
+                    >{{ pieces(card.expected)[2] }}</code
                   >
                   <span v-else-if="!card.expected.codeNote" class="rc-none">No example</span>
                   <span v-if="card.expected.codeNote" class="rc-none rc-code-note">{{ card.expected.codeNote }}</span>
@@ -941,10 +987,16 @@ onBeforeUnmount(() => {
               </div>
               <div class="rc-half rc-half--actual">
                 <div class="rc-lbl">Actual</div>
-                <p v-if="evidenceError || card.actual.words" class="rc-w" :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }">{{
-                  evidenceError || keepCodes(card.actual.words)
-                }}</p>
-                <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">{{ keepCodes(card.actual.value) }}</p>
+                <p
+                  v-if="evidenceError || card.actual.words"
+                  class="rc-w"
+                  :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }"
+                >
+                  {{ evidenceError || keepCodes(card.actual.words) }}
+                </p>
+                <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">
+                  {{ keepCodes(card.actual.value) }}
+                </p>
                 <div
                   v-if="showStrips"
                   class="rc-strip"
@@ -972,7 +1024,8 @@ onBeforeUnmount(() => {
                     class="rc-line"
                     :style="{ '--rc-chars': stripChars }"
                     :title="card.actual.fullCode || undefined"
-                    >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark>{{ pieces(card.actual)[2] }}</code
+                    >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark
+                    >{{ pieces(card.actual)[2] }}</code
                   >
                   <span v-else-if="!card.actual.codeNote" class="rc-none">No answer</span>
                   <span v-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</span>
@@ -985,13 +1038,7 @@ onBeforeUnmount(() => {
 
       <div v-if="testedDate || hasDetails" class="rc-end">
         <span>{{ testedDate ? `Tested ${testedDate}` : "" }}</span>
-        <button
-          v-if="hasDetails"
-          type="button"
-          class="rc-dl"
-          :aria-expanded="detailsOpen"
-          @click="toggleDetails"
-        >
+        <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
           Technical details {{ detailsOpen ? "⌃" : "⌄" }}
         </button>
       </div>
