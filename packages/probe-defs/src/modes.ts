@@ -143,6 +143,26 @@ function captureRefusal(
   }
 }
 
+/** The part whose measured outcome decides this alternate-screen round trip. */
+export function altScreenDecidingPart(
+  mode: 47 | 1047 | 1049,
+  entry: ProbeCallbackResult,
+  retention: ProbeCallbackResult,
+): ProbeCallbackResult {
+  return mode === 47 ? entry : retention
+}
+
+/** Mode 47's retention witness is a note; an unmeasured witness keeps its own reason. */
+export function altScreenRetentionNote(
+  outcome: "supported" | "unsupported" | "inconclusive" | undefined,
+  witnessReason: string | undefined,
+): string {
+  const clause = "alternate-buffer retention is implementation-defined and does not decide this row"
+  if (outcome === "supported") return `Alternate content was retained on re-entry through mode 47; ${clause}`
+  if (outcome === "unsupported") return `Alternate content was not retained on re-entry through mode 47; ${clause}`
+  return `${witnessReason ?? "Alternate-buffer retention witness did not qualify"}; ${clause}`
+}
+
 /** Marker restoration, qualified by a separately witnessed actual alternate-buffer marker. */
 async function primaryRestoreCapture(
   ctx: TermProbeSource,
@@ -278,7 +298,7 @@ async function primaryRestoreCapture(
   })
   if (!retention) throw new Error(`${id}: owned alternate retention capture disappeared`)
   const parts = [result, retention]
-  let last = retention
+  let last = altScreenDecidingPart(mode, result, retention)
   if (mode === 1047 && retention.observation?.outcome === "unsupported") {
     return declaredUntestableResult(
       "Untestable (no setup): this capture route does not retain alternate content through DECSET47, so DECRST1047 clearing was not measured.",
@@ -324,6 +344,13 @@ async function primaryRestoreCapture(
       ...(test.assertionRefs && { assertionRefs: test.assertionRefs.map((ref) => ref + assertionOffset) }),
     }))
     assertionOffset += part.assertions?.length ?? 0
+    if (mode === 47 && index > 0) {
+      return adjusted.map((test) => ({
+        id: test.id,
+        status: "probe-todo" as const,
+        reason: altScreenRetentionNote(outcome, test.reason ?? part.observation?.note),
+      }))
+    }
     return adjusted
   })
   const response = JSON.stringify(parts.map((part) => ({ response: part.response, tests: part.tests })))
@@ -331,7 +358,7 @@ async function primaryRestoreCapture(
   return {
     ...last,
     tests,
-    assertions: parts.flatMap((part) => part.assertions ?? []),
+    assertions: mode === 47 ? (result.assertions ?? []) : parts.flatMap((part) => part.assertions ?? []),
     response,
     observation: { ...last.observation, frames: parts.flatMap((part) => part.observation?.frames ?? []) },
   }
