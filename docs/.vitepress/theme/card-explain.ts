@@ -46,6 +46,10 @@ export interface CardStepRow {
   readonly setup?: boolean
   /** True for a row that sends the command under test; the full-list view marks these. */
   readonly underTest?: boolean
+  /** The verdict this step carries: the one step the run judged. Omitted on a step we only sent. */
+  readonly result?: "pass" | "fail"
+  /** A gray line under the words: what this step's own check showed ("It answered, so it was listening"). */
+  readonly note?: string
   readonly words: string
 }
 
@@ -4124,6 +4128,15 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   const flatCommands = activeSteps.flatMap((step) =>
     splitRawCommands(step.sequence).filter((c) => da1Feature || !isDa1Fence(c.raw)),
   )
+  // Rule 5 (@cpo/term): the check that the terminal was listening is its own step. The ID-fence command asks it;
+  // count the commands really sent before that ask so the row sits where it ran.
+  const listeningAhead = da1Feature
+    ? -1
+    : (() => {
+        const all = activeSteps.flatMap((step) => splitRawCommands(step.sequence))
+        const at = all.findIndex((c) => isDa1Fence(c.raw))
+        return at < 0 ? -1 : all.slice(0, at).filter((c) => !isDa1Fence(c.raw)).length
+      })()
   let flatIdx = -1
   // A text feature with no declared command tests the text it writes: the sample past ASCII when there is one (the
   // plain "A" writes beside it calibrate), otherwise every text write (#38790).
@@ -4480,6 +4493,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   const keptUnderTest = keptOrdered.findIndex((r) => r.underTest)
   const hasNonSeedWrite = keptOrdered.some((r) => !r.isSeed && !r.isQuery)
   const isCharsetSwitch = (raw: string): boolean => /^(?:\x1b[()*+][0-9A-Za-z<=>]|\x0e|\x0f)$/.test(raw)
+  const underTestAt = keptOrdered.findIndex((r) => r.underTest)
+  // The step the run judged: the command under test, or, on a reply card with no flagged command, the read that
+  // decided (its answer is what failed). Never guessed beyond those two.
+  const judgedIdx = underTestAt >= 0 ? underTestAt : keptOrdered.reduce((last, r, i) => (r.isQuery ? i : last), -1)
   const shownSteps: CardStepRow[] = keptOrdered.map((r, i) => {
     let setup: boolean
     if (keptUnderTest >= 0) {
@@ -4495,9 +4512,26 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(r.fullCode ? { fullCode: r.fullCode } : {}),
       ...(setup ? { setup: true } : {}),
       ...(r.underTest ? { underTest: true } : {}),
+      ...(i === judgedIdx ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) } : {}),
       words: r.words,
     }
   })
+
+  // Rule 5 (@cpo/term): the listening check is its own step, never a gray number without words, and its reply (the
+  // terminal ID) stays off the Actual strip. "It answered" is exactly what a reply to the fence proves.
+  if (listeningAhead >= 0) {
+    const at = Math.min(listeningAhead, shownSteps.length)
+    shownSteps.splice(at, 0, {
+      num: at + 1,
+      code: trimCode(formatControlBytes("\x1b[c")).code,
+      words: "Check that the terminal is listening",
+      setup: true,
+      ...(da1FenceReply ? { note: "It answered, so it was listening" } : {}),
+    })
+    shownSteps.forEach((r, i) => {
+      shownSteps[i] = { ...r, num: i + 1 }
+    })
+  }
 
   // Add the non-byte action step with an empty bytes column
   if (assertionType === "clipboard" && shownSteps.length > 0) {
@@ -4520,15 +4554,6 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       code: seqTrim.code,
       ...(seqTrim.fullCode ? { fullCode: seqTrim.fullCode } : {}),
       words: `Send ${featureName} sequence`,
-    })
-  }
-
-  if (hasEndMarkerProof && replyParts.length === 0) {
-    shownSteps.push({
-      num: shownSteps.length + 1,
-      code: "ESC [ c",
-      setup: true,
-      words: "Terminal ID check (always answered)",
     })
   }
 

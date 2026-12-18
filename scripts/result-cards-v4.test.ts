@@ -106,7 +106,7 @@ describe("crop-png — pure-TS PNG cropping strictly inside calibrated terminal 
 })
 
 describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#38269, card-style5-rule-0010.md)", () => {
-  it("formats DECRQM mouse card (passes: green): drops DA1 fence, Expected/Received reply bytes, one answered mode", () => {
+  it("formats DECRQM mouse card (passes: green): the listening check is its own step, Expected/Received reply bytes, one answered mode", () => {
     const model = buildCardModel({
       status: "supported",
       featureId: "input.mouse-any-event",
@@ -121,7 +121,16 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(model.measured).toBe(true)
-    expect(model.steps).toEqual([{ num: 1, code: "ESC [ ?1003 $ p", words: "Ask: do you know mode 1003?" }])
+    expect(model.steps).toEqual([
+      { num: 1, code: "ESC [ ?1003 $ p", result: "pass", words: "Ask: do you know mode 1003?" },
+      {
+        num: 2,
+        code: "ESC [ c",
+        note: "It answered, so it was listening",
+        setup: true,
+        words: "Check that the terminal is listening",
+      },
+    ])
     expect(model.expected).toEqual({
       code: "ESC [ ?1003;… $ y",
       words: "The terminal answers the mode question",
@@ -149,8 +158,14 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(model.steps).toEqual([
-      { num: 1, code: "ESC ]776; BEL", words: "Ask: how big is a cell?" },
-      { num: 2, code: "ESC [ c", setup: true, words: "Terminal ID check (always answered)" },
+      { num: 1, code: "ESC ]776; BEL", result: "fail", words: "Ask: how big is a cell?" },
+      {
+        num: 2,
+        code: "ESC [ c",
+        note: "It answered, so it was listening",
+        setup: true,
+        words: "Check that the terminal is listening",
+      },
     ])
     expect(model.expected).toEqual({
       code: "ESC ]776;<w>;<h> BEL",
@@ -187,7 +202,10 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     // #38757: the screen decides a screenshot row, and Expected/Received describe the screen check the verdict names.
     // #38777: the DECRQSS style read is not part of that result, so it is not a step at all.
-    expect(overline.steps).toEqual([{ num: 1, code: "ESC [ 53 m", words: "Turn on overline and draw text" }])
+    expect(overline.steps).toEqual([
+      { num: 1, code: "ESC [ 53 m", words: "Turn on overline and draw text" },
+      { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
+    ])
     expect(overline.replyFamily).toBeUndefined()
     expect(overline.expected).toEqual({ words: "A line above the text" })
     expect(overline.received).toEqual({ words: "No line above the text" })
@@ -246,7 +264,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       { num: 1, code: "ESC 7", words: "Save the cursor at 3;5" },
       { num: 2, code: "ESC [ 10;10 H", setup: true, words: "Move to 10;10" },
       { num: 3, code: "ESC 8", words: "Restore" },
-      { num: 4, code: "ESC [ 6 n", words: "Ask where the cursor is" },
+      { num: 4, code: "ESC [ 6 n", result: "pass", words: "Ask where the cursor is" },
     ])
     expect(saveRestore.expected).toEqual({ code: "ESC [ 3;5 R", words: "The cursor is back where it was saved" })
     expect(saveRestore.received).toEqual(expect.objectContaining({ code: "ESC [ 3;5 R" }))
@@ -1039,7 +1057,10 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     const all = JSON.stringify(card)
     expect(all).not.toContain("0;5m”")
     // #38777: the style read does not decide a screenshot row, so it is not a step beside the screen check.
-    expect(card.steps).toEqual([{ num: 1, code: "ESC [ 5 m", words: "Turn on blink and draw text" }])
+    expect(card.steps).toEqual([
+      { num: 1, code: "ESC [ 5 m", words: "Turn on blink and draw text" },
+      { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
+    ])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The text blinks" })
     expect(card.received).toEqual(expect.objectContaining({ words: "Nothing changed" }))
@@ -1194,6 +1215,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: hide + 1,
       code: "ESC [ ?25 l",
       underTest: true,
+      result: "pass",
       words: "Hide the cursor",
     })
     expect(card.steps.slice(0, hide).every((s) => s.setup)).toBe(true)
@@ -1208,7 +1230,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(card.steps.some((s) => /^Ask\b/.test(s.words))).toBe(false)
     expect(card.steps).toEqual([
       { num: 1, code: "ESC [ 3;3 H", setup: true, words: "Move to 3;3" },
-      { num: 2, code: "ESC [ 48;5;67 m", underTest: true, words: "Set 256-color background and draw text" },
+      {
+        num: 2,
+        code: "ESC [ 48;5;67 m",
+        underTest: true,
+        result: "pass",
+        words: "Set 256-color background and draw text",
+      },
+      { num: 3, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The cell has the 256-color background" })
@@ -1326,7 +1355,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json",
       "text.combining",
     ).card
-    expect(combining.steps).toContainEqual({ num: 20, code: "é", underTest: true, words: "Text written: e + U+0301" })
+    expect(combining.steps).toContainEqual({
+      num: 20,
+      code: "é",
+      underTest: true,
+      result: "pass",
+      words: "Text written: e + U+0301",
+    })
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
     expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")
