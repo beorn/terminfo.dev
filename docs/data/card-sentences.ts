@@ -211,9 +211,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         no: "The terminal doesn’t know smooth scrolling (mode 4)",
       },
       lib: {
-        expected: "An answer that names the mode as set",
-        yes: "The terminal answered that the mode is set.",
-        no: "The mode isn’t set",
+        expected: "The terminal knows smooth scrolling (mode 4)",
+        yes: "The terminal answered that it knows smooth scrolling.",
+        no: "The terminal doesn’t know smooth scrolling (mode 4)",
       },
     },
   },
