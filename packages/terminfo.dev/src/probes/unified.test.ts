@@ -9245,7 +9245,11 @@ describe("OSC 8 app link read", () => {
 
   it("an app store's exact link table decides the row", async () => {
     const outcome = async (table: (string | null)[]) => (await arm(source(table))).observation?.outcome
-    expect(await outcome([null, uri, uri, uri, uri, null])).toBe("supported")
+    const exact = await arm(source([null, uri, uri, uri, uri, null]))
+    expect(exact.observation?.outcome).toBe("supported")
+    expect(JSON.parse(exact.assertions?.[0]?.observed ?? "null")).toEqual({
+      links: [null, uri, uri, uri, uri, null].map((link) => ({ reported: true, uri: link })),
+    })
     expect(await outcome([null, uri, uri, uri, uri, "https://example.com/other"])).toBe("unsupported")
     expect(await outcome([null, uri, uri, uri, uri, uri])).toBe("unsupported")
   })

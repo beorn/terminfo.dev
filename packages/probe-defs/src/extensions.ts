@@ -8445,10 +8445,10 @@ const extensionDefinitions: ProbeDefinition[] = [
           const links: { reported: true; uri: string | null }[] = []
           for (let col = 0; col < 6; col++) links.push({ reported: true, uri: await ctx.getHyperlinkAt(0, col) })
           if (links.every((link) => link.uri === null)) return notTestedResult(NO_SAME_PATH_CONTROL, { links })
-          const expected = JSON.stringify(
-            [null, uri, uri, uri, uri, null].map((link) => ({ reported: true, uri: link })),
-          )
-          const observed = JSON.stringify(links)
+          const expected = JSON.stringify({
+            links: [null, uri, uri, uri, uri, null].map((link) => ({ reported: true, uri: link })),
+          })
+          const observed = JSON.stringify({ links })
           const pass = observed === expected
           return {
             pass,
