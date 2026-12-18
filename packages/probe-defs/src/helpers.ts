@@ -155,7 +155,7 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
     "packages/kitty/build/native-mode-layout.receipt.json": "879e8c8d67f03be52055baa9eb7204d3eaf820e8",
   },
-  // Termless 0.15.2 changes only diagnostics.ts: the prose rejection reader (#45555).
+  // Termless 0.15.2 changes only diagnostics.ts: the prose rejection reader.
   kitty0152: {
     "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
     "packages/kitty/src/backend.ts": "7b0d08f9d6e8e71c02d36429156015bac262eb99",

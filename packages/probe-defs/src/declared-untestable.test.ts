@@ -2039,7 +2039,7 @@ describe("libvterm R1 adapter, before and after the write witness (#38825)", () 
 //   collection from those siblings prints [unaudited-adapter-sources] and nobody reads the blob against its cohort.
 // @level l1
 // @consumer packages/probes/collect-headless.ts's unaudited-adapter-sources diagnostic.
-// @failure A re-measured kitty 0.51.1 adapter that changes only diagnostics.ts (#45555) matches no audited cohort,
+// @failure A re-measured kitty 0.51.1 adapter that changes only diagnostics.ts matches no audited cohort,
 //   so every kitty report row falls back to no-control and the decided rows lose their answers.
 // @level l1
 // @consumer extensions.ts's kitty unhandled-report rows, and the kitty0151 unread-log fallback.
