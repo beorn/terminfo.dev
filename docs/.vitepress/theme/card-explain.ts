@@ -3803,8 +3803,9 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   const isPlaceholder = (code: string | undefined): boolean => Boolean(code && /<w>;<h>/.test(code))
   if (expected?.code && isPlaceholder(expected.code)) {
     const compared: Record<string, string> = {
-      "extensions.osc1337-cellsize": "Cell size, in columns and rows",
-      "extensions.osc776-cell-size": "Cell size, in columns and rows",
+      // @dev/15 d96737a6 point 1: the reply is width, height and baseline in pixels, never columns and rows.
+      "extensions.osc1337-cellsize": "Cell width and height, in pixels",
+      "extensions.osc776-cell-size": "Cell width and height, in pixels",
       "extensions.sixel-geometry-report": "Image width and height, in pixels",
     }
     const { code: dropped, ...rest } = expected
@@ -3857,6 +3858,13 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
       : true)
   const top = (useReceived ? received!.words : verdict.text).replace(/\.+$/, "")
   return { ...model, topLine: top }
+}
+
+/** A parts-graded card's step words: what that half did, with the protocol's real name (rule 8). */
+function derivedPartStepWords(feature: string, name: string): string {
+  if (feature === "extensions.osc52-write") return "Put test text on the clipboard (OSC 52)"
+  if (feature === "extensions.osc52-read") return "Read the clipboard back (OSC 52)"
+  return name
 }
 
 interface BuildCardInput {
@@ -4001,7 +4009,18 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       `Graded from ${derivedParts.parts.map((part) => part.name).join(" and ")} in this context: ${derivedParts.words}.`
     return {
       measured: false,
-      steps: [],
+      // Rule 11 (@cpo/term): the headline always agrees with its parts, and each part is one step. The half's own card
+      // carried the check, so a Supported half shows ✓ and a refused half ✕; a half not decided shows a gray number.
+      steps: derivedParts.parts.map((part, index) => ({
+        num: index + 1,
+        code: "",
+        words: derivedPartStepWords(part.feature, part.name),
+        ...(part.status === "supported"
+          ? { result: "pass" as const }
+          : part.status === "unsupported"
+            ? { result: "fail" as const }
+            : {}),
+      })),
       readouts: [],
       closing: /[.!?]$/.test(composite) ? composite : `${composite}.`,
       truncated: false,

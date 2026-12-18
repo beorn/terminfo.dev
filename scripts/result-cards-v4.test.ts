@@ -177,7 +177,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(model.expected).toEqual({
       fullCode: "ESC ]776;<w>;<h> BEL",
       words: "The terminal answers with the cell size",
-      codeNote: "Cell size, in columns and rows",
+      codeNote: "Cell width and height, in pixels",
     })
     expect(model.received).toEqual(expect.objectContaining({ words: "The terminal doesn’t answer", silent: true }))
     expect(model.verdict).toEqual({ tone: "no", text: "The terminal doesn’t answer." })
@@ -419,7 +419,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(osc776NoSemi.expected).toEqual({
       fullCode: "ESC ]776;<w>;<h> BEL",
       words: "The terminal answers with the cell size",
-      codeNote: "Cell size, in columns and rows",
+      codeNote: "Cell width and height, in pixels",
     })
     expect(validateMeasuredCard(osc776NoSemi, "osc776-no-semi")).toEqual([])
 
@@ -2171,7 +2171,11 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       },
     })
     expect(unsupported.measured).toBe(false)
-    expect(unsupported.steps).toEqual([])
+    // Rule 11: each part is one step, marked by the half's own card.
+    expect(unsupported.steps).toEqual([
+      { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
+      { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "fail" },
+    ])
     expect(unsupported.closing).toContain("OSC 52 write")
     expect(unsupported.closing).toContain("OSC 52 read")
     expect(unsupported.closing).toContain("copy works")
@@ -2190,7 +2194,10 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       },
     })
     expect(supported.measured).toBe(false)
-    expect(supported.steps).toEqual([])
+    expect(supported.steps).toEqual([
+      { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
+      { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "pass" },
+    ])
     expect(supported.closing).toContain("OSC 52 write")
     expect(supported.closing).toContain("OSC 52 read")
     expect(supported.closing).toContain("copy and paste-back both work")
