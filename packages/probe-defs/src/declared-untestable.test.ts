@@ -12,6 +12,7 @@ import {
   ADAPTER_SOURCE_AUDITS,
   HEADLESS_OBSERVABLE_REVIEW,
   auditedLibvtermR1Sources,
+  auditedKittyIdentity,
   unauditedAdapterSourceDiagnostic,
   declaredUntestableResult,
   isDeclaredUntestable,
@@ -2038,6 +2039,31 @@ describe("libvterm R1 adapter, before and after the write witness (#38825)", () 
 //   collection from those siblings prints [unaudited-adapter-sources] and nobody reads the blob against its cohort.
 // @level l1
 // @consumer packages/probes/collect-headless.ts's unaudited-adapter-sources diagnostic.
+// @failure A re-measured kitty 0.51.1 adapter that changes only diagnostics.ts (#45555) matches no audited cohort,
+//   so every kitty report row falls back to no-control and the decided rows lose their answers.
+// @level l1
+// @consumer extensions.ts's kitty unhandled-report rows, and the kitty0151 unread-log fallback.
+describe("kitty 0.51.1 adapter cohorts (0.15.1 and 0.15.2)", () => {
+  const identity = (cohort: keyof typeof ADAPTER_SOURCE_AUDITS) =>
+    ({
+      kind: "native",
+      engineVersion: "0.51.1",
+      provenance: { sourceCommit: "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" },
+      loadedBinary: { path: "kitty", sha256: "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a" },
+      adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS[cohort]).map(([path, blobOid]) => ({ path, blobOid })),
+    }) as unknown as LibProbeSource["runtimeIdentity"]
+
+  test("accepts both released adapters and refuses an unknown diagnostics.ts", () => {
+    expect(auditedKittyIdentity(identity("kitty0151"))).toBe(true)
+    expect(auditedKittyIdentity(identity("kitty0152"))).toBe(true)
+    const moved = identity("kitty0152")
+    const diagnostics = moved?.adapterSources?.find((source) => source.path === "packages/kitty/src/diagnostics.ts")
+    expect(diagnostics).toBeDefined()
+    if (diagnostics) diagnostics.blobOid = "f".repeat(40)
+    expect(auditedKittyIdentity(moved)).toBe(false)
+  })
+})
+
 describe("source-sibling adapters bind an audited cohort (#41852)", () => {
   const declared = (sources: Record<string, string>) =>
     ({

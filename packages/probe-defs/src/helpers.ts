@@ -155,6 +155,16 @@ export const ADAPTER_SOURCE_AUDITS = {
     "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
     "packages/kitty/build/native-mode-layout.receipt.json": "879e8c8d67f03be52055baa9eb7204d3eaf820e8",
   },
+  // Termless 0.15.2 changes only diagnostics.ts: the prose rejection reader (#45555).
+  kitty0152: {
+    "packages/kitty/src/index.ts": "3f207f911646613cdc3d8b04f155f0686a96a077",
+    "packages/kitty/src/backend.ts": "7b0d08f9d6e8e71c02d36429156015bac262eb99",
+    "packages/kitty/src/diagnostics.ts": "9d01171cda9fab58b1b823bb63dc91a827deb8b1",
+    "packages/kitty/build/bridge.py": "94e5f97e5933625355b5c988721027f684f9f204",
+    "packages/kitty/build/layout.c": "f58c0e943ad60daf20d54360184e039e16ff3826",
+    "packages/kitty/build/native-mode-layout.json": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c",
+    "packages/kitty/build/native-mode-layout.receipt.json": "879e8c8d67f03be52055baa9eb7204d3eaf820e8",
+  },
   vt100: {
     "packages/vt100/src/index.ts": "99833d737402f9d1d8e3e257e3a255d8aa1facc3",
     "packages/vt100/src/backend.ts": "cdb8be8c5ebbba68a5920cfa4df27c9deb31745a",
@@ -462,7 +472,11 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
     identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" &&
     identity.loadedBinary.sha256 === "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
   ) {
-    return auditedAdapterSources(identity, "kitty0511") || auditedAdapterSources(identity, "kitty0151")
+    return (
+      auditedAdapterSources(identity, "kitty0511") ||
+      auditedAdapterSources(identity, "kitty0151") ||
+      auditedAdapterSources(identity, "kitty0152")
+    )
   }
   return false
 }
