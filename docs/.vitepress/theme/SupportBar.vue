@@ -26,6 +26,7 @@ import {
   type DetailPaneSide,
 } from "./bar-layout.ts"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
+import { systemName } from "./row-facts.ts"
 import ResultList, { type ResultItem } from "./ResultList.vue"
 
 const props = defineProps<{
@@ -44,6 +45,12 @@ const props = defineProps<{
   /** The terminal's page, linked at the foot of the popover. */
   href?: string
 }>()
+
+/** The terminal and the system it was measured on; the label carries the platform only where no run names one. */
+const subject = computed(() => {
+  const system = systemName(props.version)
+  return system ? `${props.label.replace(/ \([^()]*\)$/u, "")} · ${system}` : props.label
+})
 
 // App only features are outside the row's count (#38772): a tab lists them, the bar never sizes them.
 const barCategories = RESULT_CATEGORIES.filter((category) => !category.outsideBar)
@@ -445,7 +452,7 @@ onBeforeUnmount(close)
           :class="'bar-' + segment.style"
           :data-category="segment.id"
           :style="{ width: width(segment.count), ...(fill && segment.id === 'supported' ? { background: fill } : {}) }"
-          :title="`${segment.label}: ${segment.count}`"
+          :title="`${subject}\n${segment.label}: ${segment.count}`"
           @mouseenter="show(segment.id, 'hover', $event.currentTarget as HTMLElement)"
           @click.stop="show(segment.id, 'tap', $event.currentTarget as HTMLElement)"
         />
@@ -472,7 +479,7 @@ onBeforeUnmount(close)
         @keydown="onPopKeydown"
       >
         <div class="support-pop-head">
-          <strong class="support-pop-name">{{ label }}</strong>
+          <strong class="support-pop-name">{{ subject }}</strong>
           <button
             type="button"
             class="support-pop-close"

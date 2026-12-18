@@ -27,6 +27,11 @@ const headlessScores = scores.filter(s => s.type === 'lib')
 // #37761 7d: the same rows as home's Baseline cards: the bar and its popover cover this baseline's graded features,
 // a feature the run never decided reads "No result yet", and the percent is Supported over those features.
 const facts = rowFacts(data)
+const ranked = (rows) => rows.filter((s) => !facts.measuredSoon(s.name))
+const soon = (rows) =>
+  rows
+    .filter((s) => facts.measuredSoon(s.name))
+    .map((s) => ({ name: facts.name(s.name), platform: facts.platform(s.name), href: '/terminals/' + s.slug }))
 const within = features.map(f => f.id).filter(id => !isEnvironmentGroup(id))
 function featureTooltip(f) {
   const parts = [f.name]
@@ -126,21 +131,23 @@ Untestable reasons name the cause: **passed to the app**, **no way**, **no setup
 ### Terminal Applications
 
 <div v-if="appScores.length > 0" class="term-rows">
-  <TermRow v-for="s in appScores" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
+  <TermRow v-for="s in ranked(appScores)" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
     :description="data.meta[s.name]?.description" :website="data.meta[s.name]?.url" :version="s.version"
     :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" :percent="facts.percentWithin(s.name, within, p.id)" />
 </div>
 <p v-else class="no-data-inline">No app results yet.</p>
+<MeasuredSoon :rows="soon(appScores)" />
 
 <div v-if="headlessScores.length > 0">
 
 ### Headless Backends
 
 <div class="term-rows term-rows-muted">
-  <TermRow v-for="s in headlessScores" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
+  <TermRow v-for="s in ranked(headlessScores)" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
     :description="data.meta[s.name]?.description" :website="data.meta[s.name]?.url" :version="s.version"
     :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" :percent="facts.percentWithin(s.name, within, p.id)" />
 </div>
+<MeasuredSoon :rows="soon(headlessScores)" />
 
 </div>
 

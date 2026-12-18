@@ -6,6 +6,7 @@ import MatrixBody from "./MatrixBody"
 import RunHistory from "./RunHistory.vue"
 import TermRow from "./TermRow.vue"
 import SupportBar from "./SupportBar.vue"
+import MeasuredSoon from "./MeasuredSoon.vue"
 import ResultList from "./ResultList.vue"
 import CountPills from "./CountPills.vue"
 import "./tooltip.css"
@@ -26,6 +27,7 @@ export default {
     // #37761: one component per pattern, for every page.
     app.component("TermRow", TermRow)
     app.component("SupportBar", SupportBar)
+    app.component("MeasuredSoon", MeasuredSoon)
     app.component("ResultList", ResultList)
     app.component("CountPills", CountPills)
   },

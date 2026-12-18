@@ -26,6 +26,7 @@ import {
   whoLineParts,
 } from "./card-explain"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
+import { isMeasuredSoon } from "./row-facts"
 import ResultSteps from "./ResultSteps.vue"
 
 const verifiedTraceDocuments = new Map<string, { parsed: unknown; actualSha256: string }>()
@@ -282,6 +283,7 @@ const cardModel = computed(() => {
       featureId: props.featureId,
       featureName: props.featureName,
       reopenedReason: withdrawnReason.value,
+      measuredSoon: isMeasuredSoon(props.version),
     })
   }
   const reason = readerSafeExplanation(currentResult.value?.reason)

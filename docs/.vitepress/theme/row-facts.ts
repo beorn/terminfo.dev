@@ -5,6 +5,9 @@
  */
 import type { ProbeData } from "../../data/probes.data.ts"
 import { categoryIds, categoryIdsWithin, categoryOf, type CategoryId } from "../../data/result-categories.ts"
+import { decidedShare } from "../../data/measured-soon.ts"
+import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results.ts"
+import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
 import { nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
 
@@ -18,6 +21,19 @@ export interface FeatureRow {
   readonly name: string
   readonly href?: string
   readonly note?: string
+}
+
+type Selection = PublicRunMetadata | PublicContextSummary
+
+/** Rule 16 (@cpo/term): under half of this terminal's tests are decided, so it isn't ranked yet. */
+export const isMeasuredSoon = (selection: Selection | undefined): boolean =>
+  Boolean(selection && "featureResults" in selection && decidedShare(selection).measuredSoon)
+
+/** Rule 17: the system a bar was measured on. A Linux version is its kernel's, so only the name is said. */
+export const systemName = (selection: Selection | undefined): string => {
+  const subject = selection?.subject
+  if (!subject?.os) return ""
+  return [displayOs(subject.os), subject.os === "linux" ? "" : subject.osVersion].filter(Boolean).join(" ")
 }
 
 export function rowFacts(data: RowData) {
@@ -52,6 +68,7 @@ export function rowFacts(data: RowData) {
     name: (key: string) => data.meta[key]?.shortLabel ?? data.meta[key]?.label ?? key,
     os,
     platform,
+    measuredSoon: (key: string) => isMeasuredSoon(data.selectedByBackend[key]?.selected),
     /** A terminal's hover (#37761 item 10): name · platform, one line, website. No run ids, suite ids or times. */
     about: (key: string) => {
       const meta = data.meta[key]
@@ -86,7 +103,10 @@ export function rowFacts(data: RowData) {
         const qualifier = (featureId: string) => {
           const origin = results[featureId]?.origin
           const setting = origin
-            ? nonDefaultSettingQualifier(selected?.sources[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
+            ? nonDefaultSettingQualifier(
+                selected?.sources[origin.runId]?.nonDefaultSetting,
+                origin.resultId ?? featureId,
+              )
             : undefined
           return setting ?? rowSettingQualifier(results[featureId])
         }

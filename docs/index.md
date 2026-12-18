@@ -109,6 +109,11 @@ const rowName = facts.name
 const rowOs = facts.os
 const rowPlatform = facts.platform
 const rowIds = facts.ids
+const ranked = (backends) => backends.filter((b) => !facts.measuredSoon(b.name))
+const soon = (backends) =>
+  backends
+    .filter((b) => facts.measuredSoon(b.name))
+    .map((b) => ({ name: facts.name(b.name), platform: facts.platform(b.name), href: '/terminals/' + termSlug(b.name) }))
 const describeFor = facts.describe
 const BASELINES = ['core', 'modern', 'rich', 'unicode']
 const BASELINE_COLORS = { core: '#10b981', modern: '#3b82f6', rich: '#8b5cf6', unicode: '#06b6d4' }
@@ -301,11 +306,12 @@ function resolveMatrixCell(featureId, backendName) {
 <CountPills v-model="platformFilter" :options="platformOptions" label="Platform" />
 
 <div v-if="appBackends.length > 0" class="term-rows">
-  <TermRow v-for="b in appBackends" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+  <TermRow v-for="b in ranked(appBackends)" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
     :description="data.meta[b.name]?.description" :website="data.meta[b.name]?.url" :version="b.versions.join(', ')"
     :selection="displayedSelections[b.name]?.selected" :ids="rowIds(b.name)" :describe="describeFor(b.name)" :readout="releaseReadout(b.name)" />
 </div>
 <p v-else class="no-data-inline">No app results yet. See <a href="/contribute">how to record a run and prepare an offline contribution draft</a>.</p>
+<MeasuredSoon :rows="soon(appBackends)" />
 
 ## Terminal Baseline 2026 {#baselines}
 
@@ -320,7 +326,7 @@ function resolveMatrixCell(featureId, backendName) {
     </div>
     <div class="baseline-desc">{{ BASELINE_DESCRIPTIONS[bl] }}</div>
     <div class="term-rows term-rows-card">
-      <TermRow v-for="b in appBackends" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+      <TermRow v-for="b in ranked(appBackends)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
         :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" :percent="cardPercent(b.name, bl)" />
     </div>
   </div>
@@ -377,10 +383,11 @@ function resolveMatrixCell(featureId, backendName) {
 </div>
 
 <div class="term-rows term-rows-muted">
-  <TermRow v-for="b in headlessBackends" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+  <TermRow v-for="b in ranked(headlessBackends)" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
     :description="data.meta[b.name]?.description" :website="data.meta[b.name]?.url" :version="b.versions.join(', ')"
     :selection="displayedSelections[b.name]?.selected" :ids="rowIds(b.name)" :describe="describeFor(b.name)" :readout="releaseReadout(b.name)" />
 </div>
+<MeasuredSoon :rows="soon(headlessBackends)" />
 
 ### Headless Baseline Coverage
 
@@ -392,7 +399,7 @@ function resolveMatrixCell(featureId, backendName) {
       <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} features</span>
     </div>
     <div class="term-rows term-rows-card">
-      <TermRow v-for="b in headlessBackends" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+      <TermRow v-for="b in ranked(headlessBackends)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
         :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" :percent="cardPercent(b.name, bl)" />
     </div>
   </div>
@@ -424,10 +431,11 @@ function resolveMatrixCell(featureId, backendName) {
 <p class="section-subtitle">Which features survive tmux and screen? Pass-through testing shows what each multiplexer correctly relays.</p>
 
 <div class="term-rows term-rows-muted">
-  <TermRow v-for="b in muxBackends" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+  <TermRow v-for="b in ranked(muxBackends)" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
     :description="data.meta[b.name]?.description" :website="data.meta[b.name]?.url" :version="b.versions.join(', ')"
     :selection="displayedSelections[b.name]?.selected" :ids="rowIds(b.name)" :describe="describeFor(b.name)" :readout="releaseReadout(b.name)" />
 </div>
+<MeasuredSoon :rows="soon(muxBackends)" />
 
 <p class="footer-note">Scroll to compare columns. Select a result for recorded evidence.</p>
 <DelegatedMatrix :resolve-cell="resolveMatrixCell">

@@ -27,6 +27,18 @@
   gap: 12px;
   min-height: 22px;
 }
+.measured-soon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--vp-c-text-2);
+}
+.measured-soon strong {
+  font-weight: 500;
+}
 .term-row-historical .term-history {
   font-size: 13px;
   color: var(--vp-c-text-2);
