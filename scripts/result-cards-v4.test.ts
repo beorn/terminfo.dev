@@ -1641,9 +1641,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
       "modes.auto-wrap",
     ).card
-    expect(modeOnly.expected?.words).toBe("The extra character starts the next row while auto-wrap is on")
-    expect(modeOnly.received?.words).toBe("It knows this mode")
+    // #45920 (@cpo/term 598e9351, @cto b70675b6): a run that stored only the mode answer says what was checked on
+    // both sides, never the effect.
+    expect(modeOnly.expected?.words).toBe("The terminal knows auto-wrap (mode 7)")
+    expect(modeOnly.received?.words).toBe("The terminal knows auto-wrap (mode 7)")
     expect(modeOnly.received?.value).toBe("The mode is on")
+    const paste = cardFor(
+      "probes-apps/kitty-0.49.2-linux-0f6a17be820e41ecf3404199ff00fbb7.json",
+      "modes.bracketed-paste",
+    ).card
+    expect(paste.expected?.words).toBe("The terminal knows bracketed paste (mode 2004)")
+    expect(paste.received?.words).toBe("The terminal knows bracketed paste (mode 2004)")
+    expect(paste.received?.code).toBe("ESC [ ?2004;2 $ y")
+    expect(paste.received?.codeNote).toBe("2 = known, off right now")
     const cursor = cardFor(
       "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json",
       "modes.application-cursor",

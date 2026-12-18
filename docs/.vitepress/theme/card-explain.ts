@@ -3494,6 +3494,34 @@ const MODE_PLAIN: Readonly<Record<string, { readonly name: string; readonly mode
   "extensions.osc5522-clipboard": { name: "the clipboard protocol from OSC 5522", mode: "5522" },
 }
 
+/**
+ * The modes whose card may only say the terminal knows them, when the run stored a DECRPM answer and no effect
+ * (#45920, @cpo/term 598e9351, @cto b70675b6). The probe asks "do you know mode N?"; that answer proves knowledge
+ * of the mode, never that turning it on did anything, so the card names the mode instead of claiming the effect.
+ */
+const MODE_KNOWLEDGE: Readonly<Record<string, { readonly name: string; readonly mode: string }>> = {
+  "modes.application-cursor": { name: "application cursor keys", mode: "1" },
+  "modes.auto-wrap": { name: "auto-wrap", mode: "7" },
+  "modes.bracketed-paste": { name: "bracketed paste", mode: "2004" },
+  "modes.mouse-all": { name: "all-motion mouse", mode: "1003" },
+  "modes.mouse-sgr": { name: "SGR mouse mode", mode: "1006" },
+  "modes.mouse-tracking": { name: "mouse tracking", mode: "1000" },
+  "modes.alt-screen.enter": { name: "the alternate screen", mode: "1049" },
+  "modes.deccolm": { name: "the 80/132 column switch", mode: "3" },
+  "modes.focus-tracking": { name: "focus tracking", mode: "1004" },
+  "modes.utf8-mouse-1005": { name: "UTF-8 mouse mode", mode: "1005" },
+  "modes.synchronized-output": { name: "synchronized output", mode: "2026" },
+  "modes.color-scheme-reporting": { name: "color scheme reporting", mode: "2031" },
+  "modes.reverse-video": { name: "reverse video", mode: "5" },
+  "modes.decsclm": { name: "smooth scrolling", mode: "4" },
+}
+
+/** The one sentence a mode-knowledge card may print, or undefined for a feature that has an effect of its own. */
+export function modeKnowledgeSentence(featureId: string): string | undefined {
+  const plain = MODE_KNOWLEDGE[featureId]
+  return plain ? `The terminal knows ${plain.name} (mode ${plain.mode})` : undefined
+}
+
 /** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"). */
 function logCommandName(model: CardModel): string | undefined {
   const text = model.received?.words ?? ""
@@ -3756,6 +3784,7 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
   }
   if (tone === "ok") {
     if (!entry) return model
+    const knowledge = withExpected.modeAnswerOnly ? modeKnowledgeSentence(featureId) : undefined
     const answer = withExpected.modeAnswerOnly
       ? modeAnswerSentence(withExpected.received?.modeValue, modeNoun)
       : undefined
@@ -3766,11 +3795,24 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
         : entry.yes
     if (!yes) return withExpected
     const text = swapSubject(yes, who)
-    const present = RECEIVED_SAYS_EXPECTED.has(featureId) ? withExpected.expected?.words : undefined
-    const stripped = stripStoredRead(withExpected.received, (present ?? text).replace(/\.+$/, ""))
+    const known = knowledge === undefined ? undefined : swapSubject(knowledge, who)
+    // #45920 (@cpo/term 598e9351, @cto b70675b6): a run that stored only a mode answer proves that the terminal
+    // knows the mode, never that its effect happened, so both sides carry the same sentence from what was checked.
+    const base =
+      known !== undefined && withExpected.expected
+        ? { ...withExpected, expected: { ...withExpected.expected, words: known } }
+        : withExpected
+    const present = RECEIVED_SAYS_EXPECTED.has(featureId) ? base.expected?.words : undefined
+    const stripped = stripStoredRead(base.received, (present ?? text).replace(/\.+$/, ""))
     const said = stripped && present ? { ...stripped, ownSentence: true } : stripped
-    const received = said && answer ? { ...said, value: answer } : said
-    return { ...withExpected, ...(received ? { received } : {}), verdict: { tone, text }, closing: text }
+    const received = said
+      ? known !== undefined
+        ? { ...said, words: known, ...(answer ? { value: answer } : {}) }
+        : answer
+          ? { ...said, value: answer }
+          : said
+      : undefined
+    return { ...base, ...(received ? { received } : {}), verdict: { tone, text }, closing: text }
   }
   const keypadPlain =
     featureId === "modes.application-keypad" && model.received?.code?.trim() === "+"
@@ -3845,6 +3887,18 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   if (received?.silent === true && received.code) {
     const { code: _silentCode, ...rest } = received
     received = rest
+  }
+  // #45920: a Supported card that rests on the mode answer keeps the gray value line built for the library's mode
+  // cards ("2 = known, off right now"), so the strip's value reads in words as well as bytes.
+  if (
+    model.modeAnswerOnly &&
+    MODE_KNOWLEDGE[featureId] !== undefined &&
+    model.verdict?.tone === "ok" &&
+    received?.modeValue &&
+    received.codeNote === undefined
+  ) {
+    const note = MODE_VALUE_NOTE[received.modeValue]
+    if (note && received.modeValue !== "1") received = { ...received, codeNote: note }
   }
   const modeReply = model.verdict?.tone === "no" ? /^ESC \[ \?(\d+);(\d+) \$ y$/.exec(received?.code ?? "") : null
   if (modeReply && model.expected?.code && model.expected.code.includes("…")) {

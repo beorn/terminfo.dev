@@ -247,11 +247,13 @@ describe("loadReopenedCells", () => {
   // `ESC ]776 BEL`, which rxvt-unicode reads as a set, never a query; the probe now sends `ESC ]776;? BEL`.
   // vterm (run e6771684 and the 0.14.0/0.15.0 runs) graded the same bare query Supported, so its one row carries a
   // Supported grade (@cpo/term c92cd7f6): reopening withdraws it exactly as it withdraws an Unsupported one.
-  it("the committed file holds the 6 remaining multiplexer rows and 55 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // #45920 (@cto b70675b6 and bb96d5c1, 2026-12-18): four rows reopen the Supported 80/132-column grades of Kitty,
+  // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
+  it("the committed file holds the 6 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(61)
+    expect(rows).toHaveLength(65)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -316,6 +318,10 @@ describe("loadReopenedCells", () => {
       "lib/vt220/linux/extensions.osc776-cell-size",
       "lib/wezterm/linux/extensions.osc776-cell-size",
       "lib/xtermjs/linux/extensions.osc776-cell-size",
+      "term/kitty/linux/modes.deccolm",
+      "term/ghostty/linux/modes.deccolm",
+      "term/wezterm/linux/modes.deccolm",
+      "term/iterm2/macos/modes.deccolm",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(6)
@@ -379,6 +385,10 @@ describe("loadReopenedCells", () => {
       "vt220/extensions.osc776-cell-size",
       "wezterm/extensions.osc776-cell-size",
       "xtermjs/extensions.osc776-cell-size",
+      "kitty/modes.deccolm",
+      "ghostty/modes.deccolm",
+      "wezterm/modes.deccolm",
+      "iterm2/modes.deccolm",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

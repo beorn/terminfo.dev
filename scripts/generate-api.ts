@@ -34,7 +34,7 @@ import { composeWorkingView, siteWorkingRun, type LoadedWorkingRun } from "../do
 import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-results.ts"
 import { storedCounts } from "../docs/data/release-scope.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
-import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { buildCardModel, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
 
@@ -433,6 +433,10 @@ export async function generateApi(
   let unsupportedStepped = 0
   let unsupportedWithoutMark = 0
   let readoutMarkOnly = 0
+  // #45920 (@cpo/term 598e9351, @cto b70675b6): a Supported card whose run stored only a mode answer may say only
+  // that the terminal knows the mode. If its words claim the effect, the build refuses the head.
+  let modeOnlyCards = 0
+  const modeOnlyClaims: string[] = []
   const noMarkAtAll: string[] = []
   const noMarkKinds = new Map<string, number>()
   const untestableHeld: string[] = []
@@ -521,6 +525,24 @@ export async function generateApi(
           model.received?.value !== undefined
         if (!low) measuredNoLowLevel++
       }
+      if (cell.status === "supported" && model.modeAnswerOnly) {
+        const knowledge = modeKnowledgeSentence(featureId)
+        if (knowledge !== undefined) {
+          modeOnlyCards++
+          const who =
+            meta?.subjectKind === "lib"
+              ? "The library"
+              : meta?.subjectKind === "mux"
+                ? "The multiplexer"
+                : "The terminal"
+          const wanted = knowledge.replace(/^The terminal /, `${who} `)
+          if (model.expected?.words !== wanted || model.received?.words !== wanted) {
+            modeOnlyClaims.push(
+              `${url}#${featureId}: Expected “${model.expected?.words ?? ""}”, Received “${model.received?.words ?? ""}”, wanted “${wanted}”`,
+            )
+          }
+        }
+      }
       cardViolations.push(
         ...validateMeasuredCard(model, `${url}#${featureId}`, { featureId, assertionType: cell.assertionType }),
       )
@@ -565,6 +587,16 @@ export async function generateApi(
         .join(", ")})` +
       ` e.g. ${noMarkAtAll.slice(0, 6).join(", ")}`,
   )
+  console.log(
+    `  Supported cards whose run stored only a mode reply: ${String(modeOnlyCards)}, stating an effect: ${String(modeOnlyClaims.length)}`,
+  )
+  if (modeOnlyClaims.length > 0) {
+    throw new Error(
+      `A Supported card states an effect although its run stored only a mode reply (${String(modeOnlyClaims.length)}):\n  ${modeOnlyClaims
+        .slice(0, 10)
+        .join("\n  ")}`,
+    )
+  }
   if (cardViolations.length > 0) {
     const sample = cardViolations.slice(0, 20).join("\n  ")
     throw new Error(
