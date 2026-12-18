@@ -141,13 +141,7 @@ const derivedPartLinks = computed(() =>
   (derivedPartsInfo.value?.parts ?? []).map((part) => {
     const cat = part.feature.split(".")[0]
     const slug = data.featureDescriptions[part.feature]?.slug ?? part.feature.replaceAll(".", "-")
-    const statusWord = part.status ? (STATUS_WORD[part.status] ?? part.status) : undefined
-    return {
-      feature: part.feature,
-      name: part.name,
-      href: cat ? withBase(`/${cat}/${slug}`) : undefined,
-      statusWord,
-    }
+    return { href: cat ? withBase(`/${cat}/${slug}`) : undefined }
   }),
 )
 
@@ -904,15 +898,28 @@ onBeforeUnmount(() => {
       <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
       is unsupported here.
     </p>
-    <div v-else-if="isDerivedParts" class="rc-answer">
-      <p>{{ cardModel.closing }}</p>
-      <ul v-if="derivedPartLinks.length > 0" class="rc-parts">
-        <li v-for="part in derivedPartLinks" :key="part.feature">
-          <a v-if="part.href" :href="part.href" class="rc-parent-link">{{ part.name }}</a>
-          <span v-else>{{ part.name }}</span><template v-if="part.statusWord">: {{ part.statusWord }}</template>
+    <template v-else-if="isDerivedParts">
+      <ol class="rc-run">
+        <li v-for="(step, index) in cardModel.steps" :key="step.num" class="rc-run-st">
+          <span
+            v-if="step.result"
+            class="rc-run-mark"
+            :class="`rc-run-mark--${step.result}`"
+            role="img"
+            :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'"
+            >{{ step.result === "pass" ? "✓" : "✕" }}</span
+          >
+          <span v-else class="rc-run-mark">{{ step.num }}</span>
+          <span class="rc-run-w">
+            <a v-if="derivedPartLinks[index]?.href" :href="derivedPartLinks[index].href" class="rc-parent-link">{{
+              step.words
+            }}</a>
+            <template v-else>{{ step.words }}</template>
+          </span>
         </li>
-      </ul>
-    </div>
+      </ol>
+      <p class="rc-answer">{{ cardModel.closing }}</p>
+    </template>
 
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>

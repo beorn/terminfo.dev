@@ -4133,9 +4133,14 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
 
   // Non-measured: Graded from constituent parts (#39484, e.g. extensions.osc52-clipboard from osc52-write + osc52-read)
   if (derivedParts && derivedParts.parts.length > 0) {
-    const composite =
-      reason?.trim() ||
-      `Graded from ${derivedParts.parts.map((part) => part.name).join(" and ")} in this context: ${derivedParts.words}.`
+    // The steps above name the halves, so the sentence under them drops "(OSC 52 write)" and ", see OSC 52 read".
+    const names = derivedParts.parts.map((part) => part.name)
+    const composite = capitalizeFirst(
+      [names.join(" and "), ...names].reduce(
+        (words, name) => words.replaceAll(` (${name})`, "").replaceAll(`, see ${name}`, ""),
+        derivedParts.words,
+      ),
+    )
     return {
       measured: false,
       // Rule 11: the headline always agrees with its parts, and each part is one step. The half's own card

@@ -101,8 +101,8 @@ export function readSetting(reason: string | null): { setting: string; by: "app"
 /**
  * OSC 52's umbrella from its write and read rows (@cpo/term f281df2f, 5483ec82, 3ad6dc0e). An Unsupported half decides
  * first: a refused write, then a read refused at defaults. Then a half not decided leaves it To do, and an Untestable
- * half makes it Untestable. With both working, a read that needs a setting is Unsupported on an app (judged at shipped
- * defaults) and Supported on a library (judged with its embedder's setting enabled); a read at defaults is Supported.
+ * half makes it Untestable. With both Supported it is Supported, on an app as on a library, so the head never
+ * contradicts its halves; a read that needs a setting says so in the words.
  */
 export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string, declaredDefault?: string): PartsGrade {
   const [write, read] = parts
@@ -153,14 +153,10 @@ export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string,
       : /read off|off by default/i.test(declaredDefault ?? "")
         ? "is off until you allow it"
         : undefined
-    const reading =
-      how === undefined
-        ? `reading needs a setting this run turned on (${setting.setting})`
-        : `reading ${how} (${setting.setting})`
     return {
-      status: "unsupported",
-      words: `copy works (${write.name}); ${reading}, see ${read.name}`,
-      decidedBy: [1],
+      status: "supported",
+      words: `copy and paste-back both work; reading ${how ?? "needs a setting this run turned on"} (${setting.setting})`,
+      decidedBy: [0, 1],
     }
   }
   return {

@@ -2249,9 +2249,8 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
       { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "fail" },
     ])
-    expect(unsupported.closing).toContain("OSC 52 write")
-    expect(unsupported.closing).toContain("OSC 52 read")
-    expect(unsupported.closing).toContain("copy works")
+    // Rule 8: the sentence under the steps never says "graded" or "in this context", and names no half twice.
+    expect(unsupported.closing).toBe("Copy works; reading does not answer at default settings.")
 
     const supported = buildCardModel({
       status: "supported",
@@ -2271,9 +2270,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
       { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "pass" },
     ])
-    expect(supported.closing).toContain("OSC 52 write")
-    expect(supported.closing).toContain("OSC 52 read")
-    expect(supported.closing).toContain("copy and paste-back both work")
+    expect(supported.closing).toBe("Copy and paste-back both work at default settings.")
   })
 
   it("the test's own sentence is what Expected and the top line say, for a question and for a screen", () => {

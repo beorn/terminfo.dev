@@ -19,6 +19,7 @@ import {
   publicDerivedReason,
   type PartReading,
 } from "../docs/data/derived-cells.ts"
+import { READ_ALLOWED } from "../docs/data/context-supplements.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -436,37 +437,43 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(published.featureResults[C]!.derived).not.toHaveProperty("ownStatus")
   })
 
-  it("an app that reads only under a setting it doesn't ship with is Unsupported, naming the setting", () => {
+  it("an app that reads only under a setting it doesn't ship with is Supported, naming the setting", () => {
     const { ctx } = osc52({
       [W]: { status: "supported" },
       [R]: { status: "supported", note: "allow: ghostty --clipboard-read=allow" },
       [C]: { status: "supported" },
     })
-    expect(ctx.cells[C]!.featureResult!.status).toBe("unsupported")
+    expect(ctx.cells[C]!.featureResult!.status).toBe("supported")
     expect(ctx.cells[C]!.derived).toMatchObject({
       // Rule 12: with no declared default in the run, there is no default sentence.
       words:
-        "copy works (OSC 52 write); reading needs a setting this run turned on (ghostty --clipboard-read=allow), see OSC 52 read",
+        "copy and paste-back both work; reading needs a setting this run turned on (ghostty --clipboard-read=allow)",
     })
   })
 
   // Rule 11: every combination of the two halves. The head can never be Supported with a refused half,
-  // and never Unsupported when both halves are Supported at defaults.
-  it("never contradicts its halves, over every status pair", () => {
+  // and never Unsupported when both halves are Supported, for every app whose clipboard default is declared.
+  it("never contradicts its halves, over every status pair, setting and app row", () => {
     const statuses = ["supported", "unsupported", "untestable", "probe-todo"]
-    for (const write of statuses) {
-      for (const read of statuses) {
-        const parts = [
-          { feature: W, name: "OSC 52 write", runId: "r1", status: write, reason: null },
-          { feature: R, name: "OSC 52 read", runId: "r1", status: read, reason: null },
-        ] as const
-        const grade = gradeOsc52Clipboard(parts, "term")
-        if (write === "unsupported" || read === "unsupported") {
-          expect(grade.status).toBe("unsupported")
-        }
-        if (write === "supported" && read === "supported") {
-          expect(grade.status).toBe("supported")
-          expect(grade.words).toContain("copy and paste-back both work")
+    const defaults = [undefined, ...Object.values(READ_ALLOWED.declaredDefaults)]
+    expect(defaults.length).toBeGreaterThan(4)
+    for (const [kind, declared, reason] of ["term", "lib"].flatMap((kind) =>
+      defaults.flatMap((declared) => [null, "allow: read=allow"].map((reason) => [kind, declared, reason] as const)),
+    )) {
+      for (const write of statuses) {
+        for (const read of statuses) {
+          const parts = [
+            { feature: W, name: "OSC 52 write", runId: "r1", status: write, reason: null },
+            { feature: R, name: "OSC 52 read", runId: "r1", status: read, reason },
+          ] as const
+          const grade = gradeOsc52Clipboard(parts, kind, declared)
+          if (write === "unsupported" || read === "unsupported") {
+            expect(grade.status).toBe("unsupported")
+          }
+          if (write === "supported" && read === "supported") {
+            expect(grade.status).toBe("supported")
+            expect(grade.words).toContain("copy and paste-back both work")
+          }
         }
       }
     }
@@ -480,11 +487,9 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       { feature: R, name: "OSC 52 read", runId: "r1", status: "supported", reason: "allow: clipboard: read=allow" },
     ] as const
     const asks = gradeOsc52Clipboard(parts, "term", "by default: asks first (kitty clipboard_control default, 0.49.2)")
-    expect(asks.words).toBe("copy works (OSC 52 write); reading asks first (clipboard: read=allow), see OSC 52 read")
+    expect(asks.words).toBe("copy and paste-back both work; reading asks first (clipboard: read=allow)")
     const off = gradeOsc52Clipboard(parts, "term", "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)")
-    expect(off.words).toBe(
-      "copy works (OSC 52 write); reading is off until you allow it (clipboard: read=allow), see OSC 52 read",
-    )
+    expect(off.words).toBe("copy and paste-back both work; reading is off until you allow it (clipboard: read=allow)")
     for (const grade of [asks, off, gradeOsc52Clipboard(parts, "term")]) {
       expect(grade.words).not.toContain("off by default")
     }
@@ -584,7 +589,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(partsComparable([subject("1.4.0", "ghostty"), undefined], [write, reading(null)])).toBe(false)
   })
 
-  it("a library is judged with its embedder's setting enabled; an app at its shipped defaults (@cpo/term 5483ec82)", () => {
+  it("a library and an app are both judged with the setting that reading needs", () => {
     const part = (feature: string, status: string, reason: string | null = null): PartReading => ({
       feature,
       name: feature === W ? "OSC 52 write" : "OSC 52 read",
@@ -598,9 +603,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       words: "copy and paste-back both work; reading needs the embedding app's setting (osc52=CopyPaste)",
       decidedBy: [0, 1],
     })
-    expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported", harness)], "term").status).toBe(
-      "unsupported",
-    )
+    expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported", harness)], "term").status).toBe("supported")
     expect(
       gradeOsc52Clipboard([part(W, "supported"), part(R, "unsupported", "default deny: x")], "term"),
     ).toMatchObject({
