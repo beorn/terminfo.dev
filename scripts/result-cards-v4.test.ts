@@ -2186,7 +2186,7 @@ describe("measured soon and the bar tooltip (rules 16, 17)", () => {
     expect(open(false).closing).toBe("We don't have a result for this yet.")
   })
 
-  it("a withdrawn cell reads No result with its own sentence, and a Measured soon terminal still says so", async () => {
+  it("a withdrawn cell reads No result with its own sentence, on a Measured soon terminal too", async () => {
     const { buildCardModel } = await import("../docs/.vitepress/theme/card-explain.ts")
     const withdrawn = (measuredSoon?: boolean) =>
       buildCardModel({
@@ -2197,8 +2197,9 @@ describe("measured soon and the bar tooltip (rules 16, 17)", () => {
         reopenedReason: "We asked the terminal but didn't check the width itself; it gets measured again",
       })
     expect(withdrawn().measured).toBe(false)
-    expect(withdrawn().closing).toBe("We asked the terminal but didn't check the width itself; it gets measured again")
-    expect(withdrawn(true).closing).toBe("Not measured here yet.")
+    const sentence = "We asked the terminal but didn't check the width itself; it gets measured again."
+    expect(withdrawn().closing).toBe(sentence)
+    expect(withdrawn(true).closing).toBe(sentence)
   })
 })
 

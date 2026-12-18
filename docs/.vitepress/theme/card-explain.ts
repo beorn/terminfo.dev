@@ -4032,7 +4032,12 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       measured: false,
       steps: [],
       readouts: [],
-      closing: measuredSoon ? "Not measured here yet." : (reopenedReason ?? categoryOf(undefined, featureId).meaning),
+      closing:
+        reopenedReason !== undefined
+          ? `${reopenedReason}.`
+          : measuredSoon
+            ? "Not measured here yet."
+            : categoryOf(undefined, featureId).meaning,
       truncated: false,
     }
   }
