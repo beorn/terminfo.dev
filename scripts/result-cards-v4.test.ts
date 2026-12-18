@@ -173,11 +173,11 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         words: "Check that the terminal is listening",
       },
     ])
-    // Rule 7: never <w>;<h>; rule 19: the words say what was compared and the gray line says what a reply holds.
+    // Rule 7: never <w>;<h>; no terminal has answered yet, so the strip shows how the reply starts and says the rest.
     expect(model.expected).toEqual({
-      fullCode: "ESC ]776;<w>;<h> BEL",
+      code: "ESC ]776;",
       words: "The terminal answers with the cell size",
-      codeNote: "Cell width and height, in pixels",
+      codeNote: "then the cell’s width and height",
     })
     expect(model.received).toEqual(expect.objectContaining({ words: "The terminal doesn’t answer", silent: true }))
     expect(model.verdict).toEqual({ tone: "no", text: "The terminal doesn’t answer." })
@@ -437,9 +437,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(osc776NoSemi.expected).toEqual({
-      fullCode: "ESC ]776;<w>;<h> BEL",
+      code: "ESC ]776;",
       words: "The terminal answers with the cell size",
-      codeNote: "Cell width and height, in pixels",
+      codeNote: "then the cell’s width and height",
     })
     expect(validateMeasuredCard(osc776NoSemi, "osc776-no-semi")).toEqual([])
 
@@ -540,7 +540,11 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     })
     expect(pixelMouseFail.replyFamily).toBe(true)
-    expect(pixelMouseFail.expected).toEqual({ code: "ESC [ <0;<x>;<y> M", words: "The mouse position in pixels" })
+    expect(pixelMouseFail.expected).toEqual({
+      code: "ESC [<0;397;300M",
+      codeNote: "For example, from Kitty",
+      words: "The mouse position in pixels",
+    })
     expect(pixelMouseFail.received).toEqual({
       code: "ESC [<0;45;15M",
       words: "The mouse position isn’t in pixels",
@@ -1316,7 +1320,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         setup: true,
         words: "Set window title",
       },
-      { num: 2, code: "ESC ]633;A BEL", result: "fail", underTest: true, words: "Send VS Code shell mark" },
+      { num: 2, code: "ESC ]633;A BEL", result: "fail", underTest: true, words: "Mark the start of the prompt" },
     ])
     for (const card of [decera, osc633]) {
       expect(JSON.stringify(card)).not.toContain("State recorded in parser buffer")
@@ -1403,7 +1407,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: 20,
       code: "é",
       underTest: true,
-      words: "Text written: e + U+0301",
+      words: "Print é",
     })
     // The position read after the text decides it, so the ✓ sits there.
     expect(combining.steps.find((step) => step.result === "pass")?.words).toBe("Ask where the cursor is")
@@ -1415,7 +1419,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/wezterm-0-unstable-2026-10-10-linux-1b5b35ecb719d1e0ea0ea426f63a92e1.json",
       "scrollback.accumulate",
     ).card
-    expect(scrollback.steps.map((s) => s.words)).toContain("Lines written: “line 0” to “line 33”, 34 lines")
+    expect(scrollback.steps.map((s) => s.words)).toContain("Print 34 lines, “line 0” to “line 33”")
     expect(scrollback.steps.map((s) => s.words)).not.toContain("Escape sequence")
   })
 
@@ -1434,7 +1438,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       result: "pass",
       code: "éX",
       underTest: true,
-      words: "Text written: e + U+0301 + X",
+      words: "Print é and X",
     })
     expect(combining.card.steps.slice(0, -1).every((s) => s.setup)).toBe(true)
     const tab = cardFor(LIB, "text.tab", "lib").card
@@ -1481,7 +1485,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         code: "",
         codeMuted: "not recorded",
         result: "fail",
-        words: "This run did not record the exact bytes. The test sends DECRARA (reverse attrs in rectangle).",
+        words: "DECRARA (reverse attrs in rectangle)",
+        note: "This older run didn’t record the exact bytes",
       },
     ])
   })

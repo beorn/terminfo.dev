@@ -5733,6 +5733,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
 
 /** Replies that passed the same test, each from the terminal named with it, for tests that accept more than one value. */
 const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: string]>> = {
+  "device.dsr-996-color-scheme": ["ESC [ ?997;1 n", "Kitty"],
   "device.primary-da": ["ESC [ ?62;52; c", "Kitty"],
   "device.secondary-da": ["ESC [ >1;4000;49 c", "Kitty"],
   "device.tertiary-da": ["ESC P!|00000000 ESC \\", "WezTerm"],
@@ -5802,7 +5803,7 @@ const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: stri
   "modes.utf8-mouse-1005": ["ESC [ M", "then button, column and row as UTF-8"],
   "unicode.wrap-boundary": ["ESC [ 2;3 R"],
 }
-const OPEN_REPLY = /…|<[a-z0-9]+>|row;col/
+const OPEN_REPLY = /…|<[a-z0-9]+>|row;col|\d\|\d/
 
 /**
  * The Expected strip of a test that accepts more than one value: a passed card shows the reply that passed, any other
@@ -5811,16 +5812,20 @@ const OPEN_REPLY = /…|<[a-z0-9]+>|row;col/
 function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
   const { expected, received } = model
   const open = expected?.fullCode ?? expected?.code ?? ""
-  if (!expected || !OPEN_REPLY.test(open)) return model
+  const eitherKey = input.featureId === "modes.alt-scroll-1007" && input.assertionType === "input_bytes"
+  if (!expected || (!OPEN_REPLY.test(open) && !eitherKey)) return model
   const { differs: _differs, fullCode: _fullCode, ...plain } = expected
-  const start = open.split(/…|<[a-z0-9]+>|row;col/)[0]!.replace(/\s+/g, "")
-  if (input.status === "supported" && received?.code && received.code.replace(/\s+/g, "").startsWith(start)) {
+  const start = open.split(OPEN_REPLY)[0]!.replace(/\s+/g, "")
+  if (input.status === "supported" && received?.code?.replace(/\s+/g, "").startsWith(start.slice(0, 4))) {
     const { code, fullCode } = received
+    const good =
+      input.featureId === "device.decrqss" && (fullCode ?? code ?? "").match(/ESC P 1 \$ r .*? ESC \\/g)?.at(-1)
+    if (good) return { ...model, expected: { ...plain, code: good }, received: { words: received.words, code: good } }
     return { ...model, expected: { ...plain, code, ...(fullCode ? { fullCode } : {}) } }
   }
   const right = /row;col\+(\d+)/.exec(open)?.[1]
-  const from = right && lastMove(model.steps)
-  if (from) return { ...model, expected: { ...plain, code: `ESC [ ${from[0]};${from[1] + Number(right)} R` } }
+  const place = right && placeAfter(model.steps, Number(right))
+  if (place) return { ...model, expected: { ...plain, code: place } }
   const color = /^(ESC \]\d+;(?:\d+;)?rgb:)…/.exec(open)?.[1]
   const saved = /rgb:(\w\w)\/(\w\w)\/(\w\w) is restored/.exec(input.exchange?.assertions?.[0]?.expected ?? "")
   if (color && saved) {
@@ -5840,8 +5845,8 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
   return { ...model, expected: { ...plain, code: example[0], codeNote: `For example, from ${example[1]}` } }
 }
 
-/** Three tests read the same value several times; the read that decides them isn’t the last one. */
-function showDecidingRead(model: CardModel, featureId: string): CardModel {
+/** Some tests read the same value several times; the read that decides them isn’t the last one. */
+function showDecidingRead(model: CardModel, featureId: string, criterion = ""): CardModel {
   const { expected, received, steps } = model
   const result = steps.findLast((step) => step.result !== undefined)?.result
   if (!expected || !received || !result) return model
@@ -5869,6 +5874,19 @@ function showDecidingRead(model: CardModel, featureId: string): CardModel {
     wanted = expected.code ?? ""
     got = `ESC ]10;${steps[read]?.words.replace(/.*→ color /, "")} BEL`
   }
+  // A reset test whose color never changed has nothing to reset: the card shows that, and claims nothing about the reset.
+  const unchanged = result === "fail" && /^OSC \d+ changes the queried color$/.test(criterion)
+  if (unchanged) {
+    const set = steps.findIndex((step) => /^Set .*color$/.test(step.words))
+    const color = /^(ESC \]\d+;(?:\d+;)?)rgb:(\w\w)\/(\w\w)\/(\w\w) /.exec(
+      steps[set]?.fullCode ?? steps[set]?.code ?? "",
+    )
+    read = steps.findIndex((step, i) => i > set && step.words.includes("→ color rgb:"))
+    if (!color || read < 0) return model
+    const channels = color.slice(2).map((channel) => channel + channel)
+    wanted = `${color[1]}rgb:${channels.join("/")} BEL`
+    got = `${color[1]}${steps[read]!.words.replace(/.*→ color /, "")} BEL`
+  }
   if (read < 0) return model
   const { fullCode: _expectedFull, ...expectedRow } = expected
   const { fullCode: _receivedFull, ...receivedRow } = received
@@ -5878,19 +5896,26 @@ function showDecidingRead(model: CardModel, featureId: string): CardModel {
       const { result: _result, ...plain } = step
       return i === read ? { ...plain, words: plain.words.replace(/ → .*/, ""), result } : plain
     }),
-    expected: { ...expectedRow, code: wanted },
-    received: { ...receivedRow, code: got },
+    expected: { ...expectedRow, code: wanted, ...(unchanged ? { words: "The color we set is there" } : {}) },
+    received: { ...receivedRow, code: got, ...(unchanged ? { words: "The color we set isn’t there" } : {}) },
+    ...(unchanged
+      ? { verdict: { tone: "no" as const, text: "The color we set isn’t there, so there was nothing to reset." } }
+      : {}),
   }
 }
 
-/** Where the last cursor move before the judged step put the cursor. */
-function lastMove(steps: readonly CardStepRow[]): readonly [number, number] | undefined {
-  const judged = steps.findIndex((step) => step.result !== undefined)
-  for (const step of steps.slice(0, judged < 0 ? undefined : judged).toReversed()) {
-    const at = /(?:^Move to |” at )(\d+);(\d+)/.exec(step.words)
-    if (at) return [Number(at[1]), Number(at[2])]
-  }
-  return undefined
+/** The cursor's place after the sample and any plain letters behind it, counted from the last move before the judged step. */
+function placeAfter(steps: readonly CardStepRow[], width: number): string | undefined {
+  const judged = steps.findLastIndex((step) => step.result !== undefined)
+  const before = steps.slice(0, judged < 0 ? undefined : judged)
+  const from = before.findLastIndex((step) => /^Move to \d+;\d+$/.test(step.words))
+  const at = /(\d+);(\d+)/.exec(before[from]?.words ?? "")
+  const printed = before.slice(from + 1).filter((step) => step.words.startsWith("Print "))
+  if (!at || printed.length === 0) return undefined
+  const letters = printed
+    .map((step) => (step.fullCode ?? step.code).replace(/[\x20-\x7e]\p{M}+|[^\x20-\x7e]/gu, ""))
+    .join("").length
+  return `ESC [ ${at[1]};${Number(at[2]) + width + letters} R`
 }
 
 export function buildCardModel(input: BuildCardInput): CardModel {
@@ -5901,7 +5926,13 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     input.shortSubjectName,
   )
   return applyTopLine(
-    showRealReply(decorateStrips(showDecidingRead(model, input.featureId), input.featureId), input),
+    showRealReply(
+      decorateStrips(
+        showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+        input.featureId,
+      ),
+      input,
+    ),
     input.featureId,
     input.hasPicture === true,
   )
