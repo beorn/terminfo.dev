@@ -77,14 +77,13 @@ export interface CardReceivedRow {
   readonly code?: string
   readonly fullCode?: string
   /**
-   * The stored read a card shows beside its sentence: body face, clamped, with the full text in the hover title,
-   * because it is a sentence and not bytes. `code` stays for bytes and screen text (monospace).
+   * A stored read the card shows as a sentence, in the body face; `code` stays for bytes and screen text.
    */
   readonly value?: string
   /** Set ONLY for reply families when the terminal sent nothing back. */
   readonly codeMuted?: "nothing"
   readonly words: string
-  /** True when `words` only repeat the card's top line and the column has a strip or a picture to stand on. */
+  /** True when `words` repeat the top line and the column has a strip or a picture to stand on. */
   readonly repeatsTopLine?: boolean
   /** True when `words` is a verbatim parser/app log line (rendered monospace blue). */
   readonly isLog?: boolean
@@ -115,6 +114,8 @@ export interface CardVerdict {
 export interface CardModel {
   /** True for measured Supported/Unsupported cards (rendered with the Style 5 panel); false for Untestable/Derived/Differs/No result. */
   readonly measured: boolean
+  /** True when a DECRPM mode answer is the only stored proof of a reply card's result. */
+  readonly modeAnswerOnly?: boolean
   /** The sentence the card prints at the top: the test's own words where it has them, otherwise the verdict. */
   readonly topLine?: string
   /** The run's own report that the command was unknown: a library's unhandled state, a mux's no-pass, or its log. */
@@ -595,12 +596,10 @@ function isDa1Reply(raw: string): boolean {
   return /^\x1b\[\?[0-9;]+c$/.test(raw)
 }
 
-/** A cursor-position report: our own control question, never an answer to the test. */
 function isCursorPositionReply(raw: string): boolean {
   return /^\x1b\[\d+;\d+R$/.test(raw)
 }
 
-/** A stored cursor record as 1-based row and column; a harness record carries x / y and counts from 0. */
 function cursorRecordOf(rec: Record<string, unknown>): { row: number; column: number } | undefined {
   const at = (value: { row: number; col: number; x?: unknown; y?: unknown }) => {
     const zeroBased = typeof value.x === "number" || typeof value.y === "number" || value.row === 0 || value.col === 0
@@ -614,12 +613,10 @@ function cursorRecordOf(rec: Record<string, unknown>): { row: number; column: nu
   return undefined
 }
 
-/** The value a DECRPM-shaped reply stored (`CSI ? mode ; value $ y`), if the run kept one. */
 function storedModeValue(raw: string): string | undefined {
   return /\x1b\[\?\d+;([0-4])\$y/.exec(raw)?.[1]
 }
 
-/** The last cursor-position reply among our own control bytes, in 1-based row and column. */
 function cursorOfControlReply(raws: readonly string[]): { row: number; column: number } | undefined {
   let last: RegExpExecArray | undefined
   for (const raw of raws) {
@@ -3396,16 +3393,13 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
   return undefined
 }
 
-/** Each stored-fact pattern compiled once; first pattern that matches wins. */
 const KIND_PATTERNS: ReadonlyArray<{ readonly pattern: RegExp; readonly kind: "mode" | "arrival" | "environment" }> =
   KIND_ROWS.map(({ pattern, kind }) => ({ pattern: new RegExp(pattern), kind }))
 
-/** Which sentence family a test's card speaks: a mode question, an arrival, or an environment read. */
 function wordingKind(featureId: string): "mode" | "arrival" | "environment" | undefined {
   return KIND_PATTERNS.find(({ pattern }) => pattern.test(featureId))?.kind
 }
 
-/** The stored values a fact row reads, under the names the data file's rows use. */
 function storedFacts(model: CardModel): Readonly<Record<string, string | boolean | undefined>> {
   const received = model.received
   return {
@@ -3432,7 +3426,6 @@ function factHolds(facts: Readonly<Record<string, string | boolean | undefined>>
   })
 }
 
-/** The first stored-fact row that applies to this card, in the data file's order, or undefined. */
 function failingFact(
   model: CardModel,
   kind: "mode" | "arrival" | "environment" | undefined,
@@ -3457,7 +3450,6 @@ function failingFact(
   return undefined
 }
 
-/** True when a stored read is the harness's phrase for how it graded the card, not a value the subject stored. */
 function isHarnessLabel(words: string): boolean {
   const text = words.trim()
   return HARNESS_LABELS.some((label) =>
@@ -3465,10 +3457,6 @@ function isHarnessLabel(words: string): boolean {
   )
 }
 
-/**
- * Received with `words` as its sentence, for a card that passed. The stored read they replace moves to the strip when
- * the card has no bytes of its own there; a harness phrase stays out of both, and a log line keeps its own words.
- */
 function stripStoredRead(received: CardReceivedRow | undefined, words: string): CardReceivedRow | undefined {
   if (!received || received.isLog === true) return undefined
   const stored = received.words
@@ -3476,13 +3464,30 @@ function stripStoredRead(received: CardReceivedRow | undefined, words: string): 
   return { ...received, words, ...(readback ? { value: readback } : {}) }
 }
 
-/** True when two card lines say the same thing: case, spacing and a trailing full stop do not count. */
+function swapSubject(sentence: string, who: string): string {
+  return who === "The terminal" ? sentence : sentence.replace(/^The terminal /, `${who} `)
+}
+
+function modeAnswerSentence(value: string | undefined, noun: string): string | undefined {
+  const subject = noun === "this setting" ? "This setting" : "The mode"
+  return value === "1"
+    ? `${subject} is on.`
+    : value === "2"
+      ? `${subject} is off.`
+      : value === "3"
+        ? `${subject} is always on.`
+        : value === "4"
+          ? `${subject} is always off.`
+          : value === "0"
+            ? "It doesn’t know this mode."
+            : undefined
+}
+
 function sameLine(a: string, b: string): boolean {
   const flat = (text: string) => text.trim().replace(/\.+$/, "").replace(/\s+/g, " ").toLowerCase()
   return flat(a) === flat(b)
 }
 
-/** The words a card gives for a measured test: Expected, the answer line, and the top line for pass and fail. */
 function applyTestSentences(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const table = TEST_SENTENCES[featureId]
@@ -3516,9 +3521,12 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
   }
   if (tone === "ok") {
     if (!entry) return model
-    const yes = asked ? (entry.yes ?? `The terminal answered with ${entry.asked}.`) : entry.yes
+    const answer = withExpected.modeAnswerOnly
+      ? modeAnswerSentence(withExpected.received?.modeValue, modeNoun)
+      : undefined
+    const yes = answer ?? (asked ? (entry.yes ?? `The terminal answered with ${entry.asked}.`) : entry.yes)
     if (!yes) return withExpected
-    const text = who === "The terminal" ? yes : yes.replace(/^The terminal /, `${who} `)
+    const text = swapSubject(yes, who)
     const words = stripStoredRead(withExpected.received, text.replace(/\.+$/, ""))
     return { ...withExpected, ...(words ? { received: words } : {}), verdict: { tone, text }, closing: text }
   }
@@ -3529,7 +3537,7 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
   const sentence =
     fact?.words ??
     keypadPlain ??
-    entry?.no ??
+    (entry?.no === undefined ? undefined : swapSubject(entry.no, who)) ??
     (asked ? "It answered with something else" : entry ? model.received?.words : undefined)
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
@@ -3541,11 +3549,6 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
   }
 }
 
-/**
- * The top line the card prints. The sentence table's own line wins for every test it covers; otherwise a Supported
- * card whose test wrote its own sentence gives it, and an Unsupported card gives Received's sentence when a picture
- * or bytes show the rest. The card model decides here, so the component only prints `verdict.text`.
- */
 function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
   const { received, verdict } = model
   if (!verdict) return model
@@ -4120,6 +4123,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   let sawDecrqm = false
   let decrqmMode: string | undefined
   let replyModeValue: string | undefined
+  let modeAnswerOnly = false
 
   // Every command in send order, so a cursor move can be kept when the very next command is the one under test: the
   // effect of EL, ECH, DCH and friends depends on where the cursor stands (#38777).
@@ -4640,6 +4644,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
         .map((r) => storedModeValue(r.raw))
         .find((value) => value !== undefined) ??
       (typeof exchange?.decidingReply === "string" ? storedModeValue(exchange.decidingReply) : undefined)
+    modeAnswerOnly =
+      featureId !== "device.decrpm" &&
+      shownReplies.length > 0 &&
+      shownReplies.every((r) => storedModeValue(r.raw) !== undefined)
     if (decisiveRow && shownReplies.length === 0 && !hasEndMarkerProof) {
       received = { codeMuted: "nothing", words: "No reply" }
       readouts.push({ label: "Reply", text: "no reply", code: "", codeMuted: "nothing", mark: singleMark })
@@ -4882,6 +4890,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   const contextNote = codeTruncated ? "Long data is shortened with …; Details shows all of it." : undefined
   return {
     measured: true,
+    ...(modeAnswerOnly ? { modeAnswerOnly: true } : {}),
     unknownCommand,
     ...(isReplyFamily ? { replyFamily: true } : {}),
     steps: shownSteps,
