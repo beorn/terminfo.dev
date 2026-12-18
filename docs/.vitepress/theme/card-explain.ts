@@ -1786,7 +1786,7 @@ function untestableCauseExplanation(
     case "no-separate-icon-label":
       return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
     case "backend-api-only":
-      return "This is a library API call, not an escape sequence; running terminals are tested via RIS instead."
+      return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "no-decrqm-baseline":
@@ -3778,9 +3778,20 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
       (asked ? "It answered with something else" : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
+  // @dev/15 d96737a6 point 5: when the run stored only its own log line, the Actual row carries the test's sentence and
+  // the log line moves under the strip, so a reader gets the verdict first and the proof second.
+  const logToList =
+    model.received?.isLog === true && entry?.no !== undefined
+      ? [{ label: "Terminal's own log", text: model.received.words, code: "" }]
+      : []
   return {
     ...withExpected,
-    ...(model.received && model.received.isLog !== true ? { received: { ...model.received, words: plain } } : {}),
+    ...(model.received && model.received.isLog !== true
+      ? { received: { ...model.received, words: plain } }
+      : logToList.length > 0
+        ? { received: { words: plain } }
+        : {}),
+    ...(logToList.length > 0 ? { readouts: [...withExpected.readouts, ...logToList] } : {}),
     verdict: { tone, text: `${plain}.` },
     closing: `${plain}.`,
   }

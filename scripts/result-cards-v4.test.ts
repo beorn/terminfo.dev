@@ -1840,7 +1840,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json",
         "extensions.osc113-reset-pointer-fg",
       ).card
-      expect(logged.topLine).toBe("The terminal doesn’t know OSC 113")
+      // @dev/15 d96737a6 point 5: the reset-pointer cards keep the test's sentence and put the stored log line under it.
+      expect(logged.topLine).toBe("The original color isn’t back")
+      expect(logged.received?.words).toBe("The original color isn’t back")
+      expect(logged.readouts?.map((row) => row.text)).toEqual(["[PARSE ERROR] Unknown OSC escape code: 113"])
       const unknownMode = cardFor(
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",
