@@ -3965,20 +3965,6 @@ function sameLine(a: string, b: string): boolean {
   return flat(a) === flat(b)
 }
 
-/**
- * Cards whose closing line is the run's own narrative ("The text was drawn bold."): no page prints it, so the
- * Received row carries the Expected sentence in the present instead, and the closing line keeps its words.
- * Only these families are named; every other card keeps its own Received sentence.
- */
-const RECEIVED_SAYS_EXPECTED = new Set([
-  "sgr.bold",
-  "text.wide.emoji",
-  "text.wide.emoji-vs16",
-  "text.wide.emoji-zwj",
-  "text.wide.emoji-flags",
-  "unicode.grapheme-cursor",
-])
-
 function applyTestSentences(
   model: CardModel,
   featureId: string,
@@ -4000,7 +3986,7 @@ function applyTestSentences(
   const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
-  const modeExpected = app ? "The terminal answers that the mode is on" : `An answer that ${modeNoun} is on`
+  const modeExpected = `${who} answers that ${modeNoun} is on`
   const explicitExpected = entry && "expected" in entry ? entry.expected : undefined
   const expected = !entry
     ? undefined
@@ -4015,8 +4001,7 @@ function applyTestSentences(
             : asked && entry && "asked" in entry
               ? kind === "mode"
                 ? modeExpected
-                : (entry.expected ??
-                  (app ? `The terminal answers with ${entry.asked}` : `An answer with ${entry.asked}`))
+                : (entry.expected ?? `${who} answers with ${entry.asked}`)
               : "expected" in entry
                 ? entry.expected
                 : undefined
@@ -4051,7 +4036,8 @@ function applyTestSentences(
       known !== undefined && withExpected.expected
         ? { ...withExpected, expected: { ...withExpected.expected, words: known } }
         : withExpected
-    const present = RECEIVED_SAYS_EXPECTED.has(featureId) ? base.expected?.words : undefined
+    // Rule 18: a passed card's Actual is its Expected sentence; the closing line keeps its own words.
+    const present = base.expected?.words
     const stripped = stripStoredRead(base.received, (present ?? text).replace(/\.+$/, ""))
     const said = stripped && present ? { ...stripped, ownSentence: true } : stripped
     const received = said
@@ -4177,7 +4163,7 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
   const useReceived =
     Boolean(received?.words) &&
     received?.ownSentence === true &&
-    (!TEST_SENTENCES[featureId] || RECEIVED_SAYS_EXPECTED.has(featureId)) &&
+    (verdict.tone === "ok" || !TEST_SENTENCES[featureId]) &&
     (verdict.tone === "no"
       ? (hasPicture || Boolean(received?.code || received?.codeMuted)) && !/^[“"]/.test(received?.words ?? "")
       : true)
@@ -5850,6 +5836,7 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
   const { expected, received, steps } = model
   const result = steps.findLast((step) => step.result !== undefined)?.result
   if (!expected || !received || !result) return model
+  const end = received.code?.endsWith("ESC \\") ? "ESC \\" : "BEL"
   let read = -1
   let wanted = ""
   let got = ""
@@ -5872,7 +5859,7 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
     if (pops.length < 2) return model
     read = steps.findIndex((step, i) => i > pops[0]! && i < pops[1]! && step.words.includes("→ color rgb:"))
     wanted = expected.code ?? ""
-    got = `ESC ]10;${steps[read]?.words.replace(/.*→ color /, "")} BEL`
+    got = `ESC ]10;${steps[read]?.words.replace(/.*→ color /, "")} ${end}`
   }
   // A reset test whose color never changed has nothing to reset: the card shows that, and claims nothing about the reset.
   const unchanged = result === "fail" && /^OSC \d+ changes the queried color$/.test(criterion)
@@ -5884,8 +5871,8 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
     read = steps.findIndex((step, i) => i > set && step.words.includes("→ color rgb:"))
     if (!color || read < 0) return model
     const channels = color.slice(2).map((channel) => channel + channel)
-    wanted = `${color[1]}rgb:${channels.join("/")} BEL`
-    got = `${color[1]}${steps[read]!.words.replace(/.*→ color /, "")} BEL`
+    wanted = `${color[1]}rgb:${channels.join("/")} ${end}`
+    got = `${color[1]}${steps[read]!.words.replace(/.*→ color /, "")} ${end}`
   }
   if (read < 0) return model
   const { fullCode: _expectedFull, ...expectedRow } = expected

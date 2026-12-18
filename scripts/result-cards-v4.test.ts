@@ -138,7 +138,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     ])
     expect(model.expected).toEqual({
-      code: "ESC [ ?1003;… $ y",
+      code: "ESC [ ?1003;2 $ y",
       words: "The terminal answers the mode question",
     })
     expect(model.received).toEqual({
@@ -586,11 +586,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     expect(pasteModel.replyFamily).toBe(true)
     expect(pasteModel.expected).toEqual({
-      code: "ESC [ 200~ … ESC [ 201~",
+      code: pasteModel.received?.code,
+      fullCode: "ESC [ 200~ terminfo-paste-e6f64d7b-2756-44f2-82f9-f2fbabd1720d ESC [ 201~",
       words: "The paste arrives between its markers",
     })
     expect(pasteModel.received?.code).toMatch(/^ESC \[ 200~ terminfo.*… ESC \[ 201~$/)
-    expect(pasteModel.received?.words).toBe("The paste arrived between the markers")
+    expect(pasteModel.received?.words).toBe("The paste arrives between its markers")
     expect(pasteModel.steps.some((s) => s.setup && s.words.includes("off right now"))).toBe(true)
     expect(
       validateMeasuredCard(pasteModel, "input-paste", {
@@ -1345,12 +1346,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
   // #38818. A width probe is decided by a move, not a fixed cell: xterm 411 fails VS16 and the ZWJ grapheme sample.
   // Expected used to print the reply format ESC [ <row>;<col> R with "Expected cursor position".
-  it("#38818: a relative cursor check prints the deciding move as Expected, not the reply format", () => {
+  it("#38818: a relative cursor check prints the place the deciding move leads to as Expected", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     for (const featureId of ["text.wide.emoji-vs16", "unicode.grapheme-cursor"]) {
       const { card } = cardFor(XTERM, featureId)
       expect(card.expected).toEqual({
-        code: "ESC [ row;col+2 R",
+        code: "ESC [ 1;4 R",
         words: "The emoji is two columns wide",
       })
       expect(JSON.stringify(card.expected)).not.toContain("<row>")
@@ -1457,7 +1458,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
     expect(tab.stepsNote).toBeUndefined()
     const fill = cardFor(LIB, "editing.decfra", "lib").card.steps.at(-1)
-    expect(fill?.words).toBe("Fill rows 1–3, cols 1–5 with “X” (DECFRA)")
+    expect(fill?.words).toBe("Fill rows 1–3, columns 1–5 with “X” (DECFRA)")
     for (const card of [combining.card, tab]) expect(JSON.stringify(card.steps)).not.toContain("not recorded")
   })
 

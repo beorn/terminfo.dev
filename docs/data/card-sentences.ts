@@ -36,7 +36,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.xtwinops-20": { asked: "the icon label" },
   "device.xtwinops-21": {
     asked: "the window title",
-    expected: "An answer with our window title",
+    expected: "The terminal answers with our window title",
     no: "The answer isn’t our window title",
   },
   "device.xtgetxres": {
@@ -47,7 +47,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.xtreportcolors": { asked: "the color stack" },
   "editing.decrqcra": {
     asked: "the checksum",
-    expected: "An answer with the right checksum",
+    expected: "The terminal answers with the right checksum",
     no: "The checksum isn’t right",
   },
   "extensions.osc5-special-color": {
@@ -104,7 +104,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {
     asked: "the image’s size",
-    expected: "An answer with the image’s size",
+    expected: "The terminal answers with the image’s size",
     no: "The answer isn’t the image’s size",
   },
   "editing.deccara": {
@@ -248,18 +248,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "modes.color-scheme-reporting": {
-    sides: {
-      app: {
-        expected: "The terminal knows color scheme reporting (mode 2031)",
-        yes: "The terminal answered that it knows color scheme reporting.",
-        no: "The terminal doesn’t know color scheme reporting (mode 2031)",
-      },
-      lib: {
-        expected: "An answer that names the mode as set",
-        yes: "The terminal answered that the mode is set.",
-        no: "The mode isn’t set",
-      },
-    },
+    expected: "The terminal knows color scheme reporting (mode 2031)",
+    yes: "The terminal answered that it knows color scheme reporting.",
+    no: "The terminal doesn’t know color scheme reporting (mode 2031)",
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
   "extensions.osc720-scroll-up": {
@@ -513,18 +504,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The key doesn’t send its own code",
   },
   "modes.synchronized-output": {
-    sides: {
-      app: {
-        expected: "The terminal knows synchronized output (mode 2026)",
-        yes: "The terminal answered that it knows synchronized output.",
-        no: "The terminal doesn’t know synchronized output (mode 2026)",
-      },
-      lib: {
-        expected: "An answer that names the mode as set",
-        yes: "The terminal answered that the mode is set.",
-        no: "The mode isn’t set",
-      },
-    },
+    expected: "The terminal knows synchronized output (mode 2026)",
+    yes: "The terminal answered that it knows synchronized output.",
+    no: "The terminal doesn’t know synchronized output (mode 2026)",
   },
   "sgr.underline-color-reset": {
     expected: "The line has its default color again",
@@ -891,7 +873,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "cursor.position-report": { asked: "the cursor position", yes: "The terminal answered with the position." },
   "device.primary-da": { asked: "the terminal’s options", yes: "The terminal answered with its options." },
   "device.status-report": {
-    expected: "An answer that the terminal is ready",
+    expected: "The terminal answers that it’s ready",
     yes: "The terminal answered that it is ready.",
   },
   "editing.delete-chars": {
@@ -1159,8 +1141,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "silent",
     facts: [{ path: "silent", equals: true }],
-    sentence: "{who} didn’t answer",
-    sentenceApp: "{who} doesn’t answer",
+    sentence: "{who} doesn’t answer",
   },
   {
     id: "nothing-arrived",
@@ -1171,8 +1152,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "no-reply",
     facts: [{ path: "codeMuted", equals: "nothing" }],
-    sentence: "{who} didn’t answer",
-    sentenceApp: "{who} doesn’t answer",
+    sentence: "{who} doesn’t answer",
   },
   {
     id: "mode-unknown",
