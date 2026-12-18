@@ -3733,10 +3733,13 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
             : "expected" in entry
               ? entry.expected
               : undefined
+  // Rule 18: the subject is the same on both sides, so a library card's Expected says "The library" where its Actual
+  // does (@dev/15 257217b2).
+  const expectedText = expected === undefined ? undefined : swapSubject(expected, who)
   const withExpected: CardModel =
-    !model.expected || !expected || model.expected.words === expected
+    !model.expected || !expectedText || model.expected.words === expectedText
       ? model
-      : { ...model, expected: { ...model.expected, words: expected } }
+      : { ...model, expected: { ...model.expected, words: expectedText } }
   if (tone === "ok" && subjectKind === "lib" && model.received?.ownSentence === true) {
     const stored = stripStoredRead(model.received, model.verdict.text.replace(/\.+$/, ""))
     return stored ? { ...withExpected, received: stored } : withExpected
