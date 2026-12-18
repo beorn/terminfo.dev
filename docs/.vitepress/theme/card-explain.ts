@@ -5727,6 +5727,138 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   }
 }
 
+/** Replies that passed the same test, each from the terminal named with it, for tests that accept more than one value. */
+const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: string]>> = {
+  "device.primary-da": ["ESC [ ?62;52; c", "Kitty"],
+  "device.secondary-da": ["ESC [ >1;4000;49 c", "Kitty"],
+  "device.tertiary-da": ["ESC P!|00000000 ESC \\", "WezTerm"],
+  "device.xtgettcap": ["ESC P1+r544e=787465726d2d6b69747479 ESC \\", "Kitty"],
+  "device.xtgetxres": ["ESC P1+R7465726d4e616d65=767465726d ESC \\", "vterm"],
+  "device.xtreportcolors": ["ESC [ ?0;0 # Q", "Kitty"],
+  "device.xtversion": ["ESC P>|kitty(0.49.2) ESC \\", "Kitty"],
+  "device.xtwinops-14": ["ESC [ 4;600;793 t", "Kitty"],
+  "device.xtwinops-16": ["ESC [ 6;25;13 t", "Kitty"],
+  "device.xtwinops-18": ["ESC [ 8;24;61 t", "Kitty"],
+  "cursor.reverse-wrap": ["ESC [ 1;61 R", "Kitty"],
+  "device.decrqss": ["ESC P 1 $ r m ESC \\", "Kitty"],
+  "extensions.osc104-reset-palette": ["ESC ]4;0;rgb:0000/0000/0000 ESC \\", "Kitty"],
+  "extensions.osc110-reset-fg": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
+  "extensions.osc112-reset-cursor": ["ESC ]12;rgb:cccc/cccc/cccc ESC \\", "Kitty"],
+  "extensions.osc113-reset-pointer-fg": ["ESC ]13;rgb:0000/0000/0000 BEL", "xterm"],
+  "extensions.osc114-reset-pointer-bg": ["ESC ]14;rgb:ffff/ffff/ffff BEL", "xterm"],
+  "editing.decrqcra": ["ESC P1!~0150 ESC \\", "WezTerm"],
+  "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities= ESC \\", "vterm"],
+  "extensions.osc1337-cellsize": ["ESC ]1337;ReportCellSize=20.0;10.0 ESC \\", "WezTerm"],
+  "extensions.osc22-pointer": ["ESC ]22;pointer ESC \\", "Kitty"],
+  "extensions.osc10-fg-color": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
+  "extensions.osc11-bg-color": ["ESC ]11;rgb:0000/0000/0000 ESC \\", "Kitty"],
+  "extensions.osc12-cursor-color": ["ESC ]12;rgb:cccc/cccc/cccc ESC \\", "Kitty"],
+  "extensions.osc17-highlight-bg": ["ESC ]17;rgb:ffff/fafa/cdcd ESC \\", "Kitty"],
+  "extensions.osc19-highlight-fg": ["ESC ]19;rgb:0000/0000/0000 ESC \\", "Kitty"],
+  "extensions.osc21-kitty-color": ["ESC ]21;foreground=rgb:dd/dd/dd ESC \\", "Kitty"],
+  "extensions.osc4-palette": ["ESC ]4;0;rgb:0000/0000/0000 ESC \\", "Kitty"],
+  "extensions.osc5-special-color": ["ESC ]5;0;rgb:0000/0000/0000 ESC \\", "vterm"],
+  "extensions.osc701-locale": ["ESC ]701;en_US.UTF-8 ESC \\", "vterm"],
+  "extensions.osc702-version": ["ESC ]702;vterm.js;vterm;0;2 ESC \\", "vterm"],
+  "extensions.osc7770-font-size": ["ESC ]7770;12 ESC \\", "vterm"],
+  "extensions.osc7777-font-window-size": ["ESC ]7777;12 ESC \\", "vterm"],
+  "extensions.sixel-da1": ["ESC [ ?65;4;6;18;22 c", "WezTerm"],
+  "input.button-event-mouse": ["ESC [<32;35;11M", "Kitty"],
+  "input.kitty-click-events": ["ESC [<0;31;11M", "Kitty"],
+  "input.pixel-mouse": ["ESC [<0;397;300M", "Kitty"],
+  "input.urxvt-mouse": ["ESC [ 32;31;13 M", "Kitty"],
+  "input.x10-mouse": ["ESC [ M ?+", "Ghostty"],
+  "input.xtest-click": ["ESC [<0;31;13M", "Kitty"],
+  "input.xtest-wheel": ["ESC [<64;31;13M", "Kitty"],
+  "modes.mouse-all": ["ESC [<35;30;11M", "Kitty"],
+  "modes.mouse-sgr": ["ESC [<0;31;11M", "Kitty"],
+  "modes.mouse-tracking": ["ESC [<0;31;11M", "Kitty"],
+}
+/** The one right reply of a test, or its start and what follows in words. */
+const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: string]>> = {
+  "cursor.shape": ["ESC P 1 $ r 6   q ESC \\"],
+  "device.decrpm": ["ESC [ ?7;1 $ y"],
+  "extensions.clipboard-paste": ["ESC [ 200~", "then the pasted text and ESC [ 201~"],
+  "extensions.kitty-graphics": ["ESC _Gi=31;OK ESC \\"],
+  "extensions.kitty-graphics.display": ["ESC _Gi=1;OK ESC \\"],
+  "extensions.kitty-graphics.transmit": ["ESC _Gi=1;OK ESC \\"],
+  "extensions.kitty-keyboard": ["ESC [ ?1 u"],
+  "extensions.osc52-clipboard": ["ESC ]52;c;", "then our test text in base64"],
+  "extensions.osc52-read": ["ESC ]52;c;", "then our test text in base64"],
+  "extensions.osc7501-query": ["ESC ]7501;?", "then the states it knows"],
+  "extensions.osc776-cell-size": ["ESC ]776;", "then the cell’s width and height"],
+  "extensions.osc99-kitty-notify": ["ESC ]99;", "then what its notifications can do"],
+  "extensions.sixel-geometry-report": ["ESC [ ?2;0;", "then the largest width and height"],
+  "input.csi-u": ["ESC [ 105;5 u"],
+  "input.modify-other-keys": ["ESC [ 27;5;105 ~"],
+  "input.modify-other-keys-3": ["ESC [ 27;1;105 ~"],
+  "modes.bracketed-paste": ["ESC [ 200~", "then the pasted text and ESC [ 201~"],
+  "modes.utf8-mouse-1005": ["ESC [ M", "then button, column and row as UTF-8"],
+  "unicode.wrap-boundary": ["ESC [ 2;3 R"],
+}
+const OPEN_REPLY = /…|<[a-z0-9]+>|row;col/
+
+/**
+ * The Expected strip of a test that accepts more than one value: a passed card shows the reply that passed, any other
+ * card a reply that passed elsewhere, named as an example.
+ */
+function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
+  const { expected, received } = model
+  const open = expected?.fullCode ?? expected?.code ?? ""
+  if (!expected || !OPEN_REPLY.test(open)) return model
+  const { differs: _differs, fullCode: _fullCode, ...plain } = expected
+  const start = open.split(/…|<[a-z0-9]+>|row;col/)[0]!.replace(/\s+/g, "")
+  if (input.status === "supported" && received?.code && received.code.replace(/\s+/g, "").startsWith(start)) {
+    const { code, fullCode } = received
+    return { ...model, expected: { ...plain, code, ...(fullCode ? { fullCode } : {}) } }
+  }
+  const right = /row;col\+(\d+)/.exec(open)?.[1]
+  const from = right && lastMove(model.steps)
+  if (from) return { ...model, expected: { ...plain, code: `ESC [ ${from[0]};${from[1] + Number(right)} R` } }
+  const color = /^(ESC \]\d+;(?:\d+;)?rgb:)…/.exec(open)?.[1]
+  const saved = /rgb:(\w\w)\/(\w\w)\/(\w\w) is restored/.exec(input.exchange?.assertions?.[0]?.expected ?? "")
+  if (color && saved) {
+    const channels = saved.slice(1).map((channel) => channel + channel)
+    return { ...model, expected: { ...plain, code: `${color}${channels.join("/")} BEL` } }
+  }
+  const exact = RIGHT_REPLIES[input.featureId]
+  if (exact) return { ...model, expected: { ...plain, code: exact[0], ...(exact[1] ? { codeNote: exact[1] } : {}) } }
+  const example = PASSING_REPLIES[input.featureId]
+  if (!example || !example[0].replace(/\s+/g, "").startsWith(start.slice(0, 4))) return model
+  return { ...model, expected: { ...plain, code: example[0], codeNote: `For example, from ${example[1]}` } }
+}
+
+/** The width test reads the size three times; the read after the switch to 132 columns decides it. */
+function showWidthSwitch(model: CardModel, featureId: string): CardModel {
+  if (featureId !== "modes.deccolm" || !model.expected || !model.received) return model
+  const set = model.steps.findIndex((step) => step.words === "Turn on 132-column mode")
+  const read = set < 0 ? -1 : model.steps.findIndex((step, i) => i > set && / → grid \d+×\d+$/.test(step.words))
+  const size = /grid (\d+)×(\d+)$/.exec(model.steps[read]?.words ?? "")
+  const result = model.steps.findLast((step) => step.result !== undefined)?.result
+  if (!size || !result || (result === "supported") !== (size[2] === "132")) return model
+  const { fullCode: _expectedFull, ...expected } = model.expected
+  const { fullCode: _receivedFull, ...received } = model.received
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => {
+      const { result: _result, ...plain } = step
+      return i === read ? { ...plain, words: plain.words.replace(/ → .*/, ""), result } : plain
+    }),
+    expected: { ...expected, code: `ESC [ 8;${size[1]};132 t` },
+    received: { ...received, code: `ESC [ 8;${size[1]};${size[2]} t` },
+  }
+}
+
+/** Where the last cursor move before the judged step put the cursor. */
+function lastMove(steps: readonly CardStepRow[]): readonly [number, number] | undefined {
+  const judged = steps.findIndex((step) => step.result !== undefined)
+  for (const step of steps.slice(0, judged < 0 ? undefined : judged).toReversed()) {
+    const at = /(?:^Move to |” at )(\d+);(\d+)/.exec(step.words)
+    if (at) return [Number(at[1]), Number(at[2])]
+  }
+  return undefined
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const model = applyTestSentences(
     buildCardModelInner(input),
@@ -5734,7 +5866,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     input.subjectKind,
     input.shortSubjectName,
   )
-  return applyTopLine(decorateStrips(model, input.featureId), input.featureId, input.hasPicture === true)
+  return applyTopLine(
+    showRealReply(decorateStrips(showWidthSwitch(model, input.featureId), input.featureId), input),
+    input.featureId,
+    input.hasPicture === true,
+  )
 }
 
 /**
