@@ -2226,6 +2226,47 @@ describe("measured soon and the bar tooltip (rules 16, 17)", () => {
   })
 })
 
+describe("the step that decides a result shows the command it sent", () => {
+  const copy = "ESC [ 1;1;2;5;1;5;10 $ v"
+  it("a long command stands whole on its own line when it decides, and is left out of a step that prepares", async () => {
+    const { cardStepCode } = await import("../docs/.vitepress/theme/card-explain.ts")
+    const step = { num: 1, words: "", code: "ESC [ 1;1;2;5…", fullCode: copy }
+    expect(cardStepCode({ ...step, result: "fail" })).toEqual({ code: copy, ownLine: true, whole: true })
+    expect(cardStepCode(step)).toEqual({ code: "", whole: false })
+    expect(cardStepCode({ num: 1, words: "", code: "ESC [ 1 m" })).toEqual({ code: "ESC [ 1 m", whole: true })
+  })
+
+  it("a picture shows its start and its size in words", async () => {
+    const { cardStepCode } = await import("../docs/.vitepress/theme/card-explain.ts")
+    const shown = (code: string) => cardStepCode({ num: 1, words: "", code: "…", fullCode: code, result: "pass" })
+    expect(shown(`ESC P0;1;0q${"~".repeat(1204)} ESC \\`)).toMatchObject({
+      code: "ESC P0;1;0q",
+      size: "1,204 bytes of image data",
+    })
+    expect(shown(`ESC ]1337;File=inline=1:${"iVBO".repeat(50)} BEL`)).toMatchObject({
+      code: "ESC ]1337;File=inline=1:",
+      size: "200 bytes of image data",
+    })
+    expect(shown(`ESC ]7501;state=working:msg=${"eHh4".repeat(50)} ESC \\`)).toMatchObject({
+      code: "ESC ]7501;state=working:msg=",
+      size: "200 bytes of data",
+    })
+  })
+
+  it("a copied rectangle names what is copied and where to", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "editing.deccra",
+      featureName: "DECCRA (copy rectangle)",
+      assertionType: "screen_cells",
+      exchange: { events: [{ kind: "write", sequence: "\x1b[1;1;2;5;1;5;10$v" }] as never },
+    })
+    const judged = model.steps.find((step) => step.result === "fail")
+    expect(judged?.words).toContain("Copy rows 1–2, columns 1–5 to row 5, column 10")
+    expect(judged?.fullCode ?? judged?.code).toBe(copy)
+  })
+})
+
 describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39484)", () => {
   it("builds a composite card naming both OSC 52 write and OSC 52 read on Supported and Unsupported cells", () => {
     const unsupported = buildCardModel({

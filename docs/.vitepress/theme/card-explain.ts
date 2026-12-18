@@ -53,6 +53,35 @@ export interface CardStepRow {
   readonly words: string
 }
 
+/** A command this short stands beside its words; a longer one takes its own line. */
+const CARD_CODE_CHARS = 22
+/** Beyond this a command is data (a picture, a long message): the card shows its start and the data's size. */
+const CARD_DATA_CHARS = 140
+
+/**
+ * The command a step shows on the card. The step that decides the result always shows its whole command, on its own
+ * line when it is long; only data too long to read is cut, and then its size says so. A step that only prepares
+ * shows a command that fits beside its words. Technical details holds whatever is not shown whole.
+ */
+export function cardStepCode(step: CardStepRow): { code: string; ownLine?: true; size?: string; whole: boolean } {
+  if (step.codeMuted || step.code === "") return { code: "", whole: false }
+  const full = step.fullCode ?? step.code
+  if (full.length <= CARD_CODE_CHARS) return { code: full, whole: true }
+  if (step.result === undefined) return { code: "", whole: false }
+  if (full.length <= CARD_DATA_CHARS) return { code: full, ownLine: true, whole: true }
+  const body = full.replace(/ (?:ESC \\|BEL|ST)$/, "")
+  const sixel = /^ESC P[0-9;]*q/.exec(body)?.[0]
+  const file = /^ESC \]1337;File=[^:]*:/.exec(body)?.[0]
+  const start = sixel ?? file ?? body.slice(0, Math.max(0, body.search(/[^;:=,\s]{40}/)) || 40)
+  const bytes = (body.length - start.length).toLocaleString("en-US")
+  return {
+    code: start,
+    ownLine: true,
+    size: `${bytes} bytes of ${sixel || file ? "image data" : "data"}`,
+    whole: false,
+  }
+}
+
 export interface CardReadoutRow {
   readonly label: string
   readonly text: string
@@ -838,6 +867,7 @@ export function explainSentCommand(
     const fillCode = op === "x" ? Number(params.shift()) : undefined
     const fillChar = fillCode && fillCode >= 0x20 && fillCode < 0x7f ? ` with “${String.fromCharCode(fillCode)}”` : ""
     const [pt, pl, pb, pr, ...rest] = params
+    const [, toRow, toColumn] = rest
     const rectDesc = pt && pl && pb && pr ? `rows ${pt}–${pb}, cols ${pl}–${pr}` : "rectangle"
     if (op === "r" || op === "t") {
       const rectAttrNames: Record<string, string> = {
@@ -867,7 +897,10 @@ export function explainSentCommand(
       return { words: `Set ${attrText} in ${rectDesc} (DECCARA)`, fallback: false }
     }
     const names: Record<string, string> = {
-      v: "Copy rectangular area (DECCRA)",
+      v:
+        pt && pl && pb && pr && toRow && toColumn
+          ? `Copy rows ${pt}–${pb}, columns ${pl}–${pr} to row ${toRow}, column ${toColumn} (DECCRA)`
+          : "Copy rectangular area (DECCRA)",
       x: `Fill ${rectDesc}${fillChar} (DECFRA)`,
       z: `Erase ${rectDesc} (DECERA)`,
       "{": `Selectively erase ${rectDesc} (DECSERA)`,
@@ -5126,9 +5159,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       words: "Read the clipboard",
     })
   } else if (featureId === "extensions.osc7-cwd" && shownSteps.length === 0) {
+    const sent = exchange?.events?.find((event) => event.sequence?.startsWith("\x1b]7;file:"))?.sequence
     shownSteps.push({
       num: 1,
-      code: "",
+      ...(sent ? trimCode(formatControlBytes(sent)) : { code: "", codeMuted: "not recorded" as const }),
       words: "Send working folder (OSC 7) and read app state",
     })
   } else if (shownSteps.length === 0 && declaredSequence) {

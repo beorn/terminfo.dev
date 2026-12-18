@@ -20,6 +20,7 @@ import {
   buildCardModel,
   expectedVisualSpecimen,
   type CardModel,
+  cardStepCode,
   type CardStepRow,
   shortTerminalName,
   vendorExtensionOrigin,
@@ -403,10 +404,7 @@ const pieces = (row: { code?: string; differs?: readonly [number, number] }) => 
   const [from, to] = row.differs ?? [code.length, code.length]
   return [code.slice(0, from), code.slice(from, to), code.slice(to)]
 }
-const CARD_CODE_CHARS = 22
-const shortCode = (step: CardStepRow) =>
-  step.fullCode || step.codeMuted || step.code.length > CARD_CODE_CHARS ? "" : step.code
-const longCodes = computed(() => cardModel.value.steps.filter((step) => step.code !== "" && shortCode(step) === ""))
+const longCodes = computed(() => cardModel.value.steps.filter((step) => step.code !== "" && !cardStepCode(step).whole))
 const expectedZoom = computed(() =>
   Boolean(expectedCapture.value && (captures.value?.observed || captures.value?.full)),
 )
@@ -933,7 +931,10 @@ onBeforeUnmount(() => {
             >
             <span v-else class="rc-run-mark">{{ step.num }}</span>
             <span class="rc-run-w">{{ keepCodes(withoutCode(step.words)) }}</span>
-            <code v-if="shortCode(step)">{{ shortCode(step) }}</code>
+            <code v-if="cardStepCode(step).code" :class="{ 'rc-run-long': cardStepCode(step).ownLine }"
+              >{{ cardStepCode(step).code
+              }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
+            >
             <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
           </template>
           <template v-if="hasFrame && !fold && step === judgedStep">

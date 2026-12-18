@@ -1208,6 +1208,17 @@
   color: var(--vp-c-text-2);
   white-space: nowrap;
 }
+.rc-card--inline .rc-run-st > code.rc-run-long,
+.vp-doc .rc-card--inline .rc-run-st > code.rc-run-long {
+  grid-column: 2 / -1;
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rc-card--inline .rc-run-size {
+  font-family: var(--vp-font-family-base);
+  font-size: 13px;
+}
 .rc-card--inline .rc-run-note {
   grid-column: 2 / -1;
   font-size: 13px;

@@ -34,7 +34,7 @@ import { composeWorkingView, siteWorkingRun, type LoadedWorkingRun } from "../do
 import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-results.ts"
 import { storedCounts } from "../docs/data/release-scope.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
-import { buildCardModel, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
+import { buildCardModel, cardStepCode, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
 
@@ -440,6 +440,13 @@ export async function generateApi(
   const noMarkAtAll: string[] = []
   const noMarkKinds = new Map<string, number>()
   const untestableHeld: string[] = []
+  // Rule 4: the step that decides a result shows its command. Counted apart: data too long to read (its start and
+  // size stand there), a run that recorded no command, and a step that sends none (a key press, a value at launch).
+  let judgedSteps = 0
+  let judgedCut = 0
+  let judgedNotRecorded = 0
+  const judgedHidden = new Map<string, number>()
+  const judgedNoCommand = new Map<string, number>()
   const GENERIC_UNTESTABLE =
     /^(?:This terminal could not be tested for this feature, so nothing was sent\.|On this terminal, that cannot show whether the feature works\.)$/
   const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
@@ -496,6 +503,15 @@ export async function generateApi(
         captures: cell.captures,
       })
       validatedMeasuredCards++
+      for (const step of model.steps) {
+        if (step.result === undefined) continue
+        judgedSteps++
+        const shown = cardStepCode(step)
+        if (step.codeMuted) judgedNotRecorded++
+        else if (step.code === "") judgedNoCommand.set(featureId, (judgedNoCommand.get(featureId) ?? 0) + 1)
+        else if (shown.size) judgedCut++
+        else if (!shown.whole) judgedHidden.set(featureId, (judgedHidden.get(featureId) ?? 0) + 1)
+      }
       // Rule 2: the build prints how many stepped cards show no ✓ or ✕.
       if (model.steps.length > 0) {
         steppedCards++
@@ -586,6 +602,13 @@ export async function generateApi(
         .map(([k, n]) => `${k} ${String(n)}`)
         .join(", ")})` +
       ` e.g. ${noMarkAtAll.slice(0, 6).join(", ")}`,
+  )
+  const total = (counts: Map<string, number>) => [...counts.values()].reduce((sum, count) => sum + count, 0)
+  console.log(
+    `  Deciding steps that hide the command they sent: ${String(total(judgedHidden))} of ${String(judgedSteps)}` +
+      (judgedHidden.size > 0 ? ` — ${[...judgedHidden.keys()].join(", ")}` : "") +
+      `; long data shown as its start and size: ${String(judgedCut)}; run recorded no command: ${String(judgedNotRecorded)}; ` +
+      `no command to send: ${String(total(judgedNoCommand))} (${[...judgedNoCommand.keys()].sort().join(", ")})`,
   )
   console.log(
     `  Supported cards whose run stored only a mode reply: ${String(modeOnlyCards)}, stating an effect: ${String(modeOnlyClaims.length)}`,
