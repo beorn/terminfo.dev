@@ -945,12 +945,15 @@ onBeforeUnmount(() => {
               >{{ step.result === "pass" ? "✓" : "✕" }}</span
             >
             <span v-else class="rc-run-mark">{{ step.num }}</span>
-            <span class="rc-run-w">{{ keepCodes(withoutCode(step.words)) }}</span>
+            <span class="rc-run-w">{{ keepCodes(withoutCode(step.words.split(" → ")[0]!)) }}</span>
             <code v-if="cardStepCode(step).code" :class="{ 'rc-run-long': cardStepCode(step).ownLine }"
               >{{ cardStepCode(step).code
               }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
             >
             <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
+            <span v-else-if="step.words.includes(' → ')" class="rc-run-note">{{
+              `Answer: ${step.words.split(" → ").slice(1).join(", ")}`
+            }}</span>
             <span v-else-if="step === judgedStep && answered" class="rc-run-note">{{ answered }}</span>
           </template>
           <template v-if="hasFrame && !fold && step === judgedStep">

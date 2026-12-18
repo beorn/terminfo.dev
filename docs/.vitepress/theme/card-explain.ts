@@ -82,9 +82,46 @@ export function cardStepCode(step: CardStepRow): { code: string; ownLine?: true;
   }
 }
 
+const DYNAMIC_COLORS: Readonly<Record<string, string>> = {
+  "10": "text color",
+  "11": "background color",
+  "12": "cursor color",
+  "13": "mouse pointer’s text color",
+  "14": "mouse pointer’s background color",
+  "15": "Tektronix text color",
+  "16": "Tektronix background color",
+  "17": "highlight background color",
+  "18": "Tektronix cursor color",
+  "19": "highlight text color",
+}
+const SHELL_MARKS: Readonly<Record<string, string>> = {
+  A: "Mark the start of the prompt",
+  B: "Mark the end of the prompt",
+  C: "Mark the start of the output",
+  D: "Mark the end of the command",
+  E: "Send the command line",
+  P: "Set a shell property",
+}
+const ITERM2_NAMES: readonly (readonly [string, string])[] = [
+  ["Capabilities", "Ask what the terminal can do"],
+  ["ReportCellSize", "Ask for the cell size"],
+  ["File=", "Send a small test image"],
+  ["SetUserVar=", "Set a user variable"],
+]
+const GRAPHICS_ACTIONS: Readonly<Record<string, string>> = {
+  q: "Ask whether the terminal takes images",
+  t: "Send a small test image",
+  T: "Send and show a small test image",
+  p: "Show the image",
+  d: "Delete the image",
+  f: "Send the next picture of the animation",
+  a: "Control the animation",
+  more: "Send the rest of the image",
+}
+
 /** Names of OSC commands; where one command both asks and sets, the question comes first. */
 const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = {
-  "66": "Draw text at another size",
+  "66": "Print text at another size",
   "88": "Send a silent command (OSC 88)",
   "666": "Set a terminal property (OSC 666)",
   "701": ["Ask for the language setting (OSC 701)", "Set the language (OSC 701)"],
@@ -121,10 +158,12 @@ function markWhereSeen(steps: readonly CardStepRow[], featureId: string): CardSt
   const { result, ...unmarked } = steps[at]!
   const action = UNSENT_ACTION[featureId]
   if (action && !steps.some((step) => step.words.endsWith(", injected by the OS"))) {
-    const after = steps.findLastIndex((step) => action.after.test(step.fullCode ?? step.code) && step.note === undefined)
+    const after = steps.findLastIndex(
+      (step) => action.after.test(step.fullCode ?? step.code) && step.note === undefined,
+    )
     if (after < 0) return [...steps]
     const rows = steps.map((step, index) => (index === at ? unmarked : step))
-    const drawn = steps[after + 1]?.words === "Draw text" ? 1 : 0
+    const drawn = steps[after + 1]?.words === "Print text" ? 1 : 0
     rows.splice(after + 1 + drawn, 0, { num: 0, code: "", underTest: true, words: action.words, result: result! })
     return rows.map((step, index) => ({ ...step, num: index + 1 }))
   }
@@ -795,7 +834,7 @@ export function explainSentCommand(
   isText: boolean,
   hasCaptures = false,
 ): { words: string; fallback: boolean } {
-  if (isText) return { words: "Draw text", fallback: false }
+  if (isText) return { words: "Print text", fallback: false }
   if (raw === "\x1b7") return { words: "Save the cursor", fallback: false }
   if (raw === "\x1b8") return { words: "Restore", fallback: false }
   if (raw === "\x1bc") return { words: "Full terminal reset", fallback: false }
@@ -836,11 +875,11 @@ export function explainSentCommand(
     return { words: sm[1] === "4" ? `${verb} insert mode` : `${verb} mode ${sm[1]}`, fallback: false }
   }
 
-  if (isDa1Fence(raw)) return { words: "Ask terminal ID", fallback: false }
-  if (/^\x1b\[>0?c$/.test(raw)) return { words: "Ask secondary terminal ID", fallback: false }
-  if (/^\x1b\[>0?q$/.test(raw)) return { words: "Ask terminal name and version", fallback: false }
+  if (isDa1Fence(raw)) return { words: "Ask for the terminal ID", fallback: false }
+  if (/^\x1b\[>0?c$/.test(raw)) return { words: "Ask for the secondary terminal ID", fallback: false }
+  if (/^\x1b\[>0?q$/.test(raw)) return { words: "Ask for the terminal’s name and version", fallback: false }
   if (raw === "\x1b[6n") return { words: "Ask where the cursor is", fallback: false }
-  if (raw === "\x1b[5n") return { words: "Ask if terminal is ready", fallback: false }
+  if (raw === "\x1b[5n") return { words: "Ask if the terminal is ready", fallback: false }
   if (raw === "\x1b[?996n") return { words: "Ask light or dark theme", fallback: false }
   if (raw === "\x1b[s") return { words: "Save the cursor", fallback: false }
   if (raw === "\x1b[u") return { words: "Restore", fallback: false }
@@ -892,10 +931,10 @@ export function explainSentCommand(
   if (raw === "\x1b[3J") return { words: "Clear scrollback", fallback: false }
   if (/^\x1b\[[012]?K$/.test(raw)) return { words: "Clear line", fallback: false }
 
-  if (/^\x1b\[\?2;1;0S$/.test(raw)) return { words: "Ask Sixel pixel geometry", fallback: false }
+  if (/^\x1b\[\?2;1;0S$/.test(raw)) return { words: "Ask how large a Sixel image may be", fallback: false }
   if (/^\x1b\[#P$/.test(raw)) return { words: "Push palette onto stack", fallback: false }
   if (/^\x1b\[#Q$/.test(raw)) return { words: "Pop palette from stack", fallback: false }
-  if (/^\x1b\[#R$/.test(raw)) return { words: "Ask palette stack status", fallback: false }
+  if (/^\x1b\[#R$/.test(raw)) return { words: "Ask how many palettes are saved", fallback: false }
   if (/^\x1b\[#\{$/.test(raw)) return { words: "Push text attributes", fallback: false }
   if (/^\x1b\[#\}$/.test(raw)) return { words: "Pop text attributes", fallback: false }
   const hpa = /^\x1b\[(\d*)`$/.exec(raw)
@@ -913,7 +952,7 @@ export function explainSentCommand(
   }
   const cursorShape = /^\x1b\[(\d*) q$/.exec(raw)
   if (cursorShape) return { words: `Set cursor shape (${cursorShape[1] || "default"})`, fallback: false }
-  if (/^\x1b\[=0?c$/.test(raw)) return { words: "Ask tertiary terminal ID (DA3)", fallback: false }
+  if (/^\x1b\[=0?c$/.test(raw)) return { words: "Ask for the tertiary terminal ID (DA3)", fallback: false }
   const decsca = /^\x1b\[(\d*)"q$/.exec(raw)
   if (decsca) {
     return { words: decsca[1] === "1" ? "Protect cells from selective erase" : "Unprotect cells", fallback: false }
@@ -929,7 +968,8 @@ export function explainSentCommand(
     const fillChar = fillCode && fillCode >= 0x20 && fillCode < 0x7f ? ` with “${String.fromCharCode(fillCode)}”` : ""
     const [pt, pl, pb, pr, ...rest] = params
     const [, toRow, toColumn] = rest
-    const rectDesc = pt && pl && pb && pr ? `rows ${pt}–${pb}, cols ${pl}–${pr}` : "rectangle"
+    const span = (one: string, from: string, to: string) => (from === to ? `${one} ${from}` : `${one}s ${from}–${to}`)
+    const rectDesc = pt && pl && pb && pr ? `${span("row", pt, pb)}, ${span("column", pl, pr)}` : "rectangle"
     if (op === "r" || op === "t") {
       const rectAttrNames: Record<string, string> = {
         "0": "plain",
@@ -951,7 +991,7 @@ export function explainSentCommand(
           .filter((code) => code !== "")
           .map((code) => (code === "7" ? "reverse video" : (rectAttrNames[code] ?? `SGR ${code}`)))
         return {
-          words: `Swap ${swapped.length > 0 ? swapped.join(", ") : "attributes"} in rows ${pt}–${pb}, columns ${pl}–${pr} (DECRARA)`,
+          words: `Swap ${swapped.length > 0 ? swapped.join(", ") : "attributes"} in ${rectDesc} (DECRARA)`,
           fallback: false,
         }
       }
@@ -960,7 +1000,7 @@ export function explainSentCommand(
     const names: Record<string, string> = {
       v:
         pt && pl && pb && pr && toRow && toColumn
-          ? `Copy rows ${pt}–${pb}, columns ${pl}–${pr} to row ${toRow}, column ${toColumn} (DECCRA)`
+          ? `Copy ${rectDesc} to row ${toRow}, column ${toColumn} (DECCRA)`
           : "Copy rectangular area (DECCRA)",
       x: `Fill ${rectDesc}${fillChar} (DECFRA)`,
       z: `Erase ${rectDesc} (DECERA)`,
@@ -969,7 +1009,7 @@ export function explainSentCommand(
     return { words: names[op] ?? "Edit rectangular region", fallback: false }
   }
   const rectCksum = /^\x1b\[[0-9;]*\*y$/.exec(raw)
-  if (rectCksum) return { words: "Ask rectangle checksum (DECRQCRA)", fallback: false }
+  if (rectCksum) return { words: "Ask for the rectangle’s checksum (DECRQCRA)", fallback: false }
   const decic = /^\x1b\[(\d*)'([}~])$/.exec(raw)
   if (decic) {
     return {
@@ -1007,15 +1047,15 @@ export function explainSentCommand(
                     : /^(?:4[0-7]|10[0-7])$/.test(p)
                       ? "Set background color"
                       : `Set style (SGR ${p})`
-    return { words: hasCaptures && p !== "0" ? `${base} and draw text` : base, fallback: false }
+    return { words: hasCaptures && p !== "0" ? `${base} and print text` : base, fallback: false }
   }
 
   const winops = /^\x1b\[(\d+(?:;\d+)*)t$/.exec(raw)
   if (winops) {
     const code = winops[1]!.split(";")[0]
-    if (code === "14") return { words: "Ask window size in pixels", fallback: false }
-    if (code === "16") return { words: "Ask cell size in pixels", fallback: false }
-    if (code === "18") return { words: "Ask grid size", fallback: false }
+    if (code === "14") return { words: "Ask for the window size in pixels", fallback: false }
+    if (code === "16") return { words: "Ask for the cell size in pixels", fallback: false }
+    if (code === "18") return { words: "Ask for the size in rows and columns", fallback: false }
     if (code === "20") return { words: "Ask for the icon label", fallback: false }
     if (code === "21") return { words: "Ask for the window title", fallback: false }
     const size = /^8;(\d+);(\d+)$/.exec(winops[1]!)
@@ -1025,13 +1065,13 @@ export function explainSentCommand(
     return { words: `Window op (CSI ${winops[1]} t)`, fallback: false }
   }
 
-  if (raw === "\x1b[?u") return { words: "Ask Kitty keyboard flags", fallback: false }
-  if (/^\x1b\[>[0-9;]*u$/.test(raw)) return { words: "Enable Kitty keyboard flags", fallback: false }
+  if (raw === "\x1b[?u") return { words: "Ask for the Kitty keyboard flags", fallback: false }
+  if (/^\x1b\[>[0-9;]*u$/.test(raw)) return { words: "Turn on Kitty keyboard flags", fallback: false }
   if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: "Pop Kitty keyboard flags", fallback: false }
-  if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask the current text style", fallback: false }
-  if (/^\x1bP\$q/.test(raw)) return { words: "Ask current setting (DECRQSS)", fallback: false }
-  if (/^\x1bP\+q/.test(raw)) return { words: "Ask terminfo capability", fallback: false }
-  if (/^\x1bP\+Q/.test(raw)) return { words: "Ask xterm resource", fallback: false }
+  if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the current text style", fallback: false }
+  if (/^\x1bP\$q/.test(raw)) return { words: "Ask for a current setting (DECRQSS)", fallback: false }
+  if (/^\x1bP\+q/.test(raw)) return { words: "Ask for a terminfo value", fallback: false }
+  if (/^\x1bP\+Q/.test(raw)) return { words: "Ask for an xterm setting", fallback: false }
 
   const osc = /^\x1b\](\d+)(?:;([\s\S]*?))?(?:\x07|\x1b\\)$/.exec(raw)
   if (osc) {
@@ -1039,37 +1079,43 @@ export function explainSentCommand(
     const arg = osc[2] ?? ""
     if (code === "0" || code === "2") return { words: "Set window title", fallback: false }
     if (code === "1") return { words: "Set icon title", fallback: false }
-    if (code === "4") return { words: arg.endsWith("?") ? "Ask palette color" : "Set palette color", fallback: false }
-    if (code === "5") return { words: arg.endsWith("?") ? "Ask special color" : "Set special color", fallback: false }
+    if (code === "4")
+      return { words: arg.endsWith("?") ? "Ask for a palette color" : "Set palette color", fallback: false }
+    if (code === "5")
+      return { words: arg.endsWith("?") ? "Ask for the bold text color" : "Set special color", fallback: false }
     if (code === "7") return { words: "Report working folder", fallback: false }
     if (code === "8") return { words: arg.includes("://") ? "Start hyperlink" : "End hyperlink", fallback: false }
     if (code === "9") {
       return { words: arg.startsWith("4;") ? "Set progress bar" : "Send notification (OSC 9)", fallback: false }
     }
-    if (code === "10") return { words: arg === "?" ? "Ask text color" : "Set text color", fallback: false }
-    if (code === "11") return { words: arg === "?" ? "Ask background color" : "Set background color", fallback: false }
-    if (code === "12") return { words: arg === "?" ? "Ask cursor color" : "Set cursor color", fallback: false }
+    if (code === "10") return { words: arg === "?" ? "Ask for the text color" : "Set text color", fallback: false }
+    if (code === "11")
+      return { words: arg === "?" ? "Ask for the background color" : "Set background color", fallback: false }
+    if (code === "12") return { words: arg === "?" ? "Ask for the cursor color" : "Set cursor color", fallback: false }
     if (/^(?:13|14|15|16|17|18|19)$/.test(code)) {
-      return { words: arg === "?" ? `Ask OSC ${code} color` : `Set OSC ${code} color`, fallback: false }
+      const which = DYNAMIC_COLORS[code]!
+      return { words: arg === "?" ? `Ask for the ${which}` : `Set the ${which}`, fallback: false }
     }
     if (/^1(?:04|10|11|12|13|14|15|16|17|18|19)$/.test(code)) {
-      return { words: `Reset color (OSC ${code})`, fallback: false }
+      const which = code === "104" ? "palette color" : DYNAMIC_COLORS[code.slice(1)]!
+      return { words: `Reset the ${which} (OSC ${code})`, fallback: false }
     }
-    if (code === "21") return { words: "Query/set Kitty color (OSC 21)", fallback: false }
+    if (code === "21")
+      return {
+        words: arg.endsWith("?") ? "Ask for the text color (OSC 21)" : "Set the text color (OSC 21)",
+        fallback: false,
+      }
     if (code === "22") return { words: arg === "?" ? "Ask pointer shape" : "Set pointer shape", fallback: false }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
     }
     if (code === "99") return { words: "Send Kitty notification", fallback: false }
-    if (code === "133") return { words: "Send prompt mark", fallback: false }
     if (code === "176") return { words: "Set app ID (OSC 176)", fallback: false }
     if (code === "440") return { words: "Play audio bell (OSC 440)", fallback: false }
     if (code === "555") return { words: "Flash screen (OSC 555)", fallback: false }
-    if (code === "633") return { words: "Send VS Code shell mark", fallback: false }
     if (code === "776") return { words: "Ask: how big is a cell?", fallback: false }
     if (code === "777") return { words: "Send notification (OSC 777)", fallback: false }
-    if (code === "1337") return { words: "Send iTerm2 command", fallback: false }
     if (code === "3008") return { words: "Send shell context (OSC 3008)", fallback: false }
     if (code === "7501") {
       return {
@@ -1077,8 +1123,19 @@ export function explainSentCommand(
         fallback: false,
       }
     }
+    const mark = /^([A-Z])/.exec(arg)?.[1]
+    if ((code === "133" || code === "633") && mark) {
+      const known = SHELL_MARKS[mark]
+      return { words: known ?? "Send an unknown mark, to compare", fallback: false }
+    }
+    if (code === "1337")
+      return {
+        words: ITERM2_NAMES.find(([start]) => arg.startsWith(start))?.[1] ?? "Send an iTerm2 command",
+        fallback: false,
+      }
     const named = OSC_NAMES[code]
-    if (named) return { words: typeof named === "string" ? named : arg.startsWith("?") ? named[0] : named[1], fallback: false }
+    if (named)
+      return { words: typeof named === "string" ? named : arg.startsWith("?") ? named[0] : named[1], fallback: false }
     if (code === "7654") return { words: "Send unknown OSC control (negative check)", fallback: false }
     if (code === "30001") return { words: "Push color stack (OSC 30001)", fallback: false }
     if (code === "30101") return { words: "Pop color stack (OSC 30101)", fallback: false }
@@ -1088,7 +1145,8 @@ export function explainSentCommand(
   const modes = /^\x1b\[\?([\d;]+)([srl])$/.exec(raw)
   if (modes) {
     const list = modes[1]!.split(";")
-    const which = list.length === 1 ? (list[0] === "7" ? "mode 7 (wrap at the edge)" : `mode ${list[0]}`) : "all mouse modes"
+    const which =
+      list.length === 1 ? (list[0] === "7" ? "mode 7 (wrap at the edge)" : `mode ${list[0]}`) : "all mouse modes"
     const verb = { s: "Save", r: "Restore", l: "Turn off" }[modes[2] as "s" | "r" | "l"]
     return { words: `${verb} ${which}`, fallback: false }
   }
@@ -1098,13 +1156,17 @@ export function explainSentCommand(
   if (raw === "\x1b[!p") return { words: "Soft reset", fallback: false }
   const otherKeys = /^\x1b\[>4;(\d)m$/.exec(raw)
   if (otherKeys) {
-    const words = otherKeys[1] === "0" ? "Turn off modified key reports" : `Turn on modified key reports (level ${otherKeys[1]})`
+    const words =
+      otherKeys[1] === "0" ? "Turn off modified key reports" : `Turn on modified key reports (level ${otherKeys[1]})`
     return { words, fallback: false }
   }
   if (raw === "\x1b#8") return { words: "Fill the screen with E", fallback: false }
   if (raw === "\r\n") return { words: "Start a new line", fallback: false }
   if (/^\x1bP[\d;]*q/.test(raw)) return { words: "Draw a Sixel image", fallback: false }
-  if (raw.startsWith("\x1b_G")) return { words: "Send Kitty graphics command", fallback: false }
+  if (raw.startsWith("\x1b_G")) {
+    const action = /^\x1b_G(?:[^;]*,)?a=([a-zA-Z])/.exec(raw)?.[1] ?? "more"
+    return { words: GRAPHICS_ACTIONS[action] ?? "Send a Kitty graphics command", fallback: false }
+  }
   if (raw.startsWith("\x1b[")) return { words: "CSI sequence", fallback: true }
   if (raw.startsWith("\x1bP")) return { words: "DCS sequence", fallback: true }
   if (raw.startsWith("\x1b_")) return { words: "APC sequence", fallback: true }
@@ -2392,25 +2454,13 @@ function lastMoveColumn(rows: ReadonlyArray<{ raw: string }>): number | undefine
 }
 
 function textWrittenWords(text: string): string {
-  const pieces: string[] = []
-  let ascii = ""
-  for (const ch of text) {
-    const cp = ch.codePointAt(0) ?? 0
-    if (cp >= 0x20 && cp < 0x7f) {
-      ascii += ch
-      continue
-    }
-    if (ascii) pieces.push(ascii)
-    ascii = ""
-    pieces.push(`U+${cp.toString(16).toUpperCase().padStart(4, "0")}`)
-  }
-  if (ascii) pieces.push(ascii)
-  if (pieces.some((p) => p.startsWith("U+"))) return `Text written: ${pieces.join(" + ")}`
+  const tail = /^(.*[^\x20-\x7e])X$/su.exec(text)
+  if (tail) return `Print ${tail[1]} and X`
+  if (/^[\ufe0e\ufe0f]$/.test(text)) return "Print the mark that asks for an emoji"
+  if (/[^\x20-\x7e]/.test(text)) return `Print ${text}`
   const repeated = /^(.)\1{3,}$/.exec(text)
-  if (repeated) return `Text written: “${repeated[1]}” ×${text.length}`
-  return text.length > 24
-    ? `Text written: “${text.slice(0, 24)}…”, ${text.length} characters`
-    : `Text written: “${text}”`
+  if (repeated) return `Print “${repeated[1]}” ×${text.length}`
+  return text.length > 24 ? `Print “${text.slice(0, 24)}…”, ${text.length} characters` : `Print “${text}”`
 }
 
 const COLUMN_COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4 }
@@ -2510,7 +2560,8 @@ function decidingReplyExpectation(opts: {
         return apply(`ESC [ ${modeReply.m[1]}${mode};… $ y`, `An answer for mode ${mode}: on or off`)
       }
       if (status !== "supported") {
-        if (/^DECSTR resets\b/.test(text)) return apply(`ESC [ ${modeReply.m[1]}${modeReply.m[2]};2 $ y`, "The mode is off")
+        if (/^DECSTR resets\b/.test(text))
+          return apply(`ESC [ ${modeReply.m[1]}${modeReply.m[2]};2 $ y`, "The mode is off")
         const demanded = plainAssertionSentence(text)
         if (demanded) return apply(`ESC [ ${modeReply.m[1]}${modeReply.m[2]};… $ y`, demanded)
       }
@@ -2539,7 +2590,8 @@ function decidingReplyExpectation(opts: {
       ? /^\x1b\[(\d+);(\d+)R$/.exec(replies.find((r) => /^\x1b\[\d+;\d+R$/.test(r.raw))?.raw ?? "")
       : null
     if (advances) return apply(`ESC [ ${advances[1]};${Number(advances[2]) + 4} R`, sentence ?? base.words)
-    if (/\boccupies two columns after ASCII calibration$/.test(text)) return apply("ESC [ 1;4 R", sentence ?? base.words)
+    if (/\boccupies two columns after ASCII calibration$/.test(text))
+      return apply("ESC [ 1;4 R", sentence ?? base.words)
     const relative = relativeCursorExpectation(text)
     if (relative) return apply(relative.code, sentence ?? relative.words)
     if (sentence) return { ...base, words: sentence }
@@ -4356,7 +4408,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     const seqTrim = fed ? trimCode(formatControlBytes(fed)) : undefined
     const fedWords =
       fed && fedCommands.length === 1 && fedCommands[0]
-        ? `Feed to the library: ${explainSentCommand(fedCommands[0].raw, false).words}`
+        ? explainSentCommand(fedCommands[0].raw, false).words
         : "Feed sequence to library parser"
     const fedWrites = exchange?.writes?.length ? exchange.writes : undefined
     // A probe that feeds nothing and asks the library's own encoder names the key it asked for (#38788).
@@ -4382,7 +4434,8 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
                 num: 1,
                 code: "",
                 codeMuted: "not recorded",
-                words: `This run did not record the exact bytes. The test sends ${testSubjectName(featureName)}.`,
+                words: testSubjectName(featureName),
+                note: "This older run didn’t record the exact bytes",
               },
             ]
     const rawLibSummary =
@@ -4884,10 +4937,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
           const isNumbered = numbered(first) !== undefined && lines.length > 1
           const code = isNumbered ? `${first} … ${last}` : lines.length > 1 ? `${first} ×${lines.length}` : first
           const words = isNumbered
-            ? `Lines written: “${first}” to “${last}”, ${lines.length} lines`
+            ? `Print ${lines.length} lines, “${first}” to “${last}”`
             : lines.length > 1
-              ? `Lines written: “${first}” ×${lines.length}`
-              : `Line written: “${first}”`
+              ? `Print the line “${first}” ×${lines.length}`
+              : `Print the line “${first}”`
           const filler = !isNumbered && anyNumbered
           const trimmedLines = trimCode(code)
           return {
@@ -4961,7 +5014,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
                 code: trimmedPair.code,
                 ...(trimmedPair.fullCode ? { fullCode: trimmedPair.fullCode } : {}),
                 setup: true,
-                words: `Draw “${textStr}” at ${cupMatch[1]};${cupMatch[2]}`,
+                words: `Print “${textStr}” at ${cupMatch[1]};${cupMatch[2]}`,
                 isQuery: false,
                 isSeed: true,
                 isContext: false,
@@ -5173,16 +5226,16 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   }
   // A style set repeats on a card that first sets it to ask the terminal for the style (the DECRQSS read sits in the
   // frame, not in the steps): the set that drew is the last one, so the earlier set is calibration, not a second drawing
-  // (Kitty Bold read "Turn on bold and draw text" twice).
+  // (Kitty Bold read "Turn on bold and print text" twice).
   const rawStepsPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
   const lastDrawnAt = new Map<string, number>()
   rawStepsPool.forEach((row, index) => {
-    if (row.underTest && row.words.endsWith(" and draw text")) lastDrawnAt.set(`${row.raw}\u0000${row.words}`, index)
+    if (row.underTest && row.words.endsWith(" and print text")) lastDrawnAt.set(`${row.raw}\u0000${row.words}`, index)
   })
   const shownPool = rawStepsPool.map((row, index) => {
-    if (!row.underTest || !row.words.endsWith(" and draw text")) return row
+    if (!row.underTest || !row.words.endsWith(" and print text")) return row
     if (lastDrawnAt.get(`${row.raw}\u0000${row.words}`) === index) return row
-    return { ...row, underTest: false, words: row.words.slice(0, -" and draw text".length) }
+    return { ...row, underTest: false, words: row.words.slice(0, -" and print text".length) }
   })
 
   let keptOrdered = shownPool

@@ -211,7 +211,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     // #38757: the screen decides a screenshot row, and Expected/Received describe the screen check the verdict names.
     // #38777: the DECRQSS style read is not part of that result, so it is not a step at all.
     expect(overline.steps).toEqual([
-      { num: 1, code: "ESC [ 53 m", result: "fail", words: "Turn on overline and draw text" },
+      { num: 1, code: "ESC [ 53 m", result: "fail", words: "Turn on overline and print text" },
       { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(overline.replyFamily).toBeUndefined()
@@ -1102,7 +1102,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(all).not.toContain("0;5m”")
     // #38777: the style read does not decide a screenshot row, so it is not a step beside the screen check.
     expect(card.steps).toEqual([
-      { num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink and draw text" },
+      { num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink and print text" },
       { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(card.replyFamily).toBeUndefined()
@@ -1279,7 +1279,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         code: "ESC [ 48;5;67 m",
         underTest: true,
         result: "pass",
-        words: "Set 256-color background and draw text",
+        words: "Set 256-color background and print text",
       },
       { num: 3, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
@@ -1464,7 +1464,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
     )
     expect(card.steps.map((s) => `${s.code} | ${s.words}`).join("\n")).toBe(
-      "C | Draw text\nESC [ 41 m | Set background color\nA | Draw text\nESC [ 44 m | Set background color\nB | Draw text\nESC [ 48;2;0;255;128 m | Set 24-bit background\nX | Draw text\nESC [ 48;2;17;97;201 m | Set 24-bit background\nY | Draw text",
+      "C | Print text\nESC [ 41 m | Set background color\nA | Print text\nESC [ 44 m | Set background color\nB | Print text\nESC [ 48;2;0;255;128 m | Set 24-bit background\nX | Print text\nESC [ 48;2;17;97;201 m | Set 24-bit background\nY | Print text",
     )
     expect(card.contextNote).toBeUndefined()
   })
