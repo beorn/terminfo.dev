@@ -4212,7 +4212,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       const required = `ESC [ ?${mode};1 $ y`
       const got = `ESC [ ?${mode};${value} $ y`
       expected.code = required
-      expected.differs = [required.indexOf(";1") + 1, required.indexOf(";1") + 3]
+      expected.differs = [required.indexOf(";1") + 1, required.indexOf(";1") + 2]
       received.code = got
       received.differs = [got.indexOf(";") + 1, got.indexOf(";") + 1 + value!.length]
       const note = MODE_VALUE_NOTE[value!]
