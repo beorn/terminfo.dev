@@ -40,8 +40,8 @@ export interface CardStepRow {
   readonly code: string
   /** Full un-shortened bytes for the hover title when `code` is shortened with "…" (v16). */
   readonly fullCode?: string
-  /** Muted italic placeholder in the bytes column when a step sends no bytes (v16). */
-  readonly codeMuted?: "no bytes" | "not recorded"
+  /** Muted italic placeholder in the bytes column when a run did not record the bytes (v16). */
+  readonly codeMuted?: "not recorded"
   /** True for short setup/seed rows styled grey (Style 5, #38269). */
   readonly setup?: boolean
   /** True for a row that sends the command under test; the full-list view marks these. */
@@ -1941,7 +1941,7 @@ function expectedReplyForProbe(opts: {
       return apply(code, "Wheel up sends the arrow-up key")
     }
     if (featureId === "modes.application-cursor") return apply("ESC O A", "Arrow up comes back as ESC O A")
-    if (featureId === "modes.application-keypad") return apply("ESC O …", "Application keypad sequence")
+    if (featureId === "modes.application-keypad") return apply("ESC O k", "Application keypad sequence")
     if (featureId === "reset.soft") return apply("ESC [ A", "Normal arrow key after soft reset")
     if (featureId.includes("mouse") || featureId.includes("click") || featureId.includes("wheel")) {
       return apply("ESC [ <… M", "Mouse coordinates escape sequence")
@@ -2672,7 +2672,6 @@ function buildInputBytesModel(opts: {
   steps.push({
     num: steps.length + 1,
     code: "",
-    codeMuted: "no bytes",
     words: inputProbeActionWords(featureId, exchange?.assertions?.find((a) => a.expected)?.expected),
   })
 
@@ -3478,9 +3477,7 @@ function modeAnswerSentence(value: string | undefined, noun: string): string | u
         ? `${subject} is always on`
         : value === "4"
           ? `${subject} is always off`
-          : value === "0"
-            ? "It doesn’t know this mode"
-            : undefined
+          : undefined
 }
 
 function sameLine(a: string, b: string): boolean {
@@ -3939,7 +3936,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     }
     return {
       measured: true,
-      steps: [{ num: 1, code: "", codeMuted: "no bytes", words: `Read ${variable} at launch` }],
+      steps: [{ num: 1, code: "", words: `Read ${variable} at launch` }],
       expected,
       received,
       verdict,
@@ -4510,12 +4507,11 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     }
   })
 
-  // Add non-byte action step with explicit muted "no bytes"
+  // Add the non-byte action step with an empty bytes column
   if (assertionType === "clipboard" && shownSteps.length > 0) {
     shownSteps.push({
       num: shownSteps.length + 1,
       code: "",
-      codeMuted: "no bytes",
       setup: true,
       words: "Read the clipboard",
     })
@@ -4523,7 +4519,6 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     shownSteps.push({
       num: 1,
       code: "",
-      codeMuted: "no bytes",
       words: "Send working folder (OSC 7) and read app state",
     })
   } else if (shownSteps.length === 0 && declaredSequence) {

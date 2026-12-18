@@ -290,7 +290,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       assertionType: "process_environment",
       traceEvidence: ["TERM_FEATURES was not set."],
     })
-    expect(envModel.steps).toEqual([{ num: 1, code: "", codeMuted: "no bytes", words: "Read TERM_FEATURES at launch" }])
+    expect(envModel.steps).toEqual([{ num: 1, code: "", words: "Read TERM_FEATURES at launch" }])
     expect(envModel.expected).toEqual({ words: "TERM_FEATURES is set" })
     expect(envModel.received).toEqual({ words: "TERM_FEATURES isn’t set" })
     expect(envModel.verdict).toEqual({ tone: "no", text: "TERM_FEATURES isn’t set." })
@@ -313,9 +313,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ...(withheld ? { exchange: { withheldReply: true } } : {}),
       })
     const absentToken = tokenCard("unsupported", "OSC7577_TOKEN was not set in the environment it gave the test.")
-    expect(absentToken.steps).toEqual([
-      { num: 1, code: "", codeMuted: "no bytes", words: "Read OSC7577_TOKEN at launch" },
-    ])
+    expect(absentToken.steps).toEqual([{ num: 1, code: "", words: "Read OSC7577_TOKEN at launch" }])
     expect(absentToken.expected).toEqual({ words: "The token is set" })
     expect(absentToken.received).toEqual({ words: "The token isn’t set" })
     const setToken = tokenCard(
@@ -1025,9 +1023,10 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     const card = ghosttyCard("modes.application-keypad", "Application keypad (DECKPAM)")
     expect(card.steps).toEqual([
       { num: 1, code: "ESC =", words: "Turn on application keypad" },
-      { num: 2, code: "", codeMuted: "no bytes", words: "Send test key press" },
+      { num: 2, code: "", words: "Send test key press" },
     ])
     expect(card.received).toMatchObject({ code: "+", words: "The + key still sends a plain +" })
+    expect(card.expected?.code).toBe("ESC O k")
     expect(validateMeasuredCard(card, "ghostty-keypad", { assertionType: "input_bytes" })).toEqual([])
   })
 
