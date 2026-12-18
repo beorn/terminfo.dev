@@ -245,11 +245,13 @@ describe("loadReopenedCells", () => {
   // invalid, or one a later run of the same app version and OS disagrees with (/hh/var/@dev2/38772-stale-proposed.tsv).
   // #45920 (@cto 4257854b 2026-12-18): 28 rows reopen every cell-size grade whose own stored query was the bare
   // `ESC ]776 BEL`, which rxvt-unicode reads as a set, never a query; the probe now sends `ESC ]776;? BEL`.
-  it("the committed file holds the 6 remaining multiplexer rows and 54 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // vterm (run e6771684 and the 0.14.0/0.15.0 runs) graded the same bare query Supported, so its one row carries a
+  // Supported grade (@cpo/term c92cd7f6): reopening withdraws it exactly as it withdraws an Unsupported one.
+  it("the committed file holds the 6 remaining multiplexer rows and 55 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(60)
+    expect(rows).toHaveLength(61)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -308,6 +310,7 @@ describe("loadReopenedCells", () => {
       "lib/ghostty-native/linux/extensions.osc776-cell-size",
       "lib/kitty/linux/extensions.osc776-cell-size",
       "lib/libvterm/linux/extensions.osc776-cell-size",
+      "lib/vterm/linux/extensions.osc776-cell-size",
       "lib/vt100/linux/extensions.osc776-cell-size",
       "lib/vt100-rust/linux/extensions.osc776-cell-size",
       "lib/vt220/linux/extensions.osc776-cell-size",
@@ -318,7 +321,7 @@ describe("loadReopenedCells", () => {
     expect(criterion).toHaveLength(6)
     expect(new Set(criterion.map((row) => row.kind))).toEqual(new Set(["mux"]))
     expect(new Set(criterion.map((row) => row.reason))).toEqual(
-      new Set(["multiplexer: silence may have stopped at the hop"]),
+      new Set(["The multiplexer may have blocked the question or the answer; it gets measured again"]),
     )
     expect(rows.filter((row) => row.exit.kind === "remeasured").map((row) => `${row.id}/${row.featureId}`)).toEqual([
       "iterm2/sgr.blink",
@@ -370,6 +373,7 @@ describe("loadReopenedCells", () => {
       "ghostty-native/extensions.osc776-cell-size",
       "kitty/extensions.osc776-cell-size",
       "libvterm/extensions.osc776-cell-size",
+      "vterm/extensions.osc776-cell-size",
       "vt100/extensions.osc776-cell-size",
       "vt100-rust/extensions.osc776-cell-size",
       "vt220/extensions.osc776-cell-size",

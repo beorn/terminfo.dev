@@ -8,10 +8,10 @@
       "os": "linux",
       "featureId": "editing.decrqcra",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "710c32a219ae534789db62418220ee62a4c144b49b11cfcc59a239a7ec586419"
@@ -37,10 +37,10 @@
       "os": "linux",
       "featureId": "extensions.kitty-graphics",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "a7680a23a9d40c9a807c2c62baca847dd807e84423a78f1e45e5d0d72dbf8fb7"
@@ -66,10 +66,10 @@
       "os": "linux",
       "featureId": "extensions.osc702-version",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "28f17cfa552f47d2c8abfa1985c422ff2739e8bd63d1d3a51797ddfc83b49c25"
@@ -95,10 +95,10 @@
       "os": "linux",
       "featureId": "extensions.osc701-locale",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "c0bcf228e0a6c0ab21852504cdae44f24ea81540da7b9334594a723607d81850"
@@ -124,10 +124,10 @@
       "os": "linux",
       "featureId": "extensions.osc776-cell-size",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "b9dc47693facacdeeb7de0349cc96300f85ceef8282ae428b07b80e74688bf4b"
@@ -153,10 +153,10 @@
       "os": "linux",
       "featureId": "extensions.osc7770-font-size",
       "graded": "unsupported",
-      "reason": "multiplexer: silence may have stopped at the hop",
+      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5",
+      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
         "criterionSha256": "b7b42d6b5624b9031b8ca03682c33679a9a80c2d6db18bb67c70ceddc6c60658"
@@ -182,10 +182,10 @@
       "os": "macos",
       "featureId": "sgr.blink",
       "graded": "supported",
-      "reason": "blink is decided by what the terminal paints, and this grade rests only on a reply to a query, so it is withdrawn until it is measured again",
+      "reason": "We asked the terminal but didn't check the blinking itself; it gets measured again",
       "reopenedOn": "2026-11-10",
       "ruling": "@cto 2026-11-10 12:56 PST (f2adcbf3), issue 33164",
-      "evidence": "@cpo/term request 5af9e33d: the only Supported evidence is the query reply; the pixel series could not decide",
+      "evidence": "@cpo/term request 5af9e33d: the only Supported evidence is the query reply; the pixel series could not decide; earlier reason: blink is decided by what the terminal paints, and this grade rests only on a reply to a query, so it is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -205,10 +205,10 @@
       "os": "linux",
       "featureId": "sgr.overline",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -233,10 +233,10 @@
       "os": "linux",
       "featureId": "sgr.underline-color-indexed",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -261,10 +261,10 @@
       "os": "linux",
       "featureId": "sgr.underline-color-rgb",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -289,10 +289,10 @@
       "os": "linux",
       "featureId": "sgr.underline.color",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -317,10 +317,10 @@
       "os": "linux",
       "featureId": "sgr.underline.curly",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -345,10 +345,10 @@
       "os": "linux",
       "featureId": "sgr.underline.dashed",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -373,10 +373,10 @@
       "os": "linux",
       "featureId": "sgr.underline.dotted",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -401,10 +401,10 @@
       "os": "linux",
       "featureId": "sgr.underline.double",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -429,10 +429,10 @@
       "os": "macos",
       "featureId": "sgr.bg.bright",
       "graded": "unsupported",
-      "reason": "an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
+      "reason": "We misread the terminal's reply; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 02:43 PST (31a78f3f), 02:28 PST (b1b3b6c7), issue 38772: graded Unsupported by the pre-fix DECRQSS decider, fixed in 455b028f1",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl)",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -452,10 +452,10 @@
       "os": "macos",
       "featureId": "extensions.osc104-reset-palette",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: graded from silence to the OSC 4 colour query, a neighbouring feature: a reply, or its absence, never decides",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -475,10 +475,10 @@
       "os": "linux",
       "featureId": "extensions.osc112-reset-cursor",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -498,10 +498,10 @@
       "os": "linux",
       "featureId": "extensions.osc113-reset-pointer-fg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Untestable",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -521,10 +521,10 @@
       "os": "macos",
       "featureId": "extensions.osc113-reset-pointer-fg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version run d153d57f reads Untestable",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -544,10 +544,10 @@
       "os": "macos",
       "featureId": "extensions.osc113-reset-pointer-fg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: graded from silence to the OSC 13 colour query, a neighbouring feature: a reply, or its absence, never decides",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -567,10 +567,10 @@
       "os": "linux",
       "featureId": "extensions.osc114-reset-pointer-bg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Untestable",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -590,10 +590,10 @@
       "os": "macos",
       "featureId": "extensions.osc114-reset-pointer-bg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version run d153d57f reads Untestable",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -613,10 +613,10 @@
       "os": "macos",
       "featureId": "extensions.osc114-reset-pointer-bg",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: graded from silence to the OSC 14 colour query, a neighbouring feature: a reply, or its absence, never decides",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -636,10 +636,10 @@
       "os": "linux",
       "featureId": "input.button-event-mouse",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -659,10 +659,10 @@
       "os": "linux",
       "featureId": "input.button-event-mouse",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: harness defect fixed in 3fa8ddf9 (#32582): the press was read in place of the report",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -687,10 +687,10 @@
       "os": "linux",
       "featureId": "input.button-event-mouse",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs 865b253b, ce4f24d2 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -715,10 +715,10 @@
       "os": "linux",
       "featureId": "input.kitty-click-events",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs 865b253b, 8a04af6f, ce4f24d2 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -738,10 +738,10 @@
       "os": "linux",
       "featureId": "input.x10-mouse",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: harness defect fixed in 3fa8ddf9 (#32582): modes 1000 and 1006 stayed on before ?9h",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -766,10 +766,10 @@
       "os": "linux",
       "featureId": "input.xtest-key",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -789,10 +789,10 @@
       "os": "linux",
       "featureId": "input.xtest-key",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs 865b253b, ce4f24d2 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -812,10 +812,10 @@
       "os": "linux",
       "featureId": "modes.alt-scroll-1007",
       "graded": "unsupported",
-      "reason": "an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
+      "reason": "Our earlier test wasn't reliable; it gets measured again",
       "reopenedOn": "2026-11-26",
       "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv",
+      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
         "suiteIds": [
@@ -1669,6 +1669,49 @@
         {
           "runId": "42de3ebd-afa2-4e37-b91e-7fdb481f333a",
           "assertionIndex": 60
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "vterm",
+      "os": "linux",
+      "featureId": "extensions.osc776-cell-size",
+      "graded": "supported",
+      "reason": "We asked in the wrong form; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cpo/term 2026-12-18 (c92cd7f6-1e0d-4eca-97b3-36cd513ff8f8), issue 45920; @cto's GO 4257854b-0b59-4891-aaaa-c730ce6198f5 names it",
+      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies of vterm 0.14.0 (ac932986, bc88db1d), 0.15.0 (1d0d07b8, d09e9476) and 0.17.0 (e6771684); rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "33d157ab5e0a",
+          "3a29b67b1bda",
+          "532cda68a600",
+          "f0fca74e00c1",
+          "fe54d1d1f3d3"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "ac932986-41ed-4ef2-9982-dbd9ca60c6fa",
+          "assertionIndex": 58
+        },
+        {
+          "runId": "bc88db1d-a303-4872-86c5-adbc5fd8fb58",
+          "assertionIndex": 58
+        },
+        {
+          "runId": "1d0d07b8-2821-4fe8-9a58-07e50f7a6ae3",
+          "assertionIndex": 57
+        },
+        {
+          "runId": "d09e9476-b82c-41ef-8a48-5a368d6c3d75",
+          "assertionIndex": 57
+        },
+        {
+          "runId": "e6771684-29b3-414a-833e-179062dfbe96",
+          "assertionIndex": 57
         }
       ]
     },
