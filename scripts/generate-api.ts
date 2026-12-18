@@ -447,6 +447,9 @@ export async function generateApi(
   let judgedNotRecorded = 0
   const judgedHidden = new Map<string, number>()
   const judgedNoCommand = new Map<string, number>()
+  // Both stay at 0: a step that only says "Escape sequence", and an Expected strip with a placeholder in its reply.
+  const stepsUnnamed = new Map<string, number>()
+  const stripsOpen = new Map<string, number>()
   const GENERIC_UNTESTABLE =
     /^(?:This terminal could not be tested for this feature, so nothing was sent\.|On this terminal, that cannot show whether the feature works\.)$/
   const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
@@ -511,6 +514,14 @@ export async function generateApi(
         else if (step.code === "") judgedNoCommand.set(featureId, (judgedNoCommand.get(featureId) ?? 0) + 1)
         else if (shown.size) judgedCut++
         else if (!shown.whole) judgedHidden.set(featureId, (judgedHidden.get(featureId) ?? 0) + 1)
+      }
+      for (const step of model.steps) {
+        if (/^(?:Escape|CSI|DCS) sequence$|^OSC \S+ command$|^Window op\b/.test(step.words)) {
+          stepsUnnamed.set(featureId, (stepsUnnamed.get(featureId) ?? 0) + 1)
+        }
+      }
+      if (/…|<[a-z0-9]+>|row;col/.test(model.expected?.fullCode ?? model.expected?.code ?? "")) {
+        stripsOpen.set(featureId, (stripsOpen.get(featureId) ?? 0) + 1)
       }
       // Rule 2: the build prints how many stepped cards show no ✓ or ✕.
       if (model.steps.length > 0) {
@@ -609,6 +620,10 @@ export async function generateApi(
       (judgedHidden.size > 0 ? ` — ${[...judgedHidden.keys()].join(", ")}` : "") +
       `; long data shown as its start and size: ${String(judgedCut)}; run recorded no command: ${String(judgedNotRecorded)}; ` +
       `no command to send: ${String(total(judgedNoCommand))} (${[...judgedNoCommand.keys()].sort().join(", ")})`,
+  )
+  console.log(
+    `  Steps without a name of their own: ${String(total(stepsUnnamed))} (${[...stepsUnnamed.keys()].join(", ")}); ` +
+      `Expected strips with a placeholder: ${String(total(stripsOpen))} (${[...stripsOpen.keys()].join(", ")})`,
   )
   console.log(
     `  Supported cards whose run stored only a mode reply: ${String(modeOnlyCards)}, stating an effect: ${String(modeOnlyClaims.length)}`,

@@ -1170,6 +1170,8 @@ export function explainSentCommand(
   if (raw.startsWith("\x1b[")) return { words: "CSI sequence", fallback: true }
   if (raw.startsWith("\x1bP")) return { words: "DCS sequence", fallback: true }
   if (raw.startsWith("\x1b_")) return { words: "APC sequence", fallback: true }
+  if (raw === "\x1b") return { words: "Send Escape", fallback: false }
+  if (raw === "\x1b\\") return { words: "End the command", fallback: false }
   return { words: "Escape sequence", fallback: true }
 }
 
@@ -4584,7 +4586,9 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ? libSteps
       : libSteps.map((step, index) => {
           const last = libSteps.findLastIndex(
-            (row) => !(row.code === "ESC [ c" && !isDa1Feature(featureId)) && !/^ESC \[ \?[\d;]+ l$/.test(row.code),
+            (row) =>
+              !(row.code === "ESC [ c" && !isDa1Feature(featureId)) &&
+              !/^ESC \[ \?[\d;]+ l$|^ESC _Ga=d,/.test(row.fullCode ?? row.code),
           )
           const at =
             libQuestionIdx >= 0
