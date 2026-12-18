@@ -1,5 +1,5 @@
 /**
- * Rules 16 and 17 (@cpo/term, Dec 18 2026): a terminal with under half its tests decided leaves the ranking and the
+ * Rules 16 and 17: a terminal with under half its tests decided leaves the ranking and the
  * Baseline, behind one "Measured soon" line, and its open cards say "Not measured here yet". The share is the decided
  * cells (Supported or Unsupported) over the catalog's ids for that context; the bar's tooltip names the same subject
  * (id, OS, OS version, and the multiplexer or outer terminal where the context sets one).

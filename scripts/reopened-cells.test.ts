@@ -243,11 +243,10 @@ describe("loadReopenedCells", () => {
   // attribute its reply left out, on Ghostty 1.3.1 (eight features) and iTerm2 3.6.11 on macOS 26.6.2 (sgr.bg.bright).
   // #38772 (@cto 94288a3f) adds sixteen more remeasured rows for 19 cells: an Unsupported graded by a method since ruled
   // invalid, or one a later run of the same app version and OS disagrees with (/hh/var/@dev2/38772-stale-proposed.tsv).
-  // #45920 (@cto 4257854b 2026-12-18): 28 rows reopen every cell-size grade whose own stored query was the bare
-  // `ESC ]776 BEL`, which rxvt-unicode reads as a set, never a query; the probe now sends `ESC ]776;? BEL`.
-  // vterm (run e6771684 and the 0.14.0/0.15.0 runs) graded the same bare query Supported, so its one row carries a
-  // Supported grade (@cpo/term c92cd7f6): reopening withdraws it exactly as it withdraws an Unsupported one.
-  // #45920 (@cto b70675b6 and bb96d5c1, 2026-12-18): four rows reopen the Supported 80/132-column grades of Kitty,
+  // 28 rows reopen every cell-size grade whose own stored query was the bare `ESC ]776 BEL`, which rxvt-unicode
+  // reads as a set, never a query; the probe now sends `ESC ]776;? BEL`. vterm graded the same bare query Supported
+  // in every released-version run, so its one row carries a Supported grade: reopening withdraws a Supported grade
+  // exactly as it withdraws an Unsupported one. Four more rows reopen the Supported 80/132-column grades of Kitty,
   // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
   it("the committed file holds the 6 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")

@@ -1177,7 +1177,7 @@ function shortenList(text: string, max: number): string {
 }
 
 // `ascii` holds the control cells the probe writes beside its sample (the "A" before an emoji): our own test text,
-// never the library state the test is about (@dev/15 31e30dca).
+// never the library state the test is about.
 const LIBRARY_BOOKKEEPING_KEY_RE =
   /\b(?:raw|reason|query|fed|writes?|written|sent|input|payload|feeds?|sequence|target write|backend|keys|probe|ascii)\b/
 
@@ -1504,8 +1504,8 @@ const KEYPAD_KEY_WORDS: Readonly<Record<string, string>> = {
 function injectedInputWords(criterion: string | undefined): string | undefined {
   const event = /\bOS XTEST (\S+) report\b/.exec(criterion ?? "")?.[1]
   if (!event) return undefined
-  // A number-pad key is said as the key a reader presses, never as the XTEST event name (@dev/15 c656093f:
-  // "Press + on the number pad", not "Key KP_Add, injected by the OS").
+  // A number-pad key is said as the key a reader presses, never as the XTEST event name:
+  // "Press + on the number pad", not "Key KP_Add, injected by the OS".
   const keypad = /^KP_([A-Za-z0-9]+)$/.exec(event)
   if (keypad) {
     const named = KEYPAD_KEY_WORDS[keypad[1]!]
@@ -2235,8 +2235,8 @@ const TEXT_SAMPLE_WORDS: Readonly<Record<string, string>> = {
 }
 
 /**
- * A joined emoji sample said as what it is and where it lands, never as a run of code points (@dev/15 c656093f:
- * "Print a family emoji in column 2"). Every other sample keeps its code points: "e + U+0301" stays readable and exact.
+ * A joined emoji sample said as what it is and where it lands, never as a run of code points:
+ * "Print a family emoji in column 2". Every other sample keeps its code points: "e + U+0301" stays readable and exact.
  */
 function textSampleWords(text: string, column?: number): string | undefined {
   if (!/\u200d/.test(text)) return undefined
@@ -2706,7 +2706,7 @@ function buildInputBytesModel(opts: {
         code: trimmed.code,
         ...(trimmed.fullCode ? { fullCode: trimmed.fullCode } : {}),
         // Rule 2: on an input-bytes card the run judges the input it injected (the paste, the key press), so every
-        // command it only sent is setup, never the marked step (@dev/15 c656093f).
+        // command it only sent is setup, never the marked step.
         setup: true,
         words,
         isPrimary,
@@ -3495,9 +3495,9 @@ const MODE_PLAIN: Readonly<Record<string, { readonly name: string; readonly mode
 }
 
 /**
- * The modes whose card may only say the terminal knows them, when the run stored a DECRPM answer and no effect
- * (#45920, @cpo/term 598e9351, @cto b70675b6). The probe asks "do you know mode N?"; that answer proves knowledge
- * of the mode, never that turning it on did anything, so the card names the mode instead of claiming the effect.
+ * The modes whose card may only say the terminal knows them, when the run stored a DECRPM answer and no effect.
+ * The probe asks "do you know mode N?"; that answer proves knowledge of the mode, never that turning it on did
+ * anything, so the card names the mode instead of claiming the effect.
  */
 const MODE_KNOWLEDGE: Readonly<Record<string, { readonly name: string; readonly mode: string }>> = {
   "modes.application-cursor": { name: "application cursor keys", mode: "1" },
@@ -3728,8 +3728,8 @@ function sameLine(a: string, b: string): boolean {
 
 /**
  * Cards whose closing line is the run's own narrative ("The text was drawn bold."): no page prints it, so the
- * Received row carries the Expected sentence in the present instead, and the closing line keeps its words
- * (@dev/15 2026-12-18). Only these families are named; every other card keeps its own Received sentence.
+ * Received row carries the Expected sentence in the present instead, and the closing line keeps its words.
+ * Only these families are named; every other card keeps its own Received sentence.
  */
 const RECEIVED_SAYS_EXPECTED = new Set([
   "sgr.bold",
@@ -3772,7 +3772,7 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
               ? entry.expected
               : undefined
   // Rule 18: the subject is the same on both sides, so a library card's Expected says "The library" where its Actual
-  // does (@dev/15 257217b2).
+  // does.
   const expectedText = expected === undefined ? undefined : swapSubject(expected, who)
   const withExpected: CardModel =
     !model.expected || !expectedText || model.expected.words === expectedText
@@ -3796,8 +3796,8 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
     if (!yes) return withExpected
     const text = swapSubject(yes, who)
     const known = knowledge === undefined ? undefined : swapSubject(knowledge, who)
-    // #45920 (@cpo/term 598e9351, @cto b70675b6): a run that stored only a mode answer proves that the terminal
-    // knows the mode, never that its effect happened, so both sides carry the same sentence from what was checked.
+    // A run that stored only a mode answer proves that the terminal knows the mode, never that its effect happened,
+    // so both sides carry the same sentence from what was checked.
     const base =
       known !== undefined && withExpected.expected
         ? { ...withExpected, expected: { ...withExpected.expected, words: known } }
@@ -3832,8 +3832,8 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
       (asked ? "It answered with something else" : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
-  // @dev/15 d96737a6 point 5: when the run stored only its own log line, the Actual row carries the test's sentence and
-  // the log line moves under the strip, so a reader gets the verdict first and the proof second.
+  // When the run stored only its own log line, the Actual row carries the test's sentence and the log line moves
+  // under the strip, so a reader gets the verdict first and the proof second.
   const logToList =
     model.received?.isLog === true && entry?.no !== undefined
       ? [{ label: "Terminal's own log", text: model.received.words, code: "" }]
@@ -3868,7 +3868,7 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   const isPlaceholder = (code: string | undefined): boolean => Boolean(code && /<w>;<h>/.test(code))
   if (expected?.code && isPlaceholder(expected.code)) {
     const compared: Record<string, string> = {
-      // @dev/15 d96737a6 point 1: the reply is width, height and baseline in pixels, never columns and rows.
+      // The reply is width, height and baseline in pixels, never columns and rows.
       "extensions.osc1337-cellsize": "Cell width and height, in pixels",
       "extensions.osc776-cell-size": "Cell width and height, in pixels",
       "extensions.sixel-geometry-report": "Image width and height, in pixels",
@@ -3888,8 +3888,8 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
     const { code: _silentCode, ...rest } = received
     received = rest
   }
-  // #45920: a Supported card that rests on the mode answer keeps the gray value line built for the library's mode
-  // cards ("2 = known, off right now"), so the strip's value reads in words as well as bytes.
+  // A Supported card that rests on the mode answer keeps the gray value line built for the library's mode cards
+  // ("2 = known, off right now"), so the strip's value reads in words as well as bytes.
   if (
     model.modeAnswerOnly &&
     MODE_KNOWLEDGE[featureId] !== undefined &&
@@ -4018,7 +4018,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
             ? "terminal-ignored"
             : undefined
 
-  // Non-measured: No result yet. Rule 16 (@cpo/term): on a terminal with under half its tests decided, the open cards
+  // Non-measured: No result yet. Rule 16: on a terminal with under half its tests decided, the open cards
   // say "Not measured here yet" instead of a reason that would read as this feature alone.
   if (status === undefined || status === "probe-todo" || status === "probe-invalid" || status === "probe-conflict") {
     return {
@@ -4088,7 +4088,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       `Graded from ${derivedParts.parts.map((part) => part.name).join(" and ")} in this context: ${derivedParts.words}.`
     return {
       measured: false,
-      // Rule 11 (@cpo/term): the headline always agrees with its parts, and each part is one step. The half's own card
+      // Rule 11: the headline always agrees with its parts, and each part is one step. The half's own card
       // carried the check, so a Supported half shows ✓ and a refused half ✕; a half not decided shows a gray number.
       steps: derivedParts.parts.map((part, index) => ({
         num: index + 1,
@@ -4259,7 +4259,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
     }
-    // Rule 19 (@dev/15 257217b2): the mode question's low level is its DECRQM reply — what the test required against
+    // Rule 19: the mode question's low level is its DECRQM reply — what the test required against
     // what came back, with only the value half marked, and "0 = unknown mode" under it (rule 20: stored bytes only).
     if (libModeReply && status === "unsupported" && libModeReply[2] !== "1") {
       const [, mode, value] = libModeReply
@@ -4302,7 +4302,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       codeMuted: "read directly",
       mark: singleMark,
     }
-    // Rule 2 (@dev/15 31e30dca): a Supported or Unsupported library card marks the step it judged, as app cards do;
+    // Rule 2: a Supported or Unsupported library card marks the step it judged, as app cards do;
     // the last step under test is the sample or command the library was asked about.
     const libStepMarked = libSteps.some((step) => step.result !== undefined)
     const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
@@ -4554,10 +4554,10 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   )[0]
   const hasEndMarkerProof =
     !da1Feature && hadNullQuery && (Boolean(da1FenceReply) || /device check/i.test(traceEvidence?.join(" ") ?? ""))
-  // Rule 5 (@dev/15 c656093f): the device check answering is the proof the terminal was listening, even when the probe
+  // Rule 5: the device check answering is the proof the terminal was listening, even when the probe
   // kept that answer as unmatched bytes and published no match for it.
   // A run that kept the ID reply in its own identity (`identity.currentRuleCheck.da1`) answered the fence too
-  // (@dev/15 2026-12-18, clipboard "It answered, so it was listening"); the stored reply is published on the step.
+  // (the clipboard card's "It answered, so it was listening"); the stored reply is published on the step.
   const storedIdentityDa1 = input.identityDa1 && isDa1Reply(input.identityDa1) ? input.identityDa1 : undefined
   const fenceAnswered = Boolean(da1FenceReply) || hasEndMarkerProof || Boolean(storedIdentityDa1)
 
@@ -4593,7 +4593,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   const flatCommands = activeSteps.flatMap((step) =>
     splitRawCommands(step.sequence).filter((c) => da1Feature || !isDa1Fence(c.raw)),
   )
-  // Rule 5 (@cpo/term): the check that the terminal was listening is its own step. The ID-fence command asks it;
+  // Rule 5: the check that the terminal was listening is its own step. The ID-fence command asks it;
   // count the commands really sent before that ask so the row sits where it ran.
   const listeningAhead = da1Feature
     ? -1
@@ -4949,7 +4949,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   }
   // A style set repeats on a card that first sets it to ask the terminal for the style (the DECRQSS read sits in the
   // frame, not in the steps): the set that drew is the last one, so the earlier set is calibration, not a second drawing
-  // (@dev/15 c656093f: Kitty Bold read "Turn on bold and draw text" twice).
+  // (Kitty Bold read "Turn on bold and draw text" twice).
   const rawStepsPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
   const lastDrawnAt = new Map<string, number>()
   rawStepsPool.forEach((row, index) => {
@@ -4984,12 +4984,12 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   // The step the run judged: the command under test, or, on a reply card with no flagged command, the read that
   // decided (its answer is what failed). Never guessed beyond those two.
   const judgedIdx = underTestAt >= 0 ? underTestAt : keptOrdered.reduce((last, r, i) => (r.isQuery ? i : last), -1)
-  // @dev/15 (dab80019): when a later read decides the result (a mode read, a saved position read back, the key press
-  // that shows the keypad code), the mark goes on that row, not on the command under test, and the frame follows it.
+  // When a later read decides the result (a mode read, a saved position read back, the key press that shows the
+  // keypad code), the mark goes on that row, not on the command under test, and the frame follows it.
   // A deciding read that the plumbing pass dropped leaves the mark where it was.
   const decisiveKeptIdx = decisiveRow ? keptOrdered.indexOf(decisiveRow) : -1
   const resultIdx = decisiveKeptIdx >= 0 ? decisiveKeptIdx : judgedIdx
-  // Rule 2 (@dev/15 31e30dca): a Supported or Unsupported card that lists steps always shows its ✓ or ✕ on one. When no
+  // Rule 2: a Supported or Unsupported card that lists steps always shows its ✓ or ✕ on one. When no
   // read or command was flagged (a card decided by a write, a paste or a picture), the last step that did the work
   // carries it, never a reset or restore.
   const fallbackResultIdx =
@@ -5026,7 +5026,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     }
   })
 
-  // Rule 5 (@cpo/term): the listening check is its own step, never a gray number without words, and its reply (the
+  // Rule 5: the listening check is its own step, never a gray number without words, and its reply (the
   // terminal ID) stays off the Actual strip. "It answered" is exactly what a reply to the fence proves.
   if (listeningAhead >= 0) {
     const at = Math.min(listeningAhead, shownSteps.length)
@@ -5076,7 +5076,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     })
   }
 
-  // Rule 2 (@dev/15 31e30dca): whatever produced the steps, a Supported or Unsupported card marks exactly one.
+  // Rule 2: whatever produced the steps, a Supported or Unsupported card marks exactly one.
   if (status !== "untestable" && shownSteps.length > 0 && !shownSteps.some((row) => row.result !== undefined)) {
     const at = shownSteps.reduce((last, row, index) => (row.setup ? last : index), shownSteps.length - 1)
     shownSteps[at] = { ...shownSteps[at]!, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
@@ -5223,7 +5223,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
         ...(markAllowed ? { mark: singleMark } : {}),
       })
     } else if (hasEndMarkerProof) {
-      // Rule 5 (@dev/15 c656093f): the terminal ID reply is the listening step's proof, never the Actual strip. What
+      // Rule 5: the terminal ID reply is the listening step's proof, never the Actual strip. What
       // the test asked went unanswered, so the strip stays empty and the listening step carries "It answered".
       received = {
         codeMuted: "nothing",

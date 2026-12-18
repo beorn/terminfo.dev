@@ -396,7 +396,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     ).toEqual([])
     expect(extractClipboardReadNonce([{ observed: clipNonce }], [`\x1b]52;c;${clipB64}\x07`])).toBe(clipNonce)
     // The ID reply a run kept only in its own identity still proves it was listening: the listening step says so and
-    // publishes the stored bytes (@dev/15 2026-12-18, "It answered, so it was listening").
+    // publishes the stored bytes (the clipboard card's "It answered, so it was listening").
     const fenceModel = buildCardModel({
       status: "supported",
       featureId: "extensions.osc52-clipboard",
@@ -803,7 +803,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         { featureId: "input.pixel-mouse", assertionType: "input_bytes" },
       ).length,
       // The setup-reply leak is the violation here; the second one was the removed verbatim-repeat rule
-      // (@dev/15 2026-12-18: no page prints the closing line, so it may repeat Received).
+      // (no page prints the closing line, so it may repeat Received).
     ).toBeGreaterThanOrEqual(1)
 
     expect(
@@ -1399,7 +1399,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       underTest: true,
       words: "Text written: e + U+0301",
     })
-    // The position read after the text decides it, so the ✓ sits there (@dev/15 dab80019).
+    // The position read after the text decides it, so the ✓ sits there.
     expect(combining.steps.find((step) => step.result === "pass")?.words).toBe("Ask where the cursor is")
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
     expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
@@ -1641,8 +1641,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/ghostty-1.3.1-linux-3d1eb75c5fa11383e3a6327d32a2c1a0.json",
       "modes.auto-wrap",
     ).card
-    // #45920 (@cpo/term 598e9351, @cto b70675b6): a run that stored only the mode answer says what was checked on
-    // both sides, never the effect.
+    // A run that stored only the mode answer says what was checked on both sides, never the effect.
     expect(modeOnly.expected?.words).toBe("The terminal knows auto-wrap (mode 7)")
     expect(modeOnly.received?.words).toBe("The terminal knows auto-wrap (mode 7)")
     expect(modeOnly.received?.value).toBe("The mode is on")
@@ -1872,7 +1871,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json",
         "extensions.osc113-reset-pointer-fg",
       ).card
-      // @dev/15 d96737a6 point 5: the reset-pointer cards keep the test's sentence and put the stored log line under it.
+      // The reset-pointer cards keep the test's sentence and put the stored log line under it.
       expect(logged.topLine).toBe("The original color isn’t back")
       expect(logged.received?.words).toBe("The original color isn’t back")
       expect(logged.readouts?.map((row) => row.text)).toEqual(["[PARSE ERROR] Unknown OSC escape code: 113"])

@@ -450,7 +450,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     })
   })
 
-  // Rule 11 (@cpo/term): every combination of the two halves. The head can never be Supported with a refused half,
+  // Rule 11: every combination of the two halves. The head can never be Supported with a refused half,
   // and never Unsupported when both halves are Supported at defaults.
   it("never contradicts its halves, over every status pair", () => {
     const statuses = ["supported", "unsupported", "untestable", "probe-todo"]
@@ -472,7 +472,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     }
   })
 
-  // Rule 12 (@cpo/term): the default sentence is the run's own declared default, never a guess. Kitty and Ghostty ask
+  // Rule 12: the default sentence is the run's own declared default, never a guess. Kitty and Ghostty ask
   // first; Alacritty and xterm keep reading off until the user allows it.
   it("names the declared default in the run's own words, and never says off by default for an app that asks", () => {
     const parts = [

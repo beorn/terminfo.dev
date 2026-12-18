@@ -1147,7 +1147,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "log-unknown",
     facts: [{ path: "unknown", equals: "terminal-unknown" }],
-    // @dev/15 d96737a6 point 5: the reset-pointer cards say what stayed wrong ("The original color isn't back") and
+    // The reset-pointer cards say what stayed wrong ("The original color isn't back") and
     // keep the terminal's own log line under the strip, rather than making the log line the Actual sentence.
     except: [
       "extensions.osc113-reset-pointer-fg",

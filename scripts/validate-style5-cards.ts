@@ -81,11 +81,13 @@ export function validateMeasuredCard(model: CardModel, where: string, ctx: Valid
   if (!model.verdict || model.verdict.text.trim().length === 0) {
     violations.push(`${where}: missing bottom verdict line`)
   } else if (model.received?.words && model.expected?.words && model.verdict.tone === "no") {
-    // Narrowed from "the closing line never repeats Received" (@dev/15 2026-12-18): no page prints the closing line,
+    // Narrowed from "the closing line never repeats Received": no page prints the closing line,
     // so it may repeat Received; what must still fail is an Unsupported card whose two sides say the same thing.
     const flat = (text: string) => text.trim().replace(/\.+$/, "").replace(/\s+/g, " ").toLowerCase()
     if (flat(model.received.words) === flat(model.expected.words)) {
-      violations.push(`${where}: Unsupported card repeats Expected as Received (${JSON.stringify(model.received.words)})`)
+      violations.push(
+        `${where}: Unsupported card repeats Expected as Received (${JSON.stringify(model.received.words)})`,
+      )
     }
   }
 

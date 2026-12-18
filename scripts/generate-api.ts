@@ -421,8 +421,8 @@ export async function generateApi(
   const cardViolations: string[] = []
   let validatedMeasuredCards = 0
   let validatedUntestableCards = 0
-  // Rules 14 and 20 (@cpo/term 07:19-07:20 PST, @cto f4834c65): the build prints how many wordings are held for a
-  // reason it cannot name, and how many Unsupported cards have no low-level value for the strip.
+  // Rules 14 and 20: the build prints how many wordings are held for a reason it cannot name, and how many
+  // Unsupported cards have no low-level value for the strip.
   let untestableReasoned = 0
   let measuredNoLowLevel = 0
   let measuredApp = 0
@@ -433,8 +433,8 @@ export async function generateApi(
   let unsupportedStepped = 0
   let unsupportedWithoutMark = 0
   let readoutMarkOnly = 0
-  // #45920 (@cpo/term 598e9351, @cto b70675b6): a Supported card whose run stored only a mode answer may say only
-  // that the terminal knows the mode. If its words claim the effect, the build refuses the head.
+  // A Supported card whose run stored only a mode answer may say only that the terminal knows the mode. If its
+  // words claim the effect, the build refuses the head.
   let modeOnlyCards = 0
   const modeOnlyClaims: string[] = []
   const noMarkAtAll: string[] = []
@@ -496,7 +496,7 @@ export async function generateApi(
         captures: cell.captures,
       })
       validatedMeasuredCards++
-      // Rule 2 (@dev/15 31e30dca): the build prints how many stepped cards show no ✓ or ✕.
+      // Rule 2: the build prints how many stepped cards show no ✓ or ✕.
       if (model.steps.length > 0) {
         steppedCards++
         const stepMarked = model.steps.some((step) => step.result !== undefined)
