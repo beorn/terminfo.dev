@@ -188,9 +188,7 @@
       "evidence": "@cpo/term request 5af9e33d: the only Supported evidence is the query reply; the pixel series could not decide; earlier reason: blink is decided by what the terminal paints, and this grade rests only on a reply to a query, so it is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -211,10 +209,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -239,10 +234,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -267,10 +259,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -295,10 +284,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -323,10 +309,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -351,10 +334,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -379,10 +359,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -407,10 +384,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -435,9 +409,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-sgr-stale-22.tsv: deciding run before 455b028f1 reached main (2026-11-03 21:15Z), Unsupported by query_reply; no post-fix run of the same release reads it Unsupported (var/@dev2/38772-sgr-rows.jsonl); earlier reason: an earlier version of our reply check read a reply that left this attribute out as Unsupported; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -458,9 +430,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -481,9 +451,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -504,9 +472,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -527,9 +493,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -550,9 +514,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -573,9 +535,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -596,9 +556,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group C), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -619,9 +577,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group D), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b"
-        ]
+        "suiteIds": ["8533e1c9630b"]
       },
       "witnesses": [
         {
@@ -642,9 +598,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -665,10 +619,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -693,10 +644,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "de354c6e7853"
-        ]
+        "suiteIds": ["4b01b0117e18", "de354c6e7853"]
       },
       "witnesses": [
         {
@@ -721,9 +669,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18"
-        ]
+        "suiteIds": ["4b01b0117e18"]
       },
       "witnesses": [
         {
@@ -744,10 +690,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group E), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359"]
       },
       "witnesses": [
         {
@@ -772,9 +715,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -795,9 +736,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group B), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -818,9 +757,7 @@
       "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "de354c6e7853"
-        ]
+        "suiteIds": ["de354c6e7853"]
       },
       "witnesses": [
         {
@@ -841,14 +778,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "6722b2437108",
-          "9da7e364260f",
-          "bd8cfc7bcfc3",
-          "cd5f6ddca739",
-          "de354c6e7853"
-        ]
+        "suiteIds": ["4b01b0117e18", "6722b2437108", "9da7e364260f", "bd8cfc7bcfc3", "cd5f6ddca739", "de354c6e7853"]
       },
       "witnesses": [
         {
@@ -889,12 +819,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3a29b67b1bda",
-          "8a13490295be",
-          "a09688a36b13",
-          "acc2e2819744"
-        ]
+        "suiteIds": ["3a29b67b1bda", "8a13490295be", "a09688a36b13", "acc2e2819744"]
       },
       "witnesses": [
         {
@@ -927,11 +852,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3671743a134f",
-          "7c7b609d47fa",
-          "a09688a36b13"
-        ]
+        "suiteIds": ["3671743a134f", "7c7b609d47fa", "a09688a36b13"]
       },
       "witnesses": [
         {
@@ -960,11 +881,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3671743a134f",
-          "3a29b67b1bda",
-          "a09688a36b13"
-        ]
+        "suiteIds": ["3671743a134f", "3a29b67b1bda", "a09688a36b13"]
       },
       "witnesses": [
         {
@@ -993,9 +910,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "2112362a640c"
-        ]
+        "suiteIds": ["2112362a640c"]
       },
       "witnesses": [
         {
@@ -1016,11 +931,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3671743a134f",
-          "3a29b67b1bda",
-          "a09688a36b13"
-        ]
+        "suiteIds": ["3671743a134f", "3a29b67b1bda", "a09688a36b13"]
       },
       "witnesses": [
         {
@@ -1111,11 +1022,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3671743a134f",
-          "7c7b609d47fa",
-          "a09688a36b13"
-        ]
+        "suiteIds": ["3671743a134f", "7c7b609d47fa", "a09688a36b13"]
       },
       "witnesses": [
         {
@@ -1144,12 +1051,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "7c7b609d47fa",
-          "8533e1c9630b",
-          "8c4bbc38ab81",
-          "c160394125b9"
-        ]
+        "suiteIds": ["7c7b609d47fa", "8533e1c9630b", "8c4bbc38ab81", "c160394125b9"]
       },
       "witnesses": [
         {
@@ -1298,12 +1200,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3671743a134f",
-          "8533e1c9630b",
-          "a9fe4087ad83",
-          "deaf0025c623"
-        ]
+        "suiteIds": ["3671743a134f", "8533e1c9630b", "a9fe4087ad83", "deaf0025c623"]
       },
       "witnesses": [
         {
@@ -1336,13 +1233,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3a29b67b1bda",
-          "463b6af7a56d",
-          "6722b2437108",
-          "6e9b6e1cd76b",
-          "885d8056854f"
-        ]
+        "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"]
       },
       "witnesses": [
         {
@@ -1379,11 +1270,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "a09688a36b13",
-          "a9fe4087ad83",
-          "acc2e2819744"
-        ]
+        "suiteIds": ["a09688a36b13", "a9fe4087ad83", "acc2e2819744"]
       },
       "witnesses": [
         {
@@ -1412,12 +1299,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "2ca71652b194",
-          "6722b2437108",
-          "6e9b6e1cd76b",
-          "b9579e53d31b"
-        ]
+        "suiteIds": ["2ca71652b194", "6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"]
       },
       "witnesses": [
         {
@@ -1450,10 +1332,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3a29b67b1bda",
-          "a3c3a1eced22"
-        ]
+        "suiteIds": ["3a29b67b1bda", "a3c3a1eced22"]
       },
       "witnesses": [
         {
@@ -1478,10 +1357,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "a09688a36b13"
-        ]
+        "suiteIds": ["4b01b0117e18", "a09688a36b13"]
       },
       "witnesses": [
         {
@@ -1506,10 +1382,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "3a29b67b1bda",
-          "c95f3b5b465f"
-        ]
+        "suiteIds": ["3a29b67b1bda", "c95f3b5b465f"]
       },
       "witnesses": [
         {
@@ -1534,10 +1407,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "18d5adbaea71",
-          "d8263c417943"
-        ]
+        "suiteIds": ["18d5adbaea71", "d8263c417943"]
       },
       "witnesses": [
         {
@@ -1562,10 +1432,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "58c0d9b8f628",
-          "d8263c417943"
-        ]
+        "suiteIds": ["58c0d9b8f628", "d8263c417943"]
       },
       "witnesses": [
         {
@@ -1590,11 +1457,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "18d5adbaea71",
-          "d1dfc188ec70",
-          "f0fca74e00c1"
-        ]
+        "suiteIds": ["18d5adbaea71", "d1dfc188ec70", "f0fca74e00c1"]
       },
       "witnesses": [
         {
@@ -1623,11 +1486,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "18d5adbaea71",
-          "d1dfc188ec70",
-          "d8263c417943"
-        ]
+        "suiteIds": ["18d5adbaea71", "d1dfc188ec70", "d8263c417943"]
       },
       "witnesses": [
         {
@@ -1656,10 +1515,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8c4bbc38ab81",
-          "f0fca74e00c1"
-        ]
+        "suiteIds": ["8c4bbc38ab81", "f0fca74e00c1"]
       },
       "witnesses": [
         {
@@ -1684,13 +1540,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies of vterm 0.14.0 (ac932986, bc88db1d), 0.15.0 (1d0d07b8, d09e9476) and 0.17.0 (e6771684); rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "33d157ab5e0a",
-          "3a29b67b1bda",
-          "532cda68a600",
-          "f0fca74e00c1",
-          "fe54d1d1f3d3"
-        ]
+        "suiteIds": ["33d157ab5e0a", "3a29b67b1bda", "532cda68a600", "f0fca74e00c1", "fe54d1d1f3d3"]
       },
       "witnesses": [
         {
@@ -1727,10 +1577,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "532cda68a600",
-          "f0fca74e00c1"
-        ]
+        "suiteIds": ["532cda68a600", "f0fca74e00c1"]
       },
       "witnesses": [
         {
@@ -1755,10 +1602,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "a6b4b500ba0d",
-          "f0fca74e00c1"
-        ]
+        "suiteIds": ["a6b4b500ba0d", "f0fca74e00c1"]
       },
       "witnesses": [
         {
@@ -1783,10 +1627,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "79f8fe9993e5",
-          "f0fca74e00c1"
-        ]
+        "suiteIds": ["79f8fe9993e5", "f0fca74e00c1"]
       },
       "witnesses": [
         {
@@ -1811,10 +1652,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "7c14a210ba78",
-          "d8263c417943"
-        ]
+        "suiteIds": ["7c14a210ba78", "d8263c417943"]
       },
       "witnesses": [
         {
@@ -1839,11 +1677,7 @@
       "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "58c0d9b8f628",
-          "d8263c417943"
-        ]
+        "suiteIds": ["4b01b0117e18", "58c0d9b8f628", "d8263c417943"]
       },
       "witnesses": [
         {
@@ -1872,12 +1706,7 @@
       "evidence": "each row's own stored query is ESC [ ?3$p with the answer 2, read from that run's raw replies; none asked for the width, which 80/132-column switches report separately",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "b9579e53d31b",
-          "de354c6e7853",
-          "194fb28a0abb"
-        ]
+        "suiteIds": ["4b01b0117e18", "b9579e53d31b", "de354c6e7853", "194fb28a0abb"]
       },
       "witnesses": [
         {
@@ -1910,12 +1739,7 @@
       "evidence": "each row's own stored query is ESC [ ?3$p with the answer 2, read from that run's raw replies; none asked for the width, which 80/132-column switches report separately",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "4b01b0117e18",
-          "07a42ec1d359",
-          "def9e878f4e7",
-          "194fb28a0abb"
-        ]
+        "suiteIds": ["4b01b0117e18", "07a42ec1d359", "def9e878f4e7", "194fb28a0abb"]
       },
       "witnesses": [
         {
@@ -1948,10 +1772,7 @@
       "evidence": "each row's own stored query is ESC [ ?3$p with the answer 2, read from that run's raw replies; none asked for the width, which 80/132-column switches report separately",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "6e9b6e1cd76b",
-          "885d8056854f"
-        ]
+        "suiteIds": ["6e9b6e1cd76b", "885d8056854f"]
       },
       "witnesses": [
         {
@@ -1976,10 +1797,7 @@
       "evidence": "each row's own stored query is ESC [ ?3$p with the answer 2, read from that run's raw replies; none asked for the width, which 80/132-column switches report separately",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": [
-          "8533e1c9630b",
-          "c160394125b9"
-        ]
+        "suiteIds": ["8533e1c9630b", "c160394125b9"]
       },
       "witnesses": [
         {
