@@ -159,15 +159,17 @@ describe("reopened cells (33164)", () => {
     expect(after.cells[VERSION]!.featureResult!.status).toBe("probe-todo")
   })
 
-  // #37341 Q4, D3 (@cpo/term bfbbc644) supersede the published reopen reason: a reopened cell is undecided, so the
-  // public projection carries neither the cell nor its reason, and still never the ruling's seat, ids or issue.
-  it("publishes no reopened cell and no reopen reason, and never the ruling's seat, ids or issue", () => {
+  // A withdrawn cell keeps no grade, so it stays out of the published cells; the sentence that withdrew it is
+  // published beside them, so the page prints "No result" with the reason. The ruling's seat, ids and issue never leave.
+  it("publishes a withdrawn cell's sentence, no grade, and never the ruling's seat, ids or issue", () => {
     const projection = project([first], [silenceRow()])
     expect(projection.contexts["term:xterm"]!.cells[VERSION]!.featureResult!.status).toBe("probe-todo")
     const published = publicResults(projection, new Map()).projection
     expect(published.contexts["term:xterm"]!.featureResults[VERSION]).toBeUndefined()
-    expect(JSON.stringify(published)).not.toContain("the criterion text does not say a silent terminal is Unsupported")
-    expect(JSON.stringify(published)).not.toMatch(/0a45cb8b|33164/)
+    expect(published.contexts["term:xterm"]!.reopened?.[VERSION]).toBe(
+      "the criterion text does not say a silent terminal is Unsupported",
+    )
+    expect(JSON.stringify(published)).not.toMatch(/0a45cb8b|33164|@cto/)
   })
 
   it("reopens a remeasured cell only under the suites it names; a later suite's grade makes the row throw", () => {

@@ -235,6 +235,11 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
    * every published context, so no reader can read an absence as current (@cto 026fd6fd rule 2).
    */
   standing: SetupStanding
+  /**
+   * A withdrawn cell: the sentence the page prints beside "No result", by feature id. The cell itself is absent
+   * from `featureResults` because a withdrawn grade is no grade; this sentence is the one public thing it keeps.
+   */
+  reopened?: Readonly<Record<string, string>>
   featureResults: Record<
     string,
     PublicFeatureResult & {
@@ -253,8 +258,6 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
       history?: ReflowHistory
       /** Present only when a context supplement read this cell; the qualifier and declared default show beside it. */
       supplement?: SelectedContextCell["supplement"]
-      /** Present only when a reopened-cells row withdrew this cell's grade (#33164); `reason` says so in words. */
-      reopened?: SelectedContextCell["reopened"]
       /**
        * Present only when a declared pair derived this cell from its parent (#33019); `reason` says so in words. The
        * cell cites the parent's entry, which the derivation read (#37341 D5); the child's own undecided reading stays
@@ -577,10 +580,6 @@ export function publicResults(
               runtimeComparison: cell.runtimeComparison,
               ...(cell.history && { history: cell.history }),
               ...(cell.supplement && { supplement: cell.supplement }),
-              ...(cell.reopened && {
-                reopened: cell.reopened,
-                reason: publicReopenedReason(cell.reopened),
-              }),
               ...(cell.held && { held: cell.held, reason: publicHeldReason(cell.held) }),
               ...(cell.derived && {
                 derived: publishedDerived(cell.derived),
@@ -609,6 +608,16 @@ export function publicResults(
           ]
         }),
       )
+      // A withdrawn cell keeps no grade, so it stays out of `featureResults`; the sentence that withdrew it is
+      // published on its own, so the page can print "No result" with the reason instead of a bare blank.
+      const withdrawn = Object.fromEntries(
+        Object.entries(context.cells).flatMap(([id, cell]) => {
+          const marker = cell.reopened ?? cell.priorDecision?.reopened
+          if (!marker) return []
+          if (cell.featureResult && isPublishedStatus(cell.featureResult.status)) return []
+          return [[id, publicReopenedReason(marker)] as const]
+        }),
+      )
       const { cells: _cells, ...metadata } = context
       const standing = setups.standings.get(key)
       if (standing === undefined) {
@@ -620,6 +629,7 @@ export function publicResults(
           ...metadata,
           standing,
           contributingRunIds: context.contributingRunIds,
+          ...(Object.keys(withdrawn).length > 0 && { reopened: withdrawn }),
           featureResults,
           sources,
           attempts: context.attempts.map((attempt) => ({

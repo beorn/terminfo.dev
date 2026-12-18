@@ -25,7 +25,7 @@ const NO_RESULT_CATEGORY: ResultCategory = {
   label: "No result yet",
   mark: "—",
   style: "none",
-  meaning: "This view has no result for this feature yet.",
+  meaning: "We don't have a result for this yet.",
 }
 
 export const RESULT_CATEGORIES: readonly ResultCategory[] = [

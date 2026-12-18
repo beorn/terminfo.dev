@@ -2309,10 +2309,13 @@ describe("a cross-suite refusal keeps the older decision only as dated history (
       status: "supported",
       reopened: { reopenedOn: "2026-10-22", reason: "The criterion was wrong; the grade waits for a re-measurement." },
     })
-    // #37341 Q4, D3: the open cell, its withdrawn history and the reopen reason reach no public page.
+    // A withdrawn cell keeps no grade, so no cell is published; the sentence that withdrew it is, without its date.
     const published = publicResults(projection, new Map()).projection
     expect(published.contexts["term:kitty"]!.featureResults[featureId]).toBeUndefined()
-    expect(JSON.stringify(published)).not.toContain("The criterion was wrong")
+    expect(published.contexts["term:kitty"]!.reopened?.[featureId]).toBe(
+      "The criterion was wrong; the grade waits for a re-measurement.",
+    )
+    expect(JSON.stringify(published)).not.toContain("reopened 2026-10-22")
   })
 })
 

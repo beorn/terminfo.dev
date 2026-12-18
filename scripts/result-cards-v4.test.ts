@@ -2183,7 +2183,22 @@ describe("measured soon and the bar tooltip (rules 16, 17)", () => {
     const open = (measuredSoon: boolean) =>
       buildCardModel({ status: "probe-todo", featureId: "sgr.bold", featureName: "Bold", measuredSoon })
     expect(open(true).closing).toBe("Not measured here yet.")
-    expect(open(false).closing).not.toBe("Not measured here yet.")
+    expect(open(false).closing).toBe("We don't have a result for this yet.")
+  })
+
+  it("a withdrawn cell reads No result with its own sentence, and a Measured soon terminal still says so", async () => {
+    const { buildCardModel } = await import("../docs/.vitepress/theme/card-explain.ts")
+    const withdrawn = (measuredSoon?: boolean) =>
+      buildCardModel({
+        status: undefined,
+        featureId: "modes.deccolm",
+        featureName: "DECCOLM 80/132 column switch (?3)",
+        measuredSoon,
+        reopenedReason: "We asked the terminal but didn't check the width itself; it gets measured again",
+      })
+    expect(withdrawn().measured).toBe(false)
+    expect(withdrawn().closing).toBe("We asked the terminal but didn't check the width itself; it gets measured again")
+    expect(withdrawn(true).closing).toBe("Not measured here yet.")
   })
 })
 

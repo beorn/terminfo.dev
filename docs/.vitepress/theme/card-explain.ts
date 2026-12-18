@@ -3959,6 +3959,11 @@ interface BuildCardInput {
     readonly words: string
   }
   readonly reason?: string
+  /**
+   * A withdrawn cell's own sentence (the public context carries it): an open card prints it instead of the plain
+   * "We don't have a result for this yet.", so a reader learns why the grade went.
+   */
+  readonly reopenedReason?: string
   readonly untestableCause?: string
   readonly traceEvidence?: readonly string[]
   readonly logLine?: string
@@ -3990,6 +3995,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     derived,
     derivedParts,
     reason,
+    reopenedReason,
     untestableCause,
     traceEvidence,
     logLine,
@@ -4019,13 +4025,14 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
             : undefined
 
   // Non-measured: No result yet. Rule 16: on a terminal with under half its tests decided, the open cards
-  // say "Not measured here yet" instead of a reason that would read as this feature alone.
+  // say "Not measured here yet" instead of a reason that would read as this feature alone. A withdrawn cell
+  // keeps its own sentence: the grade went, but the reason it went is exactly what the reader needs.
   if (status === undefined || status === "probe-todo" || status === "probe-invalid" || status === "probe-conflict") {
     return {
       measured: false,
       steps: [],
       readouts: [],
-      closing: measuredSoon ? "Not measured here yet." : categoryOf(undefined, featureId).meaning,
+      closing: measuredSoon ? "Not measured here yet." : (reopenedReason ?? categoryOf(undefined, featureId).meaning),
       truncated: false,
     }
   }

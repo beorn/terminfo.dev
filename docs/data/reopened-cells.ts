@@ -50,9 +50,9 @@ export interface ReopenedMarker {
   exit: ReopenedExit["kind"]
 }
 
-/** The sentence the public page shows on a reopened cell. */
-export function publicReopenedReason(marker: Pick<ReopenedMarker, "reason" | "reopenedOn">): string {
-  return `reopened ${marker.reopenedOn}: ${marker.reason}`
+/** The sentence the public page shows on a reopened cell: why the grade was withdrawn, with no date prefix. */
+export function publicReopenedReason(marker: Pick<ReopenedMarker, "reason">): string {
+  return marker.reason
 }
 
 export const REOPENED_CELLS_FILE = "reopened-cells.json"

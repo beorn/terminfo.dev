@@ -85,6 +85,10 @@ const sourceFeatureId = computed(() =>
     : props.featureId,
 )
 const currentResult = computed(() => (props.cell && "status" in props.cell ? props.cell : undefined))
+/** A withdrawn cell keeps no grade, but its context publishes the sentence that took the grade away. */
+const withdrawnReason = computed(() =>
+  props.version && "reopened" in props.version ? props.version.reopened?.[props.featureId] : undefined,
+)
 
 const trigger = ref<HTMLButtonElement | null>(null)
 const preview = ref<HTMLElement | null>(null)
@@ -272,7 +276,12 @@ const expectedSentence = computed(() =>
 
 const cardModel = computed(() => {
   if (blank.value) {
-    return buildCardModel({ status: undefined, featureId: props.featureId, featureName: props.featureName })
+    return buildCardModel({
+      status: undefined,
+      featureId: props.featureId,
+      featureName: props.featureName,
+      reopenedReason: withdrawnReason.value,
+    })
   }
   const reason = readerSafeExplanation(currentResult.value?.reason)
   return buildCardModel({
