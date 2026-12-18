@@ -91,7 +91,8 @@ export function validateMeasuredCard(model: CardModel, where: string, ctx: Valid
 
   // Rule 8a: Reply families must show bytes | words in the row columns (never a sentence spanning both columns).
   if (model.replyFamily) {
-    if (!model.expected?.code) {
+    // Rule 20: where a cut or placeholder code would be the only bytes, the strip says what was compared instead.
+    if (!model.expected?.code && model.expected?.codeNote === undefined) {
       violations.push(`${where}: reply-family Expected must include bytes in the code column`)
     }
     if (

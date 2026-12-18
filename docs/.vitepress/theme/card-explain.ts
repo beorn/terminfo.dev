@@ -74,12 +74,20 @@ export interface CardExpectedRow {
   readonly code?: string
   readonly fullCode?: string
   readonly words: string
+  /** The span that differs inside this row's own `code`, as positions, end not included (rule 19). */
+  readonly differs?: readonly [start: number, end: number]
+  /** The gray line under the strip: what that part means, from stored values (rule 19). */
+  readonly codeNote?: string
 }
 
 /** Style 5 RECEIVED row inside the result panel (#38269). Bytes only for reply families; verbatim log line for report kinds. */
 export interface CardReceivedRow {
   readonly code?: string
   readonly fullCode?: string
+  /** The span that differs inside this row's own `code`, as positions, end not included (rule 19). */
+  readonly differs?: readonly [start: number, end: number]
+  /** The gray line under the strip: what that part means, from stored values (rule 19). */
+  readonly codeNote?: string
   /**
    * A stored read the card shows as a sentence, in the body face; `code` stays for bytes and screen text.
    */
@@ -3427,26 +3435,179 @@ function factHolds(facts: Readonly<Record<string, string | boolean | undefined>>
   })
 }
 
+/** The plain name and mode number of a mode question, for the words beside its reply (rule 18). */
+const MODE_PLAIN: Readonly<Record<string, { readonly name: string; readonly mode: string }>> = {
+  "modes.decsclm": { name: "smooth scrolling", mode: "4" },
+  "modes.decsscls": { name: "smooth scrolling", mode: "4" },
+  "modes.synchronized-output": { name: "synchronized output", mode: "2026" },
+  "modes.color-scheme-reporting": { name: "color scheme reporting", mode: "2031" },
+  "extensions.osc5522-clipboard": { name: "the clipboard protocol from OSC 5522", mode: "5522" },
+}
+
+/** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"). */
+function logCommandName(model: CardModel): string | undefined {
+  const text = model.received?.words ?? ""
+  const osc = /\bOSC\b[^0-9]{0,30}(\d+)/i.exec(text)
+  if (osc) return `OSC ${osc[1]}`
+  const csi = /\bCSI\b[^0-9]{0,30}(\d+)/i.exec(text)
+  return csi ? `CSI ${csi[1]}` : undefined
+}
+
 function failingFact(
   model: CardModel,
   kind: "mode" | "arrival" | "environment" | undefined,
   who: string,
   featureId: string,
-): { readonly id: string; readonly words: string } | undefined {
+  subjectKind: string | undefined,
+):
+  | { readonly id: string; readonly words: string; readonly expected?: string; readonly preferTestSentence?: boolean }
+  | undefined {
   const facts = storedFacts(model)
+  const subject = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
+  const command = logCommandName(model)
+  const plain = MODE_PLAIN[featureId]
   for (const row of FACT_ROWS) {
     if (row.kinds && (kind === undefined || !row.kinds.includes(kind))) continue
     if (row.except?.includes(featureId)) continue
+    if (row.only && !row.only.includes(featureId)) continue
+    if (row.onlyKind && !row.onlyKind.includes(subject)) continue
     if (!factHolds(facts, row)) continue
-    const words = row.useTestSentence ? (row.sentenceByTest?.[featureId] ?? row.sentence) : row.sentence
+    const appRow =
+      subject === "app" &&
+      row.sentenceApp !== undefined &&
+      !(row.sentenceApp.includes("{modeName}") && plain === undefined)
+    const words = row.useTestSentence
+      ? (row.sentenceByTest?.[featureId] ?? row.sentence)
+      : appRow
+        ? row.sentenceApp
+        : row.sentence
     if (!words) continue
+    if (words.includes("{osc}") && command === undefined) continue
+    if (words.includes("{modeName}") && plain === undefined) continue
+    // The wide-character rows read the width from the stored column; the sample starts in column 2. A column that
+    // cannot give a width of at least one leaves the row to the next fact (the cursor position, said plainly).
+    const width = facts.cursorColumn === undefined ? undefined : Number(facts.cursorColumn) - 2
+    if (words.includes("{width}") && (width === undefined || !(width >= 1))) continue
+    if (words.includes("{widthColumns}") && (width === undefined || !(width >= 1))) continue
+    const fill = (text: string): string =>
+      text
+        .replaceAll("{who}", who)
+        .replaceAll("{osc}", command ?? "")
+        .replaceAll("{row}", String(facts.cursorRow))
+        .replaceAll("{column}", String(facts.cursorColumn))
+        .replaceAll("{width}", String(width))
+        .replaceAll("{widthColumns}", `${String(width)} ${width === 1 ? "column" : "columns"}`)
+        .replaceAll("{modeName}", plain ? plain.name.replace(/^./, (c) => c.toUpperCase()) : "")
+        .replaceAll("{mode}", plain?.mode ?? "")
     return {
       id: row.id,
-      words: words
-        .replaceAll("{who}", who)
-        .replaceAll("{row}", String(facts.cursorRow))
-        .replaceAll("{column}", String(facts.cursorColumn)),
+      words: fill(words),
+      ...(row.expected ? { expected: fill(row.expected) } : {}),
+      ...(row.preferTestSentence ? { preferTestSentence: true } : {}),
     }
+  }
+  return undefined
+}
+
+/** The Expected sentence turned negative (rule 18): "The image is on screen" -> "The image isn't on screen". */
+const NEGATED_VERBS = new Set([
+  "join",
+  "rewrap",
+  "move",
+  "arrive",
+  "change",
+  "wrap",
+  "stay",
+  "appear",
+  "take",
+  "show",
+  "draw",
+  "send",
+  "come",
+  "blink",
+  "flash",
+  "scroll",
+  "erase",
+  "fill",
+  "insert",
+  "remove",
+  "swap",
+  "mark",
+  "record",
+  "report",
+  "reset",
+  "restore",
+  "pass",
+  "start",
+  "end",
+  "go",
+  "get",
+  "leave",
+  "remain",
+  "follow",
+  "split",
+  "cover",
+])
+const NOT_A_VERB = new Set([
+  "in",
+  "on",
+  "at",
+  "to",
+  "up",
+  "down",
+  "into",
+  "over",
+  "from",
+  "with",
+  "by",
+  "for",
+  "of",
+  "out",
+  "off",
+  "left",
+  "right",
+  "again",
+  "now",
+  "back",
+  "the",
+  "a",
+  "an",
+  "two",
+  "three",
+  "one",
+  "four",
+  "its",
+  "their",
+  "his",
+  "her",
+])
+
+function negativeSentence(sentence: string): string | undefined {
+  const text = sentence.trim().replace(/\.+$/, "")
+  const negative: Record<string, string> = { is: "isn’t", are: "aren’t", was: "wasn’t", were: "weren’t" }
+  const aux = /\b(is|are|was|were|has|have)\s/.exec(text)
+  if (aux) {
+    const word = aux[1]!
+    if (word === "has" || word === "have") {
+      return `${text.slice(0, aux.index)}${word === "has" ? "doesn’t have" : "don’t have"} ${text.slice(aux.index + word.length + 1)}`
+    }
+    return `${text.slice(0, aux.index)}${negative[word]} ${text.slice(aux.index + word.length + 1)}`
+  }
+  const words = text.split(" ")
+  for (let i = 1; i < words.length; i++) {
+    const token = words[i]!
+    if (!/^[a-z]+s$/.test(token) || NOT_A_VERB.has(token)) continue
+    const next = words[i + 1]?.toLowerCase()
+    // "The letters join ..." — the noun ends in s and a base verb follows: the subject is plural.
+    if (next !== undefined && NEGATED_VERBS.has(next)) {
+      return [...words.slice(0, i + 1), "don’t", ...words.slice(i + 1)].join(" ")
+    }
+    const stem = token.endsWith("ies")
+      ? `${token.slice(0, -3)}y`
+      : /(?:ch|sh|ss|x|z)es$/.test(token)
+        ? token.slice(0, -2)
+        : token.slice(0, -1)
+    return [...words.slice(0, i), "doesn’t", stem, ...words.slice(i + 1)].join(" ")
   }
   return undefined
 }
@@ -3489,27 +3650,35 @@ function sameLine(a: string, b: string): boolean {
 
 function applyTestSentences(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
+  const app = side === "app"
   const table = TEST_SENTENCES[featureId]
   const entry = table && "sides" in table ? (table.sides[side] ?? table.sides.app) : table
   if (!model.measured || !model.verdict) return model
-  const who = subjectKind === "lib" ? "The library" : subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const tone = model.verdict.tone
   const kind = wordingKind(featureId)
   const modeNoun = /^extensions\.kitty-keyboard/.test(featureId) ? "this setting" : "the mode"
   const asked = Boolean(entry && "asked" in entry)
-  const fact = tone === "ok" ? undefined : failingFact(model, kind, who, featureId)
+  const fact = tone === "ok" ? undefined : failingFact(model, kind, who, featureId, subjectKind)
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
+  // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
+  const modeExpected = app ? "The terminal answers that the mode is on" : `An answer that ${modeNoun} is on`
+  const explicitExpected = entry && "expected" in entry ? entry.expected : undefined
   const expected = !entry
     ? undefined
-    : modeAnswered
-      ? `An answer that ${modeNoun} is on`
-      : asked && entry && "asked" in entry
-        ? kind === "mode"
-          ? `An answer that ${modeNoun} is on`
-          : (entry.expected ?? `An answer with ${entry.asked}`)
-        : "expected" in entry
-          ? entry.expected
-          : undefined
+    : explicitExpected
+      ? explicitExpected
+      : fact?.expected
+        ? fact.expected
+        : modeAnswered
+          ? modeExpected
+          : asked && entry && "asked" in entry
+            ? kind === "mode"
+              ? modeExpected
+              : (entry.expected ?? (app ? `The terminal answers with ${entry.asked}` : `An answer with ${entry.asked}`))
+            : "expected" in entry
+              ? entry.expected
+              : undefined
   const withExpected: CardModel =
     !model.expected || !expected || model.expected.words === expected
       ? model
@@ -3538,11 +3707,18 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
     featureId === "modes.application-keypad" && model.received?.code?.trim() === "+"
       ? "The + key still sends a plain +"
       : undefined
-  const sentence =
-    fact?.words ??
-    keypadPlain ??
-    (entry?.no === undefined ? undefined : swapSubject(entry.no, who)) ??
-    (asked ? "It answered with something else" : entry ? model.received?.words : undefined)
+  const rowPrefers = fact?.preferTestSentence === true && entry?.no !== undefined
+  const negated =
+    fact && !rowPrefers && app && (fact.id === "unchanged" || fact.id === "nothing-arrived") && expected
+      ? negativeSentence(expected)
+      : undefined
+  const sentence = rowPrefers
+    ? swapSubject(entry!.no!, who)
+    : (negated ??
+      fact?.words ??
+      keypadPlain ??
+      (entry?.no === undefined ? undefined : swapSubject(entry.no, who)) ??
+      (asked ? "It answered with something else" : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
   return {
@@ -3551,6 +3727,53 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
     verdict: { tone, text: `${plain}.` },
     closing: `${plain}.`,
   }
+}
+
+/** Rules 4, 7, 19, 20: the strip never shows a cut or placeholder code, and marks the part that differs, from stored
+ * values only. A mode report's required value is the one the test asks for; the note names what each value means. */
+const MODE_VALUE_NOTE: Readonly<Record<string, string>> = {
+  "0": "0 = unknown mode",
+  "1": "1 = on",
+  "2": "2 = off",
+  "3": "3 = always on",
+  "4": "4 = always off",
+}
+
+function decorateStrips(model: CardModel, featureId: string): CardModel {
+  let expected = model.expected
+  let received = model.received
+  // Rule 7: an Expected row never shows <w>;<h>; a range form ("?1003;… $ y") is what the test requires.
+  const isPlaceholder = (code: string | undefined): boolean => Boolean(code && /<w>;<h>/.test(code))
+  if (expected?.code && isPlaceholder(expected.code)) {
+    const cellSize = featureId === "extensions.osc1337-cellsize" || featureId === "extensions.osc776-cell-size"
+    const { code: dropped, ...rest } = expected
+    // Rule 4: the whole code stays in Technical details; rule 7: never <w>;<h> on the card; rule 20: the strip says
+    // what was compared, and the run stored no value because the terminal never answered.
+    expected = {
+      ...rest,
+      ...(rest.fullCode === undefined ? { fullCode: dropped } : {}),
+      ...(cellSize ? { codeNote: "Cell size, in columns and rows" } : {}),
+    }
+  }
+  if (received?.silent === true && received.code) {
+    const { code: _silentCode, ...rest } = received
+    received = rest
+  }
+  const modeReply = model.verdict?.tone === "no" ? /^ESC \[ \?(\d+);(\d+) \$ y$/.exec(received?.code ?? "") : null
+  if (modeReply && model.expected?.code && model.expected.code.includes("…")) {
+    const [, mode, value] = modeReply
+    const required = `ESC [ ?${mode};1 $ y`
+    const expectedAt = required.indexOf(";1") + 1
+    expected = { ...model.expected!, code: required, differs: [expectedAt, expectedAt + 1] }
+    const receivedAt = received!.code!.indexOf(";") + 1
+    received = {
+      ...received!,
+      differs: [receivedAt, receivedAt + value!.length],
+      ...(MODE_VALUE_NOTE[value!] && value !== "1" ? { codeNote: MODE_VALUE_NOTE[value!] } : {}),
+    }
+  }
+  if (expected === model.expected && received === model.received) return model
+  return { ...model, ...(expected ? { expected } : {}), ...(received ? { received } : {}) }
 }
 
 function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
@@ -4497,6 +4720,11 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   // The step the run judged: the command under test, or, on a reply card with no flagged command, the read that
   // decided (its answer is what failed). Never guessed beyond those two.
   const judgedIdx = underTestAt >= 0 ? underTestAt : keptOrdered.reduce((last, r, i) => (r.isQuery ? i : last), -1)
+  // @dev/15 (dab80019): when a later read decides the result (a mode read, a saved position read back, the key press
+  // that shows the keypad code), the mark goes on that row, not on the command under test, and the frame follows it.
+  // A deciding read that the plumbing pass dropped leaves the mark where it was.
+  const decisiveKeptIdx = decisiveRow ? keptOrdered.indexOf(decisiveRow) : -1
+  const resultIdx = decisiveKeptIdx >= 0 ? decisiveKeptIdx : judgedIdx
   const shownSteps: CardStepRow[] = keptOrdered.map((r, i) => {
     let setup: boolean
     if (keptUnderTest >= 0) {
@@ -4512,7 +4740,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(r.fullCode ? { fullCode: r.fullCode } : {}),
       ...(setup ? { setup: true } : {}),
       ...(r.underTest ? { underTest: true } : {}),
-      ...(i === judgedIdx ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) } : {}),
+      ...(i === resultIdx ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) } : {}),
       words: r.words,
     }
   })
@@ -4525,8 +4753,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       num: at + 1,
       code: trimCode(formatControlBytes("\x1b[c")).code,
       words: "Check that the terminal is listening",
-      setup: true,
-      ...(da1FenceReply ? { note: "It answered, so it was listening" } : {}),
+      ...(da1FenceReply ? { note: "It answered, so it was listening", result: "pass" as const } : { setup: true }),
     })
     shownSteps.forEach((r, i) => {
       shownSteps[i] = { ...r, num: i + 1 }
@@ -4926,7 +5153,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
 
 export function buildCardModel(input: BuildCardInput): CardModel {
   const model = applyTestSentences(buildCardModelInner(input), input.featureId, input.subjectKind)
-  return applyTopLine(model, input.featureId, input.hasPicture === true)
+  return applyTopLine(decorateStrips(model, input.featureId), input.featureId, input.hasPicture === true)
 }
 
 /**

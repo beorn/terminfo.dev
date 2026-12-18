@@ -40,9 +40,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The answer isn’t our window title",
   },
   "device.xtgetxres": {
-    asked: "the resource value",
-    expected: "An answer with the resource value",
-    no: "The answer isn’t the resource value",
+    asked: "the xterm resource value",
+    expected: "The terminal answers with the xterm resource value",
+    no: "The terminal doesn’t answer with the xterm resource value",
   },
   "device.xtreportcolors": { asked: "the color stack" },
   "editing.decrqcra": {
@@ -84,12 +84,12 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "editing.decsera": {
     expected: "Only the protected text stays",
     yes: "Only the unprotected letters were erased.",
-    no: "It didn’t erase just the unprotected text",
+    no: "All the text stays",
   },
   "extensions.osc66-text-sizing": {
-    expected: "Each sized space is two columns wide",
+    expected: "A double-size space takes two columns",
     yes: "The cursor moved as expected.",
-    no: "The sized spaces aren’t two columns wide",
+    no: "A double-size space takes no columns",
   },
   "modes.xtpopsgr": {
     expected: "The saved style is back",
@@ -173,7 +173,15 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The saved color came back.",
     no: "The saved color isn’t back",
   },
-  "extensions.osc5522-clipboard": { asked: "its clipboard support", no: "It didn’t recognize the protocol" },
+  "extensions.osc5522-clipboard": {
+    sides: {
+      app: {
+        expected: "The terminal knows the clipboard protocol from OSC 5522 (mode 5522)",
+        no: "The terminal doesn’t know the clipboard protocol from OSC 5522 (mode 5522)",
+      },
+      lib: { asked: "its clipboard support", no: "It didn’t recognize the protocol" },
+    },
+  },
   "modes.xtrestore": {
     expected: "The saved mode is back",
     yes: "The saved mode came back.",
@@ -182,7 +190,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.selective": {
     expected: "Only the protected text stays",
     yes: "Only the unprotected cells were erased.",
-    no: "It didn’t erase just the unprotected text",
+    no: "All the text stays",
   },
   "modes.xtsave": {
     expected: "The saved mode is back",
@@ -196,9 +204,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The token isn’t set",
   },
   "modes.decsclm": {
-    expected: "An answer that names the mode as set",
-    yes: "The terminal answered that the mode is set.",
-    no: "The mode isn’t set",
+    sides: {
+      app: {
+        expected: "The terminal knows smooth scrolling (mode 4)",
+        yes: "The terminal answered that it knows smooth scrolling.",
+        no: "The terminal doesn’t know smooth scrolling (mode 4)",
+      },
+      lib: {
+        expected: "An answer that names the mode as set",
+        yes: "The terminal answered that the mode is set.",
+        no: "The mode isn’t set",
+      },
+    },
   },
   "modes.left-right-margin": {
     expected: "The text wraps at the right margin",
@@ -231,9 +248,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "modes.color-scheme-reporting": {
-    expected: "An answer that names the mode as set",
-    yes: "The terminal answered that the mode is set.",
-    no: "The mode isn’t set",
+    sides: {
+      app: {
+        expected: "The terminal knows color scheme reporting (mode 2031)",
+        yes: "The terminal answered that it knows color scheme reporting.",
+        no: "The terminal doesn’t know color scheme reporting (mode 2031)",
+      },
+      lib: {
+        expected: "An answer that names the mode as set",
+        yes: "The terminal answered that the mode is set.",
+        no: "The mode isn’t set",
+      },
+    },
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
   "extensions.osc720-scroll-up": {
@@ -297,23 +323,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.kitty-graphics.transmit": { expected: "The image was accepted", yes: "The terminal accepted the image." },
   "extensions.kitty-keyboard.report-all-keys": {
     asked: "the keyboard flags",
-    expected: "An answer that this setting is on",
-    no: "This setting isn’t on",
+    expected: "The terminal answers that every key sends its own code is on",
+    no: "The terminal doesn’t answer that every key sends its own code is on",
   },
   "extensions.kitty-keyboard.report-alternate": {
     asked: "the keyboard flags",
-    expected: "An answer that this setting is on",
-    no: "This setting isn’t on",
+    expected: "The terminal answers that alternate keys are reported is on",
+    no: "The terminal doesn’t answer that alternate keys are reported is on",
   },
   "extensions.kitty-keyboard.report-events": {
     asked: "the keyboard flags",
-    expected: "An answer that this setting is on",
-    no: "This setting isn’t on",
+    expected: "The terminal answers that key events are reported is on",
+    no: "The terminal doesn’t answer that key events are reported is on",
   },
   "extensions.kitty-keyboard.report-text": {
     asked: "the keyboard flags",
-    expected: "An answer that this setting is on",
-    no: "This setting isn’t on",
+    expected: "The terminal answers that text is reported with keys is on",
+    no: "The terminal doesn’t answer that text is reported with keys is on",
   },
   "modes.reverse-video": {
     expected: "Text and background colors are swapped on the whole screen",
@@ -344,8 +370,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     asked: "the terminal’s name and version",
     yes: "The terminal answered with its name and version.",
   },
-  "extensions.kitty-keyboard": { asked: "the keyboard flags" },
-  "extensions.kitty-keyboard.disambiguate": { asked: "the keyboard flags" },
+  "extensions.kitty-keyboard": {
+    asked: "the keyboard flags",
+    expected: "The terminal answers that the Kitty keyboard protocol is on",
+  },
+  "extensions.kitty-keyboard.disambiguate": {
+    asked: "the keyboard flags",
+    expected: "The terminal answers that ambiguous keys are told apart is on",
+  },
   "extensions.osc52-read": { asked: "the text that was written", yes: "The terminal answered with the text." },
   "extensions.osc633-a": {
     sides: {
@@ -460,8 +492,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "device.decrpm": {
     asked: "the mode’s state",
-    expected: "An answer about the mode",
-    yes: "The terminal answered about the mode.",
+    expected: "The terminal answers that the mode is on",
+    yes: "The mode is on.",
   },
   "extensions.font-ligatures": { expected: "The letters join into one glyph", yes: "The letters were joined." },
   "extensions.osc11-bg-color": { asked: "the background color" },
@@ -481,9 +513,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The key doesn’t send its own code",
   },
   "modes.synchronized-output": {
-    expected: "An answer that names the mode as set",
-    yes: "The terminal answered that the mode is set.",
-    no: "The mode isn’t set",
+    sides: {
+      app: {
+        expected: "The terminal knows synchronized output (mode 2026)",
+        yes: "The terminal answered that it knows synchronized output.",
+        no: "The terminal doesn’t know synchronized output (mode 2026)",
+      },
+      lib: {
+        expected: "An answer that names the mode as set",
+        yes: "The terminal answered that the mode is set.",
+        no: "The mode isn’t set",
+      },
+    },
   },
   "sgr.underline-color-reset": {
     expected: "The line has its default color again",
@@ -1076,6 +1117,16 @@ export interface FactRow {
   readonly facts: readonly FactCondition[]
   readonly kinds?: readonly ("mode" | "arrival" | "environment")[]
   readonly except?: readonly string[]
+  /** When present, the row applies only to these tests (and only where its facts hold). */
+  readonly only?: readonly string[]
+  /** When present, the row applies only to these subject kinds (app, lib, mux). */
+  readonly onlyKind?: readonly string[]
+  /** Prefer the test's own `no` sentence over `sentence` when the entry has one (rules 8, 18). */
+  readonly preferTestSentence?: boolean
+  /** The Expected this failure implies, in the words rule 18 asks for. */
+  readonly expected?: string
+  /** Rule 18's present tense for app cards; library and multiplexer cards keep `sentence`. */
+  readonly sentenceApp?: string
   readonly sentence?: string
   readonly useTestSentence?: boolean
   readonly sentenceByTest?: Readonly<Record<string, string>>
@@ -1096,28 +1147,53 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "log-unknown",
     facts: [{ path: "unknown", equals: "terminal-unknown" }],
-    sentence: "The terminal’s log says: unknown command",
+    sentence: "{who} doesn’t know {osc}",
+    expected: "{who} handles {osc}",
   },
   {
     id: "log-ignored",
     facts: [{ path: "unknown", equals: "terminal-ignored" }],
-    sentence: "The terminal’s log says: ignored",
+    sentence: "{who} ignores {osc}",
+    expected: "{who} handles {osc}",
   },
-  { id: "silent", facts: [{ path: "silent", equals: true }], sentence: "{who} didn’t answer" },
+  {
+    id: "silent",
+    facts: [{ path: "silent", equals: true }],
+    sentence: "{who} didn’t answer",
+    sentenceApp: "{who} doesn’t answer",
+  },
   {
     id: "nothing-arrived",
     facts: [{ path: "nothingArrived", equals: true }],
     kinds: ["arrival"],
     sentence: "Nothing arrived",
   },
-  { id: "no-reply", facts: [{ path: "codeMuted", equals: "nothing" }], sentence: "{who} didn’t answer" },
-  { id: "mode-unknown", facts: [{ path: "modeValue", oneOf: ["0"] }], sentence: "It doesn’t know this mode" },
-  { id: "mode-always-off", facts: [{ path: "modeValue", oneOf: ["4"] }], sentence: "The mode is always off" },
+  {
+    id: "no-reply",
+    facts: [{ path: "codeMuted", equals: "nothing" }],
+    sentence: "{who} didn’t answer",
+    sentenceApp: "{who} doesn’t answer",
+  },
+  {
+    id: "mode-unknown",
+    facts: [{ path: "modeValue", oneOf: ["0"] }],
+    onlyKind: ["app"],
+    preferTestSentence: true,
+    sentence: "{who} doesn’t know the mode",
+  },
+  {
+    id: "mode-always-off",
+    facts: [{ path: "modeValue", oneOf: ["4"] }],
+    onlyKind: ["app"],
+    sentence: "The mode is always off",
+    sentenceApp: "{modeName} (mode {mode}) is always off",
+  },
   {
     id: "mode-stays-off",
     facts: [{ path: "modeValue", oneOf: ["2"] }],
     kinds: ["mode"],
     sentence: "The mode stays off",
+    sentenceApp: "{modeName} (mode {mode}) is off",
   },
   {
     id: "unchanged",
@@ -1132,7 +1208,23 @@ export const FACT_ROWS: readonly FactRow[] = [
       "extensions.osc30001-color-stack-push",
       "extensions.osc30101-color-stack-pop",
     ],
-    sentence: "Nothing changed",
+    onlyKind: ["app"],
+    preferTestSentence: true,
+    sentence: "The screen stays the same",
+  },
+  {
+    id: "wide-char-width",
+    facts: [{ path: "cursorColumn" }],
+    only: ["text.wide.emoji-vs16", "text.wide.emoji-zwj", "unicode.grapheme-cursor"],
+    onlyKind: ["app"],
+    sentence: "The emoji is {widthColumns} wide",
+  },
+  {
+    id: "sized-space-no-room",
+    facts: [{ path: "cursorColumn", equals: "1" }],
+    only: ["extensions.osc66-text-sizing"],
+    onlyKind: ["app"],
+    sentence: "A double-size space takes no columns",
   },
   { id: "cursor", facts: [{ path: "cursorRow" }], sentence: "The cursor is in row {row}, column {column}" },
   {
