@@ -113,6 +113,8 @@ export interface CardReceivedRow {
   readonly unchanged?: boolean
   /** The cursor the run read back, in 1-based row and column, when that read is the card's result. */
   readonly cursor?: { readonly row: number; readonly column: number }
+  /** The width in columns a library stored for the emoji it was given. */
+  readonly storedWidth?: number
 }
 
 /** Style 5 bottom result line: centered, 3–6 words, green ✓ on pass or red ✕ on fail (#38269). */
@@ -3470,6 +3472,7 @@ function storedFacts(model: CardModel): Readonly<Record<string, string | boolean
     unchanged: received?.unchanged,
     cursorRow: received?.cursor ? String(received.cursor.row) : undefined,
     cursorColumn: received?.cursor ? String(received.cursor.column) : undefined,
+    storedWidth: received?.storedWidth === undefined ? undefined : String(received.storedWidth),
     withheld: received?.withheld,
     outerToken: received?.outerToken,
   }
@@ -3531,12 +3534,29 @@ function logCommandName(model: CardModel): string | undefined {
   return csi ? `CSI ${csi[1]}` : undefined
 }
 
+/** Widths in words, so the Actual sentence differs from "two columns wide" in the number alone. */
+const SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] as const
+
+/** The terminal's own log line as the Actual strip, with the number it names marked. */
+function logStrip(line: string, command: string | undefined, name: string): Partial<CardReceivedRow> {
+  const code = line.replace(/^\[[A-Z ]+\]\s*/, "")
+  const digits = command?.replace(/^\D+/, "")
+  const at = digits ? code.lastIndexOf(digits) : -1
+  return {
+    code,
+    ...(code === line ? {} : { fullCode: line }),
+    ...(digits && at >= 0 ? { differs: [at, at + digits.length] as const } : {}),
+    codeNote: `From ${name}’s own log`,
+  }
+}
+
 function failingFact(
   model: CardModel,
   kind: "mode" | "arrival" | "environment" | undefined,
   who: string,
   featureId: string,
   subjectKind: string | undefined,
+  name: string,
 ):
   | { readonly id: string; readonly words: string; readonly expected?: string; readonly preferTestSentence?: boolean }
   | undefined {
@@ -3564,17 +3584,26 @@ function failingFact(
     if (words.includes("{modeName}") && plain === undefined) continue
     // The wide-character rows read the width from the stored column; the sample starts in column 2. A column that
     // cannot give a width of at least one leaves the row to the next fact (the cursor position, said plainly).
-    const width = facts.cursorColumn === undefined ? undefined : Number(facts.cursorColumn) - 2
+    const width =
+      facts.storedWidth !== undefined
+        ? Number(facts.storedWidth)
+        : facts.cursorColumn === undefined
+          ? undefined
+          : Number(facts.cursorColumn) - 2
     if (words.includes("{width}") && (width === undefined || !(width >= 1))) continue
     if (words.includes("{widthColumns}") && (width === undefined || !(width >= 1))) continue
     const fill = (text: string): string =>
       text
         .replaceAll("{who}", who)
+        .replaceAll("{name}", name)
         .replaceAll("{osc}", command ?? "")
         .replaceAll("{row}", String(facts.cursorRow))
         .replaceAll("{column}", String(facts.cursorColumn))
         .replaceAll("{width}", String(width))
-        .replaceAll("{widthColumns}", `${String(width)} ${width === 1 ? "column" : "columns"}`)
+        .replaceAll(
+          "{widthColumns}",
+          `${SMALL_NUMBERS[width ?? -1] ?? String(width)} ${width === 1 ? "column" : "columns"}`,
+        )
         .replaceAll("{modeName}", plain ? plain.name.replace(/^./, (c) => c.toUpperCase()) : "")
         .replaceAll("{mode}", plain?.mode ?? "")
     return {
@@ -3740,7 +3769,12 @@ const RECEIVED_SAYS_EXPECTED = new Set([
   "unicode.grapheme-cursor",
 ])
 
-function applyTestSentences(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
+function applyTestSentences(
+  model: CardModel,
+  featureId: string,
+  subjectKind: string | undefined,
+  shortSubjectName: string | undefined,
+): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const app = side === "app"
   const table = TEST_SENTENCES[featureId]
@@ -3751,26 +3785,31 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
   const kind = wordingKind(featureId)
   const modeNoun = /^extensions\.kitty-keyboard/.test(featureId) ? "this setting" : "the mode"
   const asked = Boolean(entry && "asked" in entry)
-  const fact = tone === "ok" ? undefined : failingFact(model, kind, who, featureId, subjectKind)
+  const name = shortSubjectName?.trim() || who
+  const fact = tone === "ok" ? undefined : failingFact(model, kind, who, featureId, subjectKind, name)
+  const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
   const modeExpected = app ? "The terminal answers that the mode is on" : `An answer that ${modeNoun} is on`
   const explicitExpected = entry && "expected" in entry ? entry.expected : undefined
   const expected = !entry
     ? undefined
-    : explicitExpected
-      ? explicitExpected
-      : fact?.expected
-        ? fact.expected
-        : modeAnswered
-          ? modeExpected
-          : asked && entry && "asked" in entry
-            ? kind === "mode"
-              ? modeExpected
-              : (entry.expected ?? (app ? `The terminal answers with ${entry.asked}` : `An answer with ${entry.asked}`))
-            : "expected" in entry
-              ? entry.expected
-              : undefined
+    : logFact
+      ? fact?.expected
+      : explicitExpected
+        ? explicitExpected
+        : fact?.expected
+          ? fact.expected
+          : modeAnswered
+            ? modeExpected
+            : asked && entry && "asked" in entry
+              ? kind === "mode"
+                ? modeExpected
+                : (entry.expected ??
+                  (app ? `The terminal answers with ${entry.asked}` : `An answer with ${entry.asked}`))
+              : "expected" in entry
+                ? entry.expected
+                : undefined
   // Rule 18: the subject is the same on both sides, so a library card's Expected says "The library" where its Actual
   // does.
   const expectedText = expected === undefined ? undefined : swapSubject(expected, who)
@@ -3832,20 +3871,19 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
       (asked ? "It answered with something else" : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
-  // When the run stored only its own log line, the Actual row carries the test's sentence and the log line moves
-  // under the strip, so a reader gets the verdict first and the proof second.
-  const logToList =
-    model.received?.isLog === true && entry?.no !== undefined
-      ? [{ label: "Terminal's own log", text: model.received.words, code: "" }]
-      : []
+  // When the run stored only the terminal's own log line, the Actual row says what that line proves and the strip
+  // shows the line itself, so a reader gets the verdict first and the proof under it.
+  const received = !model.received
+    ? undefined
+    : model.received.isLog === true
+      ? { words: plain, ...logStrip(model.received.words, logCommandName(model), name) }
+      : { ...model.received, words: plain }
   return {
     ...withExpected,
-    ...(model.received && model.received.isLog !== true
-      ? { received: { ...model.received, words: plain } }
-      : logToList.length > 0
-        ? { received: { words: plain } }
-        : {}),
-    ...(logToList.length > 0 ? { readouts: [...withExpected.readouts, ...logToList] } : {}),
+    ...(received ? { received } : {}),
+    ...(model.received?.isLog === true && withExpected.expected && !withExpected.expected.code
+      ? { expected: { ...withExpected.expected, codeNote: "No error" } }
+      : {}),
     verdict: { tone, text: `${plain}.` },
     closing: `${plain}.`,
   }
@@ -4270,6 +4308,16 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(libCursor ? { cursor: libCursor } : {}),
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
+    }
+    // Rule 19 for an emoji's width: the number the library stored, against the two columns the test asks for.
+    const libWidth = /^text\.wide\.emoji-/.test(featureId) ? libState?.width : undefined
+    if (status === "unsupported" && typeof libWidth === "number" && libWidth >= 1 && libWidth !== 2) {
+      expected.code = "width = 2"
+      expected.differs = [8, 9]
+      received.storedWidth = libWidth
+      received.code = `width = ${libWidth}`
+      received.differs = [8, received.code.length]
+      received.codeNote = "The width the library stored"
     }
     // Rule 19: the mode question's low level is its DECRQM reply — what the test required against
     // what came back, with only the value half marked, and "0 = unknown mode" under it (rule 20: stored bytes only).
@@ -5458,7 +5506,12 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
 }
 
 export function buildCardModel(input: BuildCardInput): CardModel {
-  const model = applyTestSentences(buildCardModelInner(input), input.featureId, input.subjectKind)
+  const model = applyTestSentences(
+    buildCardModelInner(input),
+    input.featureId,
+    input.subjectKind,
+    input.shortSubjectName,
+  )
   return applyTopLine(decorateStrips(model, input.featureId), input.featureId, input.hasPicture === true)
 }
 

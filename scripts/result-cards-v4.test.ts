@@ -618,12 +618,15 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(osc440Model.steps).toEqual([
       { num: 1, code: "ESC ]440;bell.wav BEL", result: "fail", words: "Play audio bell (OSC 440)" },
     ])
-    expect(osc440Model.expected).toEqual({ words: "The sound request is accepted" })
+    expect(osc440Model.expected).toEqual({ words: "Kitty handles OSC 440", codeNote: "No error" })
     expect(osc440Model.received).toEqual({
-      words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
-      isLog: true,
+      words: "Kitty ignores OSC 440",
+      code: "Ignoring OSC 440 used for audio by mintty",
+      fullCode: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
+      differs: [13, 16],
+      codeNote: "From Kitty’s own log",
     })
-    expect(osc440Model.verdict).toEqual({ tone: "no", text: "The terminal ignores OSC 440." })
+    expect(osc440Model.verdict).toEqual({ tone: "no", text: "Kitty ignores OSC 440." })
     expect(validateMeasuredCard(osc440Model, "osc440")).toEqual([])
 
     // Rule 5: DEC Line Drawing (Terminal.app): shows glyphs in Expected and observed text in Received, NEVER method prose
@@ -890,10 +893,13 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
       { num: 1, code: "ESC ]440;bell.wav BEL", result: "fail", words: "Play audio bell (OSC 440)" },
     ])
     expect(osc440Card.received).toEqual({
-      words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
-      isLog: true,
+      words: "Kitty ignores OSC 440",
+      code: "Ignoring OSC 440 used for audio by mintty",
+      fullCode: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
+      differs: [13, 16],
+      codeNote: "From Kitty’s own log",
     })
-    expect(osc440Card.verdict).toEqual({ tone: "no", text: "The terminal ignores OSC 440." })
+    expect(osc440Card.verdict).toEqual({ tone: "no", text: "Kitty ignores OSC 440." })
     expect(validateMeasuredCard(osc440Card, "real-kitty-osc440")).toEqual([])
     expect(
       extractAppLogLine(
@@ -1871,10 +1877,27 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json",
         "extensions.osc113-reset-pointer-fg",
       ).card
-      // The reset-pointer cards keep the test's sentence and put the stored log line under it.
-      expect(logged.topLine).toBe("The original color isn’t back")
-      expect(logged.received?.words).toBe("The original color isn’t back")
-      expect(logged.readouts?.map((row) => row.text)).toEqual(["[PARSE ERROR] Unknown OSC escape code: 113"])
+      // The run set no color, so the card claims only what the terminal's own log line proves.
+      expect(logged.expected?.words).toBe("Test handles OSC 113")
+      expect(logged.topLine).toBe("Test doesn’t know OSC 113")
+      expect(logged.received).toEqual({
+        words: "Test doesn’t know OSC 113",
+        code: "Unknown OSC escape code: 113",
+        fullCode: "[PARSE ERROR] Unknown OSC escape code: 113",
+        differs: [25, 28],
+        codeNote: "From Test’s own log",
+      })
+      const wide = cardFor(
+        "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
+        "text.wide.emoji-zwj",
+        "lib",
+      ).card
+      expect(wide.expected).toMatchObject({ words: "The emoji is two columns wide", code: "width = 2" })
+      expect(wide.received).toMatchObject({
+        words: "The emoji is six columns wide",
+        code: "width = 6",
+        differs: [8, 9],
+      })
       const unknownMode = cardFor(
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",

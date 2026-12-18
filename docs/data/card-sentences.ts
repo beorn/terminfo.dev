@@ -1147,21 +1147,14 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "log-unknown",
     facts: [{ path: "unknown", equals: "terminal-unknown" }],
-    // The reset-pointer cards say what stayed wrong ("The original color isn't back") and
-    // keep the terminal's own log line under the strip, rather than making the log line the Actual sentence.
-    except: [
-      "extensions.osc113-reset-pointer-fg",
-      "extensions.osc114-reset-pointer-bg",
-      "extensions.osc117-reset-highlight-bg",
-    ],
-    sentence: "{who} doesn’t know {osc}",
-    expected: "{who} handles {osc}",
+    sentence: "{name} doesn’t know {osc}",
+    expected: "{name} handles {osc}",
   },
   {
     id: "log-ignored",
     facts: [{ path: "unknown", equals: "terminal-ignored" }],
-    sentence: "{who} ignores {osc}",
-    expected: "{who} handles {osc}",
+    sentence: "{name} ignores {osc}",
+    expected: "{name} handles {osc}",
   },
   {
     id: "silent",
@@ -1218,6 +1211,12 @@ export const FACT_ROWS: readonly FactRow[] = [
     onlyKind: ["app"],
     preferTestSentence: true,
     sentence: "The screen stays the same",
+  },
+  {
+    id: "stored-width",
+    facts: [{ path: "storedWidth" }],
+    onlyKind: ["lib"],
+    sentence: "The emoji is {widthColumns} wide",
   },
   {
     id: "wide-char-width",
