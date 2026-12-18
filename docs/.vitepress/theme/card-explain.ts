@@ -3814,7 +3814,7 @@ function applyTestSentences(model: CardModel, featureId: string, subjectKind: st
 const MODE_VALUE_NOTE: Readonly<Record<string, string>> = {
   "0": "0 = unknown mode",
   "1": "1 = on",
-  "2": "2 = off",
+  "2": "2 = known, off right now",
   "3": "3 = always on",
   "4": "4 = always off",
 }
