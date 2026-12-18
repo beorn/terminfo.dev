@@ -3556,7 +3556,7 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
     (verdict.tone === "no"
       ? (hasPicture || Boolean(received?.code || received?.codeMuted)) && !/^[“"]/.test(received?.words ?? "")
       : true)
-  const top = useReceived ? received!.words : verdict.text
+  const top = (useReceived ? received!.words : verdict.text).replace(/\.+$/, "")
   const repeats =
     Boolean(received?.words) &&
     sameLine(received!.words, top) &&

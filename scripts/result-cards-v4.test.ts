@@ -1778,25 +1778,25 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json",
         "extensions.osc113-reset-pointer-fg",
       ).card
-      expect(logged.topLine).toBe("The terminal’s log says: unknown command.")
+      expect(logged.topLine).toBe("The terminal’s log says: unknown command")
       const unknownMode = cardFor(
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",
       ).card
       expect(unknownMode.expected?.words).toBe("An answer that the mode is on")
-      expect(unknownMode.topLine).toBe("It doesn’t know this mode.")
+      expect(unknownMode.topLine).toBe("It doesn’t know this mode")
       const offMode = cardFor(
         "probes-apps/iterm2-3.7.9-macos-ba314701f23289dcd29363ebb71e5566.json",
         "modes.decsclm",
       ).card
       expect(offMode.expected?.words).toBe("An answer that the mode is on")
-      expect(offMode.topLine).toBe("The mode is always off.")
+      expect(offMode.topLine).toBe("The mode is always off")
       const resetMode = cardFor(
         "probes-apps/ghostty-1.4.0-macos-de40b0b092a32f1f3e50207589d6f26a.json",
         "modes.decsscls",
       ).card
       expect(resetMode.expected?.words).toBe("An answer that the mode is on")
-      expect(resetMode.topLine).toBe("The mode stays off.")
+      expect(resetMode.topLine).toBe("The mode stays off")
       const invalidToken = buildCardModel({
         status: "unsupported",
         featureId: "extensions.osc7577-token",
@@ -1806,7 +1806,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         exchange: { withheldReply: true },
       })
       expect(invalidToken.expected?.words).toBe("The token is set")
-      expect(invalidToken.topLine).toBe("The token isn’t valid.")
+      expect(invalidToken.topLine).toBe("The token isn’t valid")
     })
 
     it("app unsupported cards say what came, never that the key or the wheel worked", () => {
