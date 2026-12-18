@@ -3820,6 +3820,8 @@ interface BuildCardInput {
   readonly untestableCause?: string
   readonly traceEvidence?: readonly string[]
   readonly logLine?: string
+  /** Rule 16: this card's terminal has under half its tests decided, so an open card says "Not measured here yet". */
+  readonly measuredSoon?: boolean
   readonly clipboardRead?: string
   readonly exchange?: ExchangeInput
   readonly parserState?: unknown
@@ -3847,6 +3849,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     untestableCause,
     traceEvidence,
     logLine,
+    measuredSoon,
     clipboardRead,
     exchange,
     parserState,
@@ -3871,13 +3874,14 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
             ? "terminal-ignored"
             : undefined
 
-  // Non-measured: No result yet
+  // Non-measured: No result yet. Rule 16 (@cpo/term): on a terminal with under half its tests decided, the open cards
+  // say "Not measured here yet" instead of a reason that would read as this feature alone.
   if (status === undefined || status === "probe-todo" || status === "probe-invalid" || status === "probe-conflict") {
     return {
       measured: false,
       steps: [],
       readouts: [],
-      closing: categoryOf(undefined, featureId).meaning,
+      closing: measuredSoon ? "Not measured here yet." : categoryOf(undefined, featureId).meaning,
       truncated: false,
     }
   }

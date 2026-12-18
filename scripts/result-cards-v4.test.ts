@@ -42,6 +42,7 @@ import {
   extractClipboardReadNonce,
 } from "../docs/data/run-trace.ts"
 import { scanDist } from "./check-private-leak.ts"
+import { decidedShare, subjectTooltip } from "../docs/data/measured-soon.ts"
 
 const root = join(import.meta.dirname, "..")
 const contentDir = join(root, "content")
@@ -2107,6 +2108,31 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
     })
     expect(card.closing).not.toMatch(/This sequence has no query reply/i)
     expect(validateUntestableCard(card, "unknown-no-readback-surface")).toEqual([])
+  })
+})
+
+describe("measured soon and the bar tooltip (rules 16, 17)", () => {
+  it("leaves a context out of the ranking under half decided, and names its system", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `feature.${String(i)}`)
+    expect(decidedShare({ counts: { supported: 3, unsupported: 1, untestable: 6 }, catalogIds: ids })).toEqual({
+      decided: 4,
+      total: 10,
+      share: 0.4,
+      measuredSoon: true,
+    })
+    expect(decidedShare({ counts: { supported: 3, unsupported: 2 }, catalogIds: ids }).measuredSoon).toBe(false)
+    expect(decidedShare({ counts: {}, catalogIds: [] }).share).toBe(0)
+    expect(
+      subjectTooltip({ id: "alacritty", os: "linux", osVersion: "7.0.0-43-generic", mux: "tmux", outerTerminal: null }),
+    ).toBe("alacritty · linux 7.0.0-43-generic · tmux")
+  })
+
+  it("an open card on a Measured soon terminal says so, and keeps the reason elsewhere", async () => {
+    const { buildCardModel } = await import("../docs/.vitepress/theme/card-explain.ts")
+    const open = (measuredSoon: boolean) =>
+      buildCardModel({ status: "probe-todo", featureId: "sgr.bold", featureName: "Bold", measuredSoon })
+    expect(open(true).closing).toBe("Not measured here yet.")
+    expect(open(false).closing).not.toBe("Not measured here yet.")
   })
 })
 
