@@ -20,6 +20,7 @@ import {
   buildCardModel,
   expectedVisualSpecimen,
   type CardModel,
+  type CardStepRow,
   shortTerminalName,
   vendorExtensionOrigin,
   whoLineParts,
@@ -347,16 +348,35 @@ const whoDetails = computed(() => [
   ...who.value.details.filter((detail) => !detail.startsWith("tested ")).map((detail) => (detail === "library (no window)" ? "library" : detail)),
   ...(vendorTag.value ? [vendorTag.value.replace(/, tested in .*$/, "")] : []),
 ])
-const testStep = computed(
-  () =>
-    cardModel.value.steps.findLast((step) => step.underTest && step.code !== "") ??
-    cardModel.value.steps.findLast((step) => step.code !== "") ??
-    cardModel.value.steps.findLast((step) => step.underTest) ??
-    cardModel.value.steps.at(-1),
-)
+const prepOpen = ref(false)
+const prepCount = computed(() => {
+  const { steps } = cardModel.value
+  const lead = steps.findIndex((step) => !step.setup)
+  return steps.length > 4 && lead > 1 ? lead : 0
+})
+const shownSteps = computed(() => cardModel.value.steps.slice(prepOpen.value ? 0 : prepCount.value))
+const hasFrame = computed(() => {
+  const { verdict } = cardModel.value
+  if (!card.value.expected || !card.value.actual || !verdict) return false
+  return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
+})
+/** The step the frame stands under: the one that failed, else the last one under test. */
+const frameStep = computed(() => {
+  const { steps } = cardModel.value
+  if (!hasFrame.value) return undefined
+  return steps.find((step) => step.result === "fail") ?? steps.findLast((step) => step.underTest) ?? steps.at(-1)
+})
+/** A strip's code in three pieces, the middle one being what differs. */
+const pieces = (row: { code?: string; differs?: readonly [number, number] }) => {
+  const code = row.code ?? ""
+  const [from, to] = row.differs ?? [code.length, code.length]
+  return [code.slice(0, from), code.slice(from, to), code.slice(to)]
+}
+const CARD_CODE_CHARS = 22
+const shortCode = (step: CardStepRow) => (step.fullCode || step.codeMuted || step.code.length > CARD_CODE_CHARS ? "" : step.code)
+const longCodes = computed(() => cardModel.value.steps.filter((step) => step.code !== "" && shortCode(step) === ""))
 const expectedZoom = computed(() => Boolean(expectedCapture.value && (captures.value?.observed || captures.value?.full)))
 const actualZoom = computed(() => Boolean(captures.value?.observed || captures.value?.full))
-const stepsList = ref<HTMLElement | null>(null)
 
 /** "?47" and "#2" stay on one line: a line may otherwise break after the question mark. */
 function keepCodes(words: string): string {
@@ -425,7 +445,8 @@ const hasDetails = computed(() =>
     showJoinedGrades.value ||
     detailsEnvironment.value ||
     cardModel.value.received?.value ||
-    evidenceError.value,
+    evidenceError.value ||
+    longCodes.value.length > 0,
   ),
 )
 
@@ -486,7 +507,6 @@ function invalidateEvidence(): void {
 
 function toggleDetails(): void {
   detailsOpen.value = !detailsOpen.value
-  if (detailsOpen.value) void nextTick(() => stepsList.value?.focus())
   if (!props.inline) repositionPreview()
 }
 
@@ -855,121 +875,134 @@ onBeforeUnmount(() => {
     <template v-else>
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
 
-      <template v-if="card.expected && card.actual && cardModel.verdict">
-        <div class="rc-cmp" :class="`rc-cmp--${cardModel.verdict.tone}`">
-          <div class="rc-half">
-            <div class="rc-lbl">Expected</div>
-            <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
-            <div
-              v-if="showStrips"
-              class="rc-strip"
-              :class="{ 'rc-strip--zoom': expectedZoom }"
-              :role="expectedZoom ? 'button' : undefined"
-              :tabindex="expectedZoom ? 0 : undefined"
-              :aria-label="expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined"
-              :title="expectedZoom ? 'Click to enlarge' : undefined"
-              @click="expectedZoom ? openFullShot() : undefined"
-              @keydown.enter.prevent="expectedZoom ? openFullShot() : undefined"
-              @keydown.space.prevent="expectedZoom ? openFullShot() : undefined"
-            >
-              <img
-                v-if="expectedCapture"
-                :src="withBase(expectedCapture.url)"
-                :width="expectedCapture.width"
-                :height="expectedCapture.height"
-                :style="pictureStyle(expectedCapture)"
-                alt="Expected terminal rendering"
-              />
-              <span
-                v-else-if="expectedSpecimen"
-                class="rc-line rc-line--fit"
-                :style="[expectedSpecimen.style, { '--rc-chars': expectedSpecimen.text.length }]"
-                >{{ expectedSpecimen.text }}</span
-              >
-              <img v-else-if="expectedIllustration" :src="expectedIllustration" alt="Illustrative expected Unicode cells" />
-              <code
-                v-else-if="card.expected.code"
-                class="rc-line"
-                :style="{ '--rc-chars': stripChars }"
-                :title="card.expected.fullCode || undefined"
-                >{{ card.expected.code }}</code
-              >
-              <span v-else class="rc-none">No example</span>
+      <ol v-if="cardModel.steps.length > 0 || hasFrame" class="rc-run">
+        <li v-if="prepCount > 0" class="rc-run-st">
+          <button type="button" class="rc-run-prep" :aria-expanded="prepOpen" @click="prepOpen = !prepOpen">
+            Prepare the screen, {{ prepCount }} steps {{ prepOpen ? "⌃" : "⌄" }}
+          </button>
+        </li>
+        <li
+          v-for="step in hasFrame && !frameStep ? [undefined] : shownSteps"
+          :key="step?.num ?? 0"
+          class="rc-run-st"
+          :class="{ 'rc-run-st--frame': step === frameStep }"
+        >
+          <template v-if="step">
+            <span v-if="step.result" class="rc-run-mark" :class="`rc-run-mark--${step.result}`" role="img" :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'">{{
+              step.result === "pass" ? "✓" : "✕"
+            }}</span>
+            <span v-else class="rc-run-mark">{{ step.num }}</span>
+            <span class="rc-run-w">{{ keepCodes(withoutCode(step.words)) }}</span>
+            <code v-if="shortCode(step)">{{ shortCode(step) }}</code>
+            <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
+          </template>
+          <template v-if="hasFrame && step === frameStep">
+            <div class="rc-cmp" :class="`rc-cmp--${cardModel.verdict.tone}`">
+              <div class="rc-half">
+                <div class="rc-lbl">Expected</div>
+                <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
+                <div
+                  v-if="showStrips"
+                  class="rc-strip"
+                  :class="{ 'rc-strip--zoom': expectedZoom }"
+                  :role="expectedZoom ? 'button' : undefined"
+                  :tabindex="expectedZoom ? 0 : undefined"
+                  :aria-label="expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined"
+                  :title="expectedZoom ? 'Click to enlarge' : undefined"
+                  @click="expectedZoom ? openFullShot() : undefined"
+                  @keydown.enter.prevent="expectedZoom ? openFullShot() : undefined"
+                  @keydown.space.prevent="expectedZoom ? openFullShot() : undefined"
+                >
+                  <img
+                    v-if="expectedCapture"
+                    :src="withBase(expectedCapture.url)"
+                    :width="expectedCapture.width"
+                    :height="expectedCapture.height"
+                    :style="pictureStyle(expectedCapture)"
+                    alt="Expected terminal rendering"
+                  />
+                  <span
+                    v-else-if="expectedSpecimen"
+                    class="rc-line rc-line--fit"
+                    :style="[expectedSpecimen.style, { '--rc-chars': expectedSpecimen.text.length }]"
+                    >{{ expectedSpecimen.text }}</span
+                  >
+                  <img v-else-if="expectedIllustration" :src="expectedIllustration" alt="Illustrative expected Unicode cells" />
+                  <code
+                    v-else-if="card.expected.code"
+                    class="rc-line"
+                    :style="{ '--rc-chars': stripChars }"
+                    :title="card.expected.fullCode || undefined"
+                    >{{ pieces(card.expected)[0] }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark>{{ pieces(card.expected)[2] }}</code
+                  >
+                  <span v-else-if="!card.expected.codeNote" class="rc-none">No example</span>
+                  <span v-if="card.expected.codeNote" class="rc-none rc-code-note">{{ card.expected.codeNote }}</span>
+                </div>
+              </div>
+              <div class="rc-half rc-half--actual">
+                <div class="rc-lbl">Actual</div>
+                <p v-if="evidenceError || card.actual.words" class="rc-w" :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }">{{
+                  evidenceError || keepCodes(card.actual.words)
+                }}</p>
+                <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">{{ keepCodes(card.actual.value) }}</p>
+                <div
+                  v-if="showStrips"
+                  class="rc-strip"
+                  :class="{ 'rc-strip--zoom': actualZoom }"
+                  :role="actualZoom ? 'button' : undefined"
+                  :tabindex="actualZoom ? 0 : undefined"
+                  :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"
+                  :title="actualZoom ? 'Click to enlarge' : undefined"
+                  @click="actualZoom ? openFullShot() : undefined"
+                  @keydown.enter.prevent="actualZoom ? openFullShot() : undefined"
+                  @keydown.space.prevent="actualZoom ? openFullShot() : undefined"
+                >
+                  <img
+                    v-if="captures?.observed"
+                    :src="withBase(captures.observed.url)"
+                    :width="captures.observed.width"
+                    :height="captures.observed.height"
+                    :style="pictureStyle(captures.observed)"
+                    :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
+                  />
+                  <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
+                  <pre v-else-if="stateText" class="rc-textcells">{{ stateText }}</pre>
+                  <code
+                    v-else-if="card.actual.code && !card.actual.codeMuted"
+                    class="rc-line"
+                    :style="{ '--rc-chars': stripChars }"
+                    :title="card.actual.fullCode || undefined"
+                    >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark>{{ pieces(card.actual)[2] }}</code
+                  >
+                  <span v-else-if="!card.actual.codeNote" class="rc-none">No answer</span>
+                  <span v-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="rc-half rc-half--actual">
-            <div class="rc-lbl">Actual</div>
-            <p v-if="evidenceError || card.actual.words" class="rc-w" :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }">{{
-              evidenceError || keepCodes(card.actual.words)
-            }}</p>
-            <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">{{ keepCodes(card.actual.value) }}</p>
-            <div
-              v-if="showStrips"
-              class="rc-strip"
-              :class="{ 'rc-strip--zoom': actualZoom }"
-              :role="actualZoom ? 'button' : undefined"
-              :tabindex="actualZoom ? 0 : undefined"
-              :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"
-              :title="actualZoom ? 'Click to enlarge' : undefined"
-              @click="actualZoom ? openFullShot() : undefined"
-              @keydown.enter.prevent="actualZoom ? openFullShot() : undefined"
-              @keydown.space.prevent="actualZoom ? openFullShot() : undefined"
-            >
-              <img
-                v-if="captures?.observed"
-                :src="withBase(captures.observed.url)"
-                :width="captures.observed.width"
-                :height="captures.observed.height"
-                :style="pictureStyle(captures.observed)"
-                :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
-              />
-              <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
-              <pre v-else-if="stateText" class="rc-textcells">{{ stateText }}</pre>
-              <code
-                v-else-if="card.actual.code && !card.actual.codeMuted"
-                class="rc-line"
-                :style="{ '--rc-chars': stripChars }"
-                :title="card.actual.fullCode || undefined"
-                >{{ card.actual.code }}</code
-              >
-              <span v-else class="rc-none">No answer</span>
-            </div>
-          </div>
-        </div>
-      </template>
+          </template>
+        </li>
+      </ol>
 
-      <div v-if="testStep" class="rc-cmd">
-        <code :class="{ 'rc-act': Boolean(testStep.codeMuted) }" :title="testStep.fullCode || undefined">{{
-          testStep.codeMuted || testStep.code
-        }}</code>
-        <span>{{ keepCodes(withoutCode(testStep.words)) }}</span>
-      </div>
-
-      <div v-if="testedDate || cardModel.steps.length > 0 || hasDetails" class="rc-end">
+      <div v-if="testedDate || hasDetails" class="rc-end">
         <span>{{ testedDate ? `Tested ${testedDate}` : "" }}</span>
         <button
-          v-if="cardModel.steps.length > 0 || hasDetails"
+          v-if="hasDetails"
           type="button"
           class="rc-dl"
           :aria-expanded="detailsOpen"
           @click="toggleDetails"
         >
-          All steps and details {{ detailsOpen ? "⌃" : "›" }}
+          Technical details {{ detailsOpen ? "⌃" : "⌄" }}
         </button>
       </div>
 
-      <div v-if="detailsOpen && cardModel.steps.length > 0" ref="stepsList" class="rc-steps" tabindex="-1">
-        <div v-for="step in cardModel.steps" :key="step.num" class="rc-st" :class="{ 'rc-setup': step.setup }">
-          <span class="rc-n">{{ step.num }}</span>
-          <code :class="{ 'rc-act': Boolean(step.codeMuted) }" :title="step.fullCode || undefined">{{
-            step.codeMuted || step.code
-          }}</code>
-          <span class="rc-w">{{ keepCodes(step.words) }}</span>
-        </div>
-      </div>
       <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
 
       <div v-if="hasDetails && detailsOpen" class="rc-details-body">
+        <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
+          <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
+          <pre>{{ step.fullCode || step.codeMuted || step.code }}</pre>
+        </div>
         <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
         <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
         <div v-if="captures?.full" class="rc-detail-sec">
