@@ -3745,14 +3745,20 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   // Rule 7: an Expected row never shows <w>;<h>; a range form ("?1003;… $ y") is what the test requires.
   const isPlaceholder = (code: string | undefined): boolean => Boolean(code && /<w>;<h>/.test(code))
   if (expected?.code && isPlaceholder(expected.code)) {
-    const cellSize = featureId === "extensions.osc1337-cellsize" || featureId === "extensions.osc776-cell-size"
+    const compared: Record<string, string> = {
+      "extensions.osc1337-cellsize": "Cell size, in columns and rows",
+      "extensions.osc776-cell-size": "Cell size, in columns and rows",
+      "extensions.sixel-geometry-report": "Image width and height, in pixels",
+    }
     const { code: dropped, ...rest } = expected
     // Rule 4: the whole code stays in Technical details; rule 7: never <w>;<h> on the card; rule 20: the strip says
     // what was compared, and the run stored no value because the terminal never answered.
     expected = {
       ...rest,
       ...(rest.fullCode === undefined ? { fullCode: dropped } : {}),
-      ...(cellSize ? { codeNote: "Cell size, in columns and rows" } : {}),
+      ...(compared[featureId] === undefined
+        ? { codeNote: "What a reply would hold" }
+        : { codeNote: compared[featureId] }),
     }
   }
   if (received?.silent === true && received.code) {
@@ -3771,6 +3777,12 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
       differs: [receivedAt, receivedAt + value!.length],
       ...(MODE_VALUE_NOTE[value!] && value !== "1" ? { codeNote: MODE_VALUE_NOTE[value!] } : {}),
     }
+  }
+  // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words.
+  const cursorReply = /^ESC \[ (\d+);(\d+) R$/.exec(received?.code ?? "")
+  if (cursorReply && received?.codeNote === undefined) {
+    const [, row, column] = cursorReply
+    received = { ...received!, codeNote: `Cursor in row ${row}, column ${column}` }
   }
   if (expected === model.expected && received === model.received) return model
   return { ...model, ...(expected ? { expected } : {}), ...(received ? { received } : {}) }

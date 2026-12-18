@@ -26,11 +26,7 @@ import {
 import { createHash } from "node:crypto"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
-import {
-  classifyProjectionSetups,
-  compatibilitySubjects,
-  loadCurrentResults,
-} from "../docs/data/current-results.ts"
+import { classifyProjectionSetups, compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { parseJsonStrict } from "@terminfo/run-parser"
 import { loadFeatures } from "@terminfo/catalog"
 import { originalRunFor, readVerifiedArtifact } from "../docs/data/selected-results.ts"
@@ -425,6 +421,14 @@ export async function generateApi(
   const cardViolations: string[] = []
   let validatedMeasuredCards = 0
   let validatedUntestableCards = 0
+  // Rules 14 and 20 (@cpo/term 07:19-07:20 PST, @cto f4834c65): the build prints how many wordings are held for a
+  // reason it cannot name, and how many Unsupported cards have no low-level value for the strip.
+  let untestableReasoned = 0
+  let measuredNoLowLevel = 0
+  let measuredApp = 0
+  const untestableHeld: string[] = []
+  const GENERIC_UNTESTABLE =
+    /^(?:This terminal could not be tested for this feature, so nothing was sent\.|On this terminal, that cannot show whether the feature works\.)$/
   const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
   for (const context of Object.values(published.projection.contexts)) {
     for (const source of Object.values(context.sources)) {
@@ -454,6 +458,9 @@ export async function generateApi(
           traceEvidence: cell.evidence,
         })
         validatedUntestableCards++
+        const closing = model.closing.replace(/\.+$/, "")
+        if (closing.length > 0 && !GENERIC_UNTESTABLE.test(closing)) untestableReasoned++
+        else untestableHeld.push(`${url}#${featureId}`)
         cardViolations.push(...validateUntestableCard(model, `${url}#${featureId}`))
         continue
       }
@@ -475,6 +482,16 @@ export async function generateApi(
         captures: cell.captures,
       })
       validatedMeasuredCards++
+      // Rule 20 counts the reply cards: a screen card's low level is its picture, not a value.
+      if (cell.status === "unsupported" && model.replyFamily !== undefined) {
+        measuredApp++
+        const low =
+          model.received?.code !== undefined ||
+          model.received?.codeNote !== undefined ||
+          model.received?.modeValue !== undefined ||
+          model.received?.value !== undefined
+        if (!low) measuredNoLowLevel++
+      }
       cardViolations.push(
         ...validateMeasuredCard(model, `${url}#${featureId}`, { featureId, assertionType: cell.assertionType }),
       )
@@ -495,9 +512,21 @@ export async function generateApi(
         reason: cell.reason,
       })
       validatedUntestableCards++
+      const closing = model.closing.replace(/\.+$/, "")
+      if (closing.length > 0 && !GENERIC_UNTESTABLE.test(closing)) untestableReasoned++
+      else untestableHeld.push(`${contextKey}#${featureId}`)
       cardViolations.push(...validateUntestableCard(model, `${contextKey}#${featureId}`))
     }
   }
+  console.log(
+    `  Untestable cards: ${String(validatedUntestableCards)}, with a stored reason: ${String(untestableReasoned)} of ${String(validatedUntestableCards)}` +
+      (untestableHeld.length > 0
+        ? `; held (no reason): ${String(untestableHeld.length)} — ${untestableHeld.slice(0, 10).join(", ")}`
+        : ""),
+  )
+  console.log(
+    `  Unsupported reply cards without a low-level value: ${String(measuredNoLowLevel)} of ${String(measuredApp)}`,
+  )
   if (cardViolations.length > 0) {
     const sample = cardViolations.slice(0, 20).join("\n  ")
     throw new Error(

@@ -77,7 +77,7 @@ export interface PartsGrade {
 export interface DerivedParts {
   readonly child: string
   readonly parts: readonly DerivedPart[]
-  readonly grade: (parts: readonly PartReading[], kind: string) => PartsGrade
+  readonly grade: (parts: readonly PartReading[], kind: string, declaredDefault?: string) => PartsGrade
 }
 
 export type DerivedRow = DerivedPair | DerivedParts
@@ -104,7 +104,7 @@ export function readSetting(reason: string | null): { setting: string; by: "app"
  * half makes it Untestable. With both working, a read that needs a setting is Unsupported on an app (judged at shipped
  * defaults) and Supported on a library (judged with its embedder's setting enabled); a read at defaults is Supported.
  */
-export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string): PartsGrade {
+export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string, declaredDefault?: string): PartsGrade {
   const [write, read] = parts
   if (!write || !read) throw new Error("The OSC 52 umbrella reads exactly two parts: write, then read")
   // @cpo/term 3ad6dc0e: an Unsupported half decides first, either half; the umbrella cannot be Supported once it fails.
@@ -146,9 +146,20 @@ export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string)
     }
   }
   if (setting) {
+    // Rule 12 (@cpo/term): the default sentence comes only from the run's declared defaults, in its own words; with no
+    // declared default there is no default sentence. Kitty and Ghostty ask first; they are never "off by default".
+    const how = /asks first/i.test(declaredDefault ?? "")
+      ? "asks first"
+      : /read off|off by default/i.test(declaredDefault ?? "")
+        ? "is off until you allow it"
+        : undefined
+    const reading =
+      how === undefined
+        ? `reading needs a setting this run turned on (${setting.setting})`
+        : `reading ${how} (${setting.setting})`
     return {
       status: "unsupported",
-      words: `copy works (${write.name}); reading is off by default (${setting.setting}), see ${read.name}`,
+      words: `copy works (${write.name}); ${reading}, see ${read.name}`,
       decidedBy: [1],
     }
   }
@@ -318,7 +329,7 @@ function applyParts(cells: Record<string, SelectedContextCell>, row: DerivedPart
     readings,
   )
   const grade: PartsGrade = same
-    ? row.grade(readings, child.run.subject.kind)
+    ? row.grade(readings, child.run.subject.kind, child.supplement?.declaredDefault)
     : {
         status: "probe-todo",
         words: "needs both halves measured on the same app version, OS and profile",

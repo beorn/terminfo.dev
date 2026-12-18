@@ -444,8 +444,28 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     })
     expect(ctx.cells[C]!.featureResult!.status).toBe("unsupported")
     expect(ctx.cells[C]!.derived).toMatchObject({
-      words: "copy works (OSC 52 write); reading is off by default (ghostty --clipboard-read=allow), see OSC 52 read",
+      // Rule 12: with no declared default in the run, there is no default sentence.
+      words:
+        "copy works (OSC 52 write); reading needs a setting this run turned on (ghostty --clipboard-read=allow), see OSC 52 read",
     })
+  })
+
+  // Rule 12 (@cpo/term): the default sentence is the run's own declared default, never a guess. Kitty and Ghostty ask
+  // first; Alacritty and xterm keep reading off until the user allows it.
+  it("names the declared default in the run's own words, and never says off by default for an app that asks", () => {
+    const parts = [
+      { feature: W, name: "OSC 52 write", runId: "r1", status: "supported", reason: null },
+      { feature: R, name: "OSC 52 read", runId: "r1", status: "supported", reason: "allow: clipboard: read=allow" },
+    ] as const
+    const asks = gradeOsc52Clipboard(parts, "term", "by default: asks first (kitty clipboard_control default, 0.49.2)")
+    expect(asks.words).toBe("copy works (OSC 52 write); reading asks first (clipboard: read=allow), see OSC 52 read")
+    const off = gradeOsc52Clipboard(parts, "term", "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)")
+    expect(off.words).toBe(
+      "copy works (OSC 52 write); reading is off until you allow it (clipboard: read=allow), see OSC 52 read",
+    )
+    for (const grade of [asks, off, gradeOsc52Clipboard(parts, "term")]) {
+      expect(grade.words).not.toContain("off by default")
+    }
   })
 
   it("a refused write is Unsupported; an unmeasured half leaves it To do whatever its own probe read", () => {
