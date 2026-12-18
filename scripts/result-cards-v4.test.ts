@@ -206,7 +206,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     // #38757: the screen decides a screenshot row, and Expected/Received describe the screen check the verdict names.
     // #38777: the DECRQSS style read is not part of that result, so it is not a step at all.
     expect(overline.steps).toEqual([
-      { num: 1, code: "ESC [ 53 m", words: "Turn on overline and draw text" },
+      { num: 1, code: "ESC [ 53 m", result: "fail", words: "Turn on overline and draw text" },
       { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(overline.replyFamily).toBeUndefined()
@@ -311,7 +311,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       assertionType: "process_environment",
       traceEvidence: ["TERM_FEATURES was not set."],
     })
-    expect(envModel.steps).toEqual([{ num: 1, code: "", words: "Read TERM_FEATURES at launch" }])
+    expect(envModel.steps).toEqual([{ num: 1, code: "", result: "fail", words: "Read TERM_FEATURES at launch" }])
     expect(envModel.expected).toEqual({ words: "TERM_FEATURES is set" })
     expect(envModel.received).toEqual({ words: "TERM_FEATURES isn’t set" })
     expect(envModel.verdict).toEqual({ tone: "no", text: "TERM_FEATURES isn’t set." })
@@ -334,7 +334,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ...(withheld ? { exchange: { withheldReply: true } } : {}),
       })
     const absentToken = tokenCard("unsupported", "OSC7577_TOKEN was not set in the environment it gave the test.")
-    expect(absentToken.steps).toEqual([{ num: 1, code: "", words: "Read OSC7577_TOKEN at launch" }])
+    expect(absentToken.steps).toEqual([{ num: 1, code: "", result: "fail", words: "Read OSC7577_TOKEN at launch" }])
     expect(absentToken.expected).toEqual({ words: "The token is set" })
     expect(absentToken.received).toEqual({ words: "The token isn’t set" })
     const setToken = tokenCard(
@@ -590,7 +590,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc440Model.steps).toEqual([{ num: 1, code: "ESC ]440;bell.wav BEL", words: "Play audio bell (OSC 440)" }])
+    expect(osc440Model.steps).toEqual([
+      { num: 1, code: "ESC ]440;bell.wav BEL", result: "fail", words: "Play audio bell (OSC 440)" },
+    ])
     expect(osc440Model.expected).toEqual({ words: "The sound request is accepted" })
     expect(osc440Model.received).toEqual({
       words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
@@ -857,7 +859,9 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
       logLine: osc440?.logLine,
       exchange: { writes: osc440?.writes, queries: osc440?.queries, events: osc440?.events },
     })
-    expect(osc440Card.steps).toEqual([{ num: 1, code: "ESC ]440;bell.wav BEL", words: "Play audio bell (OSC 440)" }])
+    expect(osc440Card.steps).toEqual([
+      { num: 1, code: "ESC ]440;bell.wav BEL", result: "fail", words: "Play audio bell (OSC 440)" },
+    ])
     expect(osc440Card.received).toEqual({
       words: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
       isLog: true,
@@ -1043,8 +1047,8 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     ])
     const card = ghosttyCard("modes.application-keypad", "Application keypad (DECKPAM)")
     expect(card.steps).toEqual([
-      { num: 1, code: "ESC =", words: "Turn on application keypad" },
-      { num: 2, code: "", words: "Send test key press" },
+      { num: 1, code: "ESC =", setup: true, words: "Turn on application keypad" },
+      { num: 2, code: "", result: "fail", words: "Send test key press" },
     ])
     expect(card.received).toMatchObject({ code: "+", words: "The + key still sends a plain +" })
     expect(card.expected?.code).toBe("ESC O k")
@@ -1065,7 +1069,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(all).not.toContain("0;5m”")
     // #38777: the style read does not decide a screenshot row, so it is not a step beside the screen check.
     expect(card.steps).toEqual([
-      { num: 1, code: "ESC [ 5 m", words: "Turn on blink and draw text" },
+      { num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink and draw text" },
       { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(card.replyFamily).toBeUndefined()
@@ -1279,7 +1283,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         setup: true,
         words: "Set window title",
       },
-      { num: 2, code: "ESC ]633;A BEL", underTest: true, words: "Send VS Code shell mark" },
+      { num: 2, code: "ESC ]633;A BEL", result: "fail", underTest: true, words: "Send VS Code shell mark" },
     ])
     for (const card of [decera, osc633]) {
       expect(JSON.stringify(card)).not.toContain("State recorded in parser buffer")
@@ -1394,6 +1398,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(combining.cell.writes).toEqual(["AB", "\x1b[1;1H\x1b[2K", "éX"])
     expect(combining.card.steps.at(-1)).toEqual({
       num: 4,
+      result: "pass",
       code: "éX",
       underTest: true,
       words: "Text written: e + U+0301 + X",
@@ -1403,7 +1408,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(tab.steps.map((s) => s.code).join(" ")).toBe(
       "ESC [ 3 g ESC [ 1;9 H ESC H ESC [ 1;1 H HT X ESC [ 3 g ESC [ 1;9 H ESC H ×9 ESC [ 1;1 H",
     )
-    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", underTest: true, words: "Set a tab stop here" })
+    expect(tab.steps[8]).toEqual({
+      num: 9,
+      code: "ESC H ×9",
+      result: "pass",
+      underTest: true,
+      words: "Set a tab stop here",
+    })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
@@ -1436,6 +1447,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         num: 1,
         code: "",
         codeMuted: "not recorded",
+        result: "fail",
         words: "This run did not record the exact bytes. The test sends DECRARA (reverse attrs in rectangle).",
       },
     ])

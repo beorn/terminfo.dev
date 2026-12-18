@@ -1117,6 +1117,8 @@ const CELL_ATTRS = [
 
 function describeLibraryCell(rec: Record<string, unknown>): string {
   const char = String(rec.char)
+  if (rec.wide === true) return `cell “${char}” takes two columns`
+  if (rec.continuation === true) return `cell “${char}” is the second half of a wide glyph`
   const attrs = CELL_ATTRS.filter((k) => rec[k] === true || (typeof rec[k] === "string" && rec[k] !== "none"))
   if (attrs.length > 0) return `cell “${char}” has ${attrs.join(", ")}`
   const rgb = (v: unknown): string | undefined => {
@@ -1174,8 +1176,10 @@ function shortenList(text: string, max: number): string {
   return out ? `${out}; more in Details` : clipWords(text, max)
 }
 
+// `ascii` holds the control cells the probe writes beside its sample (the "A" before an emoji): our own test text,
+// never the library state the test is about (@dev/15 31e30dca).
 const LIBRARY_BOOKKEEPING_KEY_RE =
-  /\b(?:raw|reason|query|fed|writes?|written|sent|input|payload|feeds?|sequence|target write|backend|keys|probe)\b/
+  /\b(?:raw|reason|query|fed|writes?|written|sent|input|payload|feeds?|sequence|target write|backend|keys|probe|ascii)\b/
 
 /** Probe-author key words in reader words: a control is a comparison, a fixture the test text, a sentinel a marker. */
 const STATE_KEY_RENAMES: ReadonlyArray<[RegExp, string]> = [
@@ -1282,7 +1286,9 @@ function describeLibraryValue(value: unknown, depth = 0): string | undefined {
     const parts = (stateEntries.length > 0 ? stateEntries : entries)
       .map(([k, v]) => {
         const d = describeLibraryValue(v, depth + 1)
-        return d ? `${stateKeyWords(k)} ${d}` : undefined
+        if (!d) return undefined
+        // A cell record already says "cell “x”…": the key would only repeat it.
+        return d.startsWith("cell “") ? d : `${stateKeyWords(k)} ${d}`
       })
       .filter((p): p is string => Boolean(p))
     return parts.length > 0 ? parts.slice(0, depth === 0 ? 3 : 4).join(depth === 0 ? ", " : " / ") : undefined
@@ -1428,8 +1434,10 @@ function libraryFedSteps(
   }
   for (const c of commands) {
     const underTest = c.isText ? testsText && (!sampleIsNonAscii || nonAscii(c)) : Boolean(pattern?.test(c.raw))
-    const code = c.isText ? c.raw : formatControlBytes(c.raw)
-    const words = c.isText && underTest ? textWrittenWords(c.raw) : explainSentCommand(c.raw, c.isText).words
+    const namedSample = c.isText && underTest ? textSampleWords(c.raw, lastMoveColumn(rows)) : undefined
+    const code = namedSample ? "" : c.isText ? c.raw : formatControlBytes(c.raw)
+    const words =
+      namedSample ?? (c.isText && underTest ? textWrittenWords(c.raw) : explainSentCommand(c.raw, c.isText).words)
     if (runHead && !c.isText && !underTest && /^\x1b\[\d*(?:;\d*)?[Hf]$/.test(c.raw)) {
       heldPlacements.push({ code, words, raw: c.raw, underTest, count: 1 })
       continue
@@ -1483,9 +1491,26 @@ function readbackSourceLabel(featureId: string, assertionType?: string): string 
  * An OS-injected input names the event and its route (#38790, @cpo/term de466ce4): "Key ctrl+a, injected by the OS".
  * The event comes from the run's own criterion ("OS XTEST ctrl+a report …"); undefined when it names none.
  */
+const KEYPAD_KEY_WORDS: Readonly<Record<string, string>> = {
+  Add: "+",
+  Subtract: "−",
+  Multiply: "*",
+  Divide: "/",
+  Decimal: ".",
+  Enter: "Enter",
+  Equal: "=",
+}
+
 function injectedInputWords(criterion: string | undefined): string | undefined {
   const event = /\bOS XTEST (\S+) report\b/.exec(criterion ?? "")?.[1]
   if (!event) return undefined
+  // A number-pad key is said as the key a reader presses, never as the XTEST event name (@dev/15 c656093f:
+  // "Press + on the number pad", not "Key KP_Add, injected by the OS").
+  const keypad = /^KP_([A-Za-z0-9]+)$/.exec(event)
+  if (keypad) {
+    const named = KEYPAD_KEY_WORDS[keypad[1]!]
+    return named ? `Press ${named} on the number pad` : `Press the number pad's ${keypad[1]} key`
+  }
   const button = /^button-(\d+)$/.exec(event)?.[1]
   if (button) return `${button === "1" ? "Left click" : `Mouse button ${button}`}, injected by the OS`
   const wheel = /^wheel-(\d+)$/.exec(event)?.[1]
@@ -1761,7 +1786,7 @@ function untestableCauseExplanation(
     case "no-separate-icon-label":
       return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
     case "backend-api-only":
-      return "reset.method tests a library API call, not an escape sequence; running terminals are tested via RIS instead."
+      return "This is a library API call, not an escape sequence; running terminals are tested via RIS instead."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "no-decrqm-baseline":
@@ -2205,6 +2230,30 @@ function screenCriterionWords(text: string | undefined): string | undefined {
  * The step words for text a no-command text feature writes as its test (#38790, @cpo/term de466ce4): labelled
  * "Text written", with code points for anything past printable ASCII, e.g. "Text written: e + U+0301".
  */
+const TEXT_SAMPLE_WORDS: Readonly<Record<string, string>> = {
+  "👨\u200d👩\u200d👧": "a family emoji",
+}
+
+/**
+ * A joined emoji sample said as what it is and where it lands, never as a run of code points (@dev/15 c656093f:
+ * "Print a family emoji in column 2"). Every other sample keeps its code points: "e + U+0301" stays readable and exact.
+ */
+function textSampleWords(text: string, column?: number): string | undefined {
+  if (!/\u200d/.test(text)) return undefined
+  // A probe may add a plain letter after the sample ("👨‍👩‍👧X") to read the width past it; the name is of the sequence.
+  const name = TEXT_SAMPLE_WORDS[text.replace(/[A-Za-z ]+$/, "")] ?? "a joined emoji"
+  return `Print ${name}${column ? ` in column ${column}` : ""}`
+}
+
+/** The column of the last cursor placement a card already shows, so a written sample can say where it landed. */
+function lastMoveColumn(rows: ReadonlyArray<{ raw: string }>): number | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const move = /^\x1b\[(\d+);(\d+)[Hf]$/.exec(rows[i]!.raw)
+    if (move) return Number(move[2])
+  }
+  return undefined
+}
+
 function textWrittenWords(text: string): string {
   const pieces: string[] = []
   let ascii = ""
@@ -2656,7 +2705,9 @@ function buildInputBytesModel(opts: {
         num: builtSteps.length + 1,
         code: trimmed.code,
         ...(trimmed.fullCode ? { fullCode: trimmed.fullCode } : {}),
-        ...(!isPrimary ? { setup: true } : {}),
+        // Rule 2: on an input-bytes card the run judges the input it injected (the paste, the key press), so every
+        // command it only sent is setup, never the marked step (@dev/15 c656093f).
+        setup: true,
         words,
         isPrimary,
       })
@@ -2682,6 +2733,9 @@ function buildInputBytesModel(opts: {
   steps.push({
     num: steps.length + 1,
     code: "",
+    ...(status === "supported" || status === "unsupported"
+      ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) }
+      : {}),
     words: inputProbeActionWords(featureId, exchange?.assertions?.find((a) => a.expected)?.expected),
   })
 
@@ -4104,10 +4158,21 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       codeMuted: "read directly",
       mark: singleMark,
     }
+    // Rule 2 (@dev/15 31e30dca): a Supported or Unsupported library card marks the step it judged, as app cards do;
+    // the last step under test is the sample or command the library was asked about.
+    const libStepMarked = libSteps.some((step) => step.result !== undefined)
+    const markedLibSteps = libStepMarked
+      ? libSteps
+      : libSteps.map((step, index) => {
+          const at = libSteps.reduce((last, row, i) => (row.underTest ? i : last), libSteps.length - 1)
+          return index === at
+            ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
+            : step
+        })
     return {
       measured: true,
       unknownCommand,
-      steps: libSteps,
+      steps: markedLibSteps,
       ...(fedSteps && fedSteps.droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
       expected,
       received,
@@ -4171,7 +4236,14 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     }
     return {
       measured: true,
-      steps: [{ num: 1, code: "", words: `Read ${variable} at launch` }],
+      steps: [
+        {
+          num: 1,
+          code: "",
+          words: `Read ${variable} at launch`,
+          result: status === "supported" ? ("pass" as const) : ("fail" as const),
+        },
+      ],
       expected,
       received,
       verdict,
@@ -4334,6 +4406,9 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   )[0]
   const hasEndMarkerProof =
     !da1Feature && hadNullQuery && (Boolean(da1FenceReply) || /device check/i.test(traceEvidence?.join(" ") ?? ""))
+  // Rule 5 (@dev/15 c656093f): the device check answering is the proof the terminal was listening, even when the probe
+  // kept that answer as unmatched bytes and published no match for it.
+  const fenceAnswered = Boolean(da1FenceReply) || hasEndMarkerProof
 
   type StepRow = CardStepRow & {
     isQuery: boolean
@@ -4550,13 +4625,23 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
 
       const newLines = (raw.match(/\n/g) ?? []).length
       const crlfRun = /^(?:\r\n)+$/.test(raw) && newLines > 1
-      const rawCode = crlfRun ? `CR LF ×${newLines}` : cmd.isText ? raw.trim() : formatControlBytes(raw)
-      if (!rawCode) continue
+      const namedSample =
+        underTest && cmd.isText && !crlfRun ? textSampleWords(raw.trim(), lastMoveColumn(orderedSteps)) : undefined
+      const rawCode = namedSample
+        ? ""
+        : crlfRun
+          ? `CR LF ×${newLines}`
+          : cmd.isText
+            ? raw.trim()
+            : formatControlBytes(raw)
+      if (!rawCode && !namedSample) continue
       let words = crlfRun
         ? `Move down ${newLines} lines`
-        : underTest && cmd.isText
-          ? `${textWrittenWords(raw.trim())}${testsLigatures ? ", in the terminal's configured font" : ""}`
-          : explainSentCommand(raw, cmd.isText, hasCaptures).words
+        : namedSample
+          ? `${namedSample}${testsLigatures ? ", in the terminal's configured font" : ""}`
+          : underTest && cmd.isText
+            ? `${textWrittenWords(raw.trim())}${testsLigatures ? ", in the terminal's configured font" : ""}`
+            : explainSentCommand(raw, cmd.isText, hasCaptures).words
       if (pendingSaveCup && (raw === "\x1b7" || raw === "\x1b[s")) {
         words = `Save the cursor at ${pendingSaveCup}`
         pendingSaveCup = undefined
@@ -4711,7 +4796,19 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     folded.push(...pendingPlacements)
     return folded
   }
-  const shownPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
+  // A style set repeats on a card that first sets it to ask the terminal for the style (the DECRQSS read sits in the
+  // frame, not in the steps): the set that drew is the last one, so the earlier set is calibration, not a second drawing
+  // (@dev/15 c656093f: Kitty Bold read "Turn on bold and draw text" twice).
+  const rawStepsPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
+  const lastDrawnAt = new Map<string, number>()
+  rawStepsPool.forEach((row, index) => {
+    if (row.underTest && row.words.endsWith(" and draw text")) lastDrawnAt.set(`${row.raw}\u0000${row.words}`, index)
+  })
+  const shownPool = rawStepsPool.map((row, index) => {
+    if (!row.underTest || !row.words.endsWith(" and draw text")) return row
+    if (lastDrawnAt.get(`${row.raw}\u0000${row.words}`) === index) return row
+    return { ...row, underTest: false, words: row.words.slice(0, -" and draw text".length) }
+  })
 
   let keptOrdered = shownPool
   let droppedPlumbing = 0
@@ -4741,6 +4838,23 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
   // A deciding read that the plumbing pass dropped leaves the mark where it was.
   const decisiveKeptIdx = decisiveRow ? keptOrdered.indexOf(decisiveRow) : -1
   const resultIdx = decisiveKeptIdx >= 0 ? decisiveKeptIdx : judgedIdx
+  // Rule 2 (@dev/15 31e30dca): a Supported or Unsupported card that lists steps always shows its ✓ or ✕ on one. When no
+  // read or command was flagged (a card decided by a write, a paste or a picture), the last step that did the work
+  // carries it, never a reset or restore.
+  const fallbackResultIdx =
+    resultIdx >= 0
+      ? -1
+      : (() => {
+          for (let i = keptOrdered.length - 1; i >= 0; i--) {
+            const row = keptOrdered[i]!
+            if (row.isQuery || row.underTest) return i
+          }
+          for (let i = keptOrdered.length - 1; i >= 0; i--) {
+            if (!isResetOrClearCommand(keptOrdered[i]!.raw)) return i
+          }
+          return -1
+        })()
+  const markIdx = resultIdx >= 0 ? resultIdx : fallbackResultIdx
   const shownSteps: CardStepRow[] = keptOrdered.map((r, i) => {
     let setup: boolean
     if (keptUnderTest >= 0) {
@@ -4756,7 +4870,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(r.fullCode ? { fullCode: r.fullCode } : {}),
       ...(setup ? { setup: true } : {}),
       ...(r.underTest ? { underTest: true } : {}),
-      ...(i === resultIdx ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) } : {}),
+      ...(i === markIdx ? { result: status === "supported" ? ("pass" as const) : ("fail" as const) } : {}),
       words: r.words,
     }
   })
@@ -4769,7 +4883,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       num: at + 1,
       code: trimCode(formatControlBytes("\x1b[c")).code,
       words: "Check that the terminal is listening",
-      ...(da1FenceReply ? { note: "It answered, so it was listening", result: "pass" as const } : { setup: true }),
+      ...(fenceAnswered ? { note: "It answered, so it was listening", result: "pass" as const } : { setup: true }),
     })
     shownSteps.forEach((r, i) => {
       shownSteps[i] = { ...r, num: i + 1 }
@@ -4798,6 +4912,12 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(seqTrim.fullCode ? { fullCode: seqTrim.fullCode } : {}),
       words: `Send ${featureName} sequence`,
     })
+  }
+
+  // Rule 2 (@dev/15 31e30dca): whatever produced the steps, a Supported or Unsupported card marks exactly one.
+  if (status !== "untestable" && shownSteps.length > 0 && !shownSteps.some((row) => row.result !== undefined)) {
+    const at = shownSteps.reduce((last, row, index) => (row.setup ? last : index), shownSteps.length - 1)
+    shownSteps[at] = { ...shownSteps[at]!, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
   }
 
   // Reply-family detection: bytes appear ONLY for reply families (never fake bytes for screen/log/clipboard/notification/env/lib/state).
@@ -4941,19 +5061,19 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
         ...(markAllowed ? { mark: singleMark } : {}),
       })
     } else if (hasEndMarkerProof) {
-      const fenceTrim = da1FenceReply ? trimCode(formatControlBytes(da1FenceReply)) : { code: "ESC [ ? … c" }
+      // Rule 5 (@dev/15 c656093f): the terminal ID reply is the listening step's proof, never the Actual strip. What
+      // the test asked went unanswered, so the strip stays empty and the listening step carries "It answered".
       received = {
-        code: fenceTrim.code,
-        ...(fenceTrim.fullCode ? { fullCode: fenceTrim.fullCode } : {}),
-        words: "Answered only the terminal ID check",
+        codeMuted: "nothing",
+        words: "No reply",
         silent: true,
         ...(replyMode ? { modeValue: replyMode } : {}),
       }
       readouts.push({
         label: "Reply",
-        text: "answered only the terminal ID check",
-        code: fenceTrim.code,
-        ...(fenceTrim.fullCode ? { fullCode: fenceTrim.fullCode } : {}),
+        text: "no reply",
+        code: "",
+        codeMuted: "nothing",
         ...(!hasCaptures ? { mark: singleMark } : {}),
       })
     } else if (exchange?.withheldReply === true) {

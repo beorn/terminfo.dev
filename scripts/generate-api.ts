@@ -426,6 +426,15 @@ export async function generateApi(
   let untestableReasoned = 0
   let measuredNoLowLevel = 0
   let measuredApp = 0
+  let steppedCards = 0
+  let steppedWithoutMark = 0
+  let supportedStepped = 0
+  let supportedWithoutMark = 0
+  let unsupportedStepped = 0
+  let unsupportedWithoutMark = 0
+  let readoutMarkOnly = 0
+  const noMarkAtAll: string[] = []
+  const noMarkKinds = new Map<string, number>()
   const untestableHeld: string[] = []
   const GENERIC_UNTESTABLE =
     /^(?:This terminal could not be tested for this feature, so nothing was sent\.|On this terminal, that cannot show whether the feature works\.)$/
@@ -482,6 +491,25 @@ export async function generateApi(
         captures: cell.captures,
       })
       validatedMeasuredCards++
+      // Rule 2 (@dev/15 31e30dca): the build prints how many stepped cards show no ✓ or ✕.
+      if (model.steps.length > 0) {
+        steppedCards++
+        const stepMarked = model.steps.some((step) => step.result !== undefined)
+        const readoutMarked = (model.readouts ?? []).some((row) => row.mark !== undefined)
+        if (cell.status === "supported") supportedStepped++
+        else unsupportedStepped++
+        if (!stepMarked) {
+          steppedWithoutMark++
+          if (cell.status === "supported") supportedWithoutMark++
+          else unsupportedWithoutMark++
+          if (readoutMarked) readoutMarkOnly++
+          if (!readoutMarked) {
+            noMarkAtAll.push(`${url}#${featureId}`)
+            const kind = cell.assertionType ?? "none"
+            noMarkKinds.set(kind, (noMarkKinds.get(kind) ?? 0) + 1)
+          }
+        }
+      }
       // Rule 20 counts the reply cards: a screen card's low level is its picture, not a value.
       if (cell.status === "unsupported" && model.replyFamily !== undefined) {
         measuredApp++
@@ -526,6 +554,15 @@ export async function generateApi(
   )
   console.log(
     `  Unsupported reply cards without a low-level value: ${String(measuredNoLowLevel)} of ${String(measuredApp)}`,
+    `  Cards with steps but no ✓ or ✕ on a step: ${String(steppedWithoutMark)} of ${String(steppedCards)}` +
+      ` (Supported ${String(supportedWithoutMark)} of ${String(supportedStepped)}, Unsupported ${String(unsupportedWithoutMark)} of ${String(unsupportedStepped)},` +
+      ` of which ${String(readoutMarkOnly)} show the mark on the readout)`,
+    `  Cards with no ✓ or ✕ anywhere: ${String(noMarkAtAll.length)}` +
+      ` (${[...noMarkKinds]
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `${k} ${String(n)}`)
+        .join(", ")})` +
+      ` e.g. ${noMarkAtAll.slice(0, 6).join(", ")}`,
   )
   if (cardViolations.length > 0) {
     const sample = cardViolations.slice(0, 20).join("\n  ")

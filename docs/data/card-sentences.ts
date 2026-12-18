@@ -323,23 +323,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.kitty-graphics.transmit": { expected: "The image was accepted", yes: "The terminal accepted the image." },
   "extensions.kitty-keyboard.report-all-keys": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that every key sends its own code is on",
-    no: "The terminal doesn’t answer that every key sends its own code is on",
+    expected: "The terminal confirms that every key sends its own code",
+    no: "The terminal doesn’t confirm that every key sends its own code",
   },
   "extensions.kitty-keyboard.report-alternate": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that alternate keys are reported is on",
-    no: "The terminal doesn’t answer that alternate keys are reported is on",
+    expected: "The terminal confirms that alternate keys are reported",
+    no: "The terminal doesn’t confirm that alternate keys are reported",
   },
   "extensions.kitty-keyboard.report-events": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that key events are reported is on",
-    no: "The terminal doesn’t answer that key events are reported is on",
+    expected: "The terminal confirms that key events are reported",
+    no: "The terminal doesn’t confirm that key events are reported",
   },
   "extensions.kitty-keyboard.report-text": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that text is reported with keys is on",
-    no: "The terminal doesn’t answer that text is reported with keys is on",
+    expected: "The terminal confirms that text is reported with keys",
+    no: "The terminal doesn’t confirm that text is reported with keys",
   },
   "modes.reverse-video": {
     expected: "Text and background colors are swapped on the whole screen",
@@ -372,11 +372,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.kitty-keyboard": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that the Kitty keyboard protocol is on",
+    expected: "The terminal confirms that the Kitty keyboard protocol is on",
   },
   "extensions.kitty-keyboard.disambiguate": {
     asked: "the keyboard flags",
-    expected: "The terminal answers that ambiguous keys are told apart is on",
+    expected: "The terminal confirms that ambiguous keys are told apart",
   },
   "extensions.osc52-read": { asked: "the text that was written", yes: "The terminal answered with the text." },
   "extensions.osc633-a": {
