@@ -28,6 +28,7 @@ import { readTerminalChildEnvironment, type TerminalChildEnvironment } from "./t
 import {
   ITERM_PROMPT_FEATURES,
   createNativeEditorTitleReader,
+  itermPromptTargetReviewed,
   readAppSemanticState,
   readITermPromptMarks,
   readWezTermCwd,
@@ -2922,7 +2923,7 @@ export async function createOwnedTerminal(options: {
             const captureDirectory = process.env.TERMINFO_CAPTURE_DIRECTORY
             const onRetained = options.onRetained
             if (
-              process.env.TERMINFO_TARGET_VERSION !== "3.6.11" ||
+              !itermPromptTargetReviewed(process.env.TERMINFO_TARGET_VERSION) ||
               process.env.TERMINFO_RUN_ID !== expectedLaunchRunId ||
               !captureDirectory ||
               !isAbsolute(captureDirectory) ||
@@ -2931,7 +2932,7 @@ export async function createOwnedTerminal(options: {
               return {
                 status: "invalid" as const,
                 reason:
-                  "iTerm2 prompt read requires the reviewed 3.6.11 target, this run's launch id and a capture directory",
+                  "iTerm2 prompt read requires a reviewed target (3.6.11 or 3.7.9), this run's launch id and a capture directory",
               }
             }
             try {

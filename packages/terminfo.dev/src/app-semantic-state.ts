@@ -1957,12 +1957,29 @@ export const ITERM_PROMPT_FEATURES: ReadonlySet<string> = new Set([
   "extensions.osc-633-vscode",
 ])
 
+/**
+ * The iTerm2 builds this prompt-mark reader was reviewed against: 3.6.11 and 3.7.9. The 3.7.9 source keeps
+ * every behavior the rows rely on: VT100ScreenMutableState.m short-circuits a duplicate B on an unmoved
+ * prompt range (:5129), records C only for non-blank command text (:3503), puts D's code on lastCommandMark
+ * (:4528) and keeps A's own-start redraw short circuit (:3951, Issue 10963); a mark stays a line mark with
+ * prompt_range x 0 at A (:3800); PTYSession.m getPromptResponseForMark (:24630) reports the same
+ * EDITING/RUNNING/FINISHED states and exit_status; VT100ScreenState.m keeps lastPromptMark and
+ * workingDirectoryOnLine (:1447, :1422); proto/api.proto GetPromptResponse is unchanged apart from the
+ * additive excluded_subranges field.
+ */
+export const ITERM_PROMPT_TARGET_VERSIONS: ReadonlySet<string> = new Set(["3.6.11", "3.7.9"])
+
+/** Whether this build's prompt-mark API was reviewed for the reader: exact targets only, never a range. */
+export function itermPromptTargetReviewed(version: string | undefined): boolean {
+  return version !== undefined && ITERM_PROMPT_TARGET_VERSIONS.has(version)
+}
+
 const promptOsc = (value: string) => `\x1b]${value}\x07`
 /**
  * What a shell prints around the marks (34570; hosted run 44146186014 read every mark EDITING without it).
- * iTerm2 3.6.11 VT100ScreenMutableState.m drops B as a duplicate when nothing moved the cursor since A
- * (promptEndedAndCommandStartedAt, shortCircuitDups), records C only when the command text since B is
- * non-blank (commandDidEndWithRange), and puts D's code on the last mark that ran a command.
+ * iTerm2 3.6.11 and 3.7.9 VT100ScreenMutableState.m drop B as a duplicate when nothing moved the cursor
+ * since A (promptEndedAndCommandStartedAt, shortCircuitDups), record C only when the command text since B
+ * is non-blank (commandDidEndWithRange), and put D's code on the last mark that ran a command.
  */
 const ITERM_PROMPT_TEXT = "$ "
 const itermCommand = (nonce: string) => `terminfo-command-${nonce}`
@@ -2354,8 +2371,8 @@ export async function readITermPromptMarks(input: {
 
     async function measureSecondaryPrompt(): Promise<AppSemanticReading> {
       // features.json osc133-p: two A controls, then bare P at row 0 col 0 and row 1 col 2. iTerm2 3.6.11
-      // prompt marks are line marks (VT100ScreenMutableState setPromptStartLine writes prompt_range x 0), so a
-      // mark is read as registered-or-not plus its screen row; no column is readable.
+      // and 3.7.9 prompt marks are line marks (VT100ScreenMutableState setPromptStartLine writes prompt_range
+      // x 0), so a mark is read as registered-or-not plus its screen row; no column is readable.
       const cells: [number, number][] = [
         [0, 0],
         [1, 2],
@@ -2459,7 +2476,7 @@ export async function readITermPromptMarks(input: {
         if (typeof control === "string") return blind(control)
         controls.push(control.projection)
       }
-      detail.column = "not observable: iTerm2 3.6.11 prompt marks are line marks (prompt_range x is always 0)"
+      detail.column = "not observable: iTerm2 prompt marks are line marks (prompt_range x is always 0)"
       detail.controls = controls
       // An A control that registers no mark leaves the reader blind here: unavailable, never unsupported.
       if (!controls.every((control) => control.mark === "new")) {
@@ -2529,7 +2546,7 @@ export async function readITermPromptMarks(input: {
 
     async function measureDirectory(): Promise<AppSemanticReading> {
       // features.json osc633-p: an exact path comparison, no trailing-slash or symlink normalisation.
-      // iTerm2 3.6.11 reports the directory recorded at the prompt line, so every control, target and the
+      // iTerm2 3.6.11 and 3.7.9 report the directory recorded at the prompt line, so every control, target and the
       // unknown is followed by a fresh prompt line, identically.
       const directory = (read: ITermPromptRead) =>
         read.status === "mark" && read.mark.workingDirectory !== undefined ? read.mark.workingDirectory : null
