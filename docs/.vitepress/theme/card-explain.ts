@@ -4134,6 +4134,19 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
         : undefined
     const libModeValue =
       [libState?.setReply, libState?.setMode].map(storedMode).find((value) => value !== undefined) ?? libDecrpm
+    // The DECRQM answer itself, when the library stored the bytes it got back: the mode number and the value are what
+    // the strip shows (rule 19), and its question step is the one the run judged (rule 2).
+    const libModeBytes =
+      typeof parserState === "string"
+        ? parserState
+        : [libState?.setReply, libState?.resetReply, libState?.setMode].find(
+            (value): value is string => typeof value === "string",
+          )
+    const libModeReply = libModeBytes
+      ? splitRawCommands(libModeBytes.trim(), true)
+          .map((part) => /^\x1b\[\?(\d+);(\d+)\$y$/.exec(part.raw))
+          .find((m): m is RegExpExecArray => Boolean(m))
+      : undefined
     const received: CardReceivedRow = {
       ...(libReplyBytes ? { code: libReplyBytes } : {}),
       words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
@@ -4144,6 +4157,19 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       ...(libCursor ? { cursor: libCursor } : {}),
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
+    }
+    // Rule 19 (@dev/15 257217b2): the mode question's low level is its DECRQM reply — what the test required against
+    // what came back, with only the value half marked, and "0 = unknown mode" under it (rule 20: stored bytes only).
+    if (libModeReply && status === "unsupported" && libModeReply[2] !== "1") {
+      const [, mode, value] = libModeReply
+      const required = `ESC [ ?${mode};1 $ y`
+      const got = `ESC [ ?${mode};${value} $ y`
+      expected.code = required
+      expected.differs = [required.indexOf(";1") + 1, required.indexOf(";1") + 3]
+      received.code = got
+      received.differs = [got.indexOf(";") + 1, got.indexOf(";") + 1 + value!.length]
+      const note = MODE_VALUE_NOTE[value!]
+      if (note) received.codeNote = note
     }
     const closing =
       deciding?.closing ??
@@ -4161,10 +4187,14 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     // Rule 2 (@dev/15 31e30dca): a Supported or Unsupported library card marks the step it judged, as app cards do;
     // the last step under test is the sample or command the library was asked about.
     const libStepMarked = libSteps.some((step) => step.result !== undefined)
+    const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
     const markedLibSteps = libStepMarked
       ? libSteps
       : libSteps.map((step, index) => {
-          const at = libSteps.reduce((last, row, i) => (row.underTest ? i : last), libSteps.length - 1)
+          const at =
+            libQuestionIdx >= 0
+              ? libQuestionIdx
+              : libSteps.reduce((last, row, i) => (row.underTest ? i : last), libSteps.length - 1)
           return index === at
             ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
             : step
