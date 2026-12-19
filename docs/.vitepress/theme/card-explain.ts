@@ -3696,6 +3696,30 @@ function storedFacts(model: CardModel): Readonly<Record<string, string | boolean
   }
 }
 
+/** What the stored library state itself shows, for the tests whose own sentence would say more than the run did. */
+function storedRead(featureId: string, parserState: unknown): string | undefined {
+  if (!parserState || typeof parserState !== "object" || Array.isArray(parserState)) return undefined
+  const state = parserState as {
+    after?: { col?: unknown } | readonly (readonly unknown[])[]
+    rect?: unknown
+    stream?: unknown
+    setMode?: unknown
+    resetMode?: unknown
+  }
+  if (featureId === "text.tbc")
+    return !Array.isArray(state.after) && (state.after as { col?: unknown } | undefined)?.col === 1
+      ? "no-tab-stop"
+      : undefined
+  if (featureId === "editing.decsace")
+    return typeof state.rect === "string" && state.rect === state.stream ? "same-cells" : undefined
+  if (featureId === "modes.reverse-video")
+    return state.setMode === true && state.resetMode === false ? "mode-answer-differs" : undefined
+  if (featureId !== "charsets.utf8" || !Array.isArray(state.after)) return undefined
+  const row = (state.after as readonly (readonly unknown[])[])[0] ?? []
+  if (row[1] !== "é") return undefined
+  return row[2] === "世" ? "wide-in-one-column" : "only-e-acute"
+}
+
 function factHolds(facts: Readonly<Record<string, string | boolean | undefined>>, row: FactRow): boolean {
   return row.facts.every((condition) => {
     const value = facts[condition.path]
@@ -3802,10 +3826,11 @@ function failingFact(
   subjectKind: string | undefined,
   name: string,
   sent: string | undefined,
+  read: string | undefined,
 ):
   | (Pick<FactRow, "id" | "expected" | "expectedWins" | "note" | "preferTestSentence"> & { readonly words: string })
   | undefined {
-  const facts = storedFacts(model)
+  const facts = { ...storedFacts(model), read }
   const subject = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const command = logCommandName(model)
   const plain = MODE_PLAIN[featureId] ?? MODE_KNOWLEDGE[featureId]
@@ -4003,6 +4028,7 @@ function applyTestSentences(
   subjectKind: string | undefined,
   shortSubjectName: string | undefined,
   declaredSequence: string | undefined,
+  read?: string,
 ): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const table = TEST_SENTENCES[featureId]
@@ -4017,7 +4043,7 @@ function applyTestSentences(
   const fact =
     tone === "ok"
       ? undefined
-      : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence))
+      : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence), read)
   const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
@@ -5977,6 +6003,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.subjectKind,
       input.shortSubjectName,
       input.declaredSequence,
+      storedRead(input.featureId, input.parserState),
     ),
     input.featureId,
   )

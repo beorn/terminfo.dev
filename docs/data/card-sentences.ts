@@ -382,9 +382,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "reset.soft": {
-    expected: "The mode is off after the reset",
+    expected: "Application cursor keys (mode 1) are off after the reset",
     yes: "The reset turned the mode off.",
-    no: "The mode is still on after the reset",
+    no: "Application cursor keys (mode 1) are still on after the reset",
   },
   "sgr.overline": {
     expected: "A line above the text",
@@ -473,7 +473,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "device.decrqss": { asked: "the current setting", yes: "The terminal answered with the setting." },
-  "extensions.osc-633-vscode": { expected: "The shell mark is set", yes: "The shell mark was set." },
+  "extensions.osc-633-vscode": {
+    expected: "The shell mark is set",
+    yes: "The shell mark was set.",
+    no: "The shell mark isn’t set",
+  },
   "extensions.osc12-cursor-color": { asked: "the cursor color" },
   "extensions.osc4-palette": { asked: "the palette color" },
   "input.csi-u": {
@@ -1070,7 +1074,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "sgr.bg.default": { expected: "The cell has the default background", yes: "The cell kept the default background." },
   "sgr.bg.standard": { expected: "The cell has the standard background", yes: "The cell got the color." },
-  "sgr.blink": { expected: "The text blinks", yes: "The text blinked." },
+  "sgr.blink": {
+    sides: {
+      app: { expected: "The text blinks", yes: "The text blinked." },
+      lib: {
+        expected: "The library marks the text as blinking",
+        yes: "The cell was marked as blinking.",
+        no: "The library doesn’t mark the text as blinking",
+      },
+    },
+  },
   "sgr.fg.256": {
     expected: "The text has color {n} of the 256 colors",
     yes: "The cell got the color.",
@@ -1287,7 +1300,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       lib: { expected: "The text is gone and the cursor is at the top left", yes: "The reset cleared the text." },
     },
   },
-  "sgr.bold": { expected: "The text is drawn bold", yes: "The text was drawn bold." },
+  "sgr.bold": {
+    sides: {
+      app: { expected: "The text is drawn bold", yes: "The text was drawn bold." },
+      lib: {
+        expected: "The library marks the text as bold",
+        yes: "The cell was marked as bold.",
+        no: "The library doesn’t mark the text as bold",
+      },
+    },
+  },
   "sgr.selective-reset.italic": {
     expected: "The new text is bold and no longer italic",
     yes: "Italic was turned off and bold stayed.",
@@ -1350,6 +1372,39 @@ export interface FactRow {
 
 /** The twelve stored-fact rules, in the order a card reads them. */
 export const FACT_ROWS: readonly FactRow[] = [
+  {
+    id: "read-no-tab-stop",
+    facts: [{ path: "read", equals: "no-tab-stop" }],
+    sentence: "The cursor stays in column 1",
+    expected: "The tab goes to the last column",
+    expectedWins: true,
+  },
+  {
+    id: "read-same-cells",
+    facts: [{ path: "read", equals: "same-cells" }],
+    sentence: "The same cells get the style in both modes",
+    expected: "DECSACE changes which cells get the style",
+    expectedWins: true,
+  },
+  {
+    id: "read-wide-in-one-column",
+    facts: [{ path: "read", equals: "wide-in-one-column" }],
+    sentence: "世 takes up only one column",
+    expected: "世 takes up two columns",
+    expectedWins: true,
+  },
+  {
+    id: "read-only-e-acute",
+    facts: [{ path: "read", equals: "only-e-acute" }],
+    sentence: "Only é arrives as a character",
+  },
+  {
+    id: "read-mode-answer-differs",
+    facts: [{ path: "read", equals: "mode-answer-differs" }],
+    sentence: "The library answers that it doesn’t know reverse video (mode 5)",
+    expected: "The library answers that it knows reverse video (mode 5)",
+    expectedWins: true,
+  },
   {
     id: "library-unhandled",
     facts: [{ path: "unknown", equals: "library" }],

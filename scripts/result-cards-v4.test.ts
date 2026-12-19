@@ -184,6 +184,60 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
   })
 
+  it.each([
+    [
+      "text.tbc",
+      { cols: 80, after: { row: 1, col: 1 } },
+      "The tab goes to the last column",
+      "The cursor stays in column 1",
+    ],
+    [
+      "text.tbc",
+      { cols: 80, after: { row: 1, col: 9 } },
+      "The old tab stops are gone",
+      "Some old tab stops are still there",
+    ],
+    [
+      "editing.decsace",
+      { rect: ".##.|.##.", stream: ".##.|.##." },
+      "DECSACE changes which cells get the style",
+      "The same cells get the style in both modes",
+    ],
+    [
+      "charsets.utf8",
+      { after: [["A", "é", "世", "?", "Z"]] },
+      "世 takes up two columns",
+      "世 takes up only one column",
+    ],
+    [
+      "charsets.utf8",
+      { after: [["A", "é", "y", " ", "Z"]] },
+      "é and 世 arrive as characters",
+      "Only é arrives as a character",
+    ],
+    [
+      "charsets.utf8",
+      { after: [["A", "x", "y", " ", "Z"]] },
+      "é and 世 arrive as characters",
+      "é and 世 don’t arrive as characters",
+    ],
+    [
+      "modes.reverse-video",
+      { setReply: "\x1b[?5;0$y\x1b[?65c", resetReply: "\x1b[?5;0$y\x1b[?65c", setMode: true, resetMode: false },
+      "The library answers that it knows reverse video (mode 5)",
+      "The library answers that it doesn’t know reverse video (mode 5)",
+    ],
+  ])("says only what the library's stored state shows: %s %j", (featureId, parserState, expected, received) => {
+    const card = buildCardModel({
+      status: "unsupported",
+      featureId,
+      featureName: featureId,
+      subjectKind: "lib",
+      parserState,
+    })
+    expect([card.expected?.words, card.received?.words]).toEqual([expected, received])
+  })
+
   it("formats Kitty overline screen+DECRQSS card, pure screenshot cards without fake bytes, and Cut (a) non-SGR card", () => {
     const fakeCap = {
       observed: { url: `/api/v3/captures/${"a".repeat(64)}.png`, sha256: "a".repeat(64), width: 100, height: 24 },
@@ -291,7 +345,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(libModel.expected?.code).toBeUndefined()
     expect(libModel.received?.value).toBe("Cell “X” has bold")
     expect(libModel.received?.codeMuted).toBeUndefined()
-    expect(libModel.received?.words).toBe("The text is drawn bold")
+    expect(libModel.received?.words).toBe("The library marks the text as bold")
     expect(libModel.verdict?.tone).toBe("ok")
     expect(libModel.closing).toBe(libModel.verdict.text)
     expect(validateMeasuredCard(libModel, "lib")).toEqual([])
@@ -1786,8 +1840,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(app.received?.code).toBe("ESC [ 4;6 R")
 
       const lib = cardFor(LIB, "sgr.bold", "lib").card
-      expect(lib.expected?.words).toBe("The text is drawn bold")
-      expect(lib.received?.words).toBe("The text is drawn bold")
+      expect(lib.expected?.words).toBe("The library marks the text as bold")
+      expect(lib.received?.words).toBe("The library marks the text as bold")
       expect(lib.received?.value).toBe("Cell “X” has bold")
     })
 
@@ -2380,7 +2434,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     })
     expect(unsupported.verdict.text).toBe(unsupported.closing)
     expect(unsupported.verdict.text).not.toBe("Feature did not work")
-    expect(unsupported.verdict).toEqual({ tone: "no", text: "Cell “X” has plain style." })
+    expect(unsupported.verdict).toEqual({ tone: "no", text: "The library doesn’t mark the text as bold." })
   })
 
   it("wires ResultEvidenceCell.vue to render derived.parts in the one card the popover also shows, and skip conflicting traces", () => {
