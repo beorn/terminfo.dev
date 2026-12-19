@@ -596,13 +596,14 @@ export async function generateApi(
       cardViolations.push(...validateUntestableCard(model, `${contextKey}#${featureId}`))
     }
   }
-  console.log(
+  const cardCounts: string[] = []
+  cardCounts.push(
     `  Untestable cards: ${String(validatedUntestableCards)}, with a stored reason: ${String(untestableReasoned)} of ${String(validatedUntestableCards)}` +
       (untestableHeld.length > 0
         ? `; held (no reason): ${String(untestableHeld.length)} — ${untestableHeld.slice(0, 10).join(", ")}`
         : ""),
   )
-  console.log(
+  cardCounts.push(
     `  Unsupported reply cards without a low-level value: ${String(measuredNoLowLevel)} of ${String(measuredApp)}`,
     `  Cards with steps but no ✓ or ✕ on a step: ${String(steppedWithoutMark)} of ${String(steppedCards)}` +
       ` (Supported ${String(supportedWithoutMark)} of ${String(supportedStepped)}, Unsupported ${String(unsupportedWithoutMark)} of ${String(unsupportedStepped)},` +
@@ -615,17 +616,17 @@ export async function generateApi(
       ` e.g. ${noMarkAtAll.slice(0, 6).join(", ")}`,
   )
   const total = (counts: Map<string, number>) => [...counts.values()].reduce((sum, count) => sum + count, 0)
-  console.log(
+  cardCounts.push(
     `  Deciding steps that hide the command they sent: ${String(total(judgedHidden))} of ${String(judgedSteps)}` +
       (judgedHidden.size > 0 ? ` — ${[...judgedHidden.keys()].join(", ")}` : "") +
       `; long data shown as its start and size: ${String(judgedCut)}; run recorded no command: ${String(judgedNotRecorded)}; ` +
       `no command to send: ${String(total(judgedNoCommand))} (${[...judgedNoCommand.keys()].sort().join(", ")})`,
   )
-  console.log(
+  cardCounts.push(
     `  Steps without a name of their own: ${String(total(stepsUnnamed))} (${[...stepsUnnamed.keys()].join(", ")}); ` +
       `Expected strips with a placeholder: ${String(total(stripsOpen))} (${[...stripsOpen.keys()].join(", ")})`,
   )
-  console.log(
+  cardCounts.push(
     `  Supported cards whose run stored only a mode reply: ${String(modeOnlyCards)}, stating an effect: ${String(modeOnlyClaims.length)}`,
   )
   if (modeOnlyClaims.length > 0) {
@@ -648,18 +649,19 @@ export async function generateApi(
   writeEvidence(outDir ?? publicDir, published.documents, runDocuments, published.captures, resultsDir)
   writeAsset(dataPath, JSON.stringify(storedDocument(currentData, dataPath)) + "\n")
 
-  return { dataPath, ...assertDeploymentLimits(outDir ?? publicDir) }
+  return { dataPath, cardCounts, ...assertDeploymentLimits(outDir ?? publicDir) }
 }
 
 // Allow standalone execution
 if (import.meta.main) {
-  const { dataPath } = await generateApi()
+  const { dataPath, cardCounts } = await generateApi()
   const data = JSON.parse(readFileSync(dataPath, "utf-8")) as {
     contexts: Record<string, unknown>
     features: Record<string, unknown>
   }
   const runCount = Object.keys(data.contexts).length
   const featureCount = Object.keys(data.features).length
+  console.log(cardCounts.join("\n"))
   console.log(`Generated ${dataPath}`)
   console.log(`  ${featureCount} features, ${runCount} current contexts`)
 }

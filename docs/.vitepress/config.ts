@@ -724,7 +724,8 @@ export default async () => {
       // Build verification must not rewrite tracked docs/public artifacts.
       // Standalone `bun scripts/generate-api.ts` refreshes source-public
       // snapshots; VitePress build owns the ignored deploy artifact.
-      const { dataPath } = await generateApi(siteConfig.outDir)
+      const { dataPath, cardCounts } = await generateApi(siteConfig.outDir)
+      console.log(cardCounts.join("\n"))
       console.log(`[API] Generated ${dataPath}`)
       const redirectsPath = join(siteConfig.outDir, "_redirects")
       const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
