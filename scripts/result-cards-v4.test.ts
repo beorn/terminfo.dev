@@ -649,7 +649,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     expect(decLineModel.expected).toEqual({ words: "The letters become line characters" })
     expect(decLineModel.received).toEqual({
-      words: "The letters became lines",
+      ownSentence: true,
+      words: "The letters become line characters",
       value: "Row 1 shows ┘┐┌└─│ (plus ASCII “j” after reset)",
     })
     expect(expectedVisualSpecimen("charsets.dec-line-drawing")).toMatchObject({
@@ -686,7 +687,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(titleModel.steps[0]?.code).toContain("terminfo-title-target-A")
     expect(titleModel.steps[0]?.words).toBe("Set window title")
     expect(titleModel.received).toEqual({
-      words: "The title was recorded",
+      ownSentence: true,
+      words: "The title is recorded",
       value: "Window title matched 4 of 4 test titles",
     })
     expect(validateMeasuredCard(titleModel, "osc2-title")).toEqual([])
