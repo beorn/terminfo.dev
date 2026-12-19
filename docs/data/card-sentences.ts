@@ -867,9 +867,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "Something appears on the screen",
   },
   "extensions.truecolor": {
-    expected: "Both letters have the exact color we sent",
-    yes: "Both cells got the color.",
-    no: "They don’t both have the exact color",
+    sides: {
+      app: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      mux: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      lib: {
+        expected: "Both letters have the exact color we sent",
+        yes: "Both cells got the color.",
+        no: "They don’t both have the exact color",
+      },
+    },
   },
   "input.modify-other-keys": {
     expected: "The key sends its own code",
@@ -920,9 +934,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The view doesn’t stay in place",
   },
   "sgr.bg.truecolor": {
-    expected: "Both cells have the exact color we sent",
-    yes: "Both cells got the color.",
-    no: "They don’t both have the exact color",
+    sides: {
+      app: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      mux: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      lib: {
+        expected: "Both cells have the exact color we sent",
+        yes: "Both cells got the color.",
+        no: "They don’t both have the exact color",
+      },
+    },
   },
   "sgr.faint": {
     sides: {
@@ -935,9 +963,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.fg.truecolor": {
-    expected: "Both letters have the exact color we sent",
-    yes: "Both cells got the color.",
-    no: "They don’t both have the exact color",
+    sides: {
+      app: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      mux: {
+        expected: "The 24-bit color shows, not the nearest palette color",
+        yes: "The 24-bit color was shown.",
+        no: "The 24-bit color doesn’t show",
+      },
+      lib: {
+        expected: "Both letters have the exact color we sent",
+        yes: "Both cells got the color.",
+        no: "They don’t both have the exact color",
+      },
+    },
   },
   "text.cbt": { expected: "The cursor is in row 1, column 17", yes: "The cursor moved back." },
   "text.hts": {
