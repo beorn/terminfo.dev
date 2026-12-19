@@ -869,14 +869,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       mux: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       lib: {
         expected: "Both letters have the exact color we sent",
@@ -936,14 +936,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.bg.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       mux: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       lib: {
         expected: "Both cells have the exact color we sent",
@@ -965,14 +965,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.fg.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       mux: {
-        expected: "The 24-bit color shows, not the nearest palette color",
-        yes: "The 24-bit color was shown.",
-        no: "The 24-bit color doesn’t show",
+        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
+        yes: "The 24-bit color was kept.",
+        no: "The 24-bit color isn’t kept",
       },
       lib: {
         expected: "Both letters have the exact color we sent",
