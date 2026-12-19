@@ -391,7 +391,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(clipModel.received?.value).toMatch(/^Clipboard: terminfo-osc52-/)
     expect(clipModel.received?.value).not.toContain("1;1 R")
     expect(clipModel.received?.words).toBe("The clipboard holds the test text")
-    expect(clipModel.verdict).toEqual({ tone: "ok", text: "The clipboard holds the test text." })
+    expect(clipModel.verdict).toEqual({ tone: "ok", text: "The text was copied." })
     expect(
       validateMeasuredCard(clipModel, "clipboard", { featureId: "extensions.osc52-write", assertionType: "clipboard" }),
     ).toEqual([])
