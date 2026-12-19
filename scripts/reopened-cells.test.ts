@@ -323,6 +323,8 @@ describe("loadReopenedCells", () => {
       "term/ghostty/linux/modes.deccolm",
       "term/wezterm/linux/modes.deccolm",
       "term/iterm2/macos/modes.deccolm",
+      "term/terminal-app/macos/extensions.osc113-reset-pointer-fg",
+      "term/terminal-app/macos/extensions.osc114-reset-pointer-bg",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(6)
