@@ -463,7 +463,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Full.received?.words).toBe("The terminal answered with the program status")
+    expect(osc7501Full.received?.words).toBe("The terminal answers with the program status")
     expect(osc7501Full.received?.code).toContain("ESC ]7501;?")
     expect(
       validateMeasuredCard(osc7501Full, "osc7501-full", {
@@ -488,7 +488,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Subset.received?.words).toBe("The terminal answered with the program status")
+    expect(osc7501Subset.received?.words).toBe("The terminal answers with the program status")
     expect(osc7501Subset.expected?.words).toBe("The terminal answers with the program status")
     expect(
       validateMeasuredCard(osc7501Subset, "osc7501-subset", {
@@ -508,7 +508,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         "Cursor-position replies showed all reports left the cursor in place.",
       ],
     })
-    expect(osc7501Silent.received?.words).toBe("Nothing was printed")
+    expect(osc7501Silent.received?.words).toBe("Nothing appears on the screen")
     expect(
       validateMeasuredCard(osc7501Silent, "osc7501-silent", {
         featureId: "extensions.osc7501-silent",
