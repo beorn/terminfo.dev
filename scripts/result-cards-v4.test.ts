@@ -1515,7 +1515,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     )
     expect(cell.status).toBe("untestable")
     expect(card.closing).toContain(
-      "SGR 58 left the underline plain, so there is no underline colour for SGR 59 to reset.",
+      "The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.",
     )
   })
 

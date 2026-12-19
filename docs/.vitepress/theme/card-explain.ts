@@ -26,7 +26,14 @@ import {
   type TraceQuery,
 } from "../../data/evidence-reader.ts"
 import { categoryOf } from "../../data/result-categories.ts"
-import { FACT_ROWS, HARNESS_LABELS, KIND_ROWS, SENTENCE_ROWS as TEST_SENTENCES } from "../../data/card-sentences.ts"
+import {
+  COMMAND_NAMES,
+  FACT_ROWS,
+  HARNESS_LABELS,
+  KIND_ROWS,
+  SENTENCE_ROWS as TEST_SENTENCES,
+  UNANSWERED_ROWS,
+} from "../../data/card-sentences.ts"
 import type { FactRow, TestSentenceEntry } from "../../data/card-sentences.ts"
 
 /** The variable a process_environment card reads, and whether its value is a secret no card may parse or show. */
@@ -1847,7 +1854,7 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
 
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
-    return "OSC 8 hyperlinks have no query reply, and this terminal exposes no API to read link metadata from cells."
+    return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
     return "The terminal doesn’t answer prompt marks (OSC 133), and it has no log or other way for us to see whether it handled them."
@@ -1877,10 +1884,10 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "Icon titles have no public readback surface in this terminal’s default setup."
   }
   if (featureId === "modes.color-scheme-reporting") {
-    return "This terminal exposes no mode-2031 query reply or theme-change signal to verify color-scheme reporting."
+    return "The terminal doesn’t answer questions about mode 2031 and sends no theme change."
   }
   if (featureId === "modes.decsclm") {
-    return "Smooth scrolling (DECSCLM) has no mode query reply or observable scroll-timing surface here."
+    return "The terminal doesn’t answer questions about mode 4, and we couldn’t see its scroll speed."
   }
   if (featureId === "extensions.osc9-progress") {
     return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
@@ -1943,9 +1950,9 @@ function untestableCauseExplanation(
     case "no-key-injection":
       return "Our hosted test runner cannot inject real OS keystrokes into this app."
     case "no-dbus-session":
-      return "No desktop notification bus (D-Bus) was available in this test environment."
+      return "The test machine had no notification service, so nothing could arrive."
     case "mux-no-forwarding":
-      return "Under default settings, this multiplexer does not forward our control sequence to the outer terminal log."
+      return "With default settings, the multiplexer doesn’t pass our command to the terminal around it."
     case "mux-no-icon":
       return "A terminal multiplexer tracks no separate window icon label; the outer terminal owns icon titles."
     case "renderer-ligatures-only":
@@ -1960,7 +1967,7 @@ function untestableCauseExplanation(
       }
       return "Verifying this visual effect requires a screenshot route that this run did not have."
     case "no-pane-read":
-      return "This terminal exposes no pane or scrollback text-readback API, so scrollback contents could not be inspected."
+      return "The terminal gives us no way to read its scroll history."
     case "missing-run-locale":
       return "This run did not record a locale, so the expected width for East Asian Ambiguous characters could not be determined."
     case "non-utf8-locale":
@@ -1968,7 +1975,7 @@ function untestableCauseExplanation(
     case "cjk-ambiguous-locale":
       return "This run used a CJK locale, where C libraries disagree on East Asian Ambiguous character widths."
     case "sync-output-no-reply-or-hold":
-      return "DECRPM mode 2026 got no reply, and the paint-timing control showed no frame hold to distinguish buffered output from immediate drawing."
+      return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
       return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
     case "backend-api-only":
@@ -1983,13 +1990,13 @@ function untestableCauseExplanation(
       return "Kitty graphics transmit got no reply here, so there was no stored image to display or animate."
     case "prereq-color-setup-absent":
       if (featureId === "sgr.underline-color-reset") {
-        return "SGR 58 left the underline plain, so there is no underline colour for SGR 59 to reset."
+        return "The terminal doesn’t color underlines (SGR 58), so there’s no color to reset."
       }
       return "Setting the base color did not take effect here, so resetting or stacking it had no change to observe."
     case "prereq-alt-screen-absent":
-      return "Entering the alternate screen did not work here, so exiting it could not be tested."
+      return "The second screen never appeared, so we couldn’t test leaving it."
     case "prereq-alt-screen-capture":
-      return "This capture route did not retain alternate-screen contents, so clearing on exit could not be verified."
+      return "Our screenshots missed the second screen, so we couldn’t see whether it was cleared."
     case "lib-prereq-setup-unhandled":
       return "The library reported this test’s prerequisite setup sequence as unhandled, so the dependent effect could not be observed."
     case "lib-no-child-env":
@@ -2005,7 +2012,7 @@ function untestableCauseExplanation(
     case "lib-mouse-cells-only":
       return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
     case "lib-no-os-surface":
-      return "OS-level key, click, or wheel input requires a live app window; a headless library has no window surface to receive OS input."
+      return "A library has no window, so it can’t receive keys or clicks from the system."
     case "lib-no-input-encoder":
       return "This headless library exposes no input encoder to test how it encodes key, paste, or mouse events."
     case "lib-no-clipboard":
@@ -2015,21 +2022,21 @@ function untestableCauseExplanation(
     case "lib-no-default-color":
       return "This headless library starts with no default theme colors until a host app sets them."
     case "lib-no-viewport":
-      return "This headless library has no interactive viewport to hold or scroll."
+      return "The library has no view that could scroll or stay in place."
     case "lib-delegated-to-app":
       return "This library delegates handling of this sequence to the host app through a generic callback rather than storing its own state."
     case "lib-wasm-omits-reply":
       return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":
-      return "This library’s public cell API does not expose that style attribute for readback."
+      return "The library has no function that tells us whether a cell has this style."
     case "lib-no-icon":
       return "This headless library keeps no separate icon label to read back."
     case "lib-no-readback":
       return "This headless library exposes no public state, reply, or rejection hook for this sequence."
     case "remote-control-off-by-default":
-      return "Reading this state requires remote control, which is disabled in the terminal’s default configuration."
+      return "We could only read this through remote control, which is off by default."
     case "notify-off-by-default":
-      return "Command-finish notifications are disabled in the terminal’s default configuration, leaving no default readback."
+      return "The terminal sends these notifications only after a setting is changed, and we test with default settings."
     case "outer-terminal-unsupported":
       return "The outer terminal did not support this feature, so the multiplexer’s own handling could not be isolated."
     case "mux-or-outer-no-change":
@@ -3685,6 +3692,7 @@ function storedFacts(model: CardModel): Readonly<Record<string, string | boolean
     storedWidth: received?.storedWidth === undefined ? undefined : String(received.storedWidth),
     withheld: received?.withheld,
     outerToken: received?.outerToken,
+    notImplemented: / not implemented$/.test(received?.words ?? ""),
   }
 }
 
@@ -3702,6 +3710,8 @@ function factHolds(facts: Readonly<Record<string, string | boolean | undefined>>
 const MODE_PLAIN: Readonly<Record<string, { readonly name: string; readonly mode: string }>> = {
   "modes.decsclm": { name: "smooth scrolling", mode: "4" },
   "modes.decsscls": { name: "smooth scrolling", mode: "4" },
+  "input.urxvt-mouse": { name: "urxvt mouse mode", mode: "1015" },
+  "modes.alt-scroll-1007": { name: "alternate scroll", mode: "1007" },
   "modes.synchronized-output": { name: "synchronized output", mode: "2026" },
   "modes.color-scheme-reporting": { name: "color scheme reporting", mode: "2031" },
   "extensions.osc5522-clipboard": { name: "the clipboard protocol from OSC 5522", mode: "5522" },
@@ -3733,6 +3743,30 @@ const MODE_KNOWLEDGE: Readonly<Record<string, { readonly name: string; readonly 
 export function modeKnowledgeSentence(featureId: string): string | undefined {
   const plain = MODE_KNOWLEDGE[featureId]
   return plain ? `The terminal knows ${plain.name} (mode ${plain.mode})` : undefined
+}
+
+/** The command a feature sends, in its shortest form: "OSC 52", "mode 2004", "SGR 3", else its CSI sequence. */
+function commandName(featureId: string, declaredSequence: string | undefined): string | undefined {
+  if (COMMAND_NAMES[featureId]) return COMMAND_NAMES[featureId]
+  const sequence = declaredSequence?.split(" → ")[0]?.replace(/^ESC \[/, "CSI") ?? ""
+  const osc = /^ESC \] (\d+)/.exec(sequence)?.[1]
+  const mode = /^CSI \? (\d+) h/.exec(sequence)?.[1]
+  const style = /^CSI (\d[\d:–]*) m$/.exec(sequence)?.[1]
+  return osc
+    ? `OSC ${osc}`
+    : mode
+      ? `mode ${mode}`
+      : style
+        ? `SGR ${style}`
+        : sequence.startsWith("CSI ")
+          ? sequence
+          : undefined
+}
+
+/** The color or distance this run sent, for the sentences that name it. */
+function sentNumber(model: CardModel, featureId: string): string | undefined {
+  const pattern = featureId.startsWith("sgr.") ? /[34]8[;:]5[;:](\d+)/ : /\[ (\d+) [ABCD](?= |$)/
+  return model.steps.map((step) => pattern.exec(step.fullCode ?? step.code ?? "")?.[1]).findLast(Boolean)
 }
 
 /** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"). */
@@ -3767,31 +3801,25 @@ function failingFact(
   featureId: string,
   subjectKind: string | undefined,
   name: string,
+  sent: string | undefined,
 ):
-  | { readonly id: string; readonly words: string; readonly expected?: string; readonly preferTestSentence?: boolean }
+  | (Pick<FactRow, "id" | "expected" | "expectedWins" | "note" | "preferTestSentence"> & { readonly words: string })
   | undefined {
   const facts = storedFacts(model)
   const subject = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
   const command = logCommandName(model)
-  const plain = MODE_PLAIN[featureId]
+  const plain = MODE_PLAIN[featureId] ?? MODE_KNOWLEDGE[featureId]
   for (const row of FACT_ROWS) {
     if (row.kinds && (kind === undefined || !row.kinds.includes(kind))) continue
     if (row.except?.includes(featureId)) continue
     if (row.only && !row.only.includes(featureId)) continue
     if (row.onlyKind && !row.onlyKind.includes(subject)) continue
     if (!factHolds(facts, row)) continue
-    const appRow =
-      subject === "app" &&
-      row.sentenceApp !== undefined &&
-      !(row.sentenceApp.includes("{modeName}") && plain === undefined)
-    const words = row.useTestSentence
-      ? (row.sentenceByTest?.[featureId] ?? row.sentence)
-      : appRow
-        ? row.sentenceApp
-        : row.sentence
+    const own = row.sentenceByTest?.[featureId]
+    const words = own ?? row.sentence
     if (!words) continue
     if (words.includes("{osc}") && command === undefined) continue
-    if (words.includes("{modeName}") && plain === undefined) continue
+    if (words.includes("{mode}") && plain === undefined) continue
     // The wide-character rows read the width from the stored column; the sample starts in column 2. A column that
     // cannot give a width of at least one leaves the row to the next fact (the cursor position, said plainly).
     const width =
@@ -3807,6 +3835,7 @@ function failingFact(
         .replaceAll("{who}", who)
         .replaceAll("{name}", name)
         .replaceAll("{osc}", command ?? "")
+        .replaceAll("{command}", sent ?? "this command")
         .replaceAll("{row}", String(facts.cursorRow))
         .replaceAll("{column}", String(facts.cursorColumn))
         .replaceAll("{width}", String(width))
@@ -3815,12 +3844,15 @@ function failingFact(
           `${SMALL_NUMBERS[width ?? -1] ?? String(width)} ${width === 1 ? "column" : "columns"}`,
         )
         .replaceAll("{modeName}", plain ? plain.name.replace(/^./, (c) => c.toUpperCase()) : "")
+        .replaceAll("{plainMode}", plain?.name ?? "")
         .replaceAll("{mode}", plain?.mode ?? "")
     return {
       id: row.id,
       words: fill(words),
       ...(row.expected ? { expected: fill(row.expected) } : {}),
-      ...(row.preferTestSentence ? { preferTestSentence: true } : {}),
+      ...(row.expectedWins ? { expectedWins: true } : {}),
+      ...(row.note ? { note: row.note } : {}),
+      ...(row.preferTestSentence && own === undefined ? { preferTestSentence: true } : {}),
     }
   }
   return undefined
@@ -3970,9 +4002,9 @@ function applyTestSentences(
   featureId: string,
   subjectKind: string | undefined,
   shortSubjectName: string | undefined,
+  declaredSequence: string | undefined,
 ): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
-  const app = side === "app"
   const table = TEST_SENTENCES[featureId]
   const entry = table && "sides" in table ? (table.sides[side] ?? table.sides.app) : table
   if (!model.measured || !model.verdict) return model
@@ -3982,37 +4014,51 @@ function applyTestSentences(
   const modeNoun = /^extensions\.kitty-keyboard/.test(featureId) ? "this setting" : "the mode"
   const asked = Boolean(entry && "asked" in entry)
   const name = shortSubjectName?.trim() || who
-  const fact = tone === "ok" ? undefined : failingFact(model, kind, who, featureId, subjectKind, name)
+  const fact =
+    tone === "ok"
+      ? undefined
+      : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence))
   const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
   const modeExpected = `${who} answers that ${modeNoun} is on`
   const explicitExpected = entry && "expected" in entry ? entry.expected : undefined
-  const expected = !entry
-    ? undefined
-    : logFact
+  const unanswered = fact?.id === "silent" || fact?.id === "no-reply" ? UNANSWERED_ROWS[featureId] : undefined
+  const expected = unanswered
+    ? `${who} ${unanswered}`
+    : fact?.expectedWins || (entry && logFact)
       ? fact?.expected
-      : explicitExpected
-        ? explicitExpected
-        : fact?.expected
-          ? fact.expected
-          : modeAnswered
-            ? modeExpected
-            : asked && entry && "asked" in entry
-              ? kind === "mode"
-                ? modeExpected
-                : (entry.expected ?? `${who} answers with ${entry.asked}`)
-              : "expected" in entry
-                ? entry.expected
-                : undefined
+      : !entry
+        ? undefined
+        : explicitExpected
+          ? explicitExpected
+          : fact?.expected
+            ? fact.expected
+            : modeAnswered
+              ? modeExpected
+              : asked && entry && "asked" in entry
+                ? kind === "mode"
+                  ? modeExpected
+                  : (entry.expected ?? `${who} answers with ${entry.asked}`)
+                : "expected" in entry
+                  ? entry.expected
+                  : undefined
   // Rule 18: the subject is the same on both sides, so a library card's Expected says "The library" where its Actual
   // does.
-  const expectedText = expected === undefined ? undefined : swapSubject(expected, who)
+  const number = sentNumber(model, featureId)
+  const say = (words: string): string =>
+    swapSubject(
+      number === undefined
+        ? words.replace("color {n} of the 256 colors", "the color we sent").replace("color {n}", "the color we sent")
+        : words.replaceAll("{n}", number),
+      who,
+    )
+  const expectedText = expected === undefined ? undefined : say(expected)
   const withExpected: CardModel =
     !model.expected || !expectedText || model.expected.words === expectedText
       ? model
       : { ...model, expected: { ...model.expected, words: expectedText } }
-  if (tone === "ok" && subjectKind === "lib" && model.received?.ownSentence === true) {
+  if (tone === "ok" && !entry && subjectKind === "lib" && model.received?.ownSentence === true) {
     const stored = stripStoredRead(model.received, model.verdict.text.replace(/\.+$/, ""))
     return stored ? { ...withExpected, received: stored } : withExpected
   }
@@ -4055,16 +4101,16 @@ function applyTestSentences(
       : undefined
   const rowPrefers = fact?.preferTestSentence === true && entry?.no !== undefined
   const negated =
-    fact && !rowPrefers && app && (fact.id === "unchanged" || fact.id === "nothing-arrived") && expected
-      ? negativeSentence(expected)
+    (fact?.words === "Nothing arrived" || fact?.id === "unchanged") && !rowPrefers && expectedText
+      ? negativeSentence(expectedText)
       : undefined
   const sentence = rowPrefers
-    ? swapSubject(entry!.no!, who)
+    ? say(entry!.no!)
     : (negated ??
       fact?.words ??
       keypadPlain ??
-      (entry?.no === undefined ? undefined : swapSubject(entry.no, who)) ??
-      (asked ? "It answered with something else" : entry ? model.received?.words : undefined))
+      (entry?.no === undefined ? undefined : say(entry.no)) ??
+      (asked ? `${who} answers with something else` : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
   // When the run stored only the terminal's own log line, the Actual row says what that line proves and the strip
@@ -4073,7 +4119,7 @@ function applyTestSentences(
     ? undefined
     : model.received.isLog === true
       ? { words: plain, ...logStrip(model.received.words, logCommandName(model), name) }
-      : { ...model.received, words: plain }
+      : { ...model.received, words: plain, ...(fact?.note ? { codeNote: fact.note } : {}) }
   return {
     ...withExpected,
     ...(received ? { received } : {}),
@@ -5835,7 +5881,7 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
 function nameOwnKey(model: CardModel, featureId: string): CardModel {
   const key = featureId === "input.xtest-key" && /^Key ctrl\+(\w), /.exec(model.steps.at(-1)?.words ?? "")?.[1]
   if (!key) return model
-  const own = (words: string) => words.replace("Ctrl+E", `Ctrl+${key.toUpperCase()}`)
+  const own = (words: string) => words.replaceAll("Ctrl+E", `Ctrl+${key.toUpperCase()}`)
   const { expected, received, verdict } = model
   return {
     ...model,
@@ -5922,7 +5968,13 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
 
 export function buildCardModel(input: BuildCardInput): CardModel {
   const model = nameOwnKey(
-    applyTestSentences(buildCardModelInner(input), input.featureId, input.subjectKind, input.shortSubjectName),
+    applyTestSentences(
+      buildCardModelInner(input),
+      input.featureId,
+      input.subjectKind,
+      input.shortSubjectName,
+      input.declaredSequence,
+    ),
     input.featureId,
   )
   return applyTopLine(
