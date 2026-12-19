@@ -233,8 +233,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     expect(iterm2.expected?.code).toBeUndefined()
     expect(iterm2.received?.code).toBeUndefined()
-    expect(iterm2.received?.words).toContain("stayed blank")
-    expect(iterm2.verdict).toEqual({ tone: "no", text: "Test cell stayed blank and unchanged." })
+    expect(iterm2.received?.words).toBe("The image isn’t on screen")
+    expect(iterm2.verdict).toEqual({ tone: "no", text: "The image isn’t on screen." })
     expect(validateMeasuredCard(iterm2, "iterm2-images")).toEqual([])
     const own = { featureId: "modes.altscreen-47", featureName: "", assertionType: "screenshot" }
     const kept = buildCardModel({ ...own, status: "supported", captures: { ...fakeCap, part: { name: "retention" } } })
@@ -251,7 +251,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     expect(deccara.expected).toEqual({ words: "The style changes in the area" })
     expect(deccara.received?.code).toBeUndefined()
-    expect(deccara.verdict).toEqual({ tone: "no", text: "The style in the area isn’t the new one." })
+    expect(deccara.verdict).toEqual({ tone: "no", text: "The style doesn’t change in the area." })
     expect(validateMeasuredCard(deccara, "deccara")).toEqual([])
   })
 
@@ -291,8 +291,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(libModel.expected?.code).toBeUndefined()
     expect(libModel.received?.value).toBe("Cell “X” has bold")
     expect(libModel.received?.codeMuted).toBeUndefined()
-    expect(libModel.received?.words).toBe("The library stored the style on cell “X”")
-    expect(libModel.verdict).toEqual({ tone: "ok", text: "The library stored the style on cell “X”." })
+    expect(libModel.received?.words).toBe("The text is drawn bold")
+    expect(libModel.verdict?.tone).toBe("ok")
     expect(libModel.closing).toBe(libModel.verdict.text)
     expect(validateMeasuredCard(libModel, "lib")).toEqual([])
 
@@ -544,13 +544,13 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(pixelMouseFail.expected).toEqual({
       code: "ESC [<0;397;300M",
       codeNote: "For example, from Kitty",
-      words: "The mouse position in pixels",
+      words: "The mouse position comes in pixels",
     })
     expect(pixelMouseFail.received).toEqual({
       code: "ESC [<0;45;15M",
-      words: "The mouse position isn’t in pixels",
+      words: "The mouse position doesn’t come in pixels",
     })
-    expect(pixelMouseFail.verdict).toEqual({ tone: "no", text: "The mouse position isn’t in pixels." })
+    expect(pixelMouseFail.verdict).toEqual({ tone: "no", text: "The mouse position doesn’t come in pixels." })
     expect(pixelMouseFail.steps.some((s) => s.setup && s.words.includes("792×588 px"))).toBe(true)
     expect(
       validateMeasuredCard(pixelMouseFail, "pixel-mouse-fail", {
@@ -1151,7 +1151,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(codes.indexOf("ESC [ 9 SP p")).toBeLessThan(codes.indexOf("ESC [ 0 SP p"))
     expect(card.replyFamily).toBeUndefined()
     // The stored answer to the mode-4 read is the proof: the mode never came on, so the scroll was never tested.
-    expect(card.expected?.words).toBe("The scroll gets slower")
+    expect(card.expected?.words).toBe("Smooth scrolling (mode 4) is on")
     expect(card.received?.words).toBe("Smooth scrolling (mode 4) is off")
     expect(card.verdict).toEqual({ tone: "no", text: "Smooth scrolling (mode 4) is off." })
     expect(validateMeasuredCard(card, "ghostty-decsscls", { featureId: "modes.decsscls" })).toEqual([])
@@ -1292,9 +1292,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       { num: 3, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected).toEqual({ words: "The cell has the 256-color background" })
+    expect(card.expected).toEqual({ words: "The background has color 67 of the 256 colors" })
     expect(card.expectedPicture).toMatchObject({ style: { background: "#5f87af" } })
-    expect(card.received?.words).toBe("The cell has the 256-color background")
+    expect(card.received?.words).toBe("The background has color 67 of the 256 colors")
     expect(validateMeasuredCard(card, "alacritty-bg256", { featureId: "sgr.bg.256" })).toEqual([])
   })
 
@@ -1315,7 +1315,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "extensions.osc-633-vscode",
       "lib",
     ).card
-    expect(osc633.received).toEqual(expect.objectContaining({ words: "The library reports it as unhandled" }))
+    expect(osc633.received).toEqual(expect.objectContaining({ words: "The library doesn’t handle OSC 633" }))
     // The call log (#38788) also shows the control fed first: a handled OSC 2 that the unhandled report must not list.
     expect(osc633.steps).toEqual([
       {
@@ -1336,7 +1336,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // Pattern 4. Ghostty 1.4.0 Linux CPL: 6;10, CSI 2 F, read. The deciding read is 4;1.
   it("4: Expected prints the deciding cursor position, and Received is the read that decides it", () => {
     const { card } = cardFor("probes-apps/ghostty-1.4.0-linux-ae8dfd2fdc04b5aae4ddbf220049a4c3.json", "cursor.cpl")
-    expect(card.expected).toEqual({ code: "ESC [ 4;1 R", words: "The cursor is in the column we asked for" })
+    expect(card.expected).toEqual({ code: "ESC [ 4;1 R", words: "The cursor is in row 4, column 1" })
     expect(card.received).toEqual(expect.objectContaining({ code: "ESC [ 4;1 R", cursor: { row: 4, column: 1 } }))
     expect(card.steps.find((s) => s.code === "ESC [ 2 F")?.setup).toBeUndefined()
     expect(card.steps.filter((s) => s.code === "ESC [ 6 n").map((s) => s.words)).toEqual([
@@ -1514,9 +1514,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "sgr.underline-color-reset",
     )
     expect(cell.status).toBe("untestable")
-    expect(card.closing).toContain(
-      "The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.",
-    )
+    expect(card.closing).toContain("The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.")
   })
 
   // Pattern 7 and the @dev/15 reword: evidence sentences say what was observed, in reader words.
@@ -1688,46 +1686,46 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("library: a restored cursor comes back to a 1-based row and column", () => {
       const { card } = cardFor(LIB, "cursor.ansi-restore", "lib")
-      expect(card.expected?.words).toBe("The cursor is back where it was saved")
-      expect(card.received?.words).toBe("The cursor came back to row 4, column 6")
+      expect(card.expected?.words).toBe("The cursor is in row 4, column 6")
+      expect(card.received?.words).toBe("The cursor is in row 4, column 6")
       expect(card.received?.value).toBe("Cursor at row 4, column 6")
-      expect(card.closing).toBe("The cursor came back to row 4, column 6.")
+      expect(card.closing).toBe("The cursor came back to the saved position.")
     })
 
     it("library: the read after the hide command decides, and nothing beyond the record is claimed", () => {
       const { card } = cardFor(LIB, "cursor.hide", "lib")
       expect(card.expected?.words).toBe("The cursor is hidden")
-      expect(card.received?.words).toBe("The cursor was hidden by the command")
+      expect(card.received?.words).toBe("The cursor is hidden")
       expect(card.received?.value).toBe("Cursor after the hide command: hidden")
-      expect(card.closing).toBe("The cursor was hidden by the command.")
+      expect(card.closing).toBe("The cursor was hidden.")
     })
 
     it("library: the title that came back decides, and both push pairs stay in Details", () => {
       const { card } = cardFor(LIB, "device.xtwinops-22", "lib")
       expect(card.expected?.words).toBe("The saved title is back")
-      expect(card.received?.words).toBe("The old title came back: “pushed-title”")
+      expect(card.received?.words).toBe("The saved title is back")
       expect(card.received?.value).toBe("Title after the pop: “pushed-title”")
-      expect(card.closing).toBe("The old title came back: “pushed-title”.")
+      expect(card.closing).toBe("The saved title came back.")
     })
 
     it("library: two cells are named by letter and hex color, in the same unit", () => {
       const { card } = cardFor(LIB, "sgr.bg.truecolor", "lib")
-      expect(card.expected?.words).toBe("Both cells have the background color")
-      expect(card.received?.words).toBe("Both cells got the background color we asked for")
+      expect(card.expected?.words).toBe("Both cells have the exact color we sent")
+      expect(card.received?.words).toBe("Both cells have the exact color we sent")
       expect(card.received?.value).toBe("Cell X: #00ff80; cell Y: #1161c9")
-      expect(card.closing).toBe("Both cells got the background color we asked for.")
+      expect(card.closing).toBe("Both cells got the color.")
     })
 
     it("library: a pointer shape is named, not called a reported shape", () => {
       const { card } = cardFor(LIBKITTY, "extensions.osc22-pointer", "lib")
-      expect(card.received?.words).toBe("The library reports the shape we set: “pointer”")
+      expect(card.received?.words).toBe("The library stores the pointer shape")
       expect(card.received?.value).toBe("“pointer”")
-      expect(card.closing).toBe("The library reports the shape we set: “pointer”.")
+      expect(card.closing).toBe("The library stored the pointer shape.")
     })
 
     it("app: Ctrl+E is one byte, ENQ, on both sides", () => {
       const { card } = cardFor(APP, "input.xtest-key")
-      expect(card.expected?.words).toBe("Ctrl+E arrives as its own key, not as a letter")
+      expect(card.expected?.words).toBe("Ctrl+E sends the Ctrl+E code")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ENQ")
       expect(card.closing).toBe("Ctrl+E arrived as its own key.")
@@ -1739,7 +1737,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "input.xtest-key",
       )
       expect(card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
-      expect(card.expected?.words).toBe("Ctrl+A arrives as its own key, not as a letter")
+      expect(card.expected?.words).toBe("Ctrl+A sends the Ctrl+A code")
     })
 
     it("app: the pointer query is decided by the read after the shape was set", () => {
@@ -1753,15 +1751,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
     it("app: what we sent is never under Received", () => {
       const { card } = cardFor(XTERM, "extensions.notifications")
       expect(card.expected?.words).toBe("A notification arrives")
-      expect(card.received?.words).toBe("A notification doesn’t arrive")
-      expect(card.closing).toBe("A notification doesn’t arrive.")
+      expect(card.received?.words).toBe("No notification arrives")
+      expect(card.closing).toBe("No notification arrives.")
     })
 
     it("app: a mode question has one answer", () => {
       const { card } = cardFor(KITTY, "device.decrpm")
-      expect(card.expected?.words).toBe("The terminal answers that the mode is on")
+      expect(card.expected?.words).toBe("The terminal answers that mode 7 is on")
       expect(card.received?.words).toBe(card.expected?.words)
-      expect(card.closing).toBe("The mode is on.")
+      expect(card.closing).toBe("The terminal answers that mode 7 is on.")
     })
 
     it("app: an unanswered mode question says the answer never came, not that the mode is unsupported", () => {
@@ -1775,7 +1773,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("app: the wheel's arrow key is named as the bytes that came", () => {
       const { card } = cardFor(APP, "modes.alt-scroll-1007")
-      expect(card.expected?.words).toBe("An arrow key from the wheel")
+      expect(card.expected?.words).toBe("The mouse wheel sends an arrow key")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ESC O A")
       expect(card.closing).toBe("The wheel sent an arrow key.")
@@ -1783,13 +1781,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {
       const app = cardFor(APP, "cursor.ansi-restore").card
-      expect(app.expected?.words).toBe("The cursor is back where it was saved")
+      expect(app.expected?.words).toBe("The cursor is in row 4, column 6")
       expect(app.received?.words).toBe(app.expected?.words)
       expect(app.received?.code).toBe("ESC [ 4;6 R")
 
       const lib = cardFor(LIB, "sgr.bold", "lib").card
       expect(lib.expected?.words).toBe("The text is drawn bold")
-      expect(lib.received?.words).toBe("The library stored the style on cell “X”")
+      expect(lib.received?.words).toBe("The text is drawn bold")
       expect(lib.received?.value).toBe("Cell “X” has bold")
     })
 
@@ -1819,7 +1817,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("a Supported card gets no strip when the stored read is only the harness's phrase", () => {
       const { card } = cardFor(ALACRITTY, "sgr.bg.256")
-      expect(card.received).toEqual({ ownSentence: true, words: "The cell has the 256-color background" })
+      expect(card.received).toEqual({ ownSentence: true, words: "The background has color 67 of the 256 colors" })
     })
 
     it("library: neither side says what the parser stored, nor names a test's own words", () => {
@@ -1834,7 +1832,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "cursor.ansi-restore",
         "lib",
       ).card
-      expect(restore.expected?.words).toBe("The cursor is back where it was saved")
+      expect(restore.expected?.words).toBe("The cursor is in row 4, column 6")
       expect(restore.received?.words).toBe("The cursor is in row 12, column 18")
       expect(restore.closing).toBe("The cursor is in row 12, column 18.")
       const hide = cardFor(
@@ -1858,9 +1856,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "sgr.bg.truecolor",
         "lib",
       ).card
-      expect(cells.expected?.words).toBe("Both cells have the background color")
-      expect(cells.received?.words).toBe("Not both cells have the background color")
-      expect(cells.closing).toBe("Not both cells have the background color.")
+      expect(cells.expected?.words).toBe("Both cells have the exact color we sent")
+      expect(cells.received?.words).toBe("They don’t both have the exact color")
+      expect(cells.closing).toBe("They don’t both have the exact color.")
     })
 
     it("library branches with no nameable demand fall back instead of copying Received into Expected", () => {
@@ -1893,7 +1891,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "mux",
         "The multiplexer did not send OSC 22 to the outer terminal; its forwarding control arrived, so the path was open.",
       ).card
-      expect(nopass.received?.words).toBe("The multiplexer didn’t pass it on")
+      expect(nopass.received?.words).toBe("The multiplexer doesn’t pass the command on")
       const logged = cardFor(
         "probes-apps/kitty-0.51.1-linux-8ab7e181f64bafd912fd9b36f041e478.json",
         "extensions.osc113-reset-pointer-fg",
@@ -1929,13 +1927,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/iterm2-3.7.9-macos-ba314701f23289dcd29363ebb71e5566.json",
         "modes.decsclm",
       ).card
-      expect(offMode.expected?.words).toBe("The terminal knows smooth scrolling (mode 4)")
+      expect(offMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
       expect(offMode.topLine).toBe("Smooth scrolling (mode 4) is always off")
       const resetMode = cardFor(
         "probes-apps/ghostty-1.4.0-macos-de40b0b092a32f1f3e50207589d6f26a.json",
         "modes.decsscls",
       ).card
-      expect(resetMode.expected?.words).toBe("The scroll gets slower")
+      expect(resetMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
       expect(resetMode.topLine).toBe("Smooth scrolling (mode 4) is off")
       const invalidToken = buildCardModel({
         status: "unsupported",
@@ -1954,19 +1952,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
         "input.xtest-key",
       ).card
-      expect(key.closing).toBe("The plain key arrived instead.")
+      expect(key.closing).toBe("Ctrl+A doesn’t send the Ctrl+A code.")
       const wheel = cardFor(
         "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",
         "modes.alt-scroll-1007",
       ).card
       expect(wheel.expected?.code).toBe("ESC [ A")
-      expect(wheel.received?.words).toBe("Arrow up: ESC O A")
-      expect(wheel.closing).toBe("Arrow up: ESC O A.")
+      expect(wheel.received?.words).toBe("The mouse wheel sends the arrow key in its other form")
+      expect(wheel.closing).toBe("The mouse wheel sends the arrow key in its other form.")
       const mode = cardFor(
         "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
         "device.decrpm",
       ).card
-      expect(mode.expected?.words).toBe("The terminal answers that the mode is on")
+      expect(mode.expected?.words).toBe("The terminal answers that mode 7 is on")
       expect(mode.expected?.words).not.toBe(mode.received?.words)
     })
   })
@@ -2023,7 +2021,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       subjectKind: "term",
       rawReason: "no pane read on this app",
       expectedCause: "no-pane-read",
-      expectedText: /pane or scrollback/i,
+      expectedText: /no way to read its scroll history/,
     },
     {
       label: "East Asian ambiguous missing run locale",
@@ -2056,7 +2054,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (no way to tell): DECRPM 2026 got no reply, and the same-run paint pair showed no hold (no-set control painted 12 ms after its write)",
       expectedCause: "sync-output-no-reply-or-hold",
-      expectedText: /DECRPM mode 2026.*paint/i,
+      expectedText: /mode 2026, and the screen didn’t show whether it waited/,
     },
     {
       label: "font ligatures launched with non-ligature font",
@@ -2091,7 +2089,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "device.xtwinops-22: the library reported its setup sequence as unhandled; the dependent effect cannot be observed in this run.",
       expectedCause: "lib-prereq-setup-unhandled",
-      expectedText: /prerequisite setup sequence as unhandled/i,
+      expectedText: /doesn’t handle a command this test needs first/,
     },
     {
       label: "library passes sequence to app via generic hook",
@@ -2100,7 +2098,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
       expectedCause: "lib-delegated-to-app",
-      expectedText: /delegates handling.*host app/i,
+      expectedText: /hands this command to the app that uses it/,
     },
     {
       label: "library sixel has no raster and no cell pixel geometry",
@@ -2109,7 +2107,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "This run retains the sixel payloads at row/col (0,0 and 2,0) but the subject has no raster and no cell pixel geometry, so rendered sixel pixels cannot be observed.",
       expectedCause: "lib-no-pixel-renderer",
-      expectedText: /does not render pixels/i,
+      expectedText: /draws nothing itself/,
     },
     {
       label: "library has no font metrics / physical cell pixels",
@@ -2127,7 +2125,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "For this captured ghostty 1.3.1 library context, input.modify-other-keys requires OS-level XTEST key injection. The frozen library callback selects os-input.",
       expectedCause: "lib-no-os-surface",
-      expectedText: /live app window.*headless library/i,
+      expectedText: /no window, so it can’t receive keys or clicks/,
     },
     {
       label: "library click handled only in app Surface",
@@ -2136,7 +2134,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: Ghostty 1.3.1 core stores click_events, but only Surface acts on a click, and Surface is the app.",
       expectedCause: "lib-no-os-surface",
-      expectedText: /live app window.*headless library/i,
+      expectedText: /no window, so it can’t receive keys or clicks/,
     },
     {
       label: "library mouse-encoding reader not wired",
@@ -2145,7 +2143,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: Ghostty 1.3.1 libghostty-vt exposes encodeMouse, but @termless/ghostty-native does not wire a mouse-encoding reader yet.",
       expectedCause: "lib-no-input-encoder",
-      expectedText: /no input encoder/i,
+      expectedText: /doesn’t turn keys, pastes or clicks into codes/,
     },
     {
       label: "library font ligatures draws no glyphs",
@@ -2162,7 +2160,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "WezTerm Screen library subject (tattoy-wezterm-term 0.1.0-fork.1) owns history and stable rows but no user viewport.",
       expectedCause: "lib-no-viewport",
-      expectedText: /no interactive viewport/i,
+      expectedText: /no view that could scroll/,
     },
     {
       label: "library Ghostty WASM omits host reply",
@@ -2349,7 +2347,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     ).toBe("The terminal answered with the cell size.")
     expect(
       ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
-    ).toBe("It answered with something else.")
+    ).toBe("The terminal answers with something else.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",

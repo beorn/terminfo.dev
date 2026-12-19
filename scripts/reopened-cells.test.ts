@@ -392,6 +392,8 @@ describe("loadReopenedCells", () => {
       "ghostty/modes.deccolm",
       "wezterm/modes.deccolm",
       "iterm2/modes.deccolm",
+      "terminal-app/extensions.osc113-reset-pointer-fg",
+      "terminal-app/extensions.osc114-reset-pointer-bg",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

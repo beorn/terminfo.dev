@@ -1857,31 +1857,31 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "The terminal doesn’t answer prompt marks (OSC 133), and it has no log or other way for us to see whether it handled them."
+    return "The terminal doesn’t answer prompt marks (OSC 133), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and it has no log or other way for us to see whether it handled them."
+    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "The terminal doesn’t answer app ID updates (OSC 176), and it has no log or other way for us to see whether it handled them."
+    return "The terminal doesn’t answer app ID updates (OSC 176), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "The terminal doesn’t answer shell context tags (OSC 3008), and it has no log or other way for us to see whether it handled them."
+    return "The terminal doesn’t answer shell context tags (OSC 3008), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc440-audio") {
-    return "Audio bell playback (OSC 440) has no query reply, and this terminal exposes no audio or error-log readback."
+    return "The terminal doesn’t answer sound requests (OSC 440), and it gives us no other way to see whether it played them."
   }
   if (featureId === "extensions.osc666-termprop") {
-    return "Terminal properties (OSC 666) have no query reply, and this terminal exposes no property or log readback."
+    return "The terminal doesn’t answer property changes (OSC 666), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc710-font-normal") {
-    return "Font selection (OSC 710) has no query reply, and this terminal exposes no font or error-log readback."
+    return "The terminal doesn’t answer font changes (OSC 710), and it gives us no other way to see whether it made them."
   }
   if (featureId === "extensions.osc7-cwd") {
-    return "Working-folder updates (OSC 7) have no query reply, and this terminal exposes no directory readback surface."
+    return "The terminal doesn’t answer folder updates (OSC 7), and it gives us no other way to see whether it stored them."
   }
   if (featureId === "extensions.osc1-icon" || featureId === "extensions.osc0-icon-title") {
-    return "Icon titles have no public readback surface in this terminal’s default setup."
+    return "With default settings, the terminal gives us no way to read its icon name."
   }
   if (featureId === "modes.color-scheme-reporting") {
     return "The terminal doesn’t answer questions about mode 2031 and sends no theme change."
@@ -1897,7 +1897,7 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
-  return "This terminal exposes no public state, reply, or log surface to verify this feature’s effect automatically."
+  return "The terminal doesn’t answer this command, and it gives us no other way to see whether it worked."
 }
 
 function modeRecognizedEffectUntestedWords(featureId: string): string {
@@ -1983,22 +1983,22 @@ function untestableCauseExplanation(
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "no-decrqm-baseline":
-      return "This terminal answered no DECRQM mode queries, so OSC 5522 capability probing had no baseline."
+      return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
-      return "DECCARA produced no visible attribute change here, so the DECSACE rectangle extent mode had nothing to act on."
+      return "DECSACE changes how DECCARA works, and DECCARA doesn’t work here."
     case "prereq-kitty-transmit-absent":
-      return "Kitty graphics transmit got no reply here, so there was no stored image to display or animate."
+      return "The terminal didn’t accept our test image, so there was nothing to show or animate."
     case "prereq-color-setup-absent":
       if (featureId === "sgr.underline-color-reset") {
         return "The terminal doesn’t color underlines (SGR 58), so there’s no color to reset."
       }
-      return "Setting the base color did not take effect here, so resetting or stacking it had no change to observe."
+      return "We couldn’t set a color here first, so there was nothing to reset or save."
     case "prereq-alt-screen-absent":
       return "The second screen never appeared, so we couldn’t test leaving it."
     case "prereq-alt-screen-capture":
       return "Our screenshots missed the second screen, so we couldn’t see whether it was cleared."
     case "lib-prereq-setup-unhandled":
-      return "The library reported this test’s prerequisite setup sequence as unhandled, so the dependent effect could not be observed."
+      return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":
       return "A headless library does not launch a shell process, so it exports no environment variables."
     case "lib-no-window-pixels":
@@ -2008,13 +2008,13 @@ function untestableCauseExplanation(
     case "lib-delegates-da1":
       return "The library delegates terminal ID (DA1) replies to the host app."
     case "lib-no-pixel-renderer":
-      return "A headless library does not render pixels, so image output cannot be verified visually."
+      return "The library draws nothing itself, so there’s no picture to check."
     case "lib-mouse-cells-only":
       return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
     case "lib-no-os-surface":
       return "A library has no window, so it can’t receive keys or clicks from the system."
     case "lib-no-input-encoder":
-      return "This headless library exposes no input encoder to test how it encodes key, paste, or mouse events."
+      return "The library doesn’t turn keys, pastes or clicks into codes; the app that uses it does."
     case "lib-no-clipboard":
       return "Clipboard access is handled by the host app; this headless library has no clipboard."
     case "lib-no-notifications":
@@ -2024,7 +2024,7 @@ function untestableCauseExplanation(
     case "lib-no-viewport":
       return "The library has no view that could scroll or stay in place."
     case "lib-delegated-to-app":
-      return "This library delegates handling of this sequence to the host app through a generic callback rather than storing its own state."
+      return "The library hands this command to the app that uses it, so there’s no result of its own to check."
     case "lib-wasm-omits-reply":
       return "This WASM build of the library omits the host-app reply handler for this query."
     case "lib-no-cell-attr":
@@ -2032,7 +2032,7 @@ function untestableCauseExplanation(
     case "lib-no-icon":
       return "This headless library keeps no separate icon label to read back."
     case "lib-no-readback":
-      return "This headless library exposes no public state, reply, or rejection hook for this sequence."
+      return "The library doesn’t answer this command and has no function that shows whether it worked."
     case "remote-control-off-by-default":
       return "We could only read this through remote control, which is off by default."
     case "notify-off-by-default":
@@ -2043,7 +2043,7 @@ function untestableCauseExplanation(
       return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
     case "no-readback-surface":
       return subjectKind === "lib"
-        ? "This headless library exposes no public state, reply, or rejection hook for this sequence."
+        ? "The library doesn’t answer this command and has no function that shows whether it worked."
         : untestableNoReadbackWords(featureId, exchange)
     default:
       return ""
@@ -4095,10 +4095,13 @@ function applyTestSentences(
       : undefined
     return { ...base, ...(received ? { received } : {}), verdict: { tone, text }, closing: text }
   }
-  const keypadPlain =
-    featureId === "modes.application-keypad" && model.received?.code?.trim() === "+"
+  const sentCode = model.received?.code?.trim()
+  const otherCode =
+    featureId === "modes.application-keypad" && sentCode === "+"
       ? "The + key still sends a plain +"
-      : undefined
+      : featureId === "modes.alt-scroll-1007" && sentCode === "ESC O A"
+        ? "The mouse wheel sends the arrow key in its other form"
+        : undefined
   const rowPrefers = fact?.preferTestSentence === true && entry?.no !== undefined
   const negated =
     (fact?.words === "Nothing arrived" || fact?.id === "unchanged") && !rowPrefers && expectedText
@@ -4108,7 +4111,7 @@ function applyTestSentences(
     ? say(entry!.no!)
     : (negated ??
       fact?.words ??
-      keypadPlain ??
+      otherCode ??
       (entry?.no === undefined ? undefined : say(entry.no)) ??
       (asked ? `${who} answers with something else` : entry ? model.received?.words : undefined))
   if (!sentence) return withExpected
@@ -4357,7 +4360,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       measured: false,
       steps: [],
       readouts: [],
-      closing: specific,
+      closing: subjectKind === "mux" ? specific.replace(/^(The|This) terminal /, "$1 multiplexer ") : specific,
       truncated: false,
     }
   }

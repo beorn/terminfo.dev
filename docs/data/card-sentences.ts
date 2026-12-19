@@ -531,7 +531,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       },
       lib: {
         expected: "The library stores the pointer shape",
-        yes: "The pointer shape changed.",
+        yes: "The library stored the pointer shape.",
         no: "The library doesn’t store the pointer shape",
       },
       mux: {
