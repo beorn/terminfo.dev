@@ -1809,6 +1809,152 @@
           "assertionIndex": 153
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "terminal-app",
+      "os": "macos",
+      "featureId": "extensions.osc113-reset-pointer-fg",
+      "graded": "unsupported",
+      "reason": "We couldn't set a color here first, so there was nothing to reset; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 15:55 PST (d349c2be-f835-42a9-8295-84c1a2d39f3b), issue 45920: the set never took, so the reset was never tested; the test grades this Untestable since 703820d5 (issue 44175)",
+      "evidence": "each run's own stored read after the set is the same as before it (assertion \"OSC n changes the queried color\", negative)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "1021c71f792b",
+          "3f5e2fa94e42",
+          "70d47ba873e9",
+          "8533e1c9630b",
+          "9881294e8e54",
+          "9babaec7ba10",
+          "bc67e61508a8",
+          "c160394125b9",
+          "d69ed33311ba",
+          "deaf0025c623",
+          "e6f1956d69b6"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "3053c5ec940f5c18d6a4043a210e2c94",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "2438af903918065e2d4588cdfd3f7b72",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "1991f8e4251a87f27fdc6dc085b2ab62",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "ff59a3b27ddab3d5b17d823e9108b38a",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "355f60ec6fd065074a79f458d7cdc9a9",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "404cc558e74169b209dae16f8e365373",
+          "assertionIndex": 25
+        },
+        {
+          "runId": "1a9889b85f91ef5c0c3a0615fc0846a1",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "1454a32cbff71a78a0b06d7579de22f5",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "1e38939b404d4c4c6832c605acb15218",
+          "assertionIndex": 28
+        },
+        {
+          "runId": "d8ed885ebd4f49d110693fc0995d7929",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "274f522608def17ba6585961067c2440",
+          "assertionIndex": 28
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "terminal-app",
+      "os": "macos",
+      "featureId": "extensions.osc114-reset-pointer-bg",
+      "graded": "unsupported",
+      "reason": "We couldn't set a color here first, so there was nothing to reset; it gets measured again",
+      "reopenedOn": "2026-12-18",
+      "ruling": "@cto 2026-12-18 15:55 PST (d349c2be-f835-42a9-8295-84c1a2d39f3b), issue 45920: the set never took, so the reset was never tested; the test grades this Untestable since 703820d5 (issue 44175)",
+      "evidence": "each run's own stored read after the set is the same as before it (assertion \"OSC n changes the queried color\", negative)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "1021c71f792b",
+          "3f5e2fa94e42",
+          "70d47ba873e9",
+          "8533e1c9630b",
+          "9881294e8e54",
+          "9babaec7ba10",
+          "bc67e61508a8",
+          "c160394125b9",
+          "d69ed33311ba",
+          "deaf0025c623",
+          "e6f1956d69b6"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "3053c5ec940f5c18d6a4043a210e2c94",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "2438af903918065e2d4588cdfd3f7b72",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "1991f8e4251a87f27fdc6dc085b2ab62",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "ff59a3b27ddab3d5b17d823e9108b38a",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "355f60ec6fd065074a79f458d7cdc9a9",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "404cc558e74169b209dae16f8e365373",
+          "assertionIndex": 26
+        },
+        {
+          "runId": "1a9889b85f91ef5c0c3a0615fc0846a1",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "1454a32cbff71a78a0b06d7579de22f5",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "1e38939b404d4c4c6832c605acb15218",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "d8ed885ebd4f49d110693fc0995d7929",
+          "assertionIndex": 30
+        },
+        {
+          "runId": "274f522608def17ba6585961067c2440",
+          "assertionIndex": 29
+        }
+      ]
     }
   ]
 }

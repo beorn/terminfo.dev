@@ -5831,6 +5831,21 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
   return { ...model, expected: { ...plain, code: example[0], codeNote: `For example, from ${example[1]}` } }
 }
 
+/** The key test's sentences name the key this run pressed; older runs pressed Ctrl+A. */
+function nameOwnKey(model: CardModel, featureId: string): CardModel {
+  const key = featureId === "input.xtest-key" && /^Key ctrl\+(\w), /.exec(model.steps.at(-1)?.words ?? "")?.[1]
+  if (!key) return model
+  const own = (words: string) => words.replace("Ctrl+E", `Ctrl+${key.toUpperCase()}`)
+  const { expected, received, verdict } = model
+  return {
+    ...model,
+    ...(expected ? { expected: { ...expected, words: own(expected.words) } } : {}),
+    ...(received ? { received: { ...received, words: own(received.words) } } : {}),
+    ...(verdict ? { verdict: { ...verdict, text: own(verdict.text) } } : {}),
+    closing: own(model.closing),
+  }
+}
+
 /** Some tests read the same value several times; the read that decides them isn’t the last one. */
 function showDecidingRead(model: CardModel, featureId: string, criterion = ""): CardModel {
   const { expected, received, steps } = model
@@ -5906,11 +5921,9 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
 }
 
 export function buildCardModel(input: BuildCardInput): CardModel {
-  const model = applyTestSentences(
-    buildCardModelInner(input),
+  const model = nameOwnKey(
+    applyTestSentences(buildCardModelInner(input), input.featureId, input.subjectKind, input.shortSubjectName),
     input.featureId,
-    input.subjectKind,
-    input.shortSubjectName,
   )
   return applyTopLine(
     showRealReply(
