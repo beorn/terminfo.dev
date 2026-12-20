@@ -107,9 +107,7 @@ A card for a cell derived from its parent cites the parent's entry, which is wha
 
 **`GET /api/v1/data.json`** is frozen. Frozen 2026-10-22, not updated; current data /api/v3/data.json. The bytes stay exactly as they are and are no longer generated.
 
-It preserves the released historical yes/no projection and its historical score semantics. It omits entries without a recorded Supported or Unsupported value rather than treating them as false. No new-contract status is converted into a historical boolean.
-
-Historical v1 scores keep their original denominator: recorded yes/no results. They must not be compared with the v3 Supported/all score as if the bases were equal.
+For each terminal, `score.pct` is `100 × score.pass / score.total`, rounded to the nearest whole number. Only `yes` counts toward `score.pass`. All recorded results (`yes`, `no` and `partial`) count toward `score.total`. Missing results are excluded. The v3 denominator includes all graded features, so the two scores are not directly comparable.
 
 The frozen SVG badges remain at their released URLs, stay embeddable at `https://terminfo.dev/api/v1/badges/<slug>.svg`, and visibly say Historical:
 
