@@ -4369,7 +4369,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
           : noResultReason !== undefined
             ? noResultReason
             : measuredSoon
-              ? "Not measured yet."
+              ? "Not measured here yet."
               : categoryOf(undefined, featureId).meaning,
       truncated: false,
     }
