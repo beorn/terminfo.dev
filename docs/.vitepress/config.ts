@@ -125,7 +125,7 @@ function buildSidebar() {
     const slug = entry.slug ?? id.replaceAll(".", "-")
     categoryFeatures.push({ id, name: entry.name, slug })
     featureSections.set(join(docsDir, cat, slug + ".md"), [
-      { titles: [entry.name], text: entry.sequence ? "sequence:" + entry.sequence : "" },
+      { titles: [entry.name], text: "name:" + entry.name + (entry.sequence ? "\nsequence:" + entry.sequence : "") },
     ])
   }
 
@@ -654,26 +654,29 @@ export default async () => {
       search: {
         provider: "local",
         options: {
+          // VitePress excerpts mount dynamic pages without their route parameters.
+          detailedView: false,
           miniSearch: {
             // Virtual feature pages have no Markdown file to render. An absent entry
             // leaves VitePress to split ordinary pages into their original sections.
             _splitIntoSections: (file) => featureSections.get(file),
             options: {
-              // Keep MiniSearch's word tokens for partial matches. Index whole names
-              // and literal sequences too: ESC [ N B and ESC [ N b differ.
+              // Titles retain MiniSearch's word tokens. Only feature pages get
+              // literal keys, so an identically named heading cannot outrank one.
               tokenize: (text, field) => {
-                if (field === "text" && text.startsWith("sequence:")) return [text]
+                if (field === "text" && text.startsWith("name:")) return text.split("\n")
                 const words = text.split(/[\n\r\p{Z}\p{P}]+/u)
-                if (!field || field === "title") words.push("name:" + text.toLowerCase())
-                if (!field) words.push("sequence:" + text)
+                if (!field) words.push("name:" + text, "sequence:" + text)
                 return words
               },
+              // ESC [ N B and ESC [ N b differ.
               processTerm: (term) => (term.startsWith("sequence:") ? term : term.toLowerCase()),
             },
             searchOptions: {
-              // Only whole matches get priority. Keep prefix and typo matching on words.
+              // The search box clips long sequences at 64 characters. Allow a
+              // sequence prefix once the user has entered more than one word.
               boostTerm: (term) => (term.includes(":") ? 50 : 1),
-              prefix: (term) => !term.includes(":"),
+              prefix: (term) => !term.includes(":") || (term.startsWith("sequence:") && term.includes(" ")),
               fuzzy: (term) => (term.includes(":") ? false : 0.2),
             },
           },
