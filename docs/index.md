@@ -3,7 +3,7 @@ layout: home
 hero:
   name: "Terminfo.dev"
   text: "Can your terminal do that?"
-  tagline: "Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself."
+  tagline: "Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself."
   actions:
     - theme: brand
       text: Look up a feature
@@ -428,7 +428,7 @@ function resolveMatrixCell(featureId, backendName) {
 <div v-show="muxBackends.length > 0">
 <h2 id="multiplexers">Multiplexers</h2>
 
-<p class="section-subtitle">Which features survive tmux and screen? Pass-through testing shows what each multiplexer correctly relays.</p>
+<p class="section-subtitle">Which features work when you use tmux or GNU Screen inside a terminal?</p>
 
 <div class="term-rows term-rows-muted">
   <TermRow v-for="b in ranked(muxBackends)" :key="b.name" :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
@@ -503,10 +503,9 @@ stores the escape sequence. A headless pass means "the parser accepts this," not
 correctly." Some features (like blink, cursor shape) may parse correctly but are not exposed
 through the library's API.
 
-**Multiplexers** — tested by running probes through terminal multiplexers (tmux, screen) to
-measure pass-through fidelity. A multiplexer pass means the escape sequence was correctly
-relayed to the underlying terminal. Failures indicate sequences that the multiplexer intercepts,
-strips, or mishandles.
+**Multiplexers** — each test runs inside a multiplexer connected to an outer terminal.
+A pass describes that combination. The multiplexer can answer a query itself or forward it
+to the terminal. A failure alone cannot tell you which layer was responsible.
 
 </main>
 

@@ -5,8 +5,8 @@
     "color": "#10b981",
     "order": 0,
     "tagline": "Every terminal should support these",
-    "description": "The universal baseline — features that have been standard since the VT100/VT220 era and are expected in any general-purpose modern terminal emulator. If a terminal fails Core features, it cannot reliably run any TUI application. This baseline covers SGR text styling basics (bold, italic, underline, colors up to 256), cursor positioning and visibility, screen and line erasing, line/character editing, the alternate screen buffer, scroll regions, and basic character set handling.",
-    "forDevelopers": "If your TUI only uses Core features, it will work in every terminal — including Terminal.app, older xterm builds, and embedded terminals in IDEs. This is the safe target for maximum compatibility.",
+    "description": "Core groups common terminal operations such as styling text, setting standard foreground and background colors, moving or hiding the cursor, erasing text, scrolling and switching to the alternate screen.",
+    "forDevelopers": "Use Core as a starting point for broad compatibility. Check the individual features your application uses on the terminals you plan to support.",
     "forTerminalAuthors": "100% Core compliance is table stakes. For general-purpose terminals, Core failures will usually surface as interoperability bugs."
   },
   "modern": {
@@ -14,10 +14,10 @@
     "emoji": "🔵",
     "color": "#3b82f6",
     "order": 1,
-    "tagline": "Expected by modern TUI frameworks",
-    "description": "Features that modern TUI frameworks (<a href=\"https://silvery.dev\" class=\"hover-link\">Silvery</a>, <a href=\"https://github.com/vadimdemedes/ink\" class=\"hover-link\">Ink</a>, <a href=\"https://textual.textualize.io\" class=\"hover-link\">Textual</a>, <a href=\"https://github.com/charmbracelet/bubbletea\" class=\"hover-link\">Bubbletea</a>) depend on for a good user experience. Includes truecolor (24-bit RGB), bracketed paste mode, focus reporting, mouse tracking (SGR mode), synchronized output to prevent flicker, application cursor keys, and origin mode. Most terminals released after 2018 support all Modern features.",
-    "forDevelopers": "If you're building with a modern TUI framework, target Modern baseline. Users with non-compliant terminals will see degraded UX (no mouse, no paste protection, possible flicker) but the app will still function.",
-    "forTerminalAuthors": "Modern compliance is expected by the TUI ecosystem. Missing features here will generate bug reports from users of popular terminal applications."
+    "tagline": "More colors, editing and input options",
+    "description": "Modern includes 256-color and truecolor output, extended underline styles, character and line editing, bracketed paste, focus reporting, mouse tracking and synchronized output.",
+    "forDevelopers": "Use the Modern list to choose which features to test. An application with a mouse-driven interface may also need keyboard controls for users whose terminals lack mouse tracking.",
+    "forTerminalAuthors": "Test the modes your terminal advertises. For example, check what a program receives when a user pastes text with bracketed paste enabled."
   },
   "rich": {
     "label": "Rich TUI",
@@ -25,8 +25,8 @@
     "color": "#8b5cf6",
     "order": 2,
     "tagline": "Advanced features for cutting-edge TUIs",
-    "description": "Cutting-edge terminal capabilities that enable the richest user experiences: the Kitty keyboard protocol (unambiguous key reporting with modifiers and release events), Kitty graphics protocol and Sixel for inline images, OSC 8 hyperlinks (clickable links in terminal output), OSC 52 clipboard access, extended underline styles (curly, dotted, dashed) with independent underline colors, semantic prompt markers (OSC 133), and text reflow on terminal resize. Rich also covers program-integration sequences (OSC 7577, OSC 88, OSC 7501).",
-    "forDevelopers": "Rich features enable experiences that were previously impossible in terminals — clickable links, inline images, precise keyboard input. Use feature detection (via DA1 responses or DECRPM queries) and degrade gracefully when unavailable.",
+    "description": "Rich groups capabilities such as the Kitty keyboard protocol, inline images, OSC 8 hyperlinks, independent underline colors, semantic prompt markers and text reflow on resize.",
+    "forDevelopers": "Check for the specific capability you need. For example, use the Kitty keyboard protocol's negotiation sequence before relying on extended key events.",
     "forTerminalAuthors": "Rich compliance differentiates your terminal. The Kitty keyboard protocol is the most impactful single feature — it solves decades of terminal input ambiguity. Ghostty, Kitty, WezTerm, and foot lead here."
   },
   "legacy": {

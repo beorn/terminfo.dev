@@ -247,24 +247,21 @@ printf '\e8'
 
 :::
 
-### VT220 (1983) — Editing Operations Arrive {#vt220}
+### VT220 (1983) — Editing Characters and Lines {#vt220}
 
-The VT220's keyboard layout (LK201) popularized the inverted-T arrow cluster and navigation key arrangement that later became standard on PC keyboards — the layout that dominates to this day. The VT200 era cemented the **insert/delete operations** (DCH, IL, DL — introduced on the VT102; ICH followed on the VT420) that make full-screen terminal applications practical. Without these editing sequences, programs like vim and tmux would have to redraw the entire screen for every character insertion. The VT220 also introduced 8-bit control codes, user-defined keys, and national replacement character sets.
-
-These editing sequences are so fundamental that it's hard to imagine terminals without them — but they weren't in the VT100. The jump from VT100 to VT220 was the jump from a display terminal to an interactive editing terminal.
+The VT220 can delete characters and insert or delete lines without redrawing the screen. The [VT102 manual](https://oldmanprogrammer.net/webapps/vt100/doc/vt102-ug/appendixc.html) already lists those operations.
 
 ::: info At a glance
-**Introduced:**
+**Features:**
 
-- Insert/delete character (DCH) and line (IL, DL) operations, begun on the VT102 (ICH arrived with the VT420)
+- Delete character (DCH), insert line (IL) and delete line (DL)
 - 8-bit control codes and national replacement character sets
 - The LK201 keyboard layout (inverted-T arrows, navigation cluster)
 
 **Still matters:**
 
-- Every full-screen editor (vim, nano, emacs) depends on ICH/DCH/IL/DL
+- Editors can update part of a line with DCH
 - tmux and screen use editing sequences for efficient pane updates
-- The keyboard layout from the LK201 is still the PC standard
 :::
 
 <p class="standard-link"><a class="hover-link" href="/vt220">View VT220 features &rarr;</a></p>
@@ -272,8 +269,6 @@ These editing sequences are so fundamental that it's hard to imagine terminals w
 ::: details VT220 editing
 
 ```bash
-# Insert 3 blank characters at cursor
-printf '\e[3@'
 # Delete 2 characters at cursor
 printf '\e[2P'
 # Insert a blank line
@@ -304,11 +299,11 @@ Sixel is DEC’s raster graphics format. Its data characters encode vertical col
 By 1993, hardware terminals were already losing to PCs running terminal emulator software. The VT510 was among the last dedicated terminals anyone would build — but its reference manual outlived the hardware. The VT520 and VT525 followed before DEC was acquired by Compaq in 1998. No modern terminal implements the full VT510 spec, but specific features like **DECTCEM** (cursor visibility) and **DECSCNM** (reverse video) became universal. The VT510 Reference Manual remains the most cited document for terminal implementors — it's the closest thing to a comprehensive reference for DEC escape sequences.
 
 ::: info At a glance
-**Introduced:**
+**Features:**
 
 - The most comprehensive DEC escape sequence reference manual
 - Consolidated documentation of all prior VT-series features
-- Multiple pages and session management
+- The VT510 supported one session. The VT520 supported up to four.
 
 **Still matters:**
 

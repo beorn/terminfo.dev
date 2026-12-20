@@ -14,10 +14,10 @@ next: false
 
 ## The detection stack
 
-Modern applications consult signals in this order (highest priority first):
+One way to choose a color level is to check these signals in order.
 
-1. **Explicit app flags** — `--no-color`, `--color-tier=<tier>`, app-specific `SILVERY_COLOR`, `CLICOLOR_FORCE`
-2. **`NO_COLOR`** (any value) → disable color entirely ([no-color.org](https://web.archive.org/web/20260616201813/https://no-color.org/))
+1. **User preferences** in command-line options or the application's configuration
+2. **A nonempty `NO_COLOR`** disables color by default
 3. **`TERM=dumb`** → disable color entirely
 4. **Not a TTY** (`!isatty(stdout)`) → disable color (pipe-safe)
 5. **`COLORTERM=truecolor` or `=24bit`** → enable truecolor
@@ -28,16 +28,14 @@ Modern applications consult signals in this order (highest priority first):
 
 This is a heuristic stack. Lower tiers are safer defaults; higher tiers require explicit signals.
 
-## `NO_COLOR` — the universal opt-out
+## `NO_COLOR` — disabling color by default
 
-The [no-color.org](https://web.archive.org/web/20260616201813/https://no-color.org/) standard (linked via archived snapshot — the domain's DNS delegation broke in 2026-07): if `NO_COLOR` is set to any non-empty value, applications MUST NOT add color to their output. This is an accessibility + user-preference feature, not a feature question. Honor it absolutely.
+Under the [NO_COLOR convention](https://no-color.org/), any nonempty value, even `0`, asks applications to leave color off by default. An explicit user choice in the application's configuration or on the command line can override this preference.
 
 ```sh
 NO_COLOR=1 myapp     # no color
 NO_COLOR= myapp      # empty → treated as unset (color OK)
 ```
-
-Implementation: check `process.env.NO_COLOR` before anything else. If set, render mono-only. Applications that attempt to "override" NO_COLOR lose user trust.
 
 ## `COLORTERM` — the truecolor flag
 

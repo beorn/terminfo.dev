@@ -54,7 +54,9 @@ DA1 is an escape sequence query: the application sends `CSI c` (or `CSI 0 c`) an
 
 DA1 reports device-attribute codes, not an exact product identity. The codes describe broad categories such as 132-column mode, a printer port, or Sixel graphics; they do not verify those features' behavior in the current session. [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 
-DA1 can also serve as a **sentinel** after another query. A complete reply correlated to that query establishes only the property the reply reports, whether or not DA1 subsequently answers. If no matching reply arrives before the sentinel or deadline, the result is left blank, as not yet decided; a missing or ambiguous DA1 reply cannot turn silence into evidence of non-support. [Kitty keyboard protocol detection](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#detection-of-support-for-this-protocol)
+DA1 can also serve as a **sentinel**. Send it immediately after a feature query on the same connection. A valid DA1 reply shows that the terminal answered the second query. Some protocols use that reply to determine whether the first query went unanswered. See [Kitty keyboard protocol detection](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#detection-of-support-for-this-protocol).
+
+When the probe allows this check, a valid DA1 reply with no other response through the required waiting period can establish **Unsupported** for the feature query. If the deadline passes with neither reply, the result stays blank. A missing or ambiguous sentinel cannot establish a negative result. Keep a deadline even when using DA1. For example, the Rust vt100 engine has an **Unsupported** result for [DA1](/device/da1-primary-device-attributes).
 
 ## DECRPM (Mode Report)
 
@@ -62,7 +64,7 @@ DECRPM — DEC Private Mode Report — replies to a DECRQM request for one priva
 
 Many features have private-mode numbers, including bracketed paste (2004), mouse tracking (1000/1002/1003/1006), focus tracking (1004), alternate screen (1049), and synchronized output (2026). A valid correlated reply reports whether the responding layer recognizes the requested mode and its current state. It does not by itself verify rendering or interaction associated with that mode.
 
-If no probe was attempted, the site leaves the result blank. It is also left blank when a DECRQM query gets no reply: the layer might not implement DECRQM, or the reply might not reach the application. DECRPM also cannot describe features without a corresponding private-mode query, such as OSC 8 hyperlinks or Kitty graphics. Those need other queries or controlled behavioral observations.
+If DECRQM gets no reply, a program cannot infer the mode's state from silence. A probe can test the reply itself using a sentinel, or check the mode's effect separately. Features such as OSC 8 hyperlinks and Kitty graphics need other queries or controlled behavioral observations.
 
 ## XTVERSION
 
@@ -70,7 +72,7 @@ XTVERSION sends `CSI > 0 q` and, when implemented, returns `DCS > | text ST`. Th
 
 The reply may identify an intermediate layer such as tmux rather than the outer graphical terminal. A name and version can guide a compatibility table, but that table predicts expected features; it does not measure the installed configuration or the end-to-end path. [tmux manual](https://github.com/tmux/tmux/blob/master/tmux.1)
 
-Using a version table requires maintaining its entries as implementations change. Where the behavior matters, a query or controlled test of that behavior provides narrower, stronger evidence. If no XTVERSION reply arrives, the result is left blank.
+Using a version table requires maintaining its entries as implementations change. Where the behavior matters, a query or controlled test of that behavior provides narrower, stronger evidence. If XTVERSION goes unanswered, a valid DA1 sentinel can establish that the version query is unsupported. The terminal's identity remains unknown.
 
 ## Runtime Probing
 
@@ -189,7 +191,7 @@ def query_da1(timeout=0.5):
 
 ### Detect OSC 7501 with a DA1 sentinel
 
-To check whether the terminal supports [OSC 7501 Program Status](https://www.superlogical.com/rex/docs/build/program-status#feature-detection) without waiting on a timeout, send the query immediately followed by `CSI c` (DA1). Because every terminal answers DA1, a `?` reply arriving before the DA1 reply proves support; if the DA1 reply arrives first, OSC 7501 is unsupported.
+To test [OSC 7501 Program Status detection](https://www.superlogical.com/rex/docs/build/program-status#feature-detection), send the feature query immediately followed by `CSI c` (DA1). Here the order matters. A valid detection reply can establish support even if DA1 never answers. An OSC 7501 reply that arrives after the DA1 reply fails the ordering requirement.
 
 ```bash
 # Write both sequences in one burst on a raw TTY:
@@ -197,10 +199,10 @@ To check whether the terminal supports [OSC 7501 Program Status](https://www.sup
 # 2. Primary Device Attributes sentinel (CSI c)
 printf '\e]7501;?\e\\\e[c'
 
-# Read replies until the DA1 response (CSI ? ... c) arrives:
-# - An OSC 7501 reply starting with ESC ] 7501 ; ? before DA1 => supported
-#   (optional :states=... and :kinds=... pairs list accepted values)
-# - DA1 arrives first with no OSC 7501 reply => unsupported (no timeout wait)
+# Read with a deadline and check complete replies.
+# - Valid OSC 7501 detection reply before any DA1 reply => supported
+# - Valid DA1 reply alone through the response window => unsupported
+# - Neither reply by the deadline => unknown
 ```
 
 ### JavaScript (Node.js): collect environment hints
@@ -227,7 +229,7 @@ The Bash and JavaScript examples inspect hints, not terminal behavior; the Pytho
 
 For maximum compatibility, use a layered detection strategy. Start with `$TERM` to select a terminal description and `$COLORTERM` as a color hint. Read the entry rather than inferring all of its features from its name. If accurate color behavior matters, test it on the actual terminal path.
 
-For specific features, ask a specific question. DECRQM can report whether the responding layer recognizes a private mode and its current state. XTVERSION can report that layer's name and version; a version table is a prediction, not a behavioral measurement. DA1 can help delimit unanswered queries, but a complete correlated reply establishes its scoped result even if DA1 never arrives. Protocols such as [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status#feature-detection) prescribe this pattern explicitly: send `ESC ] 7501 ; ? ST` immediately followed by `CSI c`, and treat a `?` reply before DA1 as support so the program never waits on a timeout.
+For specific features, ask a specific question. A DECRPM reply to DECRQM can report whether the responding layer recognizes a private mode and its current state. XTVERSION can report that layer's name and version. When a protocol uses DA1 as a sentinel, check the reply order and keep a deadline in case neither query gets an answer.
 
 Most importantly, **degrade gracefully**. Do not treat `xterm-256color` as full xterm compatibility or a missing DECRPM reply as proof of non-support. Keep fallbacks for color, underlines, and keyboard input when a feature is unknown or unavailable. Match each conclusion to what was actually declared or observed.
 

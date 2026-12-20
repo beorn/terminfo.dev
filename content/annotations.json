@@ -299,7 +299,7 @@
     "note": "tmux reinterprets CUP coordinates within its own grid, boundary behavior differs"
   },
   "tmux:device.decrpm": {
-    "note": "tmux intercepts DECRPM — responds for its own modes, not the outer terminal"
+    "note": "tmux can answer a DECRQM request with a DECRPM reply describing its own modes."
   },
   "tmux:device.term-features": {
     "note": "tmux does not pass through XTGETTCAP terminal-features query"
@@ -311,10 +311,10 @@
     "note": "tmux intercepts XTGETTCAP queries for its own terminfo, not the outer terminal's"
   },
   "tmux:extensions.kitty-graphics": {
-    "note": "tmux does not support kitty graphics protocol pass-through"
+    "note": "The recorded tmux runs include both Unsupported and Untestable results for Kitty graphics."
   },
   "tmux:extensions.kitty-keyboard": {
-    "note": "tmux has partial kitty keyboard support (since 3.4) but probe detects incomplete implementation"
+    "note": "The tested tmux configurations failed Kitty keyboard negotiation. The extended-keys option controls modified key reporting separately."
   },
   "tmux:extensions.osc10-fg-color": {
     "note": "tmux intercepts OSC 10 (foreground color query) and returns its own value"
@@ -356,7 +356,7 @@
     "note": "Screen does not support kitty graphics protocol"
   },
   "screen:extensions.kitty-keyboard": {
-    "note": "Screen does not support kitty keyboard protocol"
+    "note": "The tested Screen configurations failed Kitty keyboard negotiation."
   },
   "screen:extensions.osc1337-capabilities": {
     "note": "iTerm2-specific protocol not supported by Screen"
@@ -368,7 +368,7 @@
     "note": "Screen 4.x does not support text reflow on resize (fixed in 5.0)"
   },
   "screen:extensions.sixel": {
-    "note": "Screen does not support sixel graphics"
+    "note": "The tested Screen configurations returned Unsupported for SIXEL graphics."
   },
   "screen:scrollback.alt-screen": {
     "note": "Screen's alternate screen buffer handling differs — scrollback not fully preserved"

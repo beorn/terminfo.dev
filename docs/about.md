@@ -36,7 +36,7 @@ See the [roadmap](/roadmap) for what this measurement repair covers and what rem
 
 ## Feature Categories
 
-270+ features across 13 categories:
+The catalog covers 269 features across 13 categories.
 
 - **SGR** — Text styling: bold, italic, underline variants (5 styles + color), colors (standard, bright, 256, truecolor), strikethrough, overline, selective resets
 - **Cursor** — Positioning (CUP, CHA, CNL), visibility (DECTCEM), shape (DECSCUSR), save/restore (DECSC), position report (DSR 6)
@@ -78,7 +78,7 @@ Features are tagged by their defining standard (13 standards). Each standard pag
 - **Visual claims need visual evidence.** Controlled screenshots, pixel tests or recordings can be automated, but protocol replies alone cannot establish glyph appearance, image placement or cursor blink timing.
 - **Platform coverage is incomplete.** Current reviewed app results cover Kitty on Linux. Older macOS records remain historical; the corrected suite has not established app behavior on macOS or Windows. Headless engine results are separate from desktop-app measurements.
 - **Headless evidence varies.** A cell-state assertion can prove an engine effect; a declared feature or consumed sequence cannot. Neither establishes rendering in the desktop application.
-- **Multiplexer results depend on the outer terminal.** Multiplexer pass-through probes test what the multiplexer relays, but the outer terminal must also support the feature for it to work end-to-end.
+- **Multiplexer results cover the whole session.** The multiplexer can handle a request itself or pass it to the outer terminal.
 
 ## Changelog
 

@@ -312,7 +312,7 @@ export default async () => {
   return defineConfig({
     title: "Terminfo.dev",
     description:
-      "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+      "Can your terminal do that? Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
     cleanUrls: true,
     // 28268 AC4: `TERMINFO_SITE_OUT_DIR` moves the build output and the incremental cache out of the source tree so a
     // build can run from a read-only hab landing; unset, VitePress's own defaults are used unchanged.
@@ -352,7 +352,7 @@ export default async () => {
           name: "Terminfo.dev",
           url: "https://terminfo.dev",
           description:
-            "Can your terminal do that? Look up 270+ features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+            "Can your terminal do that? Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
         }),
       ],
       ...(buildMetadata.context === "local"
@@ -539,7 +539,7 @@ export default async () => {
           pageData.description = `Which terminal emulators support ${params.featureName}? Support matrix showing ${params.yesCount} of ${params.totalCount} backends.`
         } else if (rel.startsWith("framework/")) {
           pageData.title = `${params.label} \u2014 TUI Framework Terminal Compatibility`
-          pageData.description = `${params.label}: ${params.description} Requires the ${params.baselineLabel} baseline (${params.featureCount} features).`
+          pageData.description = `${params.label}: ${params.description} We recommend the ${params.baselineLabel} baseline (${params.featureCount} features).`
         } else if (rel.startsWith("baseline/")) {
           pageData.title = `${params.label} Baseline \u2014 Terminal Feature Support`
           pageData.description = `${params.label} Baseline: ${params.tagline}. ${params.featureCount} features \u2014 ${params.description?.slice(0, 120)}...`

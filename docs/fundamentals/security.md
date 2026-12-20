@@ -126,9 +126,9 @@ echo -e 'normal log line\n\e[1A\e[2K\e[1A\e[2Knormal log line' >> server.log
 
 ::: warning What to do
 
-- **Viewing logs**: Use `cat -v` (shows control characters as `^[`), `less -R` (passes through color but blocks most others), or a log viewer that strips escapes.
-- **Writing logs**: Sanitize user input before logging. Strip or escape bytes in the 0x00-0x1F range (especially 0x1B/ESC). Most logging libraries do this by default.
-- **Piping untrusted data**: Use `| cat -v` or `| sed 's/\x1b\[[0-9;]*[a-zA-Z]//g'` to strip ANSI sequences.
+Display untrusted log fields with control characters escaped. For example, show an escape byte as the four visible characters `\x1b`. Keep line breaks in user input visible too, so a message cannot impersonate another log entry.
+
+A filter that removes color codes can still let clipboard commands and hyperlinks through. [`less -R`](https://man7.org/linux/man-pages/man1/less.1.html) also passes OSC 8 hyperlinks. Use a viewer that escapes controls before sending text to the terminal.
 :::
 
 ## Title and Icon Attacks

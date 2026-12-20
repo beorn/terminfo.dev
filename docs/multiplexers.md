@@ -4,10 +4,10 @@ outline: deep
 
 # Terminal Multiplexers
 
-<p class="page-tagline">The invisible layer between your terminal and your shell — and the features it swallows</p>
+<p class="page-tagline">How tmux and GNU Screen change what an application sees</p>
 
 <div class="beginner-intro">
-<p>Terminal multiplexers like <strong>tmux</strong> and <strong>GNU Screen</strong> sit between your terminal emulator and your shell, creating virtual sessions that persist when you disconnect. They intercept and relay escape sequences in both directions — and that relay is where things get interesting. Not every feature survives the trip. This page explains what multiplexers do, what they break, and how terminfo.dev measures the damage.</p>
+<p>Terminal multiplexers like <strong>tmux</strong> and <strong>GNU Screen</strong> sit between your terminal emulator and your shell. They keep sessions running when you disconnect. They can also change how a program draws its screen or reads input.</p>
 </div>
 
 ## What Multiplexers Do
@@ -34,17 +34,9 @@ The cost? Every escape sequence your application sends must now pass through an 
 └───────────────────────────────────────────────┘
 ```
 
-Without a multiplexer, escape sequences travel one hop: app to terminal. With one, they travel two: app to multiplexer, multiplexer to terminal. The multiplexer must parse, understand, and re-emit every sequence — or decide to drop it.
+## How a Multiplexer Handles Output {#the-pass-through-problem}
 
-## The Pass-Through Problem
-
-A multiplexer must **understand** an escape sequence to relay it correctly. When tmux encounters `ESC[1m` (bold), it knows exactly what to do — update its internal state and forward the appropriate sequence to the outer terminal. But when it encounters an escape sequence it doesn't recognize, it has three options:
-
-1. **Drop it silently** — the application never knows the sequence was lost
-2. **Pass it through verbatim** — hope the outer terminal handles it (risky, may cause state corruption)
-3. **Buffer and mangle it** — partially parse the sequence and emit something incorrect
-
-This is why an application might work perfectly in Ghostty but break inside `tmux`. The terminal supports the feature; the multiplexer in between doesn't.
+When an application asks for bold text, tmux records the style in its own screen buffer. It can then draw that text in the right pane when the pane is visible. A query can take a shorter path. The multiplexer may answer it directly without consulting the outer terminal.
 
 ::: tip The TERM variable clue
 When you're inside tmux, `$TERM` is typically set to `tmux-256color` or `screen-256color` — not your outer terminal's value. This tells applications they're talking to a multiplexer's virtual terminal, not the real thing. Applications can use this to adjust their behavior, but many don't.
@@ -52,27 +44,23 @@ When you're inside tmux, `$TERM` is typically set to `tmux-256color` or `screen-
 
 ## What We Test
 
-terminfo.dev runs the same probe suite through each multiplexer and compares results to direct terminal testing. The probe launches the multiplexer with a test daemon inside, sends escape sequences through the full stack (outer terminal + multiplexer + inner application), and measures what comes back.
+A multiplexer result describes what the probe observed inside a particular session. A pass alone cannot tell you whether the multiplexer forwarded the original bytes, translated them or answered a query itself.
 
-The difference between direct results and multiplexer results reveals exactly which features each mux strips, mangles, or correctly relays.
+For example, in the Linux runs here, Kitty's direct device attributes reply omitted the SIXEL capability. Inside tmux on Kitty the reply included it. That test checks what the session advertises. To check whether images actually appear, look for a separate rendering test.
 
-For example, if Ghostty scores 97% on direct testing but only 78% when running through tmux, those missing 19 percentage points represent features that tmux doesn't pass through — even though the terminal supports them.
-
-## Common Casualties
-
-Certain categories of features are reliably lost when passing through a multiplexer:
+## Features to Check {#common-casualties}
 
 ### Kitty Keyboard Protocol
 
-The Kitty keyboard protocol (`CSI > 1 u`) provides unambiguous key reporting — distinguishing `Ctrl+I` from `Tab`, reporting key release events, and providing modifier information that traditional terminals can't express. Tmux has partial support via its `extended-keys` option, but the full protocol (progressive enhancement flags, associated text) is not relayed. Screen has no support at all.
+The tested tmux and GNU Screen configurations failed Kitty keyboard negotiation. The [tmux `extended-keys` option](https://man.openbsd.org/tmux#extended-keys) controls how tmux reports modified keys. Enabling it alone tells you nothing about which Kitty keyboard flags a program can negotiate.
 
 ### Graphics Protocols
 
-Inline images are one of the hardest things to proxy. Sixel graphics require the multiplexer to understand pixel-level rendering — tmux added Sixel support in version 3.4, but GNU Screen hasn't. Kitty's graphics protocol, which uses a different mechanism (base64-encoded data via APC sequences), faces similar challenges.
+[tmux 3.4](https://raw.githubusercontent.com/tmux/tmux/master/CHANGES) added basic SIXEL support when built with `--enable-sixel`. Check which features the installed build includes and test the outer terminal too.
 
 ### OSC Sequences
 
-Operating System Commands like OSC 52 (clipboard access) and OSC 8 (hyperlinks) are partially supported. Tmux can relay clipboard operations but may interfere with hyperlink sequences. The behavior depends heavily on the multiplexer version and configuration.
+[OSC 8](https://iterm2.com/feature-reporting/Hyperlinks_in_Terminal_Emulators.html) sets the hyperlink for following text. A new OSC 8 sequence can replace or clear the link. Check that links still cover the intended text after the multiplexer redraws a pane.
 
 ### Focus Reporting
 
@@ -90,14 +78,14 @@ The synchronized output mode (`CSI ? 2026 h`) prevents screen tearing during rap
       <span class="mux-name">tmux</span>
       <span class="mux-year">2007</span>
     </div>
-    <p class="mux-desc">The dominant multiplexer. Active development, growing protocol support. Added Sixel graphics in 3.4, partial Kitty keyboard via <code>extended-keys</code>. Highly configurable with a rich plugin ecosystem.</p>
+    <p class="mux-desc">Organize sessions into windows and panes. The focus event test passed in our run with <code>focus-events</code> enabled.</p>
   </a>
   <a class="mux-card" href="/terminals/gnu-screen">
     <div class="mux-header">
       <span class="mux-name">GNU Screen</span>
       <span class="mux-year">1987</span>
     </div>
-    <p class="mux-desc">The original multiplexer — session persistence before tmux existed. Still maintained, but slower to adopt modern terminal features. No Sixel, no Kitty keyboard, limited OSC support.</p>
+    <p class="mux-desc">Detach and resume sessions. Both runs with an empty configuration file passed the 256-color foreground and background tests.</p>
   </a>
 </div>
 
@@ -129,44 +117,19 @@ esac
 
 ### Use Tmux Passthrough Mode
 
-For features that tmux doesn't understand natively, you can bypass its filtering with the passthrough escape sequence:
-
-```bash
-# Send an escape sequence directly to the outer terminal, bypassing tmux.
-# Wrap only the escape sequences — print visible text normally so tmux's
-# screen buffer stays in sync with what's on screen.
-printf '\ePtmux;\e\e]8;;https://example.com\a\e\\Link\ePtmux;\e\e]8;;\a\e\\'
-
-# Generic format: wrap each sequence in DCS tmux; ... ST
-# Every ESC inside must be doubled
-```
-
-Enable passthrough in tmux config:
-
-```bash
-# ~/.tmux.conf
-set -g allow-passthrough on
-```
+With [`allow-passthrough`](https://man.openbsd.org/tmux#allow-passthrough) enabled, applications can wrap an escape sequence for the outer terminal in a tmux passthrough sequence.
 
 ::: warning
-Passthrough sends raw escape sequences to the outer terminal without tmux's knowledge. This can cause state desynchronization — tmux won't know about mode changes or cursor position changes made via passthrough. Use it for fire-and-forget sequences (hyperlinks, notifications), not for stateful operations.
+The outer terminal can change state without tmux tracking the change. For example, if you send an OSC 8 hyperlink this way, tmux can redraw text while the outer terminal still has the link open.
 :::
 
 ### Degrade Gracefully
 
-When you detect a multiplexer, fall back to features the multiplexer supports rather than silently breaking:
-
-```typescript
-function supportsKittyKeyboard(): boolean {
-  // Kitty keyboard is unreliable through multiplexers
-  if (process.env.TMUX || process.env.STY) return false
-  // ... probe the terminal directly
-}
-```
+Test the feature from inside the session. If a program cannot negotiate the keyboard flags it needs, keep ordinary key bindings available.
 
 ### Version Awareness
 
-Multiplexer features change across versions. Tmux 3.4 added Sixel support that 3.2 doesn't have. If you're targeting a specific multiplexer feature, check the version:
+Start by checking the multiplexer version. Build options and session settings can also affect the result.
 
 ```bash
 # Get tmux version
