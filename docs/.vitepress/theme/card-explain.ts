@@ -2382,7 +2382,6 @@ function expectedNonReplyWords(opts: {
       return "Line-drawing glyphs: ┘┐┌└─│"
     }
     if (featureId === "charsets.g0-g1-switching") return "Switched charset glyphs on screen"
-    if (featureId === "charsets.utf8") return "UTF-8 characters rendered cleanly"
     if (featureId === "sgr.overline") return "Line drawn above the text"
     if (featureId === "sgr.blink") return "Text blinks on and off"
     if (featureId === "modes.decsscls") return "Red marker still moving at the first check"

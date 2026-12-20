@@ -988,9 +988,19 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The tab doesn’t land on the new stop",
   },
   "charsets.utf8": {
-    expected: "é and 世 arrive as characters",
-    yes: "The letters showed.",
-    no: "é and 世 don’t arrive as characters",
+    sides: {
+      // Both pictures can contain the same missing glyph. Only a library reads the characters back.
+      app: {
+        expected: "The row looks the same whether we write é and 世 together or separately",
+        yes: "The two rows looked the same.",
+        no: "The row looks different when we write é and 世 separately",
+      },
+      lib: {
+        expected: "é and 世 arrive as characters",
+        yes: "The letters showed.",
+        no: "é and 世 don’t arrive as characters",
+      },
+    },
   },
   "cursor.cpl": { expected: "The cursor is in row 4, column 1", yes: "The cursor moved to the row." },
   "cursor.cup-scroll-region": {

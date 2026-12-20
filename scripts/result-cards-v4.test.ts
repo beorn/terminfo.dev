@@ -238,6 +238,17 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect([card.expected?.words, card.received?.words]).toEqual([expected, received])
   })
 
+  it("describes the UTF-8 row comparison even when the same glyph is missing in both pictures", () => {
+    const input = { featureId: "charsets.utf8", featureName: "UTF-8 mode", status: "supported" } as const
+    for (const subjectKind of ["term", "mux"]) {
+      const card = buildCardModel({ ...input, subjectKind, assertionType: "screenshot", hasPicture: true })
+      expect(card.expected?.words).toBe("The row looks the same whether we write é and 世 together or separately")
+      expect(card.received?.words).toBe(card.expected?.words)
+    }
+    const lib = buildCardModel({ ...input, subjectKind: "lib", assertionType: "buffer_state" })
+    expect(lib.expected?.words).toBe("é and 世 arrive as characters")
+  })
+
   it("formats Kitty overline screen+DECRQSS card, pure screenshot cards without fake bytes, and Cut (a) non-SGR card", () => {
     const fakeCap = {
       observed: { url: `/api/v3/captures/${"a".repeat(64)}.png`, sha256: "a".repeat(64), width: 100, height: 24 },
