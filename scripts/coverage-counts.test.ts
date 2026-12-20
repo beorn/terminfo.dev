@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest"
 import type { ProbeResult } from "@terminfo/probe-defs"
 import { defaultAppComparison } from "../docs/data/app-comparison.ts"
 import { platformSources, terminalSummary } from "../docs/data/result-summary.ts"
+import { baselineReadout } from "../docs/data/baseline-readouts.ts"
 import {
   aggregateCurrentResults,
   currentCoverageSentence,
@@ -29,6 +30,22 @@ const LABELS = /PROBE|NOT MEASURED|manual by design|environment|%/i
 const realRun = () => JSON.parse(readFileSync(join(root, REAL_RUN), "utf8")) as { results: ProbeResult[] }
 
 describe("public summaries for sparse measurements", () => {
+  it("counts only explicit failures and leaves app-only positions out of the baseline", () => {
+    const counts = { supported: 72, unsupported: 0, untestable: 1, "probe-todo": 6, "probe-invalid": 0, "app-only": 2 }
+    expect(baselineReadout({ counts }).text).toBe("72 of 79 supported · 0 not supported · 7 without a result")
+  })
+
+  it("groups untestable and unmeasured features in the public result without changing the tested count", () => {
+    const counts = { supported: 169, unsupported: 24, untestable: 3, "probe-todo": 71, "probe-invalid": 2 }
+    const ids = Array.from({ length: 269 }, (_, i) => "fixture." + i)
+    expect(terminalSummary({ counts }, ids)).toEqual({
+      tested: 196,
+      text: "169 supported · 24 not supported · 76 without a result",
+      showBar: true,
+    })
+    expect(() => terminalSummary({ counts }, ids.slice(1))).toThrow(/269 graded.*268 graded/)
+  })
+
   it("links to the app without borrowing results from its parser or from another system", () => {
     const entries = [
       { name: "parser", subject: { kind: "lib", id: "kitty", os: "linux" } },
@@ -44,7 +61,7 @@ describe("public summaries for sparse measurements", () => {
     [0, "Not measured here yet", false],
     [1, "1 result so far, too few for a score", false],
     [9, "9 results so far, too few for a score", false],
-    [10, "0 supported · 10 of 10 tested", true],
+    [10, "0 supported · 10 not supported · 0 without a result", true],
   ] as const)("shows the right label and bar for %i results", (tested, text, showBar) => {
     const ids = Array.from({ length: 10 }, (_, i) => `test.${i}`)
     const rows = ids.map((featureId, i) => ({

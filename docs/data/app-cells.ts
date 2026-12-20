@@ -38,6 +38,7 @@
  *
  * Counts stay per app and probe: a context that joins adds evidence, never a cell.
  */
+import { supportCounts } from "./result-categories.ts"
 import type { FeatureResultStatus } from "@terminfo/probe-defs"
 
 /**
@@ -108,7 +109,7 @@ export function featurePageCounts(
     else if (result === "unsupported") unsupported++
     else missing++
   }
-  return `${supported} supported · ${unsupported} not supported · ${missing} without a result`
+  return supportCounts(supported, unsupported, supported + unsupported + missing)
 }
 
 /** What one context recorded for one probe, reduced to the facts the join compares and names. */

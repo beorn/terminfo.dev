@@ -514,7 +514,10 @@ export function completenessTierOf(statuses: Readonly<Record<string, string>>): 
  * every bucket, because a fold counts each graded id once. The fold's undecided buckets are required: a published
  * count set has dropped them, so it cannot say how many features were graded, and refuses here.
  */
-export function testedOfGraded(counts: ReadableCounts): { tested: number; graded: number } {
+export function testedOfGraded(
+  counts: ReadableCounts,
+  catalogIds?: readonly string[],
+): { tested: number; graded: number } {
   for (const bucket of ["supported", "unsupported", "untestable", "probe-todo", "probe-invalid"] as const) {
     if (typeof counts[bucket] !== "number") {
       throw new Error(
@@ -524,29 +527,25 @@ export function testedOfGraded(counts: ReadableCounts): { tested: number; graded
   }
   const differs = counts[DIFFERS_BY_CONTEXT] ?? 0
   const tested = counts.supported + counts.unsupported + counts.untestable + differs
-  return { tested, graded: tested + counts["probe-todo"] + counts["probe-invalid"] + (counts["probe-conflict"] ?? 0) }
-}
-
-/**
- * The ONE coverage sentence (#37341 D1, D12): "T of N tested" over the graded features, the environment groups
- * excluded. Every page, the admin tools and the CLI print it after `currentSupportedShare`, so the whole readout is
- * "S supported · T of 264 tested". A caller that names the catalogue is checked against it: a count set that does
- * not cover exactly that catalogue's graded features refuses.
- */
-export function currentCoverageSentence(
-  aggregate: { readonly counts: ReadableCounts },
-  catalogIds?: readonly string[],
-): string {
-  const { tested, graded } = testedOfGraded(aggregate.counts)
+  const graded = tested + counts["probe-todo"] + counts["probe-invalid"] + (counts["probe-conflict"] ?? 0)
   if (catalogIds !== undefined) {
     // #38772: an App only cell is in the catalogue but deliberately out of the counts, so it leaves the named side too.
-    const named = scoredFeatureIds(catalogIds).length - (aggregate.counts[APP_ONLY] ?? 0)
+    const named = scoredFeatureIds(catalogIds).length - (counts[APP_ONLY] ?? 0)
     if (named !== graded) {
       throw new Error(
         `coverage counts fold ${graded} graded features, but the catalogue they are printed for has ${named} graded features`,
       )
     }
   }
+  return { tested, graded }
+}
+
+/** The tested count for the admin tools, CLI and technical details. */
+export function currentCoverageSentence(
+  aggregate: { readonly counts: ReadableCounts },
+  catalogIds?: readonly string[],
+): string {
+  const { tested, graded } = testedOfGraded(aggregate.counts, catalogIds)
   return `${tested} of ${graded} tested`
 }
 

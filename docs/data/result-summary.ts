@@ -1,4 +1,5 @@
-import { currentCoverageSentence, currentSupportedShare, testedOfGraded, type ReadableCounts } from "./release-scope"
+import { testedOfGraded, type ReadableCounts } from "./release-scope"
+import { supportCounts } from "./result-categories.ts"
 
 /** A summary needs ten results for one system, or ten comparable results for one pair. */
 export const MIN_SUMMARY_RESULTS = 10
@@ -17,12 +18,11 @@ export function platformSources(
 
 /** Use the same tested count as the coverage sentence. Individual results remain available. */
 export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: readonly string[]) {
-  const coverage = currentCoverageSentence(bar, catalogIds)
-  const { tested } = testedOfGraded(bar.counts)
+  const { tested, graded } = testedOfGraded(bar.counts, catalogIds)
   if (tested === 0) return { tested, text: "Not measured here yet", showBar: false }
   if (tested < MIN_SUMMARY_RESULTS) {
     const results = tested === 1 ? "1 result" : `${tested} results`
     return { tested, text: `${results} so far, too few for a score`, showBar: false }
   }
-  return { tested, text: `${currentSupportedShare(bar)} · ${coverage}`, showBar: true }
+  return { tested, text: supportCounts(bar.counts.supported, bar.counts.unsupported, graded), showBar: true }
 }
