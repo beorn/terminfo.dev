@@ -8,7 +8,8 @@ next: false
 import { useData } from 'vitepress'
 import { computed, ref } from 'vue'
 import { data } from '../data/probes.data'
-import { aggregateCurrentResults, currentCoverageSentence, hasCurrentSource, staleCaption, currentSupportedShare, publicResultFor, rollupInputs } from '../data/release-scope.ts'
+import { aggregateCurrentResults, hasCurrentSource, staleCaption, publicResultFor, rollupInputs } from '../data/release-scope.ts'
+import { MIN_SUMMARY_RESULTS, terminalSummary } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
 import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
@@ -26,6 +27,7 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
     selected,
     // #38806: the release bar, folded over the live public catalogue like every other current readout.
     bar: data.releaseBars[name],
+    summary: terminalSummary(data.releaseBars[name], data.releaseCatalogIds),
     sources: Object.values(selected.sources),
     measured: measurementLine(Object.values(selected.sources), selected.subject?.os ?? null),
   }
@@ -52,8 +54,7 @@ const measuredBar = computed(() => {
   if (selection === defaultRun) return data.releaseBars[p.backendId]
   return aggregateCurrentResults(rollupInputs(p.backendId, selection), selection.catalogIds)
 })
-// #37341 D2: the readout's first half; the template prints it beside the coverage sentence, never a percentage.
-const measuredShare = computed(() => measuredBar.value ? currentSupportedShare(measuredBar.value) : '')
+const summary = computed(() => measuredBar.value && terminalSummary(measuredBar.value, measuredCatalogIds.value))
 // #45557: a reflow cell's history stands beside its status, in its own sentence; every other cell has none.
 const historyNote = (history) => history ? `History ${reflowHistoryWords(history)}.` : ''
 function featureNote(id) {
@@ -91,8 +92,8 @@ function featureRows(features) {
 const sourceCells = computed(() => Object.values(selectedRun.value?.featureResults ?? {}))
 const stale = computed(() => !hasCurrentSource(sourceCells.value))
 const staleText = computed(() => !stale.value ? '' : sourceCells.value.some(cell => cell.sourceComparison?.state === 'changed')
-  ? 'Probe source has changed since these measurements. See Technical details for their context.'
-  : 'Source comparison is unknown for these measurements. See Technical details for their context.')
+  ? 'The test code has changed since these results were recorded. Running the tests again may give different results.'
+  : 'We can’t tell whether these results used the current test code.')
 const runtimeDetails = computed(() => [...new Set(sourceCells.value.map(cell => cell.runtimeComparison?.detail ?? 'Collector runtime: unknown (not recorded)'))])
 // #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
 function measurementLine(runs, os) {
@@ -155,7 +156,9 @@ const crossLinks = {
   ],
 }
 const relatedPages = crossLinks[p.id] ?? []
-const comparisons = JSON.parse(p.comparisons ?? '[]')
+const options = JSON.parse(p.comparisons ?? '[]')
+const comparisons = options.filter(other => other.id)
+const unavailable = options.filter(other => !other.id).map(other => other.label)
 
 const breadcrumbParent = (() => {
   const t = p.terminalType
@@ -194,6 +197,7 @@ const breadcrumbParent = (() => {
   Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
 </div>
 <p v-else><a href="/compare">Compare measured terminals</a></p>
+<p v-if="unavailable.length">We have fewer than {{ MIN_SUMMARY_RESULTS }} results to compare with {{ comparisons.length ? unavailable.join(', ') : 'any other terminal' }} on the same system.</p>
 
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>
@@ -236,8 +240,9 @@ const breadcrumbParent = (() => {
   <h2 class="results-heading">Feature support</h2>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
-    <SupportBar :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
-      :readout="currentSupportedShare(column.bar) + ' · ' + currentCoverageSentence(column.bar, data.releaseCatalogIds)" />
+    <SupportBar v-if="column.summary" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
+      :readout="column.summary" />
+    <p v-else>Not measured here yet</p>
   </div>
 </section>
 
@@ -245,13 +250,13 @@ const breadcrumbParent = (() => {
   <h2 class="results-heading">Feature support</h2>
   <p v-if="stale" class="stale-line">{{ staleText }}</p>
   <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
-  <p class="result-share-label">{{ measuredShare }} · {{ currentCoverageSentence(measuredBar, measuredCatalogIds) }}</p>
-  <div v-if="measuredBar.denominator > 0" class="term-rows term-rows-single">
+  <p class="result-share-label">{{ summary ?? 'Not measured here yet' }}</p>
+  <div v-if="summary" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
-      :readout="measuredShare + ' · ' + currentCoverageSentence(measuredBar, measuredCatalogIds)" />
+      :readout="summary" />
   </div>
   <!-- #37341 Q2: the public catalogue holds no environment position, so the page names none. -->
-  <p>{{ measuredBar.complete ? 'Every feature has a result. See each row for whether it is supported.' : 'Some features have no result yet. See each row for what is known.' }}</p>
+  <p v-if="summary">{{ measuredBar.complete ? 'Every feature has a result. See each row for whether it is supported.' : 'Some features have no result yet. See each row for what is known.' }}</p>
 </section>
 
 <details v-if="selectedRun && !multipleSystems" class="run-context">
@@ -278,7 +283,7 @@ const breadcrumbParent = (() => {
   </dl>
 </details>
 
-<details v-if="p.analysis && !runSha && !multipleSystems" class="analysis">
+<details v-if="summary && p.analysis && !runSha && !multipleSystems" class="analysis">
   <summary>Analysis</summary>
   <p>{{ p.analysisDate }}</p>
   <div class="analysis-body" v-html="p.analysis"></div>

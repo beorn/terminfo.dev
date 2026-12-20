@@ -6,6 +6,7 @@ description: Compare measured feature support for two terminal emulators, librar
 <script setup>
 import { computed, ref } from 'vue'
 import { data } from './compare.data.ts'
+import { MIN_SUMMARY_RESULTS } from './data/result-summary'
 
 const first = ref('')
 const second = ref('')
@@ -28,6 +29,7 @@ const pair = computed(() => data.routes[first.value]?.[second.value])
     </select>
   </label>
   <a v-if="pair" :href="'/compare/' + pair">Compare features</a>
+  <span v-else-if="first && second" role="status">These terminals have fewer than {{ MIN_SUMMARY_RESULTS }} results we can compare on the same system.</span>
 </div>
 
 ## Popular comparisons

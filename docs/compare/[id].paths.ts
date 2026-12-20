@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url"
 import { loadFeatures, loadTerminals, subjectLabel } from "@terminfo/catalog"
 import { loadProbes, featureSlug, catLabel, terminalSlug } from "../data/load-probes"
 import type { PublicContextSummary } from "../data/public-results"
-import { currentCoverageSentence, currentSupportedShare, publicResultFor } from "../data/release-scope"
+import { publicResultFor } from "../data/release-scope"
+import { terminalSummary } from "../data/result-summary"
 import type { AppCellStatus } from "../data/app-cells"
 import { displayVersions } from "../.vitepress/theme/display-version"
 import { comparisonRoute } from "../data/comparison-routes"
@@ -48,7 +49,7 @@ function recordedScope(selected: PublicContextSummary): unknown[] {
   ]
 }
 
-export async function comparisonPaths(library = false) {
+async function buildComparisons(library: boolean) {
   const data = await loadProbes()
   const featuresMeta = loadFeatures(contentDir)
   const catalog = loadTerminals(contentDir)
@@ -97,7 +98,7 @@ export async function comparisonPaths(library = false) {
     if (!bar) throw new Error(`Missing release bar for comparison terminal ${b.name}`)
     return {
       name: b.name,
-      readout: `${currentSupportedShare(bar)} · ${currentCoverageSentence(bar, data.releaseCatalogIds)}`,
+      readout: terminalSummary(bar, data.releaseCatalogIds) ?? "Not measured here yet",
       routeKey: current.routeKey,
       appLabel: subjectLabel(catalog, selected.subject.id, selected.subject.kind, catalog[selected.subject.id]?.label),
       slug,
@@ -311,10 +312,15 @@ export async function comparisonPaths(library = false) {
     if (group) group.pairs.push(pair)
     else byRoutePair.set(pair.params.id, { first: pair, pairs: [pair] })
   }
-  return [...byRoutePair.values()].map(({ first, pairs: group }) => {
+  const omittedIds = new Set<string>()
+  const paths = [...byRoutePair.values()].flatMap(({ first, pairs: group }) => {
     const names = [...new Set(group.flatMap((pair) => [pair.params.termAId, pair.params.termBId]))]
     const appPair = first.params.appPair === "true"
     const appDefault = appPair ? defaultAppComparison(group.map(({ params }) => params)) : undefined
+    if (appPair && !appDefault) {
+      omittedIds.add(first.params.id)
+      return []
+    }
     const measuredPlatforms = (side: "termAOs" | "termBOs") => [...new Set(group.map(({ params }) => params[side]))]
     return {
       params: {
@@ -354,6 +360,19 @@ export async function comparisonPaths(library = false) {
       },
     }
   })
+  return { paths, omittedIds }
+}
+
+// VitePress bundles the page, picker and terminal loaders separately. Share their one projection
+// just as loadProbes does. Library comparisons have a separate loader and need no shared cache.
+const COMPARISONS = Symbol.for("terminfo.dev/comparisons")
+const cache = globalThis as typeof globalThis & { [COMPARISONS]?: ReturnType<typeof buildComparisons> }
+export function comparisons() {
+  return (cache[COMPARISONS] ??= buildComparisons(false))
+}
+
+export async function comparisonPaths(library = false) {
+  return (await (library ? buildComparisons(true) : comparisons())).paths
 }
 
 export default {

@@ -1,4 +1,5 @@
 import type { ProbeResult, ProbeSubject } from "@terminfo/probe-defs"
+import { MIN_SUMMARY_RESULTS } from "./result-summary"
 
 type Measurement = {
   subject: ProbeSubject
@@ -29,12 +30,15 @@ export function appComparisonOmission(left: Measurement | undefined, right: Meas
   return null
 }
 
-/** Prefer a measured common OS and use Linux first when both apps have it. */
-export function defaultAppComparison<T extends { termAOs: string; termBOs: string }>(
+/** Prefer Linux among systems with enough comparable measurements. */
+export function defaultAppComparison<T extends { termAOs: string; termBOs: string; jointConclusive: string }>(
   pairs: readonly T[],
 ): T | undefined {
   const order = ["linux", "macos", "windows"]
   const ranking = (os: string) => (order.includes(os) ? order.indexOf(os) : order.length)
-  const shared = pairs.filter(({ termAOs, termBOs }) => termAOs !== "Not recorded" && termAOs === termBOs)
+  const shared = pairs.filter(
+    ({ termAOs, termBOs, jointConclusive }) =>
+      termAOs !== "Not recorded" && termAOs === termBOs && Number(jointConclusive) >= MIN_SUMMARY_RESULTS,
+  )
   return shared.toSorted((a, b) => ranking(a.termAOs) - ranking(b.termAOs) || a.termAOs.localeCompare(b.termAOs))[0]
 }

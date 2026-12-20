@@ -36,12 +36,16 @@ export function comparisonTerminals(data: ProbeData) {
   return [...terminals.values()].sort((a, b) => a.label.localeCompare(b.label))
 }
 
-export function comparisonRedirects(data: ProbeData): string[] {
+export function comparisonRedirects(data: ProbeData, omittedIds: ReadonlySet<string>): string[] {
   const sides = comparisonTerminals(data)
   const pairs = sides.flatMap((left, index) => sides.slice(index + 1).map((right) => comparisonRoute(left, right)))
   const canonical = new Set(pairs.map(({ id }) => id))
   if (canonical.size !== pairs.length) throw new Error("Multiple terminal pairs share a canonical comparison route")
-  return pairs.flatMap(({ id, legacyId }) =>
-    canonical.has(legacyId) ? [] : [`/compare/${legacyId} /compare/${id} 301`],
-  )
+  return pairs.flatMap(({ id, legacyId }) => {
+    const omitted = omittedIds.has(id)
+    const target = omitted ? "/compare" : `/compare/${id}`
+    const redirects = omitted ? [`/compare/${id} /compare 301`] : []
+    if (!canonical.has(legacyId)) redirects.push(`/compare/${legacyId} ${target} 301`)
+    return redirects
+  })
 }

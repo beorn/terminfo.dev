@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog, subjectLabel, type TerminalRecord } from "@terminfo/catalog"
 import { loadProbes, featureSlug, catLabel, terminalSlug, loadAnalysis } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
-import { currentCoverageSentence, currentSupportedShare } from "../data/release-scope"
+import { terminalSummary } from "../data/result-summary"
 import { displayVersion } from "../.vitepress/theme/display-version"
 import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
+import { comparisons as comparisonPages } from "../compare/[id].paths"
 import { versionCompare } from "../data/selected-results.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -44,6 +45,7 @@ export default {
     const allAnalysis = await loadAnalysis()
     const terminalsData: Record<string, TerminalRecord> = loadTerminalCatalog(contentDir)
     const compareOptions = comparisonTerminals(data)
+    const { omittedIds } = await comparisonPages()
     const compareByKey = new Map(compareOptions.map((terminal) => [terminal.key, terminal]))
     const routeGroups = new Map<string, { primary: (typeof data.backends)[number]; columns: typeof data.backends }>()
     for (const backend of data.backends) {
@@ -149,14 +151,15 @@ export default {
         // bar folds the same published cells the page's default run folds, over the same catalogue.
         const bar = data.releaseBars[b.name]
         if (selected && !bar) throw new Error(`Missing release bar for selected terminal ${b.name}`)
-        const readout = bar
-          ? `${currentSupportedShare(bar)} · ${currentCoverageSentence(bar, data.releaseCatalogIds)}`
-          : ""
+        const readout = bar ? (terminalSummary(bar, data.releaseCatalogIds) ?? "") : ""
         const compareSide = compareByKey.get(routeKey)
         if (!compareSide) throw new Error(`Missing comparison terminal for ${routeKey}`)
         const comparisons = compareOptions
           .filter((other) => other !== compareSide && other.kind === compareSide.kind)
-          .map((other) => ({ label: other.label, id: comparisonRoute(compareSide, other).id }))
+          .map((other) => {
+            const { id } = comparisonRoute(compareSide, other)
+            return { label: other.label, id: omittedIds.has(id) ? null : id }
+          })
 
         return {
           params: {

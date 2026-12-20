@@ -11,6 +11,7 @@ import { loadFeatures, loadTerminals, type FeatureRecord, type TerminalRecord } 
 import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
 import { publicFeatures } from "../data/public-features.ts"
 import { comparisonRedirects } from "../data/comparison-routes"
+import { comparisons } from "../compare/[id].paths"
 import { loadProbes } from "../data/load-probes"
 import { displayOs } from "./theme/display-version"
 
@@ -731,7 +732,11 @@ export default async () => {
       console.log(`[API] Generated ${dataPath}`)
       const redirectsPath = join(siteConfig.outDir, "_redirects")
       const redirects = readFileSync(redirectsPath, "utf8").trimEnd()
-      writeFileSync(redirectsPath, [redirects, ...comparisonRedirects(await loadProbes())].join("\n") + "\n")
+      const { omittedIds } = await comparisons()
+      writeFileSync(
+        redirectsPath,
+        [redirects, ...comparisonRedirects(await loadProbes(), omittedIds)].join("\n") + "\n",
+      )
       const whSrc = siteWorkingHistoryPath(join(docsDir, ".."))
       if (existsSync(whSrc)) {
         const whDest = join(siteConfig.outDir, "assets", "working-history.json")

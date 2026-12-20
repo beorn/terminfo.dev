@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ProbeResult } from "@terminfo/probe-defs"
+import { defaultAppComparison } from "../docs/data/app-comparison.ts"
+import { terminalSummary } from "../docs/data/result-summary.ts"
 import {
   aggregateCurrentResults,
   currentCoverageSentence,
@@ -25,6 +27,26 @@ const REAL_RUN = "content/probes-apps/alacritty-0.17.0-linux-4828c88a9bd250a9d8e
 const LABELS = /PROBE|NOT MEASURED|manual by design|environment|%/i
 
 const realRun = () => JSON.parse(readFileSync(join(root, REAL_RUN), "utf8")) as { results: ProbeResult[] }
+
+describe("public summaries for sparse measurements", () => {
+  it("keeps the individual results but waits for ten tests to show a terminal total", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `test.${i}`)
+    const rows = ids.map((featureId) => ({ featureId, status: "unsupported" as const }))
+    const sparse = aggregateCurrentResults([{ featureId: ids[0]!, status: "probe-todo" }, ...rows.slice(1)], ids)
+    expect(currentCoverageSentence(sparse, ids)).toBe("9 of 10 tested")
+    expect(terminalSummary(sparse, ids)).toBeUndefined()
+    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toBe("0 supported · 10 of 10 tested")
+  })
+
+  it("requires ten comparable results on one OS before choosing the preferred OS", () => {
+    const linux = { termAOs: "linux", termBOs: "linux", jointConclusive: "9" }
+    const mac = { termAOs: "macos", termBOs: "macos", jointConclusive: "10" }
+    expect(defaultAppComparison([linux, { ...mac, jointConclusive: "1" }])).toBeUndefined()
+    expect(defaultAppComparison([linux, { ...mac, termBOs: "linux" }])).toBeUndefined()
+    expect(defaultAppComparison([linux, mac])).toBe(mac)
+    expect(defaultAppComparison([mac, { ...linux, jointConclusive: "10" }])?.termAOs).toBe("linux")
+  })
+})
 
 describe("one coverage readout: S supported · T of 264 tested (D1, D2, D12)", () => {
   it("prints a real run's admin and CLI summary line as two counts", () => {

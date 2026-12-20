@@ -5,7 +5,8 @@ next: false
 ---
 
 <script setup>
-import { currentCoverageSentence, currentSupportedShare, publicResultFor } from '/data/release-scope'
+import { publicResultFor } from '/data/release-scope'
+import { terminalSummary } from '/data/result-summary'
 import { useData } from 'vitepress'
 import { data } from '/data/probes.data'
 import { displayVersion, displayMeasuredDate, displayOs } from '/.vitepress/theme/display-version.ts'
@@ -81,14 +82,12 @@ function differenceRows(pair) {
 
 # {{ multipleSystems ? p.pairTitle : p.termALabel + ' vs ' + p.termBLabel }}
 
-<p class="compare-subtitle">Side-by-side selected terminal observations</p>
-
-<p v-if="multipleSystems" class="compare-scope">Each operating system has its own measurements. Pairwise differences below require matching recorded contexts, suites and methods.</p>
+<p v-if="multipleSystems" class="compare-scope">Each column shows results for one operating system. We count differences only when both tests used the same setup and method.</p>
 <p v-else-if="p.comparableScope === 'true'" class="compare-scope">
-  Support counts use each frozen catalog. Differences require matching recorded contexts, suites and methods. Other environment differences may remain.
+  Each total covers the features tested at the time. We count differences only when both tests used the same setup and method.
 </p>
 <p v-else class="compare-scope compare-scope--limited">
-  Recorded physical contexts differ or are incomplete. Inspect each result below; no pairwise support difference is claimed.
+  The tests used different setups, or some setup details are missing. We show the results side by side because we can’t tell whether the setup explains a difference.
 </p>
 
 ## Summary
@@ -97,7 +96,7 @@ function differenceRows(pair) {
   <table class="compare-table">
     <thead><tr><th>Measurement</th><th v-for="column in osColumns" :key="column.name">{{ column.label }}</th></tr></thead>
     <tbody>
-      <tr><th>Results</th><td v-for="column in osColumns" :key="column.name">{{ currentSupportedShare(column.bar) }} · {{ currentCoverageSentence(column.bar, data.releaseCatalogIds) }}</td></tr>
+      <tr><th>Results</th><td v-for="column in osColumns" :key="column.name">{{ terminalSummary(column.bar, data.releaseCatalogIds) ?? 'Not measured here yet' }}</td></tr>
       <tr><th>Measured</th><td v-for="column in osColumns" :key="column.name"><ul><li v-for="run in Object.values(column.selected.sources)" :key="run.runId">{{ displayMeasuredDate(run.measuredAt) }} · {{ displayVersion(run.subject.version) }} · {{ displayOs(run.subject.os) }}</li></ul></td></tr>
     </tbody>
   </table>
@@ -195,7 +194,7 @@ function differenceRows(pair) {
   <section v-for="pair in comparisonPairs" :key="pair.labelA + pair.labelB">
     <h2>{{ pair.labelA }} vs {{ pair.labelB }}</h2>
     <p v-if="pair.comparable">{{ pair.differ }} differences among {{ pair.conclusive }} shared features measured by the same method.</p>
-    <p v-else>Recorded contexts differ or are incomplete; no pairwise support difference is claimed.</p>
+    <p v-else>We can’t confirm that both tests used the same setup.</p>
     <ResultList v-if="pair.differences.length" :items="differenceRows(pair)" />
   </section>
 </div>
@@ -209,12 +208,6 @@ function differenceRows(pair) {
 <style>
 .compare-page {
   max-width: 900px;
-}
-
-.compare-subtitle {
-  font-size: 1.05em;
-  color: var(--vp-c-text-2);
-  margin-top: -0.5em;
 }
 
 .compare-scope {

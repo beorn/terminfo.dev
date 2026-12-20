@@ -2,7 +2,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog } from "@terminfo/catalog"
 import { loadProbes, terminalSlug, loadPlatformsMeta } from "../data/load-probes"
-import { currentCoverageSentence, currentSupportedShare } from "../data/release-scope"
+import { terminalSummary } from "../data/result-summary"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -123,10 +123,7 @@ export default {
         url: term.url ?? "",
         description: term.description ?? "",
         kind,
-        score:
-          stats && source
-            ? `${currentSupportedShare(stats)} · ${currentCoverageSentence(stats, data.releaseCatalogIds)}`
-            : "",
+        score: stats && source ? (terminalSummary(stats, data.releaseCatalogIds) ?? "Not measured here yet") : "",
         yes: stats?.score.all ? String(stats.score.supported) : "",
         total: stats?.score.all ? String(stats.score.all) : "",
         evidence,

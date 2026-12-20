@@ -1,4 +1,5 @@
 import { comparisonRoute, comparisonTerminals } from "./data/comparison-routes"
+import { comparisons } from "./compare/[id].paths"
 import { loadProbes } from "./data/load-probes"
 
 declare const data: ReturnType<typeof load>
@@ -6,12 +7,17 @@ export { data }
 
 async function load() {
   const terminals = comparisonTerminals(await loadProbes())
+  const { omittedIds } = await comparisons()
   const byKey = new Map(terminals.map((terminal) => [terminal.key, terminal]))
   const routes = Object.fromEntries(
     terminals.map((left) => [
       left.key,
       Object.fromEntries(
-        terminals.filter((right) => left !== right).map((right) => [right.key, comparisonRoute(left, right).id]),
+        terminals.flatMap((right) => {
+          if (left === right) return []
+          const { id } = comparisonRoute(left, right)
+          return omittedIds.has(id) ? [] : [[right.key, id]]
+        }),
       ),
     ]),
   )
@@ -25,7 +31,8 @@ async function load() {
     const left = byKey.get(leftKey)
     const right = byKey.get(rightKey)
     if (!left || !right) return []
-    return [{ id: comparisonRoute(left, right).id, label: `${left.label} vs ${right.label}` }]
+    const id = routes[leftKey]?.[rightKey]
+    return id ? [{ id, label: `${left.label} vs ${right.label}` }] : []
   })
   return { terminals: terminals.map(({ key, label }) => ({ key, label })), routes, popular }
 }
