@@ -344,6 +344,12 @@ function onCloseClick() {
   if (hadFocusInside) focusTriggerWithoutReopen()
 }
 
+function onTriggerFocus(event: FocusEvent) {
+  // Opening on touch focus puts the popover under the finger before click arrives.
+  const button = event.currentTarget as HTMLElement
+  if (button.matches(":focus-visible")) show(segments.value[0]?.id ?? "supported", "focus", button)
+}
+
 function onTriggerKeydown(event: KeyboardEvent) {
   if (!open.value) return
   if ((event.key === "Tab" && !event.shiftKey) || event.key === "ArrowDown") {
@@ -455,7 +461,7 @@ onBeforeUnmount(close)
       aria-haspopup="dialog"
       :aria-expanded="open"
       :aria-controls="open ? popId : undefined"
-      @focus="show(segments[0]?.id ?? 'supported', 'focus', $event.currentTarget as HTMLElement)"
+      @focus="onTriggerFocus"
       @click="show(segments[0]?.id ?? 'supported', 'tap', $event.currentTarget as HTMLElement)"
       @keydown="onTriggerKeydown"
     >

@@ -63,6 +63,25 @@
   contain-intrinsic-size: auto 600px;
 }
 
+/* Keep the feature beside its results when a phone scrolls across the table. */
+@media (max-width: 640px) {
+  :is(.baseline-page .matrix, .compare-table) :is(.feature-col, .feature-name) {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 140px;
+    max-width: 164px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--vp-c-bg);
+  }
+
+  :is(.baseline-page .matrix, .compare-table) th.feature-col {
+    z-index: 11;
+    background: var(--vp-c-bg-soft);
+  }
+}
+
 /* One result control across matrix, feature, terminal, comparison and baseline tables. */
 .result-evidence {
   display: inline-flex;

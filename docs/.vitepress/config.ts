@@ -116,6 +116,7 @@ function buildSidebar() {
 
   // Determine categories and features from the same required catalog.
   const categories = new Map<string, Array<{ id: string; name: string; slug: string }>>()
+  const featureSections = new Map<string, { titles: string[]; text: string }[]>()
   for (const [id, entry] of Object.entries(featuresData)) {
     if (id === "$comment") continue
     const cat = id.split(".")[0]
@@ -123,6 +124,9 @@ function buildSidebar() {
     if (!categories.has(cat)) categories.set(cat, categoryFeatures)
     const slug = entry.slug ?? id.replaceAll(".", "-")
     categoryFeatures.push({ id, name: entry.name, slug })
+    featureSections.set(join(docsDir, cat, slug + ".md"), [
+      { titles: [entry.name], text: entry.sequence ? "sequence:" + entry.sequence : "" },
+    ])
   }
 
   const sortedCategories = orderedCategoryIds(categoriesData).filter((id) => categories.has(id))
@@ -280,6 +284,7 @@ function buildSidebar() {
 
   return {
     sidebar,
+    featureSections,
     allTerminals,
     termAppTerminals,
     termLibraries,
@@ -296,6 +301,7 @@ function buildSidebar() {
 
 const {
   sidebar,
+  featureSections,
   termAppTerminals,
   termLibraries,
   termMultiplexers,
@@ -647,6 +653,31 @@ export default async () => {
     themeConfig: {
       search: {
         provider: "local",
+        options: {
+          miniSearch: {
+            // Virtual feature pages have no Markdown file to render. An absent entry
+            // leaves VitePress to split ordinary pages into their original sections.
+            _splitIntoSections: (file) => featureSections.get(file),
+            options: {
+              // Keep MiniSearch's word tokens for partial matches. Index whole names
+              // and literal sequences too: ESC [ N B and ESC [ N b differ.
+              tokenize: (text, field) => {
+                if (field === "text" && text.startsWith("sequence:")) return [text]
+                const words = text.split(/[\n\r\p{Z}\p{P}]+/u)
+                if (!field || field === "title") words.push("name:" + text.toLowerCase())
+                if (!field) words.push("sequence:" + text)
+                return words
+              },
+              processTerm: (term) => (term.startsWith("sequence:") ? term : term.toLowerCase()),
+            },
+            searchOptions: {
+              // Only whole matches get priority. Keep prefix and typo matching on words.
+              boostTerm: (term) => (term.includes(":") ? 50 : 1),
+              prefix: (term) => !term.includes(":"),
+              fuzzy: (term) => (term.includes(":") ? false : 0.2),
+            },
+          },
+        },
       },
       logo: "/logo.svg",
       nav: [
