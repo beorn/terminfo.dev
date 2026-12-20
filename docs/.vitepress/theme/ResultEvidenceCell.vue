@@ -408,21 +408,26 @@ const expectedShown = computed(() =>
   ),
 )
 const allSteps = ref(false)
-/** At most four lines: the steps before and after the judged one fold, and either line opens them all. */
+/** Fold setup and follow-up steps. On the entry card, keep the switch visible through the judged restore. */
 const stepLines = computed<{ step?: CardStepRow; fold?: string }[]>(() => {
   const { steps } = cardModel.value
   if (steps.length === 0) return hasFrame.value ? [{}] : []
   if (allSteps.value) return steps.map((step) => ({ step }))
   const at = steps.indexOf(judgedStep.value!)
-  const before = steps.slice(0, at)
+  const entry =
+    props.featureId === "modes.alt-screen.enter"
+      ? steps.findLastIndex((step, i) => i < at && /^ESC \[ \?1049 h(?: ×\d+)?$/.test(step.code))
+      : -1
+  const start = entry < 0 ? at : entry
+  const before = steps.slice(0, start)
   const after = steps.slice(at + 1)
   const afterLines = after.length > 1 ? [{ fold: `${after.length} more steps` }] : after.map((step) => ({ step }))
   const prepare = before.every((step) => step.setup) ? "Prepare the screen, " : "First "
   const beforeLines =
-    before.length + afterLines.length > 3
+    before.length > 1 && at + afterLines.length > 3
       ? [{ fold: `${prepare}${before.length} steps` }]
       : before.map((step) => ({ step }))
-  return [...beforeLines, { step: steps[at]! }, ...afterLines]
+  return [...beforeLines, ...steps.slice(start, at + 1).map((step) => ({ step })), ...afterLines]
 })
 /** A strip's code in three pieces, the middle one being what differs. */
 const pieces = (row: { code?: string; differs?: readonly [number, number] }) => {
