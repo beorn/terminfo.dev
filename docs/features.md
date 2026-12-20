@@ -90,7 +90,7 @@ function topTerminals(cat) {
       return { name: data.meta[b.name]?.label ?? b.name, yes, no, text: supportCounts(yes, no, results.length, true) }
     })
     .filter(t => t.yes + t.no > 0)
-    .sort((a, b) => b.yes - a.yes)
+    .sort((a, b) => b.yes - a.yes || a.no - b.no || a.name.localeCompare(b.name))
     .slice(0, 3)
 }
 
