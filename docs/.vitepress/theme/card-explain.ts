@@ -4273,6 +4273,8 @@ interface BuildCardInput {
    * "We don't have a result for this yet.", so a reader learns why the grade went.
    */
   readonly reopenedReason?: string
+  /** Why a blank cell has no result, in the one sentence its class carries (#45920, @chief/chat 16:23). */
+  readonly noResultReason?: string
   readonly untestableCause?: string
   readonly traceEvidence?: readonly string[]
   readonly logLine?: string
@@ -4305,6 +4307,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     derivedParts,
     reason,
     reopenedReason,
+    noResultReason,
     untestableCause,
     traceEvidence,
     logLine,
@@ -4344,9 +4347,11 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       closing:
         reopenedReason !== undefined
           ? `${reopenedReason}.`
-          : measuredSoon
-            ? "Not measured here yet."
-            : categoryOf(undefined, featureId).meaning,
+          : noResultReason !== undefined
+            ? noResultReason
+            : measuredSoon
+              ? "Not measured yet."
+              : categoryOf(undefined, featureId).meaning,
       truncated: false,
     }
   }

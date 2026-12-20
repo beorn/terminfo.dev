@@ -5,7 +5,7 @@ defineProps<{ rows: readonly { name: string; platform?: string; href: string }[]
 
 <template>
   <p v-if="rows.length > 0" class="measured-soon">
-    <strong>Measured soon</strong>
+    <strong>Not measured yet</strong>
     <a v-for="row in rows" :key="row.href" :href="row.href"
       >{{ row.name }}<template v-if="row.platform"> ({{ row.platform }})</template></a
     >

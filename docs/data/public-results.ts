@@ -22,6 +22,7 @@ import {
   type JoinedApp,
 } from "./app-cells.ts"
 import type { FeatureResult, RollupCounts } from "./release-scope.ts"
+import { noResultClass, type NoResultClass } from "./result-categories.ts"
 import { publicReopenedReason } from "./reopened-cells.ts"
 import {
   publicDerivedReason,
@@ -240,6 +241,11 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
    * from `featureResults` because a withdrawn grade is no grade; this sentence is the one public thing it keeps.
    */
   reopened?: Readonly<Record<string, string>>
+  /**
+   * Why a blank cell has no result, by feature id, as one of the five classes the page turns into a sentence
+   * (@chief/chat 16:23). A class, never the stored reason: @cto 760e9219 keeps that out of every public card.
+   */
+  noResult?: Readonly<Record<string, NoResultClass>>
   featureResults: Record<
     string,
     PublicFeatureResult & {
@@ -618,6 +624,14 @@ export function publicResults(
           return [[id, publicReopenedReason(marker)] as const]
         }),
       )
+      const noResult = Object.fromEntries(
+        Object.entries(context.cells).flatMap(([id, cell]) => {
+          const status = cell.featureResult?.status ?? cell.result.status
+          if (isPublishedStatus(status) || status === APP_ONLY) return []
+          if (cell.reopened ?? cell.priorDecision?.reopened) return []
+          return [[id, noResultClass(status, cell.result.reason ?? "")] as const]
+        }),
+      )
       const { cells: _cells, ...metadata } = context
       const standing = setups.standings.get(key)
       if (standing === undefined) {
@@ -630,6 +644,7 @@ export function publicResults(
           standing,
           contributingRunIds: context.contributingRunIds,
           ...(Object.keys(withdrawn).length > 0 && { reopened: withdrawn }),
+          ...(Object.keys(noResult).length > 0 && { noResult }),
           featureResults,
           sources,
           attempts: context.attempts.map((attempt) => ({

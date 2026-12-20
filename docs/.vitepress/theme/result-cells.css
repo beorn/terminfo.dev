@@ -97,7 +97,19 @@
   min-width: 32px;
   height: 28px;
   color: var(--vp-c-text-3);
-  cursor: default;
+  cursor: pointer;
+}
+:where(button.result-evidence__blank) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  touch-action: manipulation;
+}
+.result-evidence__blank:hover,
+.result-evidence__blank:focus-visible {
+  color: var(--vp-c-text-2);
+  border-color: var(--vp-c-brand-1);
 }
 .result-evidence__blank--pill {
   box-sizing: border-box;

@@ -15,6 +15,7 @@ import { contextLine } from "./context-label"
 import { nonDefaultSettingQualifier, qualifiedStatusLabel, rowSettingQualifier } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
+import { noResultSentence } from "../../data/result-categories.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
@@ -147,6 +148,11 @@ const status = computed(() =>
   evidenceStatus(props.featureId, joined.value?.status ?? currentResult.value?.status, derived.value),
 )
 const blank = computed(() => status.value === NO_RESULT_STATUS)
+const noResultSentenceOf = computed(() => {
+  const classId = props.version && "noResult" in props.version ? props.version.noResult?.[props.featureId] : undefined
+  return classId ? noResultSentence(classId) : undefined
+})
+const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
 const isAppOnly = computed(
@@ -273,6 +279,7 @@ const cardModel = computed(() => {
       featureId: props.featureId,
       featureName: props.featureName,
       reopenedReason: withdrawnReason.value,
+      noResultReason: noResultSentenceOf.value,
       measuredSoon: isMeasuredSoon(props.version),
     })
   }
@@ -507,7 +514,7 @@ const pillClass = computed(() => {
 })
 
 const pillLabel = computed(() => {
-  if (blank.value) return NO_RESULT_STATUS.title ?? "No result yet"
+  if (blank.value) return noResultSentenceOf.value ?? NO_RESULT_STATUS.title ?? "No result yet"
   if (isDiffers.value) return "Differs"
   if (derived.value) return "Unsupported"
   return status.value.text
@@ -522,10 +529,11 @@ const pillIcon = computed(() => {
 })
 
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
-const accessibleName = computed(
-  () =>
-    `${props.featureName} in ${props.subjectName}${sourceRun.value ? ` ${displayVersion(sourceRun.value.subject.version)}` : ""}: ${blank.value ? `${NO_RESULT_STATUS.title}.` : `${status.value.text}. ${actionLabel.value}`}`,
-)
+const accessibleName = computed(() => {
+  const who = `${props.featureName} in ${props.subjectName}${sourceRun.value ? ` ${displayVersion(sourceRun.value.subject.version)}` : ""}`
+  if (blank.value) return `${who}: ${noResultSentenceOf.value ?? NO_RESULT_STATUS.title} Opens why there is no result.`
+  return `${who}: ${status.value.text}. ${actionLabel.value}`
+})
 const evidenceIdentity = computed(() =>
   JSON.stringify([
     props.featureId,
@@ -1209,15 +1217,27 @@ onBeforeUnmount(() => {
   </div>
 
   <span v-else class="result-evidence" :class="`result-evidence--${display}`">
-    <span
+    <button
       v-if="blank"
+      ref="trigger"
+      type="button"
       class="result-evidence__blank"
       :class="{ 'result-evidence__blank--pill': display === 'label' }"
-      role="img"
-      :title="status.title"
+      :title="blankTitle"
       :aria-label="accessibleName"
-      >{{ display === "label" ? "No result" : status.icon }}</span
+      :aria-expanded="previewVisible"
+      :aria-controls="previewVisible ? tooltipId : undefined"
+      :aria-describedby="previewVisible ? tooltipId : undefined"
+      @pointerenter="scheduleOpenPreview"
+      @pointerleave="scheduleHidePreview()"
+      @focus="onTriggerFocus"
+      @blur="scheduleHidePreview"
+      @keydown.esc.stop="closePreview"
+      @keydown="onTriggerKeydown"
+      @click="onTriggerClick"
     >
+      {{ display === "label" ? "No result" : status.icon }}
+    </button>
     <button
       v-else
       ref="trigger"
@@ -1240,7 +1260,7 @@ onBeforeUnmount(() => {
       <span v-if="display !== 'compact'" class="result-evidence__label">{{ shortLabel }}</span>
     </button>
 
-    <Teleport v-if="!blank" to="body">
+    <Teleport to="body">
       <div
         v-if="previewVisible"
         ref="preview"

@@ -108,3 +108,41 @@ export function categoryOf(bar: Pick<CurrentAggregate, "idsByState"> | undefined
   const found = RESULT_CATEGORIES.find((category) => ids?.[category.id].includes(featureId))
   return found ?? NO_RESULT_CATEGORY
 }
+
+/**
+ * Why a blank cell has no result, as the one class a published card may name (never the stored reason:
+ * @cto 760e9219 keeps an undecided test's reason out of every public card). The build reads the cell's
+ * own status and reason and keeps only this class; the sentence lives here, once.
+ */
+export type NoResultClass = "not-run" | "unclear" | "fault" | "not-allowed" | "no-observable" | "unknown"
+
+const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> = {
+  "not-run": "Not tested yet on this system.",
+  unclear: "Tested, but the result was unclear.",
+  fault: "Tested, but we can't confirm the result yet.",
+  "not-allowed": "Not tested: our test isn't set up for this yet.",
+  "no-observable": "Our test can't measure this.",
+  unknown: undefined,
+}
+
+/** The one sentence a visitor reads for a blank cell of this class; none means "No result yet" stays. */
+export function noResultSentence(id: NoResultClass): string | undefined {
+  return NO_RESULT_SENTENCES[id]
+}
+
+const NOT_ALLOWED =
+  /not admitted|Required grant missing|cannot be restored by it|no permitted pointer route|owner basis|not on a closed list|Recognized; effect not tested/
+const NOT_RUN = /^Not selected for this collection|has not started|no test was attempted|not attempted/i
+const NO_OBSERVABLE =
+  /real-surface input injection|CGEvent|Untestable \(no way to tell\)|needs a screenshot route|no (?:qualified |owned )?(?:viewport |desktop |icon |title )?(?:read|reader)|no way to (?:read|tell)|cannot read|no read method/i
+
+/** One blank cell's class, from its own status and the reason its run recorded. */
+export function noResultClass(status: string, reason: string): NoResultClass {
+  if (status === "probe-invalid" || status === "probe-conflict") return "fault"
+  if (status === "untestable") return "no-observable"
+  if (!reason || NOT_RUN.test(reason) || reason === "no reason stored") return "not-run"
+  if (NOT_ALLOWED.test(reason)) return "not-allowed"
+  if (NO_OBSERVABLE.test(reason)) return "no-observable"
+  if (status === "probe-todo") return "unclear"
+  return "unknown"
+}

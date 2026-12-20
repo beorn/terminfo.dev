@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest"
 import { parseRun } from "@terminfo/run-parser"
 import { ASSERTION_TYPES, PROBE_STATUSES, initializeRunDraft } from "@terminfo/probe-defs"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
-import { RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
+import { noResultClass, noResultSentence, RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -250,6 +250,21 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(everything).not.toContain("replyFailure")
     expect(everything).not.toContain("no-match")
     expect(everything).not.toContain(TODO_REASON)
+  })
+
+  it("names a class, never the stored reason, for every blank cell, and one sentence per class (#45920)", () => {
+    expect(context.noResult).toMatchObject({
+      "capability.2": "fault",
+      "capability.3": "fault",
+      "capability.5": "unclear",
+    })
+    expect(JSON.stringify(context.noResult)).not.toContain(TODO_REASON)
+    expect(noResultClass("probe-todo", "Required grant missing: modes.auto-wrap is not admitted")).toBe("not-allowed")
+    expect(noResultClass("untestable", UNTESTABLE_REASON)).toBe("no-observable")
+    expect(noResultClass("probe-todo", "real-surface input injection (XTEST/CGEvent)")).toBe("no-observable")
+    expect(noResultClass("probe-todo", "Recognized; effect not tested: needs owned key injection")).toBe("not-allowed")
+    expect(noResultClass("probe-todo", "Not selected for this collection; no test was attempted.")).toBe("not-run")
+    expect(noResultSentence("not-allowed")).toBe("Not tested: our test isn't set up for this yet.")
   })
 
   it("keeps counts folded over the whole catalogue, so a page reads the same numbers from published cells", () => {

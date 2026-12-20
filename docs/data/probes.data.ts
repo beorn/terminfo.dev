@@ -500,6 +500,16 @@ export async function loadFullProbes(
     releaseStale,
     releaseTable,
   }
+  const unknownNoResult = Object.values(selectedByBackend).reduce(
+    (count, entry) =>
+      count + Object.values(entry.selected.noResult ?? {}).filter((classId) => classId === "unknown").length,
+    0,
+  )
+  if (unknownNoResult > 0) {
+    console.log(
+      `site-build: no result yet, a stored reason fits no group: ${unknownNoResult} cells - they keep "No result yet"`,
+    )
+  }
   computeBaselines(result)
   collectGarbage()
   return result
