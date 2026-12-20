@@ -21,7 +21,7 @@ These are terminal applications, but a product card does not mean its app has an
     <span class="term-name">Ghostty</span>
     <span class="term-tag">Zig</span>
   </div>
-  <p class="term-desc">GPU-accelerated terminal by Mitchell Hashimoto. The linked result is the app run on macOS; its headless parsers are measured separately.</p>
+  <p class="term-desc">GPU-accelerated terminal by Mitchell Hashimoto. See app results for Linux and macOS. We test its parsers separately.</p>
 </a>
 
 <a class="term-card" href="/terminals/kitty">

@@ -126,7 +126,7 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## Coverage and results
 
-Untestable reasons name the cause: **passed to the app**, **no way**, **no setup**, or **no observer** (the effect shows outside what the run captures). A generic OSC hook handing an app-job command to the app does not establish Supported; a reading of the library's own state or typed notification store can. We leave the result blank if a control check is missing or we cannot tell which engine the test observed. [Result meanings](/how-it-works/how-to-read-a-result#untestable-probe-todo-and-probe-invalid).
+A blank means we don’t have a reliable answer yet. **Untestable** means the test setup couldn’t check what happened. [See what each result means](/how-it-works/how-to-read-a-result#untestable-and-blank-results).
 
 ### Terminal Applications
 

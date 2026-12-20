@@ -494,7 +494,7 @@ export default async () => {
       if (rel === "os.md") {
         pageData.title = "Operating System Terminal Support: macOS, Linux, Windows"
         pageData.description =
-          "Terminal support by operating system. See which terminals are available on macOS, Linux, and Windows, and which scores are app probes, parser probes, inherited engine scores, or reference-only evidence."
+          "See which terminals run on macOS, Linux and Windows and what we found when we tested them on each system."
       }
       if (rel === "glossary.md") {
         pageData.title = "Terminal Glossary: Acronyms and Technical Terms"
@@ -537,7 +537,7 @@ export default async () => {
           }
         } else if (rel.startsWith("os/")) {
           pageData.title = `${params.label} Terminal Support \u2014 OS Compatibility Matrix`
-          pageData.description = `${params.label} terminal emulator support: ${params.appCount} app terminals, ${params.measuredAppCount} platform-specific app probes, ${params.parserCount} parser backends, and ${params.gapCount} tracked gaps.`
+          pageData.description = `${params.label} terminal support. We list ${params.appCount} terminal apps and have tested ${params.measuredAppCount} on ${params.label}. See the results for apps, libraries and multiplexers.`
         } else if (params.featureName) {
           pageData.title = `${params.featureName} \u2014 Terminal Support`
           pageData.description = `Which terminal emulators support ${params.featureName}? Support matrix showing ${params.yesCount} of ${params.totalCount} backends.`

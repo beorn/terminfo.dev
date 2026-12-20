@@ -104,7 +104,7 @@ function measurementLine(runs, os) {
     when: runs.length ? `measured ${displayMeasuredRange(runs.map(run => run.measuredAt))}` : 'measurement date not recorded',
   }
 }
-const measured = computed(() => measurementLine(sourceRuns.value, facts.os(p.backendId)))
+const measured = computed(() => measurementLine(sourceRuns.value, selectedRun.value?.subject?.os ?? facts.os(p.backendId)))
 function runLabel(run) {
   return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
 }
@@ -240,9 +240,9 @@ const breadcrumbParent = (() => {
   <h2 class="results-heading">Feature support</h2>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
-    <SupportBar v-if="column.summary" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
-      :readout="column.summary" />
-    <p v-else>Not measured here yet</p>
+    <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
+      :readout="column.summary.text" />
+    <p v-else>{{ column.summary.text }}</p>
   </div>
 </section>
 
@@ -250,13 +250,13 @@ const breadcrumbParent = (() => {
   <h2 class="results-heading">Feature support</h2>
   <p v-if="stale" class="stale-line">{{ staleText }}</p>
   <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
-  <p class="result-share-label">{{ summary ?? 'Not measured here yet' }}</p>
-  <div v-if="summary" class="term-rows term-rows-single">
+  <p class="result-share-label">{{ summary.text }}</p>
+  <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
-      :readout="summary" />
+      :readout="summary.text" />
   </div>
   <!-- #37341 Q2: the public catalogue holds no environment position, so the page names none. -->
-  <p v-if="summary">{{ measuredBar.complete ? 'Every feature has a result. See each row for whether it is supported.' : 'Some features have no result yet. See each row for what is known.' }}</p>
+  <p v-if="summary.showBar">{{ measuredBar.complete ? 'Every feature has a result. See each row for whether it is supported.' : 'Some features have no result yet. See each row for what is known.' }}</p>
 </section>
 
 <details v-if="selectedRun && !multipleSystems" class="run-context">
@@ -283,7 +283,7 @@ const breadcrumbParent = (() => {
   </dl>
 </details>
 
-<details v-if="summary && p.analysis && !runSha && !multipleSystems" class="analysis">
+<details v-if="summary?.showBar && p.analysis && !runSha && !multipleSystems" class="analysis">
   <summary>Analysis</summary>
   <p>{{ p.analysisDate }}</p>
   <div class="analysis-body" v-html="p.analysis"></div>

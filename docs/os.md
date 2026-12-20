@@ -4,10 +4,10 @@ outline: deep
 
 # Operating Systems
 
-<p class="page-tagline">Terminal support by platform, with measured scores separated from availability and parser-only evidence</p>
+<p class="page-tagline">Which terminals run on your system, and what have we tested there?</p>
 
 <div class="beginner-intro">
-<p>Terminals are not just protocol parsers. The OS windowing stack, font rendering, clipboard, input model, and pseudo-terminal layer all affect whether a feature works end-to-end. These pages show which terminals are available per platform, where terminfo.dev has platform-specific app probes, and where current scores are parser or reference evidence instead.</p>
+<p>A terminal can behave differently on each system. Choose a system to see results from tests run there. We list available terminals even when we haven’t tested them yet.</p>
 </div>
 
 <div class="platform-grid">
@@ -15,38 +15,29 @@ outline: deep
 <a class="platform-card" href="/os/macos">
   <div class="platform-header">
     <span class="platform-name">macOS</span>
-    <span class="platform-tag">app-probed</span>
   </div>
-  <p class="platform-desc">Ghostty, iTerm2, Terminal.app, Kitty, Warp, VS Code, Cursor, and related parser backends.</p>
+  <p class="platform-desc">Ghostty, iTerm2, Terminal.app, Kitty, Warp, VS Code, Cursor, and more.</p>
 </a>
 
 <a class="platform-card" href="/os/linux">
   <div class="platform-header">
     <span class="platform-name">Linux</span>
-    <span class="platform-tag">gaps tracked</span>
   </div>
-  <p class="platform-desc">Ghostty, Kitty, Warp, Alacritty, WezTerm, editor terminals, Unix multiplexers, plus foot and GNOME Terminal gaps.</p>
+  <p class="platform-desc">Ghostty, Kitty, Warp, Alacritty, WezTerm, editor terminals, Unix multiplexers, foot and GNOME Terminal.</p>
 </a>
 
 <a class="platform-card" href="/os/windows">
   <div class="platform-header">
     <span class="platform-name">Windows</span>
-    <span class="platform-tag">ConPTY-aware</span>
   </div>
   <p class="platform-desc">Windows terminal apps, editor-integrated terminals, cross-platform terminals, and the ConPTY platform layer.</p>
 </a>
 
 </div>
 
-## Evidence Levels
+## What do we test? {#evidence-levels}
 
-| Evidence             | Meaning                                                                       |
-| -------------------- | ----------------------------------------------------------------------------- |
-| App probe on this OS | Full terminal app was launched and probed on that platform.                   |
-| Parser probe         | Reusable terminal parser/state machine was tested without GUI rendering.      |
-| Inherited engine     | Page reuses an engine-equivalent score from another tracked terminal.         |
-| Reference app probe  | App was probed on a different OS; useful signal, not platform-specific proof. |
-| Not probed           | The terminal or platform layer is tracked as a coverage gap.                  |
+We test terminal apps, the libraries that read terminal commands, and tools like tmux that let you run several sessions in one window. Each has its own results. A library can understand a command even if the app doesn’t display its effect.
 
 ---
 
@@ -116,14 +107,6 @@ outline: deep
   font-weight: 700;
   font-size: 1em;
   transition: color 0.2s ease;
-}
-
-.platform-tag {
-  margin-left: auto;
-  font-size: 0.8em;
-  color: var(--vp-c-text-3);
-  font-weight: 600;
-  flex-shrink: 0;
 }
 
 .platform-desc {

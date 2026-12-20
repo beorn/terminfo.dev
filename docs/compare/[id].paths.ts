@@ -98,7 +98,7 @@ async function buildComparisons(library: boolean) {
     if (!bar) throw new Error(`Missing release bar for comparison terminal ${b.name}`)
     return {
       name: b.name,
-      readout: terminalSummary(bar, data.releaseCatalogIds) ?? "Not measured here yet",
+      readout: terminalSummary(bar, data.releaseCatalogIds).text,
       routeKey: current.routeKey,
       appLabel: subjectLabel(catalog, selected.subject.id, selected.subject.kind, catalog[selected.subject.id]?.label),
       slug,

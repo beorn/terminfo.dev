@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ProbeResult } from "@terminfo/probe-defs"
 import { defaultAppComparison } from "../docs/data/app-comparison.ts"
-import { terminalSummary } from "../docs/data/result-summary.ts"
+import { platformSources, terminalSummary } from "../docs/data/result-summary.ts"
 import {
   aggregateCurrentResults,
   currentCoverageSentence,
@@ -29,13 +29,29 @@ const LABELS = /PROBE|NOT MEASURED|manual by design|environment|%/i
 const realRun = () => JSON.parse(readFileSync(join(root, REAL_RUN), "utf8")) as { results: ProbeResult[] }
 
 describe("public summaries for sparse measurements", () => {
-  it("keeps the individual results but waits for ten tests to show a terminal total", () => {
+  it("links to the app without borrowing results from its parser or from another system", () => {
+    const entries = [
+      { name: "parser", subject: { kind: "lib", id: "kitty", os: "linux" } },
+      { name: "app", subject: { kind: "term", id: "kitty", os: "macos" } },
+      { name: "other", subject: { kind: "term", id: "xterm", os: "linux" } },
+    ]
+    expect(platformSources(entries, "term", "kitty", "linux")).toEqual({ page: "app", source: undefined })
+    expect(platformSources(entries, "term", "kitty", "macos")).toEqual({ page: "app", source: "app" })
+    expect(platformSources(entries, "lib", "kitty", "linux")).toEqual({ page: "parser", source: "parser" })
+  })
+
+  it.each([
+    [0, "Not measured here yet", false],
+    [1, "1 result so far, too few for a score", false],
+    [9, "9 results so far, too few for a score", false],
+    [10, "0 supported · 10 of 10 tested", true],
+  ] as const)("shows the right label and bar for %i results", (tested, text, showBar) => {
     const ids = Array.from({ length: 10 }, (_, i) => `test.${i}`)
-    const rows = ids.map((featureId) => ({ featureId, status: "unsupported" as const }))
-    const sparse = aggregateCurrentResults([{ featureId: ids[0]!, status: "probe-todo" }, ...rows.slice(1)], ids)
-    expect(currentCoverageSentence(sparse, ids)).toBe("9 of 10 tested")
-    expect(terminalSummary(sparse, ids)).toBeUndefined()
-    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toBe("0 supported · 10 of 10 tested")
+    const rows = ids.map((featureId, i) => ({
+      featureId,
+      status: i < tested ? ("unsupported" as const) : ("probe-todo" as const),
+    }))
+    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toEqual({ tested, text, showBar })
   })
 
   it("requires ten comparable results on one OS before choosing the preferred OS", () => {

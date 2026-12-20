@@ -15,10 +15,6 @@ const muxRows = p.muxRows ? JSON.parse(p.muxRows) : []
 const gapRows = p.gapRows ? JSON.parse(p.gapRows) : []
 const notes = p.notes ? JSON.parse(p.notes) : []
 const sources = p.sources ? JSON.parse(p.sources) : []
-
-function evidenceClass(row) {
-  return 'evidence-' + (row.evidenceKind || 'unprobed')
-}
 </script>
 
 <div class="os-page">
@@ -38,15 +34,15 @@ function evidenceClass(row) {
 <div class="stats-grid">
   <div class="stat">
     <span class="stat-number">{{ p.appCount }}</span>
-    <span class="stat-label">app terminals</span>
+    <span class="stat-label">apps listed</span>
   </div>
   <div class="stat">
     <span class="stat-number">{{ p.measuredAppCount }}</span>
-    <span class="stat-label">app-probed here</span>
+    <span class="stat-label">apps tested here</span>
   </div>
   <div class="stat">
     <span class="stat-number">{{ p.parserCount }}</span>
-    <span class="stat-label">parser backends</span>
+    <span class="stat-label">parsers listed</span>
   </div>
   <div class="stat">
     <span class="stat-number">{{ p.gapCount }}</span>
@@ -54,19 +50,15 @@ function evidenceClass(row) {
   </div>
 </div>
 
-<div class="evidence-note">
-  Each count says how many graded features a source run supports and how many it has a result for; a result we haven't decided is left blank. It is not a platform-wide score. Open a terminal row for its selected version, OS context, and evidence; the <a href="/">feature matrix</a> shows individual results. Parser and reference rows do not establish full app behavior on this OS.
-</div>
+We only count tests run on {{ p.label }}. Select a terminal to see its results for individual features, including tests on other systems.
 
-## App Terminals
+## Terminal apps {#app-terminals}
 
 <table class="platform-table">
   <thead>
     <tr>
       <th>Terminal</th>
-      <th>Supported results</th>
-      <th>Evidence</th>
-      <th>Notes</th>
+      <th>Results on {{ p.label }}</th>
     </tr>
   </thead>
   <tbody>
@@ -75,32 +67,28 @@ function evidenceClass(row) {
         <a :href="'/terminals/' + row.slug">{{ row.label }}</a>
         <span v-if="row.url" class="external-link"> · <a :href="row.url" target="_blank" rel="noopener">site</a></span>
       </td>
-      <td class="score-cell"><span v-if="row.score">{{ row.score }}</span><span v-else>—</span></td>
-      <td><span :class="['evidence-badge', evidenceClass(row)]">{{ row.assertionType }}</span></td>
-      <td class="note-cell">{{ row.note }}</td>
+      <td>{{ row.score }}</td>
     </tr>
   </tbody>
 </table>
 
 <template v-if="parserRows.length">
 
-## Portable Parser Backends
+## Parser libraries {#portable-parser-backends}
+
+These tests check how the library reads terminal commands. They don’t test how an app draws text or handles input.
 
 <table class="platform-table">
   <thead>
     <tr>
-      <th>Backend</th>
-      <th>Supported results</th>
-      <th>Evidence</th>
-      <th>Notes</th>
+      <th>Library</th>
+      <th>Results on {{ p.label }}</th>
     </tr>
   </thead>
   <tbody>
     <tr v-for="row in parserRows" :key="row.id">
       <td><a :href="'/terminals/' + row.slug">{{ row.label }}</a></td>
-      <td class="score-cell"><span v-if="row.score">{{ row.score }}</span><span v-else>—</span></td>
-      <td><span :class="['evidence-badge', evidenceClass(row)]">{{ row.assertionType }}</span></td>
-      <td class="note-cell">{{ row.note }}</td>
+      <td>{{ row.score }}</td>
     </tr>
   </tbody>
 </table>
@@ -115,17 +103,13 @@ function evidenceClass(row) {
   <thead>
     <tr>
       <th>Multiplexer</th>
-      <th>Supported results</th>
-      <th>Evidence</th>
-      <th>Notes</th>
+      <th>Results on {{ p.label }}</th>
     </tr>
   </thead>
   <tbody>
     <tr v-for="row in muxRows" :key="row.id">
       <td><a :href="'/terminals/' + row.slug">{{ row.label }}</a></td>
-      <td class="score-cell"><span v-if="row.score">{{ row.score }}</span><span v-else>—</span></td>
-      <td><span :class="['evidence-badge', evidenceClass(row)]">{{ row.assertionType }}</span></td>
-      <td class="note-cell">{{ row.note }}</td>
+      <td>{{ row.score }}</td>
     </tr>
   </tbody>
 </table>
@@ -234,17 +218,6 @@ function evidenceClass(row) {
   margin-top: 4px;
 }
 
-.assertionType-note {
-  background: var(--vp-c-brand-soft);
-  border-left: 3px solid var(--vp-c-brand-1);
-  border-radius: 6px;
-  color: var(--vp-c-text-2);
-  font-size: 0.95em;
-  line-height: 1.55;
-  margin: 1.5em 0;
-  padding: 12px 14px;
-}
-
 .platform-table {
   width: 100%;
   border-collapse: collapse;
@@ -274,11 +247,6 @@ function evidenceClass(row) {
   text-decoration: underline;
 }
 
-.score-cell {
-  font-weight: 700;
-  white-space: nowrap;
-}
-
 .note-cell {
   color: var(--vp-c-text-2);
   font-size: 0.95em;
@@ -287,41 +255,6 @@ function evidenceClass(row) {
 .external-link {
   color: var(--vp-c-text-3);
   font-size: 0.9em;
-}
-
-.assertionType-badge {
-  border-radius: 999px;
-  display: inline-block;
-  font-size: 0.78em;
-  font-weight: 700;
-  line-height: 1.5;
-  padding: 2px 9px;
-  white-space: nowrap;
-}
-
-.assertionType-measured {
-  background: var(--vp-c-green-soft);
-  color: var(--vp-c-green-1);
-}
-
-.assertionType-parser {
-  background: var(--vp-c-indigo-soft);
-  color: var(--vp-c-indigo-1);
-}
-
-.assertionType-inherited {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.assertionType-reference {
-  background: var(--vp-c-yellow-soft);
-  color: var(--vp-c-yellow-1);
-}
-
-.assertionType-unprobed {
-  background: var(--vp-c-default-soft);
-  color: var(--vp-c-text-2);
 }
 
 .notes-list,

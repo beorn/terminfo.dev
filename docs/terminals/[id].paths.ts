@@ -151,7 +151,7 @@ export default {
         // bar folds the same published cells the page's default run folds, over the same catalogue.
         const bar = data.releaseBars[b.name]
         if (selected && !bar) throw new Error(`Missing release bar for selected terminal ${b.name}`)
-        const readout = bar ? (terminalSummary(bar, data.releaseCatalogIds) ?? "") : ""
+        const readout = bar ? terminalSummary(bar, data.releaseCatalogIds).text : ""
         const compareSide = compareByKey.get(routeKey)
         if (!compareSide) throw new Error(`Missing comparison terminal for ${routeKey}`)
         const comparisons = compareOptions

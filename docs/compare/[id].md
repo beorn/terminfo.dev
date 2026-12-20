@@ -96,7 +96,7 @@ function differenceRows(pair) {
   <table class="compare-table">
     <thead><tr><th>Measurement</th><th v-for="column in osColumns" :key="column.name">{{ column.label }}</th></tr></thead>
     <tbody>
-      <tr><th>Results</th><td v-for="column in osColumns" :key="column.name">{{ terminalSummary(column.bar, data.releaseCatalogIds) ?? 'Not measured here yet' }}</td></tr>
+      <tr><th>Results</th><td v-for="column in osColumns" :key="column.name">{{ terminalSummary(column.bar, data.releaseCatalogIds).text }}</td></tr>
       <tr><th>Measured</th><td v-for="column in osColumns" :key="column.name"><ul><li v-for="run in Object.values(column.selected.sources)" :key="run.runId">{{ displayMeasuredDate(run.measuredAt) }} · {{ displayVersion(run.subject.version) }} · {{ displayOs(run.subject.os) }}</li></ul></td></tr>
     </tbody>
   </table>

@@ -2,149 +2,40 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog } from "@terminfo/catalog"
 import { loadProbes, terminalSlug, loadPlatformsMeta } from "../data/load-probes"
-import { terminalSummary } from "../data/result-summary"
+import { platformSources, terminalSummary } from "../data/result-summary"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
-
-interface TerminalMeta {
-  label: string
-  slug: string
-  url?: string
-  description?: string
-  headlessBackends?: string[]
-  manifestBackend?: string
-  intermediary?: boolean
-  historical?: boolean
-}
-
-interface TerminalRow {
-  id: string
-  label: string
-  slug: string
-  url: string
-  description: string
-  kind: "term" | "lib" | "mux"
-  /** #37341 D2: the one readout, "S supported · T of N tested"; empty when the row has no source run. */
-  score: string
-  yes: string
-  total: string
-  evidence: string
-  evidenceKind: "measured" | "lib" | "inherited" | "reference" | "unprobed"
-  sourceBackendId: string
-  sourcePlatforms: string
-  note: string
-}
-
-function loadTerminals(): Record<string, TerminalMeta> {
-  return loadTerminalCatalog(contentDir)
-}
 
 export default {
   async paths() {
     const data = await loadProbes()
     const platforms = loadPlatformsMeta()
-    const terminals = loadTerminals()
+    const terminals = loadTerminalCatalog(contentDir)
+    const entries = data.backends.map(({ name }) => ({ name, subject: data.selectedByBackend[name]?.selected.subject }))
 
-    function backendLabel(name: string): string {
-      return data.meta[name]?.label ?? terminals[name]?.label ?? name
-    }
-
-    function findBackend(name: string, type?: string, os?: string) {
-      return data.backends.find((b) => {
-        const selected = data.selectedByBackend[b.name]
-        return (
-          (selected?.selected.subject?.id === name || selected?.routeKey === name) &&
-          (!type || b.type === type) &&
-          (os === undefined || selected?.os === os)
-        )
+    function rowsFor(ids: string[], platformId: string, kind: "term" | "lib" | "mux") {
+      return ids.map((id) => {
+        const term = terminals[id]
+        if (!term) throw new Error(`Unknown terminal ${id} on ${platformId}`)
+        const { source, page } = platformSources(entries, kind, id, platformId)
+        const summary = source ? terminalSummary(data.releaseBars[source]!, data.releaseCatalogIds) : undefined
+        return {
+          id,
+          label: term.label,
+          slug: page ? terminalSlug(page, data.meta) : term.slug,
+          url: term.url,
+          measured: Boolean(summary?.tested),
+          score: summary?.tested ? summary.text : `Not measured on ${platforms[platformId]!.label} yet`,
+        }
       })
-    }
-
-    function rowForTerminal(id: string, platformId: string, kind: "term" | "lib" | "mux"): TerminalRow | null {
-      const term = terminals[id]
-      if (!term) return null
-
-      const app =
-        findBackend(id, kind === "mux" ? "mux" : "term", platformId) ?? findBackend(id, kind === "mux" ? "mux" : "term")
-      const parserName = term.headlessBackends?.find((b) => findBackend(b, "lib"))
-      const parser = parserName ? findBackend(parserName, "lib") : undefined
-      const inherited = term.manifestBackend ? findBackend(term.manifestBackend) : undefined
-
-      let source = app
-      let evidenceKind: TerminalRow["evidenceKind"] = "unprobed"
-      let evidence = "Not probed"
-      let note = "No automated probe data is currently available."
-
-      if (app?.platforms?.includes(platformId)) {
-        evidenceKind = "measured"
-        evidence =
-          kind === "mux"
-            ? `Multiplexer probe on ${platforms[platformId]?.label}`
-            : `App probe on ${platforms[platformId]?.label}`
-        note = "Platform-specific full-stack probe."
-      } else if (inherited?.platforms?.includes(platformId) && inherited.name !== id) {
-        source = inherited
-        evidenceKind = "inherited"
-        evidence = `Inherited from ${backendLabel(inherited.name)}`
-        note =
-          inherited.type === "lib"
-            ? "Uses the underlying parser/backend reference score; not a platform-specific app probe."
-            : "Uses the same underlying terminal engine; not probed separately."
-      } else if (parser?.platforms?.includes(platformId)) {
-        source = parser
-        evidenceKind = "lib"
-        evidence = "Parser probe"
-        note = "Parser/state-machine coverage only; renderer, font, input, and compositor behavior are not included."
-      } else if (app) {
-        source = app
-        evidenceKind = "reference"
-        evidence = `${(app.platforms ?? []).map((p) => platforms[p]?.label ?? p).join(", ")} app probe only`
-        note = `Available on ${platforms[platformId]?.label}, but not yet app-probed on this OS.`
-      } else if (inherited && inherited.name !== id) {
-        source = inherited
-        evidenceKind = "reference"
-        evidence = `Reference from ${backendLabel(inherited.name)}`
-        note = "Engine-equivalent reference score; not a platform-specific app probe."
-      } else if (parser) {
-        source = parser
-        evidenceKind = "lib"
-        evidence = "Parser probe"
-        note = "Parser/state-machine coverage only; no full app probe is currently available."
-      }
-
-      const stats = source ? data.stats[source.name] : undefined
-      const slug = term.slug ?? (source ? terminalSlug(source.name, data.meta) : id)
-
-      return {
-        id,
-        label: term.label,
-        slug,
-        url: term.url ?? "",
-        description: term.description ?? "",
-        kind,
-        score: stats && source ? (terminalSummary(stats, data.releaseCatalogIds) ?? "Not measured here yet") : "",
-        yes: stats?.score.all ? String(stats.score.supported) : "",
-        total: stats?.score.all ? String(stats.score.all) : "",
-        evidence,
-        evidenceKind,
-        sourceBackendId: stats?.score.all && source ? source.name : "",
-        sourcePlatforms: source?.platforms?.map((p) => platforms[p]?.label ?? p).join(", ") ?? "",
-        note,
-      }
-    }
-
-    function rowsFor(ids: string[], platformId: string, kind: "term" | "lib" | "mux"): TerminalRow[] {
-      return ids.map((id) => rowForTerminal(id, platformId, kind)).filter((row): row is TerminalRow => row !== null)
     }
 
     return Object.entries(platforms).map(([id, platform]) => {
       const appRows = rowsFor(platform.appTerminalIds ?? [], id, "term")
       const parserRows = rowsFor(platform.parserBackendIds ?? [], id, "lib")
       const muxRows = rowsFor(platform.multiplexerIds ?? [], id, "mux")
-      const allRows = [...appRows, ...parserRows, ...muxRows]
-      const measuredAppCount = appRows.filter((r) => r.evidenceKind === "measured").length
-      const scoredCount = allRows.filter((r) => r.sourceBackendId).length
+      const measuredAppCount = appRows.filter((row) => row.measured).length
 
       return {
         params: {
@@ -162,7 +53,6 @@ export default {
           measuredAppCount: String(measuredAppCount),
           parserCount: String(parserRows.length),
           muxCount: String(muxRows.length),
-          scoredCount: String(scoredCount),
           gapCount: String(platform.untrackedTerminals?.length ?? 0),
         },
       }

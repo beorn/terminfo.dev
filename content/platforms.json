@@ -82,7 +82,7 @@
     "label": "Windows",
     "slug": "windows",
     "tagline": "Windows terminals, editor-integrated terminals, and the ConPTY layer.",
-    "description": "Windows terminal behavior includes both terminal applications and the Windows pseudo-console layer that hosts command-line applications. terminfo.dev tracks available Windows terminals separately from current app-probe evidence so platform pages do not imply unmeasured scores.",
+    "description": "Windows apps can communicate through a console layer called ConPTY. That layer can change what reaches the terminal, so we check which features the terminal itself handles.",
     "appTerminalIds": ["warp", "cursor", "com.microsoft.VSCode", "alacritty", "wezterm", "windows-terminal", "conhost", "mintty"],
     "parserBackendIds": ["vterm", "vt100", "xtermjs"],
     "multiplexerIds": [],
@@ -95,8 +95,8 @@
       }
     ],
     "notes": [
-      "Windows pages intentionally distinguish terminal applications from ConPTY. ConPTY is relevant to terminal behavior, but it is not itself an app terminal with a feature score.",
-      "Most Windows results read “No result” for now, also for Alacritty and WezTerm. Programs reach the terminal through the Windows console, which can change what they send or answer for the terminal. We leave a result open until we can tell that the terminal itself did it. The Windows console host itself is not affected."
+      "ConPTY connects programs to the terminal. We list it separately because it isn’t a terminal app.",
+      "We leave a result blank when we can’t tell whether the terminal or the Windows console handled a command."
     ],
     "sources": [
       { "label": "Windows Terminal source", "url": "https://github.com/microsoft/terminal" },
