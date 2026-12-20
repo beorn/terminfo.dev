@@ -105,7 +105,7 @@ function termTooltip(r) {
 <p class="feature-meta">
   Category: <a :href="'/' + p.featureCategory">{{ p.featureCategory }}</a>
   <span v-if="vendorOrigin"> · {{ vendorOrigin }}</span>
-  <span v-if="p.baseline"> · Baseline: <a :href="'/baseline/' + p.baseline" class="baseline-badge" :class="'baseline-' + p.baseline">{{ p.baseline }}</a></span>
+  <span v-if="p.baseline"> · Baseline: <a :href="'/baseline/' + p.baseline">{{ p.baseline }}</a></span>
   <span v-if="featureTags.length"> · Tags: <template v-for="(tag, i) in featureTags" :key="tag.id"><a :href="'/' + tag.id">{{ tag.label }}</a><template v-if="i < featureTags.length - 1">, </template></template></span>
   <span v-if="p.specUrl"> · <a :href="p.specUrl" target="_blank" rel="noopener">Specification ↗</a></span>
 </p>
@@ -340,40 +340,6 @@ function termTooltip(r) {
 .probe-unprobed {
   background: rgba(139, 92, 246, 0.15);
   color: #8b5cf6;
-}
-
-.baseline-badge {
-  display: inline;
-  padding: 1px 8px;
-  border-radius: 10px;
-  font-size: 0.85em;
-  font-weight: 600;
-  text-decoration: none !important;
-}
-
-.baseline-core {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
-.baseline-modern {
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
-}
-
-.baseline-rich {
-  background: rgba(139, 92, 246, 0.15);
-  color: #8b5cf6;
-}
-
-.baseline-legacy {
-  background: rgba(161, 98, 7, 0.2);
-  color: #a16207;
-}
-
-.baseline-unicode {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
 }
 
 .feature-score {

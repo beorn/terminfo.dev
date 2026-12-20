@@ -220,7 +220,7 @@ function resolveMatrixCell(featureId, backendName) {
 .category-desc {
   font-size: 1.05em;
   color: var(--vp-c-text-2);
-  margin-top: -0.5em;
+  margin-top: 0.75rem;
 }
 
 .category-meta {
