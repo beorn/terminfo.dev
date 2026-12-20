@@ -834,7 +834,7 @@
     "url": "https://vt100.net/docs/vt510-rm/ED.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "ED 0 erases from the cursor through the end of the page. A header above the cursor survives. A footer below the scrolling region may be erased even when scrolling margins are set.",
+    "body": "ED 0 (<code>ESC [ 0 J</code>) erases from the cursor through the end of the page. A header above the cursor survives. Scrolling margins control which lines move when the screen scrolls. A footer below the bottom margin can still be erased, so an application that needs the footer should clear individual lines instead.",
     "probe": "Write <code>KEEP!</code> on row 1 and <code>ERASE</code> on row 3. Set scrolling margins to rows 3–10, move to the start of row 3 and send <code>CSI J</code>. Check that row 1 still reads <code>KEEP!</code> and row 3 is blank.",
     "sequence": "ESC [ 0 J"
   },
@@ -1781,7 +1781,7 @@
     "slug": "grapheme-cursor",
     "tags": ["unicode"],
     "baseline": "unicode",
-    "body": "The family emoji 👨‍👩‍👧 joins several characters with zero-width joiners (ZWJ). When the terminal gives the whole family two cells, the cursor advances two columns. Other emoji can have different widths.",
+    "body": "The family emoji 👨‍👩‍👧 joins several characters with zero-width joiners (ZWJ). When the terminal gives the whole family two cells, the cursor advances two columns. If an application counts each family member separately, the next word can land in the wrong column. Other emoji can have different widths.",
     "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior.",
     "url": "https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries"
   },
@@ -2464,7 +2464,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "OS-level XTEST click injection presses a real mouse button inside the terminal window, so the terminal's own mouse-tracking path produces the report.",
+    "body": "XTEST simulates a click of the left mouse button (button 1) in the terminal window. With mouse tracking enabled, the terminal sends the application a report identifying the button and the mouse pointer’s column and row. In SGR mouse mode, the report also distinguishes a press from a release.",
     "probe": "Enable 1000+1006, click button 1 as the delivery control, then click again and require the SGR report (CSI &lt; btn;x;y M/m). Without the OS XTEST adapter, no attempt runs and there is no result; a failed delivery control gives no result, never Unsupported."
   },
   "input.xtest-key": {
@@ -2474,7 +2474,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "OS-level XTEST key injection delivers a real key press into the terminal's own input path instead of feeding the parser a synthetic escape sequence, so it measures the terminal's genuine keyboard handling.",
+    "body": "XTEST simulates holding Ctrl and pressing E in the terminal window. The terminal decides which bytes to send to the application for that key combination. A conventional terminal sends a single Ctrl+E byte (<code>0x05</code>). Extended keyboard modes can encode the key and modifier in an escape sequence.",
     "probe": "Confirm XTEST delivery with plain <code>a</code> as the control, then inject <code>ctrl+e</code>, a modified key that is neither tmux's nor Screen's prefix, and require a ctrl+e report: the raw ctrl-E byte (0x05), CSI 27;5;101~ or CSI 101;5u. Without the OS XTEST adapter, no attempt runs and there is no result; a failed delivery control gives no result, never Unsupported."
   },
   "input.xtest-wheel": {
@@ -2484,7 +2484,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "OS-level XTEST wheel injection scrolls a real wheel notch inside the terminal window, so the button-4 and button-5 reports come from the terminal's own input path.",
+    "body": "XTEST simulates a turn of the mouse wheel over the terminal window. With mouse tracking enabled, the application can receive a report for each notch and scroll its own content. X11 represents a step up as button 4 and a step down as button 5, so the application can tell the directions apart.",
     "probe": "Enable 1000+1006, click button 1 as the delivery control, then inject a wheel-up notch and require the resulting SGR button-4 report. Without the OS XTEST adapter, no attempt runs and there is no result; a failed delivery control gives no result, never Unsupported."
   },
   "extensions.kitty-keyboard.disambiguate": {
