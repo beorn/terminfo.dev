@@ -45,7 +45,7 @@ A successful capture does not itself establish the visual effect; only a same-ru
 - **Untestable** — The test setup couldn’t check what happened.
 - **Blank (—)** — We don’t have a reliable answer yet.
 
-::: details When we mark a result Untestable or leave it blank
+::: details Why some tests can’t give an answer
 
 **Untestable** carries an explicit reason: **passed to the app**, **no way**, **no setup**, or **no observer**. A generic hook can pass an app-job command to the app without implementing its effect; real library state or a typed notification store can still establish Supported. A tap on a library-job command may instead say **no way to tell**, and an effect the library keeps nothing of its own for may say **app**. An effect that shows outside what the run captures says **no observer**: OSC 9;4 progress appears in a title bar, tab bar or taskbar, so a run that captures only the window cannot tell an ignored command from a consumed one. A step that can only be measured after an earlier step, such as leaving the alternate screen after entering it, reads Untestable (**no setup**) when the same run read that earlier step Unsupported; its reason names the earlier step and its result, and the earlier step keeps its own result. We leave the result blank if a control check is missing or we cannot tell which engine ran the test. A **blank** result is one we haven't decided: the test has not run, or it ran and could not produce a valid result. A blank describes our test, not the terminal.
 
