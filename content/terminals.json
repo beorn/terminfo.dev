@@ -298,7 +298,6 @@
     "kind": "lib",
     "url": "https://xtermjs.org",
     "repo": "https://github.com/xtermjs/xterm.js",
-    "caveat": "These tests check the state of the headless engine. A browser can render that state differently.",
     "description": "The most widely deployed terminal emulator — powers VS Code, Cursor, and countless web terminals.",
     "body": "<p><strong>xterm.js</strong> powers the integrated terminals in <a href=\"/terminals/vs-code\" class=\"hover-link\">VS Code</a> and <a href=\"/terminals/cursor\" class=\"hover-link\">Cursor</a>.</p><p>Here Termless reads the state of <code>@xterm/headless</code>. The tests observed a hidden cursor and four extended underline styles (double, curly, dotted and dashed).</p>",
     "headlessBackends": ["xtermjs"],

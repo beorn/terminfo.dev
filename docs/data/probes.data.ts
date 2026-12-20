@@ -288,6 +288,10 @@ function loadBackendMeta(): Record<string, BackendMeta> {
       terminal: entry.terminal,
     }
   }
+  // The @termless/core 0.15.2 note contradicts the cursor.hide and extended underline results. Keep any revised note.
+  if (meta.xtermjs?.caveat === "Headless mode doesn't expose cursor visibility or underline variants") {
+    delete meta.xtermjs.caveat
+  }
   return meta
 }
 

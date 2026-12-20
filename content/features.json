@@ -2157,7 +2157,7 @@
     "slug": "osc1337-cellsize",
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
-    "body": "<code>OSC 1337 ; ReportCellSize</code> asks for the height and width of one character cell in points. Newer iTerm2 versions also report a scale in pixels per point. Multiply each dimension by that scale to obtain physical pixels.",
+    "body": "<code>OSC 1337 ; ReportCellSize</code> asks for the height and width of one character cell in points. Newer iTerm2 versions also report a scale in pixels per point. Multiply each dimension by that scale to obtain physical pixels. For example, an 8 by 16 point cell at scale 2 covers 16 by 32 pixels.",
     "probe": "Send <code>OSC 1337 ; ReportCellSize BEL</code> and verify the terminal responds with cell dimensions. A device attributes answer with no reply before it is Unsupported.",
     "url": "https://iterm2.com/documentation-escape-codes.html",
     "sequence": "ESC ] 1337 ; ReportCellSize BEL → ESC ] 1337 ; ReportCellSize=height ; width [ ; scale ] ST"
