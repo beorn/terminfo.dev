@@ -135,7 +135,7 @@ function resolveMatrixCell(featureId, backendName) {
 
 # {{ p.categoryName }}
 
-<p v-if="p.categoryDescription" class="category-desc" v-html="p.categoryDescription"></p>
+<div v-if="p.categoryDescription" class="category-desc" v-html="p.categoryDescription"></div>
 
 <p class="category-meta">
   {{ p.featureCount }} features in this {{ p.pageType === 'tag' ? 'standard' : 'category' }}

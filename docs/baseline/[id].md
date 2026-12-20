@@ -111,7 +111,7 @@ function resolveMatrixCell(featureId, backendName) {
   </div>
 </div>
 
-<p class="baseline-description" v-html="p.description"></p>
+<div class="baseline-description" v-html="p.description"></div>
 
 <p class="baseline-meta">{{ p.featureCount }} features in this baseline</p>
 
