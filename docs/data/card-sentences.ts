@@ -845,9 +845,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The letters don’t become line characters",
   },
   "charsets.dec-special": {
-    expected: "The letters become line characters",
-    yes: "The letters became symbols.",
-    no: "The letters don’t become line characters",
+    expected: "Only the middle q becomes a horizontal line",
+    yes: "Only the middle q became a horizontal line.",
+    no: "The middle q doesn’t become a horizontal line",
   },
   "charsets.g0-g1-switching": {
     expected: "The letters become line characters",

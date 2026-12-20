@@ -1826,7 +1826,7 @@ function summarizeTextCellsReceived(captures: TraceCaptures, featureId?: string)
   const rowLabel = regionMatch?.[1] ? capitalizeFirst(regionMatch[1]) : "Captured cells"
   const verb = /^Rows\s/i.test(rowLabel) || rowLabel === "Captured cells" ? "show" : "shows"
   if (!firstLine) return `${rowLabel} ${verb} blank text`
-  if ((featureId === "charsets.dec-line-drawing" || featureId === "charsets.dec-special") && firstLine === "┘┐┌└─│j") {
+  if (featureId === "charsets.dec-line-drawing" && firstLine === "┘┐┌└─│j") {
     return `${rowLabel} ${verb} ┘┐┌└─│ (plus ASCII “j” after reset)`
   }
   const multiLine = (captures.textCells ?? "").includes("\n")
@@ -2378,7 +2378,7 @@ function expectedNonReplyWords(opts: {
   }
   if (featureId.includes("title") || featureId.includes("icon")) return "Window title updated to test text"
   if (isScreen) {
-    if (featureId === "charsets.dec-line-drawing" || featureId === "charsets.dec-special") {
+    if (featureId === "charsets.dec-line-drawing") {
       return "Line-drawing glyphs: ┘┐┌└─│"
     }
     if (featureId === "charsets.g0-g1-switching") return "Switched charset glyphs on screen"
@@ -6104,8 +6104,9 @@ export function expectedVisualSpecimen(featureId: string): ExpectedVisual | unde
         text: sample,
         style: { background: "#2563eb", color: "#ffffff", padding: "1px 4px", borderRadius: "2px" },
       }
-    case "charsets.dec-line-drawing":
     case "charsets.dec-special":
+      return { text: "q─q", style: { letterSpacing: "0.02em" }, caption: "The two outer letters stay q" }
+    case "charsets.dec-line-drawing":
       return {
         text: "┘┐┌└─│j",
         style: { letterSpacing: "0.02em" },

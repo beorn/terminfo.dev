@@ -689,6 +689,19 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(osc440Model.verdict).toEqual({ tone: "no", text: "Kitty ignores OSC 440." })
     expect(validateMeasuredCard(osc440Model, "osc440")).toEqual([])
 
+    // DEC Special Graphics changes one cell between two ASCII controls.
+    const special = buildCardModel({
+      status: "supported",
+      featureId: "charsets.dec-special",
+      featureName: "DEC Special Graphics",
+      assertionType: "buffer_state",
+      captures: { textCells: "q─q", regionText: "row 1, columns 1–3" },
+    })
+    expect(special.expected?.words).toBe("Only the middle q becomes a horizontal line")
+    expect(special.received?.words).toBe(special.expected?.words)
+    expect(special.received?.value).toBe("Row 1 shows q─q")
+    expect(expectedVisualSpecimen("charsets.dec-special")?.text).toBe("q─q")
+
     // Rule 5: DEC Line Drawing (Terminal.app): shows glyphs in Expected and observed text in Received, NEVER method prose
     const decLineModel = buildCardModel({
       status: "supported",
