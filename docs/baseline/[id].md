@@ -9,6 +9,7 @@ import { useData } from 'vitepress'
 import { data } from '../data/probes.data'
 import { publicResultFor } from '../data/release-scope'
 import { baselineReadout } from '../data/baseline-readouts.ts'
+import { compareSupport } from '../data/result-categories.ts'
 import { isEnvironmentGroup } from '../../packages/probe-defs/src/environment-groups.ts'
 import { platformIcon } from '../.vitepress/theme/platform-icons.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
@@ -25,7 +26,8 @@ const headlessBackends = backends.filter(b => b.type === 'lib')
 const appScores = scores.filter(s => s.type === 'term')
 const headlessScores = scores.filter(s => s.type === 'lib')
 const facts = rowFacts(data)
-const ranked = (rows) => rows.filter((s) => !facts.measuredSoon(s.name)).sort((a, b) => b.counts.supported - a.counts.supported)
+const ranked = (rows) => rows.filter((s) => !facts.measuredSoon(s.name))
+  .sort((a, b) => compareSupport(a.counts, b.counts, facts.name(a.name), facts.name(b.name)))
 const soon = (rows) =>
   rows
     .filter((s) => facts.measuredSoon(s.name))

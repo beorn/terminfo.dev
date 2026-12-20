@@ -14,6 +14,7 @@ import type { ProbeResult } from "@terminfo/probe-defs"
 import { defaultAppComparison } from "../docs/data/app-comparison.ts"
 import { platformSources, terminalSummary, unclearResults } from "../docs/data/result-summary.ts"
 import { baselineReadout } from "../docs/data/baseline-readouts.ts"
+import { compareSupport } from "../docs/data/result-categories.ts"
 import {
   aggregateCurrentResults,
   currentCoverageSentence,
@@ -28,6 +29,17 @@ const REAL_RUN = "content/probes-apps/alacritty-0.17.0-linux-4828c88a9bd250a9d8e
 const LABELS = /PROBE|NOT MEASURED|manual by design|environment|%/i
 
 const realRun = () => JSON.parse(readFileSync(join(root, REAL_RUN), "utf8")) as { results: ProbeResult[] }
+
+it("ranks by more support, then fewer unsupported results, then name", () => {
+  const rows = [
+    { name: "A", supported: 1, unsupported: 2 },
+    { name: "C", supported: 1, unsupported: 1 },
+    { name: "B", supported: 1, unsupported: 1 },
+    { name: "D", supported: 2, unsupported: 2 },
+  ]
+  rows.sort((a, b) => compareSupport(a, b, a.name, b.name))
+  expect(rows.map((row) => row.name)).toEqual(["D", "B", "C", "A"])
+})
 
 describe("public summaries for sparse measurements", () => {
   it("counts only explicit failures and leaves app-only positions out of the baseline", () => {

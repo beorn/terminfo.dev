@@ -5,6 +5,12 @@
 import type { CurrentAggregate } from "./release-scope.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
 
+type SupportCounts = { supported: number; unsupported: number }
+
+export function compareSupport(a: SupportCounts, b: SupportCounts, nameA: string, nameB: string): number {
+  return b.supported - a.supported || a.unsupported - b.unsupported || nameA.localeCompare(nameB)
+}
+
 /** A missing answer includes an inconclusive test. App-only exclusions are already outside the total. */
 export function supportCounts(supported: number, unsupported: number, total: number, showTotal = false): string {
   const yes = showTotal ? `${supported} of ${total}` : String(supported)

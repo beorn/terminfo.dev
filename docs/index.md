@@ -23,6 +23,7 @@ import { data } from './data/probes.data'
 import { visibleCategoryIds, publicResultFor } from './data/release-scope.ts'
 import { terminalSummary } from './data/result-summary.ts'
 import { baselineReadout } from './data/baseline-readouts.ts'
+import { compareSupport } from './data/result-categories.ts'
 import { platformIcon } from './.vitepress/theme/platform-icons.ts'
 import { rowFacts } from './.vitepress/theme/row-facts.ts'
 import { renderGroupedMatrixBodyHtml } from './.vitepress/theme/matrix-cells.ts'
@@ -128,8 +129,8 @@ const BASELINE_DESCRIPTIONS = {
 }
 // A Baseline card row: the same categories limited to the card's features (#37761 7b, 7c).
 function rankedBaseline(backends, baseline) {
-  const supported = (b) => data.baselineStats[b.name][baseline].counts.supported
-  return ranked(backends).sort((a, b) => supported(b) - supported(a))
+  const counts = (b) => data.baselineStats[b.name][baseline].counts
+  return ranked(backends).sort((a, b) => compareSupport(counts(a), counts(b), rowName(a.name), rowName(b.name)))
 }
 function cardIds(name, baseline) {
   return facts.within(name, data.baselines[baseline] ?? [], baseline)

@@ -8,7 +8,7 @@ next: false
 import { ref, computed } from 'vue'
 import { data } from './data/probes.data'
 import { isMeasuredSoon } from './.vitepress/theme/row-facts.ts'
-import { supportCounts } from './data/result-categories.ts'
+import { compareSupport, supportCounts } from './data/result-categories.ts'
 import { visibleCategoryIds } from './data/release-scope.ts'
 
 const categoryLabels = data.categoryLabels ?? {}
@@ -87,10 +87,10 @@ function topTerminals(cat) {
       const results = features.map(f => data.results[b.name]?.[f.id])
       const yes = results.filter(r => r === 'supported').length
       const no = results.filter(r => r === 'unsupported').length
-      return { name: data.meta[b.name]?.label ?? b.name, yes, no, text: supportCounts(yes, no, results.length, true) }
+      return { name: data.meta[b.name]?.label ?? b.name, supported: yes, unsupported: no, text: supportCounts(yes, no, results.length, true) }
     })
-    .filter(t => t.yes + t.no > 0)
-    .sort((a, b) => b.yes - a.yes || a.no - b.no || a.name.localeCompare(b.name))
+    .filter(t => t.supported + t.unsupported > 0)
+    .sort((a, b) => compareSupport(a, b, a.name, b.name))
     .slice(0, 3)
 }
 
