@@ -991,9 +991,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       // Both pictures can contain the same missing glyph. Only a library reads the characters back.
       app: {
-        expected: "The row looks the same whether we write é and 世 together or separately",
+        expected: "Writing both characters together or separately gives the same row",
         yes: "The two rows looked the same.",
-        no: "The row looks different when we write é and 世 separately",
+        no: "The row looks different when we write the characters separately",
       },
       lib: {
         expected: "é and 世 arrive as characters",

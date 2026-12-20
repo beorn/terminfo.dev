@@ -242,7 +242,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     const input = { featureId: "charsets.utf8", featureName: "UTF-8 mode", status: "supported" } as const
     for (const subjectKind of ["term", "mux"]) {
       const card = buildCardModel({ ...input, subjectKind, assertionType: "screenshot", hasPicture: true })
-      expect(card.expected?.words).toBe("The row looks the same whether we write é and 世 together or separately")
+      expect(card.expected?.words).toBe("Writing both characters together or separately gives the same row")
       expect(card.received?.words).toBe(card.expected?.words)
     }
     const lib = buildCardModel({ ...input, subjectKind: "lib", assertionType: "buffer_state" })
