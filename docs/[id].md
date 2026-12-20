@@ -27,7 +27,13 @@ onMounted(async () => {
     const row = document.getElementById(anchor)
     if (!row) return
     row.classList.add('row-from-target')
-    row.querySelector('.from-term')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    const cell = row.querySelector('.from-term')
+    if (!cell) return
+    cell.scrollIntoView({ block: 'nearest', inline: 'center' })
+    // The feature column is sticky, so centring can leave the marked cell under it; shift the matrix until it clears.
+    const column = row.closest('table')?.querySelector('th:first-child')
+    const under = column === null || column === undefined ? 0 : column.getBoundingClientRect().right - cell.getBoundingClientRect().left
+    if (under > 0) cell.closest('.matrix-wrapper')?.scrollBy({ left: -(under + 4) })
   }
   mark()
   requestAnimationFrame(mark)
@@ -348,6 +354,36 @@ function resolveMatrixCell(featureId, backendName) {
   background: var(--vp-c-bg-soft);
   font-weight: 600;
   font-size: 0.9em;
+}
+
+/* #45920: the feature column stays on screen while the matrix scrolls to the terminal a result came from. */
+.category-page .matrix th:first-child,
+.category-page .matrix td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--vp-c-bg);
+}
+
+.category-page .matrix th:first-child {
+  z-index: 11;
+  background: var(--vp-c-bg-soft);
+}
+
+.category-page .matrix tbody tr:target > td:first-child,
+.category-page .matrix tbody tr.row-from-target > td:first-child {
+  background: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)), var(--vp-c-bg);
+}
+
+@media (max-width: 640px) {
+  .category-page .matrix th:first-child,
+  .category-page .matrix td:first-child {
+    max-width: 164px;
+  }
+
+  .category-page .matrix .feature-name {
+    white-space: normal;
+  }
 }
 
 /* #45920: the row a bar's result opened, and the terminal it came from, stand out on the category page. */
