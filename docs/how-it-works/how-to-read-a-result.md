@@ -40,6 +40,13 @@ A successful capture does not itself establish the visual effect; only a same-ru
 
 ## Untestable and blank results {#untestable-and-blank-results}
 
+- **Supported** — The terminal did what the test asked.
+- **Unsupported** — The test showed that the terminal didn’t do it.
+- **Untestable** — The test setup couldn’t check what happened.
+- **Blank (—)** — We don’t have a reliable answer yet.
+
+::: details When we mark a result Untestable or leave it blank
+
 **Untestable** carries an explicit reason: **passed to the app**, **no way**, **no setup**, or **no observer**. A generic hook can pass an app-job command to the app without implementing its effect; real library state or a typed notification store can still establish Supported. A tap on a library-job command may instead say **no way to tell**, and an effect the library keeps nothing of its own for may say **app**. An effect that shows outside what the run captures says **no observer**: OSC 9;4 progress appears in a title bar, tab bar or taskbar, so a run that captures only the window cannot tell an ignored command from a consumed one. A step that can only be measured after an earlier step, such as leaving the alternate screen after entering it, reads Untestable (**no setup**) when the same run read that earlier step Unsupported; its reason names the earlier step and its result, and the earlier step keeps its own result. We leave the result blank if a control check is missing or we cannot tell which engine ran the test. A **blank** result is one we haven't decided: the test has not run, or it ran and could not produce a valid result. A blank describes our test, not the terminal.
 
 The two program-integration protocols read the same way. What a program reports with OSC 7501 shows in the terminal's own chrome, so a window capture cannot tell a consumed report from an ignored one (**no observer**), and the record the terminal keeps can only be read by that terminal's own reader (**no way**). Resuming a program after a restart with OSC 7577 needs a restart harness and a read-out of the terminal's record (**no setup** and **no way**). The lab does not measure those effects. See [Where the lab stops](/how-it-works/how-we-measure#where-the-lab-stops).
@@ -55,6 +62,8 @@ A result is left blank when:
 - **the attempt did not establish a result** — a reply, measurement or engine state was recorded, but proves nothing either way.
 - **screenshots await a pixel check** — the screenshots were taken, but no same-run pixel check decided the effect in them.
 - **the measured contexts disagree** — two contexts that measured the same release decided differently.
+
+:::
 
 ## Other feature results
 
