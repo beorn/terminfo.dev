@@ -18,6 +18,7 @@ import { parseRun } from "@terminfo/run-parser"
 import { ASSERTION_TYPES, PROBE_STATUSES, initializeRunDraft } from "@terminfo/probe-defs"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
 import { noResultClass, noResultSentence, RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
+import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -250,6 +251,19 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(everything).not.toContain("replyFailure")
     expect(everything).not.toContain("no-match")
     expect(everything).not.toContain(TODO_REASON)
+  })
+
+  it("explains missing, withdrawn and undecided results on the matrix (#45920)", () => {
+    const version = { ...context, reopened: { old: "We asked in the wrong form" } }
+    for (const [featureId, reason] of [
+      ["absent", "Not tested yet on this system."],
+      ["old", "We asked in the wrong form."],
+      ["capability.5", "Tested, but the result was unclear."],
+    ] as const) {
+      const cell = describeMatrixCell({ featureId, version, featureName: "Test", subjectName: "Kitty" })
+      expect(cell.title).toBe(reason)
+      expect(cell.accessibleName).toBe(`Test in Kitty: ${reason}`)
+    }
   })
 
   it("names a class, never the stored reason, for every blank cell, and one sentence per class (#45920)", () => {

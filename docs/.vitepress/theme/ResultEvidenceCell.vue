@@ -15,7 +15,7 @@ import { contextLine } from "./context-label"
 import { nonDefaultSettingQualifier, qualifiedStatusLabel, rowSettingQualifier } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
-import { noResultSentence } from "../../data/result-categories.ts"
+import { blankResultSentence } from "../../data/result-categories.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
@@ -148,10 +148,7 @@ const status = computed(() =>
   evidenceStatus(props.featureId, joined.value?.status ?? currentResult.value?.status, derived.value),
 )
 const blank = computed(() => status.value === NO_RESULT_STATUS)
-const noResultSentenceOf = computed(() => {
-  const classId = props.version && "noResult" in props.version ? props.version.noResult?.[props.featureId] : undefined
-  return classId ? noResultSentence(classId) : undefined
-})
+const noResultSentenceOf = computed(() => blankResultSentence(props.version, props.featureId))
 const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
@@ -523,7 +520,7 @@ const pillClass = computed(() => {
 })
 
 const pillLabel = computed(() => {
-  if (blank.value) return noResultSentenceOf.value ?? NO_RESULT_STATUS.title ?? "No result yet"
+  if (blank.value) return withdrawnReason.value ? "No result yet" : (blankTitle.value ?? "No result yet")
   if (isDiffers.value) return "Differs"
   if (derived.value) return "Unsupported"
   return status.value.text

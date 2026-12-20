@@ -8,7 +8,7 @@
  */
 import type { FeatureResultStatus } from "../../../packages/probe-defs/src/types.ts"
 import type { AppCellStatus } from "../../data/app-cells.ts"
-import { noResultSentence, type NoResultClass } from "../../data/result-categories.ts"
+import { blankResultSentence } from "../../data/result-categories.ts"
 import type {
   PublicContextSummary,
   PublicFeatureResult,
@@ -96,9 +96,7 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
   const currentStatus = cell && "status" in cell ? cell.status : undefined
   const status = evidenceStatus(input.featureId, joined?.status ?? currentStatus, derived)
   const blank = status === NO_RESULT_STATUS
-  const noResult =
-    blank && input.version && "noResult" in input.version ? input.version.noResult?.[input.featureId] : undefined
-  const blankWords = noResult ? noResultSentence(noResult as NoResultClass) : undefined
+  const blankWords = blank ? blankResultSentence(input.version, input.featureId) : undefined
   const versionSuffix = sourceRun ? ` ${displayVersion(sourceRun.subject.version)}` : ""
   const actionLabel = cell ? "Opens how this was tested" : "No evidence in current selection"
   // #45070 (@cto d54497f6): a cell carried over a typed host refusal never claims the newer context measured it.
@@ -107,7 +105,7 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
     ? `, last measured on${versionSuffix}${sourceRun?.measuredAt ? `, ${displayMeasuredDate(sourceRun.measuredAt)}` : ""}`
     : ""
   const accessibleName = `${input.featureName} in ${input.subjectName}${versionSuffix}: ${
-    blank ? `${blankWords ?? NO_RESULT_STATUS.title}.` : `${status.text}${carriedSuffix}. ${actionLabel}`
+    blank ? (blankWords ?? `${NO_RESULT_STATUS.title}.`) : `${status.text}${carriedSuffix}. ${actionLabel}`
   }`
 
   return {

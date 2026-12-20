@@ -3,6 +3,7 @@
  * The how-to-read page and every bar popover read these lines; no page keeps a second copy.
  */
 import type { CurrentAggregate } from "./release-scope.ts"
+import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
 
 export type CategoryId = "supported" | "unsupported" | "untestable" | "app-only" | "no-result"
 
@@ -128,6 +129,16 @@ const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> =
 /** The one sentence a visitor reads for a blank cell of this class; none means "No result yet" stays. */
 export function noResultSentence(id: NoResultClass): string | undefined {
   return NO_RESULT_SENTENCES[id]
+}
+
+export function blankResultSentence(
+  version: PublicContextSummary | PublicRunMetadata | undefined,
+  featureId: string,
+): string | undefined {
+  if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
+  const withdrawn = version.reopened?.[featureId]
+  if (withdrawn) return `${withdrawn}.`
+  return noResultSentence(version.noResult?.[featureId] ?? "not-run")
 }
 
 const NOT_ALLOWED =
