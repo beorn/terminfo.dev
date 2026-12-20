@@ -7,6 +7,8 @@ next: false
 <script setup>
 import { ref, computed } from 'vue'
 import { data } from './data/probes.data'
+import { isMeasuredSoon } from './.vitepress/theme/row-facts.ts'
+import { supportCounts } from './data/result-categories.ts'
 import { visibleCategoryIds } from './data/release-scope.ts'
 
 const categoryLabels = data.categoryLabels ?? {}
@@ -77,30 +79,19 @@ function featureCount(cat) {
   return (data.categories[cat] ?? []).length
 }
 
-// Find terminals with best score for a category
-function topTerminals(cat, limit = 3) {
+function topTerminals(cat) {
   const features = data.categories[cat] ?? []
-  if (features.length === 0) return []
-
-  const appBackends = data.backends.filter(b => b.type === 'term')
-  const scores = appBackends.map(b => {
-    const featureIds = features.map(f => f.id)
-    const conclusive = featureIds.filter(id => ['supported', 'unsupported'].includes(data.results[b.name]?.[id]))
-    if (conclusive.length === 0) return null
-    const yes = featureIds.filter(id => data.results[b.name]?.[id] === 'supported').length
-    return {
-      name: data.meta[b.name]?.label ?? b.name,
-      slug: data.meta[b.name]?.slug ?? b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      pct: Math.round((yes / conclusive.length) * 100),
-      yes,
-      total: conclusive.length,
-    }
-  }).filter(Boolean).sort((a, b) => b.pct - a.pct || b.total - a.total)
-
-  // Return top terminals that score 100%, or the top N
-  const perfect = scores.filter(s => s.pct === 100)
-  if (perfect.length > 0 && perfect.length <= limit) return perfect
-  return scores.slice(0, limit)
+  return data.backends
+    .filter(b => b.type === 'term' && !isMeasuredSoon(data.selectedByBackend[b.name]?.selected))
+    .map(b => {
+      const results = features.map(f => data.results[b.name]?.[f.id])
+      const yes = results.filter(r => r === 'supported').length
+      const no = results.filter(r => r === 'unsupported').length
+      return { name: data.meta[b.name]?.label ?? b.name, yes, no, text: supportCounts(yes, no, results.length, true) }
+    })
+    .filter(t => t.yes + t.no > 0)
+    .sort((a, b) => b.yes - a.yes)
+    .slice(0, 3)
 }
 
 const totalFeatures = computed(() => data.features.length)
@@ -157,7 +148,7 @@ In practice, control sequences use the 7-bit form starting with `ESC` (byte `0x1
     <p v-if="categoryMeta[cat]?.tagline" class="category-tagline">{{ categoryMeta[cat]?.tagline }}</p>
     <div v-if="topTerminals(cat).length > 0" class="category-top">
       <span class="category-top-label">Top:</span>
-      <span v-for="(t, i) in topTerminals(cat)" :key="t.name" class="category-top-terminal">{{ t.name }} ({{ t.yes }}/{{ t.total }} Supported or Unsupported results, {{ t.pct }}%)<span v-if="i < topTerminals(cat).length - 1">, </span></span>
+      <span v-for="t in topTerminals(cat)" :key="t.name" class="category-top-terminal">{{ t.name }} · {{ t.text }}</span>
     </div>
   </a>
 </div>
@@ -396,7 +387,9 @@ The methods complement each other. When nothing was observed, or an attempt gave
 }
 
 .category-top-terminal {
-  /* inherit */
+  display: block;
+  margin-top: 4px;
+  color: var(--vp-c-text-2);
 }
 
 .category-link {

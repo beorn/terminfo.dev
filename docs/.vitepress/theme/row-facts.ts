@@ -86,11 +86,6 @@ export function rowFacts(data: RowData) {
     },
     /** The same categories limited to one feature set (a Baseline); `scope` names the set for the cache. */
     within,
-    /** Supported over the set's features (#37761 7b), so it matches the bar and never counts an untested feature. */
-    percentWithin: (key: string, featureIds: readonly string[], scope: string) => {
-      const ids = within(key, featureIds, scope)
-      return ids && featureIds.length ? `${Math.round((ids.supported.length / featureIds.length) * 100)}%` : ""
-    },
     /** One feature's category in this terminal's bar: the mark and colour its result row shows. */
     categoryOf: (key: string, featureId: string) => categoryOf(data.releaseBars[key], featureId),
     /** One feature as a popover row: its name, a link to its result, and the result's reason unless Supported. */

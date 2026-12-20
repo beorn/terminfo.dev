@@ -505,16 +505,15 @@ export function scanRendered(distDir: string): Violation[] {
 // Layer 5: CATALOGUE
 // ---------------------------------------------------------------------------
 
-/** The one readout (#37341 D2): "S supported · T of N tested". */
-const READOUT = /(\d+) supported · (\d+) of (\d+) tested/g
+/** Whole-catalogue lines omit the total. A subset names its own denominator. */
+const READOUT = /(\d+)(?: of (\d+))? supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result/g
 
 const API_DATA = join("api", "v3", "data.json")
 
 /**
  * The published catalogue is the public one (#37341 Q2, D6; @cto f6a09e55). The API's top-level catalogIds and features
  * name exactly `publicIds`, and each context's catalogIds names public ids only (@cto 87f47f5f). A readout on any
- * page counts over at most that many positions (a baseline row counts over its own, smaller list), with supported <=
- * tested <= positions. The home page prints at least one readout over the whole public catalogue. Each run receipt
+ * page sums to its printed subset size or to the whole catalogue. The home page prints at least one readout over the whole public catalogue. Each run receipt
  * (a context's sources, api/v3/runs) keeps every position its run measured (D132 B), so receipts are not read here.
  */
 export function scanPublicCatalogue(distDir: string, publicIds: readonly string[]): Violation[] {
@@ -577,15 +576,16 @@ export function scanPublicCatalogue(distDir: string, publicIds: readonly string[
     const rel = relative(distDir, full)
     const wrong: string[] = []
     for (const match of visibleText(readFileSync(full, "utf-8")).matchAll(READOUT)) {
-      const [supported, tested, positions] = [match[1], match[2], match[3]].map(Number) as [number, number, number]
-      if (positions > want.length || tested > positions || supported > tested) wrong.push(`"${match[0]}"`)
-      else if (rel === "index.html" && positions === want.length) homeReadouts++
+      const positions = match[2] === undefined ? want.length : Number(match[2])
+      const sum = Number(match[1]) + Number(match[3]) + Number(match[4])
+      if (positions > want.length || sum !== positions) wrong.push(`"${match[0]}"`)
+      else if (rel === "index.html" && match[2] === undefined) homeReadouts++
     }
     if (wrong.length > 0) {
       violations.push({
         layer: "catalogue",
         path: `dist/${rel}`,
-        reason: `readout over more than the ${want.length}-position public catalogue, or with tested above positions: ${wrong.slice(0, 3).join(", ")}${wrong.length > 3 ? ` and ${wrong.length - 3} more` : ""}`,
+        reason: `summary does not add up to its stated total or exceeds the ${want.length}-feature catalogue: ${wrong.slice(0, 3).join(", ")}${wrong.length > 3 ? ` and ${wrong.length - 3} more` : ""}`,
       })
     }
   })
@@ -593,7 +593,7 @@ export function scanPublicCatalogue(distDir: string, publicIds: readonly string[
     violations.push({
       layer: "catalogue",
       path: "dist/index.html",
-      reason: `prints no readout "S supported · T of ${want.length} tested" over the whole public catalogue`,
+      reason: `prints no whole-catalogue summary over ${want.length} features`,
     })
   }
   return violations

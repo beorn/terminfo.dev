@@ -109,7 +109,7 @@ export function featurePageCounts(
     else if (result === "unsupported") unsupported++
     else missing++
   }
-  return supportCounts(supported, unsupported, supported + unsupported + missing)
+  return supportCounts(supported, unsupported, supported + unsupported + missing, true)
 }
 
 /** What one context recorded for one probe, reduced to the facts the join compares and names. */

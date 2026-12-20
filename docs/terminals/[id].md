@@ -9,7 +9,7 @@ import { useData } from 'vitepress'
 import { computed, ref } from 'vue'
 import { data } from '../data/probes.data'
 import { aggregateCurrentResults, hasCurrentSource, staleCaption, publicResultFor, rollupInputs } from '../data/release-scope.ts'
-import { MIN_SUMMARY_RESULTS, terminalSummary } from '../data/result-summary'
+import { MIN_SUMMARY_RESULTS, terminalSummary, unclearResults } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
 import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
@@ -240,9 +240,10 @@ const breadcrumbParent = (() => {
   <h2 class="results-heading">Feature support</h2>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
+    <p class="result-share-label">{{ column.summary.text }}</p>
+    <p v-if="column.summary.showBar" class="result-detail">{{ unclearResults(column.bar.counts) }}</p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
-    <p v-else>{{ column.summary.text }}</p>
   </div>
 </section>
 
@@ -251,12 +252,11 @@ const breadcrumbParent = (() => {
   <p v-if="stale" class="stale-line">{{ staleText }}</p>
   <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
   <p class="result-share-label">{{ summary.text }}</p>
+  <p v-if="summary.showBar" class="result-detail">{{ unclearResults(measuredBar.counts) }}</p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
   </div>
-  <!-- #37341 Q2: the public catalogue holds no environment position, so the page names none. -->
-  <p v-if="summary.showBar">{{ measuredBar.complete ? 'Every feature has a result. See each row for whether it is supported.' : 'Some features have no result yet. See each row for what is known.' }}</p>
 </section>
 
 <details v-if="selectedRun && !multipleSystems" class="run-context">
@@ -467,6 +467,7 @@ const breadcrumbParent = (() => {
 .score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
 .result-verdict-detail { font-weight: 400; color: var(--vp-c-text-2); }
+.score-card .result-detail { font-size: 0.9em; margin: 0; }
 .result-share-label { margin: 0 0 0.35em; font-weight: 400; color: var(--vp-c-text-2); }
 .term-rows-single { margin: 0.4em 0 0.8em; }
 .category-section .result-list { margin: 0.4em 0 1.2em; }

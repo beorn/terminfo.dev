@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // #37761: the one row for every per-terminal bar list (home lists, Baseline cards): a one-line name beside its
-// platform icon, the bar, and for a card one percent. The platform is the icon, never words beside it; "(term)" is
+// platform icon, the bar and its counts. The platform is the icon, never words beside it; "(term)" is
 // never printed. Hovering or focusing the name opens a small card: name, platform, one line, website.
 import { computed } from "vue"
 import type { CategoryId } from "../../data/result-categories.ts"
@@ -25,8 +25,6 @@ const props = defineProps<{
   describe: (featureId: string, category: CategoryId) => ResultItem
   readout?: string
   fill?: string
-  /** A Baseline row (a home card or a Baseline page) prints one percent after the bar. */
-  percent?: string
   card?: boolean
 }>()
 
@@ -42,16 +40,12 @@ const firstLine = computed(() => props.description?.split(/(?<=[.!?])\s/u)[0])
 </script>
 
 <template>
-  <div
-    class="term-row"
-    :class="{ 'term-row-card': card, 'term-row-percent': !card && percent !== undefined, 'term-row-historical': !ids }"
-  >
+  <div class="term-row" :class="{ 'term-row-card': card, 'term-row-historical': !ids }">
     <span class="term-name">
       <a class="term-name-link" :href="href">{{ name }}</a>
       <PlatformIcon :os="os" :platform="platform" />
       <span v-if="!card" class="term-about" role="tooltip">
-        <strong>{{ name }}</strong
-        ><template v-if="platform"> · {{ platform }}</template>
+        <strong>{{ name }}</strong><template v-if="platform"> · {{ platform }}</template>
         <span v-if="firstLine" class="term-about-line">{{ firstLine }}</span>
         <a v-if="website" class="term-about-site" :href="website" rel="noopener">{{ host }}</a>
       </span>
@@ -68,6 +62,6 @@ const firstLine = computed(() => props.description?.split(/(?<=[.!?])\s/u)[0])
       :href="card ? undefined : href"
     />
     <a v-else class="term-history" :href="href">Historical results →</a>
-    <span v-if="card || percent !== undefined" class="term-percent">{{ ids ? percent : "" }}</span>
+    <span v-if="ids && readout" class="term-counts" aria-hidden="true">{{ readout }}</span>
   </div>
 </template>

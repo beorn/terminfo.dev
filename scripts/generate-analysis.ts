@@ -18,13 +18,7 @@ import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { parseJsonStrict } from "@terminfo/run-parser"
 import { isEnvironmentGroup, type FeatureResultStatus } from "@terminfo/probe-defs"
-import {
-  aggregateCurrentResults,
-  currentCoverageSentence,
-  currentSupportedShare,
-  testedOfGraded,
-  type CurrentAggregate,
-} from "../docs/data/release-scope.ts"
+import { aggregateCurrentResults, testedOfGraded, type CurrentAggregate } from "../docs/data/release-scope.ts"
 import {
   collectGarbage,
   compatibilitySubjects,
@@ -39,6 +33,7 @@ import {
   standInGrade,
   type JoinedApp,
 } from "../docs/data/app-cells.ts"
+import { supportCounts } from "../docs/data/result-categories.ts"
 import { originalRunFor } from "../docs/data/selected-results.ts"
 import { loadCategories, type CategoryMeta } from "../docs/data/categories.ts"
 import {
@@ -114,9 +109,6 @@ interface TerminalStats {
   total: number
   yes: number
   no: number
-  /** Supported + Unsupported + Untestable + Differs by context over the graded ids (#37341 D2); never a share. */
-  tested: number
-  /** The whole-catalogue fold the readout prints through `currentSupportedShare` / `currentCoverageSentence`. */
   aggregate: CurrentAggregate
   catalogIds: string[]
   results: Record<string, AnalysisStatus>
@@ -345,10 +337,6 @@ function computeTerminalStats(
   const total = data.aggregate.denominator
   const yes = data.aggregate.counts.supported
   const no = data.aggregate.counts.unsupported
-  // #37341 D2 (@cpo/term bfbbc644): the readout is counts, never a percentage. Q1: an undecided result (PROBE TODO,
-  // INVALID, CONFLICT) is neither supported nor tested.
-  const { tested } = testedOfGraded(data.aggregate.counts)
-
   // Per-baseline compliance
   const baselineCompliance: TerminalStats["baselineCompliance"] = {}
   for (const [baselineName, featureIds] of Object.entries(baselineFeatures)) {
@@ -402,7 +390,6 @@ function computeTerminalStats(
     total,
     yes,
     no,
-    tested,
     aggregate: data.aggregate,
     catalogIds: data.catalogIds,
     results,
@@ -442,10 +429,10 @@ function partlySupported(score: { total: number; yes: number }): boolean {
 /** Words for a target with no graded catalogue position: "0 of 0 tested" would read as a measurement. */
 const NO_GRADED_POSITIONS = "has no graded catalog features recorded"
 
-/** The terminal readout (#37341 D2): "<strong>S supported</strong> · T of 264 tested", never a percentage. */
 function terminalReadout(stats: TerminalStats): string {
   if (stats.total === 0) return `${stats.name} ${NO_GRADED_POSITIONS}`
-  return `${stats.name}: <strong>${currentSupportedShare(stats.aggregate)}</strong> · ${currentCoverageSentence(stats.aggregate, stats.catalogIds)}`
+  const { graded } = testedOfGraded(stats.aggregate.counts, stats.catalogIds)
+  return `${stats.name}: <strong>${supportCounts(stats.yes, stats.no, graded, true)}</strong>`
 }
 
 function rankTerminals(stats: Map<string, TerminalStats>): Map<string, number> {
@@ -850,30 +837,21 @@ function validateHtml(html: string, key: string): void {
   assert(openP === closeP, `${key}: Unclosed <p> tags (${openP} open, ${closeP} close)`)
 }
 
-/**
- * The terminal readout's three printed numbers must equal the computed counts (#37341 D2). The readout is required:
- * a terminal analysis that prints no "S supported · T of N tested" line fails instead of passing unchecked.
- */
+/** Check each printed number independently against the selected results, even when their sum is right. */
 function validateNumbersInAnalysis(key: string, analysis: string, stats: TerminalStats): void {
   if (stats.total === 0) {
     assert(analysis.includes(NO_GRADED_POSITIONS), `${key}: no graded positions, but the analysis does not say so`)
     return
   }
-  const readout = analysis.match(/<strong>(\d+) supported<\/strong> · (\d+) of (\d+) tested/)
-  assert(readout, `${key}: terminal analysis lacks its "<strong>S supported</strong> · T of N tested" readout`)
-  const [supportedInText, testedInText, gradedInText] = readout.slice(1, 4).map((value) => Number.parseInt(value, 10))
-  assert(
-    supportedInText === stats.yes,
-    `${key}: Supported count in text (${supportedInText}) doesn't match computed (${stats.yes})`,
+  const readout = analysis.match(
+    /<strong>(\d+) of (\d+) supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result<\/strong>/,
   )
-  assert(
-    testedInText === stats.tested,
-    `${key}: Tested count in text (${testedInText}) doesn't match computed (${stats.tested})`,
-  )
-  assert(
-    gradedInText === stats.total,
-    `${key}: Graded count in text (${gradedInText}) doesn't match computed (${stats.total})`,
-  )
+  assert(readout, key + ": terminal analysis lacks its three counts")
+  const [yes, total, no, missing] = readout.slice(1).map(Number)
+  assert(yes === stats.aggregate.counts.supported, key + ": Supported count in text differs from the results")
+  assert(no === stats.aggregate.counts.unsupported, key + ": Unsupported count in text differs from the results")
+  assert(total === stats.total, key + ": Graded count in text differs from the catalogue")
+  assert(missing === stats.total - stats.yes - stats.no, key + ": Unclear count in text differs from the results")
 }
 
 // --- Index page analyses ---

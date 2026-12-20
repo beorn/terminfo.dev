@@ -34,9 +34,7 @@ import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@t
 import { reflowHistoryWords } from "./reflow-history.ts"
 import {
   aggregateCurrentResults,
-  currentSupportedShare,
   liveRollupInputs,
-  rollupInputs,
   testedOfGraded,
   hasCurrentSource,
   staleCaption,
@@ -127,8 +125,6 @@ export interface ProbeData {
   releaseBars: Record<string, CurrentAggregate>
   /** #38806: the live public catalogue every releaseBars entry and stats readout folds over, in catalogue order. */
   releaseCatalogIds: string[]
-  /** Backend name -> the bar's SUPPORTED share label, the front page's secondary readout beside the D3 verdict. */
-  releaseShares: Record<string, string>
   /** Source comparison caption when no published cell is source-current; runtime is independent. */
   releaseStale: Record<string, string | null>
   /**
@@ -214,12 +210,10 @@ export function baselineStat(
   name: string,
   selected: PublicCurrentResult["selected"],
   ids: readonly string[],
+  appOnly: ReadonlySet<string>,
 ): CurrentStats {
-  const wanted = new Set(ids)
-  const bar = aggregateCurrentResults(
-    rollupInputs(name, selected).filter((result) => wanted.has(result.featureId)),
-    ids,
-  )
+  // An older run can lack a new baseline feature. Use the same live scope as its visible bar.
+  const bar = aggregateCurrentResults(liveRollupInputs(name, selected, ids, appOnly), ids)
   return {
     score: { supported: bar.supported, all: bar.denominator },
     counts: bar.counts,
@@ -455,7 +449,6 @@ export async function loadFullProbes(
       .sort()
       .at(-1) ?? ""
   const releaseBars: Record<string, CurrentAggregate> = {}
-  const releaseShares: Record<string, string> = {}
   const releaseStale: Record<string, string | null> = {}
   for (const [key, entry] of bySubject) {
     const { selected } = entry
@@ -464,7 +457,6 @@ export async function loadFullProbes(
       releaseCatalogIds,
     )
     releaseBars[key] = bar
-    releaseShares[key] = currentSupportedShare(bar)
     const sources = Object.values(selected.sources)
     const cells = Object.values(selected.featureResults)
     releaseStale[key] = !hasCurrentSource(cells)
@@ -500,7 +492,6 @@ export async function loadFullProbes(
     currentContextCount: published.projection.contextCount,
     releaseBars,
     releaseCatalogIds,
-    releaseShares,
     releaseStale,
     releaseTable,
   }
@@ -712,11 +703,11 @@ function computeBaselines(data: ProbeData): void {
     baselineStats[backend.name] = backendStats
     const selected = data.selectedByBackend[backend.name]?.selected
     if (!selected) throw new Error(`Missing selected public run for ${backend.name}`)
+    const appOnly = new Set(data.releaseBars[backend.name]!.idsByState["app-only"] ?? [])
     for (const bl of baselineOrder) {
-      const group = new Set(baselines[bl] ?? [])
-      const ids = selected.catalogIds.filter((id) => group.has(id))
+      const ids = baselines[bl] ?? []
       if (!ids.length) continue
-      backendStats[bl] = baselineStat(backend.name, selected, ids)
+      backendStats[bl] = baselineStat(backend.name, selected, ids, appOnly)
     }
   }
 

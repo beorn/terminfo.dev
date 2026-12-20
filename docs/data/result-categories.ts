@@ -6,9 +6,9 @@ import type { CurrentAggregate } from "./release-scope.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
 
 /** A missing answer includes an inconclusive test. App-only exclusions are already outside the total. */
-export function supportCounts(supported: number, unsupported: number, total: number, baseline = false): string {
-  const yes = baseline ? `${supported} of ${total}` : String(supported)
-  return `${yes} supported · ${unsupported} not supported · ${total - supported - unsupported} without a result`
+export function supportCounts(supported: number, unsupported: number, total: number, showTotal = false): string {
+  const yes = showTotal ? `${supported} of ${total}` : String(supported)
+  return `${yes} supported · ${unsupported} not supported · ${total - supported - unsupported} without a clear result`
 }
 
 export type CategoryId = "supported" | "unsupported" | "untestable" | "app-only" | "no-result"

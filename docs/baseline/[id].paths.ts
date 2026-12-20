@@ -85,7 +85,7 @@ export default {
           type: b.type ?? "lib",
           platforms: b.platforms ?? [],
           score: bs.score,
-          // #37341 D2: every bucket the row's fold counted; the page prints "S supported · T of N tested" from it.
+          // Counts cover the same baseline features as the visible bar.
           counts: bs.counts,
           derived: bs.derived,
           complete: bs.complete,

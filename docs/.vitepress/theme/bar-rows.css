@@ -13,7 +13,7 @@
   border: 0;
 }
 
-/* ---- Bar rows: one line each, the bar alone is the summary. ---- */
+/* ---- Bar rows: the counts sit below the bar. ---- */
 .term-rows {
   display: flex;
   flex-direction: column;
@@ -24,7 +24,7 @@
   display: grid;
   grid-template-columns: minmax(0, 13rem) 5.5rem minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 0 12px;
   min-height: 22px;
 }
 .measured-soon {
@@ -440,14 +440,14 @@
   text-decoration: none;
 }
 
-/* ---- Card rows (Baseline cards): short name, thin bar, one percent. ---- */
+/* ---- Card rows (Baseline cards): short name, thin bar and counts. ---- */
 .term-rows-card {
   gap: 4px;
   margin: 0;
 }
 .term-row-card {
-  grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) 3rem;
-  gap: 8px;
+  grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr);
+  gap: 0 8px;
   min-height: 24px;
 }
 .term-row-card .term-name-link,
@@ -460,14 +460,17 @@
   border-radius: 3px;
   background: var(--vp-c-bg);
 }
-.term-row-percent {
-  grid-template-columns: minmax(0, 13rem) 5.5rem minmax(0, 1fr) 3rem;
-}
-.term-percent {
+.term-counts {
+  grid-column: -2 / -1;
+  color: var(--vp-c-text-2);
   font-size: 13px;
-  font-weight: 600;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  margin-bottom: 6px;
+}
+.term-row-card .term-counts {
+  grid-column: 1 / -1;
+  font-size: 12px;
 }
 
 /* ---- Result lists: the mark is the bullet; the whole row is the link. ---- */
@@ -630,15 +633,14 @@ a.result-row:focus-visible {
 @media (max-width: 600px) {
   .term-row {
     grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
-    gap: 10px;
+    gap: 0 10px;
     min-height: 24px;
   }
   .term-row .term-version {
     display: none;
   }
-  .term-row-card,
-  .term-row-percent {
-    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 3rem;
+  .term-counts {
+    grid-column: 1 / -1;
   }
 }
 

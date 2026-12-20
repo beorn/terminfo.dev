@@ -24,5 +24,16 @@ export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: rea
     const results = tested === 1 ? "1 result" : `${tested} results`
     return { tested, text: `${results} so far, too few for a score`, showBar: false }
   }
-  return { tested, text: supportCounts(bar.counts.supported, bar.counts.unsupported, graded), showBar: true }
+  return {
+    tested,
+    text: supportCounts(bar.counts.supported, bar.counts.unsupported, graded, graded !== catalogIds.length),
+    showBar: true,
+  }
+}
+
+/** Split the third count on a terminal's own page. */
+export function unclearResults(counts: ReadableCounts): string {
+  const { tested, graded } = testedOfGraded(counts)
+  const inconclusive = tested - counts.supported - counts.unsupported
+  return `${graded - tested} not tested yet, ${inconclusive} where the test can't tell`
 }

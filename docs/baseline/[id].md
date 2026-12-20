@@ -24,10 +24,8 @@ const appBackends = backends.filter(b => b.type === 'term')
 const headlessBackends = backends.filter(b => b.type === 'lib')
 const appScores = scores.filter(s => s.type === 'term')
 const headlessScores = scores.filter(s => s.type === 'lib')
-// #37761 7d: the same rows as home's Baseline cards: the bar and its popover cover this baseline's graded features,
-// a feature the run never decided reads "No result yet", and the percent is Supported over those features.
 const facts = rowFacts(data)
-const ranked = (rows) => rows.filter((s) => !facts.measuredSoon(s.name))
+const ranked = (rows) => rows.filter((s) => !facts.measuredSoon(s.name)).sort((a, b) => b.counts.supported - a.counts.supported)
 const soon = (rows) =>
   rows
     .filter((s) => facts.measuredSoon(s.name))
@@ -133,7 +131,7 @@ A blank means we don’t have a reliable answer yet. **Untestable** means the te
 <div v-if="appScores.length > 0" class="term-rows">
   <TermRow v-for="s in ranked(appScores)" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
     :description="data.meta[s.name]?.description" :website="data.meta[s.name]?.url" :version="s.version"
-    :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" :percent="facts.percentWithin(s.name, within, p.id)" />
+    :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" />
 </div>
 <p v-else class="no-data-inline">No app results yet.</p>
 <MeasuredSoon :rows="soon(appScores)" />
@@ -145,7 +143,7 @@ A blank means we don’t have a reliable answer yet. **Untestable** means the te
 <div class="term-rows term-rows-muted">
   <TermRow v-for="s in ranked(headlessScores)" :key="s.name" :name="facts.name(s.name)" :href="'/terminals/' + s.slug" :os="facts.os(s.name)" :platform="facts.platform(s.name)"
     :description="data.meta[s.name]?.description" :website="data.meta[s.name]?.url" :version="s.version"
-    :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" :percent="facts.percentWithin(s.name, within, p.id)" />
+    :selection="data.selectedByBackend[s.name]?.selected" :ids="facts.within(s.name, within, p.id)" :describe="facts.describe(s.name)" :readout="shareRow(s).text" />
 </div>
 <MeasuredSoon :rows="soon(headlessScores)" />
 

@@ -368,14 +368,17 @@ describe("check-private-leak — public catalogue", () => {
 
   it("passes when the API names the public ids and home reads over all of them", () => {
     api([...PUBLIC].reverse())
-    home("2 supported · 3 of 3 tested")
-    writeFileSync(join(dist, "terminals", "x.html"), "<html><body><td>1 supported · 2 of 2 tested</td></body></html>")
+    home("2 supported · 0 not supported · 1 without a clear result")
+    writeFileSync(
+      join(dist, "terminals", "x.html"),
+      "<html><body><td>1 of 2 supported · 1 not supported · 0 without a clear result</td></body></html>",
+    )
     expect(scanPublicCatalogue(dist, PUBLIC)).toEqual([])
   })
 
   it("refuses an environment id in the API's catalogIds or features, naming it", () => {
     api([...PUBLIC, "device.env-term"], PUBLIC)
-    home("2 supported · 3 of 3 tested")
+    home("2 supported · 0 not supported · 1 without a clear result")
     expect(scanPublicCatalogue(dist, PUBLIC).map((v) => [v.layer, v.path, v.reason])).toEqual([
       [
         "catalogue",
@@ -390,7 +393,7 @@ describe("check-private-leak — public catalogue", () => {
   })
 
   it("refuses an environment id in a context's catalogIds, but reads no run receipt (D132 B)", () => {
-    home("2 supported · 3 of 3 tested")
+    home("2 supported · 0 not supported · 1 without a clear result")
     const write = (contexts: object) =>
       writeFileSync(
         join(dist, "api", "v3", "data.json"),
@@ -407,19 +410,22 @@ describe("check-private-leak — public catalogue", () => {
   })
 
   it("refuses a missing API file rather than passing it unread", () => {
-    home("2 supported · 3 of 3 tested")
+    home("2 supported · 0 not supported · 1 without a clear result")
     expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.reason)).toEqual([
       "missing, so the API's catalogue was not checked",
     ])
   })
 
-  it("refuses a readout over more positions than the public catalogue, or with tested above positions", () => {
+  it("refuses a readout whose sum differs from the catalogue or the stated baseline size", () => {
     api(PUBLIC)
-    home("2 supported · 3 of 3 tested")
-    writeFileSync(join(dist, "terminals", "x.html"), "<html><body><td>2 supported · 3 of 4 tested</td></body></html>")
+    home("2 supported · 0 not supported · 1 without a clear result")
+    writeFileSync(
+      join(dist, "terminals", "x.html"),
+      "<html><body><td>2 supported · 1 not supported · 1 without a clear result</td></body></html>",
+    )
     writeFileSync(
       join(dist, "terminals", "y.html"),
-      '<html><body><td title="1 supported · 3 of 2 tested">-</td></body></html>',
+      '<html><body><td title="1 of 2 supported · 0 not supported · 0 without a clear result">-</td></body></html>',
     )
     expect(
       scanPublicCatalogue(dist, PUBLIC)
@@ -428,11 +434,18 @@ describe("check-private-leak — public catalogue", () => {
     ).toEqual(["dist/terminals/x.html", "dist/terminals/y.html"])
   })
 
+  it("refuses an understated whole-catalogue sum even if another line is complete", () => {
+    api(PUBLIC)
+    home("2 supported · 0 not supported · 1 without a clear result")
+    writeFileSync(join(dist, "terminals", "x.html"), "<p>1 supported · 0 not supported · 1 without a clear result</p>")
+    expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.path)).toEqual(["dist/terminals/x.html"])
+  })
+
   it("refuses a home page with no readout over the whole public catalogue", () => {
     api(PUBLIC)
-    home("1 supported · 2 of 2 tested")
+    home("1 of 2 supported · 1 not supported · 0 without a clear result")
     expect(scanPublicCatalogue(dist, PUBLIC).map((v) => [v.path, v.reason])).toEqual([
-      ["dist/index.html", 'prints no readout "S supported · T of 3 tested" over the whole public catalogue'],
+      ["dist/index.html", "prints no whole-catalogue summary over 3 features"],
     ])
   })
 

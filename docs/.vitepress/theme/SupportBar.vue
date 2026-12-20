@@ -38,7 +38,7 @@ const props = defineProps<{
   describe: (featureId: string, category: CategoryId) => ResultItem
   /** Selected run or composed context for this terminal, powering the cascading result pane (#37631). */
   version?: PublicRunMetadata | PublicContextSummary
-  /** "S supported · T of N tested": read by screen readers and the popover's first line. */
+  /** Counts for screen readers and the button label. */
   readout?: string
   /** A one-colour bar (Baseline cards): Supported is drawn in this colour, the rest left blank. */
   fill?: string

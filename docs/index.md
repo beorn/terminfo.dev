@@ -20,7 +20,8 @@ hero:
 import { ref, computed, watch } from 'vue'
 import { displayMeasuredDate } from './.vitepress/theme/display-version.ts'
 import { data } from './data/probes.data'
-import { currentCoverageSentence, visibleCategoryIds, publicResultFor } from './data/release-scope.ts'
+import { visibleCategoryIds, publicResultFor } from './data/release-scope.ts'
+import { terminalSummary } from './data/result-summary.ts'
 import { baselineReadout } from './data/baseline-readouts.ts'
 import { platformIcon } from './.vitepress/theme/platform-icons.ts'
 import { rowFacts } from './.vitepress/theme/row-facts.ts'
@@ -126,11 +127,12 @@ const BASELINE_DESCRIPTIONS = {
   unicode: 'Unicode correctness — wide chars, combining, emoji, grapheme clusters',
 }
 // A Baseline card row: the same categories limited to the card's features (#37761 7b, 7c).
+function rankedBaseline(backends, baseline) {
+  const supported = (b) => data.baselineStats[b.name][baseline].counts.supported
+  return ranked(backends).sort((a, b) => supported(b) - supported(a))
+}
 function cardIds(name, baseline) {
   return facts.within(name, data.baselines[baseline] ?? [], baseline)
-}
-function cardPercent(name, baseline) {
-  return facts.percentWithin(name, data.baselines[baseline] ?? [], baseline)
 }
 
 function platformIcons(backendName) {
@@ -138,9 +140,9 @@ function platformIcons(backendName) {
   return os ? platformIcon(os) : ''
 }
 
-// #37341 D2: the one readout, "S supported · T of N tested", printed beside the bar and in its tooltip.
 function releaseReadout(backendName) {
-  return data.releaseBars[backendName] ? `${data.releaseShares[backendName]} · ${coverageLabel(backendName)}` : undefined
+  const bar = data.releaseBars[backendName]
+  return bar ? terminalSummary(bar, data.releaseCatalogIds).text : undefined
 }
 
 const sortedCategories = computed(() => visibleCategoryIds(data.categoryOrder, data.categories))
@@ -185,14 +187,6 @@ function catLabel(cat) {
   return categoryLabels[cat] ?? cat.charAt(0).toUpperCase() + cat.slice(1)
 }
 
-function coverageLabel(backendName) {
-  const bar = data.releaseBars[backendName]
-  if (!bar) return 'No selected run'
-  // #38806: every row folds over the live public catalogue, so every row prints the same "of N".
-  return currentCoverageSentence(bar, data.releaseCatalogIds)
-}
-
-// #37341 D2: every baseline row prints the one readout, "S supported · T of N tested".
 function baselineRow(backendName, baseline) {
   const stats = data.baselineStats[backendName]?.[baseline]
   if (!stats) return { text: '', title: undefined }
@@ -326,8 +320,8 @@ function resolveMatrixCell(featureId, backendName) {
     </div>
     <div class="baseline-desc">{{ BASELINE_DESCRIPTIONS[bl] }}</div>
     <div class="term-rows term-rows-card">
-      <TermRow v-for="b in ranked(appBackends)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
-        :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" :percent="cardPercent(b.name, bl)" />
+      <TermRow v-for="b in rankedBaseline(appBackends, bl)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+        :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" />
     </div>
   </div>
 </div>
@@ -399,8 +393,8 @@ function resolveMatrixCell(featureId, backendName) {
       <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} features</span>
     </div>
     <div class="term-rows term-rows-card">
-      <TermRow v-for="b in ranked(headlessBackends)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
-        :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" :percent="cardPercent(b.name, bl)" />
+      <TermRow v-for="b in rankedBaseline(headlessBackends, bl)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"
+        :selection="displayedSelections[b.name]?.selected" :ids="cardIds(b.name, bl)" :describe="describeFor(b.name)" :readout="baselineRow(b.name, bl).text || undefined" :fill="BASELINE_COLORS[bl]" />
     </div>
   </div>
 </div>

@@ -84,8 +84,8 @@ function featureLinks(rows: Row[]) {
 
     <p v-if="Number(current.jointConclusive)" class="comparison-lead">
       <strong>{{ current.appLabelB }}</strong> alone supports <strong>{{ onlyB }}</strong> features,
-      <strong>{{ current.appLabelA }}</strong> alone supports <strong>{{ onlyA }}</strong
-      >, and <strong>{{ bothSupport.length + neitherSupports.length }}</strong> match.
+      <strong>{{ current.appLabelA }}</strong> alone supports <strong>{{ onlyA }}</strong>, and
+      <strong>{{ bothSupport.length + neitherSupports.length }}</strong> match.
     </p>
     <div v-if="comparison.appSharedOs !== 'true'" class="comparison-unavailable">
       <p>The apps have no recorded measurements on a shared operating system.</p>
@@ -99,7 +99,8 @@ function featureLinks(rows: Row[]) {
     </div>
     <p v-else-if="!Number(current.jointConclusive)">The available measurements yielded zero comparable results.</p>
     <p class="comparison-count" data-comparison-count>
-      {{ current.jointConclusive }} of {{ current.bothDecided }} decided cells compared, {{ current.differ }} differ
+      Both apps gave a yes or no for {{ current.bothDecided }} features. We compared {{ current.jointConclusive }} under
+      matching conditions. The results differ for {{ current.differ }}.
     </p>
 
     <section v-if="differences.length" aria-labelledby="difference-heading" class="comparison-differences">
@@ -156,9 +157,7 @@ function featureLinks(rows: Row[]) {
               <a :href="'/terminals/' + side.slug">{{ side.label }}</a>
             </dt>
             <dd v-for="runId in side.configurationRuns" :key="runId ?? 'unrecorded'">
-              <template v-if="runId"
-                >Configuration recorded in run <code>{{ runId }}</code></template
-              >
+              <template v-if="runId">Configuration recorded in run <code>{{ runId }}</code></template>
               <template v-else>Some measurements have no recorded configuration</template>
             </dd>
           </template>
