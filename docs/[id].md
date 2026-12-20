@@ -23,7 +23,12 @@ onMounted(async () => {
   await nextTick()
   const anchor = decodeURIComponent(window.location.hash.slice(1))
   if (anchor === '') return
-  const mark = () => document.getElementById(anchor)?.classList.add('row-from-target')
+  const mark = () => {
+    const row = document.getElementById(anchor)
+    if (!row) return
+    row.classList.add('row-from-target')
+    row.querySelector('.from-term')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }
   mark()
   requestAnimationFrame(mark)
 })
