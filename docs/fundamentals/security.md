@@ -126,9 +126,11 @@ echo -e 'normal log line\n\e[1A\e[2K\e[1A\e[2Knormal log line' >> server.log
 
 ::: warning What to do
 
-Display untrusted log fields with control characters escaped. For example, show an escape byte as the four visible characters `\x1b`. Keep line breaks in user input visible too, so a message cannot impersonate another log entry.
+Escape control characters before displaying untrusted log fields. To inspect a file, run [`cat -v server.log`](https://man7.org/linux/man-pages/man1/cat.1.html). It shows an escape byte as `^[` but keeps tabs and line breaks. When writing logs, escape line breaks in user input too, so a message cannot impersonate another log entry.
 
-A filter that removes color codes can still let clipboard commands and hyperlinks through. [`less -R`](https://man7.org/linux/man-pages/man1/less.1.html) also passes OSC 8 hyperlinks. Use a viewer that escapes controls before sending text to the terminal.
+A `sed` filter for color codes can miss private modes such as `ESC [ ? 25 l` (hide the cursor). It also misses [OSC commands](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), including clipboard writes (OSC 52), hyperlinks (OSC 8) and title changes (OSC 0 and 2).
+
+[`less -R`](https://man7.org/linux/man-pages/man1/less.1.html) passes colors and OSC 8 hyperlinks through to the terminal. It can hide other control sequences from view, so the displayed text alone cannot tell you what the file contains.
 :::
 
 ## Title and Icon Attacks
