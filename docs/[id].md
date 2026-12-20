@@ -29,11 +29,15 @@ onMounted(async () => {
     row.classList.add('row-from-target')
     const cell = row.querySelector('.from-term')
     if (!cell) return
-    cell.scrollIntoView({ block: 'nearest', inline: 'center' })
-    // The feature column is sticky, so centring can leave the marked cell under it; shift the matrix until it clears.
+    row.scrollIntoView({ block: 'center', inline: 'nearest' })
+    // The feature column is sticky, so the marked cell can land under it; shift the matrix until the cell is in sight.
+    const box = cell.closest('.matrix-wrapper')
+    if (box === null) return
     const column = row.closest('table')?.querySelector('th:first-child')
     const under = column === null || column === undefined ? 0 : column.getBoundingClientRect().right - cell.getBoundingClientRect().left
-    if (under > 0) cell.closest('.matrix-wrapper')?.scrollBy({ left: -(under + 4) })
+    const past = cell.getBoundingClientRect().right - box.getBoundingClientRect().right
+    if (under > 0) box.scrollBy({ left: -(under + 4) })
+    else if (past > 0) box.scrollBy({ left: past + 4 })
   }
   mark()
   requestAnimationFrame(mark)
@@ -372,7 +376,7 @@ function resolveMatrixCell(featureId, backendName) {
 
 .category-page .matrix tbody tr:target > td:first-child,
 .category-page .matrix tbody tr.row-from-target > td:first-child {
-  background: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)), var(--vp-c-bg);
+  background: color-mix(in srgb, var(--vp-c-brand-1) 14%, var(--vp-c-bg));
 }
 
 @media (max-width: 640px) {
@@ -389,27 +393,34 @@ function resolveMatrixCell(featureId, backendName) {
 /* #45920: the row a bar's result opened, and the terminal it came from, stand out on the category page. */
 .matrix tbody tr:target > td,
 .matrix tbody tr.row-from-target > td {
-  background: rgba(16, 185, 129, 0.14);
-  transition: background 0.3s ease;
+  background: color-mix(in srgb, var(--vp-c-brand-1) 14%, var(--vp-c-bg));
 }
 
 .matrix tbody tr:target > td:first-child,
 .matrix tbody tr.row-from-target > td:first-child {
-  box-shadow: inset 2px 0 0 var(--vp-c-brand-1);
-}
-
-.matrix tbody tr:target > td:last-child,
-.matrix tbody tr.row-from-target > td:last-child {
-  box-shadow: inset -2px 0 0 var(--vp-c-brand-1);
-}
-
-.matrix th.from-term,
-.matrix td.from-term {
-  background: rgba(16, 185, 129, 0.08);
+  box-shadow: inset 3px 0 0 var(--vp-c-brand-1);
 }
 
 .matrix th.from-term {
-  box-shadow: inset 0 -2px 0 var(--vp-c-brand-1);
+  background: color-mix(in srgb, var(--vp-c-brand-1) 14%, var(--vp-c-bg));
+  box-shadow: inset 0 -3px 0 var(--vp-c-brand-1);
+}
+
+.matrix th.from-term a {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+.matrix tbody tr:target .result-evidence__trigger--yes,
+.matrix tbody tr.row-from-target .result-evidence__trigger--yes {
+  background: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)), var(--vp-c-bg);
+}
+
+.matrix tbody tr:target .result-evidence__trigger--no,
+.matrix tbody tr.row-from-target .result-evidence__trigger--no,
+.matrix tbody tr:target .result-evidence__trigger--error,
+.matrix tbody tr.row-from-target .result-evidence__trigger--error {
+  background: linear-gradient(rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.14)), var(--vp-c-bg);
 }
 
 .matrix th a {
