@@ -123,7 +123,6 @@ function termTooltip(r) {
   <span v-else-if="p.probeStatus === 'partial'" class="probe-badge probe-partial" title="Probe definition covers only part of this feature">partial</span>
   <span v-else-if="p.probeStatus === 'manual'" class="probe-badge probe-manual" title="Not automated — support data is from manual testing or documentation">manual</span>
   <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
-  <span v-else-if="p.probeStatus === 'undeclared'" class="probe-badge probe-undeclared" title="This probe's assertion type is not declared yet.">assertion type undeclared</span>
   <br><span v-html="p.probeMethod"></span>
   <p class="probe-note">Hover or tap any result below to see what was sent and observed.</p>
 </div>
@@ -341,11 +340,6 @@ function termTooltip(r) {
 .probe-unprobed {
   background: rgba(139, 92, 246, 0.15);
   color: #8b5cf6;
-}
-
-.probe-undeclared {
-  background: rgba(107, 114, 128, 0.15);
-  color: #6b7280;
 }
 
 .baseline-badge {
