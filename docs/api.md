@@ -6,7 +6,7 @@ outline: [2, 3]
 
 ## Current results
 
-**`GET /api/v3/data.json`** returns the current decided results. Composed contexts retain cells from original stored schema-4 runs.
+**`GET /api/v3/data.json`** returns published results grouped by setup. Each result links back to the run that measured it.
 
 [View current data](/api/v3/data.json) · [Frozen v1](/api/v1/data.json)
 
@@ -25,10 +25,10 @@ A context includes its physical `subject` (without a version), `catalogIds`, `fe
 
 Each `featureResults[featureId]` retains `origin: { runId, resultId }`, `measuredAt`, `suiteId` and `suiteRelation`. Resolve its original receipt as `context.sources[cell.origin.runId]`. Each source retains its own subject version, source revision, suite, run ID/hash, catalog IDs, counts, score, completion, trace receipt and verified run-document URL/hash. `versions` and `history` reference these original immutable run documents; they do not contain composed results.
 
-Each public attempt is flat: `runId`, optional recorded `startedAt` and `noOutputIds`. Private selection, outcome and error objects remain in the canonical private projection. A later attempt without output does not replace an earlier measured cell.
+Each public attempt is flat: `runId`, optional recorded `startedAt` and `noOutputIds`. The response omits private selection, outcome and error objects. A later attempt without output does not replace an earlier measured cell.
 
 Each feature cell also carries `sourceComparison: { state, reason }`, where `state` is `current`, `changed` or `unknown`.
-It compares recorded per-probe execution and catalogue-criterion identities with current source, independently of the original whole-suite label.
+It compares the probe code and test criterion used for the measurement with the versions used to build the site. The suite label alone cannot tell you whether that probe changed.
 Historical records missing execution facts remain unknown; their support verdicts are preserved.
 
 `runtimeComparison: { state, detail }` reports `match`, `differs` or `unknown` separately.
@@ -60,11 +60,7 @@ An absent current context cannot count as complete.
 
 ## No current results
 
-An all-history corpus is a valid migration state. The v3 response contains catalog metadata, `contextCount: 0`, `contexts: {}`, and an explicit message:
-
-> No current sealed runs; historical results remain available.
-
-It does not invent a current score or a completed cohort. Historical results remain readable through the frozen v1 endpoint.
+If there are only historical results, v3 returns the catalog, `contextCount: 0`, `contexts: {}` and a `message` explaining why. There is no current score. You can still read historical results through the [frozen v1 endpoint](/api/v1/data.json).
 
 ## Read a result
 
@@ -93,7 +89,7 @@ Each result's `presentation` says whether evidence is unreviewed, withdrawn or p
 
 Each run's evidence document keys its approved cells under `cells[featureId]` and retains the stored result plus original expected/observed assertions, raw reply and frame references. Text snapshots and screenshots retain their own hashes.
 
-Free-form execution reasons and captured diagnostics pass the existing presentation review boundary. A summary without that approval does not expose the private collector note or capture.
+The site publishes diagnostic text and captures only after review.
 
 Each contributing original source carries `trace`: the URL and the **public trace digest** (the SHA-256 of the served trace bytes) of its trace document, `/api/v3/traces/<run sha256>.json`. The document names the run's SHA-256, its recorded identity, and holds every decided result without a presentation decision, keyed by feature ID under `featureResults[featureId]`; a result we haven't decided is absent, so the public trace digest covers exactly what is served:
 
@@ -121,4 +117,4 @@ The frozen SVG badges remain at their released URLs, stay embeddable at `https:/
 ![Historical terminfo.dev result](https://terminfo.dev/api/v1/badges/ghostty.svg)
 ```
 
-Use v3 composed context status, score and completion for current comparisons. Historical records cannot discharge the fresh current-source qualification requirement.
+Use v3 composed context status, score and completion for current comparisons. Historical results alone cannot establish present support.

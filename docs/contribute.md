@@ -11,7 +11,7 @@ Help measure what your terminal does. A probe can establish a particular behavio
 npx terminfo.dev
 ```
 
-This shows the available commands. Run `npx terminfo.dev detect` to see the detected terminal. The current source's `test` command records one unreviewed run; `submit RAW --draft FILE` prepares an offline contribution draft. Neither command posts a result. These examples describe the corrected source. Check the installed CLI's `--version` and `--help`; published versions may differ until the reviewed CLI release.
+This shows the available commands. Run `npx terminfo.dev detect` to see the detected terminal. Check which commands your installed version supports with `--help` and record its `--version`. The examples use `test` to record a raw run and `submit RAW --draft FILE` to prepare a local draft. Neither command posts a result.
 
 `npx` comes with [Node.js](https://nodejs.org/en/download). A fresh terminal window keeps test output separate but does not by itself make that window a disposable test environment. Record whether tmux, Screen or a remote connection is involved.
 
@@ -50,9 +50,9 @@ For example, [Kitty's keyboard query](https://sw.kovidgoyal.net/kitty/keyboard-p
 
 ## Reading results
 
-We are correcting older probes and results that treated sequence consumption or a missing reply as a Supported result. Historical booleans without the necessary evidence remain unverified; a new label cannot reconstruct evidence that was never captured.
+A terminal that consumes a sequence silently may have ignored it. Without evidence of the effect, that observation cannot establish support.
 
-A result is one of three values: **Supported**, **Unsupported** or **Untestable**, shown with the specific assertion and evidence. **Untestable** names why this context cannot decide the feature. A result we haven't decided is left blank: no observation in the run could decide it yet, or the attempt broke or got data we cannot trust. A blank is not Unsupported, and it is not counted. The underlying record can carry a coverage note (`reason: "no-semantic-observable"`) naming a missing observable, for example an input event or a pixel color that a headless cell dump cannot expose. That raw field is retained, while the shown result follows the reviewed classification. [How to read a result](/how-it-works/how-to-read-a-result) lists each meaning. Documentation can describe an implementation, but is separate from a measured result. Older scorecards do not yet express all of these distinctions.
+A result is one of three values: **Supported**, **Unsupported** or **Untestable**, shown with the specific assertion and evidence. **Untestable** names why this context cannot decide the feature. A result we haven't decided is left blank: no observation in the run could decide it yet, or the attempt broke or got data we cannot trust. A blank is not Unsupported, and it is not counted. The underlying record can carry a coverage note (`reason: "no-semantic-observable"`) naming a missing observable, for example an input event or a pixel color that a headless cell dump cannot expose. That raw field is retained, while the shown result follows the reviewed classification. [How to read a result](/how-it-works/how-to-read-a-result) lists each meaning. Documentation can describe an implementation, but is separate from a measured result.
 
 Suite completeness and support are different. A complete suite has a recorded outcome for every scheduled probe, including those left blank; it does not mean every test established a result. Support asks which measured behaviors worked. An older submission with fewer probes contributes useful history without making its missing features failures. Our target is trustworthy measurements of the stated scope, rather than 100% support from every terminal.
 
@@ -72,7 +72,7 @@ Capture only the test window and check that attachments contain no private text.
 
 Controlled runs and community submissions should use the same versioned probe definitions. Older published CLI packages lag the source suite, so record the version and measured scope rather than assuming the counts match. The community census is not a separate standard of terminal support. Submission alone does not verify a result.
 
-**Reports from the old 111-probe suite need fresh measurements.** We retain those reports as history, but their booleans cannot establish current support. We will rerun accessible terminals ourselves and link the verified results, naming any version or configuration differences. Where we need a contributor's setup, we will provide an exact version and command after the corrected CLI has been verified and released. Keep the original report linked to the new results; missing features are not failures.
+Reports from the 111-probe suite are historical. If you repeat a test, link the original report and describe any changes to your version or configuration.
 
 The audit trail should let a reader follow a result to its source submission or controlled run, exact terminal or engine identity, probe revision, measurement time, raw replies or image, and any reviewed correction. Captured originals must be retained; corrections explain their scope, reason, sources and reviewer. Missing historical evidence cannot be recovered from a boolean. A page rebuild is not a new measurement.
 

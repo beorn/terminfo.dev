@@ -112,7 +112,7 @@ Probe: "SGR bold"
 
 ## App Terminal Overlap
 
-Kitty and Ghostty have headless parser results too, but neither has a sealed current run, so neither appears on this site yet: a terminal is listed here only once it has a current, sealed measurement. Alacritty and WezTerm have headless results here only; these do not establish app rendering. The linked result page's badge names the measured mode.
+A terminal can have separate results for its parser and its desktop app. Check the badge on the result page to see which one the probe tested.
 
 The two test types answer different questions:
 

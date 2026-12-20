@@ -6,7 +6,7 @@ If you build an app that runs in a terminal — a CLI tool, a text editor, a das
 
 Terminal features vary by version, configuration and environment. A protocol may be documented, recognized by a parser, or fully usable in an application; those are different claims.
 
-**terminfo.dev is a terminal feature compatibility database.** Its current audit is adding a traceable connection between probe results, recorded evidence and reviewed corrections. The [measurement guide](/contribute#what-a-probe-can-establish) explains what each method can establish and where it stops.
+**terminfo.dev is a terminal feature compatibility database.** Use it to check what a probe observed in a particular version and setup. The [measurement guide](/contribute#what-a-probe-can-establish) explains what each method can establish and where it stops.
 
 ## Why not terminfo?
 
@@ -22,17 +22,15 @@ terminfo.dev asks a complementary question: what did a specific test observe in 
 
 **[Multiplexers](/multiplexers)** run between an application and an outer terminal. Results depend on that whole path, including versions, configuration and passthrough settings. A failure through tmux or Screen is not automatically a failure of the outer terminal.
 
-Controlled runs and community submissions are ways to collect these measurements. They should use the same versioned probe definitions. Older published CLI packages lag the source suite, so their coverage must be identified separately. A community submission needs identity, scope and evidence tests before it can support a published claim.
+Controlled runs and community submissions are ways to collect these measurements. They should use the same versioned probe definitions. Record the CLI version and the features it tested. A community submission needs evidence of what ran, where it ran and what it observed.
 
 ## Evidence and Corrections
 
-The site is being audited for probes that overstate what they establish. In particular, a sequence being consumed is not proof of its effect, and no reply is not sufficient evidence of unsupported behavior. Older results without retained evidence cannot be retrospectively treated as verified.
+A terminal can consume a sequence without acting on it. A missing reply alone cannot establish that a feature is unsupported. Without the original evidence, a result cannot be verified.
 
 A useful result states the measured outcome, method, terminal or engine identity, probe revision and measurement time. Reviewed corrections must retain the original evidence and explain what changed and why. The [contribution guide](/contribute#reading-results) explains the result vocabulary and how to submit a reproduction or screenshot.
 
-Our target is complete, trustworthy measurements of the stated scope. Terminals and headless engines make different feature choices; a universal 100% support score is not the goal. Every measured feature gets one result: Supported, Unsupported or Untestable. A result we haven't decided is left blank, and a blank is not counted either way.
-
-See the [roadmap](/roadmap) for what this measurement repair covers and what remains for later work.
+A test can show Supported, Unsupported or Untestable. A blank means the available evidence did not decide the result. See [How to read a result](/how-it-works/how-to-read-a-result) for examples.
 
 ## Feature Categories
 
@@ -76,23 +74,9 @@ Features are tagged by their defining standard (13 standards). Each standard pag
 - **Specific versions, not all versions.** Probe results are from particular versions of each terminal and backend. Older or newer versions may differ. Check the terminal page and result context for the measured version.
 - **Programs inside a terminal are a different target.** A terminal emulator provides the surface that ordinary terminal applications consume. Identify which layer a reproduction actually tests.
 - **Visual claims need visual evidence.** Controlled screenshots, pixel tests or recordings can be automated, but protocol replies alone cannot establish glyph appearance, image placement or cursor blink timing.
-- **Platform coverage is incomplete.** Current reviewed app results cover Kitty on Linux. Older macOS records remain historical; the corrected suite has not established app behavior on macOS or Windows. Headless engine results are separate from desktop-app measurements.
+- **Check the platform.** Each app result applies to the OS and version shown with it. A headless engine test cannot establish how the desktop app behaves.
 - **Headless evidence varies.** A cell-state assertion can prove an engine effect; a declared feature or consumed sequence cannot. Neither establishes rendering in the desktop application.
 - **Multiplexer results cover the whole session.** The multiplexer can handle a request itself or pass it to the outer terminal.
-
-## Changelog
-
-For current release notes, see the [changelog](/changelog). The entries below describe March 2026 and do not describe current reviewed coverage.
-
-### March 2026 (historical)
-
-- **90+ new features** added across all categories — from 62 to 153 features tracked
-- New categories: **Editing** (ICH/DCH/IL/DL), **Character Sets** (DEC Special Graphics), **Device Status** (DA1/DSR)
-- **Descriptive URL slugs** with standard numbers (e.g., `/sgr/4-4-dotted-underline`)
-- **xterm.js underline variants** now reported accurately (reading internal extended attributes)
-- **Standard specification links** on all tag pages (ECMA-48, VT100, VT510, xterm ctlseqs, Kitty)
-- **Clickable support cells** throughout the site — every checkmark links to the feature detail page
-- Updated tag descriptions with precise technical details
 
 ## Acknowledgments
 

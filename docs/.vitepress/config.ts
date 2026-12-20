@@ -327,6 +327,9 @@ export default async () => {
     // Internal AI reviews, design notes, and drafts must never publish as pages on
     // this public site. Keep this in sync with scripts/check-private-leak.ts.
     srcExclude: [
+      "roadmap.md",
+      "changelog.md",
+      "collect-selected-probes.md",
       "reviews/**",
       "**/reviews/**",
       "internal/**",
@@ -702,7 +705,6 @@ export default async () => {
           text: "About",
           items: [
             { text: "About Terminfo.dev", link: "/about" },
-            { text: "Changelog", link: "/changelog" },
             { text: "API", link: "/api" },
             { text: "Glossary", link: "/glossary" },
           ],

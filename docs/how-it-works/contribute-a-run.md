@@ -11,11 +11,11 @@ next: false
 
 # Contribute a run
 
-We run the probes ourselves on everything our lab can hold ([How we measure](/how-it-works/how-we-measure)). If your terminal, OS or setup has no current result on the [home page](/), or you use tmux, GNU Screen, a remote session or a non-default configuration, you can run the probes and send us the result.
+We run the probes ourselves on everything our lab can hold ([How we measure](/how-it-works/how-we-measure)). If your terminal, OS or setup has no published result on the [home page](/), or you use tmux, GNU Screen, a remote session or a non-default configuration, you can run the probes and send us the result.
 
 ## Run the probes
 
-You need Node.js. `[confirm: these commands need the next CLI release; check what npx terminfo.dev --version prints before this page goes live]`
+You need Node.js. Check `npx terminfo.dev --help` first. The example requires a version with `test --output` and `submit --draft`.
 
 ```bash
 npx terminfo.dev --version                              # record the CLI version
@@ -24,7 +24,7 @@ npx terminfo.dev test --output /tmp/terminfo-run.json   # one raw run, saved to 
 npx terminfo.dev submit /tmp/terminfo-run.json --draft /tmp/terminfo-draft.md
 ```
 
-`test` sends the probes to your terminal and records the replies. In an ordinary terminal it skips probes that would change terminal state. The site leaves each skipped test's result blank, as not yet decided, and the raw run retains the collector's original fields. Leave your terminal's permissions as they are; clipboard access stays off.
+`test` sends the probes to your terminal and records the replies. In an ordinary terminal it skips probes that would change terminal state. Skipped tests appear blank. The raw file keeps the original fields. Leave your terminal's permissions as they are; clipboard access stays off.
 
 `submit --draft` writes two files and posts nothing: the draft issue at the path you gave, and next to it an exact copy of the raw run named `<sha256>.json`.
 
@@ -48,4 +48,4 @@ We publish a contributed run only with that line. Add to the issue:
 3. **Evidence.** Each probe result is determined from its evidence, with the same rules as a lab run. A screenshot claim needs the original image.
 4. **Probe result.** Each probe result comes from the same-run checks recorded in your raw file; no reviewer changes it. Your raw file stays unchanged; the result page links to it.
 
-The run then becomes that setup's current result, with its run ID and measurement time; older runs stay in the API as history. You are credited on the terminal's page. `[confirm: the form of the credit — name, handle or issue link — and the review time we promise, including how a declined run is answered]`
+If your run is published, the result shows its run ID and measurement time. Earlier runs remain available through the API as history.

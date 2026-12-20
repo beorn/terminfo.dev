@@ -53,8 +53,8 @@ The home page shows the site's selected configuration. Where available, open **T
 
 - Terminal apps not yet set up in the lab. The [home page](/) shows which have a current result; older runs stay in the API as history.
 - Remote sessions, fonts and settings outside the recorded configurations.
-- Resuming a program after a restart (OSC 7577). Deciding it needs a restart harness that ends a real session and relaunches the program, and a way to read the terminal's own resume record back; the lab has neither, so the resume and verification checks are deferred rather than measured.
-- Whether the OSC 7577 token is new for each pane and each terminal start. Deciding it means comparing the tokens of two panes, and of two launches, without keeping either; the lab has not set that comparison up, so this check is deferred too. The token row measures only that a token is present and well formed.
-- Program status a terminal keeps (OSC 7501). The record is the terminal's own, so reading it needs that terminal's reader on an adopter, and the visible status needs a screenshot on an adopter; neither exists yet, so those checks are deferred.
+- Resuming a program after a restart (OSC 7577). To verify this, a test must end a session, relaunch the program and read the terminal's resume record. The lab does not run that test.
+- Whether the OSC 7577 token changes between panes or launches. The probe checks only that a token is present and well formed.
+- Program status (OSC 7501). Checking a stored status requires a way to read the terminal's own record. Checking the visible status requires a screenshot of the terminal controls. The lab measures neither.
 
 For those, see [Contribute a run](/how-it-works/contribute-a-run).
