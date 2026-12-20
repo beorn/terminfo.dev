@@ -77,9 +77,6 @@ export default {
         return (order[a.result] ?? 3) - (order[b.result] ?? 3)
       })
 
-      // Subjects with a decided result for this feature; undecided refuses, App only is in no count (#38772).
-      const { yesCount, totalCount, noResultCount } = featurePageCounts(backendResults, f.id)
-
       // Build tags with labels for display
       const tags = (meta?.tags ?? []).map((t: string) => ({
         id: t,
@@ -148,9 +145,7 @@ export default {
           sequence: meta?.sequence ?? "",
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),
-          yesCount: String(yesCount),
-          totalCount: String(totalCount),
-          noResultCount: String(noResultCount),
+          summary: featurePageCounts(backendResults, f.id),
           analysis: linkifyContentExcluding(a?.analysis ?? "", selfHrefs),
           analysisDate: a?.date ?? "",
           analysisChanges: a?.changes ?? "",

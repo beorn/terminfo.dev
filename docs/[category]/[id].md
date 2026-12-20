@@ -135,10 +135,7 @@ function termTooltip(r) {
   <div class="analysis-body" v-html="p.analysis"></div>
   <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
 </div>
-<p v-else-if="Number(p.totalCount) > 0" class="feature-score">
-  Supported by <strong>{{ p.yesCount }}</strong> of <strong>{{ p.totalCount }}</strong> with a result<span v-if="Number(p.noResultCount) > 0" class="feature-score-pending">; {{ p.noResultCount }} not run yet</span>
-</p>
-<p v-else class="feature-score">No results yet for this feature.</p>
+<p v-else class="feature-score">{{ p.summary }}</p>
 
 <nav v-if="appVerdictGroups.length > 0" class="feature-verdict-summary" aria-label="Terminal application verdict summary">
   <a
@@ -345,11 +342,6 @@ function termTooltip(r) {
 .feature-score {
   font-size: 1.1em;
   margin: 1em 0;
-}
-
-.feature-score-pending {
-  font-size: 0.88em;
-  color: var(--vp-c-text-2);
 }
 
 .support-table {

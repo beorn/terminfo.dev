@@ -34,6 +34,7 @@ import {
 import {
   APP_ONLY,
   DIFFERS_BY_CONTEXT,
+  featurePageCounts,
   isPublishedStatus,
   standInGrade,
   type JoinedApp,
@@ -743,65 +744,13 @@ function generateFeatureAnalysis(
   allStats: Map<string, TerminalStats>,
   baselines: Record<string, BaselineMeta>,
 ): AnalysisEntry {
-  const parts: string[] = []
-
-  // Count support across terminals that have a decided/published result for this feature,
-  // matching docs/[category]/[id].paths.ts so the Analysis box and feature heading never disagree (#38269).
-  let supported = 0
-  let unsupported = 0
-  let total = 0
-  let noResult = 0
-  let appSupported = 0
-  let appTotal = 0
-  const unsupportedNames: string[] = []
-  const supportedNonAppNames: string[] = []
-
-  for (const stats of allStats.values()) {
-    if (!(featureId in stats.results)) continue
-    const status = stats.results[featureId]
-    if (!status || !isPublishedStatus(status)) {
-      noResult++
-      continue
-    }
-    total++
-    if (stats.type === "term") appTotal++
-    if (status === "supported") {
-      supported++
-      if (stats.type === "term") appSupported++
-      else supportedNonAppNames.push(stats.name)
-    }
-    if (status === "unsupported") {
-      unsupported++
-      unsupportedNames.push(stats.name)
-    }
-  }
-  if (total === 0) {
-    return {
-      analysis: "<p>Analysis awaiting verified measurements for this feature. No stored current result covers it.</p>",
-      date: "",
-      changes: null,
-    }
-  }
-
-  // Support summary (#37341 D2 + #37631 + #38269 Round 2: plain wording, no "21 of 21 (2 without a result)" contradiction)
-  const pendingSuffix = noResult > 0 ? `; ${noResult} not run yet` : ""
-  if (supported === total) {
-    parts.push(`Supported by <strong>all ${total}</strong> with a result${pendingSuffix}`)
-  } else if (supported === 0) {
-    parts.push(`Not supported by any of the <strong>${total}</strong> with a result${pendingSuffix}`)
-  } else if (appTotal > 0 && appSupported === 0 && supportedNonAppNames.length > 0) {
-    const label = supportedNonAppNames.length === 1 ? "headless backend" : "headless backends"
-    parts.push(
-      `Not supported by any of the <strong>${appTotal}</strong> terminal apps (supported by <strong>${supported}</strong> ${label}: ${supportedNonAppNames.join(", ")})${pendingSuffix}`,
-    )
-  } else {
-    parts.push(`Supported by <strong>${supported}</strong> of <strong>${total}</strong> with a result${pendingSuffix}`)
-  }
-
-  // Who doesn't support it
-  if (unsupportedNames.length > 0 && unsupportedNames.length <= 5) {
-    parts.push(`Not supported: ${unsupportedNames.join(", ")}`)
-  }
+  // Include subjects whose older catalogue lacks this feature, just as the page does.
+  const rows = [...allStats.values()].map(({ name, type, results }) => {
+    const status = results[featureId]
+    const result = status && (status === APP_ONLY || isPublishedStatus(status)) ? status : "unknown"
+    return { name, type, result }
+  })
+  const parts = [featurePageCounts(rows, featureId)]
 
   // Baseline context
   if (feature.baseline) {

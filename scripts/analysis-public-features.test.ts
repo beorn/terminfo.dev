@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest"
 import { loadFeatures } from "@terminfo/catalog"
 import { isEnvironmentGroup } from "@terminfo/probe-defs"
 import { generateAnalysis } from "./generate-analysis.ts"
+import { featurePageCounts } from "../docs/data/app-cells.ts"
 
 // One reviewed context over the REAL catalogue stands in for the stored corpus: every graded id Supported, the
 // nine environment positions recorded as stored (ungraded), so the analysis runs its own code on every id.
@@ -83,6 +84,9 @@ describe("the generated analysis covers the public catalogue only", () => {
     const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
     const analysis = await generateAnalysis()
     warning.mockRestore()
+    expect(analysis["reset/backend-reset-method"]?.analysis).toContain(
+      "1 supported · 0 not supported · 0 without a result",
+    )
     expect(warnings.filter((line) => !/^Warning: Terminal .+ has no stored current runs$/.test(line))).toEqual([])
     const hiddenKeys = catalogIds
       .filter((id) => isEnvironmentGroup(id))
@@ -104,5 +108,31 @@ describe("the generated analysis covers the public catalogue only", () => {
         )
         .toEqual([])
     }
+  })
+})
+
+describe("the feature summary counts only the displayed apps and headless backends", () => {
+  it("keeps untestable and missing rows out of failures and skips excluded and multiplexer rows", () => {
+    const rows = [
+      { name: "Ghostty", type: "term", result: "supported" },
+      { name: "iTerm2", type: "term", result: "unsupported" },
+      { name: "Terminal", type: "term", result: "untestable" },
+      { name: "Kitty", type: "term", result: "unknown" },
+      { name: "vterm", type: "lib", result: "supported" },
+      { name: "libvterm", type: "lib", result: "app-only" },
+      { name: "tmux", type: "mux", result: "supported" },
+    ]
+    expect(featurePageCounts(rows, "fixture")).toBe("2 supported · 1 not supported · 2 without a result")
+  })
+
+  it("reports no failures when every app is untestable", () => {
+    const rows = Array.from({ length: 19 }, (_, i) => ({ name: String(i), type: "term", result: "untestable" }))
+    expect(featurePageCounts(rows, "fixture")).toBe("0 supported · 0 not supported · 19 without a result")
+  })
+
+  it("still refuses an undecided status from the page loader", () => {
+    expect(() => featurePageCounts([{ name: "Kitty", type: "term", result: "probe-invalid" }], "fixture")).toThrow(
+      "Kitty: fixture reached the feature page with undecided result",
+    )
   })
 })
