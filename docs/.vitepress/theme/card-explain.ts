@@ -152,6 +152,14 @@ const RESTORES: readonly (readonly [RegExp, RegExp])[] = [
   [/^ESC \[ s$/, /^ESC \[ u$/],
   [/^ESC 7$/, /^ESC 8$/],
 ]
+/**
+ * A 1049 row is read after the whole round trip, so its mark and frame stand on the last leave, not on the
+ * entry that starts it (#45920).
+ */
+const ALT_SCREEN_1049_LEAVE: Readonly<Record<string, RegExp>> = {
+  "modes.alt-screen.enter": /^ESC \[ \?1049 l(?: ×\d+)?$/,
+  "modes.alt-screen.exit": /^ESC \[ \?1049 l(?: ×\d+)?$/,
+}
 /** Steps that send nothing, where the result was seen: they stand on the card and carry its mark. */
 const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> = {
   "extensions.reflow": { after: /./, words: "Change the window's width" },
@@ -173,6 +181,17 @@ function markWhereSeen(steps: readonly CardStepRow[], featureId: string): CardSt
     const drawn = steps[after + 1]?.words === "Print text" ? 1 : 0
     rows.splice(after + 1 + drawn, 0, { num: 0, code: "", underTest: true, words: action.words, result: result! })
     return rows.map((step, index) => ({ ...step, num: index + 1 }))
+  }
+  const leave = ALT_SCREEN_1049_LEAVE[featureId]
+  if (leave !== undefined) {
+    const to = steps.findLastIndex((step) => step.note === undefined && leave.test(step.code))
+    if (to < 0 || to === at) return [...steps]
+    return steps.map((step, index) => {
+      if (index === at) return unmarked
+      if (index !== to) return step
+      const { setup: _setup, ...row } = step
+      return { ...row, underTest: true, result: result! }
+    })
   }
   const restore = RESTORES.find(([save]) => save.test(steps[at]!.code))?.[1]
   const to = restore ? steps.findIndex((step, index) => index > at && restore.test(step.code)) : -1

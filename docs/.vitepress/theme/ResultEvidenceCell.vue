@@ -377,6 +377,10 @@ const whoDetails = computed(() => [
 const hasFrame = computed(() => {
   const { verdict } = cardModel.value
   if (!card.value.expected || !card.value.actual || !verdict) return false
+  // #45920: a passing 1049 entry is read after the round trip that also leaves the alternate screen, so its
+  // only crop is of the restored primary screen — the picture the exit card already carries. The full shot
+  // stays in Technical details; there is no frame to put beside the entering step.
+  if (props.featureId === "modes.alt-screen.enter" && currentResult.value?.status === "supported") return false
   return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
 })
 const judgedStep = computed(() => {

@@ -2021,6 +2021,49 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(mode.expected?.words).toBe("The terminal answers that mode 7 is on")
       expect(mode.expected?.words).not.toBe(mode.received?.words)
     })
+
+    it("a 1049 row is marked on the last restore, where the run reads the effect (#45920)", () => {
+      const declared: Readonly<Record<string, string>> = {
+        "modes.alt-screen.enter": "ESC [ ? 1049 h",
+        "modes.alt-screen.exit": "ESC [ ? 1049 l",
+      }
+      for (const [featureId, declaredSequence] of Object.entries(declared)) {
+        const card = buildCardModel({
+          status: "supported",
+          featureId,
+          featureName: featureId,
+          assertionType: "screenshot",
+          declaredSequence,
+          captures: {
+            observed: { url: `/api/v3/captures/${"c".repeat(64)}.png`, sha256: "c".repeat(64), width: 100, height: 24 },
+          },
+          hasExpectedPicture: true,
+          exchange: {
+            events: [
+              {
+                kind: "write",
+                sequence: "\x1b[?1049l\x1b[0m\x1b[2J\x1b[HPRIMARY\x1b[?1049h\x1b[0m\x1b[2J\x1b[HALTONLY",
+              },
+              { kind: "write", sequence: "\x1b[3;1H" },
+              { kind: "write", sequence: "\x1b[?1049l" },
+            ],
+            assertions: [
+              {
+                kind: "positive",
+                expected: `${featureId}: the primary marker is restored after "\u001b[?1049l"`,
+                observed: "",
+              },
+            ],
+          },
+        })
+        const marked = card.steps.filter((step) => step.underTest && step.result !== undefined)
+        expect(marked).toHaveLength(1)
+        expect(marked[0]).toEqual(expect.objectContaining({ code: "ESC [ ?1049 l", result: "pass" }))
+        const leaves = card.steps.flatMap((step, index) => (step.code === "ESC [ ?1049 l" ? [index] : []))
+        expect(leaves.length).toBeGreaterThan(1)
+        expect(card.steps.indexOf(marked[0]!)).toBe(leaves.at(-1))
+      }
+    })
   })
 })
 
