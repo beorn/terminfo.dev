@@ -54,6 +54,8 @@ export interface MatrixFeatureRow {
 export interface MatrixBackendColumn {
   readonly name: string
   readonly label: string
+  /** The terminal's address segment, marking the column a bar came from (#45920). */
+  readonly slug?: string
 }
 
 export interface MatrixCategoryGroup {
@@ -128,6 +130,8 @@ interface MatrixRenderOptions {
   readonly includeAnchors?: boolean
   readonly tooltipAttr?: "title" | "data-tooltip"
   readonly linkClass?: string
+  /** The terminal a bar came from: its column is marked, so the page can show where the click started (#45920). */
+  readonly fromTerm?: string
 }
 
 function renderFeatureRowHtml(feature: MatrixFeatureRow, opts: MatrixRenderOptions): string {
@@ -142,14 +146,16 @@ function renderFeatureRowHtml(feature: MatrixFeatureRow, opts: MatrixRenderOptio
     const version = opts.selectionFor(backend.name)
     const cell = publicResultFor(version, feature.id) as MatrixCellValue | undefined
     cells.push(
-      `<td>${renderMatrixCellHtml({
-        featureId: feature.id,
-        featureName: feature.name,
-        backendName: backend.name,
-        subjectName: backend.label,
-        version,
-        cell,
-      })}</td>`,
+      `<td${opts.fromTerm !== undefined && backend.slug === opts.fromTerm ? ' class="from-term"' : ""}>${renderMatrixCellHtml(
+        {
+          featureId: feature.id,
+          featureName: feature.name,
+          backendName: backend.name,
+          subjectName: backend.label,
+          version,
+          cell,
+        },
+      )}</td>`,
     )
   }
 

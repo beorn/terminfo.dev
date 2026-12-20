@@ -10,8 +10,24 @@ import { useData } from 'vitepress'
 import { data } from './data/probes.data'
 import { platformIcon } from './.vitepress/theme/platform-icons.ts'
 import { renderFlatMatrixBodyHtml } from './.vitepress/theme/matrix-cells.ts'
+import { nextTick, onMounted, ref } from 'vue'
 const { params } = useData()
 const p = params.value
+
+// #45920: a bar's result opens this page at its row, naming the terminal it came from; that column is marked, so the
+// page shows where the click started. Read on the client: the built page carries no terminal.
+const fromTerm = ref('')
+onMounted(async () => {
+  fromTerm.value = new URLSearchParams(window.location.search).get('from') ?? ''
+  if (fromTerm.value === '') return
+  await nextTick()
+  const anchor = decodeURIComponent(window.location.hash.slice(1))
+  if (anchor === '') return
+  const mark = () => document.getElementById(anchor)?.classList.add('row-from-target')
+  mark()
+  requestAnimationFrame(mark)
+})
+const fromHere = (b) => fromTerm.value !== '' && b.slug === fromTerm.value
 
 const features = JSON.parse(p.features)
 const backends = JSON.parse(p.backends)
@@ -72,12 +88,16 @@ const renderAppMatrixBody = () =>
     features: matrixFeatureRows,
     backends: appBackends,
     selectionFor,
+    includeAnchors: true,
+    ...(fromTerm.value === '' ? {} : { fromTerm: fromTerm.value }),
   })
 const renderHeadlessMatrixBody = () =>
   renderFlatMatrixBodyHtml({
     features: matrixFeatureRows,
     backends: headlessBackends,
     selectionFor,
+    includeAnchors: appBackends.length === 0,
+    ...(fromTerm.value === '' ? {} : { fromTerm: fromTerm.value }),
   })
 function resolveMatrixCell(featureId, backendName) {
   const feature = featureById.get(featureId)
@@ -139,13 +159,13 @@ function resolveMatrixCell(featureId, backendName) {
   <thead>
     <tr>
       <th class="feature-col">Feature</th>
-      <th v-for="b in appBackends" :key="b.name" :title="termTooltip(b)">
+      <th v-for="b in appBackends" :key="b.name" :title="termTooltip(b)" :class="{ 'from-term': fromHere(b) }">
         <a :href="'/terminals/' + b.slug">{{ b.label }}</a>
         <span class="th-platforms" v-html="platformIcons(b)"></span>
       </th>
     </tr>
   </thead>
-  <MatrixBody :id="'cat-' + p.id + '-app'" :render-html="renderAppMatrixBody" />
+  <MatrixBody :id="'cat-' + p.id + '-app'" :render-html="renderAppMatrixBody" :dynamic="fromTerm !== ''" />
 </table>
 </div>
 </DelegatedMatrix>
@@ -163,12 +183,12 @@ function resolveMatrixCell(featureId, backendName) {
   <thead>
     <tr>
       <th class="feature-col">Feature</th>
-      <th v-for="b in headlessBackends" :key="b.name" :title="termTooltip(b)">
+      <th v-for="b in headlessBackends" :key="b.name" :title="termTooltip(b)" :class="{ 'from-term': fromHere(b) }">
         <a :href="'/terminals/' + b.slug">{{ b.label }}</a>
       </th>
     </tr>
   </thead>
-  <MatrixBody :id="'cat-' + p.id + '-headless'" :render-html="renderHeadlessMatrixBody" />
+  <MatrixBody :id="'cat-' + p.id + '-headless'" :render-html="renderHeadlessMatrixBody" :dynamic="fromTerm !== ''" />
 </table>
 </div>
 </DelegatedMatrix>
@@ -323,6 +343,32 @@ function resolveMatrixCell(featureId, backendName) {
   background: var(--vp-c-bg-soft);
   font-weight: 600;
   font-size: 0.9em;
+}
+
+/* #45920: the row a bar's result opened, and the terminal it came from, stand out on the category page. */
+.matrix tbody tr:target > td,
+.matrix tbody tr.row-from-target > td {
+  background: rgba(16, 185, 129, 0.14);
+  transition: background 0.3s ease;
+}
+
+.matrix tbody tr:target > td:first-child,
+.matrix tbody tr.row-from-target > td:first-child {
+  box-shadow: inset 2px 0 0 var(--vp-c-brand-1);
+}
+
+.matrix tbody tr:target > td:last-child,
+.matrix tbody tr.row-from-target > td:last-child {
+  box-shadow: inset -2px 0 0 var(--vp-c-brand-1);
+}
+
+.matrix th.from-term,
+.matrix td.from-term {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.matrix th.from-term {
+  box-shadow: inset 0 -2px 0 var(--vp-c-brand-1);
 }
 
 .matrix th a {

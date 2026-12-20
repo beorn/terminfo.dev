@@ -44,6 +44,8 @@ const props = defineProps<{
   fill?: string
   /** The terminal's page, linked at the foot of the popover. */
   href?: string
+  /** The terminal whose bar this is; its results open the feature's category page at the row, with its column marked (#45920). */
+  termSlug?: string
 }>()
 
 /** The terminal and the system it was measured on; the label carries the platform only where no run names one. */
@@ -98,12 +100,23 @@ const detailMaxHeight = ref<number>()
 /** The hovered row the pane sits beside, kept so a pane that grows (evidence loading) is placed again. */
 let detailRow: HTMLElement | null = null
 const current = computed(() => RESULT_CATEGORIES.find((category) => category.id === tab.value) ?? RESULT_CATEGORIES[0]!)
+/** The terminal a result row starts from, from the page it opens or the terminal page's own address (#45920). */
+const fromSlug = computed(() => props.termSlug ?? /\/terminals\/([^/?#]+)/u.exec(props.href ?? "")?.[1])
 const items = computed(() =>
   open.value
     ? props.ids[tab.value]
         .map((featureId) => {
           const item = props.describe(featureId, tab.value)
           const anchor = featureAnchorId(item.id)
+          // A bar's result opens the feature's category page at that row, naming the terminal it came from, so the
+          // same page compares every terminal there and Back returns (#45920).
+          if (fromSlug.value !== undefined) {
+            const category = item.id.split(".")[0] ?? tab.value
+            return {
+              ...item,
+              href: `/${encodeURIComponent(category)}?from=${encodeURIComponent(fromSlug.value)}#${anchor}`,
+            }
+          }
           const onPage = typeof document !== "undefined" && Boolean(document.getElementById(anchor))
           return onPage ? { ...item, href: `#${anchor}` } : item
         })
@@ -403,6 +416,8 @@ function onHoverItem(item: ResultItem, rowEl: HTMLElement | null) {
 }
 
 function onSelectItem(item: ResultItem, event: MouseEvent) {
+  // Where the row carries its own category-page link, the browser follows it: no same-page scroll, so Back returns.
+  if (fromSlug.value !== undefined) return
   const anchor = featureAnchorId(item.id)
   const target = document.getElementById(anchor)
   if (!target) return
