@@ -669,14 +669,28 @@ export default async () => {
                 if (!field) words.push("name:" + text, "sequence:" + text)
                 return words
               },
-              // ESC [ N B and ESC [ N b differ.
-              processTerm: (term) => (term.startsWith("sequence:") ? term : term.toLowerCase()),
+              // Both indexing and querying use these aliases. Keep the literal
+              // sequence too: CSI and ESC [ can label different tests of one code.
+              processTerm: (term) => {
+                if (term.startsWith("sequence:")) {
+                  const code = term
+                    .slice(9)
+                    .replace(/\s/g, "")
+                    .replace(/^(?:CSI|(?:ESC|\\e|\\x1b|\x1b)\[)/i, "")
+                  return code ? [term, "code:" + code] : [term]
+                }
+                const lower = term.toLowerCase()
+                if (!lower.startsWith("name:")) return lower
+                const compact = lower.replace(/[\s-]/g, "")
+                const short = compact.split("(")[0]
+                return short === compact ? [compact] : [compact, short]
+              },
             },
             searchOptions: {
-              // The search box clips long sequences at 64 characters. Allow a
-              // sequence prefix once the user has entered more than one word.
+              // The search box clips long sequences at 64 characters. Match
+              // prefixes of compact codes, keeping the final letter case-sensitive.
               boostTerm: (term) => (term.includes(":") ? 50 : 1),
-              prefix: (term) => !term.includes(":") || (term.startsWith("sequence:") && term.includes(" ")),
+              prefix: (term) => !term.includes(":") || (term.startsWith("code:") && term.length >= 7),
               fuzzy: (term) => (term.includes(":") ? false : 0.2),
             },
           },
