@@ -19,6 +19,7 @@ import { blankResultSentence } from "../../data/result-categories.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
+  expectedCaptureFor,
   expectedVisualSpecimen,
   type CardModel,
   cardStepCode,
@@ -243,9 +244,6 @@ const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId))
 const expectedIllustration = computed(() =>
   props.featureId === "charsets.utf8" ? withBase("/illustrations/utf8-cells.svg") : undefined,
 )
-const hasExpectedPicture = computed(() =>
-  Boolean(captures.value?.expected || expectedVisual.value || expectedIllustration.value),
-)
 const hasObservedPicture = computed(() => Boolean(captures.value?.observed || captures.value?.textCells))
 const showShots = computed(
   () =>
@@ -255,11 +253,6 @@ const showShots = computed(
     !derived.value &&
     (hasObservedPicture.value || Boolean(expectedIllustration.value)),
 )
-const pairPictures = computed(() => ({
-  expected: showShots.value && hasExpectedPicture.value,
-  received: showShots.value && hasObservedPicture.value,
-}))
-const pairHasPicture = computed(() => pairPictures.value.expected || pairPictures.value.received)
 
 const expectedSentence = computed(() =>
   plainExpectedSentence({
@@ -301,8 +294,7 @@ const cardModel = computed(() => {
     exchange: cellTrace.value?.cell,
     parserState: cellTrace.value?.cell.parserState,
     captures: captures.value,
-    hasExpectedPicture: hasExpectedPicture.value,
-    hasPicture: pairHasPicture.value,
+    hasPicture: showShots.value,
     joinedFrom: joined.value?.from,
   })
 })
@@ -311,8 +303,13 @@ const cardModel = computed(() => {
  * A captured expected frame that only repaints the color under test shows the requested color instead (#38777):
  * the card model names the specimen, and the repaint is not shown as Expected.
  */
-const expectedCapture = computed(() => (cardModel.value.expectedPicture ? undefined : captures.value?.expected))
+const expectedCapture = computed(() =>
+  cardModel.value.expectedPicture ? undefined : expectedCaptureFor(effectiveStatus.value, captures.value),
+)
 const expectedSpecimen = computed(() => cardModel.value.expectedPicture ?? expectedVisual.value)
+const hasExpectedPicture = computed(() =>
+  Boolean(expectedCapture.value || expectedSpecimen.value || expectedIllustration.value),
+)
 
 const card = computed(() => ({ expected: cardModel.value.expected, actual: cardModel.value.received }))
 const withoutCode = (text: string) =>

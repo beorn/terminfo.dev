@@ -22,6 +22,7 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
+  expectedCaptureFor,
   expectedVisualSpecimen,
   explainReplyCommand,
   shortTerminalName,
@@ -247,6 +248,46 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     }
     const lib = buildCardModel({ ...input, subjectKind: "lib", assertionType: "buffer_state" })
     expect(lib.expected?.words).toBe("é and 世 arrive as characters")
+  })
+
+  it("keeps the deciding part's words with its pictures on alternate screen cards", () => {
+    const observed = { url: "actual.png", sha256: "a".repeat(64), width: 90, height: 24 }
+    const primary = "The original screen is back"
+    const retained = "The old text is still on the second screen"
+    for (const [mode, name, expected, failed] of [
+      ["47", "", primary, "The original screen isn’t back"],
+      ["1047", "", primary, "The original screen isn’t back"],
+      ["47", "retention", retained, "The old text is missing from the second screen"],
+      ["1047", "retention", retained, "The old text is missing from the second screen"],
+      ["1047", "clear-on-exit", "The second screen is empty", "The second screen isn’t empty"],
+    ] as const) {
+      const captures = name ? { observed, part: { name, index: 1, of: 2 } } : { observed }
+      const leave = "\x1b[?" + mode + "l"
+      const enter = "\x1b[?" + mode + "h"
+      const writes = [leave, "MAIN47", enter, "ALT47", leave, ...(name ? ["\x1b[?47h"] : [])]
+      const exchange = { events: writes.map((sequence) => ({ kind: "write" as const, sequence })) }
+      const input = {
+        featureId: "modes.altscreen-" + mode,
+        featureName: "",
+        assertionType: "screenshot",
+        captures,
+        exchange,
+      }
+      const no = buildCardModel({ ...input, status: "unsupported" })
+      expect([no.expected?.words, no.received?.words]).toEqual([expected, failed])
+      expect(no.steps.findIndex((step) => step.result === "fail")).toBe(name === "retention" ? 5 : 4)
+      const yes = buildCardModel({ ...input, status: "supported" })
+      expect([yes.expected?.words, yes.received?.words]).toEqual([expected, expected])
+    }
+  })
+
+  it("omits an identical Expected crop only on an Unsupported card", () => {
+    const observed = { url: "actual.png", sha256: "a".repeat(64), width: 13, height: 24 }
+    const same = { observed, expected: { ...observed } }
+    const different = { ...observed, url: "other.png", sha256: "b".repeat(64) }
+    expect(expectedCaptureFor("unsupported", same)).toBeUndefined()
+    expect(expectedCaptureFor("supported", same)).toBe(same.expected)
+    expect(expectedCaptureFor("unsupported", { observed, expected: different })).toBe(different)
   })
 
   it("formats Kitty overline screen+DECRQSS card, pure screenshot cards without fake bytes, and Cut (a) non-SGR card", () => {

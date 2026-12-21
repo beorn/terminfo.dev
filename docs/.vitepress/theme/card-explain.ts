@@ -167,7 +167,7 @@ const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> 
 }
 
 /** The mark stands where the result was seen: on the restore that follows a save, or on the action we made. */
-function markWhereSeen(steps: readonly CardStepRow[], featureId: string): CardStepRow[] {
+function markWhereSeen(steps: readonly CardStepRow[], featureId: string, captureStep?: RegExp): CardStepRow[] {
   const at = steps.findIndex((step) => step.result !== undefined && step.note === undefined)
   if (at < 0) return [...steps]
   const { result, ...unmarked } = steps[at]!
@@ -182,9 +182,9 @@ function markWhereSeen(steps: readonly CardStepRow[], featureId: string): CardSt
     rows.splice(after + 1 + drawn, 0, { num: 0, code: "", underTest: true, words: action.words, result: result! })
     return rows.map((step, index) => ({ ...step, num: index + 1 }))
   }
-  const leave = ALT_SCREEN_1049_LEAVE[featureId]
-  if (leave !== undefined) {
-    const to = steps.findLastIndex((step) => step.note === undefined && leave.test(step.code))
+  const command = captureStep ?? ALT_SCREEN_1049_LEAVE[featureId]
+  if (command !== undefined) {
+    const to = steps.findLastIndex((step) => step.note === undefined && command.test(step.code))
     if (to < 0 || to === at) return [...steps]
     return steps.map((step, index) => {
       if (index === at) return unmarked
@@ -2310,26 +2310,37 @@ function expectedReplyForProbe(opts: {
   return apply("ESC …", "Matching reply sequence")
 }
 
-type PartWords = { expected: string; received: (status: string, evidence: string) => string }
-const RETENTION_WORDS: PartWords = {
-  expected: "Opening the alternate screen again with ?47 shows what was drawn there before.",
-  received: (status, evidence) =>
-    status === "supported"
-      ? "The old text is still there, as expected."
-      : /the same as when the command is ignored/i.test(evidence)
-        ? "The screen is empty: the old text wasn't kept."
-        : "The old text is no longer there.",
+/** A terminal can draw the reference bytes wrong too. Keep the original pair for color specimens. */
+export function expectedCaptureFor(status: AppCellStatus | undefined, captures?: TraceCaptures) {
+  const expected = captures?.expected
+  return status === "unsupported" && expected?.sha256 === captures?.observed?.sha256 ? undefined : expected
 }
-const PART_WORDS: Readonly<Record<string, PartWords>> = {
-  "modes.altscreen-1047 clear-on-exit": {
-    expected: "Leaving ?1047 clears the alternate screen, so opening it again with ?47 shows it empty.",
-    received: (status) =>
-      status === "supported"
-        ? "The screen is empty, as expected."
-        : "The old text is still there: leaving didn't clear the screen.",
-  },
-  "modes.altscreen-1047 retention": RETENTION_WORDS,
-  "modes.altscreen-47 retention": RETENTION_WORDS,
+
+/** The first capture checks restoration. Only a later capture can show retention or clearing. */
+function alternateScreenWords(featureId: string, captures?: TraceCaptures) {
+  if (featureId !== "modes.altscreen-47" && featureId !== "modes.altscreen-1047") return
+  if (!captures?.observed && !captures?.textCells) return
+  switch (captures.part?.name) {
+    case "retention":
+      return {
+        command: /^ESC \[ \?47 h$/,
+        expected: "The old text is still on the second screen",
+        no: "The old text is missing from the second screen",
+      }
+    case "clear-on-exit":
+      return {
+        command: /^ESC \[ \?1047 l$/,
+        expected: "The second screen is empty",
+        no: "The second screen isn’t empty",
+      }
+    case "":
+    case undefined:
+      return {
+        command: /^ESC \[ \?(?:10)?47 l$/,
+        expected: "The original screen is back",
+        no: "The original screen isn’t back",
+      }
+  }
 }
 
 function expectedNonReplyWords(opts: {
@@ -4311,7 +4322,7 @@ interface BuildCardInput {
   readonly joinedFrom?: ReadonlyArray<{ readonly context: string; readonly status: string }>
 }
 
-function buildCardModelInner(input: BuildCardInput): CardModel {
+function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof alternateScreenWords>): CardModel {
   const {
     status,
     featureId,
@@ -5473,7 +5484,6 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       : undefined
 
   // Build Style 5 EXPECTED row
-  const partWords = part?.name ? PART_WORDS[`${featureId} ${part.name}`] : undefined
   const expected: CardExpectedRow = partWords
     ? { words: partWords.expected }
     : colorRepaint && !isReplyFamily
@@ -5638,7 +5648,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
       cleanEv && /never changed|did not change|didn’t change|didn't change|changed nothing/i.test(cleanEv),
     )
     if (partWords) {
-      words = partWords.received(status, cleanEv ?? "")
+      words = status === "supported" ? partWords.expected : partWords.no
     } else if (sameAsBefore) {
       words = "Nothing changed"
     } else if (captures?.textCells) {
@@ -5801,7 +5811,7 @@ function buildCardModelInner(input: BuildCardInput): CardModel {
     ...(modeAnswerOnly ? { modeAnswerOnly: true } : {}),
     unknownCommand,
     ...(isReplyFamily ? { replyFamily: true } : {}),
-    steps: markWhereSeen(shownSteps, featureId),
+    steps: markWhereSeen(shownSteps, featureId, partWords?.command),
     ...(droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
     expected,
     received,
@@ -6019,9 +6029,16 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
 }
 
 export function buildCardModel(input: BuildCardInput): CardModel {
+  const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
+  const card = buildCardModelInner(input, partWords)
+  // The feature-wide sentence describes only one of the alternate screen checks.
+  if (partWords && card.verdict && card.received?.ownSentence) {
+    const text = card.received.words + "."
+    return applyTopLine({ ...card, verdict: { ...card.verdict, text }, closing: text }, input.featureId, true)
+  }
   const model = nameOwnKey(
     applyTestSentences(
-      buildCardModelInner(input),
+      card,
       input.featureId,
       input.subjectKind,
       input.shortSubjectName,
