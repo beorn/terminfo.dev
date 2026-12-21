@@ -871,13 +871,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    v-if="inline"
-    class="rc-card rc-card--inline"
-    role="region"
-    :aria-label="`${featureName} result for ${subjectName}`"
-    @keydown="onInlineKeydown"
-  >
+  <div v-if="inline" class="rc-card rc-card--inline" @keydown="onInlineKeydown">
     <div class="rc-top">
       <p class="rc-title">
         <a v-if="titleHref" class="rc-title-link" :href="titleHref" @click="emit('title', $event)">{{ cardTitle }}</a

@@ -569,7 +569,7 @@
 .dark {
   --rc-ok: #10b981;
   --rc-ok-bg: rgba(16, 185, 129, 0.12);
-  --rc-no: #ef4444;
+  --rc-no: #f87171;
   --rc-no-bg: rgba(239, 68, 68, 0.12);
   --rc-unt: #f59e0b;
   --rc-unt-bg: rgba(245, 158, 11, 0.12);
@@ -1216,7 +1216,7 @@
   text-align: center;
   font-size: 14px;
   line-height: 20px;
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-text-2);
 }
 .rc-card--inline .rc-run-mark--pass {
   font-weight: 700;
@@ -1303,7 +1303,7 @@
   padding-top: 10px;
   border-top: 1px solid var(--vp-c-divider);
   font-size: 13px;
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-text-2);
 }
 .rc-card--inline .rc-end > .rc-dl {
   flex: none;

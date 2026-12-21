@@ -541,7 +541,7 @@ onBeforeUnmount(close)
             @select-item="onSelectItem"
           >
             <template v-if="version && paneSide === 'below'" #detail="{ item }">
-              <div class="support-pop-detail-inline">
+              <div class="support-pop-detail-inline" role="region" :aria-label="`${item.name} result for ${label}`">
                 <ResultEvidenceCell
                   inline
                   :feature-id="item.id"
