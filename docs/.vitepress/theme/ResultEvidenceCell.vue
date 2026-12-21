@@ -741,11 +741,9 @@ function repositionPreview(): void {
   keepPreview()
   if (!previewVisible.value || !trigger.value) return
   const bounds = containerBounds()
-  const viewportSpace = window.innerHeight - 16
   previewPosition.value = {
     ...previewPosition.value,
     width: `${Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)}px`,
-    maxHeight: `min(88vh, 680px, ${viewportSpace}px)`,
   }
   void nextTick(positionPreview)
 }

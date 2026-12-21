@@ -95,11 +95,9 @@ function repositionPreview(): void {
   keepPreview()
   if (!active.value || !activeTrigger) return
   const bounds = containerBounds(activeTrigger)
-  const viewportSpace = window.innerHeight - 16
   previewPosition.value = {
     ...previewPosition.value,
     width: `${Math.min(540, bounds.right - bounds.left)}px`,
-    maxHeight: `min(88vh, 680px, ${viewportSpace}px)`,
   }
   void nextTick(() => {
     positionPreview()

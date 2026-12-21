@@ -217,7 +217,9 @@
   position: fixed;
   z-index: 10000;
   box-sizing: border-box;
-  max-height: min(55vh, 380px);
+  /* Both preview placements leave 8px above and below the card. */
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
   overflow: auto;
   display: grid;
   gap: 4px;
@@ -369,7 +371,6 @@
 
 /* Compact TESTED | EXPECTED preview; original evidence stays in the disclosure. */
 .result-evidence__preview {
-  max-height: min(88vh, 680px);
   gap: 5px;
   padding: 13px;
 }
