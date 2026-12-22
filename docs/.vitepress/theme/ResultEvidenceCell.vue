@@ -1030,7 +1030,7 @@ onBeforeUnmount(() => {
 
       <ol v-if="stepLines.length > 0" class="rc-run">
         <template v-for="({ step, fold, cmp }, line) in stepLines" :key="cmp ? 'cmp' : (step?.num ?? `fold-${line}`)">
-          <li v-if="cmp" class="rc-cmp-row">
+          <li v-if="cmp" class="rc-cmp-row" role="presentation">
             <div
               :ref="bindCmp"
               class="rc-cmp"
