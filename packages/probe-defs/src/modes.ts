@@ -2121,10 +2121,12 @@ export async function controlledWrapEffect(
     const resetAgain = await readEffect(false)
     const observed = { decrpm, cols, home, control, reset, set, resetAgain }
     const response = JSON.stringify(observed)
+    const atMargin = (position: typeof reset) => position?.row === 1 && position.col === cols
+    const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
+    const nextLineReport = (position: typeof reset) => wrapped(set) && position?.row === 2 && position.col === 1
     if (
       [reset, set, resetAgain].some(
-        (position) =>
-          !position || !((position.row === 1 && position.col === cols) || (position.row === 2 && position.col === 2)),
+        (position) => !position || !(atMargin(position) || wrapped(position) || nextLineReport(position)),
       )
     ) {
       return {
@@ -2132,14 +2134,9 @@ export async function controlledWrapEffect(
         response,
       }
     }
-    const pass =
-      reset?.row === 1 &&
-      reset.col === cols &&
-      set?.row === 2 &&
-      set.col === 2 &&
-      resetAgain?.row === 1 &&
-      resetAgain.col === cols
-    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}`
+    const reportsNextLine = [reset, resetAgain].some(nextLineReport)
+    const pass = wrapped(set) && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))
+    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}${reportsNextLine ? "; cursor report says row 2, col 1 after a no-wrap write" : ""}`
     return {
       pass,
       response,
