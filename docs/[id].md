@@ -29,11 +29,15 @@ onMounted(async () => {
     row.classList.add('row-from-target')
     const cell = row.querySelector('.from-term')
     if (!cell) return
-    cell.scrollIntoView({ block: 'center', inline: 'center' })
-    // The feature column is sticky, so centring can leave the marked cell under it; shift the matrix until it clears.
+    row.scrollIntoView({ block: 'center' })
+    // The feature column is sticky, so the marked cell can land under it; shift the matrix until the cell is in sight.
+    const box = cell.closest('.matrix-wrapper')
+    if (box === null) return
     const column = row.closest('table')?.querySelector('th:first-child')
     const under = column === null || column === undefined ? 0 : column.getBoundingClientRect().right - cell.getBoundingClientRect().left
-    if (under > 0) cell.closest('.matrix-wrapper')?.scrollBy({ left: -(under + 4) })
+    const past = cell.getBoundingClientRect().right - box.getBoundingClientRect().right
+    if (under > 0) box.scrollBy({ left: -(under + 4) })
+    else if (past > 0) box.scrollBy({ left: past + 4 })
   }
   mark()
   requestAnimationFrame(mark)
@@ -399,7 +403,20 @@ function resolveMatrixCell(featureId, backendName) {
 }
 
 .matrix th.from-term a {
+  color: var(--vp-c-brand-1);
   font-weight: 600;
+}
+
+.matrix tbody tr:target .result-evidence__trigger--yes,
+.matrix tbody tr.row-from-target .result-evidence__trigger--yes {
+  background: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)), var(--vp-c-bg);
+}
+
+.matrix tbody tr:target .result-evidence__trigger--no,
+.matrix tbody tr.row-from-target .result-evidence__trigger--no,
+.matrix tbody tr:target .result-evidence__trigger--error,
+.matrix tbody tr.row-from-target .result-evidence__trigger--error {
+  background: linear-gradient(rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.14)), var(--vp-c-bg);
 }
 
 .matrix th a {
