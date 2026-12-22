@@ -416,6 +416,11 @@ const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
 const testedMethod = computed(() => methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType))
+/** #45920: the listening check's reply is proof, not a sentence under the step; it reads in Technical details. */
+const listeningStep = computed(() =>
+  cardModel.value.steps.find((step) => step.words === "Check that the terminal is listening"),
+)
+const listeningNote = computed(() => listeningStep.value?.note ?? "")
 const whoDetails = computed(() => [
   ...who.value.details
     .filter((detail) => !detail.startsWith("tested "))
@@ -1127,7 +1132,7 @@ onBeforeUnmount(() => {
               >{{ cardStepCode(step).code
               }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
             >
-            <span v-if="step.note" class="rc-run-note">{{ step.note }}</span>
+            <span v-if="step.note && step !== listeningStep" class="rc-run-note">{{ step.note }}</span>
             <span v-else-if="step.words.includes(' → ')" class="rc-run-note">{{
               `Answer: ${step.words.split(" → ").slice(1).join(", ")}`
             }}</span>
@@ -1154,6 +1159,7 @@ onBeforeUnmount(() => {
       <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
 
       <div v-if="hasDetails && detailsOpen" class="rc-details-body">
+        <p v-if="listeningNote" class="rc-muted">{{ listeningNote }}</p>
         <p v-if="closingInDetails" class="rc-muted">{{ cardModel.closing }}</p>
         <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
           <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
