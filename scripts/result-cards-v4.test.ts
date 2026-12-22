@@ -38,6 +38,13 @@ import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
 import { loadFeatures } from "@terminfo/catalog"
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
+import {
+  CODE_SIZES,
+  chooseCodeSize,
+  fitCodeLayout,
+  type CodeNeed,
+  type CodeSize,
+} from "../docs/.vitepress/theme/code-fit.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import {
@@ -2661,4 +2668,42 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     expect(steppedCards).toBeGreaterThan(0)
     expect(unmarked).toEqual([])
   }, 300_000)
+})
+
+describe("code fit — one size for both codes, half steps, stack when 12 fails (#45920)", () => {
+  const measure = (need: CodeNeed, size: CodeSize) => need.text.length * size * 0.6 + (need.marked ? 8 : 0)
+  const fit = (needs: CodeNeed[], side: number, full = side) => fitCodeLayout(needs, { side, full }, measure)
+
+  it("sets both sides at 16 when the longer one fits", () => {
+    expect(fit([{ text: "a".repeat(10) }, { text: "b".repeat(20) }], 200)).toEqual({ size: 16, stacked: false })
+  })
+
+  it("steps down in half points, and only in half points", () => {
+    expect(CODE_SIZES).toEqual([16, 15.5, 15, 14.5, 14, 13.5, 13, 12.5, 12])
+    expect(chooseCodeSize([{ text: "x".repeat(20) }], 165, measure)).toBe(13.5)
+    expect(chooseCodeSize([{ text: "x".repeat(20) }], 162, measure)).toBe(13.5)
+    expect(chooseCodeSize([{ text: "x".repeat(20) }], 161, measure)).toBe(13)
+  })
+
+  it("lets the longer side decide, not the first", () => {
+    expect(fit([{ text: "short" }, { text: "y".repeat(24) }], 180)).toEqual({ size: 12.5, stacked: false })
+  })
+
+  it("counts the mark's padding when choosing", () => {
+    const need = { text: "z".repeat(20), marked: "z".repeat(4) }
+    expect(chooseCodeSize([need], 172, measure)).toBe(13.5)
+  })
+
+  it("stacks Expected above Actual and starts again at 16 when 12 does not fit side by side", () => {
+    expect(fit([{ text: "w".repeat(20) }], 120, 400)).toEqual({ size: 16, stacked: true })
+    expect(fit([{ text: "w".repeat(20) }], 120, 150)).toEqual({ size: 12.5, stacked: true })
+  })
+
+  it("keeps 12 stacked and lets the words break when the full width still does not fit", () => {
+    expect(fit([{ text: "v".repeat(20) }], 100, 100)).toEqual({ size: 12, stacked: true })
+  })
+
+  it("does not choose anything before the card has a width", () => {
+    expect(chooseCodeSize([{ text: "a" }], 0, measure)).toBeUndefined()
+  })
 })

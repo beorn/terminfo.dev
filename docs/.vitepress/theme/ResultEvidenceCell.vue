@@ -30,6 +30,7 @@ import {
 } from "./card-explain"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
 import { isMeasuredSoon } from "./row-facts"
+import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
 import ResultSteps from "./ResultSteps.vue"
 
 const verifiedTraceDocuments = new Map<string, { parsed: unknown; actualSha256: string }>()
@@ -335,29 +336,80 @@ const actualHasStrip = computed(() =>
 )
 const answerExpected = computed(() => Boolean(card.value.expected.code || card.value.actual?.codeMuted))
 const showStrips = computed(() => actualHasStrip.value || answerExpected.value)
-const lineCount = (tokens: readonly string[], width: number) =>
-  tokens.reduce(
-    (lines, token) =>
-      lines.at(-1)!.length + 1 + token.length <= width && lines.at(-1) !== ""
-        ? [...lines.slice(0, -1), `${lines.at(-1)} ${token}`]
-        : lines.at(-1) === ""
-          ? [token]
-          : [...lines, token],
-    [""],
-  ).length
-const lineChars = (code: string | undefined) => {
-  if (!code) return 0
-  const tokens = code.split(" ").filter(Boolean)
-  for (let width = Math.max(...tokens.map((token) => token.length)); width < code.length; width++)
-    if (lineCount(tokens, width) <= 2) return width
-  return code.length
+const codeFit = ref<CodeFit>({ size: 16, stacked: false })
+const expectedCodeEl = ref<HTMLElement>()
+const actualCodeEl = ref<HTMLElement>()
+const cmpEl = ref<HTMLElement>()
+let codeProbe: HTMLSpanElement | undefined
+let codeObserver: ResizeObserver | undefined
+
+const codeNeed = (el: HTMLElement): CodeNeed => ({
+  text: el.textContent ?? "",
+  marked: el.querySelector("mark")?.textContent ?? undefined,
+})
+
+function codeWidth(need: CodeNeed, size: CodeSize, sample: HTMLElement): number {
+  if (!codeProbe) {
+    codeProbe = document.createElement("span")
+    codeProbe.setAttribute("aria-hidden", "true")
+    codeProbe.style.cssText = "position:absolute;left:-10000px;top:0;visibility:hidden;white-space:pre"
+    document.body.append(codeProbe)
+  }
+  const style = getComputedStyle(sample)
+  codeProbe.style.fontFamily = style.fontFamily
+  codeProbe.style.fontWeight = style.fontWeight
+  codeProbe.style.letterSpacing = style.letterSpacing
+  codeProbe.style.fontSize = `${size}px`
+  codeProbe.textContent = need.text
+  const mark = sample.querySelector("mark")
+  const padding = mark
+    ? parseFloat(getComputedStyle(mark).paddingLeft) + parseFloat(getComputedStyle(mark).paddingRight)
+    : 0
+  return codeProbe.getBoundingClientRect().width + padding
 }
-const stripChars = computed(() =>
-  Math.max(
-    10,
-    lineChars(card.value.expected.code),
-    lineChars(card.value.actual?.codeMuted ? undefined : card.value.actual?.code),
-  ),
+
+/** Both widths come from the card's own box, so the answer is the same whether it is stacked now or not. */
+function codeWidths(): { side: number; full: number } {
+  const cmp = cmpEl.value
+  const half = cmp?.querySelector<HTMLElement>(".rc-half")
+  const strip = half?.querySelector<HTMLElement>(".rc-strip")
+  if (!cmp || !half || !strip) return { side: 0, full: 0 }
+  const style = getComputedStyle(strip)
+  const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+  return { side: cmp.clientWidth / 2 - padding, full: cmp.clientWidth - padding }
+}
+
+function fitCodes() {
+  if (typeof window === "undefined" || typeof document === "undefined") return
+  const sample = expectedCodeEl.value ?? actualCodeEl.value
+  const els = [expectedCodeEl.value, actualCodeEl.value].filter((el): el is HTMLElement => Boolean(el))
+  if (!sample || els.length === 0) return
+  const widths = codeWidths()
+  if (!(widths.side > 0) || !(widths.full > 0)) return
+  const fit = fitCodeLayout(els.map(codeNeed), widths, (need, size) => codeWidth(need, size, sample))
+  if (fit.size !== codeFit.value.size || fit.stacked !== codeFit.value.stacked) codeFit.value = fit
+}
+
+function observeCodeStrips() {
+  codeObserver?.disconnect()
+  if (typeof ResizeObserver === "undefined") return
+  codeObserver ??= new ResizeObserver(() => fitCodes())
+  for (const el of [expectedCodeEl.value, actualCodeEl.value])
+    if (el) codeObserver.observe(el.closest(".rc-strip") ?? el)
+}
+
+watch(
+  [expectedCodeEl, actualCodeEl, cmpEl],
+  () => {
+    observeCodeStrips()
+    fitCodes()
+  },
+  { flush: "post" },
+)
+watch(
+  () => [card.value.expected.code, card.value.expected.differs, card.value.actual?.code, card.value.actual?.differs],
+  () => fitCodes(),
+  { flush: "post", deep: true },
 )
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
@@ -852,6 +904,8 @@ function hidePreview(): void {
 
 onMounted(() => {
   if (props.inline && !blank.value) void loadEvidence()
+  fitCodes()
+  void document.fonts?.ready.then(() => fitCodes())
 })
 
 watch(evidenceIdentity, () => {
@@ -867,6 +921,9 @@ watch(evidenceIdentity, () => {
 onBeforeUnmount(() => {
   hidePreview()
   invalidateEvidence()
+  codeObserver?.disconnect()
+  codeProbe?.remove()
+  codeProbe = undefined
 })
 </script>
 
@@ -936,7 +993,11 @@ onBeforeUnmount(() => {
       <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
 
       <template v-if="hasFrame && judgedStep">
-        <div class="rc-cmp" :class="`rc-cmp--${cardModel.verdict.tone}`">
+        <div
+          ref="cmpEl"
+          class="rc-cmp"
+          :class="[`rc-cmp--${cardModel.verdict.tone}`, { 'rc-cmp--stacked': codeFit.stacked }]"
+        >
           <div class="rc-half">
             <div class="rc-lbl">Expected</div>
             <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
@@ -973,8 +1034,9 @@ onBeforeUnmount(() => {
               />
               <code
                 v-else-if="card.expected.code"
+                ref="expectedCodeEl"
                 class="rc-line"
-                :style="{ '--rc-chars': stripChars }"
+                :style="{ fontSize: `${codeFit.size}px` }"
                 :title="card.expected.fullCode || undefined"
                 >{{ pieces(card.expected)[0] }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark
                 >{{ pieces(card.expected)[2] }}</code
@@ -1018,8 +1080,9 @@ onBeforeUnmount(() => {
               <pre v-else-if="stateText" class="rc-textcells">{{ stateText }}</pre>
               <code
                 v-else-if="card.actual.code && !card.actual.codeMuted"
+                ref="actualCodeEl"
                 class="rc-line"
-                :style="{ '--rc-chars': stripChars }"
+                :style="{ fontSize: `${codeFit.size}px` }"
                 :title="card.actual.fullCode || undefined"
                 >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark
                 >{{ pieces(card.actual)[2] }}</code
