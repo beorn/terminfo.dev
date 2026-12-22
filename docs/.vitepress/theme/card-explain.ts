@@ -16,6 +16,7 @@
  *   - Closing row: plain sentence only (no pill), carrying any caveat.
  */
 import type { AppCellStatus } from "../../data/app-cells.ts"
+import type { AssertionType } from "@terminfo/probe-defs"
 import {
   ENVIRONMENT_READS,
   describeOsc7501DetectionReply,
@@ -564,6 +565,21 @@ export function whoLineParts(input: {
     version: input.version,
     details: [isLib ? "library (no window)" : undefined, datePart].filter((part): part is string => Boolean(part)),
   }
+}
+
+/** The reader's word for how a result was measured (#45920). Only these three are not already plain. */
+const METHOD_WORD: Record<AssertionType, string> = {
+  query_reply: "reply",
+  buffer_state: "screen state",
+  screenshot: "screenshot",
+  input_bytes: "sent bytes",
+  clipboard: "clipboard",
+  process_environment: "environment",
+  notification: "notification",
+}
+
+export function methodWord(type: string | undefined): string | undefined {
+  return type ? (METHOD_WORD as Record<string, string>)[type] : undefined
 }
 
 function isCollectorScaffoldingWrite(raw: string): boolean {

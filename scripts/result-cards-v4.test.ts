@@ -25,6 +25,7 @@ import {
   expectedCaptureFor,
   expectedVisualSpecimen,
   explainReplyCommand,
+  methodWord,
   shortTerminalName,
   splitRawCommands,
   truncateCode,
@@ -36,6 +37,7 @@ import { formatControlBytes, readCellTrace } from "../docs/data/evidence-reader.
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
 import { loadFeatures } from "@terminfo/catalog"
+import { ASSERTION_TYPES } from "@terminfo/probe-defs"
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import {
@@ -2705,5 +2707,24 @@ describe("code fit — one size for both codes, half steps, stack when 12 fails 
 
   it("does not choose anything before the card has a width", () => {
     expect(chooseCodeSize([{ text: "a" }], 0, measure)).toBeUndefined()
+  })
+})
+
+describe("the bottom line's method words (#45920)", () => {
+  it("has the reader's word for every stored assertion type", () => {
+    expect(ASSERTION_TYPES.map((type) => methodWord(type))).toEqual([
+      "reply",
+      "screen state",
+      "screenshot",
+      "sent bytes",
+      "clipboard",
+      "environment",
+      "notification",
+    ])
+  })
+
+  it("says nothing for a kind it does not know", () => {
+    expect(methodWord(undefined)).toBeUndefined()
+    expect(methodWord("unheard-of")).toBeUndefined()
   })
 })

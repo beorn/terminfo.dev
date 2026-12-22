@@ -26,6 +26,7 @@ import {
   type CardStepRow,
   shortTerminalName,
   vendorExtensionOrigin,
+  methodWord,
   whoLineParts,
 } from "./card-explain"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
@@ -414,6 +415,7 @@ watch(
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
+const testedMethod = computed(() => methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType))
 const whoDetails = computed(() => [
   ...who.value.details
     .filter((detail) => !detail.startsWith("tested "))
@@ -555,7 +557,20 @@ const hasDetails = computed(() =>
     detailsEnvironment.value ||
     cardModel.value.received?.value ||
     evidenceError.value ||
+    Boolean(cardModel.value.closing) ||
     longCodes.value.length > 0,
+  ),
+)
+/** The framed card's closing sentence lives in Technical details; every other card says it inline. */
+const closingInDetails = computed(() =>
+  Boolean(
+    cardModel.value.closing &&
+    !blank.value &&
+    !isUntestable.value &&
+    !isDiffers.value &&
+    !isAppOnly.value &&
+    !derived.value &&
+    !isDerivedParts.value,
   ),
 )
 
@@ -569,7 +584,7 @@ const pillClass = computed(() => {
 })
 
 const pillLabel = computed(() => {
-  if (blank.value) return withdrawnReason.value ? "No result yet" : (blankTitle.value ?? "No result yet")
+  if (blank.value) return "No result yet"
   if (isDiffers.value) return "Differs"
   if (derived.value) return "Unsupported"
   return status.value.text
@@ -1121,8 +1136,16 @@ onBeforeUnmount(() => {
         </li>
       </ol>
 
-      <div v-if="testedDate || hasDetails" class="rc-end">
-        <span>{{ testedDate ? `Tested ${testedDate}` : "" }}</span>
+      <div v-if="!blank && (testedDate || hasDetails)" class="rc-end">
+        <span>
+          <template v-if="testedDate">
+            <template v-if="testedMethod"
+              >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
+              {{ testedDate }}</template
+            >
+            <template v-else>Tested {{ testedDate }}</template>
+          </template>
+        </span>
         <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
           Technical details {{ detailsOpen ? "⌃" : "⌄" }}
         </button>
@@ -1131,6 +1154,7 @@ onBeforeUnmount(() => {
       <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
 
       <div v-if="hasDetails && detailsOpen" class="rc-details-body">
+        <p v-if="closingInDetails" class="rc-muted">{{ cardModel.closing }}</p>
         <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
           <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
           <pre>{{ step.fullCode || step.codeMuted || step.code }}</pre>
@@ -1174,7 +1198,15 @@ onBeforeUnmount(() => {
 
     <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
       <summary class="rc-foot rc-end">
-        <span>{{ testedDate ? `Tested ${testedDate}` : "" }}</span>
+        <span>
+          <template v-if="testedDate">
+            <template v-if="testedMethod"
+              >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
+              {{ testedDate }}</template
+            >
+            <template v-else>Tested {{ testedDate }}</template>
+          </template>
+        </span>
         <span class="rc-dl">Technical details ⌄</span>
       </summary>
       <div class="rc-details-body">

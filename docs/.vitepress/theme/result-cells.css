@@ -1083,6 +1083,11 @@
   border-radius: 12px;
   overflow: hidden;
 }
+/* #45920: one gray instead of two; text-2 is defined per scheme, so this reads once for light and dark. */
+:root {
+  --vp-c-text-3: var(--vp-c-text-2);
+}
+
 .rc-card--inline .rc-half {
   display: grid;
   grid-row: span 4;
@@ -1313,6 +1318,11 @@
 .rc-card--inline .rc-end > .rc-dl:hover,
 .rc-card--inline .rc-end > .rc-dl:focus-visible {
   color: var(--vp-c-text-1);
+}
+.rc-card--inline .rc-end a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .rc-card--inline .rc-details-body {
   margin-top: 8px;
