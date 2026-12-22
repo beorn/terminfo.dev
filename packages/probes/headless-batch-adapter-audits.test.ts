@@ -18,7 +18,7 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
     create: createAlacrittyBackend,
     engineVersion: "0.26.0",
     rule: "osc-absence",
-    provenance: { sha256: "0".repeat(64) },
+    provenance: { sha256: "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995" },
   },
   {
     name: "vt100-rust",
@@ -37,7 +37,7 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
     engineVersion: "1.1.0",
     rule: "ghostty-native-d2",
     provenance: {
-      sha256: "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc",
+      sha256: "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017",
       sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
       lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
     },
@@ -56,6 +56,13 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
       } as LibProbeSource["runtimeIdentity"]
       expect(unauditedAdapterSourceDiagnostic(name, runtimeIdentity)).toBeUndefined()
       expect(hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity } as LibProbeSource, rule)).toBe(true)
+      const otherBinary = { ...runtimeIdentity, loadedBinary: { sha256: "f".repeat(64) } }
+      const otherSources = { ...runtimeIdentity, adapterSources: [{ path: "src/backend.ts", blobOid: "0".repeat(40) }] }
+      for (const changed of [otherBinary, otherSources] as LibProbeSource["runtimeIdentity"][]) {
+        expect(
+          hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity: changed } as LibProbeSource, rule),
+        ).toBe(false)
+      }
       if ("lockSha256" in provenance) {
         const differentLock = { ...runtimeIdentity, provenance: { ...provenance, lockSha256: "0".repeat(64) } }
         expect(
