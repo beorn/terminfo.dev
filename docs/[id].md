@@ -392,30 +392,30 @@ function resolveMatrixCell(featureId, backendName) {
   background: color-mix(in srgb, var(--vp-c-brand-1) 14%, var(--vp-c-bg));
 }
 
-.matrix tbody tr:target > td:first-child,
-.matrix tbody tr.row-from-target > td:first-child {
+.category-page .matrix tbody tr:target > td:first-child,
+.category-page .matrix tbody tr.row-from-target > td:first-child {
   box-shadow: inset 3px 0 0 var(--vp-c-brand-1);
 }
 
-.matrix th.from-term {
+.category-page .matrix th.from-term {
   color: var(--vp-c-brand-1);
   box-shadow: inset 0 -3px 0 var(--vp-c-brand-1);
 }
 
-.matrix th.from-term a {
+.category-page .matrix th.from-term a {
   color: var(--vp-c-brand-1);
   font-weight: 600;
 }
 
-.matrix tbody tr:target .result-evidence__trigger--yes,
-.matrix tbody tr.row-from-target .result-evidence__trigger--yes {
+.category-page .matrix tbody tr:target .result-evidence__trigger--yes,
+.category-page .matrix tbody tr.row-from-target .result-evidence__trigger--yes {
   background: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)), var(--vp-c-bg);
 }
 
-.matrix tbody tr:target .result-evidence__trigger--no,
-.matrix tbody tr.row-from-target .result-evidence__trigger--no,
-.matrix tbody tr:target .result-evidence__trigger--error,
-.matrix tbody tr.row-from-target .result-evidence__trigger--error {
+.category-page .matrix tbody tr:target .result-evidence__trigger--no,
+.category-page .matrix tbody tr.row-from-target .result-evidence__trigger--no,
+.category-page .matrix tbody tr:target .result-evidence__trigger--error,
+.category-page .matrix tbody tr.row-from-target .result-evidence__trigger--error {
   background: linear-gradient(rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.14)), var(--vp-c-bg);
 }
 

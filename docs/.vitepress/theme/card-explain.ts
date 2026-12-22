@@ -567,7 +567,8 @@ export function whoLineParts(input: {
   }
 }
 
-/** The reader's word for how a result was measured (#45920). Only these three are not already plain. */
+/** The reader's word for how a result was measured (#45920). Four are not already plain:
+ * query_reply, buffer_state, input_bytes and process_environment. */
 const METHOD_WORD: Record<AssertionType, string> = {
   query_reply: "reply",
   buffer_state: "screen state",

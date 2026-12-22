@@ -1083,6 +1083,13 @@
   border-radius: 10px;
   overflow: hidden;
 }
+/* #45920: the comparison stands under the step that produced it, full width, 10 above and 14 below. */
+.rc-card--inline .rc-cmp-row {
+  margin: 10px 0 14px;
+}
+.rc-card--inline .rc-cmp-row > .rc-cmp {
+  margin-top: 0;
+}
 /* #45920: one gray instead of two; text-2 is defined per scheme, so this reads once for light and dark. */
 :root {
   --vp-c-text-3: var(--vp-c-text-2);
