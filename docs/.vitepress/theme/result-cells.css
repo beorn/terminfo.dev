@@ -1080,7 +1080,7 @@
   grid-template-rows: auto auto auto 1fr;
   margin-top: 14px;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
 }
 /* #45920: one gray instead of two; text-2 is defined per scheme, so this reads once for light and dark. */
@@ -1094,7 +1094,7 @@
   grid-template-rows: subgrid;
   row-gap: 4px;
   min-width: 0;
-  padding: 12px 16px 0;
+  padding: 12px 12px 0;
 }
 .rc-card--inline .rc-half + .rc-half {
   border-left: 1px solid var(--vp-c-divider);
@@ -1123,7 +1123,6 @@
 .rc-card--inline .rc-half > .rc-w,
 .vp-doc .rc-card--inline .rc-half > .rc-w {
   margin: 0;
-  min-height: 40px;
   font-size: 15px;
   line-height: 20px;
   font-weight: 500;
@@ -1141,10 +1140,10 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  min-height: 56px;
+  min-height: 48px;
   max-height: 120px;
-  margin: 8px -16px 0;
-  padding: 8px 16px;
+  margin: 8px -12px 0;
+  padding: 10px 12px;
   overflow: hidden;
   background: #000;
   color: #e8e8e8;
@@ -1278,6 +1277,10 @@
 .rc-card--inline .rc-strip {
   flex-wrap: wrap;
   align-content: center;
+}
+/* #45920: when either side carries a gray note, both strips start at the top so the two codes stand on one line. */
+.rc-card--inline .rc-cmp:has(.rc-code-note) .rc-strip {
+  align-content: flex-start;
 }
 .rc-card--inline .rc-strip > .rc-code-note {
   flex-basis: 100%;
