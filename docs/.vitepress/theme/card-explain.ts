@@ -4215,6 +4215,12 @@ const MODE_VALUE_NOTE: Readonly<Record<string, string>> = {
   "4": "4 = always off",
 }
 
+/** #45920: a gray note stays only when it says something the card's own sentences do not already say. */
+export function codeNoteSaidElsewhere(note: string, texts: readonly (string | undefined)[]): boolean {
+  const meaning = note.replace(/^\d+\s*=\s*/u, "")
+  return meaning !== "" && texts.some((text) => Boolean(text?.includes(meaning)))
+}
+
 function decorateStrips(model: CardModel, featureId: string): CardModel {
   let expected = model.expected
   let received = model.received
@@ -4252,7 +4258,12 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
     received.codeNote === undefined
   ) {
     const note = MODE_VALUE_NOTE[received.modeValue]
-    if (note && received.modeValue !== "1") received = { ...received, codeNote: note }
+    if (
+      note &&
+      received.modeValue !== "1" &&
+      !codeNoteSaidElsewhere(note, [expected?.words, received.words, received.value, model.verdict?.text])
+    )
+      received = { ...received, codeNote: note }
   }
   const modeReply = model.verdict?.tone === "no" ? /^ESC \[ \?(\d+);(\d+) \$ y$/.exec(received?.code ?? "") : null
   if (modeReply && model.expected?.code && model.expected.code.includes("…")) {
@@ -4264,7 +4275,16 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
     received = {
       ...received!,
       differs: [receivedAt, receivedAt + value!.length],
-      ...(MODE_VALUE_NOTE[value!] && value !== "1" ? { codeNote: MODE_VALUE_NOTE[value!] } : {}),
+      ...(MODE_VALUE_NOTE[value!] &&
+      value !== "1" &&
+      !codeNoteSaidElsewhere(MODE_VALUE_NOTE[value!]!, [
+        expected?.words,
+        received?.words,
+        received?.value,
+        model.verdict?.text,
+      ])
+        ? { codeNote: MODE_VALUE_NOTE[value!] }
+        : {}),
     }
   }
   // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words.

@@ -22,6 +22,7 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
+  codeNoteSaidElsewhere,
   expectedCaptureFor,
   expectedVisualSpecimen,
   explainReplyCommand,
@@ -2726,5 +2727,19 @@ describe("the bottom line's method words (#45920)", () => {
   it("says nothing for a kind it does not know", () => {
     expect(methodWord(undefined)).toBeUndefined()
     expect(methodWord("unheard-of")).toBeUndefined()
+  })
+})
+
+describe("a gray note says only what the card's sentences do not (#45920)", () => {
+  it("drops '4 = always off' when the answer already says always off", () => {
+    expect(codeNoteSaidElsewhere("4 = always off", ["The mode is always off"])).toBe(true)
+  })
+
+  it("keeps '0 = unknown mode' when the answer speaks of something else", () => {
+    expect(codeNoteSaidElsewhere("0 = unknown mode", ["It does not know this mode."])).toBe(false)
+  })
+
+  it("keeps a note with no value prefix when its words are new", () => {
+    expect(codeNoteSaidElsewhere("For example, from Kitty", ["The terminal answered with 4"])).toBe(false)
   })
 })
