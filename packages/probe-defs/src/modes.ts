@@ -50,6 +50,8 @@ import {
   mouseTracking1000,
   focusTracking1004,
   utf8Mouse1005,
+  switchUnanswered,
+  switchWasRead,
 } from "./input.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import {
@@ -2033,20 +2035,21 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
     if (control !== "a") {
       return methodUnavailable("Application cursor delivery control did not read the injected plain a")
     }
-    const readUp = async (enabled: boolean) => {
+    // #44175 row 4: Up is pressed only after the terminal answered a question sent after the switch. Without that
+    // the key can be handled before the switch, and the readings come out one step late.
+    const arms: (string | undefined)[] = []
+    for (const enabled of [false, true, false]) {
       ctx.write(`\x1b[?1${enabled ? "h" : "l"}`)
-      return (
-        await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
-          await input.injectKey("Up")
-          await input.injectKey("a")
-        })
-      )?.[0]
+      if (!(await switchWasRead(ctx))) return switchUnanswered("key")
+      const read = await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
+        await input.injectKey("Up")
+        await input.injectKey("a")
+      })
+      arms.push(read?.[0])
     }
-    const reset = await readUp(false)
-    const set = await readUp(true)
-    const resetAgain = await readUp(false)
+    const [reset, set, resetAgain] = arms
     const response = JSON.stringify({ decrpm, control, reset, set, resetAgain })
-    if ([reset, set, resetAgain].some((report) => report !== "\x1b[Aa" && report !== "\x1bOAa")) {
+    if (arms.some((report) => report !== "\x1b[Aa" && report !== "\x1bOAa")) {
       return {
         ...methodUnavailable(
           "Application cursor effect did not read an Up encoding followed by the plain-a delivery control in every arm",
@@ -2054,7 +2057,16 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
         response,
       }
     }
-    const pass = reset === "\x1b[Aa" && set === "\x1bOAa" && resetAgain === "\x1b[Aa"
+    // Only "nothing changed" is a no. The application form with the mode reset is a late or stuck switch.
+    if (reset === "\x1bOAa" || resetAgain === "\x1bOAa") {
+      return {
+        ...methodUnavailable(
+          "Up was in application form with the mode reset, so the set and reset readings cannot be compared",
+        ),
+        response,
+      }
+    }
+    const pass = set === "\x1bOAa"
     const note = `${decrpmEffectNote(decrpm, 1)}; same-run set/reset input ${pass ? "establishes application cursor keys" : "does not show controlled application cursor keys"}`
     return {
       pass,

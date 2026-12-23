@@ -113,6 +113,13 @@ const X10_MOUSE_SET = "\x1b[?9h"
 const X10_MOUSE_RESET = "\x1b[?9l"
 const X10_OR_SGR_MOUSE = /\x1b\[(?:<\d+;\d+;\d+[Mm]|M[\s\S]{3})/
 const X10_MOUSE = /^\x1b\[M[\s\S]{3}/
+// #44175 row 4: a click read that can end in "no" closes on a key pressed after the click, never on a quiet second.
+// The X10 form carries three free bytes, so only whole reports may stand before the key.
+const CLICK_THEN_KEY = new RegExp(`^(?:${X10_OR_SGR_MOUSE.source})*a$`)
+// A click inside a prompt may also arrive as cursor keys, which are no mouse reports and hold no "a".
+const ANYTHING_THEN_KEY = /^[\s\S]*a$/
+const KEY_AFTER_CLICK_MISSING =
+  "The key pressed after the click did not arrive, so nothing shows whether the click was reported"
 const BUTTON_EVENT_MOUSE_SET = "\x1b[?1002h"
 const BUTTON_EVENT_MOUSE_RESET = "\x1b[?1002l"
 const ALT_SCREEN_SET = "\x1b[?1049h"
@@ -361,6 +368,34 @@ async function deliveryControl(
   const report = (await read(pattern, 1000, inject))?.[0]
   if (!report) throw new Error(message)
   return report
+}
+
+/**
+ * #44175 row 4. A mode switch travels in the terminal's stream and a key or click through the window system, so the
+ * terminal can handle the input first (Windows Terminal 1.21 read application cursor keys one step late on
+ * 2026-11-29). Its answer to a question sent after the switch shows that it has read the switch.
+ */
+export async function switchWasRead(ctx: TermProbeSource): Promise<boolean> {
+  return (await ctx.queryCursorPosition()) !== null
+}
+
+export function switchUnanswered(input: "click" | "key") {
+  return methodUnavailable(
+    `The terminal did not answer the position question sent after the switch, so the ${input} could have come before the switch`,
+  )
+}
+
+/** Clicks, presses plain a and reads up to that key. Undefined: the key did not arrive in time. */
+async function clickThenKey(
+  input: NonNullable<TermProbeSource["input"]>,
+  read: NonNullable<TermProbeSource["readInput"]>,
+  until = CLICK_THEN_KEY,
+): Promise<string | undefined> {
+  const bytes = await read(until, 1000, async () => {
+    await input.injectClick(1)
+    await input.injectKey("a")
+  })
+  return bytes?.[0]
 }
 
 function interactionResult(
@@ -806,14 +841,7 @@ export async function mouseTracking1000(ctx: TermProbeSource): Promise<ProbeCall
   if (!input || !readInput) {
     return methodUnavailable("Mouse tracking effect needs owned click injection and input readback")
   }
-  const untilKey = new RegExp(`^(?:${X10_OR_SGR_MOUSE.source})*a$`)
-  const readClick = async () =>
-    (
-      await readInput(untilKey, 1000, async () => {
-        await input.injectClick(1)
-        await input.injectKey("a")
-      })
-    )?.[0]
+  const readClick = () => clickThenKey(input, readInput)
   const hasClick = (bytes: string | undefined) =>
     (bytes?.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")) ?? []).some((report) =>
       isX10Mouse(report) ? report.charCodeAt(3) === 32 : sgrMouseButton(report) === 0 && report.endsWith("M"),
@@ -1169,11 +1197,22 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   )
   ctx.write(X10_MOUSE_SET)
   try {
-    const report = (await readInput(X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
+    const read = await clickThenKey(input, readInput)
     const expected = "OS XTEST click report under 9 alone as CSI M plus three bytes after 1000+1006 delivery control"
-    // #32569 (@cto third-table ruling 2026-11-06): the delivery control passed, so a silent click is Unsupported.
-    if (!report) return unsupportedInteraction("x10-mouse:1", expected, { mode: "9", control, report: null })
-    const observed = { mode: "9", control, report }
+    if (read === undefined) {
+      return {
+        ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
+        response: JSON.stringify({ mode: "9", control, read: null }),
+      }
+    }
+    // A late release of the control click is in SGR form; it does not hide the report under mode 9.
+    const reports = read.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")) ?? []
+    const report = reports.find(isX10Mouse) ?? reports[0] ?? null
+    const observed = { mode: "9", control, read, report }
+    // #32569 (@cto third-table ruling 2026-11-06): the delivery control passed, so a click with no report is
+    // Unsupported. The key pressed after the click arrived, so the report is absent and not late (#44175 row 4).
+    if (report === null) return unsupportedInteraction("x10-mouse:1", expected, observed)
     if (isX10Mouse(report)) {
       return interactionResult("x10-mouse:1", expected, observed)
     }
@@ -1381,11 +1420,20 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
   try {
     // End any earlier prompt before checking that ordinary mouse reporting is off.
     ctx.write(`${KITTY_CLICK_END}\x1b[${point.y};1H\x1b[2K`)
-    const negativeControl = (await readInput(SGR_MOUSE_PRESS, 1000, () => input.injectClick(1)))?.[0] ?? null
+    // #44175 row 4: both clicks wait for the terminal to have read what we wrote, and both reads end on a key.
+    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
+    const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
+    if (unmarked === undefined) {
+      return {
+        ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
+        response: JSON.stringify({ ...observedBase, unmarked: null }),
+      }
+    }
+    const negativeControl = SGR_MOUSE_PRESS.exec(unmarked)?.[0] ?? null
     if (negativeControl !== null) {
       return {
         pass: false,
-        response: JSON.stringify({ ...observedBase, negativeControl, report: null }),
+        response: JSON.stringify({ ...observedBase, unmarked, negativeControl, report: null }),
         observation: {
           outcome: "inconclusive",
           reason: "insufficient-evidence",
@@ -1397,8 +1445,16 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // The marker spans the click cell on the click row and leaves the cursor at the prompt end.
     const pad = " ".repeat(Math.max(0, point.x - 2))
     ctx.write(`\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`)
-    const report = (await readInput(SGR_MOUSE_PRESS, 1000, () => input.injectClick(1)))?.[0]
-    const observed = { ...observedBase, negativeControl, report: report ?? null }
+    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
+    const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
+    if (read === undefined) {
+      return {
+        ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
+        response: JSON.stringify({ ...observedBase, unmarked, negativeControl, read: null }),
+      }
+    }
+    const report = SGR_MOUSE_PRESS.exec(read)?.[0] ?? null
+    const observed = { ...observedBase, unmarked, negativeControl, read, report }
     if (!report) return unsupportedInteraction("kitty-click-events:1", expected, observed)
     const reported = sgrMouseCoords(report)
     if (sgrMouseButton(report) !== 0 || !reported || reported.x !== point.x || reported.y !== point.y) {
