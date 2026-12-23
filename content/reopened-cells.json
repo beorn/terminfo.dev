@@ -871,39 +871,6 @@
     },
     {
       "kind": "term",
-      "id": "iterm2",
-      "os": "macos",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["7c7b609d47fa", "8533e1c9630b", "8c4bbc38ab81", "c160394125b9"]
-      },
-      "witnesses": [
-        {
-          "runId": "d153d57f0240394ad6e6c3a6632fd0e9",
-          "assertionIndex": 39
-        },
-        {
-          "runId": "baafb08bace3486d4f97bacbae912412",
-          "assertionIndex": 36
-        },
-        {
-          "runId": "086b26983a06db66e6ff9a1351a8bc54",
-          "assertionIndex": 30
-        },
-        {
-          "runId": "ba314701f23289dcd29363ebb71e5566",
-          "assertionIndex": 36
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "terminal-app",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
