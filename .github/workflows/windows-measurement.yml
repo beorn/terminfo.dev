@@ -288,6 +288,15 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
+          # Unless the step says it collected, it fails and prints the end of its two logs, because the upload can't always
+          # be opened (#44173). The status alone isn't enough: in macOS's Bash 3.2 a stop on an unset variable arrives as 0.
+          # The name in front also keeps a line that starts with "::" from running as a workflow command.
+          trap '
+            code=$?
+            [ -z "${collected-}" ] || exit 0
+            for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
+            exit $((code ? code : 1))
+          ' EXIT
           APPARATUS="$RUNNER_TEMP/hosted-apparatus"
           COMMAND_PATH="$RUNNER_TEMP/collect.ps1"
           CAPTURE_RUN_ID=""
@@ -379,9 +388,9 @@ jobs:
             exit 1
           }
 
-          # Keep stdout directly attached to the terminal's ConPTY console (matching macOS `2>> collector.log`
-          # and the working Alacritty capture spike, run 46296222836): `--output` writes JSON to a file and all
-          # collector diagnostics go to stderr, whereas piping stdout through `*>&1 | Out-File` detaches bun's
+          # Keep stdout directly attached to the terminal's ConPTY console (matching macOS 2>> collector.log
+          # and the working Alacritty capture spike, run 46296222836): --output writes JSON to a file and all
+          # collector diagnostics go to stderr, whereas piping stdout through *>&1 | Out-File detaches bun's
           # STD_OUTPUT_HANDLE from ConPTY (run 46305797677: 541 identical unupdated frames on conhost.exe).
           \$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
           & "$COLLECTOR_BUN" "$COLLECTOR" test --output "$WIN_OUT\\run.json"$PROBE_IDS_ARGS 2> "$WIN_OUT\\collector.log"
@@ -443,6 +452,7 @@ jobs:
               status="$(cat "$OUT/collector-exit" | tr -d '\r\n ')"
               test "$status" = 0 || { echo "$APP_ID collector failed ($status); see collector.log artifact" >&2; exit 1; }
               test -s "$OUT/run.json" || { echo "$APP_ID collector returned no run.json" >&2; exit 1; }
+              collected=yes
               exit 0
             fi
             sleep 1

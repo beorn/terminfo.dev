@@ -377,6 +377,15 @@ jobs:
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
           mkdir -p "$OUT/artifacts"
+          # Unless the step says it collected, it fails and prints the end of its two logs, because the upload can't always
+          # be opened (#44173). The status alone isn't enough: in macOS's Bash 3.2 a stop on an unset variable arrives as 0.
+          # The name in front also keeps a line that starts with "::" from running as a workflow command.
+          trap '
+            code=$?
+            [ -z "${collected-}" ] || exit 0
+            for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
+            exit $((code ? code : 1))
+          ' EXIT
           APPARATUS="$RUNNER_TEMP/hosted-apparatus"
           COMMAND_PATH="$RUNNER_TEMP/collect.command"
           CAPTURE_RUN_ID=""
@@ -863,11 +872,11 @@ jobs:
                   if grep -q 'requires one owned visible window.*found 2 candidates' "$OUT/collector.log"; then
                     echo 'PID-owned window count 2, no second-window identity' >&2
                   fi
-                  tail -n 30 "$OUT/collector.log" >&2
                 fi
                 exit 1
               }
               test -s "$OUT/run.json" || { echo "$APP_ID collector returned no run.json" >&2; exit 1; }
+              collected=yes
               exit 0
             fi
             [ "$(date +%s)" -lt "$deadline" ] || break

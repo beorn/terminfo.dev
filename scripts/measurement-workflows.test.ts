@@ -1883,6 +1883,7 @@ test.each(["null", '["cursor-position","device-attributes"]'])(
         },
       })
       expect(generated.status, generated.stderr).toBe(0)
+      expect(generated.stderr, "no words of the child's comments run as commands").toBe("")
       const child = readFileSync(command, "utf8")
       expect(child).not.toContain("$env:TERMINFO_PROBE_IDS")
       const probeArgs = probeIds === "null" ? "" : ` --probe-ids '${probeIds.replaceAll('"', '\\\"')}'`
@@ -1897,6 +1898,49 @@ test.each(["null", '["cursor-position","device-attributes"]'])(
     }
   },
 )
+
+// #44173: Windows run 51372567028 said only "collector failed (1); see collector.log artifact", and nobody could open
+// that upload for hours. Each step's own first lines and its wait for the collector run here.
+test.each(["macos", "windows"])("a failed %s collection prints the end of its two logs", (os) => {
+  const workflow = parse(readFileSync(join(root, `.github/workflows/${os}-measurement.yml`), "utf8"))
+  const collect = workflow.jobs[`measure-${os}`].steps.find((step: { id?: string }) => step.id === "collect")
+    .run as string
+  const start = collect.slice(0, collect.indexOf("APPARATUS="))
+  const wait = collect.slice(collect.indexOf('touch "$OUT/collector-ready"'))
+  const directory = mkdtempSync(join(tmpdir(), "hosted-failure-logs-"))
+  const out = join(directory, "measurement-artifacts")
+  mkdirSync(out)
+  const lines = Array.from({ length: 250 }, (_, index) => `::error::line ${index + 1}`)
+  writeFileSync(join(out, "collector.log"), lines.join("\n") + "\n")
+  writeFileSync(join(out, "launcher.log"), "no window\n")
+  writeFileSync(join(out, "run.json"), "{}")
+  const stepEndsWith = (rest: string, status = "0") => {
+    writeFileSync(join(out, "collector-exit"), status)
+    const job = { JOB_START_EPOCH: String(Math.floor(Date.now() / 1000)), JOB_LIMIT_S: "60", FLUSH_MARGIN_S: "0" }
+    return spawnSync("/bin/bash", ["-c", start + rest], {
+      encoding: "utf8",
+      env: { ...process.env, RUNNER_TEMP: directory, APP_ID: "alacritty", ...job },
+    })
+  }
+  try {
+    const logs = [...lines.slice(50).map((line) => `collector.log: ${line}`), "launcher.log: no window"]
+    const failed = stepEndsWith(wait, "1")
+    expect(failed.status).toBe(1)
+    expect(failed.stderr.trimEnd().split("\n")).toEqual([
+      "alacritty collector failed (1); see collector.log artifact",
+      ...logs,
+    ])
+    // Bash 3.2 on the Mac runners hands the hook this 0 when the step stops on an unset variable.
+    const stopped = stepEndsWith("exit 0")
+    expect(stopped.status).toBe(1)
+    expect(stopped.stderr.trimEnd().split("\n")).toEqual(logs)
+    const passed = stepEndsWith(wait)
+    expect(passed.status, passed.stderr).toBe(0)
+    expect(passed.stderr).toBe("")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 // serve.ts passes `process.env.TERMINFO_RUN_ID ?? ""` into createOwnedTerminal, which rejects anything
 // that is not 32 lowercase hex; the run id exists only after the receipt is emitted, so the workflow must
