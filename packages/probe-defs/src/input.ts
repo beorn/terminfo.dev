@@ -996,9 +996,9 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     ctx.write(ALT_SCROLL_SET)
     const set = await wheel()
     const observed = { control, reset, set }
-    if (!control || !/^\x1b\[<64;\d+;\d+Ma$/.test(control)) {
+    if (!control || !/^(?:\x1b\[<64;\d+;\d+M)+a$/.test(control)) {
       return notTestedResult(
-        "The wheel-up control did not reach the pane as a mouse report followed by plain a",
+        "The wheel-up control did not reach the pane as mouse reports followed by plain a",
         observed,
       )
     }
