@@ -43,8 +43,12 @@ function terminal(kind: Terminal) {
     const on = pushed & acts
     if (key === "a") {
       if (pushed !== 0 && kind.plainAUnderFlags !== undefined) return kind.plainAUnderFlags
-      return on & 8 ? (on & 16 ? "\x1b[97;;97u" : "\x1b[97u") : "a"
+      // Under flag 2 a letter's release is reported too, after the letter.
+      const release = on & 2 ? "\x1b[97;1:3u" : ""
+      return `${on & 8 ? (on & 16 ? "\x1b[97;;97u" : "\x1b[97u") : "a"}${release}`
     }
+    // Enter keeps its byte under flag 1 and has no release report without flag 8.
+    if (key === "Return") return "\r"
     if (key === "ctrl+i") return on & 1 ? `\x1b[105;5u${on & 2 ? "\x1b[105;5:3u" : ""}` : "\x09"
     if (key === "ctrl+shift+a") return on & 1 ? (on & 4 ? "\x1b[97:65;6u" : "\x1b[97;6u") : "\x01"
     throw new Error(`fixture: no bytes for the key ${key}`)
@@ -92,7 +96,7 @@ async function run(id: string, kind: Terminal = {}) {
 }
 
 // Each row: the flags it pushes, its own bit, the key that shows that bit's effect, and whether the read is closed
-// by a plain a pressed after the key.
+// by Enter pressed after the key.
 const ROWS = [
   { id: "extensions.kitty-keyboard", flags: 1, bit: 1, key: "ctrl+i" },
   { id: "extensions.kitty-keyboard.disambiguate", flags: 1, bit: 1, key: "ctrl+i" },
@@ -116,7 +120,7 @@ test.each(ROWS)(
   async ({ id, flags, key, closed }) => {
     const { result, writes, pressed } = await run(id)
     expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
-    expect(pressed).toEqual(closed ? ["a", key, "a"] : ["a", key])
+    expect(pressed).toEqual(closed ? ["a", key, "Return"] : ["a", key])
     // The flags question pushes and pops; the key is pressed under a push of its own.
     expect(writes).toEqual([`\x1b[>${flags}u`, "\x1b[<u", `\x1b[>${flags}u`, "\x1b[<u"])
   },

@@ -446,10 +446,14 @@ export interface KittyKeyCheck {
   readonly changed: RegExp
   /** The same key as it arrives without the setting. */
   readonly old: RegExp
-  /** A release report comes after its press, so this read ends on a plain a pressed after the key, never on a
-   * quiet moment. Plain a stays text under these flags. */
-  readonly thenPlainA?: true
+  /** A release report comes after its press, so this read ends on Enter pressed after the key, never on a quiet
+   * moment. The protocol keeps Enter's byte under flag 1 and gives Enter no release report without flag 8; a
+   * letter can bring a release report of its own. */
+  readonly thenEnter?: true
 }
+
+/** Everything up to Enter, which a raw terminal line delivers as CR or as LF. */
+const ANYTHING_THEN_ENTER = /^[\s\S]*[\r\n]$/
 
 /** By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u. */
 export const KITTY_KEY_CHECKS = {
@@ -466,7 +470,7 @@ export const KITTY_KEY_CHECKS = {
     changedForm: "CSI 105;5u followed by its release, CSI 105;5:3u",
     changed: /^\x1b\[105;5(?::1)?u\x1b\[105;5:3u$/,
     old: /^(?:\x09|\x1b\[27;5;105~|\x1b\[105;5(?::1)?u)$/,
-    thenPlainA: true,
+    thenEnter: true,
   },
   5: {
     flags: 5,
@@ -500,15 +504,15 @@ export async function keyUnderKittyFlags(
     PLAIN_A,
     "XTEST delivery control failed: plain a did not reach the app",
   )
-  const until = check.thenPlainA
-    ? ANYTHING_THEN_KEY
+  const until = check.thenEnter
+    ? ANYTHING_THEN_ENTER
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
   ctx.write(`\x1b[>${check.flags}u`)
   try {
     const read = (
       await readInput(until, 1000, async () => {
         await input.injectKey(check.key)
-        if (check.thenPlainA) await input.injectKey("a")
+        if (check.thenEnter) await input.injectKey("Return")
       })
     )?.[0]
     if (read === undefined) {
@@ -517,7 +521,7 @@ export async function keyUnderKittyFlags(
         response: JSON.stringify({ flags: check.flags, key: check.key, control, report: null }),
       }
     }
-    const report = check.thenPlainA ? read.slice(0, -1) : read
+    const report = check.thenEnter ? read.slice(0, -1) : read
     const observed = { flags: check.flags, key: check.key, control, report }
     const action = `kitty-keys:${check.flags}:${check.key}`
     const expected = `OS ${inputMechanism(ctx)} ${check.key} arrives as ${check.changedForm} after CSI > ${check.flags} u and a plain-a delivery control`
