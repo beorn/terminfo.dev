@@ -747,68 +747,6 @@
     },
     {
       "kind": "term",
-      "id": "alacritty",
-      "os": "linux",
-      "featureId": "modes.alt-scroll-1007",
-      "graded": "unsupported",
-      "reason": "Our earlier test wasn't reliable; it gets measured again",
-      "reopenedOn": "2026-11-26",
-      "ruling": "@cto 2026-11-26 03:39 PST (94288a3f), issue 38772: same-version runs cf0ed306, e6e3df43 read Supported",
-      "evidence": "@dev/2 issue 38772 var/@dev2/38772-stale-proposed.tsv (group A), from var/@dev2/38772-stale-mixed.tsv; earlier reason: an earlier run graded this cell by a method since ruled invalid, or a later run of the same release disagrees; that grade is withdrawn until it is measured again",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["de354c6e7853"]
-      },
-      "witnesses": [
-        {
-          "runId": "984b034da17ca52406e50e60a3b88bc4",
-          "assertionIndex": 157
-        }
-      ]
-    },
-    {
-      "kind": "term",
-      "id": "alacritty",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["4b01b0117e18", "6722b2437108", "9da7e364260f", "bd8cfc7bcfc3", "cd5f6ddca739", "de354c6e7853"]
-      },
-      "witnesses": [
-        {
-          "runId": "730f063abacdd82c88b8b8c312f6f38d",
-          "assertionIndex": 45
-        },
-        {
-          "runId": "adb37c28a743c9dc2638cb712fff889c",
-          "assertionIndex": 42
-        },
-        {
-          "runId": "6fa9cc2b3098dd1d90dc89d2c60ad7a4",
-          "assertionIndex": 37
-        },
-        {
-          "runId": "cf0ed3060c03d2f4db4563fd2431b82f",
-          "assertionIndex": 44
-        },
-        {
-          "runId": "f504922f67f074794c588cf3a14e2114",
-          "assertionIndex": 37
-        },
-        {
-          "runId": "984b034da17ca52406e50e60a3b88bc4",
-          "assertionIndex": 37
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "terminal-app",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
