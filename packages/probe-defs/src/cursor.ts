@@ -572,8 +572,9 @@ export const cursorProbes: ProbeDefinition[] = [
           const bar = await capture("Steady bar cursor", "target")
           ctx.write("\x1b[4 q")
           const underline = await capture("Steady underline cursor")
-          ctx.write("\x1b[2 q\x1b[99 q")
-          const madeUp = await capture("Made-up cursor style 99 on steady block")
+          // An even number: Kitty blinks for every odd style, made-up ones too, and the picture can miss the cursor then.
+          ctx.write("\x1b[2 q\x1b[98 q")
+          const madeUp = await capture("Made-up cursor style 98 on steady block")
           ctx.write("\x1b[2 q\x1b[?25l")
           const hidden = await capture("Hidden steady block cursor")
           const frames = [block, bar, underline, madeUp, hidden].map((reading) => reading.frame)
@@ -611,7 +612,7 @@ export const cursorProbes: ProbeDefinition[] = [
                   : "supported"
           const pixelNote =
             status === "probe-invalid"
-              ? "Made-up cursor style 99 changed the steady block; the probe controls are invalid"
+              ? "Made-up cursor style 98 changed the steady block; the probe controls are invalid"
               : status === "probe-todo"
                 ? "Cursor capture is blind or reads the wrong cell: hidden and steady block pixels are equal"
                 : bar.regionDigest === block.regionDigest
