@@ -32,8 +32,19 @@ const BUILD_2026_11_20: ReviewedWezTermLinuxBuild = {
     "@cto GO 146524d0: 458a100c1bf4..ee6f3044d09f leaves osc.rs, performer.rs, mux/src/lib.rs and wezterm/src/cli/ byte-identical; x11/cursor.rs only ::max_value() -> ::MAX; dbus.rs only urgency 2 -> 1",
 }
 
+const BUILD_2026_12_10: ReviewedWezTermLinuxBuild = {
+  version: "0-unstable-2026-12-10",
+  rev: "018215269712",
+  audit:
+    "#44173: ee6f3044d09f..018215269712 leaves osc.rs, performer.rs, terminalstate/mod.rs, term/src/lib.rs, term/src/terminal.rs, mux/src/lib.rs, wezterm/src/cli/, x11/cursor.rs and dbus.rs byte-identical",
+}
+
 /** Semantic-state report readers, DBus notification rows, OSC 133 declarations, and OSC 8 reader (22 rows/version). */
-export const WEZTERM_LINUX_SEMANTIC_BUILDS: readonly ReviewedWezTermLinuxBuild[] = [BUILD_2026_11_08, BUILD_2026_11_20]
+export const WEZTERM_LINUX_SEMANTIC_BUILDS: readonly ReviewedWezTermLinuxBuild[] = [
+  BUILD_2026_11_08,
+  BUILD_2026_11_20,
+  BUILD_2026_12_10,
+]
 
 /** OSC 52 ? default posture citations (no clipboard-read reply or setting). */
 export const WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS = [
@@ -53,6 +64,14 @@ export const WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS = [
       "term/src/terminalstate/performer.rs:792 (OperatingSystemCommand::QuerySelection(_) => {}), and " +
       "term/src/terminal.rs:13-19 (write-only clipboard) are byte-identical: no reply, no prompt, no setting",
   },
+  {
+    posture: "absent" as const,
+    version: BUILD_2026_12_10.version,
+    source:
+      "wezterm 018215269712 (audit ee6f3044d09f..018215269712, #44173): wezterm-escape-parser/src/osc.rs:176, " +
+      "term/src/terminalstate/performer.rs:792 (OperatingSystemCommand::QuerySelection(_) => {}), and " +
+      "term/src/terminal.rs:13-19 (write-only clipboard) are byte-identical: no reply, no prompt, no setting",
+  },
 ] as const
 
 /** Synchronized output (?2026) rendered-hold grading (mux/src/lib.rs). */
@@ -60,6 +79,7 @@ export const WEZTERM_LINUX_SYNC_OUTPUT_BUILDS: readonly ReviewedWezTermLinuxBuil
   BUILD_2026_10_10,
   BUILD_2026_11_08,
   BUILD_2026_11_20,
+  BUILD_2026_12_10,
 ]
 export const WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS: ReadonlySet<string> = new Set(
   WEZTERM_LINUX_SYNC_OUTPUT_BUILDS.map((entry) => entry.version),
@@ -70,6 +90,7 @@ export const WEZTERM_LINUX_POINTER_IMAGE_BUILDS: readonly ReviewedWezTermLinuxBu
   BUILD_2026_10_10,
   BUILD_2026_11_08,
   BUILD_2026_11_20,
+  BUILD_2026_12_10,
 ]
 export const WEZTERM_LINUX_POINTER_IMAGE_VERSIONS: ReadonlySet<string> = new Set(
   WEZTERM_LINUX_POINTER_IMAGE_BUILDS.map((entry) => entry.version),
@@ -80,6 +101,7 @@ export const WEZTERM_LINUX_OSC7_CLI_BUILDS: readonly ReviewedWezTermLinuxBuild[]
   BUILD_2026_10_10,
   BUILD_2026_11_08,
   BUILD_2026_11_20,
+  BUILD_2026_12_10,
 ]
 export const WEZTERM_LINUX_OSC7_CLI_VERSIONS: ReadonlySet<string> = new Set(
   WEZTERM_LINUX_OSC7_CLI_BUILDS.map((entry) => entry.version),

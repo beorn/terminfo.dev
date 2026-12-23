@@ -197,6 +197,8 @@ test("the Linux viewport route applies only to this run's own container launch o
     ["appId", undefined],
     ["platform", "darwin"],
     ["targetVersion", "413"],
+    // 414's keys have not been measured (#44173).
+    ["targetVersion", "414"],
     ["targetVersion", "410"],
     ["targetVersion", undefined],
     ["runId", "c".repeat(32)],

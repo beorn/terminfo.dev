@@ -78,6 +78,45 @@ type AppSemanticCapability = {
 const TERMINAL_APP_215_INVENTORY =
   "Exercised on Terminal.app 2.15 (bundle CDHash arm64 113489a0, x86_64 df446fa4) on macOS 26.6.2 build 25G83 at shipped settings, owned Mac, 2026-11-18: screen text through the scripting dictionary's contents and history; window pixels with View > Show Marks; Terminal's own line marks and Edit > Navigate > Select to Previous Mark, whose control (a keyboard prompt auto-mark) stops the selection, while after the emitted sequences the selection ran to the first line, so none left a navigable mark (this says nothing about hidden protocol state) - and the mark store is set by keyboard prompt marking with no protocol-created control, so it cannot decide this row; the accessibility tree of the window, walked completely (elements_complete true, 11 elements, every attribute, parameterized attribute and action listed), whose text area offers only AXValue screen text, selection ranges, line geometry and AXStringForRange plain text, with no attributed-string, style or mark attribute, and whose window AXDocument carries the working directory as a full file URL that follows OSC 7; the scripting dictionary (Terminal.sdef SHA256 efc515ec), whose tab properties are contents, history, processes, busy, tty and titles; and the window title and proxy icon, which show the AXDocument folder name."
 
+/**
+ * The exact Linux builds of tmux and xterm whose source was read at every place the rows below cite (WezTerm's are in
+ * wezterm-linux-reviewed.ts). A new version has no rule until the same places are read in its own source, and a test
+ * whose behaviour changed stays out for it (#44173).
+ */
+const TMUX_LINUX_BUILDS = [
+  { version: "3.8", sha256: "e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e" },
+  // 3.8 to 3.8a: input.c, cmd-capture-pane.c and format.c are byte-identical. What tmux sends to the outer terminal
+  // changes only where that terminal's terminfo entry has `ncv` (tty.c:2651-2675); Kitty's, read here, has none.
+  { version: "3.8a", sha256: "fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9" },
+] as const
+
+/**
+ * Lines in each version's own source: the OSC list in ctlseqs.txt, and in misc.c the OSC codes, all of do_osc and its
+ * unnamed default arm; `colours` is the colour codes in ptyx.h.
+ */
+export const XTERM_LINUX_BUILDS = [
+  {
+    version: "412",
+    sha256: "b48bc780",
+    ctlseqs: 2008,
+    codes: "3480-3502",
+    dispatch: "3988-4360",
+    unknown: 4353,
+    colours: 1017,
+  },
+  // 412 to 414: do_osc only treats bytes outside printable ASCII differently; its codes and its default arm are the
+  // same. The code that draws the OSC 22 pointer is unchanged (misc.c:836-1060).
+  {
+    version: "414",
+    sha256: "1c51b31f",
+    ctlseqs: 2029,
+    codes: "3496-3518",
+    dispatch: "4016-4392",
+    unknown: 4387,
+    colours: 1019,
+  },
+] as const
+
 const declarations: readonly AppSemanticCapability[] = [
   // CTO316a2912: this Mac apparatus cannot observe these rows; no capability verdict.
   ...[
@@ -99,7 +138,7 @@ const declarations: readonly AppSemanticCapability[] = [
       "Untestable (no way): The selected Alacritty IPC surface reads configuration, not the terminal's parsed feature state. It provides no App-owned readback for this probe's unknown, independently handled, and target controls. This observation route cannot grade the feature; declare it untestable through this apparatus.",
   })),
   ...[
-    { kind: "mux", id: "tmux", version: "3.8", os: "linux" },
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ kind: "mux", id: "tmux", version, os: "linux" })),
     { kind: "mux", id: "screen", version: "5.0.2", os: "linux" },
     { kind: "mux", id: "screen", version: "5.0.3", os: "linux" },
   ].flatMap((subject) =>
@@ -110,23 +149,21 @@ const declarations: readonly AppSemanticCapability[] = [
     })),
   ),
   // 33630: these five rows read the outer terminal's own command record, on tmux and (@cto 54b531b4) Screen 5.0.3.
-  ...[
-    { id: "tmux", version: "3.8" },
-    { id: "screen", version: "5.0.3" },
-  ].flatMap((mux) =>
-    [
-      "extensions.kitty-graphics",
-      "extensions.osc701-locale",
-      "extensions.osc702-version",
-      "extensions.osc776-cell-size",
-      "extensions.osc7770-font-size",
-    ].map((featureId) => ({
-      kind: "mux",
-      ...mux,
-      os: "linux",
-      featureId,
-      outerCommands: true as const,
-    })),
+  ...[...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version })), { id: "screen", version: "5.0.3" }].flatMap(
+    (mux) =>
+      [
+        "extensions.kitty-graphics",
+        "extensions.osc701-locale",
+        "extensions.osc702-version",
+        "extensions.osc776-cell-size",
+        "extensions.osc7770-font-size",
+      ].map((featureId) => ({
+        kind: "mux",
+        ...mux,
+        os: "linux",
+        featureId,
+        outerCommands: true as const,
+      })),
   ),
   // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
   {
@@ -137,36 +174,38 @@ const declarations: readonly AppSemanticCapability[] = [
     featureId: "modes.reverse-video",
     outerCommands: true as const,
   },
-  {
-    kind: "mux",
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId: "extensions.osc7-cwd",
-    reader: "cwd",
-  },
-  {
-    kind: "mux",
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId: "extensions.osc8",
-    reader: "osc8",
-  },
-  ...promptFeatures
-    .filter((featureId) => featureId !== "extensions.osc633-e")
-    .map((featureId) => ({
+  ...TMUX_LINUX_BUILDS.flatMap(({ version }) => [
+    {
       kind: "mux",
       id: "tmux",
-      version: "3.8",
+      version,
       os: "linux",
-      featureId,
-      reader: (featureId === "extensions.osc633-p"
-        ? "cwd"
-        : featureId === "extensions.semantic-prompts" || featureId === "extensions.osc-633-vscode"
-          ? "cycle"
-          : "grid") as AppSemanticCapability["reader"],
-    })),
+      featureId: "extensions.osc7-cwd",
+      reader: "cwd" as const,
+    },
+    {
+      kind: "mux",
+      id: "tmux",
+      version,
+      os: "linux",
+      featureId: "extensions.osc8",
+      reader: "osc8" as const,
+    },
+    ...promptFeatures
+      .filter((featureId) => featureId !== "extensions.osc633-e")
+      .map((featureId) => ({
+        kind: "mux",
+        id: "tmux",
+        version,
+        os: "linux",
+        featureId,
+        reader: (featureId === "extensions.osc633-p"
+          ? "cwd"
+          : featureId === "extensions.semantic-prompts" || featureId === "extensions.osc-633-vscode"
+            ? "cycle"
+            : "grid") as AppSemanticCapability["reader"],
+      })),
+  ]),
   ...["0.49.2", "0.51.1"].flatMap((version) =>
     promptFeatures
       .filter((featureId) => featureId.includes("633"))
@@ -273,10 +312,10 @@ const declarations: readonly AppSemanticCapability[] = [
     { kind: "term", id: "ghostty", version: "1.4.0" },
     ...WEZTERM_LINUX_SEMANTIC_BUILDS.map(({ version }) => ({ kind: "term" as const, id: "wezterm", version })),
     { kind: "term", id: "alacritty", version: "0.17.0" },
-    { kind: "term", id: "xterm", version: "412" },
+    ...XTERM_LINUX_BUILDS.map(({ version }) => ({ kind: "term", id: "xterm", version })),
     { kind: "mux", id: "screen", version: "5.0.2" },
     { kind: "mux", id: "screen", version: "5.0.3" },
-    { kind: "mux", id: "tmux", version: "3.8" },
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ kind: "mux", id: "tmux", version })),
   ].flatMap((subject) =>
     ["extensions.notifications", "extensions.osc777-notify"].map((featureId) => ({
       ...subject,
@@ -286,15 +325,16 @@ const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no setup): ${subject.id} ${subject.version} desktop notification delivery requires a session bus.`,
     })),
   ),
-  ...promptFeatures.map((featureId) => ({
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): xterm 412 has no prompt-mark store or public prompt action for OSC 133/633. Read ctlseqs.txt:2008 onward, misc.c:4353-4354 (TRACE-only unknown-OSC arm), and xterm.man in xterm-412.tgz (SHA256 b48bc780).",
-  })),
+  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, ctlseqs, unknown }) =>
+    promptFeatures.map((featureId) => ({
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId,
+      reason: `Untestable (no way): xterm ${version} has no prompt-mark store or public prompt action for OSC 133/633. Read ctlseqs.txt:${ctlseqs} onward, misc.c:${unknown}-${unknown + 1} (TRACE-only unknown-OSC arm), and xterm.man in xterm-${version}.tgz (SHA256 ${sha256}).`,
+    })),
+  ),
   ...promptFeatures.map((featureId) => ({
     kind: "mux",
     id: "screen",
@@ -331,14 +371,14 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Kitty 0.51.1 has no OSC 133 B arm or input-mark reader. Read tag v0.51.1 kitty/screen.c:3911-3944 (shell_prompt_marking switches on A/C/D only); no command-specific log reports this handled OSC's unknown letter.",
   },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version }) =>
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
     ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
       kind: "term",
       id: "wezterm",
       version,
       os: "linux",
       featureId,
-      reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..ee6f3044d09f term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ee6f3044d09f), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
+      reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
     })),
   ),
   ...["extensions.osc633-e", "extensions.osc633-p"].map((featureId) => ({
@@ -389,15 +429,14 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 666 without storing, reporting or forwarding a terminal property. Read ansi.c:1272-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the OSC allowlist and non-title exit expose no property reading.",
   },
-  {
+  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, unknown }) => ({
     kind: "term",
     id: "xterm",
-    version: "412",
+    version,
     os: "linux",
     featureId: "extensions.osc666-termprop",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 666 terminal-property handler or public property readback. Read misc.c:3480-3502,4353-4355 in xterm-412.tgz (SHA256 b48bc780); the unknown-OSC arm only traces an unnamed rejection and stores no property.",
-  },
+    reason: `Untestable (no way): xterm ${version} has no OSC 666 terminal-property handler or public property readback. Read misc.c:${codes},${unknown}-${unknown + 2} in xterm-${version}.tgz (SHA256 ${sha256}); the unknown-OSC arm only traces an unnamed rejection and stores no property.`,
+  })),
   {
     kind: "term",
     id: "ghostty",
@@ -470,33 +509,32 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 3008 without storing, forwarding or reporting context tags. Read the complete StringEnd OSC dispatch in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the target reaches the non-title break at :1293-1294. No public context reading or command-specific rejection is exposed.",
   },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc176-app-id",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 176 application-id handler or target-state readback. Read misc.c do_osc and its default at 4353-4358 in xterm-412.tgz (SHA256 b48bc780); the target stores no application-id and returns no response. The conditional rejection trace names no command, so it supplies no target report.",
-  },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc440-audio",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 440 audio handler or playback readback. Read misc.c do_osc and its default at 4353-4358 in xterm-412.tgz (SHA256 b48bc780); the target starts no audio action and returns no response. The conditional rejection trace names no command, so it supplies no target report.",
-  },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc3008-context",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 3008 context handler or public context readback. Read misc.c do_osc and its default at 4353-4358 in xterm-412.tgz (SHA256 b48bc780); the target stores no context tag and returns no response. The conditional rejection trace names no command, so it supplies no target report.",
-  },
+  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, unknown }) => [
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc176-app-id",
+      reason: `Untestable (no way): xterm ${version} has no OSC 176 application-id handler or target-state readback. Read misc.c do_osc and its default at ${unknown}-${unknown + 5} in xterm-${version}.tgz (SHA256 ${sha256}); the target stores no application-id and returns no response. The conditional rejection trace names no command, so it supplies no target report.`,
+    },
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc440-audio",
+      reason: `Untestable (no way): xterm ${version} has no OSC 440 audio handler or playback readback. Read misc.c do_osc and its default at ${unknown}-${unknown + 5} in xterm-${version}.tgz (SHA256 ${sha256}); the target starts no audio action and returns no response. The conditional rejection trace names no command, so it supplies no target report.`,
+    },
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc3008-context",
+      reason: `Untestable (no way): xterm ${version} has no OSC 3008 context handler or public context readback. Read misc.c do_osc and its default at ${unknown}-${unknown + 5} in xterm-${version}.tgz (SHA256 ${sha256}); the target stores no context tag and returns no response. The conditional rejection trace names no command, so it supplies no target report.`,
+    },
+  ]),
   {
     kind: "term",
     id: "kitty",
@@ -515,33 +553,32 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Kitty 0.51.1 recognizes OSC 3008 but its context callback stores no state and exposes no readback. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2), kitty/screen.c:3834-3837 and kitty/window.py:1714-1715: dispatch reaches the empty Window.osc_context callback. Generic OSC consumption tracing is not a command-specific rejection or context reading.",
   },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc7-cwd",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 7 working-directory state or public readback. Read the complete do_osc dispatch in misc.c:3988-4360 and numeric OSC aliases at 3480-3502 in xterm-412.tgz (SHA256 b48bc780); OSC 7 reaches the unnamed default trace at 4353-4358. That generic trace is not a command-specific rejection or directory reading.",
-  },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc555-flash",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 555 flash handler or public flash readback. Read the complete do_osc dispatch in misc.c:3988-4360, numeric OSC aliases at 3480-3502 and colour codes at ptyx.h:1018-1034 in xterm-412.tgz (SHA256 b48bc780); OSC 555 reaches the unnamed default trace at 4353-4355. That generic trace is not a command-specific rejection or flash reading.",
-  },
-  {
-    kind: "term",
-    id: "xterm",
-    version: "412",
-    os: "linux",
-    featureId: "extensions.osc710-font-normal",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 710 font-selection handler or public font readback. Read the complete do_osc dispatch in misc.c:3988-4360, numeric OSC aliases at 3480-3502 and colour codes at ptyx.h:1018-1034 in xterm-412.tgz (SHA256 b48bc780); OSC 710 reaches the unnamed default trace at 4353-4355. That generic trace is not a command-specific rejection or font reading.",
-  },
+  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc7-cwd",
+      reason: `Untestable (no way): xterm ${version} has no OSC 7 working-directory state or public readback. Read the complete do_osc dispatch in misc.c:${dispatch} and numeric OSC aliases at ${codes} in xterm-${version}.tgz (SHA256 ${sha256}); OSC 7 reaches the unnamed default trace at ${unknown}-${unknown + 5}. That generic trace is not a command-specific rejection or directory reading.`,
+    },
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc555-flash",
+      reason: `Untestable (no way): xterm ${version} has no OSC 555 flash handler or public flash readback. Read the complete do_osc dispatch in misc.c:${dispatch}, numeric OSC aliases at ${codes} and colour codes at ptyx.h:${colours + 1}-${colours + 17} in xterm-${version}.tgz (SHA256 ${sha256}); OSC 555 reaches the unnamed default trace at ${unknown}-${unknown + 2}. That generic trace is not a command-specific rejection or flash reading.`,
+    },
+    {
+      kind: "term",
+      id: "xterm",
+      version,
+      os: "linux",
+      featureId: "extensions.osc710-font-normal",
+      reason: `Untestable (no way): xterm ${version} has no OSC 710 font-selection handler or public font readback. Read the complete do_osc dispatch in misc.c:${dispatch}, numeric OSC aliases at ${codes} and colour codes at ptyx.h:${colours + 1}-${colours + 17} in xterm-${version}.tgz (SHA256 ${sha256}); OSC 710 reaches the unnamed default trace at ${unknown}-${unknown + 2}. That generic trace is not a command-specific rejection or font reading.`,
+    },
+  ]),
   {
     kind: "term",
     id: "alacritty",
@@ -685,24 +722,24 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 710 without storing, forwarding or reporting a font selection. Read the complete StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 710 parses typ 710 and misses the accepted title/colour list (0, 1, 2, 11, 20, 39, 49, and 83 for commands) at :1272, so it reaches the non-title break at :1293-1294. Screen has no font state, log or readback, and the outer terminal cannot supply Screen's missing own font reading.",
   },
-  {
-    kind: "mux",
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId: "extensions.osc0-icon-title",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux 3.8. Read in tmux-3.8.tar.gz (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e): input_exit_osc at input.c:2699 dispatches OSC 0 and OSC 2, and OSC 1 reaches the unknown-OSC default at input.c:2775-2777. That dispatch is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId: "extensions.osc1-icon",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux 3.8. Read in tmux-3.8.tar.gz (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e): input_exit_osc at input.c:2699 does not dispatch OSC 1, so it reaches the unknown-OSC default at input.c:2775-2777. That drop is not an icon name.",
-  },
+  ...TMUX_LINUX_BUILDS.flatMap(({ version, sha256 }) => [
+    {
+      kind: "mux",
+      id: "tmux",
+      version,
+      os: "linux",
+      featureId: "extensions.osc0-icon-title",
+      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches OSC 0 and OSC 2, and OSC 1 reaches the unknown-OSC default at input.c:2775-2777. That dispatch is not an icon name.`,
+    },
+    {
+      kind: "mux",
+      id: "tmux",
+      version,
+      os: "linux",
+      featureId: "extensions.osc1-icon",
+      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 does not dispatch OSC 1, so it reaches the unknown-OSC default at input.c:2775-2777. That drop is not an icon name.`,
+    },
+  ]),
   {
     kind: "mux",
     id: "screen",
@@ -739,31 +776,33 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 1 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
   },
-  // #32889 step 1: tmux 3.8 carries no handler for any of these five codes, and the drop is the
+  // #32889 step 1: tmux 3.8 and 3.8a carry no handler for any of these five codes, and the drop is the
   // unknown-OSC default in its own input parser. Read in tmux-3.8.tar.gz
-  // (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e):
+  // (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e), whose input.c is 3.8a's too:
   // input_exit_osc at input.c:2699 parses the numeric option and dispatches only 0, 2, 4, 7, 8, 9,
   // 10, 11, 12, 52, 104, 110, 111, 112 and 133; every other option reaches the default at
   // input.c:2775-2777, which logs at debug level and returns. The file's only pass-through is DCS
   // (input_exit_dcs, the allow-passthrough option) and it does not carry OSC. The run image's tmux
   // 3.8 also keeps no verbose log at all (measured 2026-11-10: no log file, no open log fd, empty
   // server stderr), so that debug line cannot be read either.
-  ...(
-    [
-      ["extensions.osc176-app-id", "176"],
-      ["extensions.osc3008-context", "3008"],
-      ["extensions.osc440-audio", "440"],
-      ["extensions.osc666-termprop", "666"],
-      ["extensions.osc710-font-normal", "710"],
-    ] as const
-  ).map(([featureId, code]) => ({
-    kind: "mux" as const,
-    id: "tmux",
-    version: "3.8",
-    os: "linux",
-    featureId,
-    reason: `Untestable (no way): tmux 3.8 has no OSC ${code} handler and drops it in the unknown-OSC default of its input parser. Read from source, not measured. Read in tmux-3.8.tar.gz (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e): input_exit_osc at input.c:2699 dispatches only 0, 2, 4, 7, 8, 9, 10, 11, 12, 52, 104, 110, 111, 112 and 133, and every other option reaches the default at input.c:2775-2777, which only logs at debug level and returns. The file's only pass-through is DCS (input_exit_dcs, the allow-passthrough option), which does not carry OSC. A debug-only drop with no state, reply or readback is not a command-specific refusal, and the run image's tmux 3.8 keeps no verbose log to read it from.`,
-  })),
+  ...TMUX_LINUX_BUILDS.flatMap(({ version, sha256 }) =>
+    (
+      [
+        ["extensions.osc176-app-id", "176"],
+        ["extensions.osc3008-context", "3008"],
+        ["extensions.osc440-audio", "440"],
+        ["extensions.osc666-termprop", "666"],
+        ["extensions.osc710-font-normal", "710"],
+      ] as const
+    ).map(([featureId, code]) => ({
+      kind: "mux" as const,
+      id: "tmux",
+      version,
+      os: "linux",
+      featureId,
+      reason: `Untestable (no way): tmux ${version} has no OSC ${code} handler and drops it in the unknown-OSC default of its input parser. Read from source, not measured. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches only 0, 2, 4, 7, 8, 9, 10, 11, 12, 52, 104, 110, 111, 112 and 133, and every other option reaches the default at input.c:2775-2777, which only logs at debug level and returns. The file's only pass-through is DCS (input_exit_dcs, the allow-passthrough option), which does not carry OSC. A debug-only drop with no state, reply or readback is not a command-specific refusal, and the run image's tmux ${version} keeps no verbose log to read it from.`,
+    })),
+  ),
   // #32947 (@cto 8ca3f1d9): remaining 19 Linux App semantic-prompt rows at their exact pinned versions.
   ...[
     "extensions.osc633-a",
@@ -1050,25 +1089,24 @@ const declarations: readonly AppSemanticCapability[] = [
   // 33628 (@cto 1957): Kitty's OSC 7 report, read through a background launch with --cwd=last_reported.
   { kind: "term", id: "kitty", version: "0.49.2", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
   { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version }) =>
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
     ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
       kind: "term" as const,
       id: "wezterm",
       version,
       os: "linux",
       featureId,
-      reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..ee6f3044d09f wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ee6f3044d09f; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
+      reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..${rev} wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ${rev}; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
     })),
   ),
-  {
+  ...TMUX_LINUX_BUILDS.map(({ version, sha256 }) => ({
     kind: "mux",
     id: "tmux",
-    version: "3.8",
+    version,
     os: "linux",
     featureId: "extensions.osc633-e",
-    reason:
-      "Untestable (no way): tmux 3.8 has no OSC 633 handler, drops OSC 633 E in the debug-only unknown-OSC default of its input parser, and exposes no stored command-line string in capture-pane -R or formats. Read in tmux-3.8.tar.gz (SHA256 e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e): input_exit_osc at input.c:2699-2777 dispatches 133 and not 633, cmd-capture-pane.c:132-160 reports row flags without an explicit E command-line field, and the run image keeps no -v server log.",
-  },
+    reason: `Untestable (no way): tmux ${version} has no OSC 633 handler, drops OSC 633 E in the debug-only unknown-OSC default of its input parser, and exposes no stored command-line string in capture-pane -R or formats. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699-2777 dispatches 133 and not 633, cmd-capture-pane.c:132-160 reports row flags without an explicit E command-line field, and the run image keeps no -v server log.`,
+  })),
   // #32948 (@cto f400853c): 6 Linux App and mux OSC 8 hyperlink declarations at their exact pinned versions.
   {
     kind: "mux",
@@ -1088,15 +1126,14 @@ const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) at :1272 and hits the non-title break at :1293-1294 without calling SetXtermOSC.",
   },
-  {
+  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
     kind: "term",
     id: "xterm",
-    version: "412",
+    version,
     os: "linux",
     featureId: "extensions.osc8",
-    reason:
-      "Untestable (no way): xterm 412 has no OSC 8 hyperlink handler, cell storage or public readback. Read the complete do_osc dispatch in misc.c:3988-4360, numeric OSC aliases at 3480-3502 and colour codes at ptyx.h:1017-1037 in xterm-412.tgz (SHA256 b48bc780); OSC 8 reaches the unnamed default TRACE at misc.c:4353-4355.",
-  },
+    reason: `Untestable (no way): xterm ${version} has no OSC 8 hyperlink handler, cell storage or public readback. Read the complete do_osc dispatch in misc.c:${dispatch}, numeric OSC aliases at ${codes} and colour codes at ptyx.h:${colours}-${colours + 20} in xterm-${version}.tgz (SHA256 ${sha256}); OSC 8 reaches the unnamed default TRACE at misc.c:${unknown}-${unknown + 2}.`,
+  })),
   {
     kind: "term",
     id: "alacritty",

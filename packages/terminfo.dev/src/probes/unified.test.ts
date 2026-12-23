@@ -391,10 +391,13 @@ it.each([
   { kind: "term", id: "ghostty", version: "1.4.0" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-08" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20" },
+  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10" },
   { kind: "term", id: "alacritty", version: "0.17.0" },
   { kind: "term", id: "xterm", version: "412" },
+  { kind: "term", id: "xterm", version: "414" },
   { kind: "mux", id: "screen", version: "5.0.2" },
   { kind: "mux", id: "tmux", version: "3.8" },
+  { kind: "mux", id: "tmux", version: "3.8a" },
 ] as const)("uses current-run bus absence for both $id notification cells", async (subject) => {
   const ids = ["extensions.notifications", "extensions.osc777-notify"]
   const probes = ids.map((id) => ALL_PROBES.find((probe) => probe.id === id)!)
@@ -501,6 +504,10 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc8" },
   { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc8" },
   { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
+  // #44173: the same rows for the next builds, each read again in its own source.
+  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
+  { kind: "term", id: "xterm", version: "414", count: 23, feature: "extensions.osc8" },
+  { kind: "mux", id: "tmux", version: "3.8a", count: 10, feature: "extensions.osc633-e" },
 ] as const)(
   "routes only the audited $id version through the canonical recorder",
   async ({ kind, id, version, count, feature }) => {
@@ -3839,6 +3846,7 @@ it.each([
   // 34932 (@cto 672197f0 response 21:33): the exact 412 build every hourly xterm Linux run measures since Nov 13 is
   // admitted as a measurement route; a near version, a prefix, an absent version and another OS stay out.
   { kind: "term", id: "xterm", version: "412", os: "linux", allowed: true },
+  { kind: "term", id: "xterm", version: "414", os: "linux", allowed: true },
   { kind: "term", id: "xterm", version: "413", os: "linux", allowed: false },
   { kind: "term", id: "xterm", version: "41", os: "linux", allowed: false },
   { kind: "term", id: "xterm", version: undefined, os: "linux", allowed: false },
@@ -3848,6 +3856,7 @@ it.each([
   // absent version stay out.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-08", os: "linux", allowed: true },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", os: "linux", allowed: true },
+  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", os: "linux", allowed: true },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-21", os: "linux", allowed: false },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-09", os: "linux", allowed: false },
   { kind: "term", id: "wezterm", version: "0-unstable-2026", os: "linux", allowed: false },
@@ -8887,6 +8896,7 @@ it("only audited WezTerm Linux/macOS and GNU Screen Linux builds are graded by t
   // 34961: the hourly runs since 2026-11-16 measure 0-unstable-2026-11-08 and fell back to the withheld in-mode reply.
   expect(syncOutputRenderedSubject({ ...wezterm, version: "0-unstable-2026-11-08" })).toBe(true)
   expect(syncOutputRenderedSubject({ ...wezterm, version: "0-unstable-2026-11-20" })).toBe(true)
+  expect(syncOutputRenderedSubject({ ...wezterm, version: "0-unstable-2026-12-10" })).toBe(true)
   // 34568: WezTerm macOS 20240203-110809-5046fc22 and GNU Screen Linux 5.0.2/5.0.3 join the rendered-hold route.
   expect(syncOutputRenderedSubject(weztermMac)).toBe(true)
   expect(syncOutputRenderedSubject(screen)).toBe(true)

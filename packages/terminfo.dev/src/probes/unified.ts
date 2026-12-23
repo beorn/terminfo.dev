@@ -82,7 +82,7 @@ import {
   type OwnedTerminal,
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
-import { beginMuxSgrCommandRead, hasOuterCommandMatcher } from "../app-semantic-state.ts"
+import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
@@ -1601,7 +1601,10 @@ async function runProbeBatchInRun(
         imageSubject.os === "linux" &&
         // 34932 (@cto 21:33 response to 672197f0): 412, the build every hourly xterm Linux run measures since Nov 13,
         // is admitted as a measurement route beside 411; exact versions only, the callback's same-run controls grade.
-        ((imageSubject.id === "xterm" && (imageSubject.version === "411" || imageSubject.version === "412")) ||
+        // 414 draws the pointer with the same code (#44173).
+        ((imageSubject.id === "xterm" &&
+          (imageSubject.version === "411" ||
+            XTERM_LINUX_BUILDS.some(({ version }) => version === imageSubject.version))) ||
           // 34932, #38127: exact audited WezTerm Linux builds live in wezterm-linux-reviewed.ts.
           (imageSubject.id === "wezterm" &&
             imageSubject.version !== undefined &&

@@ -974,17 +974,17 @@ try {
         nodeAssert.equal(cwdWrites, 4)
         await wrongVersion.dispose()
       }
-      // Audited Linux 0-unstable-2026-11-20 (rev ee6f3044d09f, @cto GO 146524d0) passes when CLI and target match.
-      weztermCliVersion = "0-unstable-2026-11-20"
+      // The newest audited Linux build, 0-unstable-2026-12-10 (#44173), passes when CLI and target match.
+      weztermCliVersion = "0-unstable-2026-12-10"
       process.env.TERMINFO_TARGET_VERSION = weztermCliVersion
-      const audited20 = await factory(process.stdout, "5".repeat(32))
-      const reading20 = await audited20.readAppSemanticState("extensions.osc7-cwd", () => {
+      const newest = await factory(process.stdout, "5".repeat(32))
+      const newestReading = await newest.readAppSemanticState("extensions.osc7-cwd", () => {
         throw new Error("CWD used the publishable writer")
       })
-      nodeAssert.equal(reading20.status, "measured", JSON.stringify(reading20))
+      nodeAssert.equal(newestReading.status, "measured", JSON.stringify(newestReading))
       nodeAssert.equal(cwd, cwdInitial)
       nodeAssert.equal(cwdWrites, 8)
-      await audited20.dispose()
+      await newest.dispose()
       weztermCliVersion = "0-unstable-2026-10-10"
       process.env.TERMINFO_TARGET_VERSION = weztermCliVersion
       loseCwdOwnerAfterWrite = true
