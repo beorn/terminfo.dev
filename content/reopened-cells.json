@@ -1074,69 +1074,6 @@
     },
     {
       "kind": "term",
-      "id": "kitty",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": [
-          "194fb28a0abb",
-          "3a29b67b1bda",
-          "4b01b0117e18",
-          "6722b2437108",
-          "7c7b609d47fa",
-          "b9579e53d31b",
-          "bd8cfc7bcfc3",
-          "d1dfc188ec70",
-          "de354c6e7853"
-        ]
-      },
-      "witnesses": [
-        {
-          "runId": "0f6a17be820e41ecf3404199ff00fbb7",
-          "assertionIndex": 40
-        },
-        {
-          "runId": "823f67b3ccaa872a72a44313abb10f26",
-          "assertionIndex": 62
-        },
-        {
-          "runId": "865b253b5b4e5c2db50ca74ede4d9c45",
-          "assertionIndex": 68
-        },
-        {
-          "runId": "8a04af6f8377b1c3ddd66746caa30cbf",
-          "assertionIndex": 39
-        },
-        {
-          "runId": "b09e6e5cab7a3a07c0754538b2d949d6",
-          "assertionIndex": 58
-        },
-        {
-          "runId": "ce4f24d228321812c6a4d4b36c76690b",
-          "assertionIndex": 62
-        },
-        {
-          "runId": "8ab7e181f64bafd912fd9b36f041e478",
-          "assertionIndex": 67
-        },
-        {
-          "runId": "539844bd99c5080400e866d488ea4923",
-          "assertionIndex": 65
-        },
-        {
-          "runId": "9116c33b31028ce459d54f3614ad867f",
-          "assertionIndex": 65
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "terminal-app",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
@@ -1218,43 +1155,6 @@
         {
           "runId": "a2f6206ce2f9c514fa4a98e2c6289aa0",
           "assertionIndex": 32
-        }
-      ]
-    },
-    {
-      "kind": "term",
-      "id": "wezterm",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"]
-      },
-      "witnesses": [
-        {
-          "runId": "0a2dda31ce8560ccad58658c4f5eeb82",
-          "assertionIndex": 49
-        },
-        {
-          "runId": "1b5b35ecb719d1e0ea0ea426f63a92e1",
-          "assertionIndex": 61
-        },
-        {
-          "runId": "a60913e4ce907e298720b56dbfaef0ba",
-          "assertionIndex": 62
-        },
-        {
-          "runId": "186b73311b6bc9ab7ef95bad6b055ac1",
-          "assertionIndex": 61
-        },
-        {
-          "runId": "3821f12fae1e73ab32d0f1d5f666966d",
-          "assertionIndex": 61
         }
       ]
     },
