@@ -1016,7 +1016,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "modifyOtherKeys (CSI > 4 ; Pv m) enables extended key reporting that distinguishes modified key combinations that would otherwise be ambiguous. At level 2, keys like Ctrl+I are reported distinctly from Tab, and Ctrl+M from Enter.\n\nmodifyOtherKeys is xterm's opt-in path for less ambiguous keyboard reporting. It predates the Kitty keyboard protocol and is still relevant because many applications learned to parse it first. The tradeoff is compatibility: once enabled, key sequences change shape, so applications must enable it deliberately and restore terminal state on exit.",
-    "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable.",
+    "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable. In a library we press the keys with the setting off, on and off again. If nothing changes, a key such as Ctrl+A still has no code of its own, and the cursor-key setting does change the arrow key in the same run, the result is Unsupported.",
     "sequence": "ESC [ > 4 ; 2 m"
   },
   "input.csi-u": {
