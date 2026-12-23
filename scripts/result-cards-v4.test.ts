@@ -1105,6 +1105,9 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
       )
       mkdirSync(join(content, "artifacts"))
       expect(() => readVerifiedArtifact(content, ref, "run.json")).toThrow(/missing screenshot artifact .*a{64}\.png/u)
+      const lied = `${"b".repeat(64)}.png`
+      writeFileSync(join(content, "artifacts", lied), Buffer.from("not-the-bytes-the-name-claims"))
+      expect(() => readVerifiedArtifact(content, `sha256:${"b".repeat(64)}`, "run.json")).toThrow(/hashes to/)
     } finally {
       rmSync(content, { recursive: true, force: true })
     }

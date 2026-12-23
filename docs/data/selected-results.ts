@@ -1906,12 +1906,8 @@ export function loadProjectionInputs(
   for (let index = 0; index < runs.length; index++) {
     const run = runs[index]
     if (!run) continue
-    for (const ref of run.screenshotRefs) {
-      if (verifiedArtifacts.has(`screenshot:${ref}`)) continue
-      readVerifiedArtifact(contentDir, ref, run.path, "screenshot")
-      verifiedArtifacts.add(`screenshot:${ref}`)
-      options.progress?.tick(index + 1, runs.length)
-    }
+    // Screenshots are checked when a card opens one, and when placement stores one. Reading every
+    // stored screenshot here made the build open files no page shows.
     for (const ref of run.textSnapshotRefs ?? []) {
       if (verifiedArtifacts.has(`text-snapshot:${ref}`)) continue
       textSnapshots.set(ref, readVerifiedArtifact(contentDir, ref, run.path, "text-snapshot"))
