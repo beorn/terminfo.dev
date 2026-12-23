@@ -182,7 +182,7 @@ test("the Linux viewport route applies only to this run's own container launch o
     expectedLaunchRunId: run,
     multiplexed: false,
   }
-  for (const measured of ["411", "412"]) {
+  for (const measured of ["411", "412", "414"]) {
     expect(linuxViewportKeys({ ...qualified, targetVersion: measured })?.viewportKeys.keys, measured).toEqual({
       pageUp: "shift+Prior",
       pageDown: "shift+Next",
@@ -197,8 +197,6 @@ test("the Linux viewport route applies only to this run's own container launch o
     ["appId", undefined],
     ["platform", "darwin"],
     ["targetVersion", "413"],
-    // 414's keys have not been measured (#44173).
-    ["targetVersion", "414"],
     ["targetVersion", "410"],
     ["targetVersion", undefined],
     ["runId", "c".repeat(32)],

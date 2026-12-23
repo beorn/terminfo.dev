@@ -680,14 +680,14 @@ export const XTERM_411_VIEWPORT_KEYS: Readonly<Record<ViewportStep, string>> = O
 })
 
 /**
- * The xterm versions this route's keys were MEASURED on. 411 in terminfo-xterm-probe:default and 412 in the image
- * the flake builds today, both under a private Xvfb over 200 rows and with the same launch: shift+Home stops at the
- * top (a Prior after it moves nothing), shift+End returns byte-exact to the bottom from a page-up and from the top,
- * and Shift+Insert still pastes PRIMARY, so the #override merge left the default table in place. A new version
- * does not qualify until its own measurement, so a bump surfaces as the row's probe-todo, never as keys nobody
- * pressed.
+ * The xterm versions this route's keys were MEASURED on, each under a private Xvfb over 200 rows and with the
+ * launcher's arguments: 411 and 412 in the probe image (2026-11-18), 414 outside a container with the image's own
+ * build (2026-12-22, #44173). On each, shift+Home stops at the top (a Prior after it moves nothing), shift+End returns
+ * byte-exact to the bottom from a page-up and from the top, and Shift+Insert still pastes PRIMARY, so the #override
+ * merge left the default table in place. A new version does not qualify until its own measurement, so a bump
+ * surfaces as the row's probe-todo, never as keys nobody pressed.
  */
-export const XTERM_VIEWPORT_KEY_VERSIONS: readonly string[] = Object.freeze(["411", "412"])
+export const XTERM_VIEWPORT_KEY_VERSIONS: readonly string[] = Object.freeze(["411", "412", "414"])
 
 /**
  * Whether the viewport route applies to this qualified subject (34313): hosted alacritty at the reviewed 0.17.0 or
@@ -742,7 +742,7 @@ export function hostedViewportKeys(subject: {
 
 /**
  * Whether the viewport route applies to this qualified Linux subject (#34632): this run's own container launch of
- * xterm at the reviewed 411, no multiplexer between the run and the app. Decided from the subject alone, before any
+ * xterm at a measured version, no multiplexer between the run and the app. Decided from the subject alone, before any
  * input install, so an install failure can never remove the route - the same shape as hostedViewportKeys below,
  * for the arm whose keys the container script declares at launch.
  */

@@ -509,13 +509,13 @@ tmux_config_content() {
 
 # #34632: the two viewport steps xterm does not bind, declared in argv rather than a config file, and MERGED with
 # its default table by `#override` (a plain `translations` resource would replace the table and change every other
-# row). MEASURED 2026-11-18 under a private Xvfb over 200 rows on BOTH versions this project runs - 411 in
-# terminfo-xterm-probe:default and 412 in the image the flake builds today: with this line shift+Home stops at the
-# top (a Prior after it moves nothing), shift+End returns byte-exact to the bottom frame from both a page-up and
-# the top, shift+Prior/Next still page (so the default table survived the merge), and Shift+Insert pastes PRIMARY
-# byte-exact. Without it, shift+Home and shift+End change pixels but are not scroll-to-top/bottom. `scroll-forw` is
-# this build's action name (the binary carries `scroll-back`, `scroll-forw`, `scroll-to`, never `scroll-forward`,
-# which it rejects silently), and 9999 lines is a bounded jump: both actions clamp at the ends.
+# row). MEASURED under a private Xvfb over 200 rows on every version in XTERM_VIEWPORT_KEY_VERSIONS
+# (packages/terminfo.dev/src/owned-terminal.ts): with this line shift+Home stops at the top (a Prior after it moves
+# nothing), shift+End returns byte-exact to the bottom frame from both a page-up and the top, shift+Prior/Next still
+# page (so the default table survived the merge), and Shift+Insert pastes PRIMARY byte-exact. Without it, shift+Home
+# and shift+End change pixels but are not scroll-to-top/bottom. `scroll-forw` is this build's action name (the binary
+# carries `scroll-back`, `scroll-forw`, `scroll-to`, never `scroll-forward`, which it rejects silently), and 9999 lines
+# is a bounded jump: both actions clamp at the ends.
 # One variable, so the launch and the paste guard below compare the same bytes.
 xterm_viewport_override='XTerm*VT100.Translations: #override \n Shift<Key>Home: scroll-back(9999,line) \n Shift<Key>End: scroll-forw(9999,line)'
 
