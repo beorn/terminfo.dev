@@ -838,35 +838,6 @@
     },
     {
       "kind": "term",
-      "id": "com.microsoft.VSCode",
-      "os": "macos",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["3671743a134f", "3a29b67b1bda", "a09688a36b13"]
-      },
-      "witnesses": [
-        {
-          "runId": "b628803434bf6d32890e6a80baad6517",
-          "assertionIndex": 34
-        },
-        {
-          "runId": "fb4acb891b1a293eaa4a7d1524ed478a",
-          "assertionIndex": 44
-        },
-        {
-          "runId": "873938ddc8f45280b88bc09575072fb0",
-          "assertionIndex": 44
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "cursor",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
