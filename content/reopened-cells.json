@@ -809,68 +809,6 @@
     },
     {
       "kind": "term",
-      "id": "ghostty",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": [
-          "07a42ec1d359",
-          "194fb28a0abb",
-          "4b01b0117e18",
-          "6722b2437108",
-          "7c7b609d47fa",
-          "bd8cfc7bcfc3",
-          "d1dfc188ec70",
-          "def9e878f4e7"
-        ]
-      },
-      "witnesses": [
-        {
-          "runId": "3d1eb75c5fa11383e3a6327d32a2c1a0",
-          "assertionIndex": 38
-        },
-        {
-          "runId": "633c90aa4d9d9915dbfa8bbb0e1bc68e",
-          "assertionIndex": 35
-        },
-        {
-          "runId": "ae8dfd2fdc04b5aae4ddbf220049a4c3",
-          "assertionIndex": 52
-        },
-        {
-          "runId": "20c541bbecef128c9a15fbea7c536fe6",
-          "assertionIndex": 50
-        },
-        {
-          "runId": "5bc692e1cf0a739e51242a8dc7ae897b",
-          "assertionIndex": 51
-        },
-        {
-          "runId": "27e6b111f6ae6ebc6b3fa6f64d2be61e",
-          "assertionIndex": 53
-        },
-        {
-          "runId": "9d7ecb96f0321485738683e1d4563d79",
-          "assertionIndex": 51
-        },
-        {
-          "runId": "97f0b21b46a75ea76f81c85ff1611483",
-          "assertionIndex": 46
-        },
-        {
-          "runId": "d540ec8db9c78171cfbeb9f1b445c0da",
-          "assertionIndex": 51
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "terminal-app",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
@@ -1359,39 +1297,6 @@
         {
           "runId": "ce4f24d228321812c6a4d4b36c76690b",
           "assertionIndex": 193
-        }
-      ]
-    },
-    {
-      "kind": "term",
-      "id": "ghostty",
-      "os": "linux",
-      "featureId": "modes.deccolm",
-      "graded": "supported",
-      "reason": "We asked the terminal but didn't check the width itself; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (b70675b6-1d61-4483-a015-5638620a5966), issue 45920, and iTerm2 added by @cto 2026-12-18 (bb96d5c1-a7ae-4d44-b797-e0b6c7b7c0ac); requested by @cpo/term 598e9351 and 02c7cb2e",
-      "evidence": "each row's own stored query is ESC [ ?3$p with the answer 2, read from that run's raw replies; none asked for the width, which 80/132-column switches report separately",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["4b01b0117e18", "07a42ec1d359", "def9e878f4e7", "194fb28a0abb"]
-      },
-      "witnesses": [
-        {
-          "runId": "3d1eb75c5fa11383e3a6327d32a2c1a0",
-          "assertionIndex": 153
-        },
-        {
-          "runId": "633c90aa4d9d9915dbfa8bbb0e1bc68e",
-          "assertionIndex": 122
-        },
-        {
-          "runId": "9d7ecb96f0321485738683e1d4563d79",
-          "assertionIndex": 181
-        },
-        {
-          "runId": "d540ec8db9c78171cfbeb9f1b445c0da",
-          "assertionIndex": 182
         }
       ]
     },
