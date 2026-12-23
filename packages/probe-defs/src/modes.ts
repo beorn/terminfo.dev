@@ -2264,6 +2264,10 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   if (refusal) return refusal
   const setup = "\x1b[?40h\x1b[?3l\x1b[?7h\x1b[2J\x1b[H"
   const line = "X".repeat(132) + "A"
+  // CSI 18 t can name the window (Ghostty), so the cursor measures the width text wraps at after ?3l.
+  ctx.write(`${setup}\x1b[999C`)
+  const cols = (await ctx.queryCursorPosition())?.col
+  if (!cols) return noEffectRoute(decrpm, 3, "no cursor position reply gave the width text wraps at after ?3l")
   const result = await captureRegionCallbackResult(ctx, "modes.deccolm", {
     region: { top: 2, left: 1, bottom: 2, right: 54 },
     sentinel: { row: 3, col: 1 },
@@ -2274,7 +2278,7 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     edit: "\x1b[?3h\x1b[2J\x1b[H" + line,
     expected: setup + "\x1b[2;1HA",
     ignored: setup + line,
-    setupReference: setup + "\x1b[2;1H" + "X".repeat(52) + "A",
+    setupReference: setup + "\x1b[2;1H" + line.slice(cols, 2 * cols),
     discriminator: { signal: "column-width-text-placement", expected: "change" },
     cleanup: "\x1b[?40h\x1b[?3l\x1b[?7h",
     timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -2285,7 +2289,7 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     initial
       ? `stayed at ${initial.rows}x${initial.cols} across ?3l/?3h, which can be the window grid and does not decide it`
       : "gave no usable size"
-  }; controlled width frame${detail ? `; ${detail}` : ""}`
+  }; text wraps at column ${cols} after ?3l; controlled width frame${detail ? `; ${detail}` : ""}`
   result.note = note
   if (result.observation) result.observation.note = note
   return result
