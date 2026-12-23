@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { sampleHostedIdentity, parseDisposableReceipt } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 import {
   ALACRITTY_VERSION_PATTERN,
@@ -66,9 +67,46 @@ function plistValue(plistPath: string, key: string): string {
   return measured(`Info.plist ${key}`, "plutil", ["-extract", key, "raw", "-o", "-", plistPath]).trim()
 }
 
-/** The apps this apparatus installs from a Homebrew cask, and the ones it installs another way.
- * A bundle this producer has no measured installer for is refused by name rather than described. */
-const CASK_APP_IDS = new Set(["ghostty"])
+/**
+ * A job that fetched its own installer records the digests of what it downloaded beside the file, as
+ * `<app>-installer.json` (`{app,url,expectedSha256,actualSha256}`). The receipt reads that record rather than
+ * a Homebrew cache path such a job never asked Homebrew to make — Ghostty's Mac job failed on exactly that
+ * path, while WezTerm's branch already read its record (#44173). Lives here, not in its own file, because every
+ * job downloads this one script and adding another to a workflow's download list needs the App's workflows
+ * permission, which it does not have.
+ */
+export function recordedInstaller(
+  artifacts: string,
+  app: string,
+  archive: { matches: (name: string) => boolean; what: string },
+): { path: string; sha256: string } {
+  const recordPath = join(artifacts, `${app}-installer.json`)
+  let record: { app?: unknown; actualSha256?: unknown }
+  try {
+    record = JSON.parse(readFileSync(recordPath, "utf8")) as typeof record
+  } catch (cause) {
+    throw new Error(`Hosted receipt appLaunch: cannot read ${app}'s installer record ${recordPath}`, { cause })
+  }
+  if (record.app !== app || typeof record.actualSha256 !== "string") {
+    throw new Error(
+      `Hosted receipt appLaunch: ${app}'s installer record ${recordPath} does not name its app and digest; refusing by name`,
+    )
+  }
+  const found = readdirSync(artifacts).filter(archive.matches)
+  if (found.length !== 1) {
+    throw new Error(
+      `Hosted receipt appLaunch: ${artifacts} holds ${String(found.length)} files matching ${archive.what} for a job that recorded one download; refusing by name`,
+    )
+  }
+  const path = join(artifacts, found[0]!)
+  const sha256 = createHash("sha256").update(readFileSync(path)).digest("hex")
+  if (sha256 !== record.actualSha256) {
+    throw new Error(
+      `Hosted receipt appLaunch: the downloaded ${archive.what} at ${path} hashes to ${sha256}, not the recorded ${record.actualSha256}; refusing by name`,
+    )
+  }
+  return { path, sha256 }
+}
 
 /** Terminal.app is an OS component, not something this job installed: its source artifact is the
  * sealed system volume's snapshot and code signature, measured exactly as the owned Terminal.app
@@ -166,45 +204,25 @@ function measureAppLaunch(): Record<string, unknown> {
   } else if (appId === "wezterm") {
     // A job that fetched WezTerm's pinned ZIP itself records its app name and both digests, and leaves exactly one
     // WezTerm-macos archive beside the record; the cask cache path names a download such a job never asked Homebrew
-    // to make. Read that archive when this job wrote a record, refusing a digest its bytes do not match; otherwise
-    // the app came from the cask and its cache entry is the installer.
+    // to make. Otherwise the app came from the cask and its cache entry is the installer.
     const artifacts = join(required("RUNNER_TEMP"), "measurement-artifacts")
-    const recordPath = join(artifacts, "wezterm-installer.json")
-    if (existsSync(recordPath)) {
-      let record: { app?: unknown; actualSha256?: unknown }
-      try {
-        record = JSON.parse(readFileSync(recordPath, "utf8")) as typeof record
-      } catch (cause) {
-        throw new Error(`Hosted receipt appLaunch: cannot read WezTerm's installer record ${recordPath}`, { cause })
-      }
-      if (record.app !== "wezterm" || typeof record.actualSha256 !== "string") {
-        throw new Error(
-          `Hosted receipt appLaunch: WezTerm's installer record ${recordPath} does not name its app and digest; refusing by name`,
-        )
-      }
-      const archives = readdirSync(artifacts).filter(
-        (name) => name.startsWith("WezTerm-macos-") && name.endsWith(".zip"),
-      )
-      if (archives.length !== 1) {
-        throw new Error(
-          `Hosted receipt appLaunch: ${artifacts} holds ${String(archives.length)} WezTerm-macos archives for a job that recorded one download; refusing by name`,
-        )
-      }
-      const installer = join(artifacts, archives[0]!)
-      const sha256 = hashBytes("the downloaded WezTerm installer", installer)
-      if (sha256 !== record.actualSha256) {
-        throw new Error(
-          `Hosted receipt appLaunch: the downloaded WezTerm installer at ${installer} hashes to ${sha256}, not the recorded ${record.actualSha256}; refusing by name`,
-        )
-      }
-      sourceArtifact = { path: installer, sha256 }
+    if (existsSync(join(artifacts, "wezterm-installer.json"))) {
+      sourceArtifact = recordedInstaller(artifacts, "wezterm", {
+        matches: (name) => name.startsWith("WezTerm-macos-") && name.endsWith(".zip"),
+        what: "WezTerm-macos archive",
+      })
     } else {
       const installer = measured("brew --cache --cask wezterm", "brew", ["--cache", "--cask", "wezterm"]).trim()
       sourceArtifact = { path: installer, sha256: hashBytes("the cached wezterm cask installer", installer) }
     }
-  } else if (CASK_APP_IDS.has(appId)) {
-    const installer = measured(`brew --cache --cask ${appId}`, "brew", ["--cache", "--cask", appId]).trim()
-    sourceArtifact = { path: installer, sha256: hashBytes(`the cached ${appId} cask installer`, installer) }
+  } else if (appId === "ghostty") {
+    // Ghostty's Mac job downloads Ghostty.dmg itself and writes ghostty-installer.json beside it, so the cask
+    // cache path it used to read names a download that job never made (#44173: run mac6-51384572210). A job with
+    // no record has no measured installer here and is refused by name, not pointed at a cache entry.
+    sourceArtifact = recordedInstaller(join(required("RUNNER_TEMP"), "measurement-artifacts"), "ghostty", {
+      matches: (name) => name === "Ghostty.dmg",
+      what: "Ghostty.dmg",
+    })
   } else {
     throw new Error(
       `Hosted receipt appLaunch: no measured source-artifact route for APP_ID=${JSON.stringify(appId)}; name the installer it was installed from`,
@@ -830,7 +848,15 @@ async function main(): Promise<void> {
   parseDisposableReceipt(readFileSync(receiptPath, "utf8"))
 }
 
-await main().catch((cause: unknown) => {
-  process.stderr.write(`${cause instanceof Error ? cause.message : String(cause)}\n`)
-  process.exitCode = 1
-})
+// Run only when the job invokes this file. The test imports `recordedInstaller` from here, and an import that
+// started the receipt would fail on the environment it does not have.
+// realpathSync, not resolve: Node builds import.meta.url from the real path, so a folder above the script that is a
+// link would otherwise make this false and the receipt would do nothing, print nothing and exit 0.
+const invokedDirectly =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+if (invokedDirectly) {
+  await main().catch((cause: unknown) => {
+    process.stderr.write(`${cause instanceof Error ? cause.message : String(cause)}\n`)
+    process.exitCode = 1
+  })
+}
