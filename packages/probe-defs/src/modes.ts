@@ -2280,6 +2280,10 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     ignored: setup + line,
     setupReference: setup + "\x1b[2;1H" + line.slice(cols, 2 * cols),
     discriminator: { signal: "column-width-text-placement", expected: "change" },
+    // ?3l can leave a screen on Ghostty's engine at 80 columns whatever its window is, while the system's size
+    // stays the same (herdr 0.9.5, run 37c955b3: 61 columns reported, cursor at column 63 afterwards). Every test
+    // that reads the width has to run before this one; scheduleAppProbes in terminfo.dev/src/probes/unified.ts
+    // keeps it last but for the two consent tests.
     cleanup: "\x1b[?40h\x1b[?3l\x1b[?7h",
     timeoutMs: DEFAULT_TIMEOUT_MS,
   })

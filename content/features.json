@@ -2120,7 +2120,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "XTWINOPS subcode 14 queries the text area size in pixels. The query is <code>CSI 14 t</code>; the response is <code>CSI 4 ; height ; width t</code>. The text area excludes window decorations and the scrollbar. The separate <code>CSI 14 ; 2 t</code> query reports the outer window size using the same response shape. Combined with the cell size query (CSI 16 t) or text area size in characters (CSI 18 t), the text-area dimensions describe the space available for terminal content.",
-    "probe": "Send <code>\\x1b[14t</code>, verify a complete <code>CSI 4 ; H ; W t</code> reply with positive text-area height and width in pixels. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[14t</code>, verify a complete <code>CSI 4 ; H ; W t</code> reply with positive text-area height and width in pixels. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 14 t"
   },
   "device.xtwinops-16": {
@@ -2131,7 +2131,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "XTWINOPS subcode 16 queries the dimensions of a single character cell in pixels. The query is <code>CSI 16 t</code>; the response is <code>CSI 6 ; height ; width t</code>. This is the canonical xterm-style equivalent of OSC 1337 ; ReportCellSize and is essential for any protocol that needs to render images at a precise cell-aligned size.\n\nUnlike OSC 1337 (an iTerm2 extension), CSI 16 t is part of the broader XTWINOPS spec and is supported by xterm, Ghostty, Kitty, WezTerm, foot, Contour, and many others. Applications should prefer this query when targeting modern terminals that follow xterm conventions.",
-    "probe": "Send <code>\\x1b[16t</code>, verify response matches <code>CSI 6 ; H ; W t</code> with positive height and width. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[16t</code>, verify response matches <code>CSI 6 ; H ; W t</code> with positive height and width. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 16 t"
   },
   "device.xtwinops-18": {
@@ -2141,7 +2141,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "XTWINOPS subcode 18 queries the dimensions of the terminal text area in character cells. The query is <code>CSI 18 t</code>; the response is <code>CSI 8 ; rows ; cols t</code>. This is functionally equivalent to TIOCGWINSZ and the COLUMNS/LINES environment variables, but works in-band over the TTY without requiring ioctl access — useful for SSH sessions, multiplexers, and any context where the local environment may not match the visible terminal.\n\nThis is one of the most widely supported XTWINOPS subcodes because it answers a fundamental question (how big is the terminal?) without exposing pixel dimensions or window manipulation. Many shell scripts and TUI frameworks use it as a fallback when ioctl is unavailable.",
-    "probe": "Send <code>\\x1b[18t</code>, verify response matches <code>CSI 8 ; rows ; cols t</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[18t</code> and compare the <code>CSI 8 ; rows ; cols t</code> reply with a size the terminal did not write itself: for an app, the size the system gives its device, and for a library, its own grid. The same rows and columns are Supported and different ones are Unsupported. If that size could not be read, there is no result. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 18 t"
   },
   "device.xtwinops-20": {

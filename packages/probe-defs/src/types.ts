@@ -1936,6 +1936,9 @@ export interface TermProbeSource {
   /** A tmux pane's stored OSC 9;4 progress (`#{pane_pb_state}`/`#{pane_pb_progress}`, #44175 B6); null is a
    * measured unreadable report, absent means no reader. Only the mux that exposes these fields installs it. */
   readMuxProgress?: () => Promise<{ state: number; value: number | null } | null>
+  /** The size the system gives this terminal's device: the collector's stty read on an owned terminal, else the
+   * size of the run's own output stream (#44175 row 5). Undefined or absent: not read. Writes nothing. */
+  readSystemSize?: () => Promise<{ rows: number; cols: number } | undefined>
   /**
    * True only for a subject whose title route has an established deciding negative: a title that does not carry
    * the OSC 7 path then reads Unsupported instead of leaving the row open (#33375, @cto 2026-11-11 04:36Z step 4).

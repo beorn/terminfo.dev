@@ -1323,6 +1323,19 @@ async function runProbeBatchInRun(
     if (readMuxProgress && options.subject?.kind === "mux" && subjectMux === "tmux") {
       probeSource.readMuxProgress = () => withTTYOperation(readMuxProgress, out, verify)
     }
+    // #44175 row 5: the size the system gives this terminal, for a row that compares a reply with it
+    // (device.xtwinops-18). An owned terminal reads its verified output device; any other run reads the size of
+    // its own output stream. Neither writes to the terminal, so the asking row stays ask-only.
+    probeSource.readSystemSize = async () => {
+      if (ownsTerminal) {
+        const read = await readGeometry()
+        return read.status === "measured" ? { rows: read.rows, cols: read.cols } : undefined
+      }
+      const { rows, columns } = out
+      return out.isTTY && Number.isSafeInteger(rows) && Number.isSafeInteger(columns) && rows > 0 && columns > 0
+        ? { rows, cols: columns }
+        : undefined
+    }
     const readTitle = ownsTerminal ? options.ownedTerminal?.readTitle : undefined
     if (readTitle) {
       // #33375: the reader installs wherever the owned run has one, for every probe that reads a title. No

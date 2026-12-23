@@ -54,6 +54,7 @@ import {
   MAX_CAPTURE_BUDGET_SCALE,
   REFERENCE_CAPTURE_MS,
   runProbeBatch,
+  selectAppProbes,
   syncOutputRenderedSubject,
   rowTimingOf,
   wallExceededReasonOf,
@@ -1319,6 +1320,57 @@ it("allows query-only DECRPM and refuses callbacks requiring disposable ownershi
     expect(batch.results.find((item) => item.featureId === id)).toMatchObject({ status: "probe-todo" })
     expect(JSON.parse(batch.rawReplies[id]!)).toMatchObject({ writes: [], queries: [], events: [] })
   }
+})
+
+// #44175 row 5: the size-in-characters reply is compared with a size the terminal did not write itself. The row
+// stays ask-only: the question is the only thing written, on an owned terminal and on a reader's own.
+const sizeReplier = (writes: string[], reply: string) => (text: string) => {
+  writes.push(text)
+  if (text === "\x1b[18t\x1b[c") process.stdin.emit("data", Buffer.from(`${reply}\x1b[?62;22c`))
+  return true
+}
+
+it.each([
+  ["equal to", "\x1b[8;30;120t", "supported"],
+  ["different from", "\x1b[8;30;118t", "unsupported"],
+] as const)("grades a size reply %s the owned terminal's stty size", async (_name, reply, outcome) => {
+  verifiedBatchFixture()
+  const writes: string[] = []
+  process.stdout.write = sizeReplier(writes, reply) as typeof process.stdout.write
+  const batch = await runProbeBatch({ ids: ["device.xtwinops-18"], ownedTerminal: geometryOwner(measured(30, 120)) })
+  expect(writes).toEqual(["\x1b[18t\x1b[c"])
+  expect(batch.observations.find((item) => item.featureId === "device.xtwinops-18")).toMatchObject({ outcome })
+})
+
+it.each([
+  ["a terminal stream of the same size", { isTTY: true, rows: 20, columns: 61 }, "supported"],
+  ["a terminal stream of another size", { isTTY: true, rows: 20, columns: 63 }, "unsupported"],
+  ["no terminal stream", {}, undefined],
+] as const)("on a terminal we do not own, a size reply meets %s", async (_name, stream, outcome) => {
+  const writes: string[] = []
+  const batch = await runProbeBatch({
+    ids: ["device.xtwinops-18"],
+    out: { ...stream, write: sizeReplier(writes, "\x1b[8;20;61t") } as unknown as NodeJS.WriteStream,
+  })
+  expect(writes).toEqual(["\x1b[18t\x1b[c"])
+  const observation = batch.observations.find((item) => item.featureId === "device.xtwinops-18")
+  if (outcome) return expect(observation).toMatchObject({ outcome })
+  expect(observation).toBeUndefined()
+  expect(batch.results.find((item) => item.featureId === "device.xtwinops-18")).toMatchObject({
+    status: "probe-todo",
+    reason: "The size the system gives this terminal was not read, so the numbers in the reply were not checked",
+  })
+})
+
+// The column test's cleanup can leave a screen at 80 columns whatever its window is, without the system's size
+// changing (herdr 0.9.5, run 37c955b3), so every test that reads the width has to run before it.
+it("runs the column test after everything but the two consent tests", () => {
+  const order = selectAppProbes().selected.map((probe) => probe.id)
+  expect(order.slice(order.indexOf("modes.deccolm"))).toEqual([
+    "modes.deccolm",
+    "editing.decrqcra",
+    "extensions.iterm2-images",
+  ])
 })
 
 // A real Terminal.app run returned DA1 as the XTVERSION query's sentinel; it was not an XTVERSION reply.
