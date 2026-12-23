@@ -7172,7 +7172,8 @@ export const OSC22_NO_CONTROL_REPLY =
 export function osc22SilentMultiplexer(_mux: "tmux" | "screen"): string {
   return "Open by design only for a run with no command record from the outer terminal: without that record nothing shows what the multiplexer sent."
 }
-export const OSC22_SHAPE_REPLY = /^\x1b\]22;([a-z0-9_-]+)(?:\x07|\x1b\\)$/u
+/** The answer to the shape query. In an app the answer to the end marker follows it. */
+export const OSC22_SHAPE_REPLY = /^\x1b\]22;([a-z0-9_-]+)(?:\x07|\x1b\\)/u
 
 /**
  * Through a multiplexer, OSC 22 reads only the outer terminal's command record (@cto 5c25b17f, 1818f9ec):
@@ -7236,8 +7237,10 @@ export function osc22MuxGrade(read: OuterCommandRead): ProbeCallbackResult {
   }
 }
 
+/** A library gets no end marker, so the answer must be all it sends. */
 function readOsc22Shape(raw: string) {
-  return { raw, shape: OSC22_SHAPE_REPLY.exec(raw)?.[1] }
+  const match = OSC22_SHAPE_REPLY.exec(raw)
+  return { raw, shape: match?.[0] === raw ? match[1] : undefined }
 }
 
 type Osc22Reading = ReturnType<typeof readOsc22Shape>
@@ -10398,7 +10401,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const controlAnswered = OSC22_CONTROL_REPLY.test(control.raw)
         const read = async () => {
           const outcome = await ctx.queryWithSentinelOutcome(query, OSC22_SHAPE_REPLY)
-          return { ...readOsc22Shape(outcome.raw), reason: outcome.reason }
+          return { raw: outcome.raw, shape: outcome.match?.[1], reason: outcome.reason }
         }
         const initial = await read()
         if (initial.shape === undefined) {
