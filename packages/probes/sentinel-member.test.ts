@@ -20,6 +20,7 @@ import {
   initializeRunDraft,
   isFencedSilence,
   type CallbackHostRecipeCause,
+  type HostGap,
   type ProbeDefinition,
   type TermProbeSource,
   type TerminalQueryOutcome,
@@ -676,6 +677,10 @@ const ANSWERED_CASES: {
   liveFirst?: TerminalQueryOutcome[]
   /** The headless arm does more than the live arm, so the two results are not compared. */
   noLiveTwin?: true
+  /** The answer decides nothing by itself: both arms keep the window in a no-result record with this reason. */
+  noResult?: string
+  /** What only the live record says about its host. */
+  liveHostGap?: HostGap
 }[] = [
   {
     id: "extensions.kitty-keyboard",
@@ -684,6 +689,9 @@ const ANSWERED_CASES: {
     liveFirst: [
       { match: ["\x1b[?0u", "0"], reason: "reply", raw: KITTY_DETECTION, rawBase64: base64(KITTY_DETECTION) },
     ],
+    // #44175 row 9: the flags reply shows the stored setting; neither a library nor this replay presses a key.
+    noResult: "The terminal stored the setting; no key was pressed.",
+    liveHostGap: "no-owned-input-route",
   },
   {
     id: "extensions.kitty-graphics",
@@ -710,7 +718,7 @@ const ANSWERED_CASES: {
 
 test.each(ANSWERED_CASES)(
   "$id: an answered string-matched query keeps the whole read window, DA1 answer included, as live does",
-  async ({ id, reply, liveFirst = [], noLiveTwin }) => {
+  async ({ id, reply, liveFirst = [], noLiveTwin, noResult, liveHostGap }) => {
     // Both arms draw the same image number, so the live twin can take the headless arm's allocation outcome.
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("0000002a-0000-4000-8000-000000000000")
     const { lib, term } = armsOf(id)
@@ -720,11 +728,14 @@ test.each(ANSWERED_CASES)(
     const frame = graded?.match?.[0]
     if (!graded || !frame) throw new Error(`${id}: the member gave no answered outcome`)
     // The probe reads only the frame; the result records everything the read window held.
-    expect(headless.observation?.outcome, id).toBe("supported")
+    if (noResult === undefined) expect(headless.observation?.outcome, id).toBe("supported")
+    else expect(headless.notTested?.noObservable, id).toBe(noResult)
     expect(graded.raw, id).toBe(`${frame}${DA1}`)
     expect(headless.response, id).toBe(graded.raw)
     if (noLiveTwin) return
-    expect(headless).toStrictEqual(await term(replayingLive([...liveFirst, ...outcomes])))
+    const { hostGap, ...live } = await term(replayingLive([...liveFirst, ...outcomes]))
+    expect(hostGap, id).toBe(liveHostGap)
+    expect(headless).toStrictEqual(live)
   },
 )
 

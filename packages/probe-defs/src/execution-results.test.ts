@@ -2062,7 +2062,8 @@ it("keyboardFlagsResult names the missing required flag mask on Unsupported resu
   expect(unsupported.note).toContain("missing required flag mask 2")
   expect(unsupported.observation?.note).toContain("missing required flag mask 2")
 
-  const supported = await probe.term!({
+  // #44175 row 9: a stored flag decides nothing without a key; this source has no key route.
+  const stored = await probe.term!({
     write: () => {},
     queryWithSentinelOutcome: async () => ({
       raw: "\x1b[?3u\x1b[?62c",
@@ -2071,9 +2072,10 @@ it("keyboardFlagsResult names the missing required flag mask on Unsupported resu
       reason: "reply",
     }),
   } as unknown as TermProbeSource)
-  expect(supported.observation?.outcome).toBe("supported")
-  expect(supported.note).toContain("flags=3")
-  expect(supported.note).not.toContain("missing required flag mask")
+  expect(stored.observation).toBeUndefined()
+  expect(stored.notTested?.noObservable).toBe("The terminal stored the setting; no key was pressed.")
+  expect(stored.response).toBe("\x1b[?3u\x1b[?62c")
+  expect(stored.note).not.toContain("missing required flag mask")
 })
 
 it.each(["extensions.osc2-title", "extensions.osc0-icon-title", "extensions.osc7-cwd"])(

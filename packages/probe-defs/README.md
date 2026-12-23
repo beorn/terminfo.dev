@@ -237,6 +237,16 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
 
+A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
+keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
+plain a as the control, pushes the row's flags, presses the one key in `KITTY_KEY_CHECKS`
+that shows that setting's effect, and reads its bytes: the changed form is Supported, the
+old form is Unsupported, and a key that never arrives is PROBE TODO. A run with no key
+route records PROBE TODO with the reason "The terminal stored the setting; no key was
+pressed." and the host gap `no-owned-input-route`. A library records the same reason
+without a host gap, because it has no keyboard. A flag the terminal does not store stays
+Unsupported without a key.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

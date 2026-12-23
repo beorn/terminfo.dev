@@ -7,6 +7,7 @@ import { withAppSemanticObservation } from "./app-semantic-state.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import { MUX_OUTER_ROWS, muxTitleControlNonce, muxTitleControlWrite, withMuxOuterRows } from "./mux-outer-rows.ts"
+import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
 import type {
   CaptureRequest,
   ProbeDefinition,
@@ -4441,8 +4442,43 @@ function kittyInconclusive(
 /**
  * Kitty keyboard flag probe — detect protocol support with an unmutating CSI ? u + DA1 capture, then push the
  * requested flags, query, and check one bit. The detection step never pushes, so a pre-detection return pops nothing.
+ *
+ * #44175 row 9 (@cto ef86f327): a stored bit shows only that the terminal stored the setting. An app then presses
+ * the setting's key and its bytes decide (keyUnderKittyFlags). A library, and an app run with no key route, get no
+ * result. A bit that is not stored stays Unsupported without a key.
  */
-export function kittyKeyboardFlagProbe(id: string, pushValue: number, flagBit: number): ProbeDefinition {
+export function kittyKeyboardFlagProbe(
+  id: string,
+  pushValue: keyof typeof KITTY_KEY_CHECKS,
+  flagBit: number,
+): ProbeDefinition {
+  const flags = kittyKeyboardFlagsQuestion(id, pushValue, flagBit)
+  const { lib, term } = flags
+  if (!lib || !term) throw new Error(`${id} needs both library and live callbacks`)
+  const isStored = (result: ProbeCallbackResult) => result.observation?.outcome === "supported"
+  // The flags reply stays in the record as what was read.
+  const storedNoKey = (stored: ProbeCallbackResult, hostGap?: "no-owned-input-route"): ProbeCallbackResult => ({
+    ...notTestedResult(KITTY_STORED_NO_KEY, {}, hostGap),
+    response: stored.response,
+  })
+  return {
+    ...flags,
+    termAssertionType: "input_bytes",
+    lib: (ctx) => {
+      const stored = lib(ctx)
+      return isStored(stored) ? storedNoKey(stored) : stored
+    },
+    term: async (ctx) => {
+      const stored = await term(ctx)
+      if (!isStored(stored)) return stored
+      const pressed = await keyUnderKittyFlags(ctx, KITTY_KEY_CHECKS[pushValue])
+      return pressed ?? storedNoKey(stored, "no-owned-input-route")
+    },
+  }
+}
+
+/** The flags question alone: Supported here means the terminal stored the bit, nothing more. */
+function kittyKeyboardFlagsQuestion(id: string, pushValue: number, flagBit: number): ProbeDefinition {
   const definition = probe(
     id,
     (ctx) => {

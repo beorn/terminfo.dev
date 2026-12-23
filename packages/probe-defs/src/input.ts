@@ -427,7 +427,110 @@ function invalidInteraction(reason: string, observed: Record<string, unknown>): 
   }
 }
 
-const CSI_U_CTRL_I = /^\x1b\[105;5u$/
+/** A Kitty keyboard setting the terminal stored, in a run that cannot press the key that shows its effect. */
+export const KITTY_STORED_NO_KEY = "The terminal stored the setting; no key was pressed."
+const KEY_AFTER_SETTING_MISSING =
+  "The key pressed after the setting did not arrive, so nothing shows how the terminal sends it"
+
+/**
+ * #44175 row 9 (@cto ef86f327): a flags reply shows only that the terminal stored a Kitty keyboard setting. Each
+ * setting has one key whose bytes show its own effect, and only those bytes read Supported.
+ */
+export interface KittyKeyCheck {
+  /** Pushed with CSI > flags u before the key and popped after it. */
+  readonly flags: number
+  /** The key, as the input route names it. */
+  readonly key: string
+  /** The key's bytes with the setting in effect, in words for the record and as a pattern over the whole read. */
+  readonly changedForm: string
+  readonly changed: RegExp
+  /** The same key as it arrives without the setting. */
+  readonly old: RegExp
+  /** A release report comes after its press, so this read ends on a plain a pressed after the key, never on a
+   * quiet moment. Plain a stays text under these flags. */
+  readonly thenPlainA?: true
+}
+
+/** By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u. */
+export const KITTY_KEY_CHECKS = {
+  1: {
+    flags: 1,
+    key: "ctrl+i",
+    changedForm: "CSI 105;5u",
+    changed: /^\x1b\[105;5u$/,
+    old: /^(?:\x09|\x1b\[27;5;105~)$/,
+  },
+  3: {
+    flags: 3,
+    key: "ctrl+i",
+    changedForm: "CSI 105;5u followed by its release, CSI 105;5:3u",
+    changed: /^\x1b\[105;5(?::1)?u\x1b\[105;5:3u$/,
+    old: /^(?:\x09|\x1b\[27;5;105~|\x1b\[105;5(?::1)?u)$/,
+    thenPlainA: true,
+  },
+  5: {
+    flags: 5,
+    key: "ctrl+shift+a",
+    changedForm: "CSI 97:65;6u",
+    changed: /^\x1b\[97:65(?::\d+)?;6u$/,
+    old: /^(?:\x01|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+  },
+  9: { flags: 9, key: "a", changedForm: "CSI 97u", changed: /^\x1b\[97u$/, old: /^a$/ },
+  25: { flags: 25, key: "a", changedForm: "CSI 97;;97u", changed: /^\x1b\[97;;97u$/, old: /^(?:a|\x1b\[97u)$/ },
+} as const satisfies Record<number, KittyKeyCheck>
+
+/** Any whole key report in CSI form, so a form this check does not know ends the read and is named. */
+const CSI_KEY_REPORT = /^\x1b\[[\d:;]*[u~]$/
+
+/**
+ * Presses the check's key under its flags and reads how it arrives. Plain a comes first, before the push, as the
+ * control on the same path: under flags 9 and 25 it is the key that changes. Changed form: Supported. Old form:
+ * Unsupported. Nothing after the push: no result. Undefined: this run has no key route.
+ */
+export async function keyUnderKittyFlags(
+  ctx: TermProbeSource,
+  check: KittyKeyCheck,
+): Promise<ProbeCallbackResult | undefined> {
+  const input = ctx.input
+  const readInput = ctx.readInput
+  if (!input || !readInput) return undefined
+  const control = await deliveryControl(
+    () => input.injectKey("a"),
+    readInput,
+    PLAIN_A,
+    "XTEST delivery control failed: plain a did not reach the app",
+  )
+  const until = check.thenPlainA
+    ? ANYTHING_THEN_KEY
+    : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
+  ctx.write(`\x1b[>${check.flags}u`)
+  try {
+    const read = (
+      await readInput(until, 1000, async () => {
+        await input.injectKey(check.key)
+        if (check.thenPlainA) await input.injectKey("a")
+      })
+    )?.[0]
+    if (read === undefined) {
+      return {
+        ...methodUnavailable(KEY_AFTER_SETTING_MISSING),
+        response: JSON.stringify({ flags: check.flags, key: check.key, control, report: null }),
+      }
+    }
+    const report = check.thenPlainA ? read.slice(0, -1) : read
+    const observed = { flags: check.flags, key: check.key, control, report }
+    const action = `kitty-keys:${check.flags}:${check.key}`
+    const expected = `OS ${inputMechanism(ctx)} ${check.key} arrives as ${check.changedForm} after CSI > ${check.flags} u and a plain-a delivery control`
+    if (check.changed.test(report)) return interactionResult(action, expected, observed)
+    if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    return invalidInteraction(
+      `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor ${check.changedForm}`,
+      observed,
+    )
+  } finally {
+    ctx.write("\x1b[<u")
+  }
+}
 
 /**
  * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
@@ -444,38 +547,8 @@ function csiUProbe(): ProbeDefinition {
           "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
           { keyEncoderAvailable: ctx.encodeKey !== undefined },
         ),
-      async (ctx) => {
-        const input = ctx.input
-        const readInput = ctx.readInput
-        if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
-        ctx.write("\x1b[>1u")
-        try {
-          const control = await deliveryControl(
-            () => input.injectKey("a"),
-            readInput,
-            PLAIN_A,
-            "XTEST delivery control failed: plain a did not reach the app",
-          )
-          const report = (
-            await readInput(/^(?:\x09|\x1b\[105;5u|\x1b\[27;5;105~)$/, 1000, () => input.injectKey("ctrl+i"))
-          )?.[0]
-          if (!report) {
-            throw new Error("XTEST ctrl+i did not reach the app after a successful delivery control")
-          }
-          const observed = { control, report }
-          const expected = "OS XTEST ctrl+i encodes as CSI 105;5u after a flags push and a plain-a delivery control"
-          if (CSI_U_CTRL_I.test(report)) return interactionResult("csi-u:ctrl+i", expected, observed)
-          if (report === "\x09" || report === "\x1b[27;5;105~") {
-            return unsupportedInteraction("csi-u:ctrl+i", expected, observed)
-          }
-          return invalidInteraction(
-            `ctrl+i encoded as ${JSON.stringify(report)}, which is neither a legacy TAB nor CSI u`,
-            observed,
-          )
-        } finally {
-          ctx.write("\x1b[<u")
-        }
-      },
+      async (ctx) =>
+        (await keyUnderKittyFlags(ctx, KITTY_KEY_CHECKS[1])) ?? xtestCoverage(undefined, inputMechanism(ctx)),
       "input_bytes",
     ),
     libAssertionType: "input_bytes",
