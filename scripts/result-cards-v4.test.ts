@@ -2505,6 +2505,40 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(supported.closing).toBe("Copy and paste-back both work at default settings.")
   })
 
+  it("the sum card's sentence says why the read did not answer, and names the setting (#44175 row 11)", () => {
+    const closing = (read: "supported" | "unsupported", words: string) =>
+      buildCardModel({
+        status: read,
+        featureId: "extensions.osc52-clipboard",
+        featureName: "OSC 52 clipboard",
+        subjectKind: "term",
+        derivedParts: {
+          parts: [
+            { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
+            { feature: "extensions.osc52-read", name: "OSC 52 read", status: read },
+          ],
+          words,
+        },
+      }).closing
+    expect(
+      closing(
+        "unsupported",
+        "copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = CopyPaste turns it on",
+      ),
+    ).toBe("Copy works; reading is off by default. terminal.osc52 = CopyPaste turns it on.")
+    expect(
+      closing("unsupported", "copy works (OSC 52 write); this terminal has no clipboard read, see OSC 52 read"),
+    ).toBe("Copy works; this terminal has no clipboard read.")
+    expect(
+      closing(
+        "supported",
+        'copy and paste-back both work; reading is off until you allow it (alacritty -o terminal.osc52="CopyPaste")',
+      ),
+    ).toBe(
+      'Copy and paste-back both work; reading is off until you allow it (alacritty -o terminal.osc52="CopyPaste").',
+    )
+  })
+
   it("the test's own sentence is what Expected and the top line say, for a question and for a screen", () => {
     const ask = (status: "supported" | "unsupported", events: unknown[]) =>
       buildCardModel({

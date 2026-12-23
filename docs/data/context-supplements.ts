@@ -69,6 +69,12 @@ export interface ContextSupplement {
   readonly notInForce: string
   /** Per App id, what the terminal does by default, as declared from its pinned version. Declared, never measured. */
   readonly declaredDefaults: Readonly<Record<string, string>>
+  /**
+   * Per App id, the app's own setting that turns the feature on where it is off by default, in the words of its
+   * configuration file, and the version it was read from. Declared, never measured: a context measured only at
+   * defaults shows it beside its refusal, and only at that version.
+   */
+  readonly turnsOn?: Readonly<Record<string, { readonly version: string; readonly setting: string }>>
 }
 
 const allowed = "clipboard: read=allow,write=allow"
@@ -93,6 +99,8 @@ export const READ_ALLOWED: ContextSupplement = {
     alacritty: "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)",
     xterm: "by default: read off (xterm disallowedWindowOps includes GetSelection, 411)",
   },
+  // The allow launch applies this same setting (CLIPBOARD_ALLOW_ARGS); derived-cells.test.ts keeps the two equal.
+  turnsOn: { alacritty: { version: "0.17.0", setting: "terminal.osc52 = CopyPaste" } },
 }
 
 /**

@@ -4,6 +4,7 @@
  * data; the reader names no feature. Stored rows stay exactly as measured, and the parent is read live on every
  * projection, so a parent that is reopened or re-measured takes the child with it.
  */
+import { READ_ALLOWED } from "./context-supplements.ts"
 import type { SelectedContextCell } from "./selected-results.ts"
 
 export interface DerivedPair {
@@ -77,7 +78,14 @@ export interface PartsGrade {
 export interface DerivedParts {
   readonly child: string
   readonly parts: readonly DerivedPart[]
-  readonly grade: (parts: readonly PartReading[], kind: string, declaredDefault?: string) => PartsGrade
+  readonly grade: (
+    parts: readonly PartReading[],
+    kind: string,
+    declaredDefault?: string,
+    turnsOn?: string,
+  ) => PartsGrade
+  /** Per App id, the declared setting that turns a part on where it is off by default (ContextSupplement.turnsOn). */
+  readonly turnsOn?: Readonly<Record<string, { readonly version: string; readonly setting: string }>>
 }
 
 export type DerivedRow = DerivedPair | DerivedParts
@@ -99,12 +107,29 @@ export function readSetting(reason: string | null): { setting: string; by: "app"
 }
 
 /**
+ * Why a read did not answer at defaults, from the cited default our collectors record beside it: "default deny" is a
+ * read the app has and keeps off until a setting allows it; "default absent" is an app with no clipboard read at all.
+ * Anything else names no default.
+ */
+export function readDefault(reason: string | null): "deny" | "absent" | null {
+  const posture = /(?:^|; )default (deny|absent): /.exec(reason ?? "")?.[1]
+  return posture === "deny" || posture === "absent" ? posture : null
+}
+
+/**
  * OSC 52's umbrella from its write and read rows (@cpo/term f281df2f, 5483ec82, 3ad6dc0e). An Unsupported half decides
  * first: a refused write, then a read refused at defaults. Then a half not decided leaves it To do, and an Untestable
  * half makes it Untestable. With both Supported it is Supported, on an app as on a library, so the head never
- * contradicts its halves; a read that needs a setting says so in the words.
+ * contradicts its halves; a read that needs a setting says so in the words. A read refused at defaults says why in
+ * the words of its own cited default (#44175 row 11, @cpo/term 928f79a1): off by default, with the declared setting
+ * that turns it on, or no clipboard read at all. The result stays Unsupported either way.
  */
-export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string, declaredDefault?: string): PartsGrade {
+export function gradeOsc52Clipboard(
+  parts: readonly PartReading[],
+  kind: string,
+  declaredDefault?: string,
+  turnsOn?: string,
+): PartsGrade {
   const [write, read] = parts
   if (!write || !read) throw new Error("The OSC 52 umbrella reads exactly two parts: write, then read")
   // @cpo/term 3ad6dc0e: an Unsupported half decides first, either half; the umbrella cannot be Supported once it fails.
@@ -112,12 +137,20 @@ export function gradeOsc52Clipboard(parts: readonly PartReading[], kind: string,
     return { status: "unsupported", words: `copy does not work (${write.name})`, decidedBy: [0] }
   }
   if (read.status === "unsupported") {
+    const cited = readDefault(read.reason)
+    const refusal =
+      cited === "absent"
+        ? "this terminal has no clipboard read"
+        : cited === "deny"
+          ? "reading is off by default"
+          : "reading does not answer at default settings"
+    const setting = cited === "deny" && turnsOn ? `. ${turnsOn} turns it on` : ""
     return {
       status: "unsupported",
       words:
         write.status === "supported"
-          ? `copy works (${write.name}); reading does not answer at default settings, see ${read.name}`
-          : `reading does not answer at default settings (${read.name})`,
+          ? `copy works (${write.name}); ${refusal}, see ${read.name}${setting}`
+          : `${refusal} (${read.name})${setting}`,
       decidedBy: [1],
     }
   }
@@ -175,6 +208,7 @@ export const DERIVED_FROM_PARTS: readonly DerivedParts[] = [
       { feature: "extensions.osc52-read", name: "OSC 52 read" },
     ],
     grade: gradeOsc52Clipboard,
+    turnsOn: READ_ALLOWED.turnsOn,
   },
 ]
 
@@ -324,8 +358,12 @@ function applyParts(cells: Record<string, SelectedContextCell>, row: DerivedPart
     present.map((cell) => cell?.run.subject),
     readings,
   )
+  // A declared setting counts only for the version it was read from, as a cited default does.
+  const declared = row.turnsOn?.[child.run.subject.id]
+  const turnsOn =
+    declared !== undefined && declared.version === child.run.subject.version ? declared.setting : undefined
   const grade: PartsGrade = same
-    ? row.grade(readings, child.run.subject.kind, child.supplement?.declaredDefault)
+    ? row.grade(readings, child.run.subject.kind, child.supplement?.declaredDefault, turnsOn)
     : {
         status: "probe-todo",
         words: "needs both halves measured on the same app version, OS and profile",

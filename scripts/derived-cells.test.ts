@@ -20,6 +20,7 @@ import {
   type PartReading,
 } from "../docs/data/derived-cells.ts"
 import { READ_ALLOWED } from "../docs/data/context-supplements.ts"
+import { CLIPBOARD_ALLOW_ARGS } from "../packages/terminfo.dev/src/linux-clipboard.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
@@ -69,8 +70,15 @@ type Row =
   | { status: "supported" | "unsupported"; witness?: "effect"; note?: string }
   | { status: "untestable" | "probe-invalid" | "probe-todo"; reason: string }
 
-/** One schema-4 xterm run on Linux; decided rows carry a query_reply witness, open rows only their reason. */
-function run(runId: string, rows: Record<string, Row>, catalog: string[] = ids) {
+/** The app a pretend run measured. */
+type Measured = { readonly id: string; readonly version: string; readonly os: "linux" | "macos" }
+const XTERM_LINUX: Measured = { id: "xterm", version: "411", os: "linux" }
+
+/**
+ * One schema-4 run, of xterm on Linux unless another app is named; decided rows carry a query_reply witness, open
+ * rows only their reason. A refused row may carry the reason its run stored.
+ */
+function run(runId: string, rows: Record<string, Row>, catalog: string[] = ids, measured: Measured = XTERM_LINUX) {
   const manifest = suite(catalog)
   const measuredAt = "2026-11-10T05:00:00.000Z"
   const attempt = { scope: "probe" as const, startedAt: measuredAt }
@@ -79,13 +87,13 @@ function run(runId: string, rows: Record<string, Row>, catalog: string[] = ids) 
     sourceRevision: SUITE.sourceRevision!,
     manifest,
     source: { kind: "live" },
-    intendedSubject: { kind: "term", id: "xterm" },
+    intendedSubject: { kind: "term", id: measured.id },
   })
   draft.subject = {
     kind: "term",
-    id: "xterm",
-    version: "411",
-    os: "linux",
+    id: measured.id,
+    version: measured.version,
+    os: measured.os,
     osVersion: "7.0.0",
     outerTerminal: null,
     mux: null,
@@ -126,7 +134,7 @@ function run(runId: string, rows: Record<string, Row>, catalog: string[] = ids) 
       status: row.status,
       assertionType: effect ? "buffer_state" : "query_reply",
       rawReplyRef: featureId,
-      ...(row.status === "unsupported" && { reason: effect ? EFFECT : SILENCE }),
+      ...(row.status === "unsupported" && { reason: row.note ?? (effect ? EFFECT : SILENCE) }),
       ...(row.status === "supported" && row.note !== undefined && { reason: row.note }),
       attempt,
       tests: [{ id: "criterion", status: row.status, attempt, assertionRefs: [index], rawReplyRef: featureId }],
@@ -493,6 +501,88 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     for (const grade of [asks, off, gradeOsc52Clipboard(parts, "term")]) {
       expect(grade.words).not.toContain("off by default")
     }
+  })
+
+  // #44175 row 11 (@cpo/term 928f79a1): the result stays Unsupported by rule 11. The sentence says why the read did
+  // not answer, from the read row's own cited default, here as the two Mac runs stored it.
+  const READ_OFF_BY_DEFAULT =
+    'cursor-position control answered; OSC 52 c returned no reply; default deny: alacritty v0.17.0 alacritty_terminal/src/term/mod.rs:372-384: Osc52::OnlyCopy is #[default] — "only copy sequence is accepted"'
+  const NO_READ_AT_ALL =
+    "cursor-position control answered; OSC 52 c returned no reply; default absent: wezterm 20240203-110809-5046fc22 termwiz/src/escape/osc.rs:169-170 parses OSC 52 ? as QuerySelection, and term/src/terminalstate/performer.rs:770 handles it as QuerySelection(_) => {}: no reply, no setting"
+  const copyWorksReadRefused = (measured: Measured, readReason: string) => {
+    const rows: Record<string, Row> = {
+      [W]: { status: "supported" },
+      [R]: { status: "unsupported", note: readReason },
+      [C]: { status: "unsupported" },
+    }
+    const projection = projectResults(
+      [run("r1", rows, OSC52_IDS, measured)],
+      OSC52_IDS,
+      { currentProbeHash: "suite", reopened: [] },
+      [],
+    )
+    const contexts = Object.values(projection.contexts)
+    expect(contexts).toHaveLength(1)
+    return contexts[0]!.cells[C]!
+  }
+
+  it("a read that is off by default says so and names the declared setting that turns it on", () => {
+    const cell = copyWorksReadRefused({ id: "alacritty", version: "0.17.0", os: "macos" }, READ_OFF_BY_DEFAULT)
+    expect(cell.featureResult!.status).toBe("unsupported")
+    expect(cell.derived).toMatchObject({
+      cites: R,
+      words:
+        "copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = CopyPaste turns it on",
+    })
+    // The setting is declared for one version: another version gets the sentence without it.
+    const other = copyWorksReadRefused({ id: "alacritty", version: "0.18.0", os: "macos" }, READ_OFF_BY_DEFAULT)
+    expect(other.derived).toMatchObject({
+      words: "copy works (OSC 52 write); reading is off by default, see OSC 52 read",
+    })
+    // It is the setting the read-allowed launch applies, and a run that read under that launch names the launch.
+    const declared = READ_ALLOWED.turnsOn!.alacritty!
+    const launch = CLIPBOARD_ALLOW_ARGS.alacritty.join(" ")
+    expect(launch.replaceAll('"', "").replace("=", " = ")).toBe(`-o ${declared.setting}`)
+    expect(READ_ALLOWED.declaredDefaults.alacritty).toContain(declared.version)
+    const underLaunch = gradeOsc52Clipboard(
+      [
+        { feature: W, name: "OSC 52 write", runId: "r1", status: "supported", reason: null },
+        { feature: R, name: "OSC 52 read", runId: "r2", status: "supported", reason: `allow: alacritty ${launch}` },
+      ],
+      "term",
+      READ_ALLOWED.declaredDefaults.alacritty,
+    )
+    expect(underLaunch.words).toBe(
+      'copy and paste-back both work; reading is off until you allow it (alacritty -o terminal.osc52="CopyPaste")',
+    )
+  })
+
+  it("an app with no clipboard read says that, and is never called off by default", () => {
+    const cell = copyWorksReadRefused(
+      { id: "wezterm", version: "20240203-110809-5046fc22", os: "macos" },
+      NO_READ_AT_ALL,
+    )
+    expect(cell.featureResult!.status).toBe("unsupported")
+    expect(cell.derived).toMatchObject({
+      cites: R,
+      words: "copy works (OSC 52 write); this terminal has no clipboard read, see OSC 52 read",
+    })
+    // A setting handed in changes nothing where there is no read to turn on, and a read with no cited default keeps
+    // the plain sentence.
+    const read = (reason: string | null) =>
+      gradeOsc52Clipboard(
+        [
+          { feature: W, name: "OSC 52 write", runId: "r1", status: "supported", reason: null },
+          { feature: R, name: "OSC 52 read", runId: "r1", status: "unsupported", reason },
+        ],
+        "term",
+        undefined,
+        "terminal.osc52 = CopyPaste",
+      ).words
+    expect(read(NO_READ_AT_ALL)).toBe("copy works (OSC 52 write); this terminal has no clipboard read, see OSC 52 read")
+    expect(read(SILENCE)).toBe(
+      "copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read",
+    )
   })
 
   it("a refused write is Unsupported; an unmeasured half leaves it To do whatever its own probe read", () => {
