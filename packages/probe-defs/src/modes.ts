@@ -50,8 +50,6 @@ import {
   mouseTracking1000,
   focusTracking1004,
   utf8Mouse1005,
-  switchUnanswered,
-  switchWasRead,
 } from "./input.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import {
@@ -2035,12 +2033,11 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
     if (control !== "a") {
       return methodUnavailable("Application cursor delivery control did not read the injected plain a")
     }
-    // #44175 row 4: Up is pressed only after the terminal answered a question sent after the switch. Without that
-    // the key can be handled before the switch, and the readings come out one step late.
+    // #44175 row 4: the collector presses Up only after the terminal answered a question sent after the switch.
+    // Without that the key can be handled before the switch, and the readings come out one step late.
     const arms: (string | undefined)[] = []
     for (const enabled of [false, true, false]) {
       ctx.write(`\x1b[?1${enabled ? "h" : "l"}`)
-      if (!(await switchWasRead(ctx))) return switchUnanswered("key")
       const read = await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
         await input.injectKey("Up")
         await input.injectKey("a")

@@ -32,6 +32,7 @@ import {
   type CaptureRequest,
   type AppSemanticReading,
   type ProbeDefinition,
+  POSITION_UNANSWERED,
 } from "@terminfo/probe-defs"
 import {
   replyFailure,
@@ -1390,7 +1391,8 @@ it.each([
   expect(batch.results.find((item) => item.featureId === "extensions.osc11-bg-color")).toMatchObject({
     status,
     ...(status === "probe-todo" && {
-      reason: "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it",
+      reason:
+        "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it",
     }),
   })
 })
@@ -1467,6 +1469,11 @@ afterEach(() => {
 // unmocked tests above independently prove a forged adapter cannot authorize it.
 function verifiedBatchFixture() {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+}
+
+/** Every real terminal answers the position question the collector asks before it presses a key or clicks. */
+function answerPosition(sequence: string | Uint8Array) {
+  if (Buffer.from(sequence).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
 }
 
 it.each([
@@ -1656,6 +1663,7 @@ it("retains the focus report emitted while enabling 1004", async () => {
   let enabled = false
   process.stdout.write = ((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    answerPosition(text)
     if (text === "\x1b[?1004$p\x1b[c") process.stdin.emit("data", Buffer.from("\x1b[?1004;2$y"))
     if (text === "\x1b[?1004h") {
       enabled = true
@@ -1684,8 +1692,15 @@ it("retains the focus report emitted while enabling 1004", async () => {
     },
   })
   expect(batch.ungradedDiagnostics).toEqual({})
-  const trace = JSON.parse(batch.rawReplies["modes.focus-tracking"]!) as { queries: Array<{ raw: string }> }
-  expect(trace.queries.slice(1).map((query) => query.raw)).toEqual(["\x1b[Ia", "\x1b[O\x1b[I", "a", "a"])
+  const trace = JSON.parse(batch.rawReplies["modes.focus-tracking"]!) as {
+    queries: Array<{ sequence: string; raw: string }>
+  }
+  // The collector's position questions are answered outside the reads the test made.
+  const reads = trace.queries.slice(1).filter((query) => query.sequence !== "\x1b[6n")
+  expect(reads.map((query) => query.raw)).toEqual(["\x1b[Ia", "\x1b[O\x1b[I", "a", "a"])
+  expect(trace.queries.filter((query) => query.sequence === "\x1b[6n").map((query) => query.raw)).toEqual(
+    Array.from({ length: 4 }, () => "\x1b[1;1R"),
+  )
   expect(batch.results.find((row) => row.featureId === "modes.focus-tracking")?.status).toBe("supported")
   expect(JSON.parse(batch.assertions[0]!.observed)).toMatchObject({
     enableTimeReport: "\x1b[I",
@@ -1697,13 +1712,128 @@ it("retains the focus report emitted while enabling 1004", async () => {
   })
 })
 
+// @failure A key or click overtakes the mode switch written just before it, so a working terminal's readings come
+//   out one step late (Windows Terminal 1.21, 2026-11-29), or a press goes out to a terminal that answers nothing.
+// @level l1
+// @consumer App native batch -> owned input device -> every callback that presses a key or clicks (#44175 A).
+describe("the position question before a press", () => {
+  /** Reads what was written only when a question follows it, or once it has handled the next key. */
+  function slowTerminal(kind: { mute?: true }) {
+    let [unread, applicationCursor] = ["", false]
+    const pressed: string[] = []
+    const read = () => {
+      for (const [, on] of unread.matchAll(/\x1b\[\?1([hl])/g)) applicationCursor = on === "h"
+      unread = ""
+    }
+    const sends = (bytes: string) => process.stdin.emit("data", Buffer.from(bytes))
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (text === "\x1b[?1$p\x1b[c") sends("\x1b[?1;2$y")
+      else if (text !== "\x1b[6n") unread += text
+      else if (!kind.mute) {
+        read()
+        sends("\x1b[1;1R")
+      }
+      return true
+    }) as typeof process.stdout.write
+    const input = {
+      injectClick: async () => {},
+      injectKey: async (key: string) => {
+        pressed.push(key)
+        sends(key === "Up" ? (applicationCursor ? "\x1bOA" : "\x1b[A") : key)
+        read()
+      },
+    }
+    return { input, pressed }
+  }
+
+  const applicationCursor = async (kind: { mute?: true }) => {
+    verifiedBatchFixture()
+    const directory = mkdtempSync(join(tmpdir(), "terminfo-disposable-receipts-"))
+    receiptDirectories.push(directory)
+    const receiptPath = join(directory, "host-measured.json")
+    writeFileSync(receiptPath, JSON.stringify(validContainerReceipt()))
+    process.env.TERMINFO_DISPOSABLE_RECEIPT = receiptPath
+    const terminal = slowTerminal(kind)
+    const batch = await runProbeBatch({
+      ids: ["modes.application-cursor"],
+      subject: { kind: "term", id: "kitty", os: "linux" },
+      ownedTerminal: geometryOwner(noGeometry),
+      input: terminal.input,
+    })
+    return { row: batch.results.find((result) => result.featureId === "modes.application-cursor"), ...terminal }
+  }
+
+  it("presses only once the terminal has read the switch", async () => {
+    const { row, pressed } = await applicationCursor({})
+    expect(row).toMatchObject({ status: "supported" })
+    expect(pressed).toEqual(["a", "Up", "a", "Up", "a", "Up", "a"])
+  })
+
+  it("presses nothing and gives no result when the question stays unanswered", async () => {
+    const { row, pressed } = await applicationCursor({ mute: true })
+    expect(row).toMatchObject({ status: "probe-todo", reason: POSITION_UNANSWERED })
+    expect(row?.tests).toMatchObject([{ id: "criterion", status: "probe-todo", reason: POSITION_UNANSWERED }])
+    expect(pressed).toEqual([])
+  })
+
+  it("asks before a press, and never between a press and the end of its read", async () => {
+    verifiedBatchFixture()
+    const seen: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n") seen.push("question")
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectKey("Prior")
+        await ctx.readInput!(/a$/, 1000, async () => {
+          await ctx.input!.injectClick(1)
+          await ctx.input!.injectKey("a")
+        })
+        await ctx.input!.injectMove!(32, 48)
+        await ctx.input!.injectDrag!(1)
+        return notTestedResult("Input order exercised", {})
+      }
+      await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectKey: async (key) => {
+            seen.push(key)
+            if (key === "a") process.stdin.emit("data", Buffer.from("a"))
+          },
+          injectClick: async () => {
+            seen.push("click")
+          },
+          injectMove: async () => {
+            seen.push("move")
+          },
+          injectDrag: async () => {
+            seen.push("drag")
+          },
+        },
+      })
+      expect(seen).toEqual(["question", "Prior", "question", "click", "a", "question", "move", "question", "drag"])
+    } finally {
+      definition.term = original
+    }
+  })
+})
+
 // @failure A Linux-owned motion fixture is dropped before the OSC22 callback can place its pointer.
 // The focus case exercises another optional method, so it cannot detect missing motion forwarding.
 // @level l1
 // @consumer App native batch -> OSC22 pointer-image callback -> owned XTEST input.
 it("forwards owned buttonless motion with its fixture binding", async () => {
   verifiedBatchFixture()
-  process.stdout.write = (() => true) as typeof process.stdout.write
+  process.stdout.write = ((sequence: string | Uint8Array) => {
+    answerPosition(sequence)
+    return true
+  }) as typeof process.stdout.write
   const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
   const original = definition.term
   const moves: number[][] = []
@@ -3587,6 +3717,7 @@ it.each([
   const definition = ALL_PROBES.find((item) => item.id === id)!
   const original = definition.termNeedsGeometry
   process.stdout.write = ((sequence: string) => {
+    answerPosition(sequence)
     // Qualify image allocation so the Kitty rows reach the geometry contract under test.
     const imageNumber = /\x1b_Ga=t,[^;]*I=(\d+);/.exec(sequence)?.[1]
     if (imageNumber) process.stdin.emit("data", Buffer.from(`\x1b_Gi=41,I=${imageNumber};OK\x1b\\`))

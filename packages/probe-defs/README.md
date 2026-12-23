@@ -226,6 +226,15 @@ answer was passed on and answered by the outer terminal, so the result stays at 
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
 names only tmux and Screen.
 
+A key or click goes through the window system and can overtake a mode switch written just
+before it. So the collector asks the cursor position before it presses a key, clicks, moves
+the pointer or drags, and presses only after the answer. The question goes out before a
+press-and-read is armed, or before a press that no read waits for, and never while a read is
+open. With no answer nothing is pressed, and the result stays at PROBE TODO with the reason
+`POSITION_UNANSWERED`. Inside a multiplexer the multiplexer answers, which shows only that
+the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
+route get no question.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

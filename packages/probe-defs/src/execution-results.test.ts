@@ -28,6 +28,7 @@ import {
   parserStateResult,
   NO_SAME_PATH_CONTROL,
   POINTER_NOT_QUALIFIED,
+  POSITION_UNANSWERED,
 } from "./helpers.ts"
 import { extensionsProbes } from "./extensions.ts"
 import { deviceProbes } from "./device.ts"
@@ -1961,6 +1962,28 @@ it.each([
   expect(graded.tests?.every((test) => test.status === "probe-todo")).toBe(true)
   expect(graded.tests?.[0]?.reason).toContain("pointer route not yet qualified for this context (#30723)")
   expect(graded.tests?.[0]?.reason).toContain(message)
+})
+
+// #44175 A (@cto de6e7fa1): the collector asks the cursor position before it presses a key or clicks. With no answer
+// it presses nothing, so there is nothing to grade: the named PROBE TODO, never a broken reading or Unsupported.
+it.each([
+  { name: "Error", wrap: (message: string) => message },
+  {
+    name: "IncompleteReplay",
+    wrap: (message: string) =>
+      `TTY trace could not finish: Incomplete: call log has unfinished asynchronous calls; scope failed: ${message}`,
+  },
+])("an unanswered position question reaching the grader as $name is the named PROBE TODO", ({ name, wrap }) => {
+  const graded = recordExecutedProbe({
+    featureId: "modes.application-cursor",
+    attempt: { scope: "probe", startedAt: "2026-12-23T22:00:00.000Z" },
+    assertions: [],
+    diagnostic: { kind: "collector-error", name, message: wrap(POSITION_UNANSWERED) },
+  })
+  expect(graded).toMatchObject({ status: "probe-todo", reason: POSITION_UNANSWERED })
+  expect(graded.harnessOutcome).toBeUndefined()
+  expect(graded.hostGap).toBeUndefined()
+  expect(graded.tests).toMatchObject([{ id: "criterion", status: "probe-todo", reason: POSITION_UNANSWERED }])
 })
 
 it("any other Windows refusal or unfinished trace stays PROBE INVALID", () => {

@@ -45,6 +45,7 @@ import {
   type ViewportScroll,
   basisScopeAdmits,
   basisScopeRefusal,
+  POSITION_UNANSWERED,
 } from "@terminfo/probe-defs"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
@@ -1474,13 +1475,42 @@ async function runProbeBatchInRun(
       const injectDrag = input.injectDrag?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
+      // #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what the test wrote
+      // just before it. The terminal answers a position question only after it has read everything written before
+      // it, so nothing is pressed until that answer is in; with no answer the row has no result. The question goes
+      // out before a press-and-read is armed, or before a press that no read waits for. It never goes out while a
+      // read is open, where its answer would land in what the test reads.
+      let openReads = 0
+      const terminalHasRead = async () => {
+        if (openReads === 0 && (await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+      }
+      const press = async (act: () => Promise<void>) => {
+        await terminalHasRead()
+        await withTTYOperation(act, out, verify)
+      }
+      const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
+        if (presses) await terminalHasRead()
+        openReads += 1
+        try {
+          return await read()
+        } finally {
+          openReads -= 1
+        }
+      }
+      const { readInput, readInjected } = probeSource
+      if (readInput) {
+        probeSource.readInput = (pattern, timeoutMs, inject) =>
+          inputRead(inject !== undefined, () => readInput(pattern, timeoutMs, inject))
+      }
+      if (readInjected) {
+        probeSource.readInjected = (pattern, timeoutMs, inject) =>
+          inputRead(true, () => readInjected(pattern, timeoutMs, inject))
+      }
       probeSource.input = {
-        injectKey: (keys) => withTTYOperation(() => input.injectKey(keys), out, verify),
-        injectClick: (button, position) => withTTYOperation(() => input.injectClick(button, position), out, verify),
-        ...(injectMove && {
-          injectMove: (x: number, y: number) => withTTYOperation(() => injectMove(x, y), out, verify),
-        }),
-        ...(injectDrag && { injectDrag: (button: 1) => withTTYOperation(() => injectDrag(button), out, verify) }),
+        injectKey: (keys) => press(() => input.injectKey(keys)),
+        injectClick: (button, position) => press(() => input.injectClick(button, position)),
+        ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
+        ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
         ...(focusRoundTrip && {
           focusRoundTrip: (work?: (readFocus: () => Promise<string>) => Promise<void>) =>
             withTTYOperation(() => focusRoundTrip(work), out, verify),
@@ -2289,11 +2319,13 @@ async function runProbeBatchInRun(
       // diagnostic (which frames could not be related), never graded as a terminal failure (34163).
       // SentinelFrameMoved joins them (@cto, 33981): one frame moving after the read chose its cells
       // ends THAT read as ungraded, not the run — the terminal is not shown to be wrong by it.
+      // #44175 A: a press the collector refused is no reading either, with or without a capture before it.
       const errorAssertionType =
         name === "UndeclaredTerminalGeometry" ||
         name === "FrameUnavailable" ||
         name === "CaptureHoldUnresolved" ||
-        name === "SentinelFrameMoved"
+        name === "SentinelFrameMoved" ||
+        rawMessage.includes(POSITION_UNANSWERED)
           ? undefined
           : captureAttempted
             ? attemptCaptureKind === "text-cells"

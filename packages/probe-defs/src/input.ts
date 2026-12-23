@@ -371,21 +371,10 @@ async function deliveryControl(
 }
 
 /**
- * #44175 row 4. A mode switch travels in the terminal's stream and a key or click through the window system, so the
- * terminal can handle the input first (Windows Terminal 1.21 read application cursor keys one step late on
- * 2026-11-29). Its answer to a question sent after the switch shows that it has read the switch.
+ * Clicks, presses plain a and reads up to that key. Undefined: the key did not arrive in time. A switch written
+ * before this is read by then: the collector presses only after the terminal has answered a position question
+ * (POSITION_UNANSWERED, #44175 A).
  */
-export async function switchWasRead(ctx: TermProbeSource): Promise<boolean> {
-  return (await ctx.queryCursorPosition()) !== null
-}
-
-export function switchUnanswered(input: "click" | "key") {
-  return methodUnavailable(
-    `The terminal did not answer the position question sent after the switch, so the ${input} could have come before the switch`,
-  )
-}
-
-/** Clicks, presses plain a and reads up to that key. Undefined: the key did not arrive in time. */
 async function clickThenKey(
   input: NonNullable<TermProbeSource["input"]>,
   read: NonNullable<TermProbeSource["readInput"]>,
@@ -1197,7 +1186,6 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   )
   ctx.write(X10_MOUSE_SET)
   try {
-    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
     const read = await clickThenKey(input, readInput)
     const expected = "OS XTEST click report under 9 alone as CSI M plus three bytes after 1000+1006 delivery control"
     if (read === undefined) {
@@ -1420,8 +1408,7 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
   try {
     // End any earlier prompt before checking that ordinary mouse reporting is off.
     ctx.write(`${KITTY_CLICK_END}\x1b[${point.y};1H\x1b[2K`)
-    // #44175 row 4: both clicks wait for the terminal to have read what we wrote, and both reads end on a key.
-    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
+    // #44175 row 4: both reads end on a key. The collector clicks only once the terminal has read what we wrote.
     const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
     if (unmarked === undefined) {
       return {
@@ -1445,7 +1432,6 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // The marker spans the click cell on the click row and leaves the cursor at the prompt end.
     const pad = " ".repeat(Math.max(0, point.x - 2))
     ctx.write(`\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`)
-    if (!(await switchWasRead(ctx))) return switchUnanswered("click")
     const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
     if (read === undefined) {
       return {
