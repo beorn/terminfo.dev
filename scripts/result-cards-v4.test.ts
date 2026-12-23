@@ -973,6 +973,11 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
     kittyRun.readArtifact = (ref: string) => readVerifiedArtifact(contentDir, ref, runPath, "screenshot")
     const trace = currentTrace(kittyRun)
     expect(trace).toBeDefined()
+    // Every crop is cached by now; a lost original must still stop the build (#47628).
+    const readArtifact = () => {
+      throw new Error("lost original")
+    }
+    expect(() => currentTrace({ ...kittyRun, readArtifact })).toThrow("lost original")
     const overline = trace!.document.featureResults["sgr.overline"]
     expect(overline?.status).toBe("unsupported")
     expect(overline?.captures?.observed?.url).toMatch(/^\/api\/v3\/captures\/[0-9a-f]{64}\.png$/)

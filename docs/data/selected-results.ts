@@ -1906,8 +1906,7 @@ export function loadProjectionInputs(
   for (let index = 0; index < runs.length; index++) {
     const run = runs[index]
     if (!run) continue
-    // Screenshots are checked when a card opens one, and when placement stores one. Reading every
-    // stored screenshot here made the build open files no page shows.
+    // A screenshot is checked when placement stores it and when a card opens it (#47628); most are on no page.
     for (const ref of run.textSnapshotRefs ?? []) {
       if (verifiedArtifacts.has(`text-snapshot:${ref}`)) continue
       textSnapshots.set(ref, readVerifiedArtifact(contentDir, ref, run.path, "text-snapshot"))

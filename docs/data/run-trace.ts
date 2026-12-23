@@ -28,6 +28,7 @@ import {
   decodePngBytes,
   describeCellRegion,
   type CachedCroppedPng,
+  type CroppedPng,
   type DecodedPng,
 } from "./crop-png.ts"
 import type { TraceCaptureImage, TraceCaptures } from "./evidence-reader.ts"
@@ -647,13 +648,15 @@ function extractCellCaptures(
   if (target && target.regionRectangle && version.readArtifact) {
     // Keep decoded RGBA buffers scoped to this single cell (at most target + expected frames) so heap never grows.
     const cellDecoded = new Map<string, DecodedPng>()
-    const getDecoded = (ref: string): DecodedPng => {
-      let cached = cellDecoded.get(ref)
-      if (!cached) {
-        cached = decodePngBytes(version.readArtifact!(ref))
-        cellDecoded.set(ref, cached)
-      }
-      return cached
+    const crop = (ref: string, spec: readonly unknown[], cut: (png: DecodedPng) => CroppedPng): TraceCaptureImage => {
+      // Opened even when its crop is cached: the cache must not hide a lost or changed screenshot (#47628).
+      const bytes = version.readArtifact!(ref)
+      const cropped = cachedCropPng(JSON.stringify(spec), () => {
+        const decoded = cellDecoded.get(ref) ?? decodePngBytes(bytes)
+        cellDecoded.set(ref, decoded)
+        return cut(decoded)
+      })
+      return registerCapture(captureImages, cropped)
     }
 
     const cropFrame = (frame: PixelObservationFrame): TraceCaptureImage | undefined => {
@@ -664,17 +667,13 @@ function extractCellCaptures(
           cell: frame.cellCrop.cell,
           grid: frame.cellCrop.grid,
         }
-        const spec = JSON.stringify(["read-cells", frame.ref, frame.regionRectangle, gridCrop])
-        return registerCapture(
-          captureImages,
-          cachedCropPng(spec, () => cropReadCellsFromDecoded(getDecoded(frame.ref), frame.regionRectangle!, gridCrop)),
+        return crop(frame.ref, ["read-cells", frame.ref, frame.regionRectangle, gridCrop], (png) =>
+          cropReadCellsFromDecoded(png, frame.regionRectangle!, gridCrop),
         )
       }
       if (version.subject.os === "linux" && frame.regionRectangle.width > 0 && frame.regionRectangle.height > 0) {
-        const spec = JSON.stringify(["linux-region", frame.ref, frame.regionRectangle])
-        return registerCapture(
-          captureImages,
-          cachedCropPng(spec, () => cropDecodedPng(getDecoded(frame.ref), frame.regionRectangle!)),
+        return crop(frame.ref, ["linux-region", frame.ref, frame.regionRectangle], (png) =>
+          cropDecodedPng(png, frame.regionRectangle!),
         )
       }
       return undefined
@@ -691,17 +690,11 @@ function extractCellCaptures(
         cell: target.cellCrop.cell,
         grid: target.cellCrop.grid,
       }
-      const obsSpec = JSON.stringify(["read-cells", target.ref, target.regionRectangle, gridCrop])
-      const fullSpec = JSON.stringify(["terminal-grid", target.ref, gridCrop])
-      const observed = registerCapture(
-        captureImages,
-        cachedCropPng(obsSpec, () =>
-          cropReadCellsFromDecoded(getDecoded(target.ref), target.regionRectangle!, gridCrop),
-        ),
+      const observed = crop(target.ref, ["read-cells", target.ref, target.regionRectangle, gridCrop], (png) =>
+        cropReadCellsFromDecoded(png, target.regionRectangle!, gridCrop),
       )
-      const full = registerCapture(
-        captureImages,
-        cachedCropPng(fullSpec, () => cropTerminalGridFromDecoded(getDecoded(target.ref), gridCrop)),
+      const full = crop(target.ref, ["terminal-grid", target.ref, gridCrop], (png) =>
+        cropTerminalGridFromDecoded(png, gridCrop),
       )
       const regionText = describeCellRegion(target.regionRectangle, gridCrop)
       return { observed, full, ...(expected && { expected }), regionText }
