@@ -5,8 +5,13 @@
  * windows, even with zero OSC writes, so a raw file sha256 fails on unrelated window-position saves. This
  * module converts the binary plist to XML via `/usr/bin/plutil -convert xml1 -o -`, compares every top-level
  * `<dict>` key before and after a run, and passes ONLY if every added/removed/modified key matches the one
- * named allow-list (`NSWindow Frame *`). Any other changed key (e.g. `Window Settings`, colors, profiles)
- * fails loudly by key name.
+ * named allow-list (`NSWindow Frame *`, plus the launch timestamp below). Any other changed key (e.g.
+ * `Window Settings`, colors, profiles) fails loudly by key name.
+ *
+ * macOS 26.7.3 also writes `LastTerminalStartTime` when Terminal.app is launched, so that one exact key is
+ * allowed too — but only while its value is a plist `<date>`: a full run on codimac failed on it alone
+ * (23 Dec 11:51 PST, #44173, @cto c346c002), its value being a timestamp macOS writes at launch, nothing a
+ * terminal probe controls. Any other kind of value for that key fails by name like everything else.
  */
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -14,6 +19,13 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 export const TERMINAL_APP_PLIST_ALLOWED_KEY_PATTERN = /^NSWindow Frame /
+
+/** The launch timestamp macOS writes; allowed only as a `<date>` (@cpo/term a6743698, @cto 5bcb9a15 condition). */
+export const TERMINAL_APP_PLIST_LAUNCH_TIME_KEY = "LastTerminalStartTime"
+
+export function isLaunchTimeValue(value: string | undefined): boolean {
+  return value !== undefined && /^\s*<date>[\s\S]*<\/date>\s*$/.test(value)
+}
 
 /**
  * Replace any collecting-host home directory prefix (`/Users/<account>` or `/home/<account>`,
@@ -154,7 +166,7 @@ export function snapshotTerminalAppPlist(plistPath = defaultTerminalAppPlistPath
   }
 }
 
-/** Classify every added, removed, or modified top-level key against the `NSWindow Frame *` allow-list. */
+/** Classify every added, removed, or modified top-level key against the allow-list above. */
 export function diffTerminalAppPlist(
   before: TerminalAppPlistSnapshot,
   after: TerminalAppPlistSnapshot,
@@ -164,14 +176,18 @@ export function diffTerminalAppPlist(
   const disallowedChangedKeys: string[] = []
   for (const key of [...allKeys].sort()) {
     if (before.entries[key] === after.entries[key]) continue
-    if (TERMINAL_APP_PLIST_ALLOWED_KEY_PATTERN.test(key)) allowedChangedKeys.push(key)
+    const launchTime =
+      key === TERMINAL_APP_PLIST_LAUNCH_TIME_KEY &&
+      isLaunchTimeValue(after.entries[key]) &&
+      (before.entries[key] === undefined || isLaunchTimeValue(before.entries[key]))
+    if (TERMINAL_APP_PLIST_ALLOWED_KEY_PATTERN.test(key) || launchTime) allowedChangedKeys.push(key)
     else disallowedChangedKeys.push(key)
   }
   return { allowedChangedKeys, disallowedChangedKeys }
 }
 
 /**
- * Verify that no non-`NSWindow Frame *` key changed in `com.apple.Terminal.plist` across a Terminal.app run
+ * Verify that no key outside the allow-list changed in `com.apple.Terminal.plist` across a Terminal.app run
  * (@cto 03d0efca condition 1). Any other changed key fails loudly by name.
  */
 export function verifyTerminalAppPlistIsolation(
@@ -184,7 +200,7 @@ export function verifyTerminalAppPlistIsolation(
   const diff = diffTerminalAppPlist(before, after)
   if (diff.disallowedChangedKeys.length > 0) {
     throw new Error(
-      `Terminal.app plist isolation failed: ${after.path} changed non-window-frame key(s): ${diff.disallowedChangedKeys.join(", ")}`,
+      `Terminal.app plist isolation failed: ${after.path} changed key(s) outside the allow-list: ${diff.disallowedChangedKeys.join(", ")}`,
     )
   }
   return {
