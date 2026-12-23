@@ -250,11 +250,11 @@ describe("loadReopenedCells", () => {
   // in every released-version run, so its one row carries a Supported grade: reopening withdraws a Supported grade
   // exactly as it withdraws an Unsupported one. Four more rows reopen the Supported 80/132-column grades of Kitty,
   // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
-  it("the committed file holds the 6 remaining multiplexer rows and 58 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  it("the committed file holds the 6 remaining multiplexer rows and 57 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(64)
+    expect(rows).toHaveLength(63)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -293,7 +293,6 @@ describe("loadReopenedCells", () => {
       "term/alacritty/linux/extensions.osc776-cell-size",
       "term/cmux/macos/extensions.osc776-cell-size",
       "term/com.microsoft.VSCode/macos/extensions.osc776-cell-size",
-      "term/conhost/windows/extensions.osc776-cell-size",
       "term/cursor/macos/extensions.osc776-cell-size",
       "term/ghostty/linux/extensions.osc776-cell-size",
       "term/ghostty/macos/extensions.osc776-cell-size",
@@ -359,7 +358,6 @@ describe("loadReopenedCells", () => {
       "alacritty/extensions.osc776-cell-size",
       "cmux/extensions.osc776-cell-size",
       "com.microsoft.VSCode/extensions.osc776-cell-size",
-      "conhost/extensions.osc776-cell-size",
       "cursor/extensions.osc776-cell-size",
       "ghostty/extensions.osc776-cell-size",
       "ghostty/extensions.osc776-cell-size",
