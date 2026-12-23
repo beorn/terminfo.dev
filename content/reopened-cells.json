@@ -809,35 +809,6 @@
     },
     {
       "kind": "term",
-      "id": "cmux",
-      "os": "macos",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["3671743a134f", "7c7b609d47fa", "a09688a36b13"]
-      },
-      "witnesses": [
-        {
-          "runId": "fc2a046eceaef0d264cb6c823cac555f",
-          "assertionIndex": 36
-        },
-        {
-          "runId": "fbb32c273a4d8d7f24856e65145ad05f",
-          "assertionIndex": 36
-        },
-        {
-          "runId": "7c24aa3b67b921371aa7daa39e447b33",
-          "assertionIndex": 36
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "cursor",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
