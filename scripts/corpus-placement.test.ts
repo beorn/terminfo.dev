@@ -27,6 +27,7 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import { parseSuiteManifest, parseRun, parseJsonStrict } from "@terminfo/run-parser"
 import { parseOuterLaunchRecord, serializeOuterLaunchRecord } from "../packages/admin/src/outer-launch.ts"
 import {
+  assertRunsMatchIndex,
   IDENTITY_RULE_SOURCES,
   identityRuleRevision,
   identityRuleSourceRevision,
@@ -274,6 +275,17 @@ test("stored corpus refuses a suite filed under another hash", async () => {
   mkdirSync(join(f.content, "suites"))
   writeFileSync(join(f.content, "suites", "wrong.json"), JSON.stringify(f.manifest))
   expect(() => loadStoredRuns(f.content, f.manifest.catalogIds!)).toThrow(/suite filename does not match/)
+})
+
+// A run the checkout lost takes its results off the site without an error; a run Git never saw adds some (#47628).
+test("stored runs are exactly the runs Git tracks", async () => {
+  const f = await fixture()
+  const run = await placeCollectedRun(f.source, f.manifest, f.content)
+  execFileSync("git", ["init", "-q"], { cwd: f.content })
+  expect(() => assertRunsMatchIndex(f.content, [run])).toThrow(`not tracked by Git: ${run}`)
+  execFileSync("git", ["add", "."], { cwd: f.content })
+  expect(() => assertRunsMatchIndex(f.content, [run])).not.toThrow()
+  expect(() => assertRunsMatchIndex(f.content, [])).toThrow(`not in this checkout: ${run}`)
 })
 
 // The writer must bind all suite facts to the executable suite; same-hash parser acceptance

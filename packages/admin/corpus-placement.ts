@@ -1,7 +1,8 @@
 /** Place collected runs and read the stored corpus through the canonical parser. */
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import type { ProbeSuiteManifest, ProbeSubject } from "@terminfo/probe-defs"
@@ -113,6 +114,33 @@ function storedRunReader(
 }
 
 /**
+ * Git's index is the list of runs this corpus must hold (#47628). A tracked run that the checkout left out would take
+ * its results off every page and out of placement's downgrade comparison, and nothing would say so.
+ */
+export function assertRunsMatchIndex(contentDir: string, runPaths: readonly string[]): void {
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", ...Object.values(RUN_DIRS)], {
+    cwd: contentDir,
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter((path) => path.endsWith(".json") && !path.endsWith("/unified.json"))
+    .map((path) => join(contentDir, path))
+  const refuse = (what: string, paths: readonly string[]) => {
+    if (paths.length === 0) return
+    const more = paths.length > 10 ? ` and ${paths.length - 10} more` : ""
+    throw new Error(`${paths.length} stored run(s) ${what}: ${paths.slice(0, 10).join(", ")}${more}`)
+  }
+  refuse(
+    "that Git tracks are not in this checkout",
+    tracked.filter((path) => !runPaths.includes(path)),
+  )
+  refuse(
+    "in this checkout are not tracked by Git",
+    runPaths.filter((path) => !tracked.includes(path)),
+  )
+}
+
+/**
  * One corpus read; a projection may retain compact facts while each validated raw run is still local.
  * The suites map is the only read of the retained suite directory (#34868): a projection that needs a
  * suite's declared cohort takes it from this argument instead of rescanning `suites/` itself.
@@ -154,6 +182,7 @@ export function loadStoredRuns<T>(
       runPaths.push(join(path, file))
     }
   }
+  if (resolve(contentDir) === CONTENT_DIR) assertRunsMatchIndex(contentDir, runPaths)
   const runs: Array<LoadedRun | T> = []
   let rereads = 0
   const beforeReread = () => {
