@@ -18,6 +18,7 @@ import {
   reviewResult,
   HEADLESS_OBSERVABLE_REVIEW,
   isFencedSilence,
+  fencedSilenceResult,
   sentinelAnswer,
   sentinelNegativeResult,
   sentinelSilenceResult,
@@ -309,6 +310,51 @@ function deviceQueryFallback(
       return done(first) ? first : combined(first, await alternateTerm(ctx))
     },
   }
+}
+
+/**
+ * DECRPM asks a second mode before silence means "no" (#44175). Zellij 0.46.0 reports modes 2026, 2027 and 2031 and
+ * drops a request for any other mode without a reply, so silence on mode 7 alone read Unsupported for a terminal
+ * that does send mode reports. Mode 2026 is asked only after a fenced silence on mode 7; a terminal that answers
+ * mode 7, with a state or with "unknown", keeps its one-query evidence.
+ */
+function decrpmProbe(): ProbeDefinition {
+  const autoWrap = deviceQuery({
+    id: "device.decrpm",
+    query: "\x1b[?7$p",
+    valid: /\x1b\[\?7;[1-4]\$y/,
+    refusal: /\x1b\[\?7;0\$y/,
+    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?7(?:;|\$)/,
+    expected: "complete DECRPM for DECAWM mode 7 with recognized state 1–4",
+  })
+  const synchronizedOutput = deviceQuery({
+    id: autoWrap.id,
+    query: "\x1b[?2026$p",
+    valid: /\x1b\[\?2026;[1-4]\$y/,
+    refusal: /\x1b\[\?2026;0\$y/,
+    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?2026(?:;|\$)/,
+    expected: "complete DECRPM for synchronized output mode 2026 with recognized state 1–4",
+  })
+  const silent = (result: ProbeCallbackResult) => isFencedSilence(result.observation)
+  const answered = (first: ProbeCallbackResult) => !silent(first)
+  return deviceQueryFallback(autoWrap, synchronizedOutput, answered, (first, second) => {
+    const response = JSON.stringify([first.response, second.response])
+    if (second.observation?.outcome === "supported") {
+      const note = ["Mode 7 got no reply; mode 2026 was reported", second.note]
+        .filter((part): part is string => part !== undefined)
+        .join("; ")
+      return { ...second, response, note, observation: { ...second.observation, note } }
+    }
+    // Anything but silence on mode 2026 too leaves the question open; silence on mode 7 alone never decides.
+    if (!silent(second)) return { ...second, response }
+    const observed = `mode 7: ${String(first.assertions?.[0]?.observed)}; mode 2026: ${String(second.assertions?.[0]?.observed)}`
+    return fencedSilenceResult(
+      response,
+      observed,
+      "a complete DECRPM reply to the request for mode 7 or for mode 2026",
+      observed,
+    )
+  })
 }
 
 function xtgettcapProbe(): ProbeDefinition {
@@ -720,14 +766,7 @@ export const deviceProbes: ProbeDefinition[] = [
   }),
   decrqssFacilityProbe(),
   xtgettcapProbe(),
-  deviceQuery({
-    id: "device.decrpm",
-    query: "\x1b[?7$p",
-    valid: /\x1b\[\?7;[1-4]\$y/,
-    refusal: /\x1b\[\?7;0\$y/,
-    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?7(?:;|\$)/,
-    expected: "complete DECRPM for DECAWM mode 7 with recognized state 1–4",
-  }),
+  decrpmProbe(),
   deviceQuery({
     id: "device.xtversion",
     query: "\x1b[>0q",

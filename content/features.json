@@ -2086,7 +2086,7 @@
     "tags": ["vt510"],
     "baseline": "modern",
     "body": "DECRQM (<code>CSI ? mode $ p</code>) requests the state of a DEC private mode. DECRPM (<code>CSI ? mode ; state $ y</code>) reports the result. State 0 means unrecognized, 1 set, 2 reset, 3 permanently set and 4 permanently reset. Each reply describes only the requested mode.",
-    "probe": "We ask for the automatic wrap setting with <code>CSI ? 7$ p</code>. A complete mode 7 reply with a known state from 1 to 4 is Supported. A reply saying the mode is unknown gives no result. Silence on the first request is Unsupported if the app answers our follow-up question.",
+    "probe": "We ask for the automatic wrap setting with <code>CSI ? 7$ p</code>. A complete mode 7 reply with a known state from 1 to 4 is Supported. A reply saying the mode is unknown gives no result. If the app is silent on mode 7 but answers our follow-up question, we ask for one more mode, synchronized output, with <code>CSI ? 2026$ p</code>. A reply with a known state for it is Supported, and silence on both requests is Unsupported.",
     "sequence": "ESC [ ? mode $ p → ESC [ ? mode ; state $ y"
   },
   "device.xtversion": {
