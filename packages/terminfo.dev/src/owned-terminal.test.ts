@@ -19,6 +19,7 @@ import { itermPromptTargetReviewed } from "./app-semantic-state.ts"
 test("the iTerm2 prompt reader runs only on the reviewed targets", () => {
   expect(itermPromptTargetReviewed("3.6.11")).toBe(true)
   expect(itermPromptTargetReviewed("3.7.9")).toBe(true)
+  expect(itermPromptTargetReviewed("3.7.10")).toBe(true)
   expect(itermPromptTargetReviewed("3.8.0")).toBe(false)
 })
 

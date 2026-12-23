@@ -1958,16 +1958,20 @@ export const ITERM_PROMPT_FEATURES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The iTerm2 builds this prompt-mark reader was reviewed against: 3.6.11 and 3.7.9. The 3.7.9 source keeps
+ * The iTerm2 builds this prompt-mark reader was reviewed against: 3.6.11, 3.7.9 and 3.7.10. The 3.7.9 source keeps
  * every behavior the rows rely on: VT100ScreenMutableState.m short-circuits a duplicate B on an unmoved
  * prompt range (:5129), records C only for non-blank command text (:3503), puts D's code on lastCommandMark
  * (:4528) and keeps A's own-start redraw short circuit (:3951, Issue 10963); a mark stays a line mark with
  * prompt_range x 0 at A (:3800); PTYSession.m getPromptResponseForMark (:24630) reports the same
  * EDITING/RUNNING/FINISHED states and exit_status; VT100ScreenState.m keeps lastPromptMark and
  * workingDirectoryOnLine (:1447, :1422); proto/api.proto GetPromptResponse is unchanged apart from the
- * additive excluded_subranges field.
+ * additive excluded_subranges field. 3.7.10 carries identical bodies at the same places (:5421, :3790, :4820,
+ * :4240, :4024, :25148, :1486, :1461) and a byte-identical GetPromptResponse; its only deltas here are category
+ * renames with identical bodies (it_objectPassingTest, it_stringByTrimmingTrailingWhitespace), an aid the reader
+ * never sends being unregistered when a mark is reused without one, and a new auto-composer reveal behind a
+ * non-default preference.
  */
-export const ITERM_PROMPT_TARGET_VERSIONS: ReadonlySet<string> = new Set(["3.6.11", "3.7.9"])
+export const ITERM_PROMPT_TARGET_VERSIONS: ReadonlySet<string> = new Set(["3.6.11", "3.7.9", "3.7.10"])
 
 /** Whether this build's prompt-mark API was reviewed for the reader: exact targets only, never a range. */
 export function itermPromptTargetReviewed(version: string | undefined): boolean {
@@ -1977,7 +1981,7 @@ export function itermPromptTargetReviewed(version: string | undefined): boolean 
 const promptOsc = (value: string) => `\x1b]${value}\x07`
 /**
  * What a shell prints around the marks (34570; hosted run 44146186014 read every mark EDITING without it).
- * iTerm2 3.6.11 and 3.7.9 VT100ScreenMutableState.m drop B as a duplicate when nothing moved the cursor
+ * iTerm2 3.6.11, 3.7.9 and 3.7.10 VT100ScreenMutableState.m drop B as a duplicate when nothing moved the cursor
  * since A (promptEndedAndCommandStartedAt, shortCircuitDups), record C only when the command text since B
  * is non-blank (commandDidEndWithRange), and put D's code on the last mark that ran a command.
  */

@@ -2932,7 +2932,7 @@ export async function createOwnedTerminal(options: {
               return {
                 status: "invalid" as const,
                 reason:
-                  "iTerm2 prompt read requires a reviewed target (3.6.11 or 3.7.9), this run's launch id and a capture directory",
+                  "iTerm2 prompt read requires a reviewed target (3.6.11, 3.7.9 or 3.7.10), this run's launch id and a capture directory",
               }
             }
             try {
