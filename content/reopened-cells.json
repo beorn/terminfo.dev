@@ -867,27 +867,6 @@
     },
     {
       "kind": "term",
-      "id": "conhost",
-      "os": "windows",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["2112362a640c"]
-      },
-      "witnesses": [
-        {
-          "runId": "1237d51b667c50bf3b83d979122d3464",
-          "assertionIndex": 27
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "cursor",
       "os": "macos",
       "featureId": "extensions.osc776-cell-size",
