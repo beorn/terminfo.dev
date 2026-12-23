@@ -2577,6 +2577,8 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
   let measured: HoldMeasure
+  // A blinking cursor would make two frames of one unchanged screen differ.
+  write("hide cursor", "\x1b[?25l")
   try {
     measured = await (async (): Promise<HoldMeasure> => {
       const baseline = await read("baseline")
@@ -2619,7 +2621,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       return { kind: "held", held, control, controlAt, heldAt }
     })()
   } finally {
-    write("restore", `${blank}\x1b[?2026l`)
+    write("restore", `${blank}\x1b[?2026l\x1b[?25h`)
   }
   const restoredAt = elapsed()
   const afterRestore = await queryDecrpm(ctx, 2026)
@@ -2914,6 +2916,8 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       `this run can place inside the declared ${flushMs} ms flush timeout is too early to judge`
     )
   }
+  // A blinking cursor would make two frames of one unchanged screen differ.
+  write("hide cursor", "\x1b[?25l")
   const measured = await (async (): Promise<Measured | string> => {
     const baseline = await read("baseline")
     if (typeof baseline === "string") return baseline
@@ -3017,8 +3021,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       return "the released paint does not have the control's footprint"
     }
     return { kind: "held", heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
-  })()
-  write("restore", `${blank}${endMarker}`)
+  })().finally(() => write("restore", `${blank}${endMarker}\x1b[?25h`))
   const afterRestore = await queryDecrpm(ctx, 2026)
   const response = { ...evidence, afterRestore }
   const restored = await read("restored")

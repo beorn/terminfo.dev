@@ -9027,6 +9027,39 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     expect(writes).toEqual([])
   })
 
+  // 44173: Kitty's cursor blinks. It was in the cleared frame but not in the held one, so an unchanged screen read as
+  // changed (run 25db1cdde63591f3491bda044e9dc42b). This cursor shows in every other frame until a write hides it.
+  it.each([
+    ["rendered hold", "runs through"],
+    ["rendered hold", "breaks off"],
+    ["held window", "runs through"],
+    ["held window", "breaks off"],
+  ])("a blinking cursor doesn't decide the %s, and it is back when the test %s", async (route, end) => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
+    if (route === "held window") source.syncOutputFlushMs = 10_000
+    const { write, capture } = source
+    let cursor = true
+    let shots = 0
+    source.write = (bytes) => {
+      write(bytes)
+      if (/\x1b\[\?25[hl]/.test(bytes)) cursor = bytes.includes("\x1b[?25h")
+    }
+    source.capture = async (request) => {
+      if (++shots === 5 && end === "breaks off") throw new Error("the capture broke off")
+      const frame = await capture!(request)
+      const against = request.windowComparison?.against
+      return {
+        ...frame,
+        pixelsDigest: `${frame.pixelsDigest}${cursor && shots % 2 ? " and cursor" : ""}`,
+        ...(against && { windowComparison: { against, changedPixels: frame.located ? 0 : 200, totalPixels: 422_400 } }),
+      } as ObservationFrame
+    }
+    const result = definition().term!(source)
+    if (end === "breaks off") await expect(result).rejects.toThrow("the capture broke off")
+    else expect(await result).toMatchObject({ observation: { outcome: "supported" } })
+    expect(cursor).toBe(true)
+  })
+
   it("a subject without the hold flag only records the DECRPM reply", async () => {
     const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
     delete source.syncOutputRenderedHold
