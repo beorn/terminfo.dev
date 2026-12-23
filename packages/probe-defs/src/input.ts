@@ -106,7 +106,8 @@ const PIXEL_MOUSE_RESET = "\x1b[?1016l"
 const URXVT_MOUSE_RESET = "\x1b[?1015l"
 /** SGR off before 1015 on: a terminal that prefers 1006 would answer this click as SGR (#45557). */
 export const URXVT_CLICK_SETUP = "\x1b[?1006l\x1b[?1015h"
-const URXVT_OR_SGR_MOUSE = /\x1b\[(?:<\d+;\d+;\d+[Mm]|\d+;\d+;\d+M)/
+/** A terminal that ignores 1015 answers in X10 form, now that 1006 is off. */
+const URXVT_X10_OR_SGR_MOUSE = /\x1b\[(?:<\d+;\d+;\d+[Mm]|\d+;\d+;\d+M|M[\s\S]{3})/
 const URXVT_MOUSE = /^\x1b\[(\d+);\d+;\d+M/
 const X10_MOUSE_SET = "\x1b[?9h"
 const X10_MOUSE_RESET = "\x1b[?9l"
@@ -1131,7 +1132,7 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     )
     ctx.write(URXVT_CLICK_SETUP)
     try {
-      const report = (await readInput(URXVT_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+      const report = (await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
       if (!report) {
         throw new Error(
           "XTEST 1015 urxvt-mouse click did not reach the app after a successful 1000+1006 delivery control",
