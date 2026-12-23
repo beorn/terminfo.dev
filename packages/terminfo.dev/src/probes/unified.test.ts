@@ -3700,7 +3700,8 @@ it("grades editing.decsace on measured pixel cells and keeps suiteComplete", asy
 // missing declaration is a collector error that silently costs the feature every run.
 it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-grid read", async () => {
   verifiedBatchFixture()
-  const replies = ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R"]
+  // Mode 45 set: home, wrapped, reversed to the last column. Mode 45 reset: wrapped again, held at column 1.
+  const replies = ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R"]
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[6n") {
       const reply = replies.shift()

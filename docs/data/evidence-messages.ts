@@ -627,7 +627,7 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
       parsed.measured.every(
         (step) =>
           isRecord(step) &&
-          ["home", "wrapped", "reverted"].includes(step.step as string) &&
+          ["home", "wrapped", "reverted", "rewrapped", "held"].includes(step.step as string) &&
           (step.report === null ||
             (isRecord(step.report) &&
               Number.isSafeInteger(step.report.row) &&

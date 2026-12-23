@@ -647,7 +647,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "Reverse wrap mode (mode 45) allows backspace at column 0 to wrap to the end of the previous line. Without this mode, backspace at column 0 is a no-op. Useful for command-line editing across wrapped lines.\n\nReverse wrap is an xterm compatibility mode for editing across visually wrapped lines. It lets a backspace at the left edge move to the previous row's right edge, matching how users expect command-line editing to behave on soft-wrapped input. Because it changes a normally clamped control character, applications should not assume it is enabled.",
-    "probe": "Enable auto-wrap + reverse wrap, fill row 0 to trigger wrap to row 1, backspace — verify cursor reverse-wraps to end of row 0 via <code>getCursor()</code>.",
+    "probe": "Enable auto-wrap + reverse wrap, fill row 0 to trigger wrap to row 1, backspace — verify cursor reverse-wraps to end of row 0 via <code>getCursor()</code>. Then reset reverse wrap and do the same again: the cursor must stay at the start of row 1. A terminal whose backspace goes back either way is Unsupported, because mode 45 does not switch it.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "sequence": "ESC [ ? 45 h"
   },
