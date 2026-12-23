@@ -2326,7 +2326,7 @@
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
     "body": "OSC 1337 ; Capabilities asks the terminal to report its supported features. The response is OSC 1337 ; Capabilities=... ST with the vendor-defined feature string. This reports the capability-query facility; it does not exercise every advertised feature.",
-    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply that lists at least one capability. A reply with an empty list is Unsupported. A device attributes answer with no reply before it is Unsupported.",
     "url": "https://iterm2.com/feature-reporting/#publication",
     "sequence": "ESC ] 1337 ; Capabilities BEL → ESC ] 1337 ; Capabilities=… BEL"
   },
@@ -2864,7 +2864,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/color-stack/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 21 is Kitty's key-value color protocol, designed as a structured replacement for the scattered OSC 10–19 color sequences. Instead of issuing separate sequences for foreground, background, cursor, selection, and palette colors, applications send a single <code>ESC ] 21 ; key=value;... BEL</code> sequence that updates any combination of named color slots. Both setting and querying are supported: <code>key=?</code> requests the current value, and the terminal responds with the same key-value framing. The protocol is well-defined and avoids the parsing ambiguities of the legacy xterm color sequences. <a href=\"https://sw.kovidgoyal.net/kitty/color-stack/\">Kitty specifies OSC 21</a> and <a href=\"https://ghostty.org/docs/vt/reference\">Ghostty documents its implementation</a>. Other terminals require separate versioned evidence; a query reply establishes color readback, not visual color rendering.",
-    "probe": "Send <code>OSC 21 ; foreground=? BEL</code> and verify the terminal responds with the foreground color in key-value form. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 21 ; foreground=? ST</code> and read the reply. An app is only asked: a reply with a color is Supported, and a reply with the key and no value gives no result, because it means the color has no defined value. A library is asked, given a color no default has and asked again, then gets its old value back: the same color in the reply is Supported, and a reply that still gives the old color or no value is Unsupported, because the set had no effect. A device attributes answer with no reply before it is Unsupported.",
     "baseline": "rich",
     "sequence": "ESC ] 21 ; key=value BEL"
   },

@@ -1719,9 +1719,17 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
       return
     }
     if (code === "21") {
-      if (payload === "foreground=?" && !mutations.has("osc21-query-noop")) {
-        replies += `\x1b]21;foreground=${rgbText(dynamicColors.get("10")!)}\x1b\\`
+      if (payload === "foreground=?") {
+        if (!mutations.has("osc21-query-noop")) {
+          replies += `\x1b]21;foreground=${rgbText(dynamicColors.get("10")!)}\x1b\\`
+        }
+        return
       }
+      // A set stores the color; an empty value puts the starting color back.
+      const given = /^foreground=(.*)$/u.exec(payload)?.[1]
+      if (given === undefined || mutations.has("osc21-set-noop")) return
+      const rgb = given === "" ? initialColors.get("10") : parseRgb(given)
+      if (rgb) dynamicColors.set("10", rgb)
       return
     }
     if (initialColors.has(code)) {
