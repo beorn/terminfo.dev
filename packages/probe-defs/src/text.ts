@@ -839,9 +839,11 @@ export const textProbes: ProbeDefinition[] = [
           }
         }
         try {
-          ctx.feed("\x1b[3g\x1b[1;9H\x1bH\x1b[1;1H\tX")
-          const cell = ctx.getCell(0, 8)
-          return parserStateResult(cell.char === "X", "HT moves X to the owned stop at column 9", { cell })
+          // Column 6, as the app arm and text.hts: column 9 is also the first default stop, so a library that
+          // ignores both "clear all stops" and "set a stop" passed there (vt100 Rust 0.16.2, #44175).
+          ctx.feed("\x1b[3g\x1b[1;6H\x1bH\x1b[1;1H\tX")
+          const cell = ctx.getCell(0, 5)
+          return parserStateResult(cell.char === "X", "HT moves X to the owned stop at column 6", { cell })
         } finally {
           restoreDefaultTabs(ctx.feed, ctx.cols)
         }

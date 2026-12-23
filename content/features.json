@@ -1804,7 +1804,7 @@
     "url": "https://vt100.net/docs/vt510-rm/chapter4.html",
     "tags": ["ecma-48", "vt100"],
     "body": "HT (Horizontal Tab) advances the cursor to the next tab stop. Default tab stops are set every 8 columns. The tab character (0x09) does not produce visible output — it moves the cursor forward. Tab stops can be set with HTS and cleared with TBC.\n\nTabs are cursor motion, not spacing characters painted into the grid. The default eight-column stops are a convention inherited from mechanical devices and codified in terminal behavior. Custom stops are rarely used by modern TUIs, but correct HT behavior is still visible in shells, logs, Makefile output, and legacy full-screen programs.",
-    "probe": "We clear the tab stops and set one at column 9. A library checks whether a tab places X at column 9, with a match Supported and a different measured cell Unsupported. The app confirms column 9, adds a closer stop at column 6 and checks that a new tab reaches it for Supported or skips it for Unsupported.",
+    "probe": "We clear the tab stops. A library sets one stop at column 6, where no default stop is, and checks whether a tab places X there, with a match Supported and a different measured cell Unsupported. The app sets a stop at column 9 and confirms it, adds a closer stop at column 6 and checks that a new tab reaches it for Supported or skips it for Unsupported.",
     "baseline": "core",
     "sequence": "ESC H"
   },
