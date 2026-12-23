@@ -647,7 +647,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "Reverse wrap mode (mode 45) allows backspace at column 0 to wrap to the end of the previous line. Without this mode, backspace at column 0 is a no-op. Useful for command-line editing across wrapped lines.\n\nReverse wrap is an xterm compatibility mode for editing across visually wrapped lines. It lets a backspace at the left edge move to the previous row's right edge, matching how users expect command-line editing to behave on soft-wrapped input. Because it changes a normally clamped control character, applications should not assume it is enabled.",
-    "probe": "Enable auto-wrap + reverse wrap, fill row 0 to trigger wrap to row 1, backspace — verify cursor reverse-wraps to end of row 0 via <code>getCursor()</code>.",
+    "probe": "Enable auto-wrap + reverse wrap, fill row 0 to trigger wrap to row 1, backspace — verify cursor reverse-wraps to end of row 0 via <code>getCursor()</code>. Then reset reverse wrap and do the same again: the cursor must stay at the start of row 1. A terminal whose backspace goes back either way is Unsupported, because mode 45 does not switch it.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "sequence": "ESC [ ? 45 h"
   },
@@ -1016,7 +1016,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "modifyOtherKeys (CSI > 4 ; Pv m) enables extended key reporting that distinguishes modified key combinations that would otherwise be ambiguous. At level 2, keys like Ctrl+I are reported distinctly from Tab, and Ctrl+M from Enter.\n\nmodifyOtherKeys is xterm's opt-in path for less ambiguous keyboard reporting. It predates the Kitty keyboard protocol and is still relevant because many applications learned to parse it first. The tradeoff is compatibility: once enabled, key sequences change shape, so applications must enable it deliberately and restore terminal state on exit.",
-    "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable.",
+    "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable. In a library we press the keys with the setting off, on and off again. If nothing changes, a key such as Ctrl+A still has no code of its own, and the cursor-key setting does change the arrow key in the same run, the result is Unsupported.",
     "sequence": "ESC [ > 4 ; 2 m"
   },
   "input.csi-u": {
@@ -1056,7 +1056,7 @@
     "tags": ["dec-private-modes"],
     "baseline": "modern",
     "body": "X10 compatibility mouse tracking (mode 9) reports only button press events, not releases or motion. This is the oldest mouse tracking mode, limited to coordinates up to 223 and press-only events.\n\nX10 mode is the ancestor of terminal mouse reporting. It came from xterm and reports only button presses using compact byte-encoded coordinates, which creates the classic 223-column limit. Modern applications should prefer SGR mouse, but X10 remains useful for understanding the compatibility stack that later mouse modes extended.",
-    "probe": "We confirm that an ordinary click reaches the app, turn off ordinary reporting, enable X10 with CSI ? 9 h and click again. A CSI M report with three encoded bytes is Supported and silence after the successful control is Unsupported. An unexpected SGR report gives no result. A library's own mouse encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
+    "probe": "We confirm that an ordinary click reaches the app, turn off ordinary reporting and enable X10 with CSI ? 9 h. Once the terminal has answered a position question sent after that, we click again and then press a key. A CSI M report with three encoded bytes before the key is Supported, and the key with no report before it, after the successful control, is Unsupported. If the key does not arrive or the position question stays unanswered, there is no result. An unexpected SGR report alone gives no result. A library's own mouse encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 9 h"
   },
@@ -1198,7 +1198,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECCKM.html",
     "tags": ["dec-private-modes", "vt100"],
     "body": "DECCKM changes the escape sequences generated by arrow keys. Enable with <code>ESC [ ? 1 h</code>. In normal mode, arrow keys send CSI sequences (<code>ESC [ A</code>); in application mode, they send SS3 sequences (<code>ESC O A</code>). Full-screen applications typically enable application cursor mode to get unambiguous key input.",
-    "probe": "We press Up with application cursor keys off and on using CSI ? 1 l and h. ESC [ A while off and ESC O A while on is Supported. Another usable pairing is Unsupported. We query the library's mode or read its own state, where known-on is Supported and permanently off is Unsupported.",
+    "probe": "We press Up with application cursor keys off, on and off again using CSI ? 1 l and h, each time after the terminal has answered a position question sent after the switch. ESC [ A while off and ESC O A while on is Supported. ESC [ A all three times is Unsupported. ESC O A while off gives no result, because the readings cannot be compared, and so does an unanswered position question. We query the library's mode or read its own state, where known-on is Supported and permanently off is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1 h"
   },
@@ -1469,7 +1469,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 10 queries the terminal's default foreground color. The query is <code>ESC ] 10 ; ? ST</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format. Applications use this to detect light vs. dark themes and adapt their color schemes accordingly.",
-    "probe": "We ask for the text color with OSC 10 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported.",
+    "probe": "We ask for the text color with OSC 10 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 10 ; ? BEL"
   },
@@ -1480,7 +1480,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 11 queries the terminal's default background color. The query is <code>ESC ] 11 ; ? ST</code>. The response format matches OSC 10. This is the most reliable way to detect whether the user has a dark or light terminal theme — compare the background color's luminance to determine the appropriate color palette.",
-    "probe": "We ask for the background color with OSC 11 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported.",
+    "probe": "We ask for the background color with OSC 11 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 11 ; ? BEL"
   },
@@ -1804,7 +1804,7 @@
     "url": "https://vt100.net/docs/vt510-rm/chapter4.html",
     "tags": ["ecma-48", "vt100"],
     "body": "HT (Horizontal Tab) advances the cursor to the next tab stop. Default tab stops are set every 8 columns. The tab character (0x09) does not produce visible output — it moves the cursor forward. Tab stops can be set with HTS and cleared with TBC.\n\nTabs are cursor motion, not spacing characters painted into the grid. The default eight-column stops are a convention inherited from mechanical devices and codified in terminal behavior. Custom stops are rarely used by modern TUIs, but correct HT behavior is still visible in shells, logs, Makefile output, and legacy full-screen programs.",
-    "probe": "We clear the tab stops and set one at column 9. A library checks whether a tab places X at column 9, with a match Supported and a different measured cell Unsupported. The app confirms column 9, adds a closer stop at column 6 and checks that a new tab reaches it for Supported or skips it for Unsupported.",
+    "probe": "We clear the tab stops. A library sets one stop at column 6, where no default stop is, and checks whether a tab places X there, with a match Supported and a different measured cell Unsupported. The app sets a stop at column 9 and confirms it, adds a closer stop at column 6 and checks that a new tab reaches it for Supported or skips it for Unsupported.",
     "baseline": "core",
     "sequence": "ESC H"
   },
@@ -2086,7 +2086,7 @@
     "tags": ["vt510"],
     "baseline": "modern",
     "body": "DECRQM (<code>CSI ? mode $ p</code>) requests the state of a DEC private mode. DECRPM (<code>CSI ? mode ; state $ y</code>) reports the result. State 0 means unrecognized, 1 set, 2 reset, 3 permanently set and 4 permanently reset. Each reply describes only the requested mode.",
-    "probe": "We ask for the automatic wrap setting with <code>CSI ? 7$ p</code>. A complete mode 7 reply with a known state from 1 to 4 is Supported. A reply saying the mode is unknown gives no result. Silence on the first request is Unsupported if the app answers our follow-up question.",
+    "probe": "We ask for the automatic wrap setting with <code>CSI ? 7$ p</code>. A complete mode 7 reply with a known state from 1 to 4 is Supported. A reply saying the mode is unknown gives no result. If the app is silent on mode 7 but answers our follow-up question, we ask for one more mode, synchronized output, with <code>CSI ? 2026$ p</code>. A reply with a known state for it is Supported, and silence on both requests is Unsupported.",
     "sequence": "ESC [ ? mode $ p → ESC [ ? mode ; state $ y"
   },
   "device.xtversion": {
@@ -2120,7 +2120,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "XTWINOPS subcode 14 queries the text area size in pixels. The query is <code>CSI 14 t</code>; the response is <code>CSI 4 ; height ; width t</code>. The text area excludes window decorations and the scrollbar. The separate <code>CSI 14 ; 2 t</code> query reports the outer window size using the same response shape. Combined with the cell size query (CSI 16 t) or text area size in characters (CSI 18 t), the text-area dimensions describe the space available for terminal content.",
-    "probe": "Send <code>\\x1b[14t</code>, verify a complete <code>CSI 4 ; H ; W t</code> reply with positive text-area height and width in pixels. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[14t</code>, verify a complete <code>CSI 4 ; H ; W t</code> reply with positive text-area height and width in pixels. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 14 t"
   },
   "device.xtwinops-16": {
@@ -2131,7 +2131,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "XTWINOPS subcode 16 queries the dimensions of a single character cell in pixels. The query is <code>CSI 16 t</code>; the response is <code>CSI 6 ; height ; width t</code>. This is the canonical xterm-style equivalent of OSC 1337 ; ReportCellSize and is essential for any protocol that needs to render images at a precise cell-aligned size.\n\nUnlike OSC 1337 (an iTerm2 extension), CSI 16 t is part of the broader XTWINOPS spec and is supported by xterm, Ghostty, Kitty, WezTerm, foot, Contour, and many others. Applications should prefer this query when targeting modern terminals that follow xterm conventions.",
-    "probe": "Send <code>\\x1b[16t</code>, verify response matches <code>CSI 6 ; H ; W t</code> with positive height and width. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[16t</code>, verify response matches <code>CSI 6 ; H ; W t</code> with positive height and width. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 16 t"
   },
   "device.xtwinops-18": {
@@ -2141,7 +2141,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "XTWINOPS subcode 18 queries the dimensions of the terminal text area in character cells. The query is <code>CSI 18 t</code>; the response is <code>CSI 8 ; rows ; cols t</code>. This is functionally equivalent to TIOCGWINSZ and the COLUMNS/LINES environment variables, but works in-band over the TTY without requiring ioctl access — useful for SSH sessions, multiplexers, and any context where the local environment may not match the visible terminal.\n\nThis is one of the most widely supported XTWINOPS subcodes because it answers a fundamental question (how big is the terminal?) without exposing pixel dimensions or window manipulation. Many shell scripts and TUI frameworks use it as a fallback when ioctl is unavailable.",
-    "probe": "Send <code>\\x1b[18t</code>, verify response matches <code>CSI 8 ; rows ; cols t</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[18t</code> and compare the <code>CSI 8 ; rows ; cols t</code> reply with a size the terminal did not write itself: for an app, the size the system gives its device, and for a library, its own grid. The same rows and columns are Supported and different ones are Unsupported. If that size could not be read, there is no result. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 18 t"
   },
   "device.xtwinops-20": {
@@ -2315,7 +2315,7 @@
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
     "body": "<code>OSC 1337 ; ReportCellSize</code> asks for the height and width of one character cell in points. Newer iTerm2 versions also report a scale in pixels per point. Multiply each dimension by that scale to obtain physical pixels. For example, an 8 by 16 point cell at scale 2 covers 16 by 32 pixels.",
-    "probe": "Send <code>OSC 1337 ; ReportCellSize BEL</code> and verify the terminal responds with cell dimensions. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 1337 ; ReportCellSize BEL</code> and verify the terminal responds with cell dimensions. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "url": "https://iterm2.com/documentation-escape-codes.html",
     "sequence": "ESC ] 1337 ; ReportCellSize BEL → ESC ] 1337 ; ReportCellSize=height ; width [ ; scale ] ST"
   },
@@ -2326,7 +2326,7 @@
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
     "body": "OSC 1337 ; Capabilities asks the terminal to report its supported features. The response is OSC 1337 ; Capabilities=... ST with the vendor-defined feature string. This reports the capability-query facility; it does not exercise every advertised feature.",
-    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply that lists at least one capability. A reply with an empty list is Unsupported. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "url": "https://iterm2.com/feature-reporting/#publication",
     "sequence": "ESC ] 1337 ; Capabilities BEL → ESC ] 1337 ; Capabilities=… BEL"
   },
@@ -2645,7 +2645,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 4 changes or queries individual entries in the 256-color palette (indices 0-255). To set a color: <code>ESC ] 4 ; c ; spec BEL</code> where c is the palette index and spec is an X11 color specification (e.g. <code>rgb:FF/00/00</code>). To query: <code>ESC ] 4 ; c ; ? BEL</code> — the terminal responds with the current color in <code>rgb:RR/GG/BB</code> format. Applications use this to customize the terminal palette at runtime, e.g. for theme switching or to ensure specific colors match a design system.",
-    "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named.",
+    "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 4 ; c ; spec BEL"
   },
@@ -2656,7 +2656,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 5 sets or queries special color resources used for text attributes. The sequence is <code>ESC ] 5 ; c ; spec BEL</code> where c identifies the special color: 0=bold, 1=underline, 2=blink, 3=reverse, 4=italic. To query: <code>ESC ] 5 ; c ; ? BEL</code>. These special colors override the rendered color of text with specific attributes — for example, making all bold text appear in a specific color regardless of the foreground setting. Support is limited to xterm and a few other terminals.",
-    "probe": "Expected: Complete OSC 5 index-0 color reply. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Expected: Complete OSC 5 index-0 color reply. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 5 ; c ; spec BEL"
   },
@@ -2667,7 +2667,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 12 sets or queries the text cursor color. To set: <code>ESC ] 12 ; color BEL</code> where color is an X11 color specification. To query: <code>ESC ] 12 ; ? BEL</code> — the terminal responds with the current cursor color in <code>rgb:RR/GG/BB</code> format. Applications use this to make the cursor match their color scheme, or to provide visual feedback (e.g. changing cursor color to red in insert mode). Widely supported by xterm-compatible terminals.",
-    "probe": "We ask for the cursor color with <code>OSC 12</code>. Any color reply is Supported. After silence we set a color and ask again. An unanswered app query gives no result because the run did not see the painted cursor. In a library the reply either names a color, which we compare with the one we set, or reports the command as unhandled; that report, after we checked it, can show Unsupported.",
+    "probe": "We ask for the cursor color with <code>OSC 12</code>. Any color reply is Supported. After silence we set a color and ask again. An unanswered app query gives no result because the run did not see the painted cursor. In a library the reply either names a color, which we compare with the one we set, or reports the command as unhandled; that report, after we checked it, can show Unsupported. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 12 ; color BEL"
   },
@@ -2742,7 +2742,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 17 sets or queries the terminal's selection highlight background color. The query is <code>ESC ] 17 ; ? BEL</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format, matching the OSC 10/11 response pattern. Setting uses <code>ESC ] 17 ; spec BEL</code> where spec is an X11 color name or <code>rgb:RR/GG/BB</code>. This allows applications to customize the selection appearance — useful for themes that need the selection highlight to contrast with custom foreground/background colors. Supported by xterm, iTerm2, foot, and other xterm-compatible terminals.",
-    "probe": "Query highlight background color with <code>OSC 17 ; ? BEL</code>, verify response matches <code>OSC 17 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Query highlight background color with <code>OSC 17 ; ? BEL</code>, verify response matches <code>OSC 17 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 17 ; spec BEL"
   },
@@ -2753,7 +2753,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 19 sets or queries the terminal's selection highlight foreground color. The query is <code>ESC ] 19 ; ? BEL</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format. Setting uses <code>ESC ] 19 ; spec BEL</code>. This is the complement to OSC 17 (highlight background) — together they give applications full control over selection appearance. Fewer terminals support OSC 19 than OSC 17, as some terminals use a fixed or alpha-blended selection foreground. Supported by xterm and foot.",
-    "probe": "Query highlight foreground color with <code>OSC 19 ; ? BEL</code>, verify response matches <code>OSC 19 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Query highlight foreground color with <code>OSC 19 ; ? BEL</code>, verify response matches <code>OSC 19 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 19 ; spec BEL"
   },
@@ -2776,7 +2776,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/desktop-notifications/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 99 is Kitty's rich desktop notification protocol, extending simple notification sequences (OSC 9, OSC 777) with structured metadata. The sequence <code>ESC ] 99 ; params BEL</code> supports key-value parameters including notification identifiers, action buttons, custom icons, urgency levels, and sound control. Identifiers allow updating or closing existing notifications. The protocol defines a capability query so applications can discover which notification features the terminal supports. Currently supported by Kitty, with partial adoption by other terminals.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
-    "probe": "We ask for OSC 99 capabilities using a unique identifier. A matching reply that advertises title messages is Supported. When the app does not answer and the test owns a desktop notification observer, we send a real notification and look for its unique text. Delivery is Supported. Missing delivery is Unsupported only after the terminal's own notification control passed while the terminal was unfocused and used its default settings. An unanswered query without that observer gives no result in an app.",
+    "probe": "We ask for OSC 99 capabilities using a unique identifier. A matching reply that advertises title messages is Supported. When the app does not answer and the test owns a desktop notification observer, we send a real notification and look for its unique text. Delivery is Supported. Missing delivery is Unsupported only after the terminal's own notification control passed while the terminal was unfocused and used its default settings. An unanswered query without that observer gives no result in an app. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 99 ; params BEL"
   },
@@ -2864,7 +2864,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/color-stack/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 21 is Kitty's key-value color protocol, designed as a structured replacement for the scattered OSC 10–19 color sequences. Instead of issuing separate sequences for foreground, background, cursor, selection, and palette colors, applications send a single <code>ESC ] 21 ; key=value;... BEL</code> sequence that updates any combination of named color slots. Both setting and querying are supported: <code>key=?</code> requests the current value, and the terminal responds with the same key-value framing. The protocol is well-defined and avoids the parsing ambiguities of the legacy xterm color sequences. <a href=\"https://sw.kovidgoyal.net/kitty/color-stack/\">Kitty specifies OSC 21</a> and <a href=\"https://ghostty.org/docs/vt/reference\">Ghostty documents its implementation</a>. Other terminals require separate versioned evidence; a query reply establishes color readback, not visual color rendering.",
-    "probe": "Send <code>OSC 21 ; foreground=? BEL</code> and verify the terminal responds with the foreground color in key-value form. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 21 ; foreground=? ST</code> and read the reply. An app is only asked: a reply with a color is Supported, and a reply with the key and no value gives no result, because it means the color has no defined value. A library is asked, given a color no default has and asked again, then gets its old value back: the same color in the reply is Supported, and a reply that still gives the old color or no value is Unsupported, because the set had no effect. A device attributes answer with no reply before it is Unsupported.",
     "baseline": "rich",
     "sequence": "ESC ] 21 ; key=value BEL"
   },
@@ -2941,7 +2941,7 @@
     "url": "https://mintty.github.io/",
     "tags": ["osc"],
     "body": "OSC 7777 changes the font size and the window size together, in one step. To set: <code>ESC ] 7777 ; size BEL</code>; a leading + or - zooms relative to the current size. To query: <code>ESC ] 7777 ; ? BEL</code>, and the terminal answers with the current font size. This is a <a href=\"https://mintty.github.io/\" class=\"hover-link\">mintty</a> zoom control that complements OSC 7770, which changes the font size only. No other major terminal implements it.",
-    "probe": "Send <code>OSC 7777 ; ? BEL</code>, then a primary device attributes request. A font-size reply (<code>OSC 7777 ; size</code>) before the device attributes answer is Supported; a device attributes answer with no reply before it is Unsupported. mintty answers the query with its current font size. The window resize that the set form performs is outside the cell grid and is not graded here.",
+    "probe": "Send <code>OSC 7777 ; ? BEL</code>, then a primary device attributes request. A font-size reply (<code>OSC 7777 ; size</code>) before the device attributes answer is Supported; a device attributes answer with no reply before it is Unsupported. mintty answers the query with its current font size. The window resize that the set form performs is outside the cell grid and is not graded here. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 7777 ; size BEL"
   },
@@ -3025,7 +3025,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/shell-integration/",
     "tags": ["kitty-extensions"],
     "body": "Kitty shell integration can request clickable prompts with <code>OSC 133;A;click_events=1</code> for absolute Y coordinates or <code>click_events=2</code> for coordinates relative to the prompt. The resulting click events use xterm SGR mouse encoding. This is separate from Kitty keyboard-protocol flags and CSI u key events.",
-    "probe": "We mark a main-screen prompt with OSC 133 and click_events=1, with ordinary mouse reports turned off. We first verify that an unmarked click sends nothing, then click the marked prompt. A left-button report for the clicked cell is Supported and no report is Unsupported. The library check uses its own mouse encoder.",
+    "probe": "We mark a main-screen prompt with OSC 133 and click_events=1, with ordinary mouse reports turned off. Each click waits until the terminal has answered a position question, and a key pressed after the click ends the read. We first verify that an unmarked click sends no report before its key, then click the marked prompt. A left-button report for the clicked cell is Supported, and the key with no report before it is Unsupported. If a key does not arrive or a position question stays unanswered, there is no result. The library check uses its own mouse encoder.",
     "baseline": "rich",
     "sequence": "ESC ] 133 ; A ; click_events=1 BEL"
   },

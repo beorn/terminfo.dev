@@ -407,6 +407,7 @@ export {
   initializeRunDraft,
   finalizeProbeResult,
   POINTER_NOT_QUALIFIED,
+  POSITION_UNANSWERED,
   RECOGNIZED_NOT_TESTED_PREFIX,
 } from "./helpers.ts"
 

@@ -45,6 +45,7 @@ import {
   type ViewportScroll,
   basisScopeAdmits,
   basisScopeRefusal,
+  POSITION_UNANSWERED,
 } from "@terminfo/probe-defs"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
@@ -1317,11 +1318,29 @@ async function runProbeBatchInRun(
         ? options.subject.id
         : undefined)
     if (subjectMux) probeSource.mux = subjectMux
+    // #44175 row 3: herdr and Zellij have no test paths of their own, but a question they hand on is still answered
+    // by the terminal around them, so every multiplexer run says that it is one.
+    if (options.ownedTerminal?.muxAttachmentProof !== undefined || options.subject?.kind === "mux") {
+      probeSource.insideMultiplexer = true
+    }
     // #44175 B6: the tmux pane's own stored OSC 9;4 progress, read through the mux this run verified. Only a
     // multiplexer subject installs it; an app that happens to run inside tmux keeps its own app row.
     const readMuxProgress = ownsTerminal ? options.ownedTerminal?.readMuxProgress : undefined
     if (readMuxProgress && options.subject?.kind === "mux" && subjectMux === "tmux") {
       probeSource.readMuxProgress = () => withTTYOperation(readMuxProgress, out, verify)
+    }
+    // #44175 row 5: the size the system gives this terminal, for a row that compares a reply with it
+    // (device.xtwinops-18). An owned terminal reads its verified output device; any other run reads the size of
+    // its own output stream. Neither writes to the terminal, so the asking row stays ask-only.
+    probeSource.readSystemSize = async () => {
+      if (ownsTerminal) {
+        const read = await readGeometry()
+        return read.status === "measured" ? { rows: read.rows, cols: read.cols } : undefined
+      }
+      const { rows, columns } = out
+      return out.isTTY && Number.isSafeInteger(rows) && Number.isSafeInteger(columns) && rows > 0 && columns > 0
+        ? { rows, cols: columns }
+        : undefined
     }
     const readTitle = ownsTerminal ? options.ownedTerminal?.readTitle : undefined
     if (readTitle) {
@@ -1456,13 +1475,42 @@ async function runProbeBatchInRun(
       const injectDrag = input.injectDrag?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
+      // #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what the test wrote
+      // just before it. The terminal answers a position question only after it has read everything written before
+      // it, so nothing is pressed until that answer is in; with no answer the row has no result. The question goes
+      // out before a press-and-read is armed, or before a press that no read waits for. It never goes out while a
+      // read is open, where its answer would land in what the test reads.
+      let openReads = 0
+      const terminalHasRead = async () => {
+        if (openReads === 0 && (await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+      }
+      const press = async (act: () => Promise<void>) => {
+        await terminalHasRead()
+        await withTTYOperation(act, out, verify)
+      }
+      const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
+        if (presses) await terminalHasRead()
+        openReads += 1
+        try {
+          return await read()
+        } finally {
+          openReads -= 1
+        }
+      }
+      const { readInput, readInjected } = probeSource
+      if (readInput) {
+        probeSource.readInput = (pattern, timeoutMs, inject) =>
+          inputRead(inject !== undefined, () => readInput(pattern, timeoutMs, inject))
+      }
+      if (readInjected) {
+        probeSource.readInjected = (pattern, timeoutMs, inject) =>
+          inputRead(true, () => readInjected(pattern, timeoutMs, inject))
+      }
       probeSource.input = {
-        injectKey: (keys) => withTTYOperation(() => input.injectKey(keys), out, verify),
-        injectClick: (button, position) => withTTYOperation(() => input.injectClick(button, position), out, verify),
-        ...(injectMove && {
-          injectMove: (x: number, y: number) => withTTYOperation(() => injectMove(x, y), out, verify),
-        }),
-        ...(injectDrag && { injectDrag: (button: 1) => withTTYOperation(() => injectDrag(button), out, verify) }),
+        injectKey: (keys) => press(() => input.injectKey(keys)),
+        injectClick: (button, position) => press(() => input.injectClick(button, position)),
+        ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
+        ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
         ...(focusRoundTrip && {
           focusRoundTrip: (work?: (readFocus: () => Promise<string>) => Promise<void>) =>
             withTTYOperation(() => focusRoundTrip(work), out, verify),
@@ -2271,11 +2319,13 @@ async function runProbeBatchInRun(
       // diagnostic (which frames could not be related), never graded as a terminal failure (34163).
       // SentinelFrameMoved joins them (@cto, 33981): one frame moving after the read chose its cells
       // ends THAT read as ungraded, not the run — the terminal is not shown to be wrong by it.
+      // #44175 A: a press the collector refused is no reading either, with or without a capture before it.
       const errorAssertionType =
         name === "UndeclaredTerminalGeometry" ||
         name === "FrameUnavailable" ||
         name === "CaptureHoldUnresolved" ||
-        name === "SentinelFrameMoved"
+        name === "SentinelFrameMoved" ||
+        rawMessage.includes(POSITION_UNANSWERED)
           ? undefined
           : captureAttempted
             ? attemptCaptureKind === "text-cells"

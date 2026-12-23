@@ -18,6 +18,7 @@ import {
   reviewResult,
   HEADLESS_OBSERVABLE_REVIEW,
   isFencedSilence,
+  fencedSilenceResult,
   sentinelAnswer,
   sentinelNegativeResult,
   sentinelSilenceResult,
@@ -309,6 +310,118 @@ function deviceQueryFallback(
       return done(first) ? first : combined(first, await alternateTerm(ctx))
     },
   }
+}
+
+/**
+ * The size in characters is compared with a size the terminal did not write itself (#44175 row 5): any two positive
+ * numbers used to pass. An app or multiplexer is compared with the size the system gives its device, which the
+ * collector reads without writing, so the question stays ask-only. A library is compared with its own grid: the
+ * width the backend reports and the row a far cursor move stops at.
+ */
+function textAreaSizeProbe(): ProbeDefinition {
+  const query = "\x1b[18t"
+  const base = deviceQuery({
+    id: "device.xtwinops-18",
+    query,
+    valid: /\x1b\[8;[1-9][0-9]*;[1-9][0-9]*t/,
+    malformed: /\x1b\[8;/,
+    expected: "CSI 18 t returns a complete CSI 8;positive-rows;positive-columns t frame",
+  })
+  const { lib, term } = base
+  if (!lib || !term) throw new Error(`${base.id} needs both library and live callbacks`)
+  type Size = { rows: number; cols: number }
+  const words = (size: Size) => `${size.rows} rows by ${size.cols} columns`
+  const compared = (result: ProbeCallbackResult, actual: Size | undefined, source: string): ProbeCallbackResult => {
+    const frame = result.assertions?.[0]?.observed
+    const reply = typeof frame === "string" ? /^\x1b\[8;(\d+);(\d+)t$/.exec(frame) : null
+    if (result.observation?.outcome !== "supported" || !reply) return result
+    if (!actual) {
+      const upper = source.charAt(0).toUpperCase() + source.slice(1)
+      return notTestedResult(`${upper} was not read, so the numbers in the reply were not checked`, {
+        query,
+        raw: result.response,
+      })
+    }
+    const said = { rows: Number(reply[1]), cols: Number(reply[2]) }
+    const expected = `CSI 18 t reports ${source}, ${words(actual)}`
+    if (said.rows === actual.rows && said.cols === actual.cols) {
+      return {
+        ...result,
+        assertions: [{ assertionType: "query_reply", kind: "positive", expected, observed: reply[0] }],
+      }
+    }
+    const note = `The reply says ${words(said)}; ${source} is ${words(actual)}`
+    return {
+      pass: false,
+      ...(result.response !== undefined && { response: result.response }),
+      note,
+      observation: { outcome: "unsupported", assertionType: "query_reply", note },
+      assertions: [{ assertionType: "query_reply", kind: "negative", expected, observed: reply[0] }],
+    }
+  }
+  return {
+    ...base,
+    lib: (ctx) => {
+      const result = lib(ctx)
+      if (result.observation?.outcome !== "supported") return result
+      // The cursor goes back by an absolute move: not every engine here has save and restore.
+      const before = ctx.getCursor()
+      ctx.feed("\x1b[999;1H")
+      const rows = ctx.getCursor().y + 1
+      ctx.feed(`\x1b[${before.y + 1};${before.x + 1}H`)
+      return compared(result, { rows, cols: ctx.cols }, "the library's own grid")
+    },
+    term: async (ctx) => {
+      const result = await term(ctx)
+      if (result.observation?.outcome !== "supported") return result
+      return compared(result, await ctx.readSystemSize?.(), "the size the system gives this terminal")
+    },
+  }
+}
+
+/**
+ * DECRPM asks a second mode before silence means "no" (#44175). Zellij 0.46.0 reports modes 2026, 2027 and 2031 and
+ * drops a request for any other mode without a reply, so silence on mode 7 alone read Unsupported for a terminal
+ * that does send mode reports. Mode 2026 is asked only after a fenced silence on mode 7; a terminal that answers
+ * mode 7, with a state or with "unknown", keeps its one-query evidence.
+ */
+function decrpmProbe(): ProbeDefinition {
+  const autoWrap = deviceQuery({
+    id: "device.decrpm",
+    query: "\x1b[?7$p",
+    valid: /\x1b\[\?7;[1-4]\$y/,
+    refusal: /\x1b\[\?7;0\$y/,
+    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?7(?:;|\$)/,
+    expected: "complete DECRPM for DECAWM mode 7 with recognized state 1–4",
+  })
+  const synchronizedOutput = deviceQuery({
+    id: autoWrap.id,
+    query: "\x1b[?2026$p",
+    valid: /\x1b\[\?2026;[1-4]\$y/,
+    refusal: /\x1b\[\?2026;0\$y/,
+    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?2026(?:;|\$)/,
+    expected: "complete DECRPM for synchronized output mode 2026 with recognized state 1–4",
+  })
+  const silent = (result: ProbeCallbackResult) => isFencedSilence(result.observation)
+  const answered = (first: ProbeCallbackResult) => !silent(first)
+  return deviceQueryFallback(autoWrap, synchronizedOutput, answered, (first, second) => {
+    const response = JSON.stringify([first.response, second.response])
+    if (second.observation?.outcome === "supported") {
+      const note = ["Mode 7 got no reply; mode 2026 was reported", second.note]
+        .filter((part): part is string => part !== undefined)
+        .join("; ")
+      return { ...second, response, note, observation: { ...second.observation, note } }
+    }
+    // Anything but silence on mode 2026 too leaves the question open; silence on mode 7 alone never decides.
+    if (!silent(second)) return { ...second, response }
+    const observed = `mode 7: ${String(first.assertions?.[0]?.observed)}; mode 2026: ${String(second.assertions?.[0]?.observed)}`
+    return fencedSilenceResult(
+      response,
+      observed,
+      "a complete DECRPM reply to the request for mode 7 or for mode 2026",
+      observed,
+    )
+  })
 }
 
 function xtgettcapProbe(): ProbeDefinition {
@@ -720,14 +833,7 @@ export const deviceProbes: ProbeDefinition[] = [
   }),
   decrqssFacilityProbe(),
   xtgettcapProbe(),
-  deviceQuery({
-    id: "device.decrpm",
-    query: "\x1b[?7$p",
-    valid: /\x1b\[\?7;[1-4]\$y/,
-    refusal: /\x1b\[\?7;0\$y/,
-    malformed: /\x1b\[\?[0-9]+;[0-9]*\$y|\x1b\[\?7(?:;|\$)/,
-    expected: "complete DECRPM for DECAWM mode 7 with recognized state 1–4",
-  }),
+  decrpmProbe(),
   deviceQuery({
     id: "device.xtversion",
     query: "\x1b[>0q",
@@ -903,13 +1009,7 @@ export const deviceProbes: ProbeDefinition[] = [
   }),
 
   // XTWINOPS 18 — report text area size in chars: CSI 18 t → CSI 8 ; rows ; cols t
-  deviceQuery({
-    id: "device.xtwinops-18",
-    query: "\x1b[18t",
-    valid: /\x1b\[8;[1-9][0-9]*;[1-9][0-9]*t/,
-    malformed: /\x1b\[8;/,
-    expected: "CSI 18 t returns a complete CSI 8;positive-rows;positive-columns t frame",
-  }),
+  textAreaSizeProbe(),
 
   // XTWINOPS 20 — report icon label: CSI 20 t → OSC L label ST
   // Set icon label via OSC 1, then query with CSI 20 t and verify response.

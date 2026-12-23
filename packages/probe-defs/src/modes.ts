@@ -2033,20 +2033,20 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
     if (control !== "a") {
       return methodUnavailable("Application cursor delivery control did not read the injected plain a")
     }
-    const readUp = async (enabled: boolean) => {
+    // #44175 row 4: the collector presses Up only after the terminal answered a question sent after the switch.
+    // Without that the key can be handled before the switch, and the readings come out one step late.
+    const arms: (string | undefined)[] = []
+    for (const enabled of [false, true, false]) {
       ctx.write(`\x1b[?1${enabled ? "h" : "l"}`)
-      return (
-        await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
-          await input.injectKey("Up")
-          await input.injectKey("a")
-        })
-      )?.[0]
+      const read = await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
+        await input.injectKey("Up")
+        await input.injectKey("a")
+      })
+      arms.push(read?.[0])
     }
-    const reset = await readUp(false)
-    const set = await readUp(true)
-    const resetAgain = await readUp(false)
+    const [reset, set, resetAgain] = arms
     const response = JSON.stringify({ decrpm, control, reset, set, resetAgain })
-    if ([reset, set, resetAgain].some((report) => report !== "\x1b[Aa" && report !== "\x1bOAa")) {
+    if (arms.some((report) => report !== "\x1b[Aa" && report !== "\x1bOAa")) {
       return {
         ...methodUnavailable(
           "Application cursor effect did not read an Up encoding followed by the plain-a delivery control in every arm",
@@ -2054,7 +2054,16 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
         response,
       }
     }
-    const pass = reset === "\x1b[Aa" && set === "\x1bOAa" && resetAgain === "\x1b[Aa"
+    // Only "nothing changed" is a no. The application form with the mode reset is a late or stuck switch.
+    if (reset === "\x1bOAa" || resetAgain === "\x1bOAa") {
+      return {
+        ...methodUnavailable(
+          "Up was in application form with the mode reset, so the set and reset readings cannot be compared",
+        ),
+        response,
+      }
+    }
+    const pass = set === "\x1bOAa"
     const note = `${decrpmEffectNote(decrpm, 1)}; same-run set/reset input ${pass ? "establishes application cursor keys" : "does not show controlled application cursor keys"}`
     return {
       pass,
@@ -2280,6 +2289,10 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     ignored: setup + line,
     setupReference: setup + "\x1b[2;1H" + line.slice(cols, 2 * cols),
     discriminator: { signal: "column-width-text-placement", expected: "change" },
+    // ?3l can leave a screen on Ghostty's engine at 80 columns whatever its window is, while the system's size
+    // stays the same (herdr 0.9.5, run 37c955b3: 61 columns reported, cursor at column 63 afterwards). Every test
+    // that reads the width has to run before this one; scheduleAppProbes in terminfo.dev/src/probes/unified.ts
+    // keeps it last but for the two consent tests.
     cleanup: "\x1b[?40h\x1b[?3l\x1b[?7h",
     timeoutMs: DEFAULT_TIMEOUT_MS,
   })

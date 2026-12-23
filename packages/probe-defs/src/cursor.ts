@@ -198,6 +198,9 @@ async function appSavedCursor(
   }
 }
 
+/** The reason for a reverse-wrap No when the backspace goes back with mode 45 set and reset alike. */
+const REVERSES_EITHER_WAY = "Backspace reversed the wrap with mode 45 reset too; mode 45 does not switch it"
+
 export const cursorProbes: ProbeDefinition[] = [
   // CUP — cursor absolute position (1-based params → 0-based termless)
   cursorProbe("cursor.move.absolute", "", "\x1b[5;10H", { row: 4, col: 9 }, { row: 0, col: 0 }),
@@ -901,7 +904,8 @@ export const cursorProbes: ProbeDefinition[] = [
       (ctx) => {
         const cols = ctx.cols
         const rows = ctx.getScrollback().screenLines
-        const expected = "Backspace reverses a wrap across the measured row width"
+        const expected =
+          "Backspace reverses a wrap across the measured row width with mode 45 set, and stays put with it reset"
         if (!Number.isSafeInteger(cols) || cols < 2 || !Number.isSafeInteger(rows) || rows < 2) {
           return parserStateResult(
             null,
@@ -931,7 +935,30 @@ export const cursorProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x08\x08") // first reaches col 0; second must reverse-wrap
           const cursor = ctx.getCursor()
-          return parserStateResult(cursor.y === 0 && cursor.x === cols - 1, expected, { cols, start, wrapped, cursor })
+          if (cursor.y !== 0 || cursor.x !== cols - 1) {
+            return parserStateResult(false, expected, { cols, start, wrapped, cursor })
+          }
+          // The control: the same two backspaces with the mode reset. A backspace that goes back either
+          // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
+          // without it, #44175).
+          ctx.feed("\x1b[?45l")
+          ctx.feed("\x1b[H")
+          ctx.feed("A".repeat(cols) + "B")
+          const rewrapped = ctx.getCursor()
+          if (rewrapped.y !== 1 || rewrapped.x !== 1) {
+            return parserStateResult(
+              null,
+              expected,
+              { cols, start, wrapped, cursor, rewrapped },
+              "Second-row displacement was not measured with mode 45 reset",
+            )
+          }
+          ctx.feed("\x08\x08")
+          const held = ctx.getCursor()
+          const state = { cols, start, wrapped, cursor, rewrapped, held }
+          if (held.y === 1 && held.x === 0) return parserStateResult(true, expected, state)
+          if (held.y === 0 && held.x === cols - 1) return parserStateResult(false, expected, state, REVERSES_EITHER_WAY)
+          return parserStateResult(null, expected, state, "With mode 45 reset the cursor was at neither place")
         } finally {
           ctx.feed("\x1b[?45l")
           // Unknown mode metadata cannot determine the state to restore.
@@ -939,7 +966,9 @@ export const cursorProbes: ProbeDefinition[] = [
         }
       },
       async (ctx) => {
-        const expected = "Backspace from column 1 of row 2 reverses the wrap to the last column of row 1"
+        const expected =
+          "Backspace from column 1 of row 2 reverses the wrap to the last column of row 1 with mode 45 set, " +
+          "and stays at column 1 of row 2 with it reset"
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 2 || ctx.cols < 2) {
           return {
             pass: false,
@@ -992,24 +1021,42 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08") // first backspace to column 1; second must reverse-wrap
           const reverted = await ask("reverted")
           if (!reverted) return inconclusive()
-          const response = JSON.stringify({ measured })
-          if (reverted.row === 1 && reverted.col === cols) {
+          const unsupported = (note: string): ProbeCallbackResult => {
+            const response = JSON.stringify({ measured })
             return {
-              pass: true,
+              pass: false,
               response,
-              observation: { outcome: "supported", assertionType: "query_reply" },
-              assertions: [{ assertionType: "query_reply" as const, kind: "positive", expected, observed: response }],
+              observation: { outcome: "unsupported", assertionType: "query_reply", note },
+              assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: response }],
             }
           }
+          if (reverted.row !== 1 || reverted.col !== cols) {
+            return unsupported("Measured wrap was not reversed to row 1 column " + cols)
+          }
+          // The control: the same two backspaces with the mode reset. A backspace that goes back either
+          // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
+          // without it, #44175).
+          ctx.write("\x1b[?45l")
+          ctx.write("\x1b[H")
+          ctx.write("A".repeat(cols) + "B")
+          const rewrapped = await ask("rewrapped")
+          if (!rewrapped) return inconclusive()
+          if (rewrapped.row !== 2 || rewrapped.col !== 2) {
+            return inconclusive("Deferred wrap was not reported at 2;2 with mode 45 reset")
+          }
+          ctx.write("\x08\x08")
+          const held = await ask("held")
+          if (!held) return inconclusive()
+          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY)
+          if (held.row !== 2 || held.col !== 1) {
+            return inconclusive("With mode 45 reset the cursor was reported at neither 2;1 nor 1;" + cols)
+          }
+          const response = JSON.stringify({ measured })
           return {
-            pass: false,
+            pass: true,
             response,
-            observation: {
-              outcome: "unsupported",
-              assertionType: "query_reply",
-              note: "Measured wrap was not reversed to row 1 column " + cols,
-            },
-            assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: response }],
+            observation: { outcome: "supported", assertionType: "query_reply" },
+            assertions: [{ assertionType: "query_reply" as const, kind: "positive", expected, observed: response }],
           }
         } finally {
           ctx.write("\x1b[?45l") // disable reverse wrap after the query, including errors

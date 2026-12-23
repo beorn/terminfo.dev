@@ -220,6 +220,21 @@ transmit at PROBE TODO. Display still requires an image that the probe can place
 Default tmux needs a printed forwarding control through its own pane for OSC 701,
 702, 776 and 7770. The absence of a forwarded title leaves these rows at PROBE TODO.
 
+A multiplexer answers the DA1 sentinel itself. Inside any multiplexer, a matched reply to
+an OSC colour query, a plain OSC query or the OSC 99 query that arrives after that DA1
+answer was passed on and answered by the outer terminal, so the result stays at PROBE TODO.
+`TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
+names only tmux and Screen.
+
+A key or click goes through the window system and can overtake a mode switch written just
+before it. So the collector asks the cursor position before it presses a key, clicks, moves
+the pointer or drags, and presses only after the answer. The question goes out before a
+press-and-read is armed, or before a press that no read waits for, and never while a read is
+open. With no answer nothing is pressed, and the result stays at PROBE TODO with the reason
+`POSITION_UNANSWERED`. Inside a multiplexer the multiplexer answers, which shows only that
+the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
+route get no question.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

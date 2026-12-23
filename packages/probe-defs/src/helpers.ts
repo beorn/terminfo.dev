@@ -3934,6 +3934,14 @@ export const NO_INPUT_ROUTE = "no installed input route for this context (#30723
 export const POINTER_NOT_QUALIFIED = "pointer posts wait for this context's hosted qualification (#30723)"
 
 /**
+ * #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what a test wrote just
+ * before it. So the collector asks the cursor position before it presses, and presses only once the terminal has
+ * answered, which shows it has read everything written so far. This is the phrase of its refusal when no answer
+ * comes: the grader reads it as PROBE TODO with this reason, never a broken reading and never Unsupported.
+ */
+export const POSITION_UNANSWERED = "The terminal didn't answer the position question, so nothing was pressed"
+
+/**
  * A library or multiplexer result the operator declared Untestable (Nov 4 16:55 PST: no library can show it; D160 on
  * #32762: a multiplexer only emits text cells and shapes no glyphs). The calling probe writes its reason once, in its
  * own definition, and names any exception there; this carries no source reference.
@@ -4526,13 +4534,19 @@ export function recordExecutedProbe(input: {
   // Matched by the shared phrase, because the refusal reaches here bare or wrapped by the TTY trace (IncompleteReplay).
   const unqualifiedPointer =
     diagnostic?.kind === "collector-error" && (diagnostic.message ?? "").includes(POINTER_NOT_QUALIFIED)
+  // Matched by its phrase for the same reason: nothing was pressed, so there is nothing to grade.
+  const nothingPressed =
+    diagnostic?.kind === "collector-error" && (diagnostic.message ?? "").includes(POSITION_UNANSWERED)
   const unfinishedCalls =
-    !unqualifiedPointer && diagnostic?.kind === "collector-error" && diagnostic.name === "IncompleteReplay"
+    !unqualifiedPointer &&
+    !nothingPressed &&
+    diagnostic?.kind === "collector-error" &&
+    diagnostic.name === "IncompleteReplay"
   // A harness outcome says the reading is unfinished, never that the terminal failed the feature
   // (`ProbeResult.harnessOutcome`). A callback cut off at its wall has no observation to grade.
   const harnessStopped = !diagnostic && input.harnessOutcome !== undefined
   const status =
-    missingCapture || unqualifiedPointer
+    missingCapture || unqualifiedPointer || nothingPressed
       ? "probe-todo"
       : diagnostic || observation?.outcome === "error"
         ? "probe-invalid"
@@ -4548,7 +4562,9 @@ export function recordExecutedProbe(input: {
     diagnostic?.kind === "collector-error"
       ? unqualifiedPointer
         ? `pointer route not yet qualified for this context (#30723): ${diagnostic.message}`
-        : diagnostic.message
+        : nothingPressed
+          ? POSITION_UNANSWERED
+          : diagnostic.message
       : diagnostic?.note
   // A reason the writer supplied outranks the writer default, which fires only when nothing else names the cause.
   // The generic observation word names nothing: a recorded test's own sentence reaches the row through

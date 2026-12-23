@@ -609,12 +609,34 @@ function oscReplyResult(
   }
 }
 
+const REPLY_PASSED_ON =
+  "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it"
+
+/**
+ * #44175 row 3: a multiplexer answers the end marker itself, at once. A reply that comes after that answer was not
+ * made while the multiplexer handled the question: it was handed on, and the terminal around it answered. That says
+ * nothing about the multiplexer. A reply before the marker's answer, and any reply outside a multiplexer, is not
+ * touched. Null: the reply is the terminal's own.
+ */
+function passedOnReply(
+  ctx: Pick<TermProbeSource, "insideMultiplexer">,
+  reply: TerminalQueryOutcome,
+): ProbeCallbackResult | null {
+  if (!ctx.insideMultiplexer || !reply.sentinel || replyFrame(reply) === null) return null
+  return notTestedResult(REPLY_PASSED_ON, { reply: reply.raw, markerAnsweredAtMs: reply.sentinel.atMs })
+}
+
 /**
  * Live's reading of one OSC query outcome. A library probe source on a proven reply path offers the same
- * outcome through `queryWithSentinelOutcome` (#30554), so both arms read through here.
+ * outcome through `queryWithSentinelOutcome` (#30554), so both arms read through here. An app arm hands in its
+ * source, so a reply a multiplexer passed on decides nothing.
  */
-function oscOutcomeResult(reply: TerminalQueryOutcome, expected: string): ProbeCallbackResult {
-  return oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel)
+function oscOutcomeResult(
+  reply: TerminalQueryOutcome,
+  expected: string,
+  app?: Pick<TermProbeSource, "insideMultiplexer">,
+): ProbeCallbackResult {
+  return (app && passedOnReply(app, reply)) ?? oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel)
 }
 
 function unverifiedEffect(ctx: TermProbeSource, note: string, response?: string): ProbeCallbackResult {
@@ -937,7 +959,7 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
         },
         oscCode === 12
           ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
-          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected),
+          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected, ctx),
         "query_reply",
       ),
     ),
@@ -1296,7 +1318,7 @@ function oscSimpleQueryProbe(
           return retainEffectGap(ctx, result)
         },
         async (ctx) => {
-          const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected)
+          const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected, ctx)
           const silent = retainEffectGap(ctx, reading)
           // A fenced silence is the effect gap: a program can paint this colour without answering. The
           // capture decides it where the run can photograph the sample; otherwise the gap stays open.
@@ -1310,6 +1332,39 @@ function oscSimpleQueryProbe(
     // declaration the collector refuses the first cell read and the row grades Test broken.
     ...(effectCapture ? { termNeedsGeometry: true, wallMs: 45_000 } : {}),
   }
+}
+
+/**
+ * A Capabilities reply has to list something (#44175): vterm.js 0.17.0 always answers "Capabilities=" with nothing
+ * after the equals sign, and any complete frame read Supported. The complete empty reply is the measured negative;
+ * the reply itself shows the question got through.
+ */
+function osc1337CapabilitiesProbe(): ProbeDefinition {
+  const expected = "Complete OSC 1337 Capabilities reply that lists at least one capability"
+  const base = oscSimpleQueryProbe(
+    "extensions.osc1337-capabilities",
+    "\x1b]1337;Capabilities\x07",
+    /\x1b\]1337;Capabilities=[^\x07\x1b]*(?:\x07|\x1b\\)/,
+    expected,
+  )
+  const { lib, term } = base
+  if (!lib || !term) throw new Error(`${base.id} needs both library and live callbacks`)
+  const listed = (result: ProbeCallbackResult): ProbeCallbackResult => {
+    const frame = result.assertions?.[0]?.observed
+    if (result.observation?.outcome !== "supported" || typeof frame !== "string") return result
+    if (!/^\x1b\]1337;Capabilities=(?:\x07|\x1b\\)$/.test(frame)) return result
+    const note = ["The reply lists no capability", result.observation.note]
+      .filter((part): part is string => part !== undefined)
+      .join("; ")
+    return {
+      pass: false,
+      ...(result.response !== undefined && { response: result.response }),
+      note,
+      observation: { outcome: "unsupported", assertionType: "query_reply", note },
+      assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: frame }],
+    }
+  }
+  return { ...base, lib: (ctx) => listed(lib(ctx)), term: async (ctx) => listed(await term(ctx)) }
 }
 
 const DEFAULT_COLOUR_RESETS = new Set([104, 110, 111, 112])
@@ -1792,13 +1847,15 @@ async function cursorColorQueryApp(
   expected: string,
 ): Promise<ProbeCallbackResult> {
   const first = await ctx.queryWithSentinelOutcome(query, pattern)
-  if (first.match) return oscOutcomeResult(first, expected)
+  if (first.match) return oscOutcomeResult(first, expected, ctx)
   const silence = sentinelSilenceResult(first, expected)
-  if (!silence) return oscOutcomeResult(first, expected)
+  if (!silence) return oscOutcomeResult(first, expected, ctx)
   const seed = "rgb:12/34/56"
   ctx.write(`\x1b]12;${seed}\x07`)
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
+    const passedOn = passedOnReply(ctx, after)
+    if (passedOn) return passedOn
     // The OSC reply pattern has no capture group; read the colour out of the whole matched reply (@dev/3 fbaa6ebc).
     const colour = after.match
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
@@ -5132,6 +5189,26 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
 
 const OSC21_FOREGROUND_QUERY = "\x1b]21;foreground=?\x1b\\"
 const OSC21_REPLY = /\x1b\]21;([^\x07\x1b]*)(?:\x07|\x1b\\)/
+const OSC21_RGB = /^rgb:([a-f\d]{1,4})\/([a-f\d]{1,4})\/([a-f\d]{1,4})$/i
+/** A color no terminal starts with, and a second one for a library that happens to hold the first. */
+const OSC21_SEEDS = ["rgb:12/34/56", "rgb:65/43/21"] as const
+
+/** The one foreground value in an OSC 21 reply. Undefined: no such field, or several. */
+function osc21Foreground(reply: string): string | undefined {
+  const values =
+    OSC21_REPLY.exec(reply)?.[1]
+      ?.split(";")
+      .filter((field) => field.startsWith("foreground=")) ?? []
+  return values.length === 1 ? values[0]?.slice("foreground=".length) : undefined
+}
+
+/** Each channel's leading byte, so rgb:12/34/56 and rgb:1212/3434/5656 read as one color. */
+function osc21Channels(value: string): string | undefined {
+  return OSC21_RGB.exec(value)
+    ?.slice(1)
+    .map((part) => (part.length === 1 ? part + part : part.slice(0, 2)).toLowerCase())
+    .join("/")
+}
 
 /** Live's reading of the OSC 21 outcome, shared by both arms (#30554). */
 function kittyForegroundOutcomeResult(reply: TerminalQueryOutcome): ProbeCallbackResult {
@@ -5144,11 +5221,17 @@ function kittyForegroundResult(response: string): ProbeCallbackResult {
   if (!match) {
     return unansweredQuery(rawQueryOutcome(response, null), "No OSC 21 reply; color rendering was not tested")
   }
-  const values = match[1]?.split(";").filter((field) => field.startsWith("foreground=")) ?? []
-  const value = values.length === 1 ? values[0]?.slice("foreground=".length) : undefined
-  // Kitty replies with RGB. An empty value explicitly means a dynamic/undefined color.
-  // Other encodings are left inconclusive rather than labelled unsupported.
-  const pass = value === "" || (value !== undefined && /^rgb:[a-f\d]{1,4}\/[a-f\d]{1,4}\/[a-f\d]{1,4}$/i.test(value))
+  const value = osc21Foreground(match[0])
+  // Kitty's specification: a color that "does not have a defined value" answers with the key and an empty value.
+  // That names no color, so asking alone decides nothing (#44175); the library arm sets one first.
+  if (value === "") {
+    return notTestedResult(
+      "The reply carries the key and no value: the foreground color has no defined value. The app form sets no color first, so nothing is decided.",
+      { query: OSC21_FOREGROUND_QUERY, raw: response },
+    )
+  }
+  // Kitty replies with RGB. Other encodings are left inconclusive rather than labelled unsupported.
+  const pass = value !== undefined && OSC21_RGB.test(value)
   const note = pass
     ? "Foreground query recognized; setting colors and visible rendering were not tested"
     : "OSC 21 replied without one verifiable foreground value; no support conclusion"
@@ -5162,12 +5245,82 @@ function kittyForegroundResult(response: string): ProbeCallbackResult {
         {
           assertionType: "query_reply" as const,
           kind: "positive" as const,
-          expected: "OSC 21 foreground query returns RGB or an explicitly undefined value",
+          expected: "OSC 21 foreground query returns an RGB value",
           observed: match[0],
         },
       ],
     }),
   }
+}
+
+/**
+ * The library arm sets a color before it asks (#44175, @cpo/term 72cb73cc). libghostty-vt (native) 1.4.0 answered
+ * "foreground=" with no value and read Supported. The feature is the whole protocol, set and ask, so the color we
+ * set has to come back. The app arm stays ask-only: a set there changes the terminal and needs an ownership grant.
+ */
+function kittyForegroundSetAndAsk(ctx: LibProbeSource): ProbeCallbackResult {
+  const ask = () => {
+    const outcome = ctx.queryWithSentinelOutcome?.(OSC21_FOREGROUND_QUERY, OSC21_REPLY)
+    const raw = outcome ? outcome.raw : ctx.feedCapture(OSC21_FOREGROUND_QUERY)
+    const frame = outcome ? replyFrame(outcome) : (OSC21_REPLY.exec(raw)?.[0] ?? null)
+    return {
+      result: outcome ? kittyForegroundOutcomeResult(outcome) : kittyForegroundResult(raw),
+      raw,
+      frame,
+      value: frame === null ? undefined : osc21Foreground(frame),
+    }
+  }
+  const first = ask()
+  const before = first.value
+  // No reply, several values or another encoding: there is no value to put back, so nothing is set.
+  if (before === undefined || (before !== "" && !OSC21_RGB.test(before))) return first.result
+  const seed = OSC21_SEEDS.find((color) => osc21Channels(color) !== osc21Channels(before)) ?? OSC21_SEEDS[0]
+  let second: ReturnType<typeof ask>
+  try {
+    ctx.feed(`\x1b]21;foreground=${seed}\x1b\\`)
+    second = ask()
+  } finally {
+    // The value from before goes back; an empty one restores "no defined value".
+    ctx.feed(`\x1b]21;foreground=${before}\x1b\\`)
+  }
+  const graded = (pass: boolean | null, note: string): ProbeCallbackResult => ({
+    pass: pass === true,
+    response: second.raw,
+    note,
+    observation: {
+      outcome: pass === null ? "inconclusive" : pass ? "supported" : "unsupported",
+      ...(pass === null && { reason: "insufficient-evidence" as const }),
+      assertionType: "query_reply",
+      note,
+    },
+    ...(pass !== null &&
+      second.frame !== null && {
+        assertions: [
+          {
+            assertionType: "query_reply" as const,
+            kind: pass ? ("positive" as const) : ("negative" as const),
+            expected: `OSC 21 reports the foreground color we set, ${seed}`,
+            observed: second.frame,
+          },
+        ],
+      }),
+  })
+  const after = second.value
+  if (after === undefined) return graded(null, "No single foreground value came back after we set a color")
+  if (after === "") {
+    return graded(false, "After we set a color the reply carried the key and no value: the set had no effect")
+  }
+  const reported = osc21Channels(after)
+  if (reported === undefined) {
+    return graded(null, "After we set a color the reply used an encoding this test does not read")
+  }
+  if (reported === osc21Channels(seed)) {
+    return graded(true, "The color we set came back; visible rendering was not tested")
+  }
+  if (reported === osc21Channels(before)) {
+    return graded(false, "After we set a color the reply still gave the color from before: the set had no effect")
+  }
+  return graded(null, "After we set a color the reply gave neither that color nor the one from before")
 }
 
 function textSizingResult(
@@ -9971,12 +10124,7 @@ const extensionDefinitions: ProbeDefinition[] = [
   ),
 
   // OSC 1337 Capabilities — query terminal capabilities
-  oscSimpleQueryProbe(
-    "extensions.osc1337-capabilities",
-    "\x1b]1337;Capabilities\x07",
-    /\x1b\]1337;Capabilities=[^\x07\x1b]*(?:\x07|\x1b\\)/,
-    "Complete OSC 1337 Capabilities reply",
-  ),
+  osc1337CapabilitiesProbe(),
 
   // OSC 9;4 — progress bar (ConEmu protocol, adopted by Ghostty, iTerm2, Windows Terminal, etc.)
   {
@@ -10478,7 +10626,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           `\x1b]99;i=${id}:p=?;\x1b\\`,
           new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
         )
-        if (reply.match) return notificationQueryResult(reply, id)
+        if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
         return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
           reply: reply.raw,
@@ -10583,15 +10731,12 @@ const extensionDefinitions: ProbeDefinition[] = [
   // OSC 114 — reset pointer bg color
   resetProbe("extensions.osc114-reset-pointer-bg", 14, 114),
 
-  // OSC 21 — require the actual foreground reply, never a subsequent CPR.
+  // OSC 21 — require the actual foreground reply, never a subsequent CPR. The library arm sets a color first.
   {
     ...queryOnly(
       probe(
         "extensions.osc21-kitty-color",
-        (ctx) =>
-          ctx.queryWithSentinelOutcome
-            ? kittyForegroundOutcomeResult(ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY))
-            : kittyForegroundResult(ctx.feedCapture(OSC21_FOREGROUND_QUERY)),
+        kittyForegroundSetAndAsk,
         async (ctx) =>
           kittyForegroundOutcomeResult(await ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY)),
         "query_reply",

@@ -659,8 +659,24 @@ test("extensions.kitty-keyboard: once detection answers, a silent flags query re
 const IMAGE_ID = "7"
 const KITTY_DETECTION = `\x1b[?0u${DA1}`
 
+/** An engine that stores the OSC 21 foreground color it is given and reports it when asked. */
+function osc21Engine(): (text: string) => string {
+  let color = "rgb:ffff/ffff/ffff"
+  return (text) => {
+    const given = /^\x1b\]21;foreground=([^?\x1b]*)\x1b\\$/.exec(text)?.[1]
+    if (given !== undefined) color = given
+    return text === "\x1b]21;foreground=?\x1b\\" ? `\x1b]21;foreground=${color}\x1b\\` : ""
+  }
+}
+
 /** One case per string-matched query site: the engine answers, and DA1 answers after it. */
-const ANSWERED_CASES: { id: string; reply: (text: string) => string; liveFirst?: TerminalQueryOutcome[] }[] = [
+const ANSWERED_CASES: {
+  id: string
+  reply: (text: string) => string
+  liveFirst?: TerminalQueryOutcome[]
+  /** The headless arm does more than the live arm, so the two results are not compared. */
+  noLiveTwin?: true
+}[] = [
   {
     id: "extensions.kitty-keyboard",
     reply: (text) => (text === "\x1b[?u\x1b[c" ? KITTY_DETECTION : text === "\x1b[?u" ? "\x1b[?1u" : ""),
@@ -688,15 +704,13 @@ const ANSWERED_CASES: { id: string; reply: (text: string) => string; liveFirst?:
       return text.startsWith(`\x1b_Ga=p,i=${IMAGE_ID},`) ? `\x1b_Gi=${IMAGE_ID};OK\x1b\\` : ""
     },
   },
-  {
-    id: "extensions.osc21-kitty-color",
-    reply: (text) => (text === "\x1b]21;foreground=?\x1b\\" ? "\x1b]21;foreground=rgb:ffff/ffff/ffff\x1b\\" : ""),
-  },
+  // The headless arm sets a color and asks again (#44175); live only asks. The last question's window is the result.
+  { id: "extensions.osc21-kitty-color", reply: osc21Engine(), noLiveTwin: true },
 ]
 
 test.each(ANSWERED_CASES)(
   "$id: an answered string-matched query keeps the whole read window, DA1 answer included, as live does",
-  async ({ id, reply, liveFirst = [] }) => {
+  async ({ id, reply, liveFirst = [], noLiveTwin }) => {
     // Both arms draw the same image number, so the live twin can take the headless arm's allocation outcome.
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("0000002a-0000-4000-8000-000000000000")
     const { lib, term } = armsOf(id)
@@ -709,6 +723,7 @@ test.each(ANSWERED_CASES)(
     expect(headless.observation?.outcome, id).toBe("supported")
     expect(graded.raw, id).toBe(`${frame}${DA1}`)
     expect(headless.response, id).toBe(graded.raw)
+    if (noLiveTwin) return
     expect(headless).toStrictEqual(await term(replayingLive([...liveFirst, ...outcomes])))
   },
 )
