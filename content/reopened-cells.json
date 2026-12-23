@@ -43,7 +43,7 @@
       "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
-        "criterionSha256": "a7680a23a9d40c9a807c2c62baca847dd807e84423a78f1e45e5d0d72dbf8fb7"
+        "criterionSha256": "d20b1539cbca250635f5417fdf3ac0141267bd8e19164840033e985aec675137"
       },
       "witnesses": [
         {
@@ -72,7 +72,7 @@
       "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
-        "criterionSha256": "28f17cfa552f47d2c8abfa1985c422ff2739e8bd63d1d3a51797ddfc83b49c25"
+        "criterionSha256": "ec6977ed0d4767551799a1b8710f5d652aa8de22bd70b9bf358656b151281415"
       },
       "witnesses": [
         {
@@ -101,7 +101,7 @@
       "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
-        "criterionSha256": "c0bcf228e0a6c0ab21852504cdae44f24ea81540da7b9334594a723607d81850"
+        "criterionSha256": "aa66951049dca39bfc491cdb25fe708a13193ac106ddb6b0889a03adf40134c9"
       },
       "witnesses": [
         {
@@ -130,7 +130,7 @@
       "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
-        "criterionSha256": "b9dc47693facacdeeb7de0349cc96300f85ceef8282ae428b07b80e74688bf4b"
+        "criterionSha256": "8036c62cc725eae01991561f5137ff2c6bf950e0ec6102637415dbc447848197"
       },
       "witnesses": [
         {
@@ -159,7 +159,7 @@
       "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-group-c-silence-rows.json sha256 20de8058abeec51014e221648966abe348599541ba41b6a3ebe92d93565bbba5; earlier reason: multiplexer: silence may have stopped at the hop",
       "exit": {
         "kind": "criterion-text",
-        "criterionSha256": "b7b42d6b5624b9031b8ca03682c33679a9a80c2d6db18bb67c70ceddc6c60658"
+        "criterionSha256": "9fb2e760adc0ae37e64ea6924a81048b8af254c461bc37542daa01dd19f8d8fc"
       },
       "witnesses": [
         {
