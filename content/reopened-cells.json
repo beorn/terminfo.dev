@@ -1106,35 +1106,6 @@
     },
     {
       "kind": "term",
-      "id": "wezterm",
-      "os": "macos",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["a09688a36b13", "a9fe4087ad83", "acc2e2819744"]
-      },
-      "witnesses": [
-        {
-          "runId": "20c22f591d02749d8b53f3964c3413a0",
-          "assertionIndex": 39
-        },
-        {
-          "runId": "c167a1063784ca074bc719d3b7842101",
-          "assertionIndex": 41
-        },
-        {
-          "runId": "9bbd68b1a96630c7fd0c9ae4c15c9e89",
-          "assertionIndex": 41
-        }
-      ]
-    },
-    {
-      "kind": "term",
       "id": "xterm",
       "os": "linux",
       "featureId": "extensions.osc776-cell-size",
