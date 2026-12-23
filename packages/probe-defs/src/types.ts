@@ -1920,6 +1920,11 @@ export interface TermProbeSource {
   /** Verified multiplexer identity when this run's subject is a multiplexer (#32774). */
   mux?: "tmux" | "screen"
   /**
+   * Present when the run is inside a multiplexer of any kind (#44175 row 3). `mux` names only the two with test
+   * paths of their own; this says only that another terminal stands behind the one that answers.
+   */
+  insideMultiplexer?: true
+  /**
    * The run subject's own id as the collector measured it ("wezterm", "xterm", …): the name an app-only rule may
    * read. Absent on a run whose subject names no app.
    */

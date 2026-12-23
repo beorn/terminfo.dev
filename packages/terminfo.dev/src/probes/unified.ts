@@ -1317,6 +1317,11 @@ async function runProbeBatchInRun(
         ? options.subject.id
         : undefined)
     if (subjectMux) probeSource.mux = subjectMux
+    // #44175 row 3: herdr and Zellij have no test paths of their own, but a question they hand on is still answered
+    // by the terminal around them, so every multiplexer run says that it is one.
+    if (options.ownedTerminal?.muxAttachmentProof !== undefined || options.subject?.kind === "mux") {
+      probeSource.insideMultiplexer = true
+    }
     // #44175 B6: the tmux pane's own stored OSC 9;4 progress, read through the mux this run verified. Only a
     // multiplexer subject installs it; an app that happens to run inside tmux keeps its own app row.
     const readMuxProgress = ownsTerminal ? options.ownedTerminal?.readMuxProgress : undefined

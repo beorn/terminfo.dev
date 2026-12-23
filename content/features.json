@@ -1469,7 +1469,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 10 queries the terminal's default foreground color. The query is <code>ESC ] 10 ; ? ST</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format. Applications use this to detect light vs. dark themes and adapt their color schemes accordingly.",
-    "probe": "We ask for the text color with OSC 10 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported.",
+    "probe": "We ask for the text color with OSC 10 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 10 ; ? BEL"
   },
@@ -1480,7 +1480,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 11 queries the terminal's default background color. The query is <code>ESC ] 11 ; ? ST</code>. The response format matches OSC 10. This is the most reliable way to detect whether the user has a dark or light terminal theme — compare the background color's luminance to determine the appropriate color palette.",
-    "probe": "We ask for the background color with OSC 11 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported.",
+    "probe": "We ask for the background color with OSC 11 and look for a complete rgb reply, which is Supported. In an app, no color reply before the device attributes answer is Unsupported. In a library we then set a color and ask again: if that color is reported and the reset leaves no answer, the library simply has no starting color, which is Untestable for Alacritty's library and no result for any other; if the color we set is never reported, it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 11 ; ? BEL"
   },
@@ -2315,7 +2315,7 @@
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
     "body": "<code>OSC 1337 ; ReportCellSize</code> asks for the height and width of one character cell in points. Newer iTerm2 versions also report a scale in pixels per point. Multiply each dimension by that scale to obtain physical pixels. For example, an 8 by 16 point cell at scale 2 covers 16 by 32 pixels.",
-    "probe": "Send <code>OSC 1337 ; ReportCellSize BEL</code> and verify the terminal responds with cell dimensions. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 1337 ; ReportCellSize BEL</code> and verify the terminal responds with cell dimensions. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "url": "https://iterm2.com/documentation-escape-codes.html",
     "sequence": "ESC ] 1337 ; ReportCellSize BEL → ESC ] 1337 ; ReportCellSize=height ; width [ ; scale ] ST"
   },
@@ -2326,7 +2326,7 @@
     "tags": ["osc", "iterm2"],
     "baseline": "rich",
     "body": "OSC 1337 ; Capabilities asks the terminal to report its supported features. The response is OSC 1337 ; Capabilities=... ST with the vendor-defined feature string. This reports the capability-query facility; it does not exercise every advertised feature.",
-    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply that lists at least one capability. A reply with an empty list is Unsupported. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>OSC 1337 ; Capabilities BEL</code> and check for a complete <code>OSC 1337 ; Capabilities=... ST</code> reply that lists at least one capability. A reply with an empty list is Unsupported. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "url": "https://iterm2.com/feature-reporting/#publication",
     "sequence": "ESC ] 1337 ; Capabilities BEL → ESC ] 1337 ; Capabilities=… BEL"
   },
@@ -2645,7 +2645,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 4 changes or queries individual entries in the 256-color palette (indices 0-255). To set a color: <code>ESC ] 4 ; c ; spec BEL</code> where c is the palette index and spec is an X11 color specification (e.g. <code>rgb:FF/00/00</code>). To query: <code>ESC ] 4 ; c ; ? BEL</code> — the terminal responds with the current color in <code>rgb:RR/GG/BB</code> format. Applications use this to customize the terminal palette at runtime, e.g. for theme switching or to ensure specific colors match a design system.",
-    "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named.",
+    "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 4 ; c ; spec BEL"
   },
@@ -2656,7 +2656,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 5 sets or queries special color resources used for text attributes. The sequence is <code>ESC ] 5 ; c ; spec BEL</code> where c identifies the special color: 0=bold, 1=underline, 2=blink, 3=reverse, 4=italic. To query: <code>ESC ] 5 ; c ; ? BEL</code>. These special colors override the rendered color of text with specific attributes — for example, making all bold text appear in a specific color regardless of the foreground setting. Support is limited to xterm and a few other terminals.",
-    "probe": "Expected: Complete OSC 5 index-0 color reply. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Expected: Complete OSC 5 index-0 color reply. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 5 ; c ; spec BEL"
   },
@@ -2667,7 +2667,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 12 sets or queries the text cursor color. To set: <code>ESC ] 12 ; color BEL</code> where color is an X11 color specification. To query: <code>ESC ] 12 ; ? BEL</code> — the terminal responds with the current cursor color in <code>rgb:RR/GG/BB</code> format. Applications use this to make the cursor match their color scheme, or to provide visual feedback (e.g. changing cursor color to red in insert mode). Widely supported by xterm-compatible terminals.",
-    "probe": "We ask for the cursor color with <code>OSC 12</code>. Any color reply is Supported. After silence we set a color and ask again. An unanswered app query gives no result because the run did not see the painted cursor. In a library the reply either names a color, which we compare with the one we set, or reports the command as unhandled; that report, after we checked it, can show Unsupported.",
+    "probe": "We ask for the cursor color with <code>OSC 12</code>. Any color reply is Supported. After silence we set a color and ask again. An unanswered app query gives no result because the run did not see the painted cursor. In a library the reply either names a color, which we compare with the one we set, or reports the command as unhandled; that report, after we checked it, can show Unsupported. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 12 ; color BEL"
   },
@@ -2742,7 +2742,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 17 sets or queries the terminal's selection highlight background color. The query is <code>ESC ] 17 ; ? BEL</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format, matching the OSC 10/11 response pattern. Setting uses <code>ESC ] 17 ; spec BEL</code> where spec is an X11 color name or <code>rgb:RR/GG/BB</code>. This allows applications to customize the selection appearance — useful for themes that need the selection highlight to contrast with custom foreground/background colors. Supported by xterm, iTerm2, foot, and other xterm-compatible terminals.",
-    "probe": "Query highlight background color with <code>OSC 17 ; ? BEL</code>, verify response matches <code>OSC 17 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Query highlight background color with <code>OSC 17 ; ? BEL</code>, verify response matches <code>OSC 17 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 17 ; spec BEL"
   },
@@ -2753,7 +2753,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 19 sets or queries the terminal's selection highlight foreground color. The query is <code>ESC ] 19 ; ? BEL</code> and the terminal responds with the color in X11 <code>rgb:RR/GG/BB</code> format. Setting uses <code>ESC ] 19 ; spec BEL</code>. This is the complement to OSC 17 (highlight background) — together they give applications full control over selection appearance. Fewer terminals support OSC 19 than OSC 17, as some terminals use a fixed or alpha-blended selection foreground. Supported by xterm and foot.",
-    "probe": "Query highlight foreground color with <code>OSC 19 ; ? BEL</code>, verify response matches <code>OSC 19 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Query highlight foreground color with <code>OSC 19 ; ? BEL</code>, verify response matches <code>OSC 19 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 19 ; spec BEL"
   },
@@ -2776,7 +2776,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/desktop-notifications/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 99 is Kitty's rich desktop notification protocol, extending simple notification sequences (OSC 9, OSC 777) with structured metadata. The sequence <code>ESC ] 99 ; params BEL</code> supports key-value parameters including notification identifiers, action buttons, custom icons, urgency levels, and sound control. Identifiers allow updating or closing existing notifications. The protocol defines a capability query so applications can discover which notification features the terminal supports. Currently supported by Kitty, with partial adoption by other terminals.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
-    "probe": "We ask for OSC 99 capabilities using a unique identifier. A matching reply that advertises title messages is Supported. When the app does not answer and the test owns a desktop notification observer, we send a real notification and look for its unique text. Delivery is Supported. Missing delivery is Unsupported only after the terminal's own notification control passed while the terminal was unfocused and used its default settings. An unanswered query without that observer gives no result in an app.",
+    "probe": "We ask for OSC 99 capabilities using a unique identifier. A matching reply that advertises title messages is Supported. When the app does not answer and the test owns a desktop notification observer, we send a real notification and look for its unique text. Delivery is Supported. Missing delivery is Unsupported only after the terminal's own notification control passed while the terminal was unfocused and used its default settings. An unanswered query without that observer gives no result in an app. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 99 ; params BEL"
   },
@@ -2941,7 +2941,7 @@
     "url": "https://mintty.github.io/",
     "tags": ["osc"],
     "body": "OSC 7777 changes the font size and the window size together, in one step. To set: <code>ESC ] 7777 ; size BEL</code>; a leading + or - zooms relative to the current size. To query: <code>ESC ] 7777 ; ? BEL</code>, and the terminal answers with the current font size. This is a <a href=\"https://mintty.github.io/\" class=\"hover-link\">mintty</a> zoom control that complements OSC 7770, which changes the font size only. No other major terminal implements it.",
-    "probe": "Send <code>OSC 7777 ; ? BEL</code>, then a primary device attributes request. A font-size reply (<code>OSC 7777 ; size</code>) before the device attributes answer is Supported; a device attributes answer with no reply before it is Unsupported. mintty answers the query with its current font size. The window resize that the set form performs is outside the cell grid and is not graded here.",
+    "probe": "Send <code>OSC 7777 ; ? BEL</code>, then a primary device attributes request. A font-size reply (<code>OSC 7777 ; size</code>) before the device attributes answer is Supported; a device attributes answer with no reply before it is Unsupported. mintty answers the query with its current font size. The window resize that the set form performs is outside the cell grid and is not graded here. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 7777 ; size BEL"
   },

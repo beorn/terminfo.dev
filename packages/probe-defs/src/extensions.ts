@@ -609,12 +609,34 @@ function oscReplyResult(
   }
 }
 
+const REPLY_PASSED_ON =
+  "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it"
+
+/**
+ * #44175 row 3: a multiplexer answers the end marker itself, at once. A reply that comes after that answer was not
+ * made while the multiplexer handled the question: it was handed on, and the terminal around it answered. That says
+ * nothing about the multiplexer. A reply before the marker's answer, and any reply outside a multiplexer, is not
+ * touched. Null: the reply is the terminal's own.
+ */
+function passedOnReply(
+  ctx: Pick<TermProbeSource, "insideMultiplexer">,
+  reply: TerminalQueryOutcome,
+): ProbeCallbackResult | null {
+  if (!ctx.insideMultiplexer || !reply.sentinel || replyFrame(reply) === null) return null
+  return notTestedResult(REPLY_PASSED_ON, { reply: reply.raw, markerAnsweredAtMs: reply.sentinel.atMs })
+}
+
 /**
  * Live's reading of one OSC query outcome. A library probe source on a proven reply path offers the same
- * outcome through `queryWithSentinelOutcome` (#30554), so both arms read through here.
+ * outcome through `queryWithSentinelOutcome` (#30554), so both arms read through here. An app arm hands in its
+ * source, so a reply a multiplexer passed on decides nothing.
  */
-function oscOutcomeResult(reply: TerminalQueryOutcome, expected: string): ProbeCallbackResult {
-  return oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel)
+function oscOutcomeResult(
+  reply: TerminalQueryOutcome,
+  expected: string,
+  app?: Pick<TermProbeSource, "insideMultiplexer">,
+): ProbeCallbackResult {
+  return (app && passedOnReply(app, reply)) ?? oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel)
 }
 
 function unverifiedEffect(ctx: TermProbeSource, note: string, response?: string): ProbeCallbackResult {
@@ -937,7 +959,7 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
         },
         oscCode === 12
           ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
-          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected),
+          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected, ctx),
         "query_reply",
       ),
     ),
@@ -1296,7 +1318,7 @@ function oscSimpleQueryProbe(
           return retainEffectGap(ctx, result)
         },
         async (ctx) => {
-          const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected)
+          const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected, ctx)
           const silent = retainEffectGap(ctx, reading)
           // A fenced silence is the effect gap: a program can paint this colour without answering. The
           // capture decides it where the run can photograph the sample; otherwise the gap stays open.
@@ -1825,13 +1847,15 @@ async function cursorColorQueryApp(
   expected: string,
 ): Promise<ProbeCallbackResult> {
   const first = await ctx.queryWithSentinelOutcome(query, pattern)
-  if (first.match) return oscOutcomeResult(first, expected)
+  if (first.match) return oscOutcomeResult(first, expected, ctx)
   const silence = sentinelSilenceResult(first, expected)
-  if (!silence) return oscOutcomeResult(first, expected)
+  if (!silence) return oscOutcomeResult(first, expected, ctx)
   const seed = "rgb:12/34/56"
   ctx.write(`\x1b]12;${seed}\x07`)
   try {
     const after = await ctx.queryWithSentinelOutcome(query, pattern)
+    const passedOn = passedOnReply(ctx, after)
+    if (passedOn) return passedOn
     // The OSC reply pattern has no capture group; read the colour out of the whole matched reply (@dev/3 fbaa6ebc).
     const colour = after.match
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
@@ -10602,7 +10626,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           `\x1b]99;i=${id}:p=?;\x1b\\`,
           new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
         )
-        if (reply.match) return notificationQueryResult(reply, id)
+        if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
         return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
           reply: reply.raw,

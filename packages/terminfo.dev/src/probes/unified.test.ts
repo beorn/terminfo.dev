@@ -1373,6 +1373,28 @@ it("runs the column test after everything but the two consent tests", () => {
   ])
 })
 
+// #44175 row 3: every multiplexer run tells its tests that it is one, Zellij and herdr included. A reply that comes
+// back after the multiplexer's own answer to the end marker is then the outer terminal's and decides nothing.
+it.each([
+  ["Zellij", "after", { kind: "mux", id: "zellij", os: "linux" }, "probe-todo"],
+  ["Zellij", "before", { kind: "mux", id: "zellij", os: "linux" }, "supported"],
+  ["Kitty", "after", { kind: "term", id: "kitty", os: "linux" }, "supported"],
+] as const)("in %s, grades a colour reply %s the end marker's answer", async (_name, place, subject, status) => {
+  const reply = "\x1b]11;rgb:0000/0000/0000\x1b\\"
+  process.stdout.write = ((text: string) => {
+    const answer = place === "after" ? `\x1b[?62;52c${reply}` : `${reply}\x1b[?62;52c`
+    if (text === "\x1b]11;?\x07\x1b[c") process.stdin.emit("data", Buffer.from(answer))
+    return true
+  }) as typeof process.stdout.write
+  const batch = await runProbeBatch({ ids: ["extensions.osc11-bg-color"], subject })
+  expect(batch.results.find((item) => item.featureId === "extensions.osc11-bg-color")).toMatchObject({
+    status,
+    ...(status === "probe-todo" && {
+      reason: "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it",
+    }),
+  })
+})
+
 // A real Terminal.app run returned DA1 as the XTVERSION query's sentinel; it was not an XTVERSION reply.
 // F1 (27832): that sentinel answered alone through the grace window is now a measured negative, not an
 // unknown — the terminal was alive and did not answer the query.
