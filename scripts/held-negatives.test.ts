@@ -5,8 +5,8 @@
  * @consumer composeContextSummaries and publicResults, through applyHeld and publicHeldReason (33034).
  * @testonly none
  */
-import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "vitest"
 import type { LoadedRun, ProbeDigest } from "@terminfo/run-parser"
@@ -139,8 +139,8 @@ test("retained WezTerm c167a106 grades unsupported beside retained Kitty 539844b
     "probes-apps/wezterm-20240203-110809-5046fc22-macos-c167a1063784ca074bc719d3b7842101.json",
   )
   const kittyPath = join(CONTENT_DIR, "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json")
-  const wezterm = JSON.parse(readFileSync(weztermPath, "utf8")) as LoadedRun
-  const kitty = JSON.parse(readFileSync(kittyPath, "utf8")) as LoadedRun
+  const wezterm = JSON.parse(readStoredRunText(weztermPath, CONTENT_DIR)) as LoadedRun
+  const kitty = JSON.parse(readStoredRunText(kittyPath, CONTENT_DIR)) as LoadedRun
   expect(wezterm.suiteId).toBe("a9fe4087ad83")
   expect(kitty.suiteId).toBe("3a29b67b1bda")
   const wezResult = wezterm.results?.find((entry) => entry.featureId === ANIMATION)
@@ -196,8 +196,8 @@ test("a per-probe own digest witnesses across different suites, and altered prot
     "probes-apps/wezterm-20240203-110809-5046fc22-macos-c167a1063784ca074bc719d3b7842101.json",
   )
   const kittyPath = join(CONTENT_DIR, "probes-apps/kitty-0.51.1-linux-539844bd99c5080400e866d488ea4923.json")
-  const wezterm = JSON.parse(readFileSync(weztermPath, "utf8")) as LoadedRun
-  const kitty = JSON.parse(readFileSync(kittyPath, "utf8")) as LoadedRun
+  const wezterm = JSON.parse(readStoredRunText(weztermPath, CONTENT_DIR)) as LoadedRun
+  const kitty = JSON.parse(readStoredRunText(kittyPath, CONTENT_DIR)) as LoadedRun
   const alteredTrace = (wezterm.rawReplies[ANIMATION] ?? "").replace("z=250", "z=500")
   const alteredWezterm: LoadedRun = {
     ...wezterm,

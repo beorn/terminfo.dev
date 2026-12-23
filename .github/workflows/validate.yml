@@ -44,6 +44,10 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      # Stored evidence is read only through packages/admin/stored-files.ts, which asks Git for what a checkout leaves
+      # out. Left out here, a test or code that opens it directly fails (#47859).
+      - run: git sparse-checkout set --no-cone '/*' '!/content/*/' '/content/suites/'
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json

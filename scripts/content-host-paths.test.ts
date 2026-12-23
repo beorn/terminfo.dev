@@ -7,11 +7,11 @@
  * @reach fs-walk <fixture-only: mkdtempSync content trees>
  * @testonly none
  */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
-import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { CONTENT_DIR, readStored, trackedContent } from "../packages/admin/stored-files.ts"
 
 /**
  * The one account a recorded home folder may name: GitHub-hosted runners and the Linux
@@ -48,12 +48,16 @@ function walk(dir: string, onFile: (full: string) => void): void {
 /** One finding per file: where the first host path starts, never the path itself, which CI logs would republish. */
 function scanContent(contentDir: string): Finding[] {
   const findings: Finding[] = []
-  walk(contentDir, (full) => {
-    if (!CONTENT_TEXT.test(full)) return
-    const text = readFileSync(full, "utf-8")
+  const paths: string[] = []
+  walk(contentDir, (full) => paths.push(full))
+  // What a checkout leaves out is published all the same (#47628).
+  for (const [path, file] of trackedContent(contentDir)) if (file.leftOut) paths.push(path)
+  for (const full of paths) {
+    if (!CONTENT_TEXT.test(full)) continue
+    const text = readStored(full)!.toString("utf-8")
     const matches = [...text.matchAll(HOST_PATH)]
     const first = matches[0]
-    if (!first || first.index === undefined) return
+    if (!first || first.index === undefined) continue
     const before = text.slice(0, first.index)
     const line = before.split("\n").length
     const column = first.index - before.lastIndexOf("\n")
@@ -66,7 +70,7 @@ function scanContent(contentDir: string): Finding[] {
       path: `content/${relative(contentDir, full)}`,
       reason: `${matches.length} absolute host path(s), the first under ${root} at ${line}:${column} — record a workspace-relative path, or none`,
     })
-  })
+  }
   return findings
 }
 
@@ -136,6 +140,6 @@ describe("content host-path scan", () => {
 
   // Reads every committed content file (measured 8.2 s at host load 28 on 2026-11-26), past the 5 s default.
   it("the committed content/ tree records no host path", () => {
-    expect(scanContent(fileURLToPath(new URL("../content", import.meta.url)))).toEqual([])
-  }, 30_000)
+    expect(scanContent(CONTENT_DIR)).toEqual([])
+  }, 180_000)
 })

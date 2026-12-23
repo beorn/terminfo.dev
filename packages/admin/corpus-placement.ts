@@ -1,7 +1,6 @@
 /** Place collected runs and read the stored corpus through the canonical parser. */
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
@@ -40,16 +39,12 @@ import {
   muxAttachmentVersionMatches,
   type ReceiptTarget,
 } from "../terminfo.dev/src/disposable-receipt.ts"
+import { CONTENT_DIR, readStored, refuseDifferent, RUN_DIRS, saveStored, storedRuns } from "./stored-files.ts"
 import { verifySuiteManifest } from "./suite-manifest.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "./versions.ts"
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
-export const CONTENT_DIR = join(ROOT, "content")
-const RUN_DIRS: Record<ProbeSubject["kind"], string> = {
-  term: "probes-apps",
-  lib: "probes-libs",
-  mux: "probes-mux",
-}
+const ROOT = dirname(CONTENT_DIR)
+export { CONTENT_DIR }
 
 /**
  * A full collection after a one-time corpus build. Bun collects late, so each build's garbage (a run document's parse,
@@ -68,10 +63,11 @@ const RUNS_PER_COLLECTION = 5
  * run, so its sha256 is the one parseRun records. Every corpus read of a run goes through here.
  */
 export function readStoredRunText(path: string, contentDir: string): string {
-  return resolveRawReplyArtifacts(path, readFileSync(path, "utf8"), (sha256) => {
-    const artifact = join(contentDir, RAW_REPLY_DIR, `${sha256}.txt`)
-    return existsSync(artifact) ? readFileSync(artifact) : undefined
-  })
+  const run = readStored(path)
+  if (run === undefined) throw new Error(`${path}: this stored run is neither in the checkout nor in Git`)
+  return resolveRawReplyArtifacts(path, run.toString("utf8"), (sha256) =>
+    readStored(join(contentDir, RAW_REPLY_DIR, `${sha256}.txt`)),
+  )
 }
 
 /**
@@ -114,28 +110,6 @@ function storedRunReader(
 }
 
 /**
- * Git's index is the list of runs this corpus must hold (#47628). A tracked run that the checkout left out would take
- * its results off every page and out of placement's downgrade comparison, and nothing would say so.
- */
-export function assertNoRunMissing(contentDir: string, runPaths: readonly string[]): void {
-  // Asked from the folder above: with GIT_DIR set, as in a hook, Git takes the folder it starts in for the whole checkout.
-  const root = dirname(contentDir)
-  const dirs = Object.values(RUN_DIRS).map((dir) => join(basename(contentDir), dir))
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", ...dirs], { cwd: root, encoding: "utf8" })
-    .split("\0")
-    .filter((path) => path.endsWith(".json") && !path.endsWith("/unified.json"))
-    .map((path) => join(root, path))
-  if (tracked.length === 0)
-    throw new Error(`${contentDir}: Git lists no stored runs, so a missing one can't be noticed`)
-  const missing = tracked.filter((path) => !runPaths.includes(path))
-  if (missing.length === 0) return
-  const more = missing.length > 10 ? ` and ${missing.length - 10} more` : ""
-  throw new Error(
-    `${missing.length} stored run(s) that Git tracks are not in this checkout: ${missing.slice(0, 10).join(", ")}${more}`,
-  )
-}
-
-/**
  * One corpus read; a projection may retain compact facts while each validated raw run is still local.
  * The suites map is the only read of the retained suite directory (#34868): a projection that needs a
  * suite's declared cohort takes it from this argument instead of rescanning `suites/` itself.
@@ -167,17 +141,7 @@ export function loadStoredRuns<T>(
       suites.set(manifest.probeHash, manifest)
     }
   }
-  const runPaths: string[] = []
-  for (const dir of [RUN_DIRS.term, RUN_DIRS.mux, RUN_DIRS.lib]) {
-    const path = join(contentDir, dir)
-    if (!existsSync(path)) throw new Error(`${path}: missing required probe directory`)
-    for (const file of readdirSync(path)
-      .filter((name) => name.endsWith(".json") && name !== "unified.json")
-      .sort()) {
-      runPaths.push(join(path, file))
-    }
-  }
-  if (resolve(contentDir) === CONTENT_DIR) assertNoRunMissing(contentDir, runPaths)
+  const runPaths = storedRuns(contentDir)
   const runs: Array<LoadedRun | T> = []
   let rereads = 0
   const beforeReread = () => {
@@ -770,7 +734,7 @@ export async function placeSuiteManifest(
   const snapshot = probeSuiteSnapshot(root)
   const file = suiteManifestFile(await derivedSuiteManifest(snapshot, root), contentDir)
   await verifySuiteManifest(file.path, snapshot, file.bytes.toString("utf8"), root)
-  const outcome = placeExclusive(file.path, file.bytes, "collection suite manifest")
+  const outcome = saveStored(file.path, file.bytes, "collection suite manifest")
   return { suiteId: snapshot.probeHash, path: file.path, outcome }
 }
 
@@ -906,64 +870,28 @@ export async function prepareCollectedRun(
   preflightLinuxCompletionReceipt(source, loaded)
   const artifacts = preflightArtifacts(source, citedArtifacts(loaded), contentDir)
   const destination = join(contentDir, RUN_DIRS[kind], `${id}-${version}-${os}-${loaded.runId}.json`)
-  preflightDestination(manifestFile.path, manifestFile.bytes, "collection suite manifest")
+  refuseDifferent(manifestFile.path, manifestFile.bytes, "collection suite manifest")
   // Large raw replies become text snapshots; the size backstop judges what is actually stored (#39385).
   const stored = externalizeRawReplies(source, text)
   for (const { sha256, bytes: literal } of stored.artifacts) {
     const artifact = join(contentDir, RAW_REPLY_DIR, `${sha256}.txt`)
-    preflightDestination(artifact, literal, "raw-reply text snapshot")
+    refuseDifferent(artifact, literal, "raw-reply text snapshot")
     artifacts.push({ destination: artifact, bytes: literal })
   }
   const storedBytes = Buffer.from(stored.text, "utf8")
   assertRunFitsPush(source, storedBytes.byteLength)
-  preflightDestination(destination, storedBytes, "collected run")
+  refuseDifferent(destination, storedBytes, "collected run")
   return { source, contentDir, loaded, text: stored.text, destination, manifestFile, artifacts }
 }
 
 /** Write a prepared run: the suite manifest, every cited artifact, then the run itself. */
 export function writePreparedRun(prepared: PreparedRun): WrittenRun {
   const { manifestFile, artifacts, destination, text } = prepared
-  placeExclusive(manifestFile.path, manifestFile.bytes, "collection suite manifest")
-  for (const artifact of artifacts) placeExclusive(artifact.destination, artifact.bytes, "collected artifact")
-  placeRun(destination, text)
+  saveStored(manifestFile.path, manifestFile.bytes, "collection suite manifest")
+  for (const artifact of artifacts) saveStored(artifact.destination, artifact.bytes, "collected artifact")
+  saveStored(destination, Buffer.from(text, "utf8"), "collected run")
   // An artifact whose identical bytes were already on disk is listed too: present is not committed (#37245 case 5).
   return { destination, paths: [manifestFile.path, ...artifacts.map((artifact) => artifact.destination), destination] }
-}
-
-/**
- * Place one collected artifact exclusively. Concurrent placement of the same bytes succeeds when
- * the existing bytes are identical: two branches placing the same hash must both compose, so
- * "exists and verifies" is never a conflict. Different bytes at the same name are loud.
- */
-function preflightDestination(destination: string, bytes: Uint8Array, what: string): void {
-  if (existsSync(destination) && !readFileSync(destination).equals(bytes)) {
-    throw new Error(`Refusing to overwrite a different ${what} at ${destination}`)
-  }
-}
-
-function placeExclusive(destination: string, bytes: Uint8Array, what: string): "created" | "existing" {
-  mkdirSync(dirname(destination), { recursive: true })
-  let descriptor: number
-  try {
-    descriptor = openSync(destination, "wx")
-  } catch (cause) {
-    if (isRecord(cause) && cause.code === "EEXIST") {
-      if (readFileSync(destination).equals(bytes)) return "existing"
-      throw new Error(`Refusing to overwrite a different ${what} at ${destination}`)
-    }
-    throw new Error(`Cannot place ${what} at ${destination}`, { cause })
-  }
-  try {
-    writeFileSync(descriptor, bytes)
-  } finally {
-    closeSync(descriptor)
-  }
-  return "created"
-}
-
-/** Place the collected run document exclusively. */
-function placeRun(destination: string, bytes: string): "created" | "existing" {
-  return placeExclusive(destination, Buffer.from(bytes, "utf8"), "collected run")
 }
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -1046,7 +974,7 @@ function preflightArtifacts(
     const bytes = readFileSync(origin)
     verifyRetainedArtifact(kind, bytes, ref, origin)
     const destination = join(contentDir, "artifacts", name)
-    preflightDestination(destination, bytes, kind)
+    refuseDifferent(destination, bytes, kind)
     artifacts.push({ destination, bytes })
   }
   return artifacts

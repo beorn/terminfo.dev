@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { backends as allBackendNames, isReady, entry } from "@termless/core"
 import { probeHash, loadVersionsCatalog } from "../versions.ts"
 import { loadCurrentResults } from "../../../docs/data/current-results.ts"
+import { CONTENT_DIR, RUN_DIRS, storedRuns } from "../stored-files.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, "..", "..", "..")
@@ -37,9 +38,8 @@ export async function handleStatus(): Promise<void> {
         .sort()
     : []
 
-  const libFiles = existsSync(LIBS_DIR) ? readdirSync(LIBS_DIR).filter((f) => f.endsWith(".json")) : []
-  const appFiles = existsSync(APPS_DIR) ? readdirSync(APPS_DIR).filter((f) => f.endsWith(".json")) : []
-  const muxFiles = existsSync(MUX_DIR) ? readdirSync(MUX_DIR).filter((f) => f.endsWith(".json")) : []
+  const runs = storedRuns(CONTENT_DIR)
+  const runsIn = (dir: string) => runs.filter((path) => dirname(path) === dir).length
   let catalog: ReturnType<typeof loadVersionsCatalog>
   try {
     catalog = loadVersionsCatalog()
@@ -77,9 +77,9 @@ export async function handleStatus(): Promise<void> {
   console.log(`    Excluded archived runs: ${projection.exclusions.length}`)
 
   console.log("\n  Saved archive files:")
-  console.log(`    Archive libs: ${libFiles.length} files in ${shortPath(LIBS_DIR)}/`)
-  console.log(`    Archive apps: ${appFiles.length} files in ${shortPath(APPS_DIR)}/`)
-  console.log(`    Archive mux:  ${muxFiles.length} files in ${shortPath(MUX_DIR)}/`)
+  console.log(`    Archive libs: ${runsIn(LIBS_DIR)} files in ${shortPath(LIBS_DIR)}/`)
+  console.log(`    Archive apps: ${runsIn(APPS_DIR)} files in ${shortPath(APPS_DIR)}/`)
+  console.log(`    Archive mux:  ${runsIn(MUX_DIR)} files in ${shortPath(MUX_DIR)}/`)
 
   console.log("\n  Versions (from versions.json):")
   for (const [name, config] of Object.entries(catalog.backends)) {

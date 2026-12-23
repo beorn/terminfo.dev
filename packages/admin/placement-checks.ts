@@ -315,7 +315,8 @@ export function stagePlacement(
   placement: CheckedPlacement,
 ): { messageFile: string; command: string } {
   const staged = placement.written.paths.map((path) => repoRelative(repoRoot, path))
-  git(repoRoot, ["add", "--", ...staged])
+  // --sparse: a checkout that leaves stored evidence out (#47859) refuses to add into those folders without it.
+  git(repoRoot, ["add", "--sparse", "--", ...staged])
   checkCitedInIndex(repoRoot, placement.prepared.contentDir, placement.prepared.loaded, staged)
   const messageFile = resolve(repoRoot, git(repoRoot, ["rev-parse", "--git-path", "terminfo-place-message"]).trim())
   writeFileSync(messageFile, placementCommitMessage(placement))

@@ -248,8 +248,11 @@ function scratchRepo(): string {
 
 const ref = (c: string) => `sha256:${c.repeat(64)}`
 
-test("placement stages exactly what it wrote, and refuses while any cited artifact is only on disk", () => {
+test.each(["full", "small"])("%s checkout: placement stages what it wrote, no artifact stays only on disk", (size) => {
   const repo = scratchRepo()
+  // A small checkout leaves the stored evidence out (#47859).
+  if (size === "small")
+    execFileSync("git", ["sparse-checkout", "set", "--no-cone", "/*", "!/content/*/"], { cwd: repo })
   const content = join(repo, "content")
   const written = [join(content, "artifacts", `${"a".repeat(64)}.png`), join(content, "run.json")]
   for (const path of written) writeFileSync(path, "x")
@@ -273,7 +276,7 @@ test("placement stages exactly what it wrote, and refuses while any cited artifa
   expect(staged().trim().split("\n")).toEqual([`content/artifacts/${"a".repeat(64)}.png`, "content/run.json"])
 
   // Once the cited artifact is staged too, placement prints a commit with no pathspec and the unrelated edit stays out.
-  execFileSync("git", ["add", "--", `content/artifacts/${"b".repeat(64)}.png`], { cwd: repo })
+  execFileSync("git", ["add", "--sparse", "--", `content/artifacts/${"b".repeat(64)}.png`], { cwd: repo })
   const { messageFile, command } = stagePlacement(repo, placement)
   expect(command).toBe(`git -C ${repo} commit -F ${messageFile}`)
   expect(readFileSync(messageFile, "utf8")).toMatch(/^data\(terminfo\): place warp v1 macos run /)

@@ -27,7 +27,6 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import { parseSuiteManifest, parseRun, parseJsonStrict } from "@terminfo/run-parser"
 import { parseOuterLaunchRecord, serializeOuterLaunchRecord } from "../packages/admin/src/outer-launch.ts"
 import {
-  assertNoRunMissing,
   IDENTITY_RULE_SOURCES,
   identityRuleRevision,
   identityRuleSourceRevision,
@@ -36,6 +35,7 @@ import {
   refusedCaptureRows,
   writePreparedRun,
 } from "../packages/admin/corpus-placement.ts"
+import { readStored } from "../packages/admin/stored-files.ts"
 import { writeCollectedRun } from "../packages/admin/src/collected-run.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../packages/admin/versions.ts"
 import { loadSelectedResults, projectResults } from "../docs/data/selected-results.ts"
@@ -65,7 +65,7 @@ function muxSpecimen(mux: keyof typeof MUX_SPECIMENS = "tmux") {
   const historical = parseSuiteManifest(historicalPath, readFileSync(historicalPath, "utf8"))
   const run = parseRun(
     path,
-    readFileSync(path, "utf8"),
+    readStored(path)!.toString("utf8"),
     historical.catalogIds!,
     new Map([[historical.probeHash, historical]]),
   )
@@ -275,28 +275,6 @@ test("stored corpus refuses a suite filed under another hash", async () => {
   mkdirSync(join(f.content, "suites"))
   writeFileSync(join(f.content, "suites", "wrong.json"), JSON.stringify(f.manifest))
   expect(() => loadStoredRuns(f.content, f.manifest.catalogIds!)).toThrow(/suite filename does not match/)
-})
-
-// A run the checkout lost takes its results off the site without an error (#47628). One that Git doesn't track yet is
-// fine: a placement whose `git add` failed leaves one behind, and the next try has to work.
-test("a stored run that Git tracks but this checkout lacks stops the load by name", async () => {
-  const f = await fixture()
-  const run = await placeCollectedRun(f.source, f.manifest, f.content)
-  const root = dirname(f.content)
-  execFileSync("git", ["init", "-q"], { cwd: root })
-  expect(() => assertNoRunMissing(f.content, [run])).toThrow("Git lists no stored runs")
-  execFileSync("git", ["add", "content"], { cwd: root })
-  const check = () => {
-    expect(() => assertNoRunMissing(f.content, [run, `${run}-untracked.json`])).not.toThrow()
-    expect(() => assertNoRunMissing(f.content, [])).toThrow(`not in this checkout: ${run}`)
-  }
-  check()
-  vi.stubEnv("GIT_DIR", join(root, ".git"))
-  try {
-    check()
-  } finally {
-    vi.unstubAllEnvs()
-  }
 })
 
 // The writer must bind all suite facts to the executable suite; same-hash parser acceptance
@@ -1429,10 +1407,9 @@ test("refuses capture-refused rows even when the record declares a selection", a
 test("refuses a direct Linux Alacritty run whose two OSC 52 read results disagree", async () => {
   const f = await fixture()
   const historical = JSON.parse(
-    readFileSync(
+    readStored(
       join(import.meta.dirname, "../content/probes-apps/alacritty-0.17.0-linux-0a4fa5564e98528d2a1c99d27dab8077.json"),
-      "utf8",
-    ),
+    )!.toString("utf8"),
   ) as typeof f.run
   const readIds = ["extensions.osc52-read", "extensions.osc52-clipboard"]
   f.run.subject = historical.subject

@@ -6,9 +6,10 @@
  * Exit code: 1 if any errors, 0 otherwise
  */
 
-import { readFileSync, readdirSync, existsSync } from "node:fs"
+import { readFileSync, existsSync } from "node:fs"
 import { join, relative, basename, dirname } from "node:path"
 import { loadStoredRuns, RETAINED_ARTIFACT_KINDS } from "../packages/admin/corpus-placement.ts"
+import { isStored } from "../packages/admin/stored-files.ts"
 import { ALL_PROBES } from "../packages/probe-defs/src/index.ts"
 import { loadCategories } from "../docs/data/categories.ts"
 import { probeStatusSummary } from "../docs/data/probe-status.ts"
@@ -42,13 +43,6 @@ function heading(title: string) {
 
 function loadJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf-8"))
-}
-
-function listJsonFiles(dir: string): string[] {
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .sort()
 }
 
 // ---------------------------------------------------------------------------
@@ -91,15 +85,6 @@ const annotations = loadJson(join(contentDir, "annotations.json")) as Record<str
 
 // Baseline metadata is a required input even though this validator has no baseline-specific tests.
 void loadJson(join(contentDir, "baselines.json"))
-
-// Probe result files
-const probeAppsDir = join(contentDir, "probes-apps")
-const probeLibsDir = join(contentDir, "probes-libs")
-const probeMuxDir = join(contentDir, "probes-mux")
-
-const probeAppsFiles = listJsonFiles(probeAppsDir)
-const probeLibsFiles = listJsonFiles(probeLibsDir)
-const probeMuxFiles = listJsonFiles(probeMuxDir)
 
 // Derived sets
 const featureIds = new Set(Object.keys(features))
@@ -390,7 +375,8 @@ const probeBackends = new Set(probeFiles.map(({ backendName }) => backendName))
       for (const ref of refs) {
         listed++
         const file = `${ref.slice("sha256:".length)}.${rules.extension}`
-        if (!existsSync(join(contentDir, "artifacts", file))) {
+        const path = join(contentDir, "artifacts", file)
+        if (!isStored(path)) {
           error(`${run.dir}/${run.file} lists ${kind} ${ref}, but content/artifacts/${file} is missing`)
           errors++
           found = true
@@ -656,7 +642,8 @@ heading("Info (summary)")
   info(`Total terminals: ${termCount}`)
   info(`  With probe data: ${withProbe}`)
   info(`  Without probe data: ${withoutProbe}`)
-  info(`Probe files: ${probeAppsFiles.length} apps, ${probeLibsFiles.length} libs, ${probeMuxFiles.length} mux`)
+  const count = (dir: string) => probeFiles.filter((run) => run.dir === dir).length
+  info(`Probe files: ${count("probes-apps")} apps, ${count("probes-libs")} libs, ${count("probes-mux")} mux`)
 }
 
 // ---------------------------------------------------------------------------
