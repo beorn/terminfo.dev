@@ -98,15 +98,14 @@ function library(said?: string, mutations: string[] = []) {
   return { result, fed, surface }
 }
 
-test("a library whose reply equals its own grid reads Supported and gets its cursor back", () => {
+test("a library whose reply equals its own grid reads Supported, and nothing but the question is written", () => {
   const { result, fed, surface } = library()
   expect(result.observation?.outcome).toBe("supported")
   expect(result.assertions?.[0]).toMatchObject({
     kind: "positive",
     expected: `CSI 18 t reports the library's own grid, 24 rows by ${surface.cols} columns`,
   })
-  expect(fed).toEqual(["\x1b[999;1H", "\x1b[1;1H"])
-  expect(surface.getCursor()).toMatchObject({ x: 0, y: 0 })
+  expect(fed).toEqual([])
 })
 
 test("a library that answers with another size reads Unsupported", () => {

@@ -316,7 +316,7 @@ function deviceQueryFallback(
  * The size in characters is compared with a size the terminal did not write itself (#44175 row 5): any two positive
  * numbers used to pass. An app or multiplexer is compared with the size the system gives its device, which the
  * collector reads without writing, so the question stays ask-only. A library is compared with its own grid: the
- * width the backend reports and the row a far cursor move stops at.
+ * width and the screen rows the backend reports.
  */
 function textAreaSizeProbe(): ProbeDefinition {
   const query = "\x1b[18t"
@@ -364,12 +364,7 @@ function textAreaSizeProbe(): ProbeDefinition {
     lib: (ctx) => {
       const result = lib(ctx)
       if (result.observation?.outcome !== "supported") return result
-      // The cursor goes back by an absolute move: not every engine here has save and restore.
-      const before = ctx.getCursor()
-      ctx.feed("\x1b[999;1H")
-      const rows = ctx.getCursor().y + 1
-      ctx.feed(`\x1b[${before.y + 1};${before.x + 1}H`)
-      return compared(result, { rows, cols: ctx.cols }, "the library's own grid")
+      return compared(result, { rows: ctx.getScrollback().screenLines, cols: ctx.cols }, "the library's own grid")
     },
     term: async (ctx) => {
       const result = await term(ctx)

@@ -2678,7 +2678,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 104 resets one or all palette colors to their default values. To reset a specific color: <code>ESC ] 104 ; c BEL</code> where c is the palette index. To reset all 256 colors: <code>ESC ] 104 BEL</code> (no argument). This is the companion to OSC 4 — applications that modify the palette at startup should send OSC 104 on exit to restore the user's original colors. Most terminals that support OSC 4 also support OSC 104.",
-    "probe": "We use <code>OSC 4</code> to check and change palette entry 0, verify the change, and send <code>OSC 104 ; 0</code> to reset it. We read query replies or library cells, where restoring the starting color is Supported and a changed color that stays is Unsupported. When the run's own checks show the set was ignored, there is nothing to reset and the result is Untestable; a read that cannot show the change first gives no result.",
+    "probe": "We use <code>OSC 4</code> to check and change palette entry 0, verify the change, and send <code>OSC 104 ; 0</code> to reset it. We read query replies or library cells, where restoring the starting color is Supported and a changed color that stays is Unsupported. When the run's own checks show the set was ignored, there is nothing to reset and the result is Untestable; a read that cannot show the change first gives no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "modern",
     "sequence": "ESC ] 104 ; c BEL"
   },
@@ -2689,7 +2689,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 110 resets the default foreground color to the terminal's configured default. The sequence is simply <code>ESC ] 110 BEL</code>. This is the companion to OSC 10 — after changing the foreground color with <code>OSC 10 ; color BEL</code>, send OSC 110 to restore it. Applications that modify the default foreground (e.g. for theme switching) should reset on exit to avoid leaving the terminal in a modified state.",
-    "probe": "We read the starting foreground color, set a different one and check that the terminal reports or draws it. Then we send <code>OSC 110</code> and read the color again. Supported means the starting color returns. Unsupported means the changed color stays. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result.",
+    "probe": "We read the starting foreground color, set a different one and check that the terminal reports or draws it. Then we send <code>OSC 110</code> and read the color again. Supported means the starting color returns. Unsupported means the changed color stays. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "modern",
     "sequence": "ESC ] 110 BEL"
   },
@@ -2700,7 +2700,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 111 resets the default background color to the terminal's configured default. The sequence is <code>ESC ] 111 BEL</code>. This is the companion to OSC 11 — after changing the background color with <code>OSC 11 ; color BEL</code>, send OSC 111 to restore it. Essential for well-behaved TUI applications that modify terminal colors and need to clean up on exit.",
-    "probe": "We read the starting background color, set a different one and check that the terminal reports or draws it. Then we send <code>OSC 111</code> and read the color again. Supported means the starting color returns. Unsupported means the changed color stays. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result.",
+    "probe": "We read the starting background color, set a different one and check that the terminal reports or draws it. Then we send <code>OSC 111</code> and read the color again. Supported means the starting color returns. Unsupported means the changed color stays. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "modern",
     "sequence": "ESC ] 111 BEL"
   },
@@ -2711,7 +2711,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 112 resets the cursor color to the terminal's configured default. The sequence is <code>ESC ] 112 BEL</code>. This is the companion to OSC 12 — after changing the cursor color, send OSC 112 to restore it. Applications that modify cursor color for visual feedback (e.g. mode indicators in vim-like editors) should send this on exit.",
-    "probe": "We read the starting cursor color, set a different one and check that the change shows in a color reply or in the painted cursor. Then we send <code>OSC 112</code> and look again. Supported means the starting color returns. Unsupported means the changed color stays after our checks. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result.",
+    "probe": "We read the starting cursor color, set a different one and check that the change shows in a color reply or in the painted cursor. Then we send <code>OSC 112</code> and look again. Supported means the starting color returns. Unsupported means the changed color stays after our checks. If the set was ignored there is nothing to reset, so the result is Untestable. If the color never changed first, or a third color appears, there is no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "modern",
     "sequence": "ESC ] 112 BEL"
   },
@@ -2721,7 +2721,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 117 resets the selection highlight background color to the terminal's default. The sequence is <code>ESC ] 117 BEL</code>. The highlight background is set via OSC 17. Terminals that support customizable selection colors use this to restore the default appearance. Support is limited to xterm and terminals with full xterm color protocol compatibility.",
-    "probe": "Read the original highlight colour, set and verify a distinct colour, then send the reset and verify the original colour is restored. Liveness alone does not establish reset behavior.",
+    "probe": "Read the original highlight colour, set and verify a distinct colour, then send the reset and verify the original colour is restored. Liveness alone does not establish reset behavior. Inside a multiplexer, a colour that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "rich",
     "sequence": "ESC ] 117 BEL"
   },
@@ -2731,7 +2731,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 119 resets the selection highlight foreground color to the terminal's default. The sequence is <code>ESC ] 119 BEL</code>. The highlight foreground is set via OSC 19. Like OSC 117, this is part of the xterm extended color reset protocol. Support is primarily in xterm itself, with partial adoption in other terminals that implement the full xterm color management suite.",
-    "probe": "Read the original highlight colour, set and verify a distinct colour, then send the reset and verify the original colour is restored. Liveness alone does not establish reset behavior.",
+    "probe": "Read the original highlight colour, set and verify a distinct colour, then send the reset and verify the original colour is restored. Liveness alone does not establish reset behavior. Inside a multiplexer, a colour that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "rich",
     "sequence": "ESC ] 119 BEL"
   },
@@ -2842,7 +2842,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 113 resets the mouse pointer foreground color to the terminal's configured default. The sequence is <code>ESC ] 113 BEL</code>. This is the companion reset for OSC 13, which sets the pointer foreground color. The pointer color set originated in xterm to allow applications to customize the mouse cursor when hovering over the terminal — historically useful on X11 where the X cursor was not styled by the GUI toolkit. Support is mostly limited to xterm and a small number of xterm-compatible terminals that implement the full color management protocol.",
-    "probe": "We read the pointer foreground color with <code>OSC 13</code>, set a different color and check it took, send OSC 113, then read the color again. Supported means the original color is back; Unsupported means it is not, or the terminal or library itself reports OSC 113 as unhandled. If the color cannot be read or set, the reset cannot be judged and the result is Untestable or gives no result.",
+    "probe": "We read the pointer foreground color with <code>OSC 13</code>, set a different color and check it took, send OSC 113, then read the color again. Supported means the original color is back; Unsupported means it is not, or the terminal or library itself reports OSC 113 as unhandled. If the color cannot be read or set, the reset cannot be judged and the result is Untestable or gives no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "rich",
     "sequence": "ESC ] 113 BEL"
   },
@@ -2853,7 +2853,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 114 resets the mouse pointer background color to the terminal's configured default. The sequence is <code>ESC ] 114 BEL</code>. This is the companion reset for OSC 14, which sets the pointer background color. Together with OSC 113, these complete the xterm pointer color management protocol. Most modern terminals delegate cursor styling to the host operating system or window manager and ignore these sequences entirely; xterm is essentially the reference implementation.",
-    "probe": "We read the pointer background color with <code>OSC 14</code>, set a different color and check it took, send OSC 114, then read the color again. Supported means the original color is back; Unsupported means it is not, or the terminal or library itself reports OSC 114 as unhandled. If the color cannot be read or set, the reset cannot be judged and the result is Untestable or gives no result.",
+    "probe": "We read the pointer background color with <code>OSC 14</code>, set a different color and check it took, send OSC 114, then read the color again. Supported means the original color is back; Unsupported means it is not, or the terminal or library itself reports OSC 114 as unhandled. If the color cannot be read or set, the reset cannot be judged and the result is Untestable or gives no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "rich",
     "sequence": "ESC ] 114 BEL"
   },

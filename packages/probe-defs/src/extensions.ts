@@ -1100,6 +1100,9 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
         return inconclusive(`${id}: OSC ${setCode} did not answer after OSC ${resetCode}`, resetRead.reply)
       }
       const ok = afterReset.rgb === initial.rgb
+      // #44175 row 3: a starting colour that returns in a passed-on reply was reset by the terminal around.
+      const passedOn = ok && passedOnReply(ctx, resetRead.reply)
+      if (passedOn) return passedOn
       return {
         pass: ok,
         response: JSON.stringify({ initial: initial.raw, set: applied.raw, afterReset: afterReset.raw }),
@@ -2739,6 +2742,9 @@ async function colorResetAppProbe(
       state,
     )
   }
+  // #44175 row 3: a starting colour that returns in a passed-on reply was reset by the terminal around.
+  const passedOn = pass && passedOnReply(ctx, restored.outcome)
+  if (passedOn) return passedOn
   return {
     pass,
     response,

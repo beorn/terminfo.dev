@@ -223,6 +223,8 @@ Default tmux needs a printed forwarding control through its own pane for OSC 701
 A multiplexer answers the DA1 sentinel itself. Inside any multiplexer, a matched reply to
 an OSC colour query, a plain OSC query or the OSC 99 query that arrives after that DA1
 answer was passed on and answered by the outer terminal, so the result stays at PROBE TODO.
+A colour reset whose starting colour returns in such a reply stays at PROBE TODO as well;
+a colour that stays changed after the reset is still Unsupported.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
 names only tmux and Screen.
 
