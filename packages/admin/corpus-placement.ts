@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import type { ProbeSuiteManifest, ProbeSubject } from "@terminfo/probe-defs"
@@ -117,26 +117,21 @@ function storedRunReader(
  * Git's index is the list of runs this corpus must hold (#47628). A tracked run that the checkout left out would take
  * its results off every page and out of placement's downgrade comparison, and nothing would say so.
  */
-export function assertRunsMatchIndex(contentDir: string, runPaths: readonly string[]): void {
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", ...Object.values(RUN_DIRS)], {
-    cwd: contentDir,
-    encoding: "utf8",
-  })
+export function assertNoRunMissing(contentDir: string, runPaths: readonly string[]): void {
+  // Asked from the folder above: with GIT_DIR set, as in a hook, Git takes the folder it starts in for the whole checkout.
+  const root = dirname(contentDir)
+  const dirs = Object.values(RUN_DIRS).map((dir) => join(basename(contentDir), dir))
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", ...dirs], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter((path) => path.endsWith(".json") && !path.endsWith("/unified.json"))
-    .map((path) => join(contentDir, path))
-  const refuse = (what: string, paths: readonly string[]) => {
-    if (paths.length === 0) return
-    const more = paths.length > 10 ? ` and ${paths.length - 10} more` : ""
-    throw new Error(`${paths.length} stored run(s) ${what}: ${paths.slice(0, 10).join(", ")}${more}`)
-  }
-  refuse(
-    "that Git tracks are not in this checkout",
-    tracked.filter((path) => !runPaths.includes(path)),
-  )
-  refuse(
-    "in this checkout are not tracked by Git",
-    runPaths.filter((path) => !tracked.includes(path)),
+    .map((path) => join(root, path))
+  if (tracked.length === 0)
+    throw new Error(`${contentDir}: Git lists no stored runs, so a missing one can't be noticed`)
+  const missing = tracked.filter((path) => !runPaths.includes(path))
+  if (missing.length === 0) return
+  const more = missing.length > 10 ? ` and ${missing.length - 10} more` : ""
+  throw new Error(
+    `${missing.length} stored run(s) that Git tracks are not in this checkout: ${missing.slice(0, 10).join(", ")}${more}`,
   )
 }
 
@@ -182,7 +177,7 @@ export function loadStoredRuns<T>(
       runPaths.push(join(path, file))
     }
   }
-  if (resolve(contentDir) === CONTENT_DIR) assertRunsMatchIndex(contentDir, runPaths)
+  if (resolve(contentDir) === CONTENT_DIR) assertNoRunMissing(contentDir, runPaths)
   const runs: Array<LoadedRun | T> = []
   let rereads = 0
   const beforeReread = () => {

@@ -27,7 +27,7 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import { parseSuiteManifest, parseRun, parseJsonStrict } from "@terminfo/run-parser"
 import { parseOuterLaunchRecord, serializeOuterLaunchRecord } from "../packages/admin/src/outer-launch.ts"
 import {
-  assertRunsMatchIndex,
+  assertNoRunMissing,
   IDENTITY_RULE_SOURCES,
   identityRuleRevision,
   identityRuleSourceRevision,
@@ -277,15 +277,26 @@ test("stored corpus refuses a suite filed under another hash", async () => {
   expect(() => loadStoredRuns(f.content, f.manifest.catalogIds!)).toThrow(/suite filename does not match/)
 })
 
-// A run the checkout lost takes its results off the site without an error; a run Git never saw adds some (#47628).
-test("stored runs are exactly the runs Git tracks", async () => {
+// A run the checkout lost takes its results off the site without an error (#47628). One that Git doesn't track yet is
+// fine: a placement whose `git add` failed leaves one behind, and the next try has to work.
+test("a stored run that Git tracks but this checkout lacks stops the load by name", async () => {
   const f = await fixture()
   const run = await placeCollectedRun(f.source, f.manifest, f.content)
-  execFileSync("git", ["init", "-q"], { cwd: f.content })
-  expect(() => assertRunsMatchIndex(f.content, [run])).toThrow(`not tracked by Git: ${run}`)
-  execFileSync("git", ["add", "."], { cwd: f.content })
-  expect(() => assertRunsMatchIndex(f.content, [run])).not.toThrow()
-  expect(() => assertRunsMatchIndex(f.content, [])).toThrow(`not in this checkout: ${run}`)
+  const root = dirname(f.content)
+  execFileSync("git", ["init", "-q"], { cwd: root })
+  expect(() => assertNoRunMissing(f.content, [run])).toThrow("Git lists no stored runs")
+  execFileSync("git", ["add", "content"], { cwd: root })
+  const check = () => {
+    expect(() => assertNoRunMissing(f.content, [run, `${run}-untracked.json`])).not.toThrow()
+    expect(() => assertNoRunMissing(f.content, [])).toThrow(`not in this checkout: ${run}`)
+  }
+  check()
+  vi.stubEnv("GIT_DIR", join(root, ".git"))
+  try {
+    check()
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 // The writer must bind all suite facts to the executable suite; same-hash parser acceptance
