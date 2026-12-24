@@ -409,7 +409,7 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
           const stdout = file.endsWith("PlistBuddy")
             ? args.includes("Print :CFBundleIdentifier")
               ? "com.googlecode.iterm2"
-              : "3.7.9"
+              : "3.7.10"
             : file.endsWith("defaults") && args[0] === "read"
               ? readback
               : ""
