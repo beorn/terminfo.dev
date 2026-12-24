@@ -1168,7 +1168,7 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.49.2",
     os: "linux",
     featureId: "extensions.osc8",
-    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
+    reader: "osc8" as const,
   },
   {
     kind: "term",
@@ -1176,7 +1176,7 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.51.1",
     os: "linux",
     featureId: "extensions.osc8",
-    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
+    reader: "osc8" as const,
   },
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.map(({ version }) => ({
     kind: "term" as const,
@@ -4349,8 +4349,11 @@ export async function readAppSemanticState(
         detail,
       }
     }
-    if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
-      const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
+    /**
+     * Kitty's own remote control on this run's private socket: the reader must talk to the socket and window this run
+     * made, never the person's. Kitty 0.49.2 (prompt, cwd) and 0.51.1 (OSC 8) all read through it.
+     */
+    const kittyRemote = (label: string) => {
       const socket = env.KITTY_LISTEN_ON
       const windowId = env.KITTY_WINDOW_ID
       const socketPath = join(dirname(capture), `kitty-${input.runId}.sock`)
@@ -4360,10 +4363,15 @@ export async function readAppSemanticState(
         !/^[1-9]\d*$/.test(windowId) ||
         !statSync(socketPath).isSocket()
       ) {
-        throw new Error(`${kittyLabel} read requires this run's private socket and window ID`)
+        throw new Error(`${label} read requires this run's private socket and window ID`)
       }
       const kitten = join(dirname(input.executable.path), "kitten")
       const remote = (...args: string[]) => run([kitten, "@", "--to", socket, ...args, "--match", `id:${windowId}`])
+      return { socket, windowId, kitten, remote }
+    }
+    if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
+      const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
+      const { socket, windowId, kitten, remote } = kittyRemote(kittyLabel)
       const readWindow = () => {
         const tree: unknown = JSON.parse(remote("ls"))
         if (!Array.isArray(tree)) throw new Error(`${kittyLabel} ls returned no window tree`)
@@ -4698,10 +4706,17 @@ export async function readAppSemanticState(
         }
       }
     }
-    if (row.reader === "osc8" && ((tmux && pane) || subject.id === "wezterm")) {
+    if (row.reader === "osc8" && ((tmux && pane) || subject.id === "wezterm" || subject.id === "kitty")) {
       const command = tmux
       const targetPane = pane
       const readRows = (escapes: boolean) => {
+        if (subject.id === "kitty") {
+          // Kitty 0.51.1's own text export (@cpo/term's look, /hh/var/@cpo/term/round2/kitty-osc8-look/): the end mark
+          // comes back as ST and the id unchanged, and the lines carry no CR, so the only thing to take away is the SGR
+          // colour reset at the start of every line — after that both expected strings match as the declaration has them.
+          const { remote } = kittyRemote("Kitty OSC 8")
+          return remote("get-text", "--extent", "screen", ...(escapes ? ["--ansi"] : [])).replace(/\x1b\[[0-9;]*m/g, "")
+        }
         if (command && targetPane) {
           return command("capture-pane", "-p", ...(escapes ? ["-e"] : []), "-t", targetPane)
         }
