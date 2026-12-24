@@ -632,6 +632,54 @@ export function muxProgressCommand(
   }
 }
 
+/**
+ * The line counts a herdr session reports for its own pane (#44175 12, @cpo-term): the same pair the tmux reader
+ * takes from `#{history_size}` and `#{pane_height}`, read from herdr's JSON answer instead. `herdr --session <name>
+ * pane list` names every pane in the session, and a terminfo herdr run keeps exactly one, so a second pane refuses
+ * rather than picking one: a wrong pane would grade another pane's depth as this run's history. herdr answers a
+ * refusal as JSON with an `error` object rather than a non-zero exit (measured on 0.9.1: `server_not_running`), so
+ * that refuses here too, with the code it gave.
+ */
+export function readHerdrPaneScroll(raw: string): {
+  totalLines: number
+  screenLines: number
+  viewportOffset: number
+} {
+  let answer: { error?: { code?: unknown }; result?: { panes?: unknown } }
+  try {
+    answer = JSON.parse(raw)
+  } catch {
+    throw new Error(`Owned herdr pane list is not JSON: ${JSON.stringify(raw.slice(0, 200))}`)
+  }
+  if (typeof answer?.error === "object" && answer.error !== null) {
+    const code = answer.error.code
+    throw new Error(`Owned herdr pane list refused: ${typeof code === "string" ? code : "no code"}`)
+  }
+  const panes = answer?.result?.panes
+  if (!Array.isArray(panes) || panes.length === 0) {
+    throw new Error(`Owned herdr pane list names no pane: ${JSON.stringify(raw.slice(0, 200))}`)
+  }
+  if (panes.length !== 1) {
+    throw new Error(`Owned herdr session lists ${panes.length} panes, and a terminfo herdr run keeps one`)
+  }
+  const scroll = (panes[0] as { scroll?: Record<string, unknown> })?.scroll
+  const history = scroll?.max_offset_from_bottom
+  const fromBottom = scroll?.offset_from_bottom
+  const rows = scroll?.viewport_rows
+  if (
+    typeof history !== "number" ||
+    typeof fromBottom !== "number" ||
+    typeof rows !== "number" ||
+    ![history, fromBottom, rows].every(Number.isSafeInteger) ||
+    rows < 1 ||
+    fromBottom < 0 ||
+    fromBottom > history
+  ) {
+    throw new Error(`Owned herdr scroll counts invalid: ${JSON.stringify(scroll)}`)
+  }
+  return { totalLines: history + rows, screenLines: rows, viewportOffset: history - fromBottom }
+}
+
 const TMUX_PANE_PROGRESS_STATE: Readonly<Record<string, number>> = {
   hidden: 0,
   normal: 1,
@@ -1898,6 +1946,19 @@ export async function createLinuxClipboardAdapter(
             throw new Error(`Owned tmux scrollback counts invalid: ${JSON.stringify(raw)}`)
           }
           return { totalLines: history + rows, screenLines: rows, viewportOffset: history - fromBottom }
+        },
+      }),
+    // A herdr session's own pane depth, beside the tmux reader above (#44175 12, @cpo-term). herdr 0.9 answers
+    // `pane list` as JSON for the session named on the command line, the way tmux answers `display-message` on `-t`.
+    ...(receipt.target?.kind === "mux" &&
+      receipt.target.mux === "herdr" && {
+        async getScrollback() {
+          await assertOwned()
+          const target = receipt.target
+          if (target?.kind !== "mux" || target.mux !== "herdr") throw new Error("Owned herdr history target lost")
+          const raw = await command(target.executable.path, ["--session", target.session, "pane", "list"], env)
+          await assertOwned()
+          return readHerdrPaneScroll(raw)
         },
       }),
     get muxAttachmentProof() {

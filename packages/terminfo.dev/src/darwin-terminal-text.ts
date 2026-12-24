@@ -641,8 +641,8 @@ const trimTrailingEmpty = (lines: readonly string[]): readonly string[] => {
  * screen rows: the retained lines above the screen plus the measured screen, so the screen rows are
  * inside the count and an empty history reads exactly `rows`. screenLines = rows. Capacity is never
  * set: Terminal.app does not report it, and a count that stopped growing is not one. Refused, so no
- * reading, when a line is longer than the grid (it wrapped, so lines are not rows) or when the
- * history does not end with the screen's lines.
+ * reading, when a wrapped line holds a character that is not one cell, or when the history does not
+ * end with the screen's lines.
  */
 export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "app">): TerminalHistoryRead {
   const label = TERMINAL_TEXT_APPS["terminal-app"].label
@@ -663,7 +663,7 @@ export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "a
         rebuilt.push(line)
         continue
       }
-      const pieces = splitLogicalLine(line, options.cols, index + 1)
+      const pieces = splitLogicalLine(line, options.cols, index + 1, true)
       if ("reason" in pieces) return pieces
       rebuilt.push(...pieces)
     }
@@ -671,13 +671,12 @@ export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "a
   }
   const historyRows = rowsOf(historyLines)
   const screenRows = rowsOf(screen)
-  if ("reason" in historyRows || "reason" in screenRows) {
-    const wrapped = [...historyLines, ...screen].find((line) => [...line].length > options.cols) ?? ""
-    return {
-      status: "refused",
-      reason: `${label} history holds a line of ${String([...wrapped].length)} characters on a ${String(options.cols)}-column grid, so it wrapped and its lines are not rows`,
-    }
-  }
+  const wrapped = (reason: string) => ({
+    status: "refused" as const,
+    reason: `${label} history holds a wrapped line: ${reason}`,
+  })
+  if ("reason" in historyRows) return wrapped(historyRows.reason)
+  if ("reason" in screenRows) return wrapped(screenRows.reason)
   const tail = historyRows.slice(historyRows.length - screenRows.length)
   if (screenRows.length > historyRows.length || tail.some((line, index) => line !== screenRows[index])) {
     return {
@@ -715,9 +714,10 @@ export interface TerminalHistoryControl {
 
 /**
  * Terminal.app's history reader for one run. Before its first reading it proves itself on the live
- * tab: it clears the screen, writes `rows + 5` numbered marker lines (past one screen), and the
- * history must then hold every marker, first and last included, with its line count grown by exactly
- * that many. Only then, after clearing the screen again, does it return readings. A failed control,
+ * tab: it clears the screen, fills it with `rows` numbered filler lines and only then writes
+ * `rows + 5` numbered marker lines (past one screen), and the history must hold every marker, first
+ * and last included, with its line count grown by exactly that many. Only then, after clearing the
+ * screen again, does it return readings. A failed control,
  * a refused read or a read that never settles is no reading, by name, for every later call too: it
  * never reads as 0 lines.
  */
@@ -761,6 +761,8 @@ export function terminalAppHistoryReader(options: {
   }
   const prove = async () => {
     write("\x1b[0m\x1b[2J\x1b[H")
+    const filler = Array.from({ length: rows }, (_unused, index) => `terminfo history control ${nonce} filler ${index}`)
+    write(filler.map((line) => `${line}\r\n`).join(""))
     const before = (await settled()).historyLines.length
     const markers = Array.from({ length: rows + 5 }, (_unused, index) => `terminfo history control ${nonce} ${index}`)
     write(markers.map((marker) => `${marker}\r\n`).join(""))

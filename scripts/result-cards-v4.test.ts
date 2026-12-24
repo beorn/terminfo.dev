@@ -1996,6 +1996,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(card.closing).toBe("The library keeps no history.")
     })
 
+    it("a library’s cards for mode 1007 and for clearing the history say what the test saw (#44175)", () => {
+      const knows = cardFor(LIB, "modes.alt-scroll-1007", "lib").card
+      expect(knows.closing).toBe("The library knows alternate scroll (mode 1007).")
+
+      for (const run of [
+        "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
+        "probes-libs/vt220-0.17.0-linux-7a00e059-b40f-465d-a116-45604c619961.json",
+      ])
+        expect(cardFor(run, "erase.screen.scrollback", "lib").card.closing).toBe("The library keeps no history.")
+      // A library that has a history keeps the ordinary words.
+      expect(cardFor(LIB, "erase.screen.scrollback", "lib").card.closing).not.toContain("keeps no history")
+    })
+
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {
       const app = cardFor(APP, "cursor.ansi-restore").card
       expect(app.expected?.words).toBe("The cursor is in row 4, column 6")

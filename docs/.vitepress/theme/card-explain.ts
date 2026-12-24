@@ -3754,7 +3754,8 @@ function storedRead(featureId: string, parserState: unknown): string | undefined
     resetMode?: unknown
     hostHistory?: { available?: unknown }
   }
-  if (featureId === "scrollback.alt-screen") return state.hostHistory?.available === false ? "no-history" : undefined
+  if (featureId === "scrollback.alt-screen" || featureId === "erase.screen.scrollback")
+    return state.hostHistory?.available === false ? "no-history" : undefined
   if (featureId === "text.tbc")
     return !Array.isArray(state.after) && (state.after as { col?: unknown } | undefined)?.col === 1
       ? "no-tab-stop"

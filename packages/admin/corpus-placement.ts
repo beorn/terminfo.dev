@@ -4,7 +4,12 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
-import type { ProbeSuiteManifest, ProbeSubject } from "@terminfo/probe-defs"
+import {
+  CAPTURE_BINDING_SUFFIX,
+  parseCaptureBinding,
+  type ProbeSuiteManifest,
+  type ProbeSubject,
+} from "@terminfo/probe-defs"
 import {
   decodeExactUtf8,
   measuredVersionTokens,
@@ -759,10 +764,15 @@ const REFUSED_CAPTURE_REASON_LIMIT = 200
  * against 1,481-2,319 for every other context in the run; its declared selection covered what the site
  * counts as the suite, so the refusal cannot be inferred from coverage, and it was placed as a complete
  * reading, took the primary from a complete run, and reopened 83 decided cells until withdrawn.
+ *
+ * A row that one of our own tests stopped is not such a row (#44175, @cto 01a8a66d): a terminal that ignores
+ * OSC 110 keeps the test colour, so the picture tests behind it stop by name (`refuseLaterCaptures`).
  */
 export function refusedCaptureRows(loaded: LoadedRun): string | null {
   const results = loaded.results ?? []
-  const refused = results.filter((result) => result.harnessOutcome === "capture-refused")
+  const refused = results.filter(
+    (result) => result.harnessOutcome === "capture-refused" && !stoppedByOwnTest(loaded.rawReplies, result.featureId),
+  )
   if (refused.length === 0) return null
   const [first] = refused
   const reason = (first?.reason ?? "no reason recorded")
@@ -773,6 +783,21 @@ export function refusedCaptureRows(loaded: LoadedRun): string | null {
     `${refused.length} of ${results.length} rows refused capture geometry ` +
     `(first ${first?.featureId ?? "unknown"}: ${reason})`
   )
+}
+
+/**
+ * Whether the row had a good calibration and still read a refusal: only a named later stop leaves both. A failed
+ * calibration stores "refused", and a picture that failed by itself leaves no refusal in the row's call log.
+ */
+function stoppedByOwnTest(rawReplies: Record<string, string>, featureId: string): boolean {
+  const binding = rawReplies[featureId + CAPTURE_BINDING_SUFFIX]
+  const callLog = rawReplies[`${featureId}.callLog`]
+  if (binding === undefined || callLog === undefined) return false
+  if (parseCaptureBinding(parseJsonStrict(`${featureId} capture binding`, binding)).outcome !== "installed")
+    return false
+  const log = parseJsonStrict(`${featureId} call log`, callLog) as { root?: { entries?: Array<[string, unknown]> } }
+  const refusal = log.root?.entries?.find(([key]) => key === "captureGeometryRefusal")?.[1]
+  return typeof refusal === "string" && refusal !== ""
 }
 
 /** A collected run that passed every factual check and is ready to write; nothing is written yet. */

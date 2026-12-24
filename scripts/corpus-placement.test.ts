@@ -21,7 +21,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { initializeRunDraft, type CapturedRunDraft } from "@terminfo/probe-defs"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { parseSuiteManifest, parseRun, parseJsonStrict } from "@terminfo/run-parser"
@@ -1449,4 +1449,67 @@ test("refuses the wezterm/macos context of run 44267909484", () => {
     new Map([[manifest.probeHash, manifest]]),
   )
   expect(refusedCaptureRows(loaded)).toMatch(/^71 of 273 rows refused capture geometry \(first cursor\.hide: /)
+})
+
+// Windows console 10.0.26100.34029, run 51611254578 (#44175): it ignores OSC 110, so our own test stopped the three
+// picture rows behind it. Records are that run's, shortened to the fields the check reads.
+describe("a row that our own test stopped", () => {
+  const featureId = "extensions.iterm2-images"
+  const stop = "extensions.osc110 set the text color and could not show that it was put back"
+  const base = {
+    format: "terminfo.capture-binding",
+    version: 1,
+    calibrationId: "collector.captureCalibration.renewal.7",
+    rowIndex: 268,
+  }
+  const installed = {
+    ...base,
+    outcome: "installed",
+    captureGeometry: {
+      geometry: { cellWidth: 8, cellHeight: 16, textWidth: 960, textHeight: 480 },
+      source: "measured by complete raster calibration",
+      sentinel: { form: "basic", rgb: [136, 23, 152] },
+      reverseSentinel: { form: "reverse", rgb: [12, 12, 12] },
+      alternateScreens: {
+        "alternate-1049": {
+          status: "witnessed",
+          sentinel: { form: "basic", rgb: [136, 23, 152] },
+          origin: { x: 0, y: 0 },
+        },
+        "alternate-47": {
+          status: "witnessed",
+          sentinel: { form: "basic", rgb: [136, 23, 152] },
+          origin: { x: 0, y: 0 },
+        },
+      },
+    },
+  }
+  const run = (binding: unknown, root: Array<[string, unknown]> | undefined) =>
+    ({
+      results: [{ featureId, harnessOutcome: "capture-refused", reason: "stopped" }],
+      rawReplies: {
+        ...(binding === undefined ? {} : { [featureId + ".captureBinding"]: JSON.stringify(binding) }),
+        ...(root === undefined ? {} : { [featureId + ".callLog"]: JSON.stringify({ root: { entries: root } }) }),
+      },
+    }) as unknown as Parameters<typeof refusedCaptureRows>[0]
+  const named: Array<[string, unknown]> = [["captureGeometryRefusal", stop]]
+
+  test("does not refuse the run", () => {
+    expect(refusedCaptureRows(run(installed, named))).toBeNull()
+  })
+  test.each([
+    ["the calibration was refused", { ...base, outcome: "refused", refusal: "osascript failed" }, named],
+    ["the picture failed by itself", installed, []],
+    ["an older run has no capture record", undefined, named],
+    ["the row has no call log", installed, undefined],
+  ])("still refuses it when %s", (_, binding, root) => {
+    expect(refusedCaptureRows(run(binding, root as Array<[string, unknown]> | undefined))).toMatch(
+      /^1 of 1 rows refused/,
+    )
+  })
+  test("names a capture record it cannot read", () => {
+    expect(() => refusedCaptureRows(run({ ...installed, version: 2 }, named))).toThrow(
+      /capture binding malformed: version/,
+    )
+  })
 })

@@ -129,6 +129,11 @@ const ALT_SCROLL_RESET = "\x1b[?1007l"
 const ALT_SCROLL_OR_SGR = /\x1b(?:\[(?:<\d+;\d+;\d+[Mm]|[AB])|O[AB])/
 const KITTY_CLICK_START = "\x1b]133;A;click_events=1\x07"
 const KITTY_CLICK_END = "\x1b]133;B\x07"
+// Kitty holds a single click until its click interval has passed and sends no single click at all when a
+// second lands inside it (0.49.2 mouse.c: dispatch_possible_click -> timer -> send_pending_click_to_window),
+// so a prompt click is given this much quiet on both sides and the read's own second is counted from the key
+// that ends it (#44175).
+const KITTY_CLICK_INTERVAL_MS = 1000
 const SGR_MOUSE_PRESS = /\x1b\[<\d+;\d+;\d+M/
 // A drag opens with its press under 1000 as under 1002, so button-event tracking reads past it (#32582): a motion report
 // (SGR Pb with bit 32 set, every such Pb in 0-255) or a release (final m), whichever comes first.
@@ -396,14 +401,22 @@ const noKeyReport = (key: string, other: string): Error =>
  * Clicks, presses plain a and reads up to that key. Undefined: the key did not arrive in time. A switch written
  * before this is read by then: the collector presses only after the terminal has answered a position question
  * (POSITION_UNANSWERED, #44175 A).
+ * `quietMs` is time the terminal needs on either side of the click before it sends the click at all, so the
+ * read's own limit starts at the key, not at the click.
  */
 async function clickThenKey(
   input: NonNullable<TermProbeSource["input"]>,
   read: NonNullable<TermProbeSource["readInput"]>,
   until = CLICK_THEN_KEY,
+  quietMs = 0,
 ): Promise<string | undefined> {
-  const bytes = await read(until, 1000, async () => {
+  const pause = async () => {
+    if (quietMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, quietMs))
+  }
+  const bytes = await read(until, 1000 + 2 * quietMs, async () => {
+    await pause()
     await input.injectClick(1)
+    await pause()
     await input.injectKey("a")
   })
   return bytes?.[0]
@@ -1544,7 +1557,7 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // End any earlier prompt before checking that ordinary mouse reporting is off.
     ctx.write(`${KITTY_CLICK_END}\x1b[${point.y};1H\x1b[2K`)
     // #44175 row 4: both reads end on a key. The collector clicks only once the terminal has read what we wrote.
-    const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
+    const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
     if (unmarked === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
@@ -1567,7 +1580,7 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // The marker spans the click cell on the click row and leaves the cursor at the prompt end.
     const pad = " ".repeat(Math.max(0, point.x - 2))
     ctx.write(`\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`)
-    const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY)
+    const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
     if (read === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),

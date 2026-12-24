@@ -1908,9 +1908,53 @@ function probeForeground(before: string): string {
  */
 const PALETTE_SAMPLE_INDEX = 240
 
-/** The digest of a region decision's first frame, or undefined when that decision recorded none. */
-function seedDigest(result: ProbeCallbackResult | null): string | undefined {
-  return (JSON.parse(result?.response ?? "null") as { seed?: string } | null)?.seed
+/** The two pictures of a region decision: its first frame, and the one after its edit. */
+function regionDigests(result: ProbeCallbackResult | null): { seed?: string; after?: string } {
+  return (JSON.parse(result?.response ?? "null") as { seed?: string; after?: string } | null) ?? {}
+}
+
+/**
+ * #44175 (@cto 54745d85): a colour reset decided by pictures of the same cells in one run. `before` is the sample
+ * ahead of the set, `set` the sample in the test colour, `after` the sample painted again behind the reset: a
+ * terminal that keeps the colour in cells it already drew would look unreset in old text. Back to `before` is
+ * Supported, exactly `set` is Unsupported, anything else decides nothing. The caller has proved the set visible and
+ * the made-up OSC inert, and passes only pictures its own controls accepted. Inside a multiplexer the terminal around
+ * it can be the one that took the colour: undecided here.
+ */
+function resetPictureResult(
+  ctx: Pick<TermProbeSource, "insideMultiplexer">,
+  resetCode: number,
+  pictures: { before?: string | undefined; set?: string | undefined; after?: string | undefined },
+  evidence: { response: string; screenshotRef: string | undefined; frames: ObservationFrame[] },
+): ProbeCallbackResult | null {
+  const { before, set, after } = pictures
+  if (ctx.insideMultiplexer || !before || !set || !after || before === set) return null
+  if (after !== before && after !== set) return null
+  const pass = after === before
+  const note = pass
+    ? `OSC ${resetCode} put the picture back to the one from before the colour was set`
+    : `OSC ${resetCode} left the set colour in place: the picture after it is exactly the one with the colour set`
+  return {
+    pass,
+    note,
+    response: evidence.response,
+    tests: [{ id: "reset", status: pass ? "supported" : "unsupported", assertionRefs: [0] }],
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: pass ? "positive" : "negative",
+        expected: `The picture after OSC ${resetCode} matches the one from before the colour was provably set`,
+        observed: evidence.response,
+      },
+    ],
+    observation: {
+      outcome: pass ? "supported" : "unsupported",
+      assertionType: "screenshot",
+      ...(evidence.screenshotRef !== undefined && { screenshotRef: evidence.screenshotRef }),
+      frames: evidence.frames,
+      note,
+    },
+  }
 }
 
 /** Original App colour rows: query silence is only the prerequisite, never the no-setup proof. */
@@ -1944,6 +1988,11 @@ async function colorSetupAppCapture(
   const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
   let control: ProbeCallbackResult | null = null
   let setupTried = false
+  // The first picture shows the starting colour only if this row's own exchange has not already set and reset it.
+  const startsUntouched = !textColourSet
+  // The setup capture ends with the reset, so this sample is painted behind it; one capture serves both readers.
+  let repainted: Promise<ProbeCallbackResult | null> | undefined
+  const paintAgain = () => (repainted ??= captureRegionCallbackResult(ctx, id, unknown, true))
   /**
    * #44175 (Alacritty on Windows, run 1262eb02): OSC 110 left the default text on this fixture's colour, and both
    * colour-stack rows after it painted in it. No reply shows that here, so the same default-text sample is painted
@@ -1952,9 +2001,9 @@ async function colorSetupAppCapture(
   const proveTextColourBack = async () => {
     let cause = "no picture shows default text from before the colour was set"
     try {
-      const before = setupTried ? seedDigest(control) : undefined
+      const before = setupTried ? regionDigests(control).seed : undefined
       if (before !== undefined) {
-        if (seedDigest(await captureRegionCallbackResult(ctx, id, unknown, true)) === before) return
+        if (regionDigests(await paintAgain()).seed === before) return
         cause = "the picture of default text differs from the one taken before the colour was set"
       }
     } catch (error) {
@@ -2007,7 +2056,27 @@ async function colorSetupAppCapture(
       setup?.observation?.outcome === "supported" ||
       (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
     if (!setterChanged) return setup ?? fallback
-    // This cut decides absent setup only; a changed setter is not a reset/stack verdict.
+    // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
+    // stability and made-up OSC controls. The colour-stack rows send no push or pop here, so for them a changed setter
+    // stays Open.
+    if (startsUntouched && id === `extensions.osc${resetCode}`) {
+      const again = await paintAgain()
+      const decided = resetPictureResult(
+        ctx,
+        resetCode,
+        {
+          before: regionDigests(control).seed,
+          set: regionDigests(setup).after,
+          after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
+        },
+        {
+          response: JSON.stringify({ initial: fallback.response, control, setup, again }),
+          screenshotRef: again?.observation?.screenshotRef,
+          frames: [control, setup, again].flatMap((result) => result?.observation?.frames ?? []),
+        },
+      )
+      if (decided) return decided
+    }
     return notTestedResult(
       `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,
       { initial: fallback.response, control, setup },
@@ -2119,6 +2188,17 @@ async function cursorColorSetupAppCapture(
       return notTestedResult("OSC 112 reset capture lacks registered crop rectangles", afterReset)
     }
     if (reset.second.regionDigest !== before) {
+      const kept = resetPictureResult(
+        ctx,
+        112,
+        { before, set: target.regionDigest, after: reset.second.regionDigest },
+        {
+          response: JSON.stringify(afterReset),
+          screenshotRef: target.frame.ref,
+          frames: [...frames, ...resetReads.map((entry) => entry.frame)],
+        },
+      )
+      if (kept) return kept
       return notTestedResult(
         "OSC 112 left the cursor colour changed: the frame after the reset still differs from the pre-colour frame",
         afterReset,
