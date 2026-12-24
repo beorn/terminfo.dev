@@ -24,6 +24,7 @@ import {
   SCREEN_TRUECOLOR_CONFIG,
   SET_TITLES_ON,
   TRUECOLOR_ON,
+  checkSupplement,
   supplementOf,
 } from "../docs/data/context-supplements.ts"
 import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
@@ -239,6 +240,13 @@ test("neither of Screen's profiles fills a result the default launch left open",
   expect(TRUECOLOR_ON.notesOnly).toEqual(TRUECOLOR_ON.featureIds)
   expect(ALTSCREEN_TRUECOLOR_ON.notesOnly).toEqual(ALTSCREEN_TRUECOLOR_ON.featureIds)
 }, 60_000)
+
+test("a profile that may replace an untestable default but not note beside a decided one is refused by name", () => {
+  expect(() => checkSupplement(SET_TITLES_ON)).not.toThrow()
+  expect(() => checkSupplement({ ...SET_TITLES_ON, notesDecided: undefined })).toThrow(
+    "Context supplement set-titles-on: replacesUntestable needs notesDecided",
+  )
+})
 
 test("tmux's set-titles profile is the one profile that replaces a default result that could not be tested", () => {
   // Every declared profile: the ones the collection runs, and the stored truecolor-only one.

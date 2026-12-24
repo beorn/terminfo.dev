@@ -93,9 +93,8 @@ export interface ContextSupplement {
   readonly onlyOn?: Readonly<Record<string, readonly string[]>>
   /**
    * May replace a default cell that reads Untestable (#32593, @cto 2026-11-12 (a)): the default config could not
-   * decide the row at all, and this one can. It needs notesDecided: without a note for the id, any decided cell, an
-   * Untestable one included, is passed over before this switch is looked at; and with the id in notesOnly the cell
-   * gets neither the fill nor the note. Without it an Untestable default is treated like any decided cell.
+   * decide the row at all, and this one can. With the id in notesOnly the cell gets neither the fill nor the note.
+   * Without it an Untestable default is treated like any decided cell.
    */
   readonly replacesUntestable?: true
   /**
@@ -263,6 +262,9 @@ export function checkSupplement(supplement: ContextSupplement): void {
         supplement.permissions === undefined ? "neither" : "both"
       }`,
     )
+  }
+  if (supplement.replacesUntestable && !supplement.notesDecided) {
+    throw new Error(`Context supplement ${supplement.name}: replacesUntestable needs notesDecided`)
   }
 }
 for (const supplement of new Set(
