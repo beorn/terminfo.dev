@@ -3140,11 +3140,16 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
   const scheme = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
   const seen = { ...state, scheme: scheme.raw }
   const response = JSON.stringify(seen)
-  if (scheme.reason === "sentinel") {
-    return {
-      ...fencedSilenceResult(response, note, "mode 2031 known, or an answer to CSI ? 996 n", response),
-      note,
-    }
+  // #44175 row 3, review (@dev/25, verdict-row3.txt): "sentinel" only says the device attributes answer came, not that
+  // nothing else did. Bytes beside it — an unreadable `CSI ? 997 ; 3 n`, a cut-off frame, a late `0 n` after the
+  // answer — are the terminal saying something, and the plan keeps such a row open. sentinelNegativeResult answers
+  // null for exactly those captures, and for a partial frame, so the mark comes from the capture and not the reason.
+  const silent = sentinelNegativeResult(scheme.raw, scheme.sentinel, "mode 2031 known, or an answer to CSI ? 996 n")
+  if (silent !== null) {
+    // The observation keeps this row's sentence (the card's words) while the assertion keeps the sentinel's own measured
+    // text, so a reader can see both what was decided and when the answer came.
+    const marked = silent.observation
+    return { ...silent, response, note, ...(marked === undefined ? {} : { observation: { ...marked, note } }) }
   }
   return notTestedResult(
     scheme.match

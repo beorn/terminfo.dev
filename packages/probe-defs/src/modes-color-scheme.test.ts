@@ -100,6 +100,23 @@ test("answer 0, then bytes the pattern could not read: no result, never a silenc
   expect(result.notTested).toMatchObject({ reason: "no-semantic-observable" })
 })
 
+test("answer 0 with bytes beside the device attributes answer: no result, because the terminal said something", async () => {
+  // The three captures @dev/25 measured against `reason === "sentinel"` (verdict-row3.txt): an unreadable answer, a
+  // cut-off frame, and a late answer 0 that arrived after the sentinel. All three are bytes, never a clean silence.
+  const shapes = [
+    ["an unreadable 997 answer before it", `\x1b[?997;3n${DA1}`],
+    ["a cut-off 997 frame before it", `\x1b[?997;${DA1}`],
+    ["answer 0 after it", `${DA1}\x1b[?997;0n`],
+  ] as const
+  for (const [why, raw] of shapes) {
+    const scheme: TerminalQueryOutcome = { match: null, reason: "sentinel", raw, rawBase64: "", sentinel: { atMs: 3, graceMs: 250 } }
+    const result = await run([decrpm(0)], scheme)
+    expect(isFencedSilence(result.observation), `${why}: a marked silence would grade the row Unsupported`).toBe(false)
+    expect(result.note, why).toBe("No usable answer to the color scheme question after mode 2031 came back not recognized")
+    expect(statusOf(result), why).toBe("probe-todo")
+  }
+})
+
 test("the branch is the answer 0 only: a reset mode that reads 1 after DECSET keeps today's open reading", async () => {
   const result = await run([decrpm(2), decrpm(1)], silent)
   expect(result.note, "the 996 question was never asked on this path").toContain("An unsolicited scheme-change report")
@@ -116,6 +133,7 @@ test.each([
   ["0 then 996 answered 1", [0], answered(1), "probe-todo"],
   ["0 then 996 answered 2", [0], answered(2), "probe-todo"],
   ["0 then unread bytes", [0], unread, "probe-todo"],
+  ["0 then bytes beside the sentinel", [0], { match: null, reason: "sentinel", raw: `${DA1}\x1b[?997;3n`, rawBase64: "", sentinel: { atMs: 3, graceMs: 250 } }, "probe-todo"],
   ["2 then 1 after DECSET", [2, 1], silent, "probe-todo"],
   ["4", [4], silent, "unsupported"],
 ] as const)("one status per kind of evidence: %s", async (_name, reply, scheme, status) => {
