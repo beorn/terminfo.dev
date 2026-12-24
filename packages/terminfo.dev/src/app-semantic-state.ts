@@ -1466,6 +1466,9 @@ const sgrPaintMatcher: OuterCommandMatcher = {
  */
 class NoForwardingControl extends Error {}
 
+/** The run names its outer terminal, and this reader is not made for that terminal or its version. */
+class NoOuterReader extends Error {}
+
 /**
  * One target line, then a forwarding control carrying the invocation's nonce that closes its window, as whole
  * record lines. The callback writes the target FIRST and the control second (@cto 33919 condition 3): a multiplexer
@@ -1814,7 +1817,10 @@ export function beginMuxSgrCommandRead(input: {
       env.TERMINFO_TARGET_ID !== "kitty" ||
       (env.TERMINFO_TARGET_VERSION !== "0.49.2" && env.TERMINFO_TARGET_VERSION !== "0.51.1")
     ) {
-      throw new Error("Outer command read requires this run's qualified Kitty 0.49.2 or 0.51.1")
+      const reason = "Outer command read requires this run's qualified Kitty 0.49.2 or 0.51.1"
+      // Where the run and its launch don't name the same terminal and version, the run itself is wrong: invalid.
+      const named = subject.outerTerminal && env.TERMINFO_TARGET_ID === subject.outerTerminal
+      throw named && env.TERMINFO_TARGET_VERSION ? new NoOuterReader(reason) : new Error(reason)
     }
     if (
       !proof ||
@@ -1922,6 +1928,7 @@ export function beginMuxSgrCommandRead(input: {
       reason: error instanceof Error ? error.message : String(error),
       titlesForwarded: muxForwardsTitle(input.subject.id, input.subject.config),
       noForwardingControl: error instanceof NoForwardingControl,
+      noReader: error instanceof NoOuterReader,
     }
   }
 }

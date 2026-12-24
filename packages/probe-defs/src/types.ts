@@ -1852,6 +1852,8 @@ export type OuterCommandRead =
       titlesForwarded?: boolean
       /** The record was read and carried no forwarding-control line; only a config that forwards no title explains it. */
       noForwardingControl?: boolean
+      /** The reader is not made for this run's outer terminal or its version, so nothing was read: not tested. */
+      noReader?: boolean
       detail?: object
     }
 

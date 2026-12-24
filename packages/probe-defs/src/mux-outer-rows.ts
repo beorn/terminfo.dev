@@ -234,6 +234,10 @@ export const MUX_OUTER_DECRQ_UNREADABLE =
 export const MUX_OUTER_NO_RECORD =
   "No usable command record from the outer terminal, so what the multiplexer sent was not read."
 
+/** The one unread record that says nothing against the run: the reader is not made for its outer terminal. */
+export const MUX_OUTER_NO_READER =
+  "This test can't read the command record of this run's outer terminal, so what the multiplexer sent was not read."
+
 /**
  * The declared untestable reason for a run whose mux config forwards no title (the empty default tmux config): no
  * forwarding control can appear, so the record can never decide these rows there (@cto 60c52bf0, 33919 condition 2).
@@ -266,6 +270,7 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
       tests: [{ id: "outer-command-record", status, reason }],
     })
     if (read.status !== "measured") {
+      if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
       if (read.titlesForwarded === false && read.noForwardingControl === true) {
         if (row.waitForPrintedControl) {
           return open("probe-todo", `This run lacks a printed control through the same tmux pane for ${row.label}.`)

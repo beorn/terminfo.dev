@@ -6,7 +6,13 @@ import { frameDigests } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
-import { MUX_OUTER_ROWS, muxTitleControlNonce, muxTitleControlWrite, withMuxOuterRows } from "./mux-outer-rows.ts"
+import {
+  MUX_OUTER_NO_READER,
+  MUX_OUTER_ROWS,
+  muxTitleControlNonce,
+  muxTitleControlWrite,
+  withMuxOuterRows,
+} from "./mux-outer-rows.ts"
 import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
 import type {
   CaptureRequest,
@@ -7449,6 +7455,7 @@ export function osc22MuxGrade(read: OuterCommandRead): ProbeCallbackResult {
     tests: [{ id: "outer-command-record", status, reason }],
   })
   if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
     if (read.titlesForwarded === false && read.noForwardingControl === true) {
       return declaredUntestableResult(OSC22_MUX_NO_CONTROL_DEFAULT, state)
     }
