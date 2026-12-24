@@ -46,6 +46,7 @@ import {
   basisScopeAdmits,
   basisScopeRefusal,
   POSITION_UNANSWERED,
+  POINTER_NOT_QUALIFIED,
 } from "@terminfo/probe-defs"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
@@ -2326,7 +2327,8 @@ async function runProbeBatchInRun(
         name === "FrameUnavailable" ||
         name === "CaptureHoldUnresolved" ||
         name === "SentinelFrameMoved" ||
-        rawMessage.includes(POSITION_UNANSWERED)
+        rawMessage.includes(POSITION_UNANSWERED) ||
+        rawMessage.includes(POINTER_NOT_QUALIFIED)
           ? undefined
           : captureAttempted
             ? attemptCaptureKind === "text-cells"
