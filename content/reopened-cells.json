@@ -746,39 +746,6 @@
       ]
     },
     {
-      "kind": "term",
-      "id": "xterm",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["2ca71652b194", "6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"]
-      },
-      "witnesses": [
-        {
-          "runId": "524cbe6f4f80add55354810f35fd57c7",
-          "assertionIndex": 46
-        },
-        {
-          "runId": "9905a004f5250013a413d73fb7e5011a",
-          "assertionIndex": 47
-        },
-        {
-          "runId": "3f767f8501c088b27a9dbb6ccdc04f42",
-          "assertionIndex": 48
-        },
-        {
-          "runId": "feffe463d1d130621d7aca79756f9d86",
-          "assertionIndex": 47
-        }
-      ]
-    },
-    {
       "kind": "mux",
       "id": "herdr",
       "os": "linux",

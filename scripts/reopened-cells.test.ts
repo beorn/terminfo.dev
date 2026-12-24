@@ -250,11 +250,11 @@ describe("loadReopenedCells", () => {
   // in every released-version run, so its one row carries a Supported grade: reopening withdraws a Supported grade
   // exactly as it withdraws an Unsupported one. Four more rows reopen the Supported 80/132-column grades of Kitty,
   // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
-  it("the committed file holds the 6 remaining multiplexer rows and 45 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  it("the committed file holds the 6 remaining multiplexer rows and 44 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(51)
+    expect(rows).toHaveLength(50)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -289,7 +289,6 @@ describe("loadReopenedCells", () => {
       "term/ghostty/linux/input.x10-mouse",
       "term/alacritty/linux/input.xtest-key",
       "term/kitty/linux/input.xtest-key",
-      "term/xterm/linux/extensions.osc776-cell-size",
       "mux/herdr/linux/extensions.osc776-cell-size",
       "mux/tmux/linux/extensions.osc776-cell-size",
       "mux/zellij/linux/extensions.osc776-cell-size",
@@ -342,7 +341,6 @@ describe("loadReopenedCells", () => {
       "ghostty/input.x10-mouse",
       "alacritty/input.xtest-key",
       "kitty/input.xtest-key",
-      "xterm/extensions.osc776-cell-size",
       "herdr/extensions.osc776-cell-size",
       "tmux/extensions.osc776-cell-size",
       "zellij/extensions.osc776-cell-size",
