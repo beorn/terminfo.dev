@@ -188,8 +188,15 @@ jobs:
           test -x "$HELPER_PATH" || { echo "macOS input helper was not built at $HELPER_PATH" >&2; exit 1; }
           printf 'TERMINFO_DARWIN_INPUT_HELPER=%s\n' "$HELPER_PATH" >> "$GITHUB_ENV"
           nice -n 10 /usr/bin/codesign --force --sign - --identifier dev.terminfo.owned-input-helper "$HELPER_PATH"
-          requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" | sed -n 's/^designated => //p')"
-          test -n "$requirement" || { echo "Accessibility grant: $HELPER_PATH has no designated requirement" >&2; exit 1; }
+          # @cpo/term, measured on codimac 2026-12-24: for an ad-hoc signature codesign prints the requirement as a
+          # comment "# designated => cdhash H<hex>", so the pattern has to allow the leading "#". A bundle with a
+          # real signature prints the line without it, which is why the two grants further down read as they do.
+          requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" 2>&1 | sed -n 's/^#* *designated => //p')"
+          if [ -z "$requirement" ]; then
+            echo "Accessibility grant: $HELPER_PATH has no designated requirement; codesign answered:" >&2
+            /usr/bin/codesign --display -r- "$HELPER_PATH" >&2 2>&1 || true
+            exit 1
+          fi
           printf '%s\n' "$requirement" | /usr/bin/csreq -r- -b "$RUNNER_TEMP/darwin-input-helper.csreq"
           csreq_hex="$(xxd -p "$RUNNER_TEMP/darwin-input-helper.csreq" | tr -d '\n')"
           now="$(date +%s)"
