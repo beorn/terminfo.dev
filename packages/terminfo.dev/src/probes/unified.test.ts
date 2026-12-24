@@ -33,6 +33,7 @@ import {
   type AppSemanticReading,
   type ProbeDefinition,
   POSITION_UNANSWERED,
+  POINTER_NOT_QUALIFIED,
 } from "@terminfo/probe-defs"
 import {
   replyFailure,
@@ -1842,6 +1843,71 @@ describe("the position question before a press", () => {
         },
       })
       expect(seen).toEqual(["question", "Prior", "question", "click", "a", "question", "move", "question", "drag"])
+    } finally {
+      definition.term = original
+    }
+  })
+})
+
+// @failure #44175 A: a press the collector refused is no reading, so it must not be graded as a
+// terminal failure — with a picture taken before it or with none at all. Removing the refusal
+// phrase from the collector's own error path must redden the first two cases; an error that is
+// not a refused press, after a picture, must stay the terminal's failure.
+// @level l1
+// @consumer App native batch -> owned input device -> a press that refuses after a capture.
+describe("a press the collector refused claims no pixels and fails no terminal", () => {
+  it.each([
+    ["with a picture taken before it", true, false],
+    ["with no picture at all", false, false],
+    ["after a picture, when the failure is not a refused press", true, true],
+  ] as const)("grades a press that refuses %s", async (_label, picture, otherError) => {
+    verifiedBatchFixture()
+    process.stdout.write = ((sequence: string | Uint8Array) => {
+      answerPosition(sequence)
+      return true
+    }) as typeof process.stdout.write
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    try {
+      definition.term = async (ctx) => {
+        if (picture) await ctx.capture!({ role: "target", label: "Frame taken before the press" })
+        await ctx.input!.injectClick(1)
+        return notTestedResult("A press that never reached the terminal", {})
+      }
+      const batch = await runProbeBatch({
+        ids: ["device.primary-da"],
+        ownedTerminal: geometryOwner(measured(24, 80)),
+        capture: async ({ role, label }) => ({
+          frame: { role, label, capturedAt: 1, ref: `sha256:${"a".repeat(64)}`, pixelsDigest: "unchanged-surface" },
+          trace: {},
+        }),
+        input: {
+          injectKey: async () => {},
+          injectClick: async () => {
+            throw new Error(
+              otherError
+                ? "the grid changed under the press"
+                : `macOS left refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`,
+            )
+          },
+        },
+      })
+      const row = batch.results.find((result) => result.featureId === "device.primary-da")
+      if (otherError) {
+        expect(batch.ungradedDiagnostics["device.primary-da"]).toBeUndefined()
+        expect(batch.observations).toMatchObject([
+          { featureId: "device.primary-da", outcome: "error", reason: "collector-error", assertionType: "screenshot" },
+        ])
+        expect(row?.status).toBe("probe-invalid")
+      } else {
+        expect(batch.ungradedDiagnostics["device.primary-da"]).toMatchObject({
+          kind: "collector-error",
+          message: expect.stringContaining(POINTER_NOT_QUALIFIED),
+        })
+        expect(batch.observations).toEqual([])
+        expect(row).toMatchObject({ status: "probe-todo", hostGap: "pointer-not-qualified" })
+        expect(row?.reason).toContain("pointer route not yet qualified")
+      }
     } finally {
       definition.term = original
     }
