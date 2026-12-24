@@ -2446,6 +2446,15 @@ async function wholeWindowOscAppCapture(
     const baseline = pair.second.pixelsDigest
     const baselineRef = pair.second.frame.ref
     const compare = kind === "flash" ? { against: baselineRef } : undefined
+    // #44175 11: VS Code needed 6bb918d3 to clear where the start picture was e0f2301e (run b77f37d5), so one
+    // capture after a clear read a window that was still fading and the row failed although the progress had been
+    // seen. A clear is read until the exact start picture comes back, five pictures at most; the start of the test
+    // already allows such extra pictures for the same reason.
+    const backToStart = async (label: string) => {
+      let shot = await shoot(label)
+      for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
+      return shot
+    }
     ctx.write("\x1b[2;2HX")
     const painted = await shoot("plain paint sensitivity")
     ctx.write("\x1b[2;2H \x1b[H")
@@ -2537,7 +2546,7 @@ async function wholeWindowOscAppCapture(
       }
     }
     ctx.write(clear)
-    const cleared = await shoot("effect cleared")
+    const cleared = await backToStart("effect cleared")
     if (
       kind === "progress" &&
       ctx.mux === undefined &&
@@ -2561,7 +2570,7 @@ async function wholeWindowOscAppCapture(
           () => shoot(`${phase} second`, "target"),
         )
         ctx.write(clear)
-        const restored = await shoot(`${phase} cleared`)
+        const restored = await backToStart(`${phase} cleared`)
         if (sample.refusal) {
           return notTestedResult(`${id}: ${phase} captures were not byte-stable`, state())
         }
