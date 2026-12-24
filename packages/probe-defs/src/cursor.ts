@@ -544,8 +544,14 @@ export const cursorProbes: ProbeDefinition[] = [
           }
         }
         try {
-          const focusRefusal = await focusWithPlainKeyReadback(ctx)
-          if (focusRefusal) return appendNote(focusRefusal, reply)
+          // Only a No needs this proof: the cursor of an inactive window can look the same in every shape. A press
+          // that throws is a window without the keyboard, not the end of the run: the pictures can still say Yes.
+          let focusRefusal: ProbeCallbackResult | null
+          try {
+            focusRefusal = await focusWithPlainKeyReadback(ctx)
+          } catch (cause) {
+            focusRefusal = notTestedResult(`the key press was refused: ${String(cause)}`, {})
+          }
           const measured = ctx.captureGeometry ?? (await queryPixelGeometry(ctx))
           if ("missing" in measured) {
             return replyFailure(`Cursor shape cannot locate its pixels: ${measured.missing}; ${reply}`)
@@ -575,12 +581,14 @@ export const cursorProbes: ProbeDefinition[] = [
           const bar = await capture("Steady bar cursor", "target")
           ctx.write("\x1b[4 q")
           const underline = await capture("Steady underline cursor")
+          ctx.write("\x1b[6 q")
+          const barAgain = await capture("Steady bar cursor again")
           // An even number: Kitty blinks for every odd style, made-up ones too, and the picture can miss the cursor then.
           ctx.write("\x1b[2 q\x1b[98 q")
           const madeUp = await capture("Made-up cursor style 98 on steady block")
           ctx.write("\x1b[2 q\x1b[?25l")
           const hidden = await capture("Hidden steady block cursor")
-          const frames = [block, bar, underline, madeUp, hidden].map((reading) => reading.frame)
+          const frames = [block, bar, underline, barAgain, madeUp, hidden].map((reading) => reading.frame)
           const response = JSON.stringify({
             style,
             cursorCell,
@@ -590,8 +598,10 @@ export const cursorProbes: ProbeDefinition[] = [
             block,
             bar,
             underline,
+            barAgain,
             madeUp,
             hidden,
+            focusRefusal: focusRefusal?.note ?? null,
           })
           const cropRefusal = cropPositionRefusal({
             id: "cursor.shape",
@@ -605,24 +615,34 @@ export const cursorProbes: ProbeDefinition[] = [
             screenshotRef: bar.frame.ref,
           })
           if (cropRefusal) return appendNote(cropRefusal, reply)
+          const same = (a: typeof block, b: typeof block) => a.regionDigest === b.regionDigest
+          // The hidden cursor is the control every shape is read against: a picture that looks like it shows nothing.
+          const unseen = same(hidden, block) || same(hidden, bar) || same(hidden, underline)
+          const sameShape = same(bar, block) || same(bar, underline)
           const status =
-            madeUp.regionDigest !== block.regionDigest
+            !same(madeUp, block)
               ? "probe-invalid"
-              : hidden.regionDigest === block.regionDigest
+              : unseen || !same(bar, barAgain) || (sameShape && focusRefusal !== null)
                 ? "probe-todo"
-                : bar.regionDigest === block.regionDigest || bar.regionDigest === underline.regionDigest
+                : sameShape
                   ? "unsupported"
                   : "supported"
           const pixelNote =
             status === "probe-invalid"
               ? "Made-up cursor style 98 changed the steady block; the probe controls are invalid"
               : status === "probe-todo"
-                ? "Cursor capture is blind or reads the wrong cell: hidden and steady block pixels are equal"
-                : bar.regionDigest === block.regionDigest
-                  ? "Steady bar request drew no bar: its cursor-cell pixels equal the steady block"
-                  : bar.regionDigest === underline.regionDigest
-                    ? "Steady bar request was drawn as underline"
-                    : "Observed steady bar pixels distinct from steady block and underline with passing same-run controls"
+                ? same(hidden, block)
+                  ? "Cursor capture is blind or reads the wrong cell: hidden and steady block pixels are equal"
+                  : unseen
+                    ? "One picture shows no cursor, so the shapes can't be compared"
+                    : !same(bar, barAgain)
+                      ? "Two pictures of the bar differ, so something else changed the cursor cell"
+                      : "The bar looks like the block or the underline, and nothing shows that the window had the keyboard"
+                : status === "unsupported"
+                  ? same(bar, block)
+                    ? "Steady bar request drew no bar: its cursor-cell pixels equal the steady block"
+                    : "Steady bar request was drawn as underline"
+                  : "Observed steady bar pixels distinct from steady block and underline, and the same in both bar pictures, with passing same-run controls"
           const note = `${pixelNote}; ${reply}`
           const conclusive = status === "supported" || status === "unsupported"
           return {
