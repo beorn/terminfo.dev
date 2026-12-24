@@ -44,13 +44,15 @@ const OUTER_DEPENDENT_ROWS: ReadonlySet<string> = new Set([
  * through, so a negative there cannot be attributed to it while its outer terminal shows the same absence. Where the
  * outer terminal's own bare run reads Unsupported on the same row, the input cell records To do naming that terminal,
  * its version and its run: measured only inside it, which itself reads no for this feature. The measured "no" stays
- * beside it. A row the outer terminal supports keeps the multiplexer's own reading, and a row outside the input family
- * is never demoted: tmux really does not implement DECDC, and that absence is the mux's own (#33300 a8326778).
+ * beside it. A row the outer terminal supports keeps the multiplexer's own reading.
  *
  * The three Sixel rows (OUTER_DEPENDENT_ROWS) are demoted the same way, for the same reason: a multiplexer passes the
  * picture on for the outer terminal to draw and fits its own answers to that terminal (Zellij's DA1 is 62;52 inside
  * Kitty and 62;4;52 inside WezTerm), so inside a terminal without Sixel its "no" is that terminal's. The same version
  * measured inside a terminal that has Sixel then decides the row through the join (app-cells.ts joinContextCells).
+ *
+ * Any other row is never demoted: tmux really does not implement DECDC, and that absence is the mux's own (#33300
+ * a8326778).
  */
 export function demoteMuxInputRows(input: {
   context: string

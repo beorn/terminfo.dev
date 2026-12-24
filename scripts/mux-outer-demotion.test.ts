@@ -80,7 +80,7 @@ function cellsOf(run: LoadedRun): Record<string, SelectedContextCell> {
   )
 }
 
-test("the placed tmux run's five input rows read To do beside outer Kitty, measured status and outer run kept", () => {
+test("the placed tmux run's five input rows and its Sixel geometry result read To do beside outer Kitty, measured status and outer run kept", () => {
   const tmux = placedRun(TMUX_RUN)
   const outer = placedRun(KITTY_UNSUPPORTED_RUN)
   expect(tmux.subject.outerTerminal).toBe("kitty")
@@ -101,7 +101,7 @@ test("the placed tmux run's five input rows read To do beside outer Kitty, measu
       `To do (no setup): ${tmux.results!.find((r) => r.featureId === id)!.reason ? `${tmux.results!.find((r) => r.featureId === id)!.reason}; ` : ""}measured only inside kitty 0.49.2 (run ${outer.runId}), which itself reads Unsupported on this feature`,
     )
   }
-  // Every other cell keeps the status it was composed with, including Unsupported rows outside the five.
+  // Every other cell keeps the status it was composed with, including Unsupported rows outside these six.
   for (const [id, cell] of Object.entries(cells)) {
     if (!TMUX_DEMOTED.includes(id)) expect(cell.featureResult?.status).toBe(before[id])
   }
