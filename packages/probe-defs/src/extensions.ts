@@ -1918,7 +1918,8 @@ function regionDigests(result: ProbeCallbackResult | null): { seed?: string; aft
  * ahead of the set, `set` the sample in the test colour, `after` the sample painted again behind the reset: a
  * terminal that keeps the colour in cells it already drew would look unreset in old text. Back to `before` is
  * Supported, exactly `set` is Unsupported, anything else decides nothing. The caller has proved the set visible and
- * the made-up OSC inert. Inside a multiplexer the terminal around it can be the one that took the colour: undecided.
+ * the made-up OSC inert, and passes only pictures its own controls accepted. Inside a multiplexer the terminal around
+ * it can be the one that took the colour: undecided here.
  */
 function resetPictureResult(
   ctx: Pick<TermProbeSource, "insideMultiplexer">,
@@ -1987,6 +1988,8 @@ async function colorSetupAppCapture(
   const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
   let control: ProbeCallbackResult | null = null
   let setupTried = false
+  // The first picture shows the starting colour only if this row's own exchange has not already set and reset it.
+  const startsUntouched = !textColourSet
   // The setup capture ends with the reset, so this sample is painted behind it; one capture serves both readers.
   let repainted: Promise<ProbeCallbackResult | null> | undefined
   const paintAgain = () => (repainted ??= captureRegionCallbackResult(ctx, id, unknown, true))
@@ -2053,18 +2056,18 @@ async function colorSetupAppCapture(
       setup?.observation?.outcome === "supported" ||
       (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
     if (!setterChanged) return setup ?? fallback
-    // The reset rows decide from the sample painted again behind their reset. The colour-stack rows send no push or
-    // pop here, so for them a changed setter stays Open.
-    if (id === `extensions.osc${resetCode}`) {
+    // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
+    // stability and made-up OSC controls. The colour-stack rows send no push or pop here, so for them a changed setter
+    // stays Open.
+    if (startsUntouched && id === `extensions.osc${resetCode}`) {
       const again = await paintAgain()
-      const painted = regionDigests(again)
       const decided = resetPictureResult(
         ctx,
         resetCode,
         {
           before: regionDigests(control).seed,
           set: regionDigests(setup).after,
-          after: painted.seed === painted.after ? painted.seed : undefined,
+          after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
         },
         {
           response: JSON.stringify({ initial: fallback.response, control, setup, again }),

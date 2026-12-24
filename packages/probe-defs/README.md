@@ -135,7 +135,8 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
 - A colour reset (OSC 104, 110, 112) can be decided by pictures of the same cells in one run: before
   the set, after it, and of a sample painted again behind the reset. Like the first is Supported,
   exactly the second is Unsupported, anything else is no result (`resetPictureResult`). The set must
-  show and the made-up OSC must not; inside a multiplexer the pictures decide nothing.
+  show and the made-up OSC must not, and the row must not have set the colour before its first picture.
+  Inside a multiplexer these pictures give no result, except OSC 112's Supported from the cursor cell.
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or

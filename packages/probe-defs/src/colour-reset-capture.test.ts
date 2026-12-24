@@ -108,13 +108,17 @@ function source(
   return ctx
 }
 
-test("#44175: a query answered elsewhere: painted cells that took the colour and came back are Supported", async () => {
+test("#44175: a query answered elsewhere with painted cells that took is to do, never Untestable", async () => {
   const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error(`${RESET_ROW} has no term arm`)
   const model = paintedTerminal(true)
   const result = await read(source(model, "pixels"))
-  // The painted witness decided: the set took and the sample painted behind the reset is the first one again.
-  expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
+  // The painted witness decided: the set took, so the row is to do, never Untestable (no setup).
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested).toEqual({
+    reason: "no-semantic-observable",
+    noObservable: expect.stringContaining("Open: OSC 10 colour setup was not proved absent"),
+  })
   // The verdict came from the painted region and its paint witness, not from the query.
   const regions = model.requests.map((request) => request.cells).filter((cells) => cells !== undefined)
   expect(regions).toContainEqual({ top: 3, left: 2, bottom: 3, right: 3 })
@@ -143,12 +147,16 @@ test("a text-only arm keeps the set unproved and stays To do", async () => {
   expect(model.requests).toEqual([])
 })
 
-test("#44175: a set that paints a third colour is a set, never probe-invalid (Zellij 0.46.0 OSC 104)", async () => {
+test("#44175: a set that paints a third colour is to do, never probe-invalid (Zellij 0.46.0 OSC 104)", async () => {
   const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
   if (!read) throw new Error(`${RESET_ROW} has no term arm`)
   const result = await read(source(paintedTerminal("other-colour"), "pixels"))
-  // after != seed: the set changed the painted sample, so setup is not absent and the reset can be judged.
-  expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
+  // after != seed: the set changed the painted sample, so setup is not absent; it is to do, not a failed run.
+  expect(result.tests?.some((t) => t.status === "probe-invalid") ?? false).toBe(false)
+  expect(result.notTested).toEqual({
+    reason: "no-semantic-observable",
+    noObservable: expect.stringContaining("Open: OSC 10 colour setup was not proved absent"),
+  })
 })
 
 test("a third colour after OSC 110 gives no result in a query-only library", async () => {
@@ -277,6 +285,7 @@ async function runTextRow(
   model: ReturnType<typeof silentTextConsole>,
   answer = "",
   insideMultiplexer = false,
+  rectangle?: () => { x: number; y: number; width: number; height: number },
 ) {
   const read = ALL_PROBES.find((entry) => entry.id === id)?.term
   if (!read) throw new Error(`${id} has no term arm`)
@@ -285,6 +294,10 @@ async function runTextRow(
     source(model, "pixels", () => answer),
     { insideMultiplexer },
   )
+  if (rectangle) {
+    const capture = ctx.capture!
+    ctx.capture = async (request) => ({ ...(await capture(request)), regionRectangle: rectangle() })
+  }
   const answering = ctx.queryWithSentinelOutcome
   ctx.queryWithSentinelOutcome = async (...args) => {
     const outcome = await answering(...args)
@@ -359,6 +372,33 @@ test("#44175: a made-up OSC that moves the sample painted after the reset decide
   })
   expect(result.tests).toBeUndefined()
   expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+// @dev/19 de1d2994: the row's own exchange resets before the first picture, so a reset to a wrong colour looks restored.
+test("#44175: with an answer from elsewhere, a reset that always lands on a third colour is no result", async () => {
+  const model = silentTextConsole(false)
+  const write = (text: string) => model.write(text.replaceAll("\x1b]110\x07", "\x1b]10;rgb:99/99/99\x07"))
+  const { result } = await runTextRow(RESET_ROW, { ...model, write }, `\x1b]10;${START}\x07`)
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+test("#44175: a sample painted after the reset but read from another screen position decides nothing", async () => {
+  const model = silentTextConsole(false)
+  const madeUp = () => model.writes.filter((text) => text.includes("\x1b]7110;")).length
+  let reads = 0
+  const rectangle = () => ({ x: 16, y: 40 + (madeUp() > 1 ? reads++ : 0), width: 16, height: 20 })
+  const { result } = await runTextRow(RESET_ROW, model, "", false, rectangle)
+  expect(reads).toBeGreaterThan(1)
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+  const still = await runTextRow(RESET_ROW, silentTextConsole(false), "", false, () => ({
+    x: 16,
+    y: 40,
+    width: 16,
+    height: 20,
+  }))
+  expect(still.result.tests).toEqual([expect.objectContaining({ status: "unsupported" })])
 })
 
 test("#44175: an answer from elsewhere hides a set that landed before the first picture", async () => {
