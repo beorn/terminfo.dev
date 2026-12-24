@@ -1404,6 +1404,23 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "unicode.tab-stops": { expected: "B lands on the tab stop we set", yes: "B landed on the tab stop." },
 }
 
+/**
+ * The words of a test's older form. A stored result without the newer measurement keeps them, because the newer
+ * sentence would claim what that run never measured (#44175, @dev/36 5788d084).
+ */
+export const OLDER_SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
+  "modes.alt-scroll-1007": {
+    expected: "The mouse wheel sends an arrow key",
+    yes: "The wheel sent an arrow key.",
+    no: "The mouse wheel doesn’t send an arrow key",
+  },
+  "scrollback.alt-screen": {
+    expected: "The old screen comes back",
+    yes: "Both screens kept their own text.",
+    no: "The old screen doesn’t come back",
+  },
+}
+
 /** One stored field a fact row needs; `path` names a key the card's stored read exposes. */
 export interface FactCondition {
   readonly path: string
@@ -1436,6 +1453,11 @@ export interface FactRow {
 
 /** The stored-fact rules, in the order a card reads them. */
 export const FACT_ROWS: readonly FactRow[] = [
+  {
+    id: "read-no-history",
+    facts: [{ path: "read", equals: "no-history" }],
+    sentence: "{who} keeps no history",
+  },
   {
     id: "read-no-tab-stop",
     facts: [{ path: "read", equals: "no-tab-stop" }],

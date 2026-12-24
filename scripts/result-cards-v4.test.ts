@@ -38,7 +38,7 @@ import { formatControlBytes, readCellTrace } from "../docs/data/evidence-reader.
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
 import { loadFeatures } from "@terminfo/catalog"
-import { ASSERTION_TYPES } from "@terminfo/probe-defs"
+import { ALL_PROBES, ASSERTION_TYPES } from "@terminfo/probe-defs"
 import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import {
@@ -1900,12 +1900,100 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(card.closing).toBe("The terminal doesn’t answer.")
     })
 
-    it("app: the wheel's arrow keys are named with the mode that makes them", () => {
-      const { card } = cardFor(APP, "modes.alt-scroll-1007")
-      expect(card.expected?.words).toBe("The mouse wheel sends arrow keys only while mode 1007 is on")
+    it("app: an older wheel run, which never tried the wheel with the mode off, keeps the older sentence", () => {
+      const { cell, card } = cardFor(APP, "modes.alt-scroll-1007")
+      expect(cell.events?.filter((event) => event.kind === "query")).toHaveLength(2)
+      expect(card.expected?.words).toBe("The mouse wheel sends an arrow key")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ESC O A")
-      expect(card.closing).toBe("The wheel sent arrow keys only while mode 1007 was on.")
+      expect(card.closing).toBe("The wheel sent an arrow key.")
+    })
+
+    it("app: only an answer read after mode 1007 went off again names the wheel with the mode (#44175)", () => {
+      const cell = cardFor(APP, "modes.alt-scroll-1007").cell
+      const wrote = (sequence: string) => ({ kind: "write", sequence })
+      const answered = (reply: string) => ({ kind: "query", sequence: "", reason: "reply", match: [reply] })
+      const three = [
+        wrote("\x1b[?1049h\x1b[?1007l"),
+        answered("\x1b[<64;45;15Ma"),
+        answered("a"),
+        wrote("\x1b[?1007h"),
+        answered("\x1bOAa"),
+        wrote("\x1b[?1007l"),
+      ]
+      const said = (events: typeof three, status: "supported" | "unsupported" = "supported") =>
+        buildCardModel({
+          status,
+          featureId: "modes.alt-scroll-1007",
+          featureName: "Alternate scroll",
+          subjectKind: "term",
+          assertionType: "input_bytes",
+          exchange: { ...cell, events },
+        }).closing
+      expect(said([...three, answered("a")])).toBe("The wheel sent arrow keys only while mode 1007 was on.")
+      expect(said([...three, answered("\x1bOAa")], "unsupported")).toBe(
+        "Mode 1007 doesn’t change what the wheel sends.",
+      )
+      expect(said(three)).toBe("The wheel sent an arrow key.")
+    })
+
+    it("the alternate screen's history is named only by a run that read the history (#44175)", () => {
+      const older = cardFor(APP, "scrollback.alt-screen")
+      expect(older.cell.assertions?.[0]?.expected).toContain("equals the same-run expected frame")
+      expect(older.card.closing).toBe("Both screens kept their own text.")
+      const screen = cardFor(
+        "probes-mux/screen-5.0.3-linux-d8d79b06152b6ae1c0f24d620d21c187.json",
+        "scrollback.alt-screen",
+        "mux",
+      )
+      expect(screen.cell.status).toBe("unsupported")
+      expect(screen.card.closing).toBe("The old screen doesn’t come back.")
+
+      const newer = (status: "supported" | "unsupported", assertions: readonly { expected: string }[]) =>
+        buildCardModel({
+          status,
+          featureId: "scrollback.alt-screen",
+          featureName: "Alternate screen",
+          subjectKind: "term",
+          assertionType: "screenshot",
+          exchange: { assertions: assertions as never },
+        })
+      const kitty = JSON.parse(
+        readFileSync(join(contentDir, "probes-apps/kitty-0.51.1-linux-9b85b93a6a282eafc5a3ec0ea42f0b3a.json"), "utf8"),
+      ) as { assertions: { featureId: string; expected: string; observed: string }[] }
+      const stored = kitty.assertions.filter((assertion) => assertion.featureId === "scrollback.alt-screen")
+      expect(stored[0]?.observed).toContain('"k1":44')
+      const counted = newer("supported", stored)
+      expect(counted.closing).toBe("The history kept only the main screen’s lines.")
+
+      // The picture route's own rule text, pinned beside its test in scrollback-alt-screen-held.test.ts.
+      const pictures = newer("unsupported", [
+        { expected: "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's" },
+      ])
+      expect(pictures.closing).toBe("The second screen’s lines end up in the history.")
+    })
+
+    it("a library that keeps no history says so, from the test's own result (#44175)", async () => {
+      const probe = ALL_PROBES.find((entry) => entry.id === "scrollback.alt-screen")
+      const result = await probe!.lib!({
+        cols: 80,
+        feed: () => {},
+        getScrollback: () => ({ totalLines: 24, screenLines: 24 }),
+        capabilities: {
+          hostHistory: { available: false, reason: "a DEC terminal keeps no lines that scroll off the top" },
+        },
+      } as never)
+      expect(result.observation?.outcome).toBe("unsupported")
+      const card = buildCardModel({
+        status: "unsupported",
+        featureId: "scrollback.alt-screen",
+        featureName: "Alternate screen",
+        subjectKind: "lib",
+        assertionType: "buffer_state",
+        exchange: { assertions: result.assertions as never },
+        parserState: JSON.parse(result.response!),
+      })
+      expect(card.closing).toBe("The library keeps no history.")
     })
 
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {

@@ -212,6 +212,10 @@ test("a separate history is Supported, and the references painted are the 6 main
 test("a history that also holds the second screen's lines is Unsupported, as Kitty and Alacritty would read", async () => {
   const { result } = await run("merged")
   expect(result.observation?.outcome).toBe("unsupported")
+  // The card tells this test from the older one by its rule (fromOlderTest in card-explain.ts).
+  expect(result.assertions?.[0]?.expected).toBe(
+    "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's",
+  )
   const { cited, missing } = citations(result)
   expect(cited.length).toBeGreaterThan(0)
   expect(missing).toEqual([])

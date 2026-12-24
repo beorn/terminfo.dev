@@ -32,6 +32,7 @@ import {
   FACT_ROWS,
   HARNESS_LABELS,
   KIND_ROWS,
+  OLDER_SENTENCE_ROWS,
   SENTENCE_ROWS as TEST_SENTENCES,
   UNANSWERED_ROWS,
 } from "../../data/card-sentences.ts"
@@ -3751,7 +3752,9 @@ function storedRead(featureId: string, parserState: unknown): string | undefined
     stream?: unknown
     setMode?: unknown
     resetMode?: unknown
+    hostHistory?: { available?: unknown }
   }
+  if (featureId === "scrollback.alt-screen") return state.hostHistory?.available === false ? "no-history" : undefined
   if (featureId === "text.tbc")
     return !Array.isArray(state.after) && (state.after as { col?: unknown } | undefined)?.col === 1
       ? "no-tab-stop"
@@ -3764,6 +3767,24 @@ function storedRead(featureId: string, parserState: unknown): string | undefined
   const row = (state.after as readonly (readonly unknown[])[])[0] ?? []
   if (row[1] !== "é") return undefined
   return row[2] === "世" ? "wide-in-one-column" : "only-e-acute"
+}
+
+/** The rules the history tests of the alternate screen grade; the older test's rule compared the main screen's text. */
+const ALT_SCREEN_HISTORY_RULE = /^ESC \[ \? 1049 .*scrollback/
+
+/**
+ * Whether a stored result comes from the older form of its test, whose sentences are in OLDER_SENTENCE_ROWS. The
+ * wheel test counts as the newer one only with an answer read after mode 1007 went on and off again.
+ */
+function fromOlderTest(input: BuildCardInput): boolean {
+  if (input.featureId === "scrollback.alt-screen")
+    return !input.exchange?.assertions?.some((assertion) => ALT_SCREEN_HISTORY_RULE.test(assertion.expected))
+  if (input.featureId !== "modes.alt-scroll-1007" || input.subjectKind === "lib") return false
+  const events = input.exchange?.events ?? []
+  const wrote = (event: TraceEvent, bytes: string) => event.kind === "write" && event.sequence?.includes(bytes) === true
+  const on = events.findIndex((event) => wrote(event, "\x1b[?1007h"))
+  const offAgain = events.findIndex((event, index) => index > on && wrote(event, "\x1b[?1007l"))
+  return on < 0 || offAgain < 0 || !events.slice(offAgain).some((event) => event.kind === "query" && event.match)
 }
 
 function factHolds(facts: Readonly<Record<string, string | boolean | undefined>>, row: FactRow): boolean {
@@ -4075,9 +4096,10 @@ function applyTestSentences(
   shortSubjectName: string | undefined,
   declaredSequence: string | undefined,
   read?: string,
+  older = false,
 ): CardModel {
   const side = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
-  const table = TEST_SENTENCES[featureId]
+  const table = (older ? OLDER_SENTENCE_ROWS : TEST_SENTENCES)[featureId]
   const entry = table && "sides" in table ? (table.sides[side] ?? table.sides.app) : table
   if (!model.measured || !model.verdict) return model
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
@@ -4171,7 +4193,7 @@ function applyTestSentences(
   const otherCode =
     featureId === "modes.application-keypad" && sentCode === "+"
       ? "The + key still sends a plain +"
-      : featureId === "modes.alt-scroll-1007" && sentCode === "ESC O A"
+      : older && featureId === "modes.alt-scroll-1007" && sentCode === "ESC O A"
         ? "The mouse wheel sends the arrow key in its other form"
         : undefined
   const rowPrefers = fact?.preferTestSentence === true && entry?.no !== undefined
@@ -6074,7 +6096,9 @@ const OSC99_OTHER_FORM_SENTENCE =
 
 function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
   if (input.featureId !== "extensions.osc99-kitty-notify" || card.verdict?.tone !== "ok") return card
-  const replied = recordedQueries(input.exchange).some((query) => query.match?.[0] !== undefined && OSC99_OTHER_FORM.test(query.match[0]))
+  const replied = recordedQueries(input.exchange).some(
+    (query) => query.match?.[0] !== undefined && OSC99_OTHER_FORM.test(query.match[0]),
+  )
   return replied ? { ...card, closing: `${card.closing.replace(/\.+$/, "")}. ${OSC99_OTHER_FORM_SENTENCE}` } : card
 }
 
@@ -6094,6 +6118,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.shortSubjectName,
       input.declaredSequence,
       input.captures?.textInvisible ? "text-invisible" : storedRead(input.featureId, input.parserState),
+      fromOlderTest(input),
     ),
     input.featureId,
   )
