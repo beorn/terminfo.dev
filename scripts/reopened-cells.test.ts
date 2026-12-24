@@ -1,11 +1,12 @@
 /**
  * @failure A ruling-withdrawn grade stays published, a reopen follows a run id instead of its cell, a stale or
- *   unmatched row silently does nothing, or the page shows a bare probe-todo with no reason.
+ *   unmatched row silently does nothing, or the page shows a bare probe-todo with no reason. Dec 24: the row for
+ *   Zellij's cell size was deleted when 0.46.1 was measured, and 0.46.0 published its withdrawn answer again.
  * @level l2
  * @consumer projectResults and publicResults, the one selection every site page, census and script reads (33164).
  * @testonly none
  */
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -16,6 +17,9 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import { cellLabel, loadReopenedCells, publicReopenedReason, type ReopenedCell } from "../docs/data/reopened-cells.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
+import { cellEntryHashes, suiteEntryHashes } from "../docs/data/legacy-entry-hashes.ts"
+import { CONTENT_DIR, readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { readSuiteManifestFile } from "../packages/admin/suite-manifest.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 
 const VERSION = "extensions.osc702-version"
@@ -198,6 +202,73 @@ describe("reopened cells (33164)", () => {
   })
 })
 
+// Three placed Zellij runs in Kitty: two of 0.46.0 asked for the cell size in a form that sets it, 0.46.1 asked properly.
+describe("a row withdraws only answers to the question it names (#44175)", () => {
+  const CELL_SIZE = "extensions.osc776-cell-size"
+  const OLD_RUNS = ["7c2f430ae8edaa4e5f0300eaa730f27c", "c06a0d82f15358abe677f2e3a5f1a233"]
+  const NEW_RUN = "584e70581492cf02c2cfbce8e1aa8d24"
+  const catalog = Object.keys(JSON.parse(readFileSync(join(CONTENT_DIR, "features.json"), "utf8")) as object)
+  // These three files only: the whole corpus takes minutes to parse.
+  const placed = [`0.46.0-linux-${OLD_RUNS[0]}`, `0.46.0-linux-${OLD_RUNS[1]}`, `0.46.1-linux-${NEW_RUN}`].map(
+    (name) => {
+      const path = join(CONTENT_DIR, "probes-mux", `zellij-${name}.json`)
+      const stored = readStoredRunText(path, CONTENT_DIR)
+      const { probeHash } = JSON.parse(stored) as { probeHash: string }
+      const manifest = readSuiteManifestFile(join(CONTENT_DIR, "suites", `${probeHash}.json`), probeHash)
+      return parseRun(path, stored, catalog, new Map([[probeHash, manifest]]))
+    },
+  )
+  const byId = (id: string) => placed.find((stored) => stored.runId === id)!
+  const hashes = cellEntryHashes(suiteEntryHashes(CONTENT_DIR), new Map())
+  const row = (): ReopenedCell => ({
+    ...blinkRow(OLD_RUNS.map((id) => byId(id).suiteId)),
+    kind: "mux",
+    id: "zellij",
+    featureId: CELL_SIZE,
+    witnesses: OLD_RUNS.map((id) => ({
+      runId: byId(id).runId,
+      assertionIndex: byId(id).assertions.findIndex((assertion) => assertion.featureId === CELL_SIZE),
+    })),
+  })
+  const grades = (runs: typeof placed, rows: ReopenedCell[], entryHashes: typeof hashes | undefined) =>
+    Object.fromEntries(
+      Object.values(
+        projectResults(runs, catalog, { currentProbeHash: byId(NEW_RUN).probeHash!, reopened: rows, entryHashes }, [])
+          .contexts,
+      ).map(({ cells }) => [cells[CELL_SIZE]!.run.subject.version, cells[CELL_SIZE]!.featureResult!.status]),
+    )
+  const fence = /Reopened cell mux:zellij\/linux\/extensions\.osc776-cell-size .* by run 584e7058.*delete the row/
+
+  it("keeps Zellij 0.46.0's withdrawn answer withdrawn, and lets 0.46.1's answer to the new question stand", () => {
+    expect(grades(placed, [], hashes)).toEqual({ "0.46.0": "unsupported", "0.46.1": "unsupported" })
+    expect(grades(placed, [row()], hashes)).toEqual({ "0.46.0": "probe-todo", "0.46.1": "unsupported" })
+  })
+
+  it("still refuses when the question is the same as in a listed suite, or a hash is missing on either side", () => {
+    const old = hashes(byId(OLD_RUNS[1]!).suiteId, "")!
+    expect(() => grades(placed, [row()], () => old)).toThrow(fence)
+    expect(() => grades(placed, [row()], undefined)).toThrow(fence)
+    for (const id of [NEW_RUN, OLD_RUNS[0]!]) {
+      const { suiteId } = byId(id)
+      expect(() =>
+        grades(placed, [row()], (suite, run) => (suite === suiteId ? undefined : hashes(suite, run))),
+      ).toThrow(fence)
+    }
+  })
+
+  it("still refuses a row that withdraws nothing any more", () => {
+    const witnesses = [
+      {
+        runId: byId(NEW_RUN).runId,
+        assertionIndex: byId(NEW_RUN).assertions.findIndex((a) => a.featureId === CELL_SIZE),
+      },
+    ]
+    expect(() => grades([byId(NEW_RUN)], [{ ...row(), witnesses }], hashes)).toThrow(
+      /1 reopened row\(s\) match no context cell graded as withdrawn.*zellij/,
+    )
+  })
+})
+
 describe("loadReopenedCells", () => {
   const write = (rows: unknown[]): string => {
     const dir = mkdtempSync(join(tmpdir(), "reopened-"))
@@ -250,11 +321,13 @@ describe("loadReopenedCells", () => {
   // in every released-version run, so its one row carries a Supported grade: reopening withdraws a Supported grade
   // exactly as it withdraws an Unsupported one. Four more rows reopen the Supported 80/132-column grades of Kitty,
   // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
-  it("the committed file holds the 6 remaining multiplexer rows and 43 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Sixteen rows came back on Dec 24 (#44175): each was deleted when a newer version answered the corrected question,
+  // and 35 answers to the old one were published again for older versions and setups.
+  it("the committed file holds the 6 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(49)
+    expect(rows).toHaveLength(65)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -307,6 +380,22 @@ describe("loadReopenedCells", () => {
       "term/iterm2/macos/modes.deccolm",
       "term/terminal-app/macos/extensions.osc113-reset-pointer-fg",
       "term/terminal-app/macos/extensions.osc114-reset-pointer-bg",
+      "term/alacritty/linux/extensions.osc776-cell-size",
+      "term/alacritty/linux/modes.alt-scroll-1007",
+      "term/alacritty/macos/extensions.osc776-cell-size",
+      "term/cmux/macos/extensions.osc776-cell-size",
+      "term/com.microsoft.VSCode/macos/extensions.osc776-cell-size",
+      "term/ghostty/linux/extensions.osc776-cell-size",
+      "term/ghostty/linux/modes.deccolm",
+      "term/ghostty/macos/extensions.osc776-cell-size",
+      "term/iterm2/macos/extensions.osc776-cell-size",
+      "term/kitty/linux/extensions.osc776-cell-size",
+      "term/terminal-app/macos/extensions.osc776-cell-size",
+      "term/warp/macos/extensions.osc776-cell-size",
+      "term/wezterm/linux/extensions.osc776-cell-size",
+      "term/wezterm/macos/extensions.osc776-cell-size",
+      "term/xterm/linux/extensions.osc776-cell-size",
+      "mux/zellij/linux/extensions.osc776-cell-size",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(6)
@@ -358,6 +447,22 @@ describe("loadReopenedCells", () => {
       "iterm2/modes.deccolm",
       "terminal-app/extensions.osc113-reset-pointer-fg",
       "terminal-app/extensions.osc114-reset-pointer-bg",
+      "alacritty/extensions.osc776-cell-size",
+      "alacritty/modes.alt-scroll-1007",
+      "alacritty/extensions.osc776-cell-size",
+      "cmux/extensions.osc776-cell-size",
+      "com.microsoft.VSCode/extensions.osc776-cell-size",
+      "ghostty/extensions.osc776-cell-size",
+      "ghostty/modes.deccolm",
+      "ghostty/extensions.osc776-cell-size",
+      "iterm2/extensions.osc776-cell-size",
+      "kitty/extensions.osc776-cell-size",
+      "terminal-app/extensions.osc776-cell-size",
+      "warp/extensions.osc776-cell-size",
+      "wezterm/extensions.osc776-cell-size",
+      "wezterm/extensions.osc776-cell-size",
+      "xterm/extensions.osc776-cell-size",
+      "zellij/extensions.osc776-cell-size",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
