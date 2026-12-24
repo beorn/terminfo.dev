@@ -1005,7 +1005,7 @@ const declarations: readonly AppSemanticCapability[] = [
       [
         "com.microsoft.VSCode",
         "1.147.0",
-        "VS Code 1.147.0 on macOS offers no read of a terminal cell or its link. Verified src/vscode-dts/vscode.d.ts at tag 1.147.0: export interface Terminal still carries only name, processId, creationOptions, exitStatus, state, shellIntegration, sendText, show, hide and dispose; TerminalShellExecution.read() returns plain text only. The renderer's link layer needs a --remote-debugging-port launch, which is not a default-launch reader, and its hover tooltip needs a pointer the owned-host no-input rule forbids.",
+        "VS Code 1.147.0 on macOS offers no read of a terminal cell or its link. Verified src/vscode-dts/vscode.d.ts at tag 1.147.0: export interface Terminal still carries only name, processId, creationOptions, exitStatus, state, shellIntegration, sendText, show, hide and dispose; TerminalShellExecution.read() streams the raw data, escape sequences included, that is written to the terminal, so it returns the bytes a command handed the emulator rather than the cells or links the emulator stored. The renderer's link layer needs a --remote-debugging-port launch, which is not a default-launch reader, and its hover tooltip needs a pointer the owned-host no-input rule forbids.",
       ],
       [
         "com.microsoft.VSCode",
