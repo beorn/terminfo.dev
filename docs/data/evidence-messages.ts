@@ -665,6 +665,15 @@ const ICON_AND_TITLE: AppStateRead = {
     ["window title", "titleAfter"],
   ],
 }
+/** The form an application's own reader stores: the icon reply and the title it read after OSC 0 (#44173). */
+const ICON_AND_TITLE_READ: AppStateRead = {
+  read: "readings",
+  surface: "icon name and window title",
+  readings: [
+    ["icon name", "icon"],
+    ["window title", "title"],
+  ],
+}
 const TITLE_STACK: AppStateRead = {
   read: "readings",
   surface: "window title",
@@ -683,7 +692,7 @@ const LINE_TOTALS: AppStateRead = {
 }
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE],
+  "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_READ],
   "extensions.osc1-icon": [ICON_AND_TITLE],
   "device.xtwinops-22": [TITLE_STACK],
   "device.xtwinops-23": [TITLE_STACK],

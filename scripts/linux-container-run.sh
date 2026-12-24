@@ -2121,18 +2121,18 @@ write_host_receipt "$raw/host-measured.json"
 cp "$raw/host-measured.json" "$prep/receipt/host-measured.json"
 
 # A mux colour negative needs the outer terminal's own placed record at this exact version (#33041).
-# The container cannot read content/, so the newest matching record's facts are copied into the run;
-# with none placed, the file says so and the colour rows stay open with that reason.
+# The container cannot read content/, so that record's facts are copied into the run. Which record is not
+# simply the newest one: a hand-picked follow-up decides only the tests it names, so scripts/outer-record-select.jq
+# picks the newest run that selected and decided a full run and cites that run's own recordPath and runId
+# (#44173, @cpo/term 74be4607). With none placed, or only follow-ups, the file says so and the colour rows
+# stay open with that reason.
 if [[ -n "$mux_kind" ]]; then
   outer_records=()
   for record in "$vendor_root/content/probes-apps/$target_id-$target_version-linux-"*.json; do
     [[ -e "$record" ]] && outer_records+=("$record")
   done
   if (( ${#outer_records[@]} )); then
-    jq -n --arg root "$vendor_root/" '[inputs | . + {recordPath: (input_filename | ltrimstr($root))}]
-      | max_by(.measuredAt)
-      | {id: .subject.id, version: .subject.version, os: .subject.os, recordPath, recordRunId: .runId,
-         statuses: ([.results[] | {key: .featureId, value: .status}] | from_entries)}' \
+    jq -n --arg root "$vendor_root/" -f "$script_dir/outer-record-select.jq" \
       "${outer_records[@]}" > "$raw/outer-colour-record.json"
   else
     jq -n --arg glob "content/probes-apps/$target_id-$target_version-linux-*.json" \
