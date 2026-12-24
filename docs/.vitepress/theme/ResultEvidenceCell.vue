@@ -345,7 +345,7 @@ const actualHasStrip = computed(() =>
     (card.value.actual?.code && !card.value.actual.codeMuted),
   ),
 )
-const answerExpected = computed(() => Boolean(card.value.expected.code || card.value.actual?.codeMuted))
+const answerExpected = computed(() => Boolean(card.value.expected?.code || card.value.actual?.codeMuted))
 const showStrips = computed(() => actualHasStrip.value || answerExpected.value)
 const codeFit = ref<CodeFit>({ size: 16, stacked: false })
 const expectedCodeEl = ref<HTMLElement>()
@@ -425,7 +425,7 @@ watch(
   { flush: "post" },
 )
 watch(
-  () => [card.value.expected.code, card.value.expected.differs, card.value.actual?.code, card.value.actual?.differs],
+  () => [card.value.expected?.code, card.value.expected?.differs, card.value.actual?.code, card.value.actual?.differs],
   () => fitCodes(),
   { flush: "post", deep: true },
 )
