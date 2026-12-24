@@ -135,6 +135,13 @@ export default {
           ? Object.values(data.selected.history)
               .flat()
               .filter((run) => run.subject.id === selected.subject?.id && run.subject.kind === selected.subject?.kind)
+              // #48422: the page shows a run's grades and reasons; its raw tests stay in the run's own record.
+              .map((run) => ({
+                ...run,
+                results: run.results.map(
+                  ({ tests: _tests, attempt: _attempt, presentation: _presentation, ...result }) => result,
+                ),
+              }))
               .map((run) =>
                 grokBuildVersion
                   ? {

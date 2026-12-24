@@ -30,9 +30,10 @@ function diffClass(f) {
 }
 
 function featureTooltip(f) {
+  const { tags, url } = data.featureDescriptions[f.id] ?? {}
   const parts = [f.name]
-  if (f.tags?.length) parts.push('Tags: ' + f.tags.join(', '))
-  if (f.url) parts.push('Spec: ' + f.url.replace(/^https?:\/\//, ''))
+  if (tags?.length) parts.push('Tags: ' + tags.join(', '))
+  if (url) parts.push('Spec: ' + url.replace(/^https?:\/\//, ''))
   return parts.join('\n')
 }
 

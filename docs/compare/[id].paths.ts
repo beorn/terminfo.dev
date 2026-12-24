@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { loadFeatures, loadTerminals, subjectLabel } from "@terminfo/catalog"
+import { loadTerminals, subjectLabel } from "@terminfo/catalog"
 import { loadProbes, featureSlug, catLabel, terminalSlug } from "../data/load-probes"
 import type { PublicContextSummary } from "../data/public-results"
 import { publicResultFor } from "../data/release-scope"
@@ -49,9 +49,18 @@ function recordedScope(selected: PublicContextSummary): unknown[] {
   ]
 }
 
+/** #48422: the four facts the page prints about a source run; its catalogue is long and stays out of every pair. */
+function printedSources(selected: PublicContextSummary) {
+  return Object.values(selected.sources).map(({ runId, subject, measuredAt, suiteId }) => ({
+    runId,
+    subject: { version: subject.version },
+    measuredAt,
+    suiteId,
+  }))
+}
+
 async function buildComparisons(library: boolean) {
   const data = await loadProbes()
-  const featuresMeta = loadFeatures(contentDir)
   const catalog = loadTerminals(contentDir)
   const projection = (await loadCurrentResults(contentDir)).projection
   const hashesForSuite = suiteEntryHashes(contentDir)
@@ -120,8 +129,6 @@ async function buildComparisons(library: boolean) {
       slug: string
       category: string
       name: string
-      tags: string[]
-      url: string
     }>
   }> = []
 
@@ -136,8 +143,6 @@ async function buildComparisons(library: boolean) {
           slug: featureSlug(f.id),
           category: f.category,
           name: desc?.name ?? f.name,
-          tags: featuresMeta[f.id]?.tags ?? [],
-          url: featuresMeta[f.id]?.url ?? "",
         }
       }),
     })
@@ -218,8 +223,6 @@ async function buildComparisons(library: boolean) {
             slug: f.slug,
             category: f.category,
             name: f.name,
-            tags: f.tags,
-            url: f.url,
             resultA,
             resultB,
             comparable,
@@ -270,8 +273,8 @@ async function buildComparisons(library: boolean) {
           termBOsVersion: subjectB.osVersion ?? "Not recorded",
           termASuite: [...new Set(Object.values(a.selected.sources).map((run) => run.suiteId))].join(", "),
           termBSuite: [...new Set(Object.values(b.selected.sources).map((run) => run.suiteId))].join(", "),
-          termASources: JSON.stringify(appPair ? [] : Object.values(a.selected.sources)),
-          termBSources: JSON.stringify(appPair ? [] : Object.values(b.selected.sources)),
+          termASources: JSON.stringify(appPair ? [] : printedSources(a.selected)),
+          termBSources: JSON.stringify(appPair ? [] : printedSources(b.selected)),
           termASuiteComplete: String(a.selected.complete),
           termBSuiteComplete: String(b.selected.complete),
           comparableScope: String(appPair ? jointConclusive > 0 : comparableScope),
