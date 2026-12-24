@@ -20,15 +20,30 @@ type Terminal = {
   applicationCursor?: true | "always"
   /** What this read (counted from 0) waited for arrives after it has closed. */
   slowRead?: number
+  /** A prompt click is held back this long, and a second click inside that time swallows both, as Kitty does. */
+  heldPromptClickMs?: number
 }
 
 function terminal(kind: Terminal) {
   const modes = new Set<string>()
   let [prompt, arrived, reads] = [false, "", 0]
+  let [held, heldCount] = [undefined as ReturnType<typeof setTimeout> | undefined, 0]
   const click = () => {
     if (modes.has("1000")) return modes.has("1006") ? "\x1b[<0;40;12M\x1b[<0;40;12m" : "\x1b[M H,\x1b[M#H,"
     if (modes.has("9") && kind.x10) return "\x1b[M H,"
-    return prompt && kind.promptClicks ? "\x1b[<0;40;12M\x1b[<0;40;12m" : ""
+    if (!(prompt && kind.promptClicks)) return ""
+    if (kind.heldPromptClickMs === undefined) return "\x1b[<0;40;12M\x1b[<0;40;12m"
+    heldCount += 1
+    if (heldCount > 1) {
+      clearTimeout(held)
+      ;[held, heldCount] = [undefined, 0]
+      return ""
+    }
+    held = setTimeout(() => {
+      ;[held, heldCount] = [undefined, 0]
+      arrived += "\x1b[<0;40;12M\x1b[<0;40;12m"
+    }, kind.heldPromptClickMs)
+    return ""
   }
   const up = () =>
     kind.applicationCursor === "always" || (kind.applicationCursor && modes.has("1")) ? "\x1bOA" : "\x1b[A"
@@ -49,10 +64,18 @@ function terminal(kind: Terminal) {
         arrived += key === "Up" ? up() : key
       },
     },
-    readInput: async (pattern: RegExp, _ms?: number, act?: () => Promise<void>) => {
+    readInput: async (pattern: RegExp, ms = 1000, act?: () => Promise<void>) => {
+      const closing = reads++
       arrived = ""
+      const deadline = Date.now() + ms
       await act?.()
-      return reads++ === kind.slowRead ? null : pattern.exec(arrived)
+      for (;;) {
+        if (closing === kind.slowRead) return null
+        const match = pattern.exec(arrived)
+        if (match) return match
+        if (kind.heldPromptClickMs === undefined || Date.now() >= deadline) return null
+        await new Promise<void>((resolve) => setTimeout(resolve, 5))
+      }
     },
   } as unknown as TermProbeSource
 }
@@ -100,6 +123,16 @@ test("a click read ends on the key, and the record keeps what came before it", a
   const prompt = JSON.parse((await run("input.kitty-click-events", { promptClicks: true })).response!)
   expect(prompt).toMatchObject({ unmarked: "a", negativeControl: null, read: "\x1b[<0;40;12M\x1b[<0;40;12ma" })
   expect(prompt.report).toBe("\x1b[<0;40;12M")
+})
+
+// Kitty 0.49.2 holds a single prompt click until its click interval passes, and a second click inside that
+// interval swallows both (mouse.c: dispatch_possible_click -> timer -> send_pending_click_to_window), so the
+// key that ends the read has to wait out the interval instead of racing it.
+test("a Kitty that holds its prompt click back still reads the click, not the key alone", async () => {
+  const held = JSON.parse(
+    (await run("input.kitty-click-events", { promptClicks: true, heldPromptClickMs: 500 })).response!,
+  )
+  expect(held).toMatchObject({ unmarked: "a", read: "\x1b[<0;40;12M\x1b[<0;40;12ma", report: "\x1b[<0;40;12M" })
 })
 
 test("Up in application form with the mode reset decides nothing", async () => {
