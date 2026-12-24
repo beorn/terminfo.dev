@@ -1802,6 +1802,133 @@ describe("the position question before a press", () => {
     expect(pressed).toEqual([])
   })
 
+  // #44175 12 (@cpo/term, @cto 1c73b610): Zellij 0.46.1 holds a pane's output while the view is scrolled back, so
+  // the wheel-down that brings the view back is the one press that must go out unanswered — otherwise the pane stays
+  // stuck and every row after it is lost. The question still goes out first, and the unanswered press is named.
+  it("presses the wheel-down that brings a scrolled-back view back, and the page answers again after it", async () => {
+    verifiedBatchFixture()
+    let mute = false
+    const presses: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n" && !mute) {
+        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const input = {
+      injectClick: async (button: number) => {
+        presses.push(`click ${button}`)
+      },
+      injectKey: async (key: string) => {
+        presses.push(`key ${key}`)
+      },
+    }
+    const first = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const second = ALL_PROBES.find((probe) => probe.id === "device.secondary-da")!
+    const originals = [first.term, second.term]
+    try {
+      first.term = async (ctx) => {
+        await ctx.input!.injectClick(4)
+        mute = true
+        await ctx.input!.injectClick(5)
+        mute = false
+        await ctx.input!.injectKey("a")
+        return notTestedResult("The scrolled-back view came back", {})
+      }
+      second.term = async (ctx) => {
+        await ctx.input!.injectKey("b")
+        return notTestedResult("The next row's press reached the page", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [first.id, second.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input,
+      })
+      expect(presses).toEqual(["click 4", "click 5", "key a", "key b"])
+      expect(batch.results.find((row) => row.featureId === first.id)).toMatchObject({ status: "probe-todo" })
+      expect(batch.results.find((row) => row.featureId === second.id)).toMatchObject({ status: "probe-todo" })
+    } finally {
+      first.term = originals[0]
+      second.term = originals[1]
+    }
+  })
+
+  it("presses no click when the question stays unanswered", async () => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(1)
+        return notTestedResult("A click that never reached the terminal", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      expect(presses).toEqual([])
+      expect(batch.results.find((result) => result.featureId === definition.id)).toMatchObject({
+        status: "probe-todo",
+        reason: POSITION_UNANSWERED,
+      })
+    } finally {
+      definition.term = original
+    }
+  })
+
+  it("stops the run when five wheel-downs bring no answer back, and no later row gets a result", async () => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    const ran: string[] = []
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const first = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const second = ALL_PROBES.find((probe) => probe.id === "device.secondary-da")!
+    const originals = [first.term, second.term]
+    try {
+      first.term = async (ctx) => {
+        ran.push(first.id)
+        for (let press = 0; press < 5; press += 1) await ctx.input!.injectClick(5)
+        await ctx.input!.injectKey("a")
+        return notTestedResult("The page never came back", {})
+      }
+      second.term = async () => {
+        ran.push(second.id)
+        return notTestedResult("A later row must not run", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [first.id, second.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      expect(presses).toEqual([5, 5, 5, 5, 5])
+      expect(ran).toEqual([first.id])
+      expect(batch.results.find((row) => row.featureId === first.id)).toMatchObject({
+        status: "probe-todo",
+        reason: POSITION_UNANSWERED,
+      })
+      expect(batch.results.find((row) => row.featureId === second.id)).toMatchObject({
+        status: "probe-invalid",
+        reason: expect.stringContaining("five wheel-down presses"),
+      })
+    } finally {
+      first.term = originals[0]
+      second.term = originals[1]
+    }
+  }, 20000)
+
   it("asks before a press, and never between a press and the end of its read", async () => {
     verifiedBatchFixture()
     const seen: string[] = []

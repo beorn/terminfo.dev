@@ -1099,20 +1099,26 @@ async function runProbeBatchInRun(
     }
   }
   let sizeLeftBehind: string | undefined
+  // #44175 12, cto's condition 3 (@cto 1c73b610): five wheel-downs pressed with no answer coming back and the page is
+  // not returning at all, so the run stops there and says why instead of spending every later row on a stuck page.
+  // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
+  let unansweredWheelDownPresses = 0
+  let wheelDownStall: string | undefined
   for (const probe of selected) {
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
     options.signal?.throwIfAborted()
-    if (sizeLeftBehind) {
+    const stopReason = sizeLeftBehind ?? wheelDownStall
+    if (stopReason) {
       const pending = batch.results.find((result) => result.featureId === probe.id)
       if (!pending) throw new Error(`Native size stop ${probe.id} is outside initialized catalogue`)
       const attempt = { scope: "none" as const }
       pending.status = "probe-invalid"
       pending.attempt = attempt
-      pending.reason = sizeLeftBehind
+      pending.reason = stopReason
       pending.rawReplyRef = probe.id
       pending.tests = [
-        { id: "geometry", status: "probe-invalid", attempt, reason: sizeLeftBehind, rawReplyRef: probe.id },
+        { id: "geometry", status: "probe-invalid", attempt, reason: stopReason, rawReplyRef: probe.id },
       ]
       batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries: [], events: [] })
       options.onCheckpoint?.(batch)
@@ -1491,10 +1497,37 @@ async function runProbeBatchInRun(
       // read is open, where its answer would land in what the test reads.
       let openReads = 0
       const terminalHasRead = async () => {
-        if (openReads === 0 && (await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+        if (openReads !== 0) return
+        if ((await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+        unansweredWheelDownPresses = 0
       }
       const press = async (act: () => Promise<void>) => {
         await terminalHasRead()
+        await withTTYOperation(act, out, verify)
+      }
+      // #44175 12 (@cpo/term, @cto 1c73b610): a wheel-down only brings a scrolled-back view back. Zellij 0.46.1
+      // holds a pane's output while the view is scrolled back, so it never answers the position question and the
+      // view would stay stuck for the rest of the run — the press is the only way out of that state. So this one
+      // press still sends the question first, and presses when no answer comes; every other key and click keeps the
+      // rule above. An unanswered press is named in this run's log rather than counted as an answered one.
+      const pressWheelDown = async (act: () => Promise<void>) => {
+        if (openReads === 0) {
+          if ((await queryCursorPosition()) === null) {
+            unansweredWheelDownPresses += 1
+            out.write(
+              `#44175 12: ${probe.id} presses wheel-down without an answer to the position question; ` +
+                `a scrolled-back view is brought back without proof the terminal read what came before it ` +
+                `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`,
+            )
+            if (unansweredWheelDownPresses >= 5) {
+              wheelDownStall =
+                `The pane answered nothing to five wheel-down presses that bring a scrolled-back view back, ` +
+                `so the run stopped here instead of reading a page that is not returning (${probe.id})`
+            }
+          } else {
+            unansweredWheelDownPresses = 0
+          }
+        }
         await withTTYOperation(act, out, verify)
       }
       const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
@@ -1517,7 +1550,8 @@ async function runProbeBatchInRun(
       }
       probeSource.input = {
         injectKey: (keys) => press(() => input.injectKey(keys)),
-        injectClick: (button, position) => press(() => input.injectClick(button, position)),
+        injectClick: (button, position) =>
+          button === 5 ? pressWheelDown(() => input.injectClick(button, position)) : press(() => input.injectClick(button, position)),
         ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
         ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
         ...(focusRoundTrip && {
