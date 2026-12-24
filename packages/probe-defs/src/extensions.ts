@@ -9653,9 +9653,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           // #44175 12: Ghostty showed the second folder one read late in run b6aa860f ('/terminfo-cwd-A',
           // '/terminfo-cwd-A', '/terminfo-cwd-B'), and this clause blamed the made-up code for a title that had
           // simply not caught up. Every read here settles first, the made-up code's included, on a one-second
-          // ceiling: 20 reads 50 ms apart (settledTitle's own default is two seconds).
+          // ceiling: 20 reads 50 ms apart, fewer when the owned run asks for fewer (settledTitle's default is two seconds).
           const settle = async (written: string, previous: readonly string[]) =>
-            (await settledTitle(read, written, previous, 20)).value
+            (await settledTitle(read, written, previous, ctx.titleRereads ?? 20)).value
           const controls = ["terminfo-cwd-title-control-A", "terminfo-cwd-title-control-B"]
           const paths = ["/terminfo-cwd-A", "/terminfo-cwd-B"]
           const controlReadings: string[] = []

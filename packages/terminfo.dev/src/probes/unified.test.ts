@@ -2168,7 +2168,7 @@ it.each([
   const batch = await runProbeBatch({
     ids: [id],
     subject,
-    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title },
+    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title, titleRereads: 2 },
   })
   const row = batch.results.find((result) => result.featureId === id)!
   const trace = JSON.parse(batch.rawReplies[id]!) as { titleReads: unknown[] }
