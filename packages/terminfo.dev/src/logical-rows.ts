@@ -31,11 +31,15 @@ export type LogicalRowsReading = SplitLogicalRows | { readonly reason: string }
  * One logical line as the physical rows it wrapped into, or a refusal. The pieces are the only
  * reconstruction this module ever makes: it never pads a short piece, and it never guesses a
  * boundary inside a character whose width the read cannot name.
+ *
+ * `shortLastRow` is for retained history alone (@cto 5880c982, #44175): its lines are not padded, so the
+ * last row a line wrapped into is as short as its text. A screen read never sets it.
  */
 export function splitLogicalLine(
   line: string,
   cols: number,
   lineNumber: number,
+  shortLastRow = false,
 ): readonly string[] | { readonly reason: string } {
   const points = [...line]
   if (points.length === cols) return [line]
@@ -49,7 +53,7 @@ export function splitLogicalLine(
       reason: `line ${String(lineNumber)} character ${String(position + 1)} is ${hex(codePoint)}, which is not one cell, so where row ${String(Math.floor(position / cols) + 1)} wraps cannot be measured`,
     }
   }
-  if (points.length % cols !== 0) {
+  if (points.length % cols !== 0 && !shortLastRow) {
     return {
       reason: `line ${String(lineNumber)} is ${String(points.length)} cells over ${String(cols)} columns, which is not a whole number of rows, so its row boundary is unknown`,
     }

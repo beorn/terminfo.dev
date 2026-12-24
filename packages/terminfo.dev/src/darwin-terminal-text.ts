@@ -641,8 +641,8 @@ const trimTrailingEmpty = (lines: readonly string[]): readonly string[] => {
  * screen rows: the retained lines above the screen plus the measured screen, so the screen rows are
  * inside the count and an empty history reads exactly `rows`. screenLines = rows. Capacity is never
  * set: Terminal.app does not report it, and a count that stopped growing is not one. Refused, so no
- * reading, when a line is longer than the grid (it wrapped, so lines are not rows) or when the
- * history does not end with the screen's lines.
+ * reading, when a wrapped line holds a character that is not one cell, or when the history does not
+ * end with the screen's lines.
  */
 export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "app">): TerminalHistoryRead {
   const label = TERMINAL_TEXT_APPS["terminal-app"].label
@@ -663,7 +663,7 @@ export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "a
         rebuilt.push(line)
         continue
       }
-      const pieces = splitLogicalLine(line, options.cols, index + 1)
+      const pieces = splitLogicalLine(line, options.cols, index + 1, true)
       if ("reason" in pieces) return pieces
       rebuilt.push(...pieces)
     }
@@ -671,13 +671,12 @@ export function readTerminalAppHistory(options: Omit<TerminalTextReadOptions, "a
   }
   const historyRows = rowsOf(historyLines)
   const screenRows = rowsOf(screen)
-  if ("reason" in historyRows || "reason" in screenRows) {
-    const wrapped = [...historyLines, ...screen].find((line) => [...line].length > options.cols) ?? ""
-    return {
-      status: "refused",
-      reason: `${label} history holds a line of ${String([...wrapped].length)} characters on a ${String(options.cols)}-column grid, so it wrapped and its lines are not rows`,
-    }
-  }
+  const wrapped = (reason: string) => ({
+    status: "refused" as const,
+    reason: `${label} history holds a wrapped line: ${reason}`,
+  })
+  if ("reason" in historyRows) return wrapped(historyRows.reason)
+  if ("reason" in screenRows) return wrapped(screenRows.reason)
   const tail = historyRows.slice(historyRows.length - screenRows.length)
   if (screenRows.length > historyRows.length || tail.some((line, index) => line !== screenRows[index])) {
     return {
