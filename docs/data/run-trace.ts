@@ -621,6 +621,22 @@ export function decidingPart(
   return { prefix, name: prefix.includes(" ") ? name : "", index: prefixes.indexOf(prefix), of: prefixes.length }
 }
 /**
+ * An Unsupported reverse video whose text can't be seen any more: the background stayed and the character below the
+ * tested cells, readable before, took its color (#44175, cmux 0.65.2). 40 and 16 are the limits for readable text in
+ * probe-defs region-readback.ts (INK_CONTRAST_FLOOR, INK_PIXEL_FLOOR).
+ */
+export function textTurnedInvisible(result: Pick<ProbeResult, "featureId" | "status" | "frames">): boolean {
+  if (result.featureId !== "modes.reverse-video" || result.status !== "unsupported") return false
+  const witness = (step: string) =>
+    result.frames?.filter(isPixelFrame).find((f) => f.label === `modes.reverse-video: ${step} — paint witness`)
+      ?.rendering
+  const before = witness("pre-edit seed")
+  const after = witness("post-sequence target")
+  if (!before || !after || before.contrast < 40 || before.inkCount < 16) return false
+  return after.background === before.background && after.contrast < 40
+}
+
+/**
  * Item 5 (#38269): crop read-cell and terminal-grid-only PNGs from a decided screen-capture cell,
  * or extract the captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS).
  * Strict zero-leak rule:
@@ -1042,7 +1058,11 @@ function traceRecord(
     headless && DECIDED.has(result.status) ? libraryFedWrites(raw.rawReplies, featureId, where) : undefined
   const cellCaptures = DECIDED.has(result.status) ? extractCellCaptures(version, result, captureImages) : undefined
   const part = cellCaptures && decidingPart(result)
-  const captures = part ? { ...cellCaptures, part: { name: part.name, index: part.index, of: part.of } } : cellCaptures
+  const captures = cellCaptures && {
+    ...cellCaptures,
+    ...(part && { part: { name: part.name, index: part.index, of: part.of } }),
+    ...(textTurnedInvisible(result) && { textInvisible: true as const }),
+  }
   const logLine = DECIDED.has(result.status) ? extractAppLogLine(assertions, featureId) : undefined
   const clipboardRead =
     result.status === "supported" && result.assertionType === "clipboard"

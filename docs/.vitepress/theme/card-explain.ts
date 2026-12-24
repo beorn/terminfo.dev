@@ -6080,7 +6080,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.subjectKind,
       input.shortSubjectName,
       input.declaredSequence,
-      storedRead(input.featureId, input.parserState),
+      input.captures?.textInvisible ? "text-invisible" : storedRead(input.featureId, input.parserState),
     ),
     input.featureId,
   )

@@ -109,6 +109,8 @@ export interface TraceCaptures {
   regionText?: string
   /** Which of a several-part capture these pictures come from (the part that decided the result), counted from 0. */
   part?: { name: string; index: number; of: number }
+  /** Reverse video left the background and gave the text its color; read off the pictures at trace build. */
+  textInvisible?: true
 }
 
 export interface TraceCellRecord {

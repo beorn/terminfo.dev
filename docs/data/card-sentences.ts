@@ -1422,7 +1422,7 @@ export interface FactRow {
   readonly sentenceByTest?: Readonly<Record<string, string>>
 }
 
-/** The twelve stored-fact rules, in the order a card reads them. */
+/** The stored-fact rules, in the order a card reads them. */
 export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "read-no-tab-stop",
@@ -1456,6 +1456,11 @@ export const FACT_ROWS: readonly FactRow[] = [
     sentence: "The library answers that it doesn’t know reverse video (mode 5)",
     expected: "The library answers that it knows reverse video (mode 5)",
     expectedWins: true,
+  },
+  {
+    id: "read-text-invisible",
+    facts: [{ path: "read", equals: "text-invisible" }],
+    sentence: "The text gets the background’s color, so you can’t see it",
   },
   {
     id: "library-unhandled",
