@@ -167,18 +167,15 @@ jobs:
           cp packages/terminfo.dev/dist/terminfo.bundle.receipt.json "$OUT/collector-build.json"
           cp packages/terminfo.dev/dist/terminfo.bundle.mjs "$OUT/collector-bundle.mjs"
 
-      # #30723 (@cto 2cbd8483, shape A, ruled 2026-12-24): there is no build step here any more. The collector
-      # compiles the key helper from the staged source inside the run's own capture directory and, on a GitHub-hosted
-      # runner only, reads the helper's Accessibility first and writes one kTCCServiceAccessibility row naming THE APP
-      # BEING MEASURED (packages/terminfo.dev/src/darwin-input.ts, grantHostedAppAccessibility) only when it reads
-      # false. It names the app because macOS grants Accessibility to the process responsible for a post: the runner
-      # when this job starts the app itself, the app when it hands it to LaunchServices through `open` -- which is why
-      # the four `open`-started apps read accessibility=false in run 51642466542 although a row naming the helper was
-      # written and read back. For those four the row is now written by the install step below, BEFORE the app starts:
-      # run 51663893989 wrote it mid-run and read back 0, because the app had already been asked and macOS kept its own
-      # denial over ours. The collector then finds access true and writes nothing. A row that does not make it true is
-      # a refusal, never a result. An owned Mac sets neither RUNNER_ENVIRONMENT nor GITHUB_ACTIONS, so it writes no
-      # row at all.
+      # #30723 (@cto 2cbd8483, ruled 2026-12-24; @cpo/term after runs L, M, N and O): there is no build step here any
+      # more -- the collector compiles the key helper from the staged source inside the run's own capture directory.
+      # It writes no Accessibility row. The app's row is written by the grant step below, BEFORE the app starts,
+      # because macOS grants Accessibility to the process responsible for a post and does not re-read a grant for an
+      # app that is already running: run 51663893989 wrote one mid-run and read back 0, and L, M, N and O each
+      # recorded the collector's own `inputAppGrant databases=[]` with the helper already reading accessibility=true.
+      # The row names THE APP BEING MEASURED for the four apps LaunchServices starts: they read accessibility=false in
+      # run 51642466542 when the only row named the helper. A row that does not make the helper read true is a
+      # refusal, never a result, and the collector now records where the row comes from instead of claiming one.
 
       - name: Install this job's terminal
         env:
