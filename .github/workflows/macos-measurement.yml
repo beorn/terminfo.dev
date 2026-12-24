@@ -170,14 +170,16 @@ jobs:
       # #30723: compile the key helper once, at the path the collector is told to use. The command is the one
       # native/darwin-input/main.swift names in its own header. Until now the collector compiled a private copy inside
       # each run's capture directory, so the binary that ran was never the binary anything else had looked at; every
-      # app in this job now uses one path. This step grants nothing: it prints the helper's own access reading, and
-      # that reading is what a run reports, whichever way the helper is trusted.
+      # app in this job now uses one path.
       # @cto 54644834 (#30723): the one Accessibility row in this repository names the helper binary the job just
       # built, by its path and code signature -- not a folder, not an app bundle, and not an ancestor inferred from
-      # the process tree, which is the write an earlier ruling forbade. It goes into this runner's user TCC database
-      # and the runner is discarded with the job, so nothing outlives it; a Codimac and any machine we keep get no
-      # row at all. The readback is here so a row that did not take fails the job instead of leaving four apps to
-      # refuse later for a reason nobody reads.
+      # the process tree, which is the write an earlier ruling forbade. kTCCServiceAccessibility is a system-domain
+      # service, so the row goes into this runner's system TCC database the way Screen Recording and Automation
+      # below do, and into the user one as well: a row only in the user database reads back and still leaves
+      # AXIsProcessTrusted false for the helper (@dev/19, 2026-12-24). The runner is discarded with the job, so
+      # nothing outlives it; a Codimac and any machine we keep get no row at all. The readback and the helper's own
+      # reading are here so a row that did not take fails the job instead of leaving four apps to refuse later for
+      # a reason nobody reads.
       - name: Build the macOS input helper
         run: |
           set -euo pipefail
@@ -186,16 +188,27 @@ jobs:
           test -x "$HELPER_PATH" || { echo "macOS input helper was not built at $HELPER_PATH" >&2; exit 1; }
           printf 'TERMINFO_DARWIN_INPUT_HELPER=%s\n' "$HELPER_PATH" >> "$GITHUB_ENV"
           nice -n 10 /usr/bin/codesign --force --sign - --identifier dev.terminfo.owned-input-helper "$HELPER_PATH"
-          printf '%s\n' 'identifier "dev.terminfo.owned-input-helper"' | /usr/bin/csreq -r- -b "$RUNNER_TEMP/darwin-input-helper.csreq"
+          requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" | sed -n 's/^designated => //p')"
+          test -n "$requirement" || { echo "Accessibility grant: $HELPER_PATH has no designated requirement" >&2; exit 1; }
+          printf '%s\n' "$requirement" | /usr/bin/csreq -r- -b "$RUNNER_TEMP/darwin-input-helper.csreq"
           csreq_hex="$(xxd -p "$RUNNER_TEMP/darwin-input-helper.csreq" | tr -d '\n')"
           now="$(date +%s)"
           row="'kTCCServiceAccessibility','$HELPER_PATH',1,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
-          db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-          sqlite3 "$db" "INSERT OR REPLACE INTO access VALUES($row);"
-          granted="$(sqlite3 "$db" "SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$HELPER_PATH';")"
-          test "$granted" = 2 || { echo "Accessibility row for $HELPER_PATH did not read back (got '$granted')" >&2; exit 1; }
-          printf 'Accessibility granted to %s in the runner user database\n' "$HELPER_PATH"
-          "$HELPER_PATH" access || printf 'helper access line refused (status %s)\n' "$?" >&2
+          grant() {
+            local db="${*: -1}"
+            "$@" "INSERT OR REPLACE INTO access VALUES($row);"
+            granted="$("$@" "SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$HELPER_PATH';")"
+            test "$granted" = 2 || { echo "Accessibility row for $HELPER_PATH did not read back from $db (got '$granted')" >&2; exit 1; }
+            printf 'Accessibility granted to %s in %s\n' "$HELPER_PATH" "$db"
+          }
+          grant sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
+          grant sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          reading="$("$HELPER_PATH" access)"
+          printf 'helper access: %s\n' "$reading"
+          case "$reading" in
+            accessibility=true*) ;;
+            *) echo "The Accessibility row did not reach the helper: $reading" >&2; exit 1 ;;
+          esac
 
       - name: Install this job's terminal
         env:

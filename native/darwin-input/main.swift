@@ -4,14 +4,15 @@
 //   swiftc -O -o "$RUNNER_TEMP/darwin-input-helper" native/darwin-input/main.swift
 //
 // THIS FILE WRITES NO TCC ROW, CALLS NO SUDO, AND INSTALLS NOTHING. The one row written for it anywhere is in
-// .github/workflows/macos-measurement.yml, on the GitHub-hosted Mac, in that runner's user TCC database: a single
-// kTCCServiceAccessibility row naming this binary by its path and by the ad-hoc signature below
-// (identifier dev.terminfo.owned-input-helper), written by the job that compiled it and gone when the runner is
-// discarded (@cto 54644834, #30723). The other macOS arms read AXIsProcessTrusted=true from rows the runner image
-// seeds for the hosted agent, whose matched identity is UNKNOWN. This helper only reports what it observes
-// (`access` prints Accessibility, event posting and event listening as three separate readings) and refuses by
-// name when the grant is missing. NEVER run a TCC write from this file, and never write such a row on a Codimac
-// or on any machine we keep.
+// .github/workflows/macos-measurement.yml, on the GitHub-hosted Mac, in that runner's system TCC database and its
+// user one: a single kTCCServiceAccessibility row naming this binary by its path and its designated requirement --
+// the ad-hoc signature's cdhash, under identifier dev.terminfo.owned-input-helper -- written by the job that
+// compiled it and gone when the runner is discarded (@cto 54644834, #30723). Accessibility is a system-domain
+// service, so the system database is the one tccd answers from; the user copy is written too and neither outlives
+// the job. The other macOS arms read AXIsProcessTrusted=true from rows the runner image seeds for the hosted agent,
+// whose matched identity is UNKNOWN. This helper only reports what it observes (`access` prints Accessibility,
+// event posting and event listening as three separate readings) and refuses by name when the grant is missing.
+// NEVER run a TCC write from this file, and never write such a row on a Codimac or on any machine we keep.
 //
 // Keys are posted to the measured app's pid only (CGEvent.postToPid), never to the HID or session
 // tap. What each key post proves, in the same call and immediately before the post: the process (the
@@ -59,7 +60,8 @@ func trusted() -> Bool {
 func requireTrust() {
     if !trusted() {
         fail("accessibility grant absent: AXIsProcessTrusted=false for this helper (\(CommandLine.arguments[0])); " +
-            "no workflow step grants it and this helper never writes one (#30723)")
+            "the measurement job writes one kTCCServiceAccessibility row for this binary on the runner it rents, " +
+            "and this helper never writes one (#30723)")
     }
 }
 
