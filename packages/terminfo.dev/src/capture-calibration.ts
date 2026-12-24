@@ -213,6 +213,31 @@ function equal(left: CapturedFrame, right: CapturedFrame): boolean {
 }
 
 /**
+ * An empty screen differs from the painted one in most of the text area, not only somewhere in the window
+ * (#44175 row 4): VS Code's stored background of the second screen was our own magenta paint, which differs from
+ * the real one only in the title bar, and any two equal pictures that changed somewhere were taken as empty.
+ * A third is enough, because the painted picture can be red and black stripes, of which only the red half changes.
+ */
+export const gridMostlyChanged =
+  (grid: CaptureRectangle) =>
+  (from: CapturedFrame) =>
+  (frame: CapturedFrame): boolean => {
+    validateFrame(from)
+    validateFrame(frame)
+    if (from.width !== frame.width || from.height !== frame.height) {
+      throw new Error("Capture calibration window dimensions changed")
+    }
+    let changed = 0
+    for (let y = grid.y; y < grid.y + grid.height; y++) {
+      for (let x = grid.x; x < grid.x + grid.width; x++) {
+        const offset = (y * frame.width + x) * 4
+        if ([0, 1, 2].some((channel) => frame.rgba[offset + channel] !== from.rgba[offset + channel])) changed++
+      }
+    }
+    return changed * 3 > grid.width * grid.height
+  }
+
+/**
  * Pixel equality restricted to one axis-aligned box (#38084): after a paint-outside-grid refusal
  * (e.g. a macOS overlay scrollbar fading out after baseline was captured), restoreGrid must still
  * prove the witnessed grid itself returned to baseline rather than spinning until timeout waiting
@@ -1439,7 +1464,7 @@ export async function calibrateCaptureOrigin({
       reverseScreen = await (async (): Promise<ReverseScreenWitness> => {
         let reverseBlank: CapturedFrame
         try {
-          reverseBlank = await confirmedFrame("reverse screen blank", () => true, rowsFrame)
+          reverseBlank = await confirmedFrame("reverse screen blank", gridMostlyChanged(grid)(rowsFrame), rowsFrame)
           reverseBlankFrame = reverseBlank
         } catch (cause) {
           if (!reverseStageTimedOut(cause)) throw cause
@@ -1640,7 +1665,11 @@ export async function calibrateCaptureOrigin({
       const witness = await (async (): Promise<AlternateScreenWitness> => {
         let altBlank: CapturedFrame
         try {
-          altBlank = await confirmedFrame(`${altMode} screen blank`, () => true, previousFrame)
+          altBlank = await confirmedFrame(
+            `${altMode} screen blank`,
+            gridMostlyChanged(grid)(previousFrame),
+            previousFrame,
+          )
         } catch (cause) {
           if (!reverseStageTimedOut(cause)) throw cause
           return {

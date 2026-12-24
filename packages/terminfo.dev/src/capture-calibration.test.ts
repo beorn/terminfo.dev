@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { type CapturedFrame } from "./capture-core.ts"
-import { calibrateCaptureOrigin } from "./capture-calibration.ts"
+import { calibrateCaptureOrigin, gridMostlyChanged } from "./capture-calibration.ts"
 import type { TermProbeSource } from "@terminfo/probe-defs"
 
 // #44175 row 5 (@cpo/term round2 package-m): the solid-grid candidate loop checks the witness colour inside the loop,
@@ -96,5 +96,48 @@ describe("the solid-grid sentinel loop", () => {
     expect(failure?.message).toContain("basic: not observed")
     expect(failure?.message).toContain("reverse: its colour was already on screen")
     expect(failure?.message).toContain("block: its colour was already on screen")
+  })
+})
+
+// #44175 row 4: the empty second screen is taken only when most of the text area changed, not when the picture
+// still shows the paint and differs somewhere in the window (VS Code run b77f37d5 stored our own magenta).
+describe("the empty-screen check", () => {
+  const stripes = (): CapturedFrame => {
+    const painted = frame()
+    for (let y = GRID.y; y < GRID.y + GRID.height; y++) {
+      for (let x = GRID.x; x < GRID.x + GRID.width; x++) {
+        const offset = (y * WIDTH + x) * 4
+        const colour = (x - GRID.x) % 2 === 0 ? PAINT : BLACK
+        painted.rgba[offset] = colour[0]
+        painted.rgba[offset + 1] = colour[1]
+        painted.rgba[offset + 2] = colour[2]
+      }
+    }
+    return painted
+  }
+  const titleTouched = (base: CapturedFrame): CapturedFrame => {
+    const touched = { ...base, rgba: base.rgba.slice() }
+    const offset = (WIDTH * 4 + 40) * 4
+    touched.rgba[offset] = 90
+    return touched
+  }
+  const mostlyChanged = gridMostlyChanged({ x: GRID.x, y: GRID.y, width: GRID.width, height: GRID.height })
+
+  it("does not take a picture that still shows the paint, even when the title bar changed", () => {
+    expect(mostlyChanged(freshPaint)(titleTouched(freshPaint))).toBe(false)
+    expect(mostlyChanged(freshPaint)(blank)).toBe(true)
+  })
+
+  it("never takes the paint itself, so the caller ends with the blank not confirmed", () => {
+    expect(mostlyChanged(freshPaint)(freshPaint)).toBe(false)
+  })
+
+  it("takes an empty screen after red and black stripes", () => {
+    expect(mostlyChanged(stripes())(blank)).toBe(true)
+  })
+
+  it("refuses a pair whose window size changed", () => {
+    const wider = { width: WIDTH * 2, height: HEIGHT, rgba: new Uint8Array(WIDTH * 2 * HEIGHT * 4).fill(7) }
+    expect(() => mostlyChanged(wider)(blank)).toThrow(/window dimensions changed/)
   })
 })
