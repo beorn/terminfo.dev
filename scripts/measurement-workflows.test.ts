@@ -2464,13 +2464,13 @@ test("the hosted Mac job leaves the key helper and its one Accessibility row to 
     "--identifier dev.terminfo.owned-input-helper",
   )
   expect(source, "the job points at where the grant now lives").toContain("grantHostedAccessibility")
-  // @dev/19 on a1fadde648: iTerm2, cmux and Terminal.app are launched through LaunchServices, which drops the job
-  // shell's environment, so the two variables the grant gates on must travel inside the generated command by name --
-  // passing the job's own values through, never hardcoded, so an owned Mac still writes no row.
+  // @dev/19 on 051244eeff: iTerm2, cmux and Terminal.app are launched through LaunchServices, which drops the job
+  // shell's environment, so the two variables the grant gates on are written into the command at generation time --
+  // not escaped, so they expand here, never hardcoded, so an owned Mac still writes no row.
   expect(collect?.run, "the collect command forwards the two runner variables the grant gates on").toContain(
-    'export RUNNER_ENVIRONMENT="\\${RUNNER_ENVIRONMENT:-}"',
+    'export RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-}"',
   )
-  expect(collect?.run).toContain('export GITHUB_ACTIONS="\\${GITHUB_ACTIONS:-}"')
+  expect(collect?.run).toContain('export GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"')
   expect(source, "the workflow never decides for itself that it is hosted").not.toContain(
     'RUNNER_ENVIRONMENT="github-hosted"',
   )
