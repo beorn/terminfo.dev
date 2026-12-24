@@ -185,7 +185,7 @@ const REFERENCE = "rgb:12/34/56"
  * not implemented, so a set on entry 0 repaints the whole window and nothing puts it back. Every other entry is
  * just an entry. The console layer also answers the OSC 4 query itself, with the colour entry 0 still had.
  */
-function conhostTerminal() {
+function conhostTerminal(setReadsAsReference = true, resetWorks = false) {
   const palette = new Map<number, string>([[0, BACKGROUND_AT_START]])
   let paintedWith = "default"
   const writes: string[] = []
@@ -195,7 +195,7 @@ function conhostTerminal() {
   // The reference sample is the ink SGR colour 12 shows: a palette entry set to that same rgb reads as it.
   const inkOf = (entry: number) => {
     const colour = palette.get(entry)
-    if (colour === REFERENCE || (colour === undefined && entry === 12)) return "12"
+    if ((colour === REFERENCE && setReadsAsReference) || (colour === undefined && entry === 12)) return "12"
     return colour ?? `entry-${entry}`
   }
   let ink = "default"
@@ -210,6 +210,7 @@ function conhostTerminal() {
         palette.set(Number(entry), colour)
       } else if (whole.startsWith("\x1b]104")) {
         // Not implemented here: the reset writes nothing, which is why entry 0's paint would stay.
+        if (resetWorks) palette.delete(240)
       } else if (painted !== undefined) ink = inkOf(Number(painted))
       else if (whole === "\x1b[0m") ink = "default"
       // The cell keeps the ink in force when XX lands, not the ink a later reset leaves behind.
@@ -248,6 +249,7 @@ test("#44175: on a console whose entry 0 is the window background and whose OSC 
   expect(model.setEntries).toContain(240)
 })
 
+const OPEN_10 = "Open: OSC 10 colour setup was not proved absent"
 const TEXT_ROWS = [RESET_ROW, "extensions.osc30001-color-stack-push", "extensions.osc30101-color-stack-pop"]
 
 /** A console that answers no colour question. `reset` says whether its OSC 110 puts the default text back. */
@@ -278,11 +280,24 @@ function silentTextConsole(reset: boolean) {
   }
 }
 
-async function runTextRow(id: string, model: ReturnType<typeof silentTextConsole>, answer = "") {
+async function runTextRow(
+  id: string,
+  model: ReturnType<typeof silentTextConsole>,
+  answer = "",
+  insideMultiplexer = false,
+  rectangle?: () => { x: number; y: number; width: number; height: number },
+) {
   const read = ALL_PROBES.find((entry) => entry.id === id)?.term
   if (!read) throw new Error(`${id} has no term arm`)
   const refused: string[] = []
-  const ctx = source(model, "pixels", () => answer)
+  const ctx = Object.assign(
+    source(model, "pixels", () => answer),
+    { insideMultiplexer },
+  )
+  if (rectangle) {
+    const capture = ctx.capture!
+    ctx.capture = async (request) => ({ ...(await capture(request)), regionRectangle: rectangle() })
+  }
   const answering = ctx.queryWithSentinelOutcome
   ctx.queryWithSentinelOutcome = async (...args) => {
     const outcome = await answering(...args)
@@ -297,7 +312,8 @@ test.each(TEXT_ROWS)("#44175: %s on a silent console that ignores OSC 110 refuse
   const { result, refused } = await runTextRow(id, model)
   expect(model.text()).toBe(REFERENCE)
   expect(refused).toEqual([expect.stringContaining("the picture of default text differs")])
-  expect(result.observation?.outcome).not.toBe("supported")
+  // Only the reset row is about the reset; the colour-stack rows sent no push or pop.
+  expect(result.observation?.outcome).toBe(id === RESET_ROW ? "unsupported" : undefined)
 })
 
 test.each(TEXT_ROWS)("#44175: %s on a silent console whose OSC 110 works refuses nothing", async (id) => {
@@ -305,7 +321,84 @@ test.each(TEXT_ROWS)("#44175: %s on a silent console whose OSC 110 works refuses
   const { result, refused } = await runTextRow(id, model)
   expect(model.text()).toBe("default")
   expect(refused).toEqual([])
-  expect(result.notTested?.noObservable).toContain("Open: OSC 10 colour setup was not proved absent")
+  if (id === RESET_ROW) expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
+  else expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+/** @cto 54745d85: pictures decide a reset only with a visible set, an inert made-up OSC and text painted afterwards. */
+test("#44175: an ignored OSC 110 is Unsupported from text painted after it, with the deciding pictures attached", async () => {
+  const model = silentTextConsole(false)
+  const { result } = await runTextRow(RESET_ROW, model)
+  expect(result.tests).toEqual([{ id: "reset", status: "unsupported", assertionRefs: [0] }])
+  const frames = result.observation?.frames ?? []
+  expect(frames.some((frame) => frame.role === "target" && frame.ref === result.observation?.screenshotRef)).toBe(true)
+  // The sample is painted again behind the last reset that precedes the deciding picture.
+  const lastPaint = model.writes.findLastIndex((text) => text.includes("XX"))
+  expect(model.writes.indexOf("\x1b]110\x07")).toBeLessThan(lastPaint)
+})
+
+test("#44175: OSC 104 on the painted palette entry is judged the same way", async () => {
+  const ignored = await runTextRow(PALETTE_ROW, conhostTerminal(false) as never)
+  expect(ignored.result.tests).toEqual([expect.objectContaining({ status: "unsupported" })])
+  const works = await runTextRow(PALETTE_ROW, conhostTerminal(false, true) as never)
+  expect(works.result.tests).toEqual([expect.objectContaining({ status: "supported" })])
+})
+
+test.each([true, false])(
+  "#44175: inside a multiplexer the pictures decide nothing (reset works: %s)",
+  async (works) => {
+    const { result } = await runTextRow(RESET_ROW, silentTextConsole(works), "", true)
+    expect(result.tests).toBeUndefined()
+    expect(result.notTested?.noObservable).toContain(OPEN_10)
+  },
+)
+
+test("#44175: a third colour after OSC 110 decides nothing", async () => {
+  const model = silentTextConsole(true)
+  const { result } = await runTextRow(RESET_ROW, {
+    ...model,
+    region: () => (model.writes.includes("\x1b]110\x07") ? digest(`third:${model.region()}`) : model.region()),
+  })
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+test("#44175: a made-up OSC that moves the sample painted after the reset decides nothing", async () => {
+  const model = silentTextConsole(true)
+  const madeUp = () => model.writes.filter((text) => text.includes("\x1b]7110;")).length
+  const { result } = await runTextRow(RESET_ROW, {
+    ...model,
+    region: () => (madeUp() > 1 ? digest(`moved:${model.region()}`) : model.region()),
+  })
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+// @dev/19 de1d2994: the row's own exchange resets before the first picture, so a reset to a wrong colour looks restored.
+test("#44175: with an answer from elsewhere, a reset that always lands on a third colour is no result", async () => {
+  const model = silentTextConsole(false)
+  const write = (text: string) => model.write(text.replaceAll("\x1b]110\x07", "\x1b]10;rgb:99/99/99\x07"))
+  const { result } = await runTextRow(RESET_ROW, { ...model, write }, `\x1b]10;${START}\x07`)
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+})
+
+test("#44175: a sample painted after the reset but read from another screen position decides nothing", async () => {
+  const model = silentTextConsole(false)
+  const madeUp = () => model.writes.filter((text) => text.includes("\x1b]7110;")).length
+  let reads = 0
+  const rectangle = () => ({ x: 16, y: 40 + (madeUp() > 1 ? reads++ : 0), width: 16, height: 20 })
+  const { result } = await runTextRow(RESET_ROW, model, "", false, rectangle)
+  expect(reads).toBeGreaterThan(1)
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain(OPEN_10)
+  const still = await runTextRow(RESET_ROW, silentTextConsole(false), "", false, () => ({
+    x: 16,
+    y: 40,
+    width: 16,
+    height: 20,
+  }))
+  expect(still.result.tests).toEqual([expect.objectContaining({ status: "unsupported" })])
 })
 
 test("#44175: an answer from elsewhere hides a set that landed before the first picture", async () => {
@@ -364,3 +457,63 @@ test.each(["extensions.osc30001-color-stack-push", "modes.deccolm", "extensions.
       expect(open.observation?.outcome).not.toBe("unsupported")
   },
 )
+
+/** A console that answers no colour question and shows its cursor in the colour OSC 12 set. */
+function silentCursorConsole(reset: "works" | "ignored" | "third") {
+  let shown = true
+  let colour = "default"
+  const writes: string[] = []
+  return {
+    writes,
+    requests: [] as CaptureRequest[],
+    write(text: string) {
+      writes.push(text)
+      for (const [piece] of text.matchAll(/\x1b\[\?25[hl]|\x1b\]12;rgb:12\/34\/56\x07|\x1b\]112\x07/g)) {
+        if (piece.startsWith("\x1b[?25")) shown = piece.endsWith("h")
+        else if (piece.startsWith("\x1b]12;")) colour = "set"
+        else if (reset !== "ignored") colour = reset === "works" ? "default" : "third"
+      }
+    },
+    witness: () => digest(`cursor:${shown ? colour : "hidden"}`),
+    region: () => digest("canvas"),
+  }
+}
+
+async function runCursorRow(reset: "works" | "ignored" | "third", insideMultiplexer = false) {
+  const read = ALL_PROBES.find((entry) => entry.id === "extensions.osc112-reset-cursor")?.term
+  if (!read) throw new Error("OSC 112 has no term arm")
+  const ctx = source(silentCursorConsole(reset) as never, "pixels", () => "")
+  const { capture, queryWithSentinelOutcome } = ctx
+  return read(
+    Object.assign(ctx, {
+      insideMultiplexer,
+      queryCursorPosition: async () => ({ row: 2, col: 3 }),
+      queryWithSentinelOutcome: async (...args: Parameters<typeof queryWithSentinelOutcome>) => {
+        const outcome = await queryWithSentinelOutcome(...args)
+        return outcome.match ? outcome : { ...outcome, reason: "sentinel" as const }
+      },
+      capture: async (request: CaptureRequest) => ({
+        ...(await capture!(request)),
+        regionRectangle: { x: 16, y: 20, width: 8, height: 20 },
+      }),
+    }),
+  )
+}
+
+test.each([
+  ["works", "supported"],
+  ["ignored", "unsupported"],
+] as const)("#44175: a cursor colour whose OSC 112 %s reads %s from the pictures", async (reset, status) => {
+  const result = await runCursorRow(reset)
+  expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status })])
+  expect(result.observation?.outcome).toBe(status)
+})
+
+test.each([
+  ["a third cursor colour", "third", false],
+  ["a kept cursor colour inside a multiplexer", "ignored", true],
+] as const)("#44175: %s after OSC 112 decides nothing", async (_name, reset, insideMultiplexer) => {
+  const result = await runCursorRow(reset, insideMultiplexer)
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain("OSC 112 left the cursor colour changed")
+})
