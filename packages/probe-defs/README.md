@@ -132,6 +132,10 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
 - A text colour that no reply can show back needs a picture of it. Without one the row calls
   `refuseLaterCaptures`: the run takes no later picture and says why. Such rows run after the
   other picture rows, except the ones that can cover or resize the window (`scheduleAppProbes`).
+- A colour reset (OSC 104, 110, 112) can be decided by pictures of the same cells in one run: before
+  the set, after it, and of a sample painted again behind the reset. Like the first is Supported,
+  exactly the second is Unsupported, anything else is no result (`resetPictureResult`). The set must
+  show and the made-up OSC must not; inside a multiplexer the pictures decide nothing.
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or
