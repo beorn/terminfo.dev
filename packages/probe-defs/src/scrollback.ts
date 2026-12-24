@@ -275,7 +275,24 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
       return { note: `the history reader failed at ${stage}: ${message}` }
     }
   }
+  // The page is cleared before the buffer is emptied, never after: Screen moves a cleared page into its own history,
+  // so a reset followed by CSI 2 J leaves a page above the seed and the count this row reads is not the seed's
+  // (@dev/25 on Screen 5.0.3: reset, clear, seed reads a whole page more than clear, reset, seed). The scrollback
+  // row and erase.screen.scrollback use the same order.
   ctx.write("\x1b[2J\x1b[H")
+  // Screen keeps at most 1,000 lines, and the window measurement of every run fills them (656 in run 64ab7114,
+  // 742 in d9791835). Empty the buffer first, fenced like every other read, or the count this row reads is about
+  // the runs before it and not about this one.
+  if (ctx.resetScrollback !== undefined) {
+    if (!(await ctx.queryCursorPosition())) {
+      return notTestedResult("no cursor-position reply to fence the history reset", state)
+    }
+    try {
+      await ctx.resetScrollback()
+    } catch (error) {
+      return notTestedResult(`the history reset failed: ${error instanceof Error ? error.message : String(error)}`, state)
+    }
+  }
   for (const line of altScreenSeed(rows)) ctx.write(`${line}\r\n`)
   const seeded = await fenced("the seed")
   if (seeded.reading === undefined) return notTestedResult(seeded.note ?? ALT_SCREEN_HISTORY_UNREADABLE, state)
