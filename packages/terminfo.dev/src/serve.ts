@@ -483,12 +483,17 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     if (typeof launch?.path !== "string" || launch.path.length === 0 || launch.path !== launch.matched) return undefined
     if (
       !Array.isArray(launch.args) ||
-      !launch.args.some((arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`)
-    ) return undefined
+      !launch.args.some(
+        (arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`,
+      )
+    )
+      return undefined
     if (typeof source?.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(source.sha256)) return undefined
     return `${requestedFamily} (${source.sha256})`
   } catch (error) {
-    process.stderr.write(`Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`)
+    process.stderr.write(
+      `Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
+    )
     return undefined
   }
 }
@@ -1863,6 +1868,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (grant) {
           darwinInputGrantEvidence = JSON.stringify(grant)
           process.stderr.write(`collector.inputHelperGrant ${darwinInputGrantEvidence}\n`)
+        } else if (route === "keysOnly" && helperPath) {
+          // @dev/19: a skipped grant must not be silent. A launched-through-LaunchServices app that never receives
+          // these two variables fails Accessibility later for a reason nobody reads; this row says which happened.
+          darwinInputGrantEvidence = JSON.stringify({
+            granted: false,
+            reason: "the hosted grant's two runner variables are not both set on this run",
+            runnerEnvironment: process.env.RUNNER_ENVIRONMENT ?? null,
+            githubActions: process.env.GITHUB_ACTIONS ?? null,
+          })
         }
         const installed = await createDarwinInput({
           appPid,

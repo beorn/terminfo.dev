@@ -737,15 +737,20 @@ it.each(["empty", "prerequisite", "completed", "cancelled", "failed", "unknown"]
   },
 )
 
-it.each(["absent", "failed to load", "inconclusive", "source-capable", "qualified Alacritty", "Alacritty missing family"])(
-  "retains %s font proof and its named TODO reason in final Linux visual evidence",
-  (proofState) => {
-    home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
-    const result = spawnSync(
-      process.execPath,
-      [
-        "-e",
-        String.raw`
+it.each([
+  "absent",
+  "failed to load",
+  "inconclusive",
+  "source-capable",
+  "qualified Alacritty",
+  "Alacritty missing family",
+])("retains %s font proof and its named TODO reason in final Linux visual evidence", (proofState) => {
+  home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      String.raw`
     import { mock } from "bun:test"
     import assert from "node:assert/strict"
     import { readFileSync, writeFileSync } from "node:fs"
@@ -973,30 +978,29 @@ it.each(["absent", "failed to load", "inconclusive", "source-capable", "qualifie
         "the criterion's retained source reference resolves to the exact measured receipt")
     }
   `,
-      ],
-      {
-        cwd: packageRoot,
-        encoding: "utf8",
-        timeout: 10_000,
-        env: {
-          ...process.env,
-          FONT_CONTROL_PROOF_STATE: proofState,
-          HOME: home,
-          TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
-          TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
-          TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
-          TERMINFO_DISPOSABLE_RECEIPT: "",
-          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
-          TERMINFO_DARWIN_INPUT_HELPER: "",
-          TERMINFO_TARGET_ID: "",
-          TERMINFO_TARGET_VERSION: "",
-        },
+    ],
+    {
+      cwd: packageRoot,
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        ...process.env,
+        FONT_CONTROL_PROOF_STATE: proofState,
+        HOME: home,
+        TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
+        TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
+        TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
+        TERMINFO_DISPOSABLE_RECEIPT: "",
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
+        TERMINFO_TARGET_ID: "",
+        TERMINFO_TARGET_VERSION: "",
       },
-    )
-    expect(result.error, result.stderr).toBeUndefined()
-    expect(result.status, result.stderr).toBe(0)
-  },
-)
+    },
+  )
+  expect(result.error, result.stderr).toBeUndefined()
+  expect(result.status, result.stderr).toBe(0)
+})
 
 // #34932 (@cto 34932-reverse-seam-ruling-2325 items 1, 3, 4, 6): the preparation input carries a row's
 // declared screen mode to calibration, a read under the mode selects the witnessed reverse classes or fails
@@ -3096,47 +3100,49 @@ describe("private finite daemon startup", () => {
     // Child limit below the outer test, so a slow child leaves its result (5s child killed at load 100, 2026-12-09).
   }, 30_000)
 
-  it.each([
-    // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
-    { arm: "process", app: "ghostty", route: "title", retained: true, pid: true },
-    { arm: "process", app: "warp", route: "title", retained: true, pid: true },
-    { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
-    { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
-    { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
-    { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
-    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
-    { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
-    { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
-    { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
-    { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
-    { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
-    { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
-    // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
-    // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
-    { arm: "darwinHosted", app: "ghostty", route: "pixels", retained: true, pid: true, routeInput: "yes" },
-    ...["ghostty", "alacritty", "wezterm", "cursor", "com.microsoft.VSCode", "warp", "cmux"].map((app) => ({
-      arm: "darwinHosted",
-      app,
-      route: "pixels",
-      retained: true,
-      pid: true,
-    })),
-    { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true },
-    { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true },
-    { arm: "darwinHosted", app: "com.microsoft.VSCode", route: "pixels", retained: true, pid: true },
-    { arm: "darwinHosted", app: "terminal-app", route: "pixels", retained: true, pid: true },
-    { arm: "terminalApp", app: "terminal-app", route: "pixels", retained: true, pid: true },
-    {
-      arm: "terminalApp",
-      app: "terminal-app",
-      route: "platform-refused",
-      retained: true,
-      pid: true,
-      platform: "linux",
-    },
-    { arm: "terminalApp", app: "terminal-app", route: "owner-refused", retained: true, pid: true, ownerFails: true },
-    { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: false },
-  ].map((row) => ({ input: "real", ...row })))(
+  it.each(
+    [
+      // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
+      { arm: "process", app: "ghostty", route: "title", retained: true, pid: true },
+      { arm: "process", app: "warp", route: "title", retained: true, pid: true },
+      { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
+      { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
+      { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
+      { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
+      { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
+      { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
+      { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
+      { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
+      { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
+      { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
+      // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
+      // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
+      { arm: "darwinHosted", app: "ghostty", route: "pixels", retained: true, pid: true, routeInput: "yes" },
+      ...["ghostty", "alacritty", "wezterm", "cursor", "com.microsoft.VSCode", "warp", "cmux"].map((app) => ({
+        arm: "darwinHosted",
+        app,
+        route: "pixels",
+        retained: true,
+        pid: true,
+      })),
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true },
+      { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true },
+      { arm: "darwinHosted", app: "com.microsoft.VSCode", route: "pixels", retained: true, pid: true },
+      { arm: "darwinHosted", app: "terminal-app", route: "pixels", retained: true, pid: true },
+      { arm: "terminalApp", app: "terminal-app", route: "pixels", retained: true, pid: true },
+      {
+        arm: "terminalApp",
+        app: "terminal-app",
+        route: "platform-refused",
+        retained: true,
+        pid: true,
+        platform: "linux",
+      },
+      { arm: "terminalApp", app: "terminal-app", route: "owner-refused", retained: true, pid: true, ownerFails: true },
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: false },
+    ].map((row) => ({ input: "real", ...row })),
+  )(
     "handles $arm $app capture route $route (retained=$retained, pid=$pid, input=$input)",
     ({ arm, app, route, retained, pid, platform, ownerFails, input, routeInput }) => {
       home = mkdtempSync(join(tmpdir(), "terminfo-serve-windows-skip-"))
