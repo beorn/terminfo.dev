@@ -1640,7 +1640,8 @@ function applySupplements(
   )
   const ids = [...new Set(newestFirst.flatMap(({ supplement }) => supplement.featureIds))]
   const notes = (supplement: ContextSupplement, id: string): boolean =>
-    supplement.notesDecided === true || (supplement.notesOnly?.includes(id) ?? false)
+    supplement.notesDecided === true ||
+    [...(supplement.notesDecided || []), ...(supplement.notesOnly ?? [])].includes(id)
   for (const id of ids) {
     const prior = cells[id]
     const priorStatus = prior?.featureResult?.status ?? prior?.result.status

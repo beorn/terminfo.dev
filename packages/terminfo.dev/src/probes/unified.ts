@@ -1416,6 +1416,10 @@ async function runProbeBatchInRun(
       verify &&
       (clipboard.profile !== "default" ||
         (isDirectLinuxApp && probe.id === "extensions.osc52-write") ||
+        // Reading is asked as shipped only where this version's own documentation turns it off (xterm 414, Alacritty
+        // 0.17.0: CLIPBOARD_READ_DEFAULTS), so that silence is the answer. Elsewhere silence could be an unanswered
+        // prompt, and the row stays open (#44175, @cto 145a7517).
+        (isDirectLinuxApp && probe.id === "extensions.osc52-read" && clipboard.readDefault?.posture === "deny") ||
         (directLinuxPasteRoute && probe.id === "extensions.clipboard-paste") ||
         (isDirectDarwinApp &&
           (probe.id === "extensions.osc52-write" ||

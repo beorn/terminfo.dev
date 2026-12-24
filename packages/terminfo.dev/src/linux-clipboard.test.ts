@@ -2,7 +2,7 @@
  * @failure A foreign or incomplete receipt authorizes OSC 52, or a failed callback leaves a disposable selection mutated.
  * @level l1
  * @consumer Owned Linux clipboard adapter used by the app probe batch.
- * @testonly none
+ * @testonly expectedClipboardPermissions: compared with the labels the launch script writes into its receipt
  * @reach fs-walk <fixture-only: /tmp/terminfo-clipboard-receipts>
  */
 import { spawnSync } from "node:child_process"
@@ -14,9 +14,12 @@ import { fileURLToPath } from "node:url"
 import type { ProbeCallbackResult } from "@terminfo/probe-defs"
 import { afterEach, expect, test } from "vitest"
 import {
+  CLIPBOARD_READ_DEFAULTS,
+  clipboardReadDefault,
   createClipboardOwnership,
   createClipboardTransaction,
   createLinuxClipboardAdapter,
+  expectedClipboardPermissions,
   pressRealKey,
   type ClipboardTraceEvent,
 } from "./linux-clipboard.ts"
@@ -239,7 +242,7 @@ try {
       terminal:{pid:76,collectorPid:process.pid,windowId:"42",windowPid:76},
       selection:{helperPid:419423,helperExecutable:{path:exe("xclip"),sha256:hash("xclip-bytes")},baselinePath:exe("baseline"),baselineSha256:hash(baseline),initialReadSha256:hash(baseline),
         ...(withPrimary&&{primary:{helperPid:419424,baselinePath:exe("primary"),baselineSha256:hash(primaryBaseline),initialReadSha256:hash(primaryBaseline)}})},
-      config:"--config NONE",permissions:"clipboard: read=ask,write=allow; OSC52: write=run,read=not-run"}),{mode:0o600})
+      config:"--config NONE",permissions:"clipboard: read=default,write=default"}),{mode:0o600})
   }
   const factory=()=>createLinuxClipboardAdapter(receiptPath,launch,{path:exe("kitty"),sha256:hash("kitty-bytes")},capture,24)
   // #32164: an xterm paste route reads X11 PRIMARY. Its own baseline is owned, written, restored and verified on
@@ -569,7 +572,7 @@ try {
     terminal: { pid: process.pid, collectorPid: process.pid, windowId: "42", windowPid: process.pid },
     selection: { helperPid: 419423, helperExecutable: { path: helperExecutable, sha256: digest("owned-xclip-binary") },
       baselinePath, baselineSha256: digest(baseline), initialReadSha256: digest(baseline) },
-    config: "--config NONE", permissions: "clipboard: read=ask,write=allow; OSC52: write=run,read=not-run",
+    config: "--config NONE", permissions: "clipboard: read=default,write=default",
   }), { mode: 0o600 })
   process.env.TERMINFO_CAPTURE_DIRECTORY = join(dir, "artifacts")
   process.env.DISPLAY = ":22"
@@ -859,7 +862,9 @@ try {
     await nodeAssert.rejects(screenMuxOwner.resetScrollback(), /no live bound capture/)
     forwardMuxHistory = false
     process.env.TERMINFO_TARGET_ID = "xterm"
+    process.env.TERMINFO_TARGET_VERSION = "414"
     const otherApp = await factory(process.stdout, "f".repeat(32))
+    nodeAssert.equal(otherApp.clipboard.readDefault?.posture, "deny", "the batch asks the read by this field (#44175)")
     nodeAssert.equal(otherApp.getScrollback, undefined, "foreign Kitty child variables cannot select the App reader")
     nodeAssert.equal(otherApp.resetScrollback, undefined)
     await otherApp.dispose()
@@ -1795,4 +1800,32 @@ test("a helper that is not our child, taken by any other client, refuses before 
   )
   expect(fixture.state.ran).toBe(false)
   expect(fixture.state.writes).toEqual(["clipboard-restore"])
+})
+
+test("only xterm 414 and Alacritty 0.17.0 are documented with reading off, so only they are asked as shipped (#44175)", () => {
+  const off = Object.entries(CLIPBOARD_READ_DEFAULTS).flatMap(([app, cited]) =>
+    cited.filter(({ posture }) => posture === "deny").map(({ version }) => `${app} ${version}`),
+  )
+  expect(off.sort()).toEqual(["alacritty 0.17.0", "xterm 414"])
+  expect(clipboardReadDefault("xterm", "default", "414").readDefault?.posture).toBe("deny")
+  // Another version answers for itself: no posture, so the batch doesn't ask and the row stays open.
+  expect(clipboardReadDefault("xterm", "default", "413")).toEqual({
+    readDefaultRefusal: expect.stringContaining("this tree cites xterm 414, this run measured"),
+  })
+  // A launch that sets reading itself says nothing about the default.
+  expect(clipboardReadDefault("xterm", "allow", "414")).toEqual({})
+})
+
+test("the launch script writes the clipboard labels this reader accepts, or it would refuse every launch (#44175)", () => {
+  const script = readFileSync(
+    fileURLToPath(new URL("../../../scripts/linux-container-run.sh", import.meta.url)),
+    "utf8",
+  )
+  const written = [...script.matchAll(/^ *clipboard_permissions='([^']+)'$/gm)].map(([, label]) => label)
+  expect(written).toEqual([
+    expectedClipboardPermissions("kitty", "default"),
+    expectedClipboardPermissions("wezterm", "allow"),
+    expectedClipboardPermissions("kitty", "allow"),
+    expectedClipboardPermissions("kitty", "deny-read"),
+  ])
 })

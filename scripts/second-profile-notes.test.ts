@@ -309,6 +309,35 @@ test("tmux's set-titles profile also decides the five results read from the oute
   expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, ...OUTER].sort())
 }, 60_000)
 
+test("a default launch that was refused the clipboard read keeps its no, with the allow launch's yes beside it", () => {
+  const READ = "extensions.osc52-read"
+  const allowed = placedRun(ALACRITTY_READ_ALLOWED)
+  // This stored launch holds both answers a read can give, each decided from the reply: its read row, and its sum row.
+  const stored = (id: string, status: string) => {
+    const result = allowed.results?.find((entry) => entry.featureId === id)
+    if (result?.status !== status) throw new Error(`${ALACRITTY_READ_ALLOWED} no longer reads ${id} ${status}`)
+    return { ...result, featureId: READ }
+  }
+  const reading = (run: LoadedRun, read: ReturnType<typeof stored>): LoadedRun => ({
+    ...run,
+    results: run.results?.map((result) => (result.featureId === READ ? read : result)),
+  })
+  const alacritty = contextOf(
+    [
+      reading(placedRun(ALACRITTY_DEFAULT), stored(READ, "unsupported")),
+      reading(allowed, stored("extensions.osc52-clipboard", "supported")),
+    ],
+    "alacritty",
+  )
+  const cell = alacritty.cells[READ]
+  expect(cell?.origin.runId).toBe(ALACRITTY_DEFAULT)
+  expect(cell?.featureResult?.status).toBe("unsupported")
+  expect(cell?.supplement).toMatchObject({ name: "read-allowed", filled: false, noted: "supported" })
+  expect(secondProfileNote(cell?.featureResult?.status, cell?.supplement)).toBe(
+    "Supported with clipboard read allowed (terminal.osc52 = CopyPaste)",
+  )
+}, 60_000)
+
 test("a card says which setting a profile's run tested with, only where the profile states the program's default", () => {
   const READ = "extensions.osc52-read"
   const said = (runs: LoadedRun[], subject: string, id: string) => {

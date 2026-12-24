@@ -4771,6 +4771,8 @@ const defaultClipboardCases: Array<{
   expectRefusalNames?: readonly string[]
   /** The receipt owns no PRIMARY baseline, so a PRIMARY route must refuse loudly. */
   noPrimary?: boolean
+  /** What the app's own documentation says a read does as shipped. */
+  readDefault?: "ask" | "deny" | "absent"
   eligible: boolean
 }> = [
   { name: "direct Kitty default paste", eligible: true },
@@ -4894,6 +4896,29 @@ const defaultClipboardCases: Array<{
       eligible: false,
     },
   ]),
+  // #44175 (@cto 145a7517): the read is asked as shipped, and silence is a no, only where the documentation says off.
+  ...["alacritty", "xterm"].map((id) => ({
+    name: `default OSC52 read on ${id}, whose documentation turns reading off`,
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term" as const, id, os: "linux" },
+    readDefault: "deny" as const,
+    refuseWrite: true,
+    eligible: true,
+  })),
+  {
+    name: "default OSC52 roundtrip where the documentation turns reading off",
+    featureId: "extensions.osc52-clipboard",
+    subject: { kind: "term", id: "alacritty", os: "linux" },
+    readDefault: "deny",
+    eligible: false,
+  },
+  ...(["ask", "absent"] as const).map((readDefault) => ({
+    name: `default OSC52 read where the documented default is ${readDefault}`,
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term" as const, id: "kitty", os: "linux" },
+    readDefault,
+    eligible: false,
+  })),
   {
     name: "unverified mux subject without attachment proof",
     subject: { kind: "mux", id: "tmux", os: "linux" },
@@ -5037,9 +5062,15 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     },
   })
   const withPrimaryFixture = vi.fn(primaryTransaction)
+  const readDefault = scenario.readDefault && { posture: scenario.readDefault, source: "the app's own documentation" }
   const withClipboardFixture = vi.fn(((work, trace, verify) =>
     baseTransaction(
-      (fixture) => work(attachedMux === "tmux" ? { ...fixture, tmuxSetClipboard: "external" } : fixture),
+      (fixture) =>
+        work({
+          ...fixture,
+          ...(attachedMux === "tmux" && { tmuxSetClipboard: "external" }),
+          ...(readDefault && { readDefault }),
+        }),
       trace,
       verify,
     )) as LinuxClipboardAdapter["withClipboardFixture"])
@@ -5071,8 +5102,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   const clipboard: LinuxClipboardAdapter = {
     profile: scenario.profile ?? "default",
     config: "fixture",
-    permissions: "clipboard: read=ask,write=allow; OSC52: write=run,read=not-run",
+    permissions: "clipboard: read=default,write=default",
     summary: "{}",
+    ...(readDefault && { readDefault }),
     ...(scenario.pasteboard && {
       pasteboard: scenario.pasteboard,
       pasteboardApp: scenario.pasteboardApp ?? (subject.kind === "term" ? subject.id : "kitty"),

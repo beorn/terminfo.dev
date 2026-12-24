@@ -1147,7 +1147,7 @@ if [[ "${1:-}" == "--inside" ]]; then
 
   case "$TERMINFO_CLIPBOARD_PROFILE" in
     default)
-      clipboard_permissions='clipboard: read=ask,write=allow; OSC52: write=run,read=not-run'
+      clipboard_permissions='clipboard: read=default,write=default'
       ;;
     allow)
       # Each terminal's own read-allowed setting, read from its pinned version (issue 33119, @cto 53ee5175). The same

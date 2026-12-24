@@ -76,9 +76,9 @@ export interface ContextSupplement {
   /**
    * May add a note-only marker to a decided default cell (#33151, @cto a2cb755c): the cell's status, reason and tests
    * are never touched, and an open default cell it fills. Without it, and without notesOnly for the id, a decided
-   * default cell is never touched.
+   * default cell is never touched. A list notes only the ids it names.
    */
-  readonly notesDecided?: true
+  readonly notesDecided?: true | readonly string[]
   /**
    * Declared ids this supplement only ever notes (#44175 row 8): beside a decided default cell it adds its line, and
    * an open default cell stays open, with no line (@cpo/term 3b5afe1a). For an answer the launch's own setting
@@ -132,6 +132,9 @@ export const READ_ALLOWED: ContextSupplement = {
   name: "read-allowed",
   launcherArgs: ["--clipboard-profile", "allow"],
   featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard", "extensions.osc52-write"],
+  // Where the default launch was refused the read, this launch's yes stands beside that no (#44175). The sum row
+  // gets no line: it is graded from its parts (@cpo/term 825a7fff b).
+  notesDecided: ["extensions.osc52-read"],
   notesOnly: ["extensions.osc52-write"],
   onlyOn: { "extensions.osc52-write": ["xterm"] },
   qualifier: "with clipboard read allowed",

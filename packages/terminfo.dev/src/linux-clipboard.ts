@@ -117,6 +117,8 @@ export interface LinuxClipboardAdapter {
   readonly profile: ClipboardReceipt["profile"]
   readonly permissions: string
   readonly summary: string
+  /** What the app's own documentation says a read does as shipped, for a launch that sets nothing about reading. */
+  readonly readDefault?: ReturnType<typeof clipboardReadDefault>["readDefault"]
   /** Same-launch in-force read-back JSON for the read-allowed supplement (#33134, Alacritty `msg get-config -w -1`). */
   readonly readAllowedInForce?: string
   readonly muxAttachmentProof?: LinuxMuxAttachmentProof
@@ -1090,13 +1092,26 @@ export const CLIPBOARD_READ_DEFAULTS: Readonly<
       source: 'ghostty v1.4.0 src/config/Config.zig:2458: "clipboard-read": ClipboardAccess = .ask',
     },
   ],
+  // "deny" also makes the default launch ask, with silence a measured no (#44175, @cto 145a7517): a new version needs
+  // its own look at its own documentation.
   alacritty: [
+    // Its manual, alacritty.5 [terminal] osc52: Default: "OnlyCopy". https://alacritty.org/config-alacritty.html
     {
       posture: "deny",
       version: "0.17.0",
       source:
         "alacritty v0.17.0 alacritty_terminal/src/term/mod.rs:372-384: Osc52::OnlyCopy is #[default] — " +
         '"only copy sequence is accepted"',
+    },
+  ],
+  // https://invisible-island.net/xterm/manpage/xterm.html, resource disallowedWindowOps, read in 414's own xterm.1.
+  xterm: [
+    {
+      posture: "deny",
+      version: "414",
+      source:
+        "xterm 414 xterm.1 disallowedWindowOps: the default value is " +
+        "GetChecksum,GetIconTitle,GetSelection,GetWinTitle,SetSelection,SetXprop",
     },
   ],
   // #34932 (@cto scope ruling Nov 18), #38127: Linux WezTerm audited builds live in wezterm-linux-reviewed.ts.
@@ -1215,10 +1230,10 @@ export function assertClipboardProfile(app: ClipboardApp, profile: ClipboardRece
   }
 }
 
-function expectedClipboardPermissions(app: ClipboardApp, profile: ClipboardReceipt["profile"]): string {
+export function expectedClipboardPermissions(app: ClipboardApp, profile: ClipboardReceipt["profile"]): string {
   switch (profile) {
     case "default":
-      return "clipboard: read=ask,write=allow; OSC52: write=run,read=not-run"
+      return "clipboard: read=default,write=default"
     case "allow":
       return CLIPBOARD_NO_READ_SETTING[app] ?? "clipboard: read=allow,write=allow"
     case "deny-read":
@@ -1643,6 +1658,7 @@ export async function createLinuxClipboardAdapter(
     profile: receipt.profile,
     config: receipt.config,
     ...(readAllowedInForce !== undefined && { readAllowedInForce }),
+    ...(readDefaultChoice.readDefault && { readDefault: readDefaultChoice.readDefault }),
     ...(tmuxTarget && {
       readAllowPassthrough: () =>
         readMuxAllowPassthrough({
