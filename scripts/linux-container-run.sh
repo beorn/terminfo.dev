@@ -1630,7 +1630,10 @@ if [[ "${1:-}" == "--inside" ]]; then
       tmux)
         read -r mux_socket < /out/mux-socket.txt
         "$mux_executable" -V > /out/mux-version.txt
-        mux_version=$(sed -nE 's/^tmux ([0-9]+\.[0-9]+[a-z]?)$/\1/p' /out/mux-version.txt)
+        mux_version=
+        if [[ $(< /out/mux-version.txt) =~ ^tmux\ ([0-9]+\.[0-9]+[a-z]?)$ ]]; then
+          mux_version=${BASH_REMATCH[1]}
+        fi
         ;;
       screen)
         mux_sockets=("$HOME/.screen/"*."$mux_session")
@@ -1639,12 +1642,18 @@ if [[ "${1:-}" == "--inside" ]]; then
         }
         mux_socket=${mux_sockets[0]}
         "$mux_executable" --version > /out/mux-version.txt
-        mux_version=$(sed -nE 's/^Screen version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' /out/mux-version.txt)
+        mux_version=
+        if [[ $(< /out/mux-version.txt) =~ ^Screen\ version\ ([0-9]+\.[0-9]+\.[0-9]+).* ]]; then
+          mux_version=${BASH_REMATCH[1]}
+        fi
         ;;
       herdr)
         read -r mux_socket < /out/mux-socket.txt
         "$mux_executable" --version > /out/mux-version.txt
-        mux_version=$(sed -nE 's/^herdr ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' /out/mux-version.txt)
+        mux_version=
+        if [[ $(< /out/mux-version.txt) =~ ^herdr\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          mux_version=${BASH_REMATCH[1]}
+        fi
         ;;
       zellij)
         read -r mux_socket < /out/mux-socket.txt

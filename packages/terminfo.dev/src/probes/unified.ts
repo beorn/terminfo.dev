@@ -278,6 +278,8 @@ export function selectAppProbes(ids?: string[]): { expected: ProbeDefinition[]; 
 
 /**
  * OSC633 P can pin the pane cwd until it closes, so it follows cwd and prompt observations.
+ * The text-colour probes run after every other probe of the body: a terminal that ignores OSC 110 keeps their
+ * colour, and then no later picture counts (`refuseLaterCaptures`, #44175).
  * OSC 52 stays after the other probes so a clipboard write does not disturb them. Consent
  * and column-mode probes run last in fixed order: `modes.deccolm` first (after `reset.ris`
  * and every region-fixture / `modes.xt*` probe, because `?40h`/`?3l` locks libghostty to 80
@@ -288,6 +290,11 @@ export function selectAppProbes(ids?: string[]): { expected: ProbeDefinition[]; 
  */
 export function scheduleAppProbes<T extends { readonly id: string }>(requested: readonly T[]): T[] {
   const consentOrder = ["modes.deccolm", "editing.decrqcra", "extensions.iterm2-images"] as const
+  const textColour = [
+    "extensions.osc110-reset-fg",
+    "extensions.osc30001-color-stack-push",
+    "extensions.osc30101-color-stack-pop",
+  ]
   const body: T[] = []
   const clipboard: T[] = []
   const consent = new Map<string, T[]>()
@@ -305,7 +312,8 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
   const cwdPin = body.findIndex((probe) => probe.id === "extensions.osc633-p")
   if (cwdPin !== -1) body.push(...body.splice(cwdPin, 1))
   const orderedConsent = consentOrder.flatMap((id) => consent.get(id) ?? [])
-  return [...body, ...clipboard, ...orderedConsent]
+  const coloured = body.filter((probe) => textColour.includes(probe.id))
+  return [...body.filter((probe) => !textColour.includes(probe.id)), ...coloured, ...clipboard, ...orderedConsent]
 }
 
 /**
@@ -1099,6 +1107,7 @@ async function runProbeBatchInRun(
     }
   }
   let sizeLeftBehind: string | undefined
+  let textColourLeftBehind = false
   // #44175 12, cto's condition 3 (@cto 1c73b610): five wheel-downs pressed with no answer coming back and the page is
   // not returning at all, so the run stops there and says why instead of spending every later row on a stuck page.
   // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
@@ -1813,6 +1822,10 @@ async function runProbeBatchInRun(
       if (captureGeometry) probeSource.captureGeometry = captureGeometry
       if (captureGeometryRefusal) probeSource.captureGeometryRefusal = captureGeometryRefusal
       if (captureGeometryRefusal) probeSource.capture = undefined
+    }
+    probeSource.refuseLaterCaptures = (reason) => {
+      captureGeometryRefusal = reason
+      textColourLeftBehind = true
     }
     if (probe.id === "extensions.reflow" && (subjectMux === "tmux" || subjectMux === "screen")) {
       probeSource.renewCaptureGeometry = renewMuxReflowGeometry
@@ -2616,7 +2629,8 @@ async function runProbeBatchInRun(
       }
       // Do not reinterpret the resetting row's captures or mutate a source already handed to it.
       // The next row must prepare again, even if this attempt previously refused calibration.
-      if (rowSentRis && options.prepareCapture) {
+      // A text colour left behind stays refused: a new calibration would not bring the colour back.
+      if (rowSentRis && options.prepareCapture && !textColourLeftBehind) {
         capturePrepared = false
         captureGeometry = undefined
         captureGeometryRefusal = undefined

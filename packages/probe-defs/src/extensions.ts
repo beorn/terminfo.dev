@@ -1908,6 +1908,11 @@ function probeForeground(before: string): string {
  */
 const PALETTE_SAMPLE_INDEX = 240
 
+/** The digest of a region decision's first frame, or undefined when that decision recorded none. */
+function seedDigest(result: ProbeCallbackResult | null): string | undefined {
+  return (JSON.parse(result?.response ?? "null") as { seed?: string } | null)?.seed
+}
+
 /** Original App colour rows: query silence is only the prerequisite, never the no-setup proof. */
 async function colorSetupAppCapture(
   ctx: TermProbeSource,
@@ -1916,7 +1921,10 @@ async function colorSetupAppCapture(
   resetCode: number,
   reset: string,
   fallback: ProbeCallbackResult,
+  /** The row's own query exchange already set the text colour, and its reply cannot show whether that landed. */
+  textColourSet = false,
 ): Promise<ProbeCallbackResult> {
+  if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the colour set needs a picture`)
   if (!ctx.capture || ctx.captureKind === "text-cells") return fallback
   const palette = setCode === 4
   const index = palette ? `${PALETTE_SAMPLE_INDEX};` : ""
@@ -1933,55 +1941,80 @@ async function colorSetupAppCapture(
     timeoutMs: 5000,
   }
   // The same independent SGR contrast must distinguish both the unknown control and the setter.
-  const control = await captureRegionCallbackResult(
-    ctx,
-    id,
-    { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` },
-    true,
-  )
-  if (control?.observation?.outcome === "supported") {
-    return {
-      pass: false,
-      response: JSON.stringify({ initial: fallback.response, control }),
-      tests: [
-        {
-          id: "criterion",
-          status: "probe-invalid",
-          reason:
-            "Made-up OSC colour control changed the sample into the reference; this run cannot qualify colour setup",
-        },
-      ],
+  const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
+  let control: ProbeCallbackResult | null = null
+  let setupTried = false
+  /**
+   * #44175 (Alacritty on Windows, run 1262eb02): OSC 110 left the default text on this fixture's colour, and both
+   * colour-stack rows after it painted in it. No reply shows that here, so the same default-text sample is painted
+   * again and must match the one from before the set.
+   */
+  const proveTextColourBack = async () => {
+    let cause = "no picture shows default text from before the colour was set"
+    try {
+      const before = setupTried ? seedDigest(control) : undefined
+      if (before !== undefined) {
+        if (seedDigest(await captureRegionCallbackResult(ctx, id, unknown, true)) === before) return
+        cause = "the picture of default text differs from the one taken before the colour was set"
+      }
+    } catch (error) {
+      cause = `the picture of default text failed: ${error instanceof Error ? error.message : String(error)}`
     }
+    const reason = `${id} set the text color and could not show that it was put back: ${cause}`
+    if (!ctx.refuseLaterCaptures) throw colourRestoreRefused(reason)
+    ctx.refuseLaterCaptures(reason)
   }
-  if (control?.observation?.outcome !== "unsupported") {
-    return control ?? fallback
+  try {
+    control = await captureRegionCallbackResult(ctx, id, unknown, true)
+    if (control?.observation?.outcome === "supported") {
+      return {
+        pass: false,
+        response: JSON.stringify({ initial: fallback.response, control }),
+        tests: [
+          {
+            id: "criterion",
+            status: "probe-invalid",
+            reason:
+              "Made-up OSC colour control changed the sample into the reference; this run cannot qualify colour setup",
+          },
+        ],
+      }
+    }
+    if (control?.observation?.outcome !== "unsupported") {
+      return control ?? fallback
+    }
+    setupTried = true
+    textColourSet ||= !palette
+    const setup = await captureRegionCallbackResult(
+      ctx,
+      id,
+      {
+        ...spec,
+        edit: `\x1b]${setCode};${index}rgb:12/34/56\x07${paint}`,
+      },
+      true,
+    )
+    if (setup?.observation?.outcome === "unsupported") {
+      // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
+      // prove the set was ignored: this run has no colour change for the reset to undo.
+      textColourSet = false
+      return colourSetIgnoredResult(JSON.stringify({ resetCode, initial: fallback.response, control, setup }), false)
+    }
+    // #44175 (Zellij 0.46.0 OSC 104, @cpo/term d03f5adb): a third distinct frame means the set changed the painted
+    // sample (after != seed), only not into the SGR reference, so setup is not absent either; it joins the Open
+    // branch below rather than failing the run as probe-invalid.
+    const setterChanged =
+      setup?.observation?.outcome === "supported" ||
+      (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
+    if (!setterChanged) return setup ?? fallback
+    // This cut decides absent setup only; a changed setter is not a reset/stack verdict.
+    return notTestedResult(
+      `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,
+      { initial: fallback.response, control, setup },
+    )
+  } finally {
+    if (textColourSet) await proveTextColourBack()
   }
-  const setup = await captureRegionCallbackResult(
-    ctx,
-    id,
-    {
-      ...spec,
-      edit: `\x1b]${setCode};${index}rgb:12/34/56\x07${paint}`,
-    },
-    true,
-  )
-  if (setup?.observation?.outcome === "unsupported") {
-    // The made-up OSC control stayed stable and the SGR reference painted distinctly, so the painted cells
-    // prove the set was ignored: this run has no colour change for the reset to undo.
-    return colourSetIgnoredResult(JSON.stringify({ resetCode, initial: fallback.response, control, setup }), false)
-  }
-  // #44175 (Zellij 0.46.0 OSC 104, @cpo/term d03f5adb): a third distinct frame means the set changed the painted
-  // sample (after != seed), only not into the SGR reference, so setup is not absent either; it joins the Open
-  // branch below rather than failing the run as probe-invalid.
-  const setterChanged =
-    setup?.observation?.outcome === "supported" ||
-    (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
-  if (!setterChanged) return setup ?? fallback
-  // This cut decides absent setup only; a changed setter is not a reset/stack verdict.
-  return notTestedResult(
-    `Open: OSC ${setCode} colour setup was not proved absent; the reset or colour-stack effect still needs its own readback`,
-    { initial: fallback.response, control, setup },
-  )
 }
 
 /** OSC112 keeps the cursor visible at its measured cell, as cursor.shape does. */
@@ -2748,6 +2781,7 @@ async function colorResetAppProbe(
         spec.resetCode,
         reset,
         notChanged,
+        spec.setCode === 10,
       )
     }
     return notChanged
@@ -10139,6 +10173,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       async (ctx) => {
         if (!ctx.capture || ctx.captureKind === "text-cells") {
+          if (!ctx.capture) raiseRefusedCapture(ctx, "iTerm2 inline images need rendered pixels")
           const note =
             "iTerm2 inline images paint pixels outside the cell grid; this arm has no pixel capture, so the missing adapter is pixel capture and the rendering is not observable here"
           return {

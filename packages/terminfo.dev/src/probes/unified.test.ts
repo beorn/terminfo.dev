@@ -5047,6 +5047,75 @@ it.each(["start", "read", "write"])(
   },
 )
 
+it("#44175: the text-colour rows run after every other picture row, before the clipboard and consent rows", () => {
+  const ids = selectAppProbes().selected.map((probe) => probe.id)
+  expect(ids.slice(ids.indexOf("extensions.osc110-reset-fg"))).toEqual([
+    "extensions.osc110-reset-fg",
+    "extensions.osc30001-color-stack-push",
+    "extensions.osc30101-color-stack-pop",
+    "extensions.osc52-clipboard",
+    "extensions.osc52-write",
+    "extensions.osc52-read",
+    "modes.deccolm",
+    "editing.decrqcra",
+    "extensions.iterm2-images",
+  ])
+})
+
+it("#44175: a text colour left behind refuses every later picture by name, and rows without pictures go on", async () => {
+  verifiedBatchFixture()
+  const reason = "extensions.osc110-reset-fg set the text color and could not show that it was put back: fixture"
+  const ids = ["extensions.osc110-reset-fg", "extensions.osc30001-color-stack-push", "editing.decrqcra"]
+  const definitions = ids.map((id) => ALL_PROBES.find((item) => item.id === id)!)
+  const originals = definitions.map((definition) => ({ ...definition }))
+  const seen: Array<{ capture: boolean; refusal: string | undefined }> = []
+  let preparations = 0
+  process.stdout.write = (() => true) as typeof process.stdout.write
+  try {
+    for (const [index, definition] of definitions.entries()) {
+      delete definition.termNeedsGeometry
+      delete definition.termNeedsDisposable
+      definition.termWrites = "query"
+      definition.term = async (source) => {
+        seen.push({ capture: source.capture !== undefined, refusal: source.captureGeometryRefusal })
+        // The full reset would normally earn a new calibration; the colour left behind must outlive it.
+        if (index === 0) source.write("\x1bc")
+        if (index === 0) source.refuseLaterCaptures?.(reason)
+        return index === 2
+          ? { pass: true, observation: { outcome: "supported", assertionType: "query_reply" } }
+          : { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "fixture" }] }
+      }
+    }
+    const batch = await runProbeBatch({
+      ids,
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      capture: async () => {
+        throw new Error("no fixture row takes a picture")
+      },
+      prepareCapture: async ({ source }) => {
+        preparations++
+        source.captureGeometry = {
+          geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+          source: "measured by complete raster calibration",
+        }
+      },
+    })
+    // Each row runs once live and once from its own call log, so the hook's call replays too.
+    expect(seen).toEqual([
+      { capture: true, refusal: undefined },
+      { capture: true, refusal: undefined },
+      { capture: false, refusal: reason },
+      { capture: false, refusal: reason },
+      { capture: false, refusal: reason },
+      { capture: false, refusal: reason },
+    ])
+    expect(preparations).toBe(1)
+    expect(batch.results.find((result) => result.featureId === ids[2])?.status).toBe("supported")
+  } finally {
+    definitions.forEach((definition, index) => Object.assign(definition, originals[index]))
+  }
+})
+
 it("stops the batch when modes.deccolm leaves a different stty size", async () => {
   verifiedBatchFixture()
   const deccolm = ALL_PROBES.find((probe) => probe.id === "modes.deccolm")
