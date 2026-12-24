@@ -19,6 +19,7 @@ import type { ProbeSuiteManifest } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "../../docs/data/app-cells.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../../docs/data/current-results.ts"
+import { cellEntryHashes, suiteEntryHashes } from "../../docs/data/legacy-entry-hashes.ts"
 import { loadProjectionInputs, projectSelectedResults } from "../../docs/data/selected-results.ts"
 import { derivedSuiteManifest } from "./versions.ts"
 import {
@@ -101,7 +102,18 @@ export async function placementDowngrades(run: LoadedRun, contentDir: string = C
   const inputs = loadProjectionInputs(contentDir, currentManifest.probeHash, { currentManifest })
   const before = served({ projection: projectSelectedResults(inputs, { workingRuns: [] }) }, contentDir, run)
   collectGarbage()
-  const after = served({ projection: projectSelectedResults(inputs, { workingRuns: [run] }) }, contentDir, run)
+  // #48382: the first run of a suite is checked before its suite file is written, so its own hashes come along.
+  const { probeHash, catalogEntrySha256 } = currentManifest
+  const own =
+    catalogEntrySha256 && run.suiteId === probeHash
+      ? [[run.runId, { suiteId: run.suiteId, catalogEntrySha256 }] as const]
+      : []
+  const entryHashes = cellEntryHashes(suiteEntryHashes(contentDir), new Map(own))
+  const after = served(
+    { projection: projectSelectedResults({ ...inputs, entryHashes }, { workingRuns: [run] }) },
+    contentDir,
+    run,
+  )
   const reasons = new Map((run.results ?? []).map((row) => [row.featureId, row.reason]))
   return {
     subject: `${run.subject.kind}:${run.subject.id}@${run.subject.os ?? "unknown"}`,
