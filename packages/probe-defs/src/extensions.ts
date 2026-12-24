@@ -6523,7 +6523,10 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   if (!input || !readInput) {
     return notTestedResult(NO_INPUT_ROUTE, { input: false }, "no-owned-input-route")
   }
-  if (!ctx.withClipboardFixture) return notTestedResult("owned disposable clipboard paste", { clipboard: false })
+  // #31741's argument, one line further: when the gate refused for a named reason, the row says that reason rather
+  // than "no fixture" — the run's own artifact records the fixture as present. #44175 11 is such a case: a mux over a
+  // terminal that does not bind Kitty's paste key.
+  if (!ctx.withClipboardFixture) return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })

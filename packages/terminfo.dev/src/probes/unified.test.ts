@@ -4823,13 +4823,13 @@ const defaultClipboardCases: Array<{
   },
   {
     name: "verified tmux default paste",
-    subject: { kind: "mux", id: "tmux", os: "linux" },
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "kitty" },
     attachedMux: "tmux",
     eligible: true,
   },
   {
     name: "verified Screen default paste with blind 2004 setup",
-    subject: { kind: "mux", id: "screen", os: "linux" },
+    subject: { kind: "mux", id: "screen", os: "linux", outerTerminal: "kitty" },
     attachedMux: "screen",
     nullMode2004: true,
     eligible: true,
@@ -4932,9 +4932,36 @@ const defaultClipboardCases: Array<{
     // disposable paste read as clipboard-paste.
     name: "Screen modes.bracketed-paste decides by the disposable paste effect read",
     featureId: "modes.bracketed-paste",
-    subject: { kind: "mux", id: "screen", os: "linux" },
+    subject: { kind: "mux", id: "screen", os: "linux", outerTerminal: "kitty" },
     attachedMux: "screen",
     nullMode2004: true,
+    eligible: true,
+  },
+  // #44175 11 (@cpo/term): the mux paste route presses Kitty's own key, so it exists only when the terminal around
+  // the mux is Kitty. A tmux over xterm must come back "not tested", never invalid: an invalid attempt would
+  // withdraw the good result the same mux got inside Kitty.
+  {
+    name: "tmux inside xterm gets no paste route for extensions.clipboard-paste",
+    featureId: "extensions.clipboard-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "xterm" },
+    attachedMux: "tmux",
+    eligible: false,
+    expectedStatus: "probe-todo",
+    expectRefusalNames: ["sits over xterm", "reviewed only for Kitty"],
+  },
+  {
+    name: "tmux inside xterm gets no paste route for modes.bracketed-paste",
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "xterm" },
+    attachedMux: "tmux",
+    eligible: false,
+    expectedStatus: "probe-todo",
+  },
+  {
+    name: "tmux inside Kitty still presses its paste key",
+    featureId: "extensions.clipboard-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "kitty" },
+    attachedMux: "tmux",
     eligible: true,
   },
   ...["alacritty", "ghostty", "kitty", "wezterm", "xterm"].map((id) => ({

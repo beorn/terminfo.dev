@@ -1412,7 +1412,17 @@ async function runProbeBatchInRun(
       options.subject.os === "macos" &&
       clipboard.pasteboardApp === options.subject.id &&
       !clipboard.muxAttachmentProof
-    if (
+    // A paste route only where it is reviewed: the direct App's own, or Kitty's for a mux — and for a mux only when
+    // the terminal AROUND it is Kitty, because Kitty's key is what the route presses. From the launcher's row 20 the
+    // outer may also be WezTerm or xterm, where that key is not bound; #44175 11 keeps those runs "not tested"
+    // rather than letting a newer invalid attempt withdraw the good Kitty result.
+    const muxPasteOutsideKitty =
+      isVerifiedLinuxMux && PASTE_PROBE_IDS.has(probe.id) && options.subject?.outerTerminal !== "kitty"
+    if (muxPasteOutsideKitty) {
+      probeSource.clipboardFixtureRefusal =
+        `this run's ${options.subject?.id ?? "mux"} sits over ${options.subject?.outerTerminal ?? "an unrecorded outer terminal"}, ` +
+        "and a mux's paste key is reviewed only for Kitty, so this row is not tested rather than invalid"
+    } else if (
       clipboard &&
       verify &&
       (clipboard.profile !== "default" ||
@@ -1435,13 +1445,11 @@ async function runProbeBatchInRun(
         (probe.id === "extensions.clipboard-paste" || probe.id === "modes.bracketed-paste") &&
         isVerifiedLinuxMux &&
         options.subject?.id === "screen"
-      // A paste route only where it is reviewed: the direct App's own, or Kitty's for a mux, whose outer the
-      // owned launch refuses to be anything but Kitty (linux-container-run.sh "Owned Linux mux outer must be Kitty").
       const pasteRoute =
         !PASTE_PROBE_IDS.has(probe.id) || clipboard.pasteboard === "darwin"
           ? undefined
           : isVerifiedLinuxMux
-            ? LINUX_PASTE_ROUTES.kitty
+            ? options.subject?.outerTerminal === "kitty" ? LINUX_PASTE_ROUTES.kitty : undefined
             : LINUX_PASTE_ROUTES[options.subject?.id ?? ""]
       const missingPrimary = (): Promise<never> =>
         Promise.reject(new Error("Owned PRIMARY selection is absent from this run's clipboard receipt"))
