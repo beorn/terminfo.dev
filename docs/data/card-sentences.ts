@@ -581,7 +581,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       },
       lib: {
         expected: "The terminal knows alternate scroll (mode 1007)",
-        yes: "The wheel sent an arrow key.",
+        yes: "The terminal knows alternate scroll (mode 1007).",
         no: "The terminal doesn’t know alternate scroll (mode 1007)",
       },
     },
