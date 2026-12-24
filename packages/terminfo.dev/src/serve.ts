@@ -2070,14 +2070,20 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         await installDarwinCapture(ownedTerminal)
         // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
         // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
-        // just bound, and the run's tab tty so every key can prove the selected tab is the run's (@cto 75732b9d).
-        // A run whose capture bound no window refuses by name, so a press reads as a named apparatus failure,
-        // never as a terminal negative.
+        // just bound, and records the run's tab tty. A run whose capture bound no window refuses by name, so a
+        // press reads as a named apparatus failure, never as a terminal negative.
+        // What that tty proves depends on the route, and the difference is not cosmetic (@cto 2b373a97): on the
+        // keys-only route it goes on the install record only, and each key is proven against the window the capture
+        // selected, once per post, which holds for a machine with one window and one tab and would not hold where a
+        // second tab can open; on the owned route it is sent as tabTty and the helper proves the selected tab
+        // through Terminal.app only, so every other program refuses keys by name until #48439 gives it its own proof.
         // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
         // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
         // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
         // set, the owned route runs the full fixture with its lease. Choosing by the identity means codimac's
-        // later (a), behind D349, needs no change here: setting the variable is the whole switch.
+        // later (a), behind D349, needs no code change here — for Terminal.app: setting the variable is the whole
+        // switch. For any other program the owned route refuses keys by name at the tab proof until #48439 lands, so
+        // nobody sets the variable on a machine whose subjects are not Terminal.app.
         const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]?.trim() ?? ""
         const installedInput = await installDarwinInput(
           ownedTerminal,
