@@ -6001,7 +6001,7 @@ it("binds an SGR row to its installed calibration and replays it offline with th
       checkpoint: request,
       source: { format: "png", bytes: png, width: 160, height: 96, capturedAt: captures },
       png,
-      decoded: { width: 160, height: 96, rgba: new Uint8Array(160 * 96 * 4).fill(255) },
+      decoded: { width: 160, height: 96, rgba: new Uint8Array(160 * 96 * 4).fill(250 - captures) },
       origin: { origin: { x: 0, y: 0 }, basis: "whole-frame fixture" },
       trace: {},
     })
