@@ -133,8 +133,14 @@ func keysym(_ text: String) -> Keysym {
     // A printable character carries its own unicode payload, so the posting does not depend on the
     // runner's keyboard layout, and its own keycode, so the keycode route carries the character too.
     let lowered = String(scalar).lowercased()
-    let keyCode = lowered.count == 1 ? (characterKeyCodes[Character(lowered)] ?? 0) : 0
-    return Keysym(keyCode: keyCode, flags: flags, unicode: Array(String(scalar).utf16))
+    let mapped = lowered.count == 1 ? characterKeyCodes[Character(lowered)] : nil
+    // A modifier changes what the key means, so the plain character must not ride along with it: a real
+    // Ctrl+E is keycode e with control held and no "e" text, and an app that posts the text it is given
+    // then sends "e" instead of 0x05 (Alacritty 0.17 and Warp, measured on codimac 2026-12-24 07:49,
+    // @cpo/term: "ctrl+x" against "ctrl+code:n", #44175). Only a character that has a keycode of its own
+    // can drop its text; one the map does not name has only the text route and keeps it.
+    let unicode = mapped != nil && !flags.isEmpty ? [] : Array(String(scalar).utf16)
+    return Keysym(keyCode: mapped ?? 0, flags: flags, unicode: unicode)
 }
 
 func currentPointer() -> CGPoint {
