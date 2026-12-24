@@ -715,9 +715,10 @@ export interface TerminalHistoryControl {
 
 /**
  * Terminal.app's history reader for one run. Before its first reading it proves itself on the live
- * tab: it clears the screen, writes `rows + 5` numbered marker lines (past one screen), and the
- * history must then hold every marker, first and last included, with its line count grown by exactly
- * that many. Only then, after clearing the screen again, does it return readings. A failed control,
+ * tab: it clears the screen, fills it with `rows` numbered filler lines and only then writes
+ * `rows + 5` numbered marker lines (past one screen), and the history must hold every marker, first
+ * and last included, with its line count grown by exactly that many. Only then, after clearing the
+ * screen again, does it return readings. A failed control,
  * a refused read or a read that never settles is no reading, by name, for every later call too: it
  * never reads as 0 lines.
  */
@@ -761,6 +762,8 @@ export function terminalAppHistoryReader(options: {
   }
   const prove = async () => {
     write("\x1b[0m\x1b[2J\x1b[H")
+    const filler = Array.from({ length: rows }, (_unused, index) => `terminfo history control ${nonce} filler ${index}`)
+    write(filler.map((line) => `${line}\r\n`).join(""))
     const before = (await settled()).historyLines.length
     const markers = Array.from({ length: rows + 5 }, (_unused, index) => `terminfo history control ${nonce} ${index}`)
     write(markers.map((marker) => `${marker}\r\n`).join(""))
