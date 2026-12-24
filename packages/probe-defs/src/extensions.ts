@@ -5796,7 +5796,12 @@ function clipboardQueryResult(
   } catch {
     return {
       pass: false,
-      observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply" },
+      observation: {
+        outcome: "inconclusive",
+        reason: "invalid-reply",
+        assertionType: "query_reply",
+        note: "The clipboard text in the reply is not valid base64",
+      },
     }
   }
   const pass = decoded === expected

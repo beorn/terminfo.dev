@@ -96,8 +96,8 @@ function terminal(row: Row, answer: Answer, mux?: "screen" | "tmux") {
 
 const attempt = { scope: "probe", startedAt: "2026-12-24T00:12:35.427Z" } as const
 
-/** The status the collector records for a callback result. */
-function status(featureId: string, callback: ProbeCallbackResult): string {
+/** What the collector records for a callback result: its status and its reason. */
+function record(featureId: string, callback: ProbeCallbackResult) {
   return recordExecutedProbe({
     featureId,
     attempt,
@@ -105,7 +105,7 @@ function status(featureId: string, callback: ProbeCallbackResult): string {
     ...(callback.observation && { observation: { ...callback.observation, featureId, rawReplyRef: featureId } }),
     tests: callback.tests,
     assertions: (callback.assertions ?? []).map((assertion) => ({ ...assertion, featureId, rawReplyRef: featureId })),
-  }).status
+  })
 }
 
 async function run(row: Row, answer: Answer, mux?: "screen" | "tmux") {
@@ -113,7 +113,8 @@ async function run(row: Row, answer: Answer, mux?: "screen" | "tmux") {
   if (!definition?.term) throw new Error(`${row} has no app arm`)
   const { source, replies } = terminal(row, answer, mux)
   const result = await definition.term(source)
-  return { result, replies, recorded: status(row, result) }
+  const stored = record(row, result)
+  return { result, replies, recorded: stored.status, reason: stored.reason }
 }
 
 const ROWS: Row[] = ["extensions.osc52-read", "extensions.osc52-clipboard"]
@@ -147,7 +148,6 @@ test.each(
       [
         ["cut off before its end", (encoded: string) => `\x1b]52;c;${DA1}${encoded.slice(0, 12)}`],
         ["started, then only the DA1 answer", () => `\x1b]52;c;${DA1}`],
-        ["with a broken text", (encoded: string) => AROUND_DA1(encoded.slice(0, -3))],
         ["with two DA1 answers inside it", (encoded: string) => `\x1b]52;c;${DA1}${DA1}${encoded}\x07`],
         ["other bytes before the DA1 answer", () => `\x1b]52;p;${DA1}`],
         ["other bytes after the DA1 answer", () => `${DA1}\x1b]52;c;`],
@@ -156,10 +156,33 @@ test.each(
   ),
 )("$row: a reply $name is no result", async ({ row, answer }) => {
   for (const mux of [undefined, "screen", "tmux"] as const) {
-    const { result, recorded } = await run(row, answer, mux)
+    const { result, recorded, reason } = await run(row, answer, mux)
     expect(result.observation?.outcome, String(mux)).toBe("inconclusive")
     expect(result.observation?.reason, String(mux)).toBe("invalid-reply")
     expect(recorded, String(mux)).toBe("probe-invalid")
+    expect(reason, String(mux)).toContain("No complete OSC 52 c reply")
+  }
+})
+
+// A complete reply whose text is not base64 says that, alone or with the DA1 answer inside it (@cpo/term 58dc8932).
+// Until then the result carried the writer's own default sentence, "callback defect".
+test.each(
+  ROWS.flatMap((row) =>
+    (
+      [
+        ["cut short, around the DA1 answer", (encoded: string) => AROUND_DA1(encoded.slice(0, -3))],
+        ["cut short, on its own", (encoded: string) => `\x1b]52;c;${encoded.slice(0, -3)}\x07`],
+        ["without its padding", (encoded: string) => AROUND_DA1(encoded.slice(0, -2))],
+      ] as const
+    ).map(([name, answer]) => ({ row, name, answer })),
+  ),
+)("$row: a complete reply with a broken text ($name) is no result and says why", async ({ row, answer }) => {
+  for (const mux of [undefined, "screen", "tmux"] as const) {
+    const { result, recorded, reason } = await run(row, answer, mux)
+    expect(result.observation?.reason, String(mux)).toBe("invalid-reply")
+    expect(recorded, String(mux)).toBe("probe-invalid")
+    expect(reason, String(mux)).toContain("The clipboard text in the reply is not valid base64")
+    expect(reason, String(mux)).not.toContain("callback defect")
   }
 })
 
