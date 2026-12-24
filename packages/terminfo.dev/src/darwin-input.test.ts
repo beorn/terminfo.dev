@@ -5,16 +5,12 @@
  * @testonly none: keysOnlyMechanism is production code on every hosted Mac input route
  */
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
-import { createHash } from "node:crypto"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   accessibilityRow,
-  grantHostedAccessibility,
-  grantHostedAccessibilityIfEnabled,
-  HOSTED_INPUT_HELPER_IDENTIFIER,
+  appBundleFromExecutable,
+  grantHostedAppAccessibility,
+  grantHostedAppAccessibilityIfEnabled,
   hostedAccessibilityGrantEnabled,
   keysOnlyMechanism,
 } from "./darwin-input.ts"
@@ -86,19 +82,31 @@ describe("a hosted Mac's keys-only input (#44175 A)", () => {
 describe("a hosted Mac's one Accessibility grant (#30723)", () => {
   const requirement = 'cdhash H"0123456789abcdef0123456789abcdef01234567"'
   const printed = `# designated => ${requirement}\n`
-  // The row names bytes that exist: grantHostedAccessibility hashes the helper after signing, so a path that is not a
-  // file refuses for that reason rather than for the one under test.
-  const fakeHelper = (bytes = "signed helper bytes"): string => {
-    const path = join(mkdtempSync(join(tmpdir(), "terminfo-grant-test-")), "darwin-input-helper")
-    writeFileSync(path, bytes)
-    return path
+  const bundle = "/Applications/iTerm.app"
+  const helperPath = "/tmp/darwin-input-helper"
+  // The row the runner image's own rows carry: the client, its type, and the compiled requirement.
+  const rowFor = (client: string, clientType: 0 | 1) =>
+    `'kTCCServiceAccessibility','${client}',${clientType},2,4,1,X'abcd',NULL,0,'UNUSED',NULL,0,1700000000,` +
+    "NULL,NULL,'UNUSED',1700000000"
+
+  /** The reads the collector makes, answered as the machine would: the app's id, its requirement, and the helper. */
+  const machine = (reads: { access?: string | string[]; identifier?: string; signed?: string }) => {
+    return (argv: readonly string[]): string => {
+      if (argv[0] === helperPath) {
+        const queue = reads.access ?? "accessibility=false post=true listen=true\n"
+        return Array.isArray(queue) ? (queue.shift() ?? "") : queue
+      }
+      if (argv[0] === "/usr/bin/defaults") return `${reads.identifier ?? "com.googlecode.iterm2"}\n`
+      if (argv.includes("--display")) return reads.signed ?? printed
+      if (argv.some((one) => one.startsWith("SELECT"))) return "2\n"
+      return ""
+    }
   }
 
-  it("writes the row the runner image's own rows carry: the helper path, client type 1, and its compiled requirement", () => {
-    expect(accessibilityRow("/tmp/darwin-input-helper", "abcd", 1_700_000_000)).toBe(
-      "'kTCCServiceAccessibility','/tmp/darwin-input-helper',1,2,4,1,X'abcd',NULL,0,'UNUSED',NULL,0,1700000000," +
-        "NULL,NULL,'UNUSED',1700000000",
-    )
+  it("writes the row the runner image's own rows carry, with the client type the client needs", () => {
+    // A bundle id is client type 0; a path is type 1. The app's row must name the bundle id, or it names nothing.
+    expect(accessibilityRow("com.googlecode.iterm2", 0, "abcd", 1_700_000_000)).toBe(rowFor("com.googlecode.iterm2", 0))
+    expect(accessibilityRow("/tmp/helper", 1, "abcd", 1_700_000_000)).toBe(rowFor("/tmp/helper", 1))
   })
 
   it("writes nothing without the two runner variables, and infers them from nothing else", () => {
@@ -112,19 +120,51 @@ describe("a hosted Mac's one Accessibility grant (#30723)", () => {
     expect(hostedAccessibilityGrantEnabled({ RUNNER_ENVIRONMENT: "github-hosted", GITHUB_ACTIONS: "true" })).toBe(true)
   })
 
-  it("grants the helper it just signed, in both databases, and names the bytes and requirement it verified", () => {
-    const helperPath = fakeHelper()
+  it("derives the app's bundle from the executable the receipt launched", () => {
+    expect(appBundleFromExecutable("/Applications/iTerm.app/Contents/MacOS/iTerm2")).toBe("/Applications/iTerm.app")
+    expect(appBundleFromExecutable("/Applications/Visual Studio Code.app/Contents/MacOS/Electron")).toBe(
+      "/Applications/Visual Studio Code.app",
+    )
+    // Not a bundle: nothing to name, and the caller records that instead of writing a row.
+    expect(appBundleFromExecutable("/opt/homebrew/bin/alacritty")).toBeUndefined()
+  })
+
+  it("writes nothing at all when the helper already reads true, and records that it was already true", () => {
     const calls: string[][] = []
-    const run = (argv: readonly string[]): string => {
-      calls.push([...argv])
-      if (argv.includes("--display")) return printed
-      if (argv.some((one) => one.startsWith("SELECT"))) return "2\n"
-      if (argv[0] === helperPath) return "accessibility=true post=true listen=true\n"
-      return ""
-    }
-    const evidence = grantHostedAccessibility({
+    const run = machine({ access: "accessibility=true post=true listen=true\n" })
+    const evidence = grantHostedAppAccessibility({
+      appBundlePath: bundle,
       helperPath,
-      run,
+      run: (argv) => {
+        calls.push([...argv])
+        return run(argv)
+      },
+      csreqHex: () => "abcd",
+      databases: [{ db: "/user/TCC.db", sudo: false }],
+    })
+    expect(evidence).toEqual({
+      granted: false,
+      identifier: "",
+      bundlePath: bundle,
+      requirement: "",
+      csreqBytes: 0,
+      databases: [],
+      accessBefore: "accessibility=true post=true listen=true",
+    })
+    // One read of the helper and nothing else: no codesign, no defaults, no sqlite.
+    expect(calls).toEqual([[helperPath, "access"]])
+  })
+
+  it("names the app, reads its requirement from the bundle, and proves the row reached the helper", () => {
+    const calls: string[][] = []
+    const access = ["accessibility=false post=true listen=true\n", "accessibility=true post=true listen=true\n"]
+    const evidence = grantHostedAppAccessibility({
+      appBundlePath: bundle,
+      helperPath,
+      run: (argv) => {
+        calls.push([...argv])
+        return machine({ access })(argv)
+      },
       csreqHex: () => "abcd",
       databases: [
         { db: "/Library/Application Support/com.apple.TCC/TCC.db", sudo: true },
@@ -133,87 +173,115 @@ describe("a hosted Mac's one Accessibility grant (#30723)", () => {
       now: 1_700_000_000,
     })
     expect(evidence).toEqual({
-      identifier: HOSTED_INPUT_HELPER_IDENTIFIER,
+      granted: true,
+      identifier: "com.googlecode.iterm2",
+      bundlePath: bundle,
       requirement,
       csreqBytes: 2,
-      binaryHash: createHash("sha256").update("signed helper bytes").digest("hex"),
       databases: ["/Library/Application Support/com.apple.TCC/TCC.db", "/user/TCC.db"],
+      accessBefore: "accessibility=false post=true listen=true",
     })
+    // The bundle id is read from the bundle's own Info.plist and the requirement from the bundle's own signature.
+    expect(calls).toContainEqual([
+      "/usr/bin/defaults",
+      "read",
+      "/Applications/iTerm.app/Contents/Info",
+      "CFBundleIdentifier",
+    ])
+    expect(calls).toContainEqual(["/usr/bin/codesign", "--display", "-r-", bundle])
     // sudo can never stop to ask for a password inside a hosted job, so the system write carries -n.
-    expect(calls[2]?.slice(0, 4)).toEqual([
+    const systemWrite = calls.find((one) => one[0] === "/usr/bin/sudo")
+    expect(systemWrite?.slice(0, 4)).toEqual([
       "/usr/bin/sudo",
       "-n",
       "/usr/bin/sqlite3",
       "/Library/Application Support/com.apple.TCC/TCC.db",
     ])
-    expect(calls[2]?.[4]).toContain("INSERT OR REPLACE INTO access VALUES('kTCCServiceAccessibility'")
-    expect(calls[3]?.[4]).toContain("SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility'")
-    expect(calls[4]?.[0]).toBe("/usr/bin/sqlite3")
+    expect(systemWrite?.[4]).toContain(`INSERT OR REPLACE INTO access VALUES(${rowFor("com.googlecode.iterm2", 0)})`)
+    expect(
+      calls.some((one) =>
+        one[4]?.includes("WHERE service='kTCCServiceAccessibility' AND client='com.googlecode.iterm2'"),
+      ),
+    ).toBe(true)
+    // The last read is the helper's own, after the row: that is the only proof the row reached it.
     expect(calls.at(-1)).toEqual([helperPath, "access"])
+    // The helper is never re-signed for its own row: the row names the app now (@cto 2cbd8483).
+    expect(calls.some((one) => one[0] === "/usr/bin/codesign" && one.includes("--force"))).toBe(false)
+  })
+
+  it("refuses by name when the row does not read back, instead of collecting a run whose keys all refuse", () => {
+    const run = (argv: readonly string[]): string =>
+      argv.some((one) => one.startsWith("SELECT")) ? "0\n" : machine({})(argv)
+    expect(() =>
+      grantHostedAppAccessibility({
+        appBundlePath: bundle,
+        helperPath,
+        run,
+        csreqHex: () => "abcd",
+        databases: [{ db: "/user/TCC.db", sudo: false }],
+      }),
+    ).toThrow(/the Accessibility row for com\.googlecode\.iterm2 did not read back from \/user\/TCC\.db/u)
+  })
+
+  it("refuses by name when the helper still reads no Accessibility, and shows both of its reads", () => {
+    const run = machine({ access: "accessibility=false post=true listen=true\n" })
+    expect(() =>
+      grantHostedAppAccessibility({
+        appBundlePath: bundle,
+        helperPath,
+        run,
+        csreqHex: () => "abcd",
+        databases: [{ db: "/user/TCC.db", sudo: false }],
+      }),
+    ).toThrow(/did not reach the helper; it read "accessibility=false[^"]*" before the row and "accessibility=false/u)
+  })
+
+  it("refuses when the bundle carries no identifier, and never writes a typed-in one", () => {
+    const calls: string[][] = []
+    const run = machine({ identifier: "" })
+    expect(() =>
+      grantHostedAppAccessibility({
+        appBundlePath: bundle,
+        helperPath,
+        run: (argv) => {
+          calls.push([...argv])
+          return run(argv)
+        },
+        csreqHex: () => "abcd",
+        databases: [{ db: "/user/TCC.db", sudo: false }],
+      }),
+    ).toThrow(/named no CFBundleIdentifier/u)
+    expect(calls.some((one) => one.some((arg) => arg.startsWith("INSERT")))).toBe(false)
+  })
+
+  it("refuses when the bundle's signature names no designated requirement, and says what codesign answered", () => {
+    expect(() =>
+      grantHostedAppAccessibility({
+        appBundlePath: bundle,
+        helperPath,
+        run: machine({ signed: "code object is not signed at all\n" }),
+        csreqHex: () => "abcd",
+        databases: [],
+      }),
+    ).toThrow(/named no designated requirement for \/Applications\/iTerm\.app.*not signed at all/u)
   })
 
   it("runs no command and writes no row without those two variables, even when a caller asks for the grant", () => {
     const calls: string[][] = []
-    const run = (argv: readonly string[]): string => {
-      calls.push([...argv])
-      return "2\n"
-    }
     const input = {
-      helperPath: fakeHelper(),
-      run,
+      appBundlePath: bundle,
+      helperPath,
+      run: (argv: readonly string[]) => {
+        calls.push([...argv])
+        return "2\n"
+      },
       csreqHex: () => "abcd",
       databases: [{ db: "/user/TCC.db", sudo: false }],
     }
-    expect(grantHostedAccessibilityIfEnabled({}, input)).toBeUndefined()
+    expect(grantHostedAppAccessibilityIfEnabled({}, input)).toBeUndefined()
     expect(
-      grantHostedAccessibilityIfEnabled({ RUNNER_ENVIRONMENT: "self-hosted", GITHUB_ACTIONS: "true" }, input),
+      grantHostedAppAccessibilityIfEnabled({ RUNNER_ENVIRONMENT: "self-hosted", GITHUB_ACTIONS: "true" }, input),
     ).toBeUndefined()
     expect(calls).toEqual([])
-  })
-
-  it("refuses by name when the row does not read back, instead of collecting a run whose keys all refuse", () => {
-    const helperPath = fakeHelper()
-    const run = (argv: readonly string[]): string =>
-      argv.some((one) => one.startsWith("SELECT")) ? "0\n" : argv.includes("--display") ? printed : ""
-    expect(() =>
-      grantHostedAccessibility({
-        helperPath,
-        run,
-        csreqHex: () => "abcd",
-        databases: [{ db: "/user/TCC.db", sudo: false }],
-      }),
-    ).toThrow(/did not read back from \/user\/TCC\.db/u)
-  })
-
-  it("refuses by name when the helper still reads no Accessibility, even though the row read back", () => {
-    const helperPath = fakeHelper()
-    const run = (argv: readonly string[]): string => {
-      if (argv.includes("--display")) return printed
-      if (argv.some((one) => one.startsWith("SELECT"))) return "2\n"
-      if (argv[0] === helperPath) return "accessibility=false post=true listen=true\n"
-      return ""
-    }
-    expect(() =>
-      grantHostedAccessibility({
-        helperPath,
-        run,
-        csreqHex: () => "abcd",
-        databases: [{ db: "/user/TCC.db", sudo: false }],
-      }),
-    ).toThrow(/the row did not reach the helper; it reads "accessibility=false/u)
-  })
-
-  it("refuses when codesign names no designated requirement, and says what codesign answered", () => {
-    const helperPath = fakeHelper()
-    const run = (argv: readonly string[]): string =>
-      argv.includes("--display") ? "code object is not signed at all\n" : ""
-    expect(() =>
-      grantHostedAccessibility({
-        helperPath,
-        run,
-        csreqHex: () => "abcd",
-        databases: [],
-      }),
-    ).toThrow(/codesign named no designated requirement.*not signed at all/u)
   })
 })
