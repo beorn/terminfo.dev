@@ -475,11 +475,32 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
         })
       }),
     )
-    expect(observed).toContain("Read the icon name and window title back after the test:")
+    expect(observed).toContain("Read the window title back after the test:")
     expect(observed).toContain("the window title before,")
-    expect(observed).toContain("the window title the last control set,")
-    expect(observed).toContain("the icon name after, not set")
+    expect(observed).toContain("the window title after the test,")
     expect(observed).toContain("the window title after the restore,")
+    expect(observed, "the icon question is never asked on this route, so no icon line").not.toContain("icon name")
+  })
+
+  test("a correct yes in the run's own shape says the title the test set and the one it put back", () => {
+    const { observed } = card("probes-apps", KITTY_0_51, "extensions.osc0-icon-title", (raw) =>
+      editJson(raw, "extensions.osc0-icon-title.callbackResponse", (callback) => {
+        for (const key of Object.keys(callback)) delete callback[key]
+        Object.assign(callback, {
+          before: "bun",
+          controls: ["osc0-icon-title"],
+          readings: ["osc0-icon-title"],
+          title: "osc0-icon-title",
+          icon: "osc0-icon",
+          restored: "bun",
+        })
+      }),
+    )
+    expect(observed).toContain("the window title before,")
+    expect(observed).toContain("the window title after the test,")
+    expect(observed).toContain("the window title after the restore,")
+    expect(observed.split(`"bun"`).length - 1, "the title put back is the one the run had").toBe(2)
+    expect(observed, "no icon line on a yes either").not.toContain("icon name")
   })
   test("the reverse-wrap step table keeps its measured cursor reports; other live observations are not published", () => {
     const steps = card("probes-apps", ALACRITTY, "cursor.reverse-wrap").cell

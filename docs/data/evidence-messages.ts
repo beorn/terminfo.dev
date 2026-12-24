@@ -667,11 +667,10 @@ const ICON_AND_TITLE: AppStateRead = {
 }
 const ICON_AND_TITLE_STORED: AppStateRead = {
   read: "readings",
-  surface: "icon name and window title",
+  surface: "window title",
   readings: [
     ["the window title before", "before"],
-    ["the window title the last control set", "title"],
-    ["the icon name after", "icon"],
+    ["the window title after the test", "title"],
     ["the window title after the restore", "restored"],
   ],
 }
@@ -694,7 +693,7 @@ const LINE_TOTALS: AppStateRead = {
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
   "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
-  "extensions.osc1-icon": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
+  "extensions.osc1-icon": [ICON_AND_TITLE],
   "device.xtwinops-22": [TITLE_STACK],
   "device.xtwinops-23": [TITLE_STACK],
   "extensions.osc2-title": [
