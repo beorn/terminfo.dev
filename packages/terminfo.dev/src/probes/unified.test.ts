@@ -1929,6 +1929,111 @@ describe("the position question before a press", () => {
     }
   }, 20000)
 
+  // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): a row that pressed the wheel-down with no answer to
+  // the position question keeps no Yes and no No. The press goes to the run log (stderr), never onto the page.
+  it.each([
+    ["supported", true],
+    ["unsupported", false],
+  ] as const)("a row that pressed an unanswered wheel-down ends No result yet, not the %s its own test gives", async (outcome, pass) => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    const terminalBytes: string[] = []
+    const runLog: string[] = []
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    const stderrWrite = process.stderr.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      terminalBytes.push(Buffer.from(chunk).toString("utf8"))
+      return true
+    }) as typeof process.stdout.write
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      runLog.push(Buffer.from(chunk).toString("utf8"))
+      return true
+    }) as typeof process.stderr.write
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(5)
+        return {
+          pass,
+          response: '{"measured":"' + outcome + '"}',
+          note: "the pictures say it",
+          observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
+          assertions: [
+            {
+              assertionType: "query_reply" as const,
+              kind: pass ? ("positive" as const) : ("negative" as const),
+              expected: "the picture after the press",
+              observed: "the picture after the press",
+            },
+          ],
+        }
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      const row = batch.results.find((result) => result.featureId === definition.id)
+      expect(presses, "the press went out, because it is the only way back from a held view").toEqual([5])
+      expect(row).toMatchObject({
+        status: "probe-todo",
+        reason: expect.stringContaining("with no answer to the position question, so this row has no result yet"),
+      })
+      expect(runLog.join(""), "the run log names the press and its count").toContain(
+        "#44175 12: " + definition.id + " presses wheel-down without an answer to the position question",
+      )
+      expect(terminalBytes.join(""), "not one byte of that line lands on the page we measure").not.toContain("#44175 12")
+    } finally {
+      definition.term = original
+      process.stderr.write = stderrWrite
+    }
+  })
+
+  it.each([
+    ["supported", true],
+    ["unsupported", false],
+  ] as const)("the same %s row keeps its grade when its own press was answered", async (outcome, pass) => {
+    verifiedBatchFixture()
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(5)
+        return {
+          pass,
+          response: '{"measured":"' + outcome + '"}',
+          note: "the pictures say it",
+          observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
+          assertions: [
+            {
+              assertionType: "query_reply" as const,
+              kind: pass ? ("positive" as const) : ("negative" as const),
+              expected: "the picture after the press",
+              observed: "the picture after the press",
+            },
+          ],
+        }
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { injectClick: async () => {}, injectKey: async () => {} },
+      })
+      expect(batch.results.find((result) => result.featureId === definition.id)).toMatchObject({ status: outcome })
+    } finally {
+      definition.term = original
+    }
+  })
+
   it("asks before a press, and never between a press and the end of its read", async () => {
     verifiedBatchFixture()
     const seen: string[] = []

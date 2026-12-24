@@ -1108,6 +1108,11 @@ async function runProbeBatchInRun(
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
     options.signal?.throwIfAborted()
+    // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): this row's own wheel-downs that went out with no
+    // answer. A row that ends Yes or No after one of them has no answer of its own to report — nothing shows the
+    // page was read after the press that brought the view back — so the finalizer below turns that grade into "No
+    // result yet" with this count in its reason.
+    let wheelDownUnansweredHere = 0
     const stopReason = sizeLeftBehind ?? wheelDownStall
     if (stopReason) {
       const pending = batch.results.find((result) => result.featureId === probe.id)
@@ -1515,7 +1520,11 @@ async function runProbeBatchInRun(
         if (openReads === 0) {
           if ((await queryCursorPosition()) === null) {
             unansweredWheelDownPresses += 1
-            out.write(
+            wheelDownUnansweredHere += 1
+            // The run log, never `out`: `out` is the stream every test byte goes to (tty.ts lease.out), so a line
+            // written there lands on the page we then photograph — the OSC 720 test's own before/after comparison
+            // would fail on it. serve.ts and owned-terminal.ts write their run messages to stderr for this reason.
+            process.stderr.write(
               `#44175 12: ${probe.id} presses wheel-down without an answer to the position question; ` +
                 `a scrolled-back view is brought back without proof the terminal read what came before it ` +
                 `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`,
@@ -2558,6 +2567,27 @@ async function runProbeBatchInRun(
         // record is the only claim this run keeps, so both lists drop the feature as well.
         batch.observations = batch.observations.filter((entry) => entry.featureId !== probe.id)
         batch.assertions = batch.assertions.filter((entry) => entry.featureId !== probe.id)
+      }
+      // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): a row that pressed the wheel-down with no answer
+      // to the position question keeps no Yes and no No. The press is the only way out of a held view, so the row goes
+      // on and may form its usual grade from pictures taken after it — but nothing proves the page was read after that
+      // press, so the grade becomes "No result yet" with the press named. The five-press stop above is unchanged.
+      if (
+        wheelDownUnansweredHere > 0 &&
+        (finalized.status === "supported" || finalized.status === "unsupported")
+      ) {
+        const pressed = `${probe.id} pressed wheel-down ${String(wheelDownUnansweredHere)} ${
+          wheelDownUnansweredHere === 1 ? "time" : "times"
+        } with no answer to the position question, so this row has no result yet: nothing shows the page was read after the press that brought the view back`
+        finalized = finalizeProbeResult({
+          ...finalized,
+          reason: pressed,
+          tests: finalized.tests.map((test) =>
+            test.status === "supported" || test.status === "unsupported"
+              ? { ...test, status: "probe-todo" as const, reason: pressed }
+              : test,
+          ),
+        })
       }
       // The coverage result stands alone: spreading `finalized` would carry the pixel arm's frames,
       // screenshotRef, assertionType and criterionBranch onto a record that measured nothing.
