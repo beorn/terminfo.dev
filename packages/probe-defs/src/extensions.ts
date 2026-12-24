@@ -744,19 +744,6 @@ function sixelGeometryResult(
   }
   const status = Number(reply[1])
   if (status === 3) {
-    const attributes = da1 === undefined ? null : sixelDa1Reply.exec(da1)
-    if (attributes === null) {
-      return notTestedResult(
-        "Sixel geometry returned status 3. DA1 did not answer, so whether Sixel is on in this launch is unknown.",
-        { geometry: raw, da1 },
-      )
-    }
-    if (!attributes[1]?.split(";").slice(1).includes("4")) {
-      return notTestedResult("Sixel geometry returned status 3. DA1 does not advertise Sixel in this launch.", {
-        geometry: raw,
-        da1,
-      })
-    }
     const note = "Sixel geometry query returned status 3: the terminal refused the geometry read"
     return {
       pass: false,
