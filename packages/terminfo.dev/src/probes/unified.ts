@@ -1351,6 +1351,7 @@ async function runProbeBatchInRun(
     }
     const readTitle = ownsTerminal ? options.ownedTerminal?.readTitle : undefined
     if (readTitle) {
+      probeSource.titleRereads = options.ownedTerminal?.titleRereads
       // #33375: the reader installs wherever the owned run has one, for every probe that reads a title. No
       // subject name chooses whether the OSC 7 arm gets this surface; its own OSC 2 controls qualify the reading.
       probeSource.readTitle = async () => {
