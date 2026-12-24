@@ -1940,7 +1940,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         onRetained,
       })
       darwinTitleRead = darwinCapture.readTitle
-      if (terminal.viewportKeys) darwinCaptureWindowId = darwinCapture.installCensus.window.id
+      // #30723 rev 2 (@cto 914b7e68): keys-only input also targets the window the capture install selected, so the
+      // id is kept for a hosted run with no viewport route; the pixel route still declares it only when qualified.
+      darwinCaptureWindowId = darwinCapture.installCensus.window.id
       if (nativeAppRead) nativeAppCapture = async (checkpoint) => (await darwinCapture.captureRaw(checkpoint)).result
       installPixelCapture(
         darwinCapture,
@@ -2056,18 +2058,18 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         await installDarwinCapture(ownedTerminal)
         // 34313: the route applies from the qualified subject (owned-terminal.ts viewportKeys), so a failed keys-only
         // install keeps the route and makes every press a named apparatus failure, never a fall back to "no pane read".
+        // #30723 rev 2 (@cto 914b7e68): keys-only installs with or without a viewport route, and the installed fixture
+        // is the run's input, so a hosted run's key rows measure instead of getting nothing (#37249 keeps a route's own).
         const viewportKeys = ownedTerminal.viewportKeys
-        if (viewportKeys) {
-          // #37249: a route that performs its own steps (Ghostty's AppleScript actions) installs no key input.
-          const installed = viewportKeys.input
-            ? { input: viewportKeys.input }
-            : await installDarwinInput(
-                ownedTerminal,
-                darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
-                "keysOnly",
-              )
-          viewportScroll = viewportScrollRoute(viewportKeys, installed)
-        }
+        const installed = viewportKeys?.input
+          ? { input: viewportKeys.input }
+          : await installDarwinInput(
+              ownedTerminal,
+              darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
+              "keysOnly",
+            )
+        if ("input" in installed) input = installed.input
+        if (viewportKeys) viewportScroll = viewportScrollRoute(viewportKeys, installed)
       } else if (kind === "windowsHosted") {
         if (!hostedReceipt) throw new Error("Owned Windows hosted terminal requires a github-hosted-runner receipt")
         ownedTerminal = await createOwnedTerminal({
