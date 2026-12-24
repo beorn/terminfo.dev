@@ -936,9 +936,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "scrollback.alt-screen": {
-    expected: "The old screen comes back",
-    yes: "Both screens kept their own text.",
-    no: "The old screen doesn’t come back",
+    expected: "The second screen’s lines stay out of the history",
+    yes: "The history kept only the main screen’s lines.",
+    no: "The second screen’s lines end up in the history",
   },
   "scrollback.viewport-hold-output": {
     expected: "The view stays in place",

@@ -273,3 +273,124 @@ test("the scrollback.total-lines app arm writes through write, and its two frame
   expect(frames.map((frame) => frame.role)).toEqual(["control", "target"])
   expect(result.observation?.outcome, JSON.stringify(result)).toBe("inconclusive")
 })
+
+/**
+ * Screen as the row finds it: a buffer of at most 1,000 lines that the window measurement of every run has already
+ * filled (656 in run 64ab7114, 742 in d9791835). `shared` lets the alternate screen's scrolling into that history,
+ * as Screen does. The reset is Screen's own, and the only thing that makes the count say anything about this run.
+ */
+function screenModel(options: {
+  readonly start: number
+  readonly limit: number
+  readonly shared: boolean
+  readonly rows?: number
+  readonly reset?: boolean
+  readonly cursor?: boolean
+  readonly pageIntoHistory?: boolean
+}) {
+  const rows = options.rows ?? 20
+  const history: string[] = Array.from({ length: options.start }, (_, index) => `old${index}`)
+  const primary: string[] = Array.from({ length: rows }, () => "")
+  const alternate: string[] = Array.from({ length: rows }, () => "")
+  const writes: string[] = []
+  const order: string[] = []
+  let row = 0, altRow = 0, inAlt = false, resets = 0
+  const keep = (line: string) => {
+    if (history.length >= options.limit) history.shift()
+    history.push(line)
+  }
+  const newline = () => {
+    if (inAlt) {
+      if (altRow < rows - 1) { altRow += 1; return }
+      const top = alternate.shift() ?? ""
+      alternate.push("")
+      if (options.shared) keep(top)
+      return
+    }
+    if (row < rows - 1) { row += 1; return }
+    keep(primary.shift() ?? "")
+    primary.push("")
+  }
+  const source = {
+    rows,
+    cols: 80,
+    write: (text: string) => {
+      writes.push(text)
+      if (text === "\x1b[2J\x1b[H" || text === "\x1b[H") {
+        // Screen moves the page it clears into its own history, so a clear that comes after the reset puts a whole
+        // page above the seed and the count stops being the seed's (@dev/25, Screen 5.0.3).
+        if (options.pageIntoHistory === true && text === "\x1b[2J\x1b[H") {
+          order.push("clear")
+          for (let line = 0; line < rows; line += 1) keep(`page${String(line)}`)
+        }
+        if (inAlt) altRow = 0
+        else row = 0
+        return
+      }
+      if (text === "\x1b[?1049h") { inAlt = true; return }
+      if (text === "\x1b[?1049l") { inAlt = false; return }
+      if (text === "\x1b[999;1H") { row = rows - 1; return }
+      for (const [index, line] of text.split("\r\n").entries()) {
+        if (index > 0) newline()
+        if (line) {
+          if (inAlt) alternate[altRow] = line
+          else primary[row] = line
+        }
+      }
+    },
+    queryCursorPosition: async () => (options.cursor === false ? null : { row: 1, col: 1 }),
+    getScrollback: async () => ({ totalLines: history.length + rows, screenLines: rows, capacity: options.limit }),
+    ...(options.reset === true && {
+      resetScrollback: async () => {
+        resets += 1
+        order.push("reset")
+        history.length = 0
+        return { status: "reset", capacity: options.limit }
+      },
+    }),
+  } as unknown as TermProbeSource
+  let seeded = false
+  const seedMarked = source as unknown as { write: (text: string) => void }
+  const writeWithSeedMark = seedMarked.write
+  seedMarked.write = (text: string) => {
+    if (!seeded && /[A-Za-z0-9]/.test(text) && !text.startsWith("\x1b")) {
+      seeded = true
+      order.push("seed")
+    }
+    writeWithSeedMark(text)
+  }
+  return { source, writes, order, resets: () => resets }
+}
+
+test("a Screen that starts at 656 lines and shares its history is emptied first, then reads 22 and 45: Unsupported", async () => {
+  // The page moves into Screen's history whenever it is cleared, so the order is the whole test: cleared, then
+  // emptied, then seeded reads 22; emptied and then cleared reads 42 and the note names the page instead of the seed.
+  const screen = screenModel({ start: 656, limit: 1000, shared: true, reset: true, pageIntoHistory: true })
+  const result = await probe.term!(screen.source)
+  expect(screen.resets(), "Screen's history is emptied before the seed, once").toBe(1)
+  expect(screen.order.slice(0, 3), "the page is cleared, then the buffer emptied, then the seed written").toEqual([
+    "clear",
+    "reset",
+    "seed",
+  ])
+  expect(result.observation?.outcome, JSON.stringify(result)).toBe("unsupported")
+  expect(result.note, JSON.stringify(result)).toContain("rose from 22 to 45")
+})
+
+test("a source without a reset takes today's path: no reset, no extra cursor question, the same bytes", async () => {
+  const withReset = screenModel({ start: 0, limit: 1000, shared: true, reset: true })
+  const withoutReset = screenModel({ start: 0, limit: 1000, shared: true })
+  const [kept, plain] = [await probe.term!(withReset.source), await probe.term!(withoutReset.source)]
+  expect(withoutReset.resets(), "nothing is reset where there is nothing to reset with").toBe(0)
+  expect(plain.observation?.outcome, JSON.stringify(plain)).toBe(kept.observation?.outcome)
+  expect(withoutReset.writes, "the reset itself writes nothing, so the bytes are the same either way").toEqual(withReset.writes)
+})
+
+test("a source with a reset but no cursor reply is open, and the reset is not called", async () => {
+  const screen = screenModel({ start: 656, limit: 1000, shared: true, reset: true, cursor: false })
+  const result = await probe.term!(screen.source)
+  expect(screen.resets(), "a reset that cannot be fenced is not attempted").toBe(0)
+  expect(result.notTested?.reason, JSON.stringify(result)).toBe("no-semantic-observable")
+  expect(result.note, JSON.stringify(result)).toContain("no cursor-position reply to fence the history reset")
+  expect(screen.writes, "the page clear is the one byte before the fence; not a seed line").toEqual(["\x1b[2J\x1b[H"])
+})
