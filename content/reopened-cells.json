@@ -747,31 +747,6 @@
     },
     {
       "kind": "mux",
-      "id": "herdr",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["3a29b67b1bda", "a3c3a1eced22"]
-      },
-      "witnesses": [
-        {
-          "runId": "2fbd38d87c1a1fd837a06b4fc097a0bc",
-          "assertionIndex": 37
-        },
-        {
-          "runId": "37c955b39528d17e6d32fd3994e9b9a4",
-          "assertionIndex": 37
-        }
-      ]
-    },
-    {
-      "kind": "mux",
       "id": "tmux",
       "os": "linux",
       "featureId": "extensions.osc776-cell-size",
