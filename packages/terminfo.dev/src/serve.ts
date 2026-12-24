@@ -2102,6 +2102,27 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           darwinPreflight: !muxSubject,
         })
         await installDarwinCapture(ownedTerminal)
+        // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
+        // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
+        // just bound, and the run's tab tty so every key can prove the selected tab is the run's (@cto 75732b9d).
+        // A run whose capture bound no window refuses by name, so a press reads as a named apparatus failure,
+        // never as a terminal negative.
+        const runTabTty = ownedTerminal.tabTty ?? options.processOwner.tty
+        // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
+        // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
+        // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
+        // set, the owned route runs the full fixture with its lease. Choosing by the identity means codimac's
+        // later (a), behind D349, needs no change here: setting the variable is the whole switch.
+        const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]?.trim() ?? ""
+        const installedInput = await installDarwinInput(
+          ownedTerminal,
+          {
+            ...(darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId }),
+            windowTty: runTabTty,
+          },
+          signingIdentity === "" ? "keysOnly" : "ownedHost",
+        )
+        if ("input" in installedInput) input = installedInput.input
       } else if (kind === "darwinHosted") {
         if (!hostedReceipt) throw new Error("Owned Darwin hosted terminal requires a github-hosted-runner receipt")
         ownedTerminal = await createOwnedTerminal({

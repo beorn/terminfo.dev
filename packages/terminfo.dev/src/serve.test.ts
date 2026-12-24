@@ -2171,7 +2171,7 @@ function runDarwinProcessCaptureFixture(ownerPid: number | undefined, processOwn
     const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
     let refusal
     try {
-      await collectProbeRun({ ids: ["extensions.truecolor", "erase.line.all"], processOwner: ${JSON.stringify(processOwner ?? { provider: "ghostty" })} })
+      await collectProbeRun({ ids: ["extensions.truecolor", "erase.line.all"], processOwner: ${JSON.stringify(processOwner ?? { provider: "ghostty", tty: "/dev/ttys007" })} })
     } catch (error) {
       refusal = error.message
     }
@@ -2315,7 +2315,13 @@ describe("private finite daemon startup", () => {
   it("installs the Darwin pixel capture for the owned process arm on its verified owner pid", () => {
     const { stderr, observed } = runDarwinProcessCaptureFixture(4242)
     expect(observed).toEqual({ appPids: [4242], calibrationCalls: 1 })
-    expect(stderr).toBe("")
+    // #30723 (@cto PROCEED, 24 Dec): the owned process arm installs input now. Its capture bound window 791 and the
+    // assertion names the run's tab tty, so the install reaches the adapter and refuses there by name — the fact
+    // this fixture proves is that the arm no longer measures with no input line at all.
+    expect(stderr).toContain(
+      "collector.inputInstall refused: macOS input requires the built helper: " +
+        "TERMINFO_DARWIN_INPUT_HELPER is unset and no helper path was given",
+    )
   })
 
   // 33845: the owned iTerm2 arm pins the capture to the CG window its owner census proved new, as
@@ -3105,6 +3111,11 @@ describe("private finite daemon startup", () => {
       // 35140: pixels alone do not prove that the real collector bridges the owned title capability.
       { arm: "process", app: "ghostty", route: "title", retained: true, pid: true },
       { arm: "process", app: "warp", route: "title", retained: true, pid: true },
+      // #30723 (@cto PROCEED, 24 Dec): the rented Mac installs a route, and change 2b makes the identity decide which.
+      // No identity (GitHub's hosted Mac) posts keys and refuses every pointer verb by name; an identity takes the
+      // owned route. Both prove the arm installs and that the fixture reaches the probes, not merely that it speaks.
+      { arm: "process", app: "ghostty", route: "title", retained: true, pid: true, input: "installed" },
+      { arm: "process", app: "ghostty", route: "title", retained: true, pid: true, input: "installed", signing: true },
       { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
       { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
       { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
@@ -3144,7 +3155,7 @@ describe("private finite daemon startup", () => {
     ].map((row) => ({ input: "real", ...row })),
   )(
     "handles $arm $app capture route $route (retained=$retained, pid=$pid, input=$input)",
-    ({ arm, app, route, retained, pid, platform, ownerFails, input, routeInput }) => {
+    ({ arm, app, route, retained, pid, platform, ownerFails, input, routeInput, signing }) => {
       home = mkdtempSync(join(tmpdir(), "terminfo-serve-windows-skip-"))
       const result = spawnSync(
         process.execPath,
@@ -3309,7 +3320,12 @@ describe("private finite daemon startup", () => {
           }
           if (inputMode === "installed") {
             assert.equal(installCalls, 1, "a hosted Darwin run installs keys-only input exactly once")
-            assert.equal(installRoute, "keysOnly", "a hosted run posts keys, never through the owned-host route")
+            // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the signing identity the machine holds.
+            assert.equal(
+              installRoute,
+              process.env.FIXTURE_SIGNING === "yes" ? "ownedHost" : "keysOnly",
+              "a machine with no signing identity posts keys only; one holding an identity takes the owned route",
+            )
             assert.equal(options.input, fixtureInput, "the installed fixture must reach the probe request")
           }
           if (route === "title") {
@@ -3441,12 +3457,15 @@ describe("private finite daemon startup", () => {
             FIXTURE_OWNER_FAILS: ownerFails ? "yes" : "no",
             FIXTURE_INPUT: input ?? "",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
+            FIXTURE_SIGNING: signing ? "yes" : "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
             TERMINFO_DISPOSABLE_RECEIPT: arm !== "terminalApp" && arm !== "process" ? "hardware-receipt-fixture" : "",
             // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
             TERMINFO_DARWIN_INPUT_HELPER: "",
             // An empty value names a run with no helper, so an owned terminalApp arm never compiles one.
             TERMINFO_DARWIN_INPUT_HELPER: "",
+            // #30723 change 2b: the identity is what chooses the route, so a row either names one or none.
+            TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: signing ? "0".repeat(40) : "",
             TERMINFO_RUNTIME_PROVENANCE: "",
             TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
           },
@@ -3487,6 +3506,23 @@ describe("private finite daemon startup", () => {
           )
         } else {
           expect(result.stderr).not.toContain("collector.inputInstall refused")
+        }
+      } else if (arm === "process") {
+        // #30723 (@cto PROCEED, 24 Dec): the rented Mac installs a route after capture, and which one follows the
+        // signing identity (change 2b). With the capture retained these fixtures name no helper, so the install
+        // reaches the adapter and refuses there; with no capture it names the window its capture never bound. The
+        // rows that do install (input=installed) assert the route and the fixture reaching the probes instead.
+        // The capture-refusal arm stops before any install, and its own assertion above already proves that.
+        if (route === "title-install-refused") {
+          expect(result.stderr).not.toContain("collector.inputInstall")
+        } else if (input === "installed") {
+          expect(result.stderr).not.toContain("collector.inputInstall refused")
+        } else {
+          expect(result.stderr).toContain(
+            retained
+              ? "collector.inputInstall refused: macOS input requires the built helper: TERMINFO_DARWIN_INPUT_HELPER is unset and no helper path was given"
+              : "collector.inputInstall refused: keys-only macOS input needs the window its capture install selected, so every key targets the window the run reads (34313)",
+          )
         }
       } else if (arm !== "terminalApp") {
         expect(result.stderr).not.toContain("collector.inputInstall")
