@@ -1052,17 +1052,21 @@ function asksDifferently(
  * grade reopens it: the feature result reads probe-todo with the row's words; result, run and origin stay. A
  * remeasured row whose cell is graded under a suite it does not name is stale and throws, unless that suite asks the
  * row differently (`asksDifferently`): then the grade answers the new question and stands, and the row keeps
- * withdrawing the old one wherever an older version or setup still has it.
+ * withdrawing the old one wherever an older version or setup still has it. The caller throws, once every context is
+ * read, so the refusal can name the answers a deletion would publish again (#48382).
  */
 function applyReopened(
   contextKey: string,
   cells: Record<string, SelectedContextCell>,
   subject: ProbeSubject | undefined,
   rows: readonly ReopenedCell[],
-  applied: Set<ReopenedCell>,
+  applied: Map<ReopenedCell, string[]>,
+  stale: Array<{ row: ReopenedCell; graded: string }>,
   entryHashes: EntryHashes | undefined,
 ): void {
   if (!subject) return
+  const withdrew = (row: ReopenedCell, version: string, runId: string) =>
+    applied.set(row, [...(applied.get(row) ?? []), `${version} (run ${runId})`])
   for (const row of rows) {
     if (row.kind !== subject.kind || row.id !== subject.id || row.os !== subject.os) continue
     const cell = cells[row.featureId]
@@ -1083,22 +1087,24 @@ function applyReopened(
             reopened: { reason: row.reason, reopenedOn: row.reopenedOn, exit: row.exit.kind },
           },
         }
-        applied.add(row)
+        withdrew(row, history.version, history.runId)
       }
       continue
     }
     if (row.exit.kind === "remeasured" && !row.exit.suiteIds.includes(cell.run.suiteId)) {
       if (asksDifferently(cell.run, row.featureId, row.exit.suiteIds, entryHashes)) continue
-      throw new Error(
-        `Reopened cell ${cellLabel(row)} is graded ${row.graded} in ${contextKey} by run ${cell.run.runId} under suite ${cell.run.suiteId}, which the row does not name; it was re-measured, so delete the row`,
-      )
+      stale.push({
+        row,
+        graded: `${row.graded} in ${contextKey} by run ${cell.run.runId} under suite ${cell.run.suiteId}`,
+      })
+      continue
     }
     cells[row.featureId] = {
       ...cell,
       featureResult: { ...featureResult, status: "probe-todo", strength: null },
       reopened: { reason: row.reason, reopenedOn: row.reopenedOn, exit: row.exit.kind },
     }
-    applied.add(row)
+    withdrew(row, cell.run.subject.version, cell.run.runId)
   }
 }
 
@@ -1233,7 +1239,8 @@ function composeContextSummaries(
   currentManifest?: ProbeSuiteManifest,
   collectorRuntimeTarget?: CollectorRuntimeTarget,
 ): Record<string, SelectedContextSummary> {
-  const reopenedApplied = new Set<ReopenedCell>()
+  const reopenedApplied = new Map<ReopenedCell, string[]>()
+  const reopenedStale: Array<{ row: ReopenedCell; graded: string }> = []
   const runsById = new Map<string, ProjectionRun>()
   for (const run of [...acceptedRuns, ...workingRuns]) {
     // A pass may cite its original draft and its sealed admitted snapshot: one run, different
@@ -1554,7 +1561,7 @@ function composeContextSummaries(
       supplements.filter((input) => input.contextKey === contextKey),
       decided,
     )
-    applyReopened(contextKey, cells, candidates[0]?.subject, reopened, reopenedApplied, entryHashes)
+    applyReopened(contextKey, cells, candidates[0]?.subject, reopened, reopenedApplied, reopenedStale, entryHashes)
     // #39007 (@cpo/term 2026-11-27): an attempt that ran the row and did not decide it supersedes a verdict graded
     // under a criterion this build has since tightened. Runs after reopening so a withdrawn grade is not superseded.
     for (const line of applySuperseded(cells, attempts, candidates, entryHashes)) log?.(line)
@@ -1631,6 +1638,21 @@ function composeContextSummaries(
       complete: aggregate.complete,
       ...(outerAbsentRefusals.length > 0 && { outerAbsentRefusals }),
     }
+  }
+  if (reopenedStale.length > 0) {
+    throw new Error(
+      reopenedStale
+        .map(({ row, graded }) => {
+          const older = reopenedApplied.get(row) ?? []
+          return (
+            `Reopened cell ${cellLabel(row)} is graded ${graded}, which the row does not name; it was re-measured, ` +
+            (older.length === 0
+              ? "so delete the row"
+              : `but do not just delete the row: that publishes ${older.length} withdrawn answer(s) again: ${older.join(", ")}`)
+          )
+        })
+        .join("\n"),
+    )
   }
   // No silent no-match: a row that reopened nothing names a cell no context grades that way any more.
   const unmatched = reopened.filter((row) => !reopenedApplied.has(row))
