@@ -96,6 +96,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "sequence"; surface: string; set: number; matched: number; after: CardValue }
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
+  | { kind: "app-state"; read: "links"; linked: number; carried: number; beside: number; leaked: number }
   | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
   | {
       kind: "app-state"
@@ -294,7 +295,8 @@ const SHAPES = {
   },
   /** OSC 99 capability report: only the id the probe wrote, and a closed key list on either side of the second semicolon (#44175 1, 2). */
   "kitty-notify": (reply, stored) => {
-    const found = /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?(?:;[a-z0-9=,:;?]{0,300}|:[a-z0-9=,:;?]{0,300};)(?:\x07|\x1b\\)$/.exec(reply)
+    const found =
+      /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?(?:;[a-z0-9=,:;?]{0,300}|:[a-z0-9=,:;?]{0,300};)(?:\x07|\x1b\\)$/.exec(reply)
     return found && wroteIt(`i=${found[1]}`, stored) ? { shown: formatControlBytes(reply) } : undefined
   },
   /** OSC 7501 capability report: states and kinds supported, saying "all five states" / "all three kinds" when omitted. */
@@ -656,6 +658,8 @@ export type AppStateRead =
   | { read: "cursor"; command: string }
   /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
   | { read: "mux-progress" }
+  /** The link an app keeps for each character of the row, against the one the test put there (#44175). */
+  | { read: "links" }
 
 const ICON_AND_TITLE: AppStateRead = {
   read: "readings",
@@ -736,6 +740,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
+  "extensions.osc8": [{ read: "links" }],
   "extensions.osc9-progress": [{ read: "mux-progress" }],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
@@ -1150,6 +1155,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "cursor") return ["control", "readings"]
     if (read.read === "mux-progress")
       return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
+    if (read.read === "links") return ["links"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
   }
@@ -1166,7 +1172,36 @@ function textList(stored: StoredEvidence, path: string): string[] {
   return value as string[]
 }
 
+/** Each character's stored link: its address, or null for none. */
+function linkList(stored: StoredEvidence, value: unknown): Array<string | null> {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (link) => at(link, "reported") === true && (at(link, "uri") === null || typeof at(link, "uri") === "string"),
+    )
+  ) {
+    fail(stored, "app-state", "a link read without an address or none for each character")
+  }
+  return (value as unknown[]).map((link) => at(link, "uri") as string | null)
+}
+
 function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFacts {
+  if (read.read === "links") {
+    const kept = linkList(stored, at(stored.callback, "links"))
+    const put = linkList(stored, at(parseEmbeddedJson(stored.assertions[0]?.expected), "links"))
+    const linked = put.filter((uri) => uri !== null).length
+    if (kept.length !== put.length || linked === 0) {
+      fail(stored, "app-state", "a link read that does not cover the characters its assertion names")
+    }
+    return {
+      kind: "app-state",
+      read: "links",
+      linked,
+      carried: put.filter((uri, index) => uri !== null && kept[index] === uri).length,
+      beside: put.length - linked,
+      leaked: put.filter((uri, index) => uri === null && kept[index] !== null).length,
+    }
+  }
   if (read.read === "readings") {
     return {
       kind: "app-state",
@@ -1744,6 +1779,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       const counts = facts.counts.map(({ label, lines }) => `${lines} ${label}`)
       return [
         `Counted ${facts.surface}: ${counts.slice(0, -1).join(", ")}${counts.length > 1 ? " and " : ""}${counts.at(-1)}.`,
+      ]
+    }
+    if (facts.read === "links") {
+      return [
+        "Read the app's own record of the link on each character.",
+        facts.carried === facts.linked && facts.leaked === 0
+          ? `All ${facts.linked} characters the link was put on carry its address, and the ${facts.beside} beside them carry no link.`
+          : `Of the ${facts.linked} characters the link was put on, ${facts.carried} had its address; of the ${facts.beside} beside them, ${facts.leaked} had a link.`,
       ]
     }
     if (facts.read === "mux-progress") {
