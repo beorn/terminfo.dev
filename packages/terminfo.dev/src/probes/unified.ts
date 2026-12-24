@@ -1417,7 +1417,7 @@ async function runProbeBatchInRun(
       verify &&
       (clipboard.profile !== "default" ||
         (isDirectLinuxApp && probe.id === "extensions.osc52-write") ||
-        (directLinuxPasteRoute && probe.id === "extensions.clipboard-paste") ||
+        (directLinuxPasteRoute && PASTE_PROBE_IDS.has(probe.id)) ||
         (isDirectDarwinApp &&
           (probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||

@@ -4921,6 +4921,20 @@ const defaultClipboardCases: Array<{
     nullMode2004: true,
     eligible: true,
   },
+  ...["alacritty", "ghostty", "kitty", "wezterm", "xterm"].map((id) => ({
+    // #44175 8: a direct Linux program's paste key serves both paste tests, not only extensions.clipboard-paste.
+    name: `direct Linux ${id} gives modes.bracketed-paste its clipboard`,
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "term" as const, id, os: "linux" },
+    eligible: true,
+  })),
+  {
+    name: "a direct Linux program with no reviewed paste route gets no clipboard",
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "term" as const, id: "cursor", os: "linux" },
+    eligible: false,
+    expectedStatus: "probe-todo",
+  },
   { name: "library subject", subject: { kind: "lib", id: "kitty", os: "linux" }, eligible: false },
   { name: "other OS", subject: { kind: "term", id: "kitty", os: "darwin" }, eligible: false },
   {
@@ -5017,8 +5031,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     },
     { writeDeadlineMs: 25, writePollMs: 5 },
   )
+  // #44175 8: both paste tests read xterm's own route, shift+Insert over the PRIMARY selection.
   const isXtermPaste =
-    (scenario.featureId ?? "extensions.clipboard-paste") === "extensions.clipboard-paste" &&
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].includes(scenario.featureId ?? "extensions.clipboard-paste") &&
     subject.kind === "term" &&
     subject.id === "xterm" &&
     subject.os === "linux"
@@ -5118,11 +5133,11 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   } else {
     const batch = await collected
     const expectedOutcome = scenario.refuseWrite ? "unsupported" : "supported"
-    const expectedStatus = scenario.eligible
-      ? expectedOutcome
-      : featureId === "modes.bracketed-paste"
-        ? "probe-invalid"
-        : "probe-todo"
+    // #44175 8: a direct Linux app with no reviewed paste route is "not tested", as it was before the paste
+    // set widened; the invalid reading belongs to a run whose gate itself refused.
+    const expectedStatus =
+      (scenario as { expectedStatus?: string }).expectedStatus ??
+      (scenario.eligible ? expectedOutcome : featureId === "modes.bracketed-paste" ? "probe-invalid" : "probe-todo")
     expect(batch.results.find((result) => result.featureId === featureId)?.status).toBe(expectedStatus)
     if (scenario.expectRefusalNames !== undefined) {
       // #31741: the declined row names what the gate found, never "no owned clipboard fixture" — the
