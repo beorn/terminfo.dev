@@ -132,11 +132,19 @@ it.each([
 // #44175 row 7 (@cpo/term round2): the OSC 8 no-way sentence names the version the page measures, and no other.
 it("declares the OSC 8 no-way sentence for the measured VS Code and Warp versions", () => {
   const vscode = appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
-  expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a terminal cell or its link/)
+  expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a cell's link/)
   expect(vscode["extensions.osc8"]).toContain("--remote-debugging-port")
+  // #44175 7 correction (@dev/25): the file DOES declare a link surface, so the sentence names it and says why it
+  // carries no program-set URL — the old "no member names a hyperlink" was contradicted by the file it cited.
+  expect(vscode["extensions.osc8"]).toContain("TerminalLinkProvider")
+  expect(vscode["extensions.osc8"]).not.toContain("no member of the file's terminal surface names a hyperlink")
   const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
   expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
   expect(warp["extensions.osc8"]).toContain("warpctrl")
+  // #44175 7 correction (@dev/25): Warp's client repo is open (AGPL), so "closed source, internals unprobed" was
+  // false; the row now says what was read and what was not, and cites the spec's default-disabled flag.
+  expect(warp["extensions.osc8"]).not.toContain("closed source")
+  expect(warp["extensions.osc8"]).toContain("disabled by default on the Stable, Preview, OSS and Integration channels")
   expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
     "extensions.osc8",
   )
