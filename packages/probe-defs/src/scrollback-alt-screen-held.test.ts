@@ -21,7 +21,15 @@ const ROUTE = ALACRITTY_0_17_VIEWPORT_ROUTE
  * something that is neither screen, `older-history` starts with a line this row did not write, and `no-cursor`
  * loses the reply to the cursor question asked at the switch.
  */
-type Mode = "separate" | "merged" | "ignored" | "stuck" | "other-screen" | "older-history" | "no-cursor"
+type Mode =
+  | "separate"
+  | "merged"
+  | "ignored"
+  | "stuck"
+  | "other-screen"
+  | "older-history"
+  | "no-cursor"
+  | "corrupt-main"
 
 function terminal(mode: Mode) {
   let screen: string[] = Array.from({ length: ROWS }, () => "")
@@ -58,15 +66,27 @@ function terminal(mode: Mode) {
     screen = [...screen.slice(1), ""]
   }
 
+  // run-parser accepts only refs that look like digests and only cites frames it was given, so the fixture's
+  // frames carry sha256 refs exactly as a live capture does (#dev/19 1034817c: non-sha refs hid a run-killing cite).
+  const hex = (text: string) => {
+    let out = ""
+    for (let round = 0; round < 8; round++) {
+      let h = 0x811c9dc5 ^ round
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+      out += h.toString(16).padStart(8, "0")
+    }
+    return out
+  }
   const frame = (label: string, content: readonly string[], role: "control" | "target" = "control") => {
     const key = content.join("\u0000")
     captured += 1
+    const ref = `sha256:${hex(`${captured}:${key}`)}`
     const built: HeldViewportFrame = {
-      ref: `frame-${captured}`,
+      ref,
       capturedAt: captured,
       regionDigest: key,
       regionRectangle: RECT,
-      recorded: { role, ref: `frame-${captured}`, capturedAt: captured, label },
+      recorded: { role, ref, capturedAt: captured, label },
     }
     return built
   }
@@ -108,6 +128,8 @@ function terminal(mode: Mode) {
         } else if (token === "\x1b[?1049l") {
           if (mode === "ignored") continue
           screen = mode === "other-screen" ? Array.from({ length: ROWS }, () => "not a screen") : (saved ?? screen)
+          // The screen is back, but its bottom row is not what it was: the shift alone cannot see that.
+          if (mode === "corrupt-main") screen[ROWS - 1] = "clobbered by the switch"
           saved = null
           inAlt = false
           row = 0
@@ -162,6 +184,14 @@ function terminal(mode: Mode) {
   }
 }
 
+/** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
+function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {
+  const observed = result.assertions?.[0]?.observed ?? ""
+  const frames = (result.observation?.frames ?? []).map((frame) => frame.ref)
+  const cited = observed.match(/sha256:[0-9a-f]{64}/g) ?? []
+  return { cited, frames, missing: cited.filter((ref) => !frames.includes(ref)) }
+}
+
 async function run(mode: Mode) {
   const model = terminal(mode)
   const reader = heldViewportReader(model.source)
@@ -174,11 +204,17 @@ test("a separate history is Supported, and the references painted are the 6 main
   const { result, model } = await run("separate")
   expect(result.observation?.outcome).toBe("supported")
   expect(model.painted.at(-1)).toEqual(model.mainView())
+  const { cited, missing } = citations(result)
+  expect(cited.length).toBeGreaterThan(0)
+  expect(missing).toEqual([])
 })
 
 test("a history that also holds the second screen's lines is Unsupported, as Kitty and Alacritty would read", async () => {
   const { result } = await run("merged")
   expect(result.observation?.outcome).toBe("unsupported")
+  const { cited, missing } = citations(result)
+  expect(cited.length).toBeGreaterThan(0)
+  expect(missing).toEqual([])
 })
 
 test("a program that ignores 1049 decides nothing, rather than reading Unsupported from the shared lines", async () => {
@@ -197,6 +233,12 @@ test("a screen that is neither the main screen nor the second one decides nothin
   const { result } = await run("other-screen")
   expect(result.observation).toBeUndefined()
   expect(result.tests?.[0]?.status).toBe("probe-todo")
+})
+
+test("a main screen that comes back with its bottom row changed decides nothing", async () => {
+  const { result } = await run("corrupt-main")
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("the main screen is not the one it was before")
 })
 
 test("history this row did not write moves the view further than either answer, and decides nothing", async () => {

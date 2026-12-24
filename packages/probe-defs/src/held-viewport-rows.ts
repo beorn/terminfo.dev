@@ -420,8 +420,15 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
       }
       const { candidate } = top.reading
       if (candidate.shift === ALT_MAIN) {
+        // The shift alone covers history above the screen: a terminal that blanks the screen's own rows on the way
+        // back would still read Supported, so the screen itself is compared with the picture taken before 1049.
+        if (main.status !== "reference") return todo(`main screen before 1049: ${main.reason} (${main.detail})`, state)
+        if (!sameView(main.frame, candidate.b0)) {
+          return todo("after 1049 the main screen is not the one it was before it", state)
+        }
         const kept = await endpoint(reader, top, page, qualify)
         if (typeof kept === "string") return todo(kept, state)
+        const last = kept.evidence.at(-1)
         return decidedFrames(
           "supported",
           `the history holds only the main screen's ${ALT_MAIN} lines, and the main screen came back`,
@@ -432,8 +439,10 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
             ),
             ...extra,
           ],
-          kept.evidence.at(-1)?.candidate.held[0]?.recorded,
-          { ...state, shift: kept.s },
+          last?.candidate.held[0]?.recorded,
+          // Only the decided refs travel here: every sha256 in the assertion has to be one of the frames cited
+          // above, or run-parser rejects the whole run (requireCitedFrameDigests).
+          { route: reader.route, shift: kept.s, held: last?.candidate.held[0]?.ref, reference: last?.reference.ref },
         )
       }
       if (candidate.shift === ALT_MAIN + ALT_OVER) {
@@ -453,7 +462,12 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
             ...extra,
           ],
           merged.candidate.held[0]?.recorded,
-          { ...state, shift: merged.candidate.shift },
+          {
+            route: reader.route,
+            shift: merged.candidate.shift,
+            held: merged.candidate.held[0]?.ref,
+            reference: merged.reference.ref,
+          },
         )
       }
       return todo(
