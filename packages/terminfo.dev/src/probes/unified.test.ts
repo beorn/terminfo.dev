@@ -129,6 +129,22 @@ it.each([
   }
 })
 
+// #44175 row 7 (@cpo/term round2): the OSC 8 no-way sentence names the version the page measures, and no other.
+it("declares the OSC 8 no-way sentence for the measured VS Code and Warp versions", () => {
+  const vscode = appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
+  expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a terminal cell or its link/)
+  expect(vscode["extensions.osc8"]).toContain("--remote-debugging-port")
+  const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
+  expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
+  expect(warp["extensions.osc8"]).toContain("warpctrl")
+  expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
+    "extensions.osc8",
+  )
+  expect(appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })).not.toHaveProperty(
+    "extensions.osc8",
+  )
+})
+
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
 // a disconnect stops it at the edge instead of letting it run to its own timeout and paint afterwards.
 it("34941 stops an active callback at the disconnect edge and writes nothing after it", async () => {
