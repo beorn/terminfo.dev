@@ -71,6 +71,21 @@ struct Keysym {
     let unicode: [UniChar]
 }
 
+/// The device-independent mask and the left-key side bit each modifier posts with. macOS names the side in
+/// the device-dependent bits of the event flags and every real keyboard sets one; an event carrying only the
+/// device-independent mask reads as a modifier held on no key at all. iTerm2 takes control for its CSI u
+/// report from .leftControl/.rightControl and inserts nothing when neither is set (iTermModernKeyMapper.swift,
+/// CookedModifierFlags.from), while its modifyOtherKeys path reads the device-independent .control - which is
+/// why #30723's run L saw Ctrl in modifyOtherKeys and no Ctrl in the Kitty protocol from one posted event.
+/// The side bits are NX_DEVICELCTLKEYMASK, NX_DEVICELSHIFTKEYMASK, NX_DEVICELALTKEYMASK and
+/// NX_DEVICELCMDKEYMASK, spelled as values because the headers that name them are not in Swift's AppKit.
+let modifierMasks: [String: (mask: CGEventFlags, leftSide: UInt64)] = [
+    "ctrl": (.maskControl, 0x0001), "control": (.maskControl, 0x0001),
+    "shift": (.maskShift, 0x0002),
+    "alt": (.maskAlternate, 0x0020), "meta": (.maskAlternate, 0x0020),
+    "super": (.maskCommand, 0x0008), "cmd": (.maskCommand, 0x0008),
+]
+
 let namedKeys: [String: CGKeyCode] = [
     "Return": 36, "Tab": 48, "Space": 49, "Escape": 53, "BackSpace": 51, "Delete": 117,
     "Up": 126, "Down": 125, "Left": 123, "Right": 124,
@@ -109,13 +124,9 @@ func keysym(_ text: String) -> Keysym {
         name = String(name[name.index(after: plus)...])
     }
     for modifier in modifiers {
-        switch modifier {
-        case "ctrl", "control": flags.insert(.maskControl)
-        case "shift": flags.insert(.maskShift)
-        case "alt", "meta": flags.insert(.maskAlternate)
-        case "super", "cmd": flags.insert(.maskCommand)
-        default: fail("unknown modifier in keysym \(text): \(modifier)")
-        }
+        guard let named = modifierMasks[modifier] else { fail("unknown modifier in keysym \(text): \(modifier)") }
+        flags.insert(named.mask)
+        flags.insert(CGEventFlags(rawValue: named.leftSide))
     }
     if let keyCode = namedKeys[name] {
         let numericPad: CGEventFlags = name.hasPrefix("KP_") ? .maskNumericPad : []
@@ -736,7 +747,26 @@ func selftest() {
             out("selftest=FAIL case=\(name) got=\(got) want=\(want)")
         }
     }
-    let total = cases.count + conversions.count + fractional.count
+    // #30723 run L (51667176076): iTerm2's CSI u report drops a Ctrl that carries no side bit, so a modifier
+    // posts its left-key side bit beside its device-independent mask. Checked here because the flags are
+    // arithmetic on the event, and the platform call that carries them needs a window server.
+    func hex(_ flags: CGEventFlags) -> String { String(format: "0x%llx", flags.rawValue) }
+    let modifiers: [(String, String, String)] = [
+        ("ctrl-side-bit", hex(keysym("ctrl+i").flags), "0x40001"),
+        ("shift-side-bit", hex(keysym("shift+Tab").flags), "0x20002"),
+        ("alt-side-bit", hex(keysym("alt+x").flags), "0x80020"),
+        ("cmd-side-bit", hex(keysym("super+x").flags), "0x100008"),
+        ("ctrl-shift-side-bits", hex(keysym("ctrl+shift+Tab").flags), "0x60003"),
+    ]
+    for (name, got, want) in modifiers {
+        if got == want {
+            out("selftest=ok case=\(name)")
+        } else {
+            failed += 1
+            out("selftest=FAIL case=\(name) got=\(got) want=\(want)")
+        }
+    }
+    let total = cases.count + conversions.count + fractional.count + modifiers.count
     if failed > 0 { fail("\(failed) topmost-window selftest case(s) failed") }
     out("selftest=ok cases=\(total)")
 }
