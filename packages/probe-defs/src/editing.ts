@@ -160,6 +160,14 @@ function checksumResult(first: string, second: string, lateNote?: string): Probe
   }
 }
 
+// DECCARA is "CSI Pt;Pl;Pb;Pr;Ps $ r"; without the "$" the same parameters are DECSTBM, "CSI Pt;Pb r". Terminal.app
+// 2.15 keeps a scroll region after one: in its run of Dec 13 2026 (3bb71bd6abfa) editing.decsace wrote
+// "CSI 1;2;2;3;7 $ r", and delete-lines and insert-lines, the next tests that move lines, each left the same screen
+// and came out invalid, which is what a region of rows 1 to 2 does to them. So an arm that writes a DECCARA writes
+// "CSI r" when it is through, and the whole screen is the region again (#44175 row 13). It goes after the frames and
+// after a position read: it also homes the cursor.
+const SCROLL_REGION_RESET = "\x1b[r"
+
 /**
  * The 15 measured editing rows, as one region-readback kind table (28450 slice C). Each row
  * holds its claim ONCE: the lib arm reads its seed, its steps and its target cells against the
@@ -598,8 +606,9 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
     seedNote: "DECCARA character or attribute seed was not measured",
     controlNote: "DECCARA changed the text or the right flank outside its rectangle",
     // DECSACE 2 is a terminal MODE the row sets to measure the rectangle extent; the shared lifecycle
-    // clears it on every exit so the next probe reads the power-on stream default.
-    cleanup: "\x1b[0*x",
+    // clears it on every exit so the next probe reads the power-on stream default. The scroll region
+    // reset follows it, for the terminal that keeps a region after the row's DECCARA.
+    cleanup: "\x1b[0*x" + SCROLL_REGION_RESET,
     reset: "\x1b[0m",
   },
   {
@@ -714,6 +723,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
         const rect = decsaceFrame(ctx)
         ctx.feed(DECSACE_PAINT + "\x1b[0*x" + DECSACE_DEC_CARA)
         const stream = decsaceFrame(ctx)
+        ctx.feed(SCROLL_REGION_RESET)
         const charsKept = (frame: typeof rect) =>
           frame.map((line) => line.map((cell) => cell.char).join("")).join("|") === "abcdefgh|ijklmnop"
         const rectPattern = decsaceExtentPattern(rect)
@@ -779,8 +789,12 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           // The extent is a terminal MODE, not a cell write: leaving DECSACE 2 set would change what the
           // next probe's DECCARA/DECRARA reach, and no lifecycle runs on this branch to clear it.
           ctx.write(DECSACE_PAINT + "\x1b[2*x" + DECSACE_DEC_CARA + "\x1b[0*x")
-          const pos = await ctx.queryCursorPosition()
-          return unmeasuredCellResult(pos, "attributes set by DECCARA under a DECSACE extent")
+          try {
+            const pos = await ctx.queryCursorPosition()
+            return unmeasuredCellResult(pos, "attributes set by DECCARA under a DECSACE extent")
+          } finally {
+            ctx.write(SCROLL_REGION_RESET)
+          }
         }
         if (ctx.captureKind === "text-cells") {
           return {
@@ -998,7 +1012,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
             ],
           }
         } finally {
-          endCaptureLifecycle(ctx, "\x1b[0*x")
+          endCaptureLifecycle(ctx, "\x1b[0*x" + SCROLL_REGION_RESET)
         }
       },
     ),

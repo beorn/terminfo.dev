@@ -16,6 +16,8 @@ import {
   type ProbeCallbackResult,
   type TermProbeSource,
 } from "../index.ts"
+import { libProbeSource } from "./group-harness.ts"
+import { createSemanticSurface } from "./semantic-surface.ts"
 
 const FEATURE = "editing.delete-chars"
 const SUITE = "452ac343b55d"
@@ -398,3 +400,73 @@ for (const feature of SLICE_C_READBACK_IDS) {
     ).toBe(true)
   })
 }
+
+/**
+ * #44175 row 13. DECCARA is CSI Pt;Pl;Pb;Pr;Ps $ r, and without the $ the same parameters are DECSTBM. Terminal.app
+ * 2.15 keeps a scroll region after one: in its run of Dec 13 2026 (3bb71bd6abfa) editing.decsace wrote
+ * CSI 1;2;2;3;7 $ r, and delete-lines and insert-lines, the next tests that move lines, both came out invalid with
+ * one and the same target frame. Two tests write a DECCARA, in five arms; each arm must write CSI r after its last one.
+ */
+const probeNamed = (id: string) => ALL_PROBES.find((candidate) => candidate.id === id)!
+/** A library arm on the shared working fake, with every byte it feeds kept. */
+const fedByLibraryArm = async (id: string): Promise<string> => {
+  const fed: string[] = []
+  const source = libProbeSource(createSemanticSurface())
+  await probeNamed(id).lib!({
+    ...source,
+    feed(text: string) {
+      fed.push(text)
+      source.feed(text)
+    },
+  })
+  return fed.join("")
+}
+const DECCARA_WRITERS: Readonly<Record<string, () => Promise<string>>> = {
+  "editing.deccara in a library": () => fedByLibraryArm("editing.deccara"),
+  "editing.deccara in a terminal with a capture": async () =>
+    (await drive("deciding", "editing.deccara")).trace.writes.join(""),
+  "editing.decsace in a library": () => fedByLibraryArm("editing.decsace"),
+  "editing.decsace in a terminal without a capture": async () => {
+    const writes: string[] = []
+    await probeNamed("editing.decsace").term!({
+      write: (text: string) => void writes.push(text),
+      queryCursorPosition: async () => ({ row: 2, col: 9 }),
+    } as unknown as TermProbeSource)
+    return writes.join("")
+  },
+  "editing.decsace in a terminal with a capture": async () => {
+    // Pixel cells with a crop rectangle, as the collector's capture returns them: the seed pair agrees, and the two
+    // extent frames differ from it and from each other, so the arm writes both DECCARAs and decides.
+    const { ctx, trace } = harness("deciding")
+    let reads = 0
+    const result = await probeNamed("editing.decsace").term!({
+      ...ctx,
+      captureGeometry: {
+        geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+        source: "measured by complete raster calibration",
+      },
+      capture: async ({ role, label }) => {
+        reads += 1
+        const cells = label.includes("rectangle") ? "rectangle" : label.includes("stream") ? "stream" : "seed"
+        return {
+          role,
+          label,
+          capturedAt: reads,
+          ref: digest(`${label}#${reads}`),
+          pixelsDigest: digest("whole"),
+          regionDigest: digest(`cells:${cells}`),
+          regionRectangle: { x: 0, y: 0, width: 64, height: 32 },
+        }
+      },
+    })
+    expect(result.observation?.outcome, "the arm ran to its verdict").toBe("supported")
+    return trace.writes.join("")
+  },
+}
+
+test.each(Object.keys(DECCARA_WRITERS))("%s: the whole screen is the scroll region again", async (arm) => {
+  const bytes = await DECCARA_WRITERS[arm]!()
+  const lastDeccara = bytes.lastIndexOf("$r")
+  expect(lastDeccara, "the arm wrote a DECCARA").toBeGreaterThan(-1)
+  expect(bytes.indexOf("\u001b[r", lastDeccara), "CSI r follows the arm's last DECCARA").toBeGreaterThan(lastDeccara)
+})
