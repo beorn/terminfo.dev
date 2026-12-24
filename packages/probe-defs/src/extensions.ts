@@ -9432,13 +9432,16 @@ const extensionDefinitions: ProbeDefinition[] = [
           try {
             for (const control of controls) {
               ctx.write(`\x1b]2;${control}\x07`)
-              readings.push(await read())
+              // #44175 13: iTerm2's public title caught up one read late in run 823c87e6 (the OSC 0 read and the
+              // restoring OSC 2 both still showed the control title). Every read in this clause settles first, the
+              // same way the OSC 2 clause does, so a late title is late rather than unchanged.
+              readings.push((await settledTitle(read, control, [before, ...readings])).value)
             }
             if (readings[0] !== controls[0] || readings[1] !== controls[1]) {
               result = methodUnavailable("Owned title reader failed the OSC 0 title-clause controls")
             } else {
               ctx.write(`\x1b]0;${OSC0_PAYLOAD}\x07`)
-              state.title = await read()
+              state.title = (await settledTitle(read, OSC0_PAYLOAD, readings.at(-1) ?? before)).value
               if (state.title === controls[1]) {
                 result = parserStateResult(false, "OSC 0 sets both icon and window title", state)
               } else if (state.title !== OSC0_PAYLOAD) {
@@ -9482,13 +9485,14 @@ const extensionDefinitions: ProbeDefinition[] = [
             throw error
           } finally {
             ctx.write(`\x1b]2;${before}\x07`)
-            state.restored = await read()
+            state.restored = (await settledTitle(read, before, [controls[0], controls[1], OSC0_PAYLOAD])).value
             if (state.restored !== before) {
-              // A cleanup failure is recorded on the reading, or on the error already propagating, never in place of
-              // either. `result` is undefined here only because the try threw; a plain return added inside that try
-              // would leave neither, so this branch names that invariant instead of assuming it.
-              const cleanup = `Owned title restoration mismatch: ${JSON.stringify(state)}`
-              if (result) result = cleanupReading(result, cleanup)
+              // #44175 13: a restore the reader never shows again leaves the surface changed, so the reading above
+              // measured a surface we could not put back — iTerm2's 823c87e6 restore still showed the control title —
+              // and says nothing about OSC 0. On the error path the detail joins the failure already propagating;
+              // `result` is undefined there only because the try threw, so that branch names the invariant.
+              const cleanup = `Owned title restoration was not read back: ${JSON.stringify(state)}`
+              if (result) result = notTestedResult(cleanup, state)
               else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
               else {
                 throw withCleanupDetail(

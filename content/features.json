@@ -1445,7 +1445,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
     "body": "OSC 0 sets both the icon name and window title simultaneously. The sequence is <code>ESC ] 0 ; title ST</code>. In practice, the \"icon name\" is a legacy concept from X11 window managers — most modern terminals treat OSC 0 identically to OSC 2 (window title only).",
-    "probe": "We set known icon and window labels, then send OSC 0 with new text and read both labels. When app state is available, the window title must match our text and the icon label must change for Supported. A wrong title or an icon label that was cleared or stayed the same is Unsupported. The library and reply-based checks require both labels to match the new text, and an unreadable icon label gives no result. A library that itself reports the code as unhandled is Unsupported.",
+    "probe": "We set known icon and window labels, then send OSC 0 with new text and read both labels. When app state is available, the window title must match our text and the icon label must change for Supported. A wrong title or an icon label that was cleared or stayed the same is Unsupported. The title is read once it settles, so a title that arrives late is not read as unchanged. If the original title is not read back after the attempt, there is no result. The library and reply-based checks require both labels to match the new text, and an unreadable icon label gives no result. A library that itself reports the code as unhandled is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC ] 0 ; title BEL"
   },
