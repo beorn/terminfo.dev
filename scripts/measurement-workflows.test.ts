@@ -2006,6 +2006,38 @@ test("macOS workflow's two-window diagnostic grep matches the census refusal the
 // Automation row too (run 42479488706's consent dialog named "hosted-compute-agent"). The route-B note
 // that forbade every Apple-event row is history. 34601 moved that row into its own Automation step (tested
 // below), so the Screen Recording step now writes no Apple-event row for any app.
+// 30723 (@cpo/term 2026-12-24): a row written once the app is running does not hold — run 51663893989 wrote
+// kTCCServiceAccessibility for iTerm2 mid-run and read back 0. The four `open`-started apps take that row in the
+// install step instead, before the launch, in both databases, read back on the full key it wrote. This is a
+// static reading of the step: the executed fixture above answers any SELECT with 2, so it proves the row is
+// placed and shaped, while the run itself is what proves it holds.
+test("Accessibility grant for the four open-started apps is written before the launch", () => {
+  const steps = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")).jobs["measure-macos"]
+    .steps as { name?: string; id?: string; if?: string; run: string }[]
+  const grant = steps.find((step) => step.name?.startsWith("Grant Screen Recording"))
+  if (!grant) throw new Error("the macOS workflow has no Screen Recording grant step")
+  const launch = steps.findIndex((step) => step.id === "collect")
+  expect(launch).toBeGreaterThan(-1)
+  expect(steps.indexOf(grant)).toBeLessThan(launch)
+  const row = grant.run.indexOf("a11y_row=")
+  const block = grant.run.slice(grant.run.lastIndexOf('case "$APP_ID" in', row), grant.run.indexOf("esac", row))
+  const apps = /\b(iterm2|cmux|cursor|com\.microsoft\.VSCode|terminal-app|warp|ghostty|alacritty|wezterm)\b/gu
+  expect([...block.matchAll(apps)].map((match) => match[1])).toEqual([
+    "iterm2",
+    "cmux",
+    "cursor",
+    "com.microsoft.VSCode",
+  ])
+  // The row names the app's own bundle id and its own designated requirement, and the read-back asks for the
+  // exact key that was written: a row under another client_type or indirect object cannot be mistaken for it.
+  expect(grant.run).toContain("'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'")
+  expect(grant.run).toContain("client_type=0 AND indirect_object_identifier='UNUSED';")
+  expect(grant.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain('grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  // 17 values, the count the Screen Recording row is proved to read back with on the hosted image.
+  const a11yRow = grant.run.match(/a11y_row="([^"]+)"/u)?.[1] ?? ""
+  expect(a11yRow.split(",")).toHaveLength(17)
+})
 test.each(["granted", "unreadable", "other-app"] as const)(
   "Screen Recording grant step for self-responsible apps: %s",
   (scenario) => {
