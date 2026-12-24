@@ -2460,8 +2460,13 @@ test("the hosted Mac job builds the macOS input helper once and names it to the 
   )
   // #30723 (@dev/19, 2026-12-24): the signature pins the binary the job compiled — its designated requirement, the
   // ad-hoc cdhash — not only the identifier it was signed under.
-  expect(build?.run, "the csreq carries the helper's designated requirement").toContain(
-    `requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" | sed -n 's/^designated => //p')"`,
+  // @cpo/term, measured on codimac: an ad-hoc signature prints "# designated => cdhash H\"...\"", so a pattern
+  // anchored at "designated" alone comes back empty and the step stops before it writes any row (run 51626562863).
+  expect(build?.run, "the csreq carries the helper's designated requirement, comment mark and all").toContain(
+    `requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" 2>&1 | sed -n 's/^#* *designated => //p')"`,
+  )
+  expect(build?.run, "and a requirement that still comes back empty prints what codesign answered").toContain(
+    "codesign answered:",
   )
   expect(build?.run).not.toContain(`'identifier "dev.terminfo.owned-input-helper"' | /usr/bin/csreq`)
   expect(build?.run).toContain("--identifier dev.terminfo.owned-input-helper")
