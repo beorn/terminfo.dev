@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { readHerdrPaneScroll } from "./linux-clipboard.ts"
+import { readHerdrPaneScroll, readZellijPaneScroll } from "./linux-clipboard.ts"
 
 // The shape measured on herdr 0.9.1 (#44175 12, @cpo-term): a session answer with one pane and its scroll block.
 const pane = (scroll: Record<string, unknown>) =>
@@ -65,4 +65,36 @@ test("readHerdrPaneScroll refuses what it cannot read instead of inventing a cou
   expect(() => readHerdrPaneScroll(JSON.stringify({ result: { panes: [{ pane_id: "w6:p2TA" }] } }))).toThrow(
     /counts invalid/,
   )
+})
+
+// Zellij prints its history as text (#47994). The line counts are the ones @cpo/term measured on 0.46.1 in a 28-row pane.
+const zellijPanes = (...rows: unknown[]) =>
+  JSON.stringify([
+    { id: 0, is_plugin: true, pane_content_rows: 1 },
+    ...rows.map((pane_content_rows, id) => ({ id, is_plugin: false, pane_content_rows })),
+  ])
+const dumped = (lines: number) => "line\n".repeat(lines)
+
+// @failure A Zellij run has no line count, so its ED3 and three scrollback rows stay without a result, or it counts the
+// screen's own rows, a plugin's row or a joined line as history.
+// @level l1
+// @consumer the Zellij runs on the terminfo.dev multiplexer page.
+test("readZellijPaneScroll counts the dumped lines and takes the screen's rows from the terminal pane", () => {
+  // 100 lines written: 73 of history above the screen; then ED3: the screen alone.
+  expect(readZellijPaneScroll(dumped(101), zellijPanes(28))).toEqual({ totalLines: 101, screenLines: 28 })
+  expect(readZellijPaneScroll(dumped(28), zellijPanes(28))).toEqual({ totalLines: 28, screenLines: 28 })
+  // Blank rows at the end are rows of the screen.
+  expect(readZellijPaneScroll("a\n" + "\n".repeat(27), zellijPanes(28)).totalLines).toBe(28)
+})
+
+test("readZellijPaneScroll refuses what it cannot count", () => {
+  expect(() => readZellijPaneScroll(dumped(27), zellijPanes(28))).toThrow(/27 lines for a 28-row pane/)
+  expect(() => readZellijPaneScroll("", zellijPanes(28))).toThrow(/whole line/)
+  expect(() => readZellijPaneScroll(dumped(28) + "cut", zellijPanes(28))).toThrow(/whole line/)
+  expect(() => readZellijPaneScroll(dumped(28), "no session")).toThrow(/not JSON/)
+  expect(() => readZellijPaneScroll(dumped(28), "{}")).toThrow(/not a list/)
+  expect(() => readZellijPaneScroll(dumped(28), zellijPanes())).toThrow(/lists 0 terminal panes/)
+  expect(() => readZellijPaneScroll(dumped(28), zellijPanes(28, 28))).toThrow(/lists 2 terminal panes/)
+  expect(() => readZellijPaneScroll(dumped(28), zellijPanes(0))).toThrow(/rows invalid/)
+  expect(() => readZellijPaneScroll(dumped(28), zellijPanes(undefined))).toThrow(/rows invalid/)
 })
