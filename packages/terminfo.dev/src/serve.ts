@@ -2058,18 +2058,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         await installDarwinCapture(ownedTerminal)
         // 34313: the route applies from the qualified subject (owned-terminal.ts viewportKeys), so a failed keys-only
         // install keeps the route and makes every press a named apparatus failure, never a fall back to "no pane read".
-        // #30723 rev 2 (@cto 914b7e68): keys-only installs with or without a viewport route, and the installed fixture
-        // is the run's input, so a hosted run's key rows measure instead of getting nothing (#37249 keeps a route's own).
+        // #30723 rev 2 (@cto 914b7e68): keys-only installs with or without a viewport route, and the install's own
+        // fixture is the run's input, so a hosted run's key rows measure instead of getting nothing.
         const viewportKeys = ownedTerminal.viewportKeys
-        const installed = viewportKeys?.input
-          ? { input: viewportKeys.input }
-          : await installDarwinInput(
-              ownedTerminal,
-              darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
-              "keysOnly",
-            )
-        if ("input" in installed) input = installed.input
-        if (viewportKeys) viewportScroll = viewportScrollRoute(viewportKeys, installed)
+        if (viewportKeys?.input !== undefined) {
+          // #37249: a route that performs its own steps carries its own key fixture. That fixture is the route's — the
+          // subject types it as injectKey only — and never the run's `input`, which the pointer verbs need too; handing
+          // it over made pointer rows fail "injectClick is not a function" and Ghostty's key rows "not a viewport action".
+          viewportScroll = viewportScrollRoute(viewportKeys, { input: viewportKeys.input })
+        } else {
+          const installed = await installDarwinInput(
+            ownedTerminal,
+            darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
+            "keysOnly",
+          )
+          if ("input" in installed) input = installed.input
+          if (viewportKeys !== undefined) viewportScroll = viewportScrollRoute(viewportKeys, installed)
+        }
       } else if (kind === "windowsHosted") {
         if (!hostedReceipt) throw new Error("Owned Windows hosted terminal requires a github-hosted-runner receipt")
         ownedTerminal = await createOwnedTerminal({

@@ -1475,7 +1475,8 @@ async function runProbeBatchInRun(
     }
     if (options.viewportScroll) {
       // 34313: the owner's viewport route reaches the four history rows through THIS handoff, each press under
-      // the same TTY lease as every input action; the public input fixture stays absent on this arm.
+      // the same TTY lease as every input action. The route presses with the owner's own fixture when it has one;
+      // since #30723 rev 2 a hosted keys-only install also sets the public input fixture (Alacritty's route has none).
       const viewport = options.viewportScroll
       const returnToBottom = viewport.returnToBottom?.bind(viewport)
       // adoptHold writes nothing and only marks the route's own state, so it takes no TTY lease (34680).

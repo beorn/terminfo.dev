@@ -18,11 +18,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
  * on stderr - collector.log - exactly as a real run without either does (#33574, 33587). Those lines
  * are claimed facts, not noise: this keeps each arm's stderr assertion loud by naming the only lines
  * it may carry, so any other line still fails. The hosted Windows arm records that its input is off
- * unless a qualification job opts in (#30723); every other hosted arm installs no input in this head.
+ * unless a qualification job opts in (#30723); a hosted Darwin arm installs keys-only input, and every fixture here
+ * names a run with no helper, so that install refuses by name.
  */
 const INPUT_INSTALL_REFUSALS = new Set([
   "collector.inputInstall refused: macOS input requires the built helper: TERMINFO_DARWIN_INPUT_HELPER is unset and no helper path was given",
   "collector.inputInstall refused: the verified terminalApp terminal has no measured app PID",
+  "collector.inputInstall refused: the verified darwinHosted terminal has no measured app PID",
   "collector.inputInstall not installed: TERMINFO_WINDOWS_INPUT is not 1, so hosted Windows input is switched off for this run (windows-measurement windows_input=false, #30723)",
 ])
 
@@ -202,6 +204,8 @@ it.each([
         EDITOR_FAILED: failed ? "yes" : "no",
         TERMINFO_CAPTURE_DIRECTORY: join(home, "job-output", "artifacts"),
         TERMINFO_DISPOSABLE_RECEIPT: "owned-hardware-fixture",
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
         TERMINFO_RUNTIME_PROVENANCE: "",
         TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
       },
@@ -384,6 +388,8 @@ it.each([
           EDITOR_FAILED: failed ? "yes" : "no",
           TERMINFO_CAPTURE_DIRECTORY: join(home, "job-output", "artifacts"),
           TERMINFO_DISPOSABLE_RECEIPT: "owned-hardware-fixture",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_RUNTIME_PROVENANCE: "",
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         },
@@ -607,6 +613,8 @@ it.each(["tmux", "screen", "darwin-screen"])(
           TERMINFO_CAPTURE_DIRECTORY: "",
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: mux === "darwin-screen" ? "" : "fixture-receipt",
           TERMINFO_DISPOSABLE_RECEIPT: "",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
         },
       },
     )
@@ -717,6 +725,8 @@ it.each(["empty", "prerequisite", "completed", "cancelled", "failed", "unknown"]
           TERMINFO_CAPTURE_DIRECTORY: "",
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
           TERMINFO_DISPOSABLE_RECEIPT: "",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_RUNTIME_PROVENANCE: "",
           TERMINFO_TARGET_ID: "",
           TERMINFO_TARGET_VERSION: "",
@@ -976,6 +986,8 @@ it.each(["absent", "failed to load", "inconclusive", "source-capable", "qualifie
           TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
           TERMINFO_DISPOSABLE_RECEIPT: "",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_TARGET_ID: "",
           TERMINFO_TARGET_VERSION: "",
         },
@@ -1219,6 +1231,8 @@ it("selects a witnessed reverse screen per read and drops it on preparation and 
         TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
         TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         TERMINFO_DISPOSABLE_RECEIPT: "",
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
         TERMINFO_TARGET_ID: "",
         TERMINFO_TARGET_VERSION: "",
       },
@@ -1397,6 +1411,8 @@ assert.equal(checked, true)
         TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
         TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         TERMINFO_DISPOSABLE_RECEIPT: "",
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
         TERMINFO_TARGET_ID: "",
         TERMINFO_TARGET_VERSION: "",
         TERMINFO_PROBE_HASH: "a".repeat(12),
@@ -1569,6 +1585,8 @@ for (const [id, expected] of [["sgr.fg.default", 57], ["sgr.bg.default", 597]]) 
         TERMINFO_RUNTIME_PROVENANCE: join(home, "runtime.json"),
         TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: join(home, "clipboard.json"),
         TERMINFO_DISPOSABLE_RECEIPT: join(home, "ownership.json"),
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
         TERMINFO_TARGET_ID: "",
         TERMINFO_TARGET_VERSION: "",
       },
@@ -1642,6 +1660,8 @@ describe("daemon HTTP boundary", () => {
     TERMINFO_CAPTURE_DIRECTORY: "",
     TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
     TERMINFO_DISPOSABLE_RECEIPT: "",
+    // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+    TERMINFO_DARWIN_INPUT_HELPER: "",
     TERMINFO_RUNTIME_PROVENANCE: "",
   }
   // The same daemon, with the probe batch substituted so /probe/single answers in milliseconds.
@@ -1852,6 +1872,8 @@ describe("daemon HTTP boundary", () => {
         TERMINFO_CAPTURE_DIRECTORY: "",
         TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         TERMINFO_DISPOSABLE_RECEIPT: "",
+        // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+        TERMINFO_DARWIN_INPUT_HELPER: "",
         TERMINFO_RUNTIME_PROVENANCE: "",
       },
     )
@@ -2070,6 +2092,8 @@ function runHostedDarwinFixture(script: string, timeoutMs = 10_000) {
       HOME: home,
       TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
       TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+      // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+      TERMINFO_DARWIN_INPUT_HELPER: "",
       TERMINFO_RUNTIME_PROVENANCE: "",
       TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
     },
@@ -2156,6 +2180,8 @@ function runDarwinProcessCaptureFixture(ownerPid: number | undefined, processOwn
       HOME: home,
       TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
       TERMINFO_DISPOSABLE_RECEIPT: "",
+      // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+      TERMINFO_DARWIN_INPUT_HELPER: "",
       TERMINFO_RUNTIME_PROVENANCE: "",
       TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
     },
@@ -2262,6 +2288,8 @@ it.each([
           HOME: home,
           TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
           TERMINFO_DISPOSABLE_RECEIPT: "",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_RUNTIME_PROVENANCE: launcherConfig === "" ? "" : provenancePath,
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         },
@@ -2380,6 +2408,8 @@ describe("private finite daemon startup", () => {
           HOME: home,
           TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
           TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_RUNTIME_PROVENANCE: "",
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         },
@@ -3081,6 +3111,9 @@ describe("private finite daemon startup", () => {
     { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
     { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
     { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
+    // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
+    // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
+    { arm: "darwinHosted", app: "ghostty", route: "pixels", retained: true, pid: true, routeInput: "yes" },
     ...["ghostty", "alacritty", "wezterm", "cursor", "com.microsoft.VSCode", "warp", "cmux"].map((app) => ({
       arm: "darwinHosted",
       app,
@@ -3105,7 +3138,7 @@ describe("private finite daemon startup", () => {
     { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: false },
   ].map((row) => ({ input: "real", ...row })))(
     "handles $arm $app capture route $route (retained=$retained, pid=$pid, input=$input)",
-    ({ arm, app, route, retained, pid, platform, ownerFails, input }) => {
+    ({ arm, app, route, retained, pid, platform, ownerFails, input, routeInput }) => {
       home = mkdtempSync(join(tmpdir(), "terminfo-serve-windows-skip-"))
       const result = spawnSync(
         process.execPath,
@@ -3119,6 +3152,7 @@ describe("private finite daemon startup", () => {
       const route = process.env.FIXTURE_ROUTE
       const retained = process.env.FIXTURE_RETAINED === "yes"
       const inputMode = process.env.FIXTURE_INPUT === "installed" ? "installed" : "real"
+      const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
       Object.defineProperty(process, "platform", { value: process.env.FIXTURE_PLATFORM || (arm === "windowsHosted" ? "win32" : "darwin") })
       const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
       const tty = await import("./packages/terminfo.dev/src/tty.ts")
@@ -3129,6 +3163,7 @@ describe("private finite daemon startup", () => {
       let reads = 0, drains = 0
       let installCalls = 0, installRoute = "none", installWindow
       const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
+      const routeOwnKeys = { injectKey: async () => {} }
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
       const launchRunId = "a".repeat(32)
       const warpOwner = arm === "process" && app === "warp"
@@ -3167,6 +3202,8 @@ describe("private finite daemon startup", () => {
           ...(arm === "terminalApp" && { expectedWindowId: options.terminalApp.windowId }),
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
           ...(process.env.FIXTURE_PID === "yes" && { appPid: 5705 }),
+          // #37249: the route's own input is injectKey only (owned-terminal.ts types it so); nothing else may read it.
+          ...(routeOwnInput && { viewportKeys: { route: "ghostty-1.4-applescript (fixture)", keys: { pageUp: "scroll_page_up", pageDown: "scroll_page_down", top: "scroll_to_top", bottom: "scroll_to_bottom" }, input: routeOwnKeys } }),
           summary: arm === "process"
             ? JSON.stringify({ preflightIdentity: { pid: process.pid, launchRunId: "a".repeat(32), startedAtEpochSeconds: 1795120000 } })
             : "owned fixture",
@@ -3255,6 +3292,11 @@ describe("private finite daemon startup", () => {
         runProbeBatch: async options => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
+          if (routeOwnInput) {
+            assert.equal(options.input, undefined, "a route's own key fixture is never the run's input")
+            assert.equal(installCalls, 0, "a route that performs its own steps installs no key input")
+            assert.equal(typeof options.viewportScroll?.press, "function", "the route still reaches the viewport scroll")
+          }
           if (inputMode === "installed") {
             assert.equal(installCalls, 1, "a hosted Darwin run installs keys-only input exactly once")
             assert.equal(installRoute, "keysOnly", "a hosted run posts keys, never through the owned-host route")
@@ -3388,8 +3430,11 @@ describe("private finite daemon startup", () => {
             FIXTURE_PLATFORM: platform ?? "",
             FIXTURE_OWNER_FAILS: ownerFails ? "yes" : "no",
             FIXTURE_INPUT: input ?? "",
+            FIXTURE_ROUTE_INPUT: routeInput ?? "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
             TERMINFO_DISPOSABLE_RECEIPT: arm !== "terminalApp" && arm !== "process" ? "hardware-receipt-fixture" : "",
+            // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+            TERMINFO_DARWIN_INPUT_HELPER: "",
             // An empty value names a run with no helper, so an owned terminalApp arm never compiles one.
             TERMINFO_DARWIN_INPUT_HELPER: "",
             TERMINFO_RUNTIME_PROVENANCE: "",
@@ -3422,7 +3467,7 @@ describe("private finite daemon startup", () => {
               ],
         )
       } else if (arm === "darwinHosted") {
-        if (pid && input !== "installed") {
+        if (pid && input !== "installed" && routeInput !== "yes") {
           expect(result.stderr).toContain(
             retained
               ? "collector.inputInstall refused: macOS input requires the built helper: TERMINFO_DARWIN_INPUT_HELPER is unset"
@@ -3793,6 +3838,8 @@ describe("private finite daemon startup", () => {
             expectation === "final-custody" || expectation.startsWith("closure") ? "launch/artifacts" : "capture",
           ),
           TERMINFO_DISPOSABLE_RECEIPT: expectation !== "refusal" ? "hardware-receipt-fixture" : "",
+          // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+          TERMINFO_DARWIN_INPUT_HELPER: "",
           TERMINFO_RUNTIME_PROVENANCE: "",
           TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
         },
@@ -3904,6 +3951,8 @@ describe("private finite daemon startup", () => {
             HOME: home,
             TERMINFO_CAPTURE_DIRECTORY: fixture.platform === "win32" ? join(home, "capture") : "",
             TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+            // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
+            TERMINFO_DARWIN_INPUT_HELPER: "",
             TERMINFO_RUNTIME_PROVENANCE: "",
             TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
             TERMINFO_TARGET_VERSION: "",
