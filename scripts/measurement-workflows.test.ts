@@ -2453,16 +2453,30 @@ test("the hosted Mac job builds the macOS input helper once and names it to the 
     'nice -n 10 /usr/bin/swiftc -O -o "$HELPER_PATH" native/darwin-input/main.swift',
   )
   expect(build?.run).toContain('HELPER_PATH="$RUNNER_TEMP/darwin-input-helper"')
-  // @cto 54644834: one Accessibility row, for that binary only — by path (client_type 1) and code signature, in the
-  // runner's user database, read back before the job continues. Not a folder, not a bundle, not an ancestor.
+  // @cto 54644834: one Accessibility row, for that binary only — by path (client_type 1) and code signature, read
+  // back before the job continues. Not a folder, not a bundle, not an ancestor.
   expect(build?.run, "the row names the helper by path and signature").toContain(
     `row="'kTCCServiceAccessibility','$HELPER_PATH',1,2,4,1,X'$csreq_hex'`,
   )
-  expect(build?.run).toContain('db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
-  expect(build?.run, "the row is read back, so a write that did not take fails the job").toContain(
-    'granted="$(sqlite3 "$db" "SELECT auth_value FROM access WHERE service=\'kTCCServiceAccessibility\'',
+  // #30723 (@dev/19, 2026-12-24): the signature pins the binary the job compiled — its designated requirement, the
+  // ad-hoc cdhash — not only the identifier it was signed under.
+  expect(build?.run, "the csreq carries the helper's designated requirement").toContain(
+    `requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" | sed -n 's/^designated => //p')"`,
   )
-  expect(build?.run).toContain('--identifier dev.terminfo.owned-input-helper')
+  expect(build?.run).not.toContain(`'identifier "dev.terminfo.owned-input-helper"' | /usr/bin/csreq`)
+  expect(build?.run).toContain("--identifier dev.terminfo.owned-input-helper")
+  // Accessibility is a system-domain service: the row goes to the runner's system database, and to the user one
+  // too, since a user-only row reads back and still leaves AXIsProcessTrusted false.
+  expect(build?.run, "the row is written to the system database first, as the Screen Recording grant is").toContain(
+    'grant sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
+  expect(build?.run).toContain('grant sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(build?.run, "the row is read back from each database, so a write that did not take fails the job").toContain(
+    'granted="$("$@" "SELECT auth_value FROM access WHERE service=\'kTCCServiceAccessibility\'',
+  )
+  expect(build?.run, "and the helper's own reading fails the job if the row did not reach it").toContain(
+    "accessibility=true*) ;;",
+  )
   const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
   // The collector runs inside the measured terminal, so the name has to travel in the generated command itself,
   // not only in the job's environment.
