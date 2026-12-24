@@ -2,7 +2,7 @@
  * @failure A second declared profile's answer replaces a default result that could not be tested (Screen's
  *   alternate-screen exit would read Supported beside an Unsupported enter), or fills one the default launch left
  *   open (Screen's 24-bit colour would read plain Supported), a stored truecolor-only run loses its words or takes
- *   the new profile's, tmux's set-titles profile stops deciding its one row, or the page says nothing beside a result
+ *   the new profile's, tmux's set-titles profile stops deciding its six rows, or the page says nothing beside a result
  *   a profile answered differently, because the data the browser gets left the marker out (#44175 row 8, @cpo/term
  *   fff8c662, 3b5afe1a).
  * @level l1
@@ -47,7 +47,10 @@ const SCREEN_UNDECIDED = "d8d79b06152b6ae1c0f24d620d21c187"
 // Placed tmux 3.8 runs of one pass (Nov 28): the default launch reads the pointer row Untestable, set-titles decides it.
 const TMUX_DEFAULT = "5f186b8bbb07576bd4d18d87eacf5efd"
 const TMUX_SET_TITLES = "23ecc74f3376c6029f722389772e7167"
+// A placed tmux 3.8 default launch (Dec 15) that did not try the rows read from the outer record.
+const TMUX_NOT_TRIED = "875070c393e0124c3c33752b3dc66063"
 const PROFILE_RUN = "44175000000000000000000000000008"
+const TITLES_RUN = "44175000000000000000000000000015"
 
 const COLOUR = ["sgr.fg.truecolor", "sgr.bg.truecolor", "extensions.truecolor"]
 const EXIT = "modes.alt-screen.exit"
@@ -60,9 +63,24 @@ const ALT_SCREEN = [
 ]
 const EIGHT = [...COLOUR, ...ALT_SCREEN]
 const POINTER = "extensions.osc22-pointer"
+// The rows read from the outer terminal's command record, by name (@cpo/term 25fbddeb).
+const OUTER = [
+  "extensions.kitty-graphics",
+  "extensions.osc701-locale",
+  "extensions.osc702-version",
+  "extensions.osc776-cell-size",
+  "extensions.osc7770-font-size",
+]
 
 const catalog = Object.keys(loadFeatures(CONTENT_DIR))
-const fixtureIds = new Set([SCREEN_DEFAULT, SCREEN_TRUECOLOR, SCREEN_UNDECIDED, TMUX_DEFAULT, TMUX_SET_TITLES])
+const fixtureIds = new Set([
+  SCREEN_DEFAULT,
+  SCREEN_TRUECOLOR,
+  SCREEN_UNDECIDED,
+  TMUX_DEFAULT,
+  TMUX_SET_TITLES,
+  TMUX_NOT_TRIED,
+])
 const placed = loadStoredRuns(CONTENT_DIR, catalog, (run) => (fixtureIds.has(run.runId) ? run : null))
 
 function placedRun(runId: string): LoadedRun {
@@ -222,6 +240,53 @@ test("tmux's set-titles profile is the one profile that replaces a default resul
   expect(tmux.cells[POINTER]?.origin).toEqual({ runId: TMUX_SET_TITLES, resultId: POINTER })
   expect(tmux.cells[POINTER]?.featureResult?.status).toBe("unsupported")
   expect(tmux.cells[POINTER]?.supplement).toMatchObject({ name: "set-titles-on", filled: true })
+}, 60_000)
+
+test("tmux's set-titles profile also decides the five results read from the outer terminal's record", () => {
+  const [NOT_TRIED, DECIDED] = ["extensions.osc701-locale", "extensions.osc702-version"]
+  const base = placedRun(TMUX_DEFAULT)
+  for (const id of OUTER) expect(base.results?.find((result) => result.featureId === id)?.status, id).toBe("untestable")
+  // The default launch as placed, but for two rows: OSC 701 as the Dec 15 launch stored it (not tried), and OSC 702
+  // decided by the launch itself, with this run's own Supported title result under its id.
+  const notTried = placedRun(TMUX_NOT_TRIED).results?.find((result) => result.featureId === NOT_TRIED)
+  expect([notTried?.status, notTried?.attempt.scope]).toEqual(["probe-todo", "none"])
+  const yes = base.results?.find((result) => result.featureId === "extensions.osc2-title")
+  expect(yes?.status).toBe("supported")
+  const defaults: LoadedRun = {
+    ...base,
+    results: base.results?.map((result) =>
+      result.featureId === NOT_TRIED
+        ? notTried!
+        : result.featureId === DECIDED
+          ? { ...yes!, featureId: DECIDED }
+          : result,
+    ),
+  }
+  // The placed set-titles run, a minute later, answering the five as it answered the pointer row: tmux forwarded none.
+  const titles = placedRun(TMUX_SET_TITLES)
+  const no = titles.results?.find((result) => result.featureId === POINTER)
+  expect(no?.status).toBe("unsupported")
+  const answering: LoadedRun = {
+    ...titles,
+    runId: TITLES_RUN,
+    measuredAt: new Date(Date.parse(titles.measuredAt) + 60_000).toISOString(),
+    results: titles.results?.map((result) =>
+      OUTER.includes(result.featureId) ? { ...no!, featureId: result.featureId } : result,
+    ),
+  }
+  const tmux = contextOf([defaults, answering], "tmux")
+  // Not tried, or Untestable under the default config: the profile's answer is the result, and says whose it is.
+  for (const id of OUTER.filter((id) => id !== DECIDED)) {
+    expect(tmux.cells[id]?.origin, id).toEqual({ runId: TITLES_RUN, resultId: id })
+    expect(tmux.cells[id]?.featureResult?.status, id).toBe("unsupported")
+    expect(tmux.cells[id]?.supplement, id).toMatchObject({ name: "set-titles-on", filled: true })
+  }
+  // A result the default launch decided itself stays; the profile's answer is a note beside it.
+  expect(tmux.cells[DECIDED]?.origin).toEqual({ runId: TMUX_DEFAULT, resultId: DECIDED })
+  expect(tmux.cells[DECIDED]?.featureResult?.status).toBe("supported")
+  expect(tmux.cells[DECIDED]?.supplement).toMatchObject({ runId: TITLES_RUN, filled: false, noted: "unsupported" })
+  // The profile's rows by name: the pointer row and these five, no other.
+  expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, ...OUTER].sort())
 }, 60_000)
 
 test("the page says beside each of the eight what the profile answered, in the profile's own words", () => {

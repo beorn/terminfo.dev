@@ -2397,7 +2397,6 @@ describe("mux profile configs", () => {
   it("records tmux's set-titles config exactly as the selection keys it", () => {
     expect(muxProfileConfig("tmux", "set-titles")).toMatchObject({ status: 0, stdout: TMUX_SET_TITLES_CONFIG })
     expect(SET_TITLES_ON.config).toEqual({ tmux: TMUX_SET_TITLES_CONFIG })
-    expect(SET_TITLES_ON.featureIds).toEqual(["extensions.osc22-pointer"])
   })
 
   it("refuses set-titles on any mux but tmux, naming the mux and the profile", () => {

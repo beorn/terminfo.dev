@@ -10,7 +10,7 @@
  * `truecolor on`). A configuration is never recorded as a permission.
  */
 
-import type { ProbeSubject } from "@terminfo/probe-defs"
+import { MUX_OUTER_ROWS, type ProbeSubject } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import {
   CLIPBOARD_READ_ALLOWED_KEY,
@@ -213,11 +213,15 @@ export const ALTSCREEN_TRUECOLOR_ON: ContextSupplement = {
  * whether tmux forwarded the target. The default tmux context keeps its empty config and reads the row as untestable
  * there; this run is the one that can decide it, and a decided row belongs to "tmux with set-titles on", never plain
  * tmux. Set-titles and its title string only: no passthrough option, which would measure a different thing.
+ *
+ * The rows read from the outer terminal's command record (MUX_OUTER_ROWS: the Kitty graphics query, OSC 701, 702, 776
+ * and 7770) wait for the same title control, so this run decides them too (#44175 row 15, @cpo/term 25fbddeb). Under
+ * the default config they stay open for want of a printed control, or read Untestable.
  */
 export const SET_TITLES_ON: ContextSupplement = {
   name: "set-titles-on",
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "set-titles"],
-  featureIds: ["extensions.osc22-pointer"],
+  featureIds: ["extensions.osc22-pointer", ...Object.keys(MUX_OUTER_ROWS)],
   qualifier: "with tmux set-titles on",
   config: { tmux: TMUX_SET_TITLES_CONFIG },
   notesDecided: true,

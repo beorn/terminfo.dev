@@ -102,6 +102,16 @@ system version (`isDefaultOf`), and narrows by commit and suite only when more t
 after a later default run from a newer commit, an older profile run's line still stands beside the newer default
 result until the profile is run again.
 
+## tmux's set-titles profile
+
+`--mux-profile set-titles` starts tmux with `set-titles on`, the documented option that makes tmux pass a pane's
+title on to the terminal around it (off by default). Six rows need that title: `extensions.osc22-pointer`, and the
+five rows read from the outer terminal's command record (`MUX_OUTER_ROWS`: the Kitty graphics query, OSC 701, 702,
+776 and 7770), whose forwarding control is a title (#44175 row 15, @cpo/term 25fbddeb). Under the default config the
+five stay open for want of a printed control, or read Untestable. The profile's answer fills an open one and
+replaces an Untestable one, and the result then reads "with tmux set-titles on". A result the default launch
+decided itself keeps it, with the profile's answer as a note. No printed control is built for default tmux.
+
 ## State a clipboard or title probe changes, and how it is put back
 
 | State                                          | Changed by                                                                                                                                          | Put back by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
