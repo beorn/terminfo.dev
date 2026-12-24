@@ -2463,7 +2463,7 @@ test("the hosted Mac job leaves the key helper and its one Accessibility row to 
   expect(source, "the step that used to write the row is gone, not merely renamed").not.toContain(
     "--identifier dev.terminfo.owned-input-helper",
   )
-  expect(source, "the job points at where the grant now lives").toContain("grantHostedAccessibility")
+  expect(source, "the job points at where the grant now lives").toContain("grantHostedAppAccessibility")
   // @dev/19 on 051244eeff: iTerm2, cmux and Terminal.app are launched through LaunchServices, which drops the job
   // shell's environment, so the two variables the grant gates on are written into the command at generation time --
   // not escaped, so they expand here, never hardcoded, so an owned Mac still writes no row.
@@ -2480,7 +2480,9 @@ test("the hosted Mac job leaves the key helper and its one Accessibility row to 
   const grant = readFileSync(join(root, "packages/terminfo.dev/src/darwin-input.ts"), "utf8")
   expect(grant).toContain('env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITHUB_ACTIONS === "true"')
   expect(grant).toContain("did not read back from")
-  expect(grant).toContain("the row did not reach the helper")
+  // The row names the measured app now (@cto 2cbd8483): the refusal still proves the row reached the helper or not.
+  expect(grant).toContain("did not reach the helper")
+  expect(grant, "the row names the app, not the helper").toContain("grantHostedAppAccessibility")
   expect(grant, "sudo cannot stop for a password inside a hosted job").toContain(
     '"/usr/bin/sudo", "-n", "/usr/bin/sqlite3"',
   )

@@ -100,11 +100,12 @@ import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./dispo
 import { createLinuxInput } from "./linux-input.ts"
 import {
   accessibilityDatabases,
+  appBundleFromExecutable,
   buildDarwinInputHelper,
   createDarwinInput,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
-  grantHostedAccessibilityIfEnabled,
+  grantHostedAppAccessibilityIfEnabled,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
@@ -1854,12 +1855,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           )
           return helper.path
         })
-        // #30723 (@cto, ruled 2026-12-24, shape A): a hosted run grants the helper it has just compiled, from the
-        // collector — the job's own process — because the row names a cdhash that only exists once the build does.
-        // The gate is the two runner variables and nothing else: an owned Mac and every machine we keep write no row.
+        // #30723 (@cto 2cbd8483, shape A): the row a hosted run writes names the app being measured, because macOS
+        // gives Accessibility to the process responsible for the post — the app itself when the job started it
+        // through `open` (run 51642466542). It is written before the input install and only when the helper reads
+        // false; a helper that already reads true means the job started the app and needs no row at all. The gate is
+        // still the two runner variables: an owned Mac and every machine we keep write no row.
+        const appBundlePath =
+          terminal.appExecutablePath === undefined ? undefined : appBundleFromExecutable(terminal.appExecutablePath)
         const grant =
-          route === "keysOnly" && helperPath
-            ? grantHostedAccessibilityIfEnabled(process.env, {
+          route === "keysOnly" && helperPath && appBundlePath !== undefined
+            ? grantHostedAppAccessibilityIfEnabled(process.env, {
+                appBundlePath,
                 helperPath,
                 run: runGrantCommand,
                 databases: accessibilityDatabases(homedir()),
@@ -1867,13 +1873,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             : undefined
         if (grant) {
           darwinInputGrantEvidence = JSON.stringify(grant)
-          process.stderr.write(`collector.inputHelperGrant ${darwinInputGrantEvidence}\n`)
+          process.stderr.write(`collector.inputAppGrant ${darwinInputGrantEvidence}\n`)
         } else if (route === "keysOnly" && helperPath) {
           // @dev/19: a skipped grant must not be silent. A launched-through-LaunchServices app that never receives
           // these two variables fails Accessibility later for a reason nobody reads; this row says which happened.
           darwinInputGrantEvidence = JSON.stringify({
             granted: false,
-            reason: "the hosted grant's two runner variables are not both set on this run",
+            reason:
+              appBundlePath === undefined
+                ? `the measured app's bundle could not be named from ${JSON.stringify(terminal.appExecutablePath ?? null)}, ` +
+                  "so no row could name the app (#30723)"
+                : "the hosted grant's two runner variables are not both set on this run",
             runnerEnvironment: process.env.RUNNER_ENVIRONMENT ?? null,
             githubActions: process.env.GITHUB_ACTIONS ?? null,
           })
@@ -2461,7 +2471,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     }
     if (darwinInputBuildEvidence) batch.rawReplies["collector.inputHelperBuild"] = darwinInputBuildEvidence
-    if (darwinInputGrantEvidence) batch.rawReplies["collector.inputHelperGrant"] = darwinInputGrantEvidence
+    // Named for what it is now: the row names the measured app, not the helper (@cto 2cbd8483).
+    if (darwinInputGrantEvidence) batch.rawReplies["collector.inputAppGrant"] = darwinInputGrantEvidence
     if (ownedTerminal) batch.rawReplies["collector.terminalOwnership"] = ownedTerminal.summary
     if (clipboard) batch.rawReplies["collector.clipboardFixture"] = clipboard.summary
     const measuredVersion =
