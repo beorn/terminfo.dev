@@ -2441,3 +2441,33 @@ test.each([
   expect(run.stdout).toBe(expected)
   expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
 })
+
+// #30723: the helper is compiled once per job, at the path the collector is told to use. Before this the collector
+// compiled a private copy per install inside the run's capture directory, so the binary that ran was never one the
+// job had looked at, and Ghostty's key rows installed no keys at all.
+test("the hosted Mac job builds the macOS input helper once and names it to the collector", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = (workflow.jobs["measure-macos"] as { steps: { name?: string; run?: string }[] }).steps
+  const build = steps.find((step) => step.name === "Build the macOS input helper")
+  expect(build?.run, "the job compiles the helper with the command its own header names").toContain(
+    'nice -n 10 /usr/bin/swiftc -O -o "$HELPER_PATH" native/darwin-input/main.swift',
+  )
+  expect(build?.run).toContain('HELPER_PATH="$RUNNER_TEMP/darwin-input-helper"')
+  // @cto 54644834: one Accessibility row, for that binary only — by path (client_type 1) and code signature, in the
+  // runner's user database, read back before the job continues. Not a folder, not a bundle, not an ancestor.
+  expect(build?.run, "the row names the helper by path and signature").toContain(
+    `row="'kTCCServiceAccessibility','$HELPER_PATH',1,2,4,1,X'$csreq_hex'`,
+  )
+  expect(build?.run).toContain('db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(build?.run, "the row is read back, so a write that did not take fails the job").toContain(
+    'granted="$(sqlite3 "$db" "SELECT auth_value FROM access WHERE service=\'kTCCServiceAccessibility\'',
+  )
+  expect(build?.run).toContain('--identifier dev.terminfo.owned-input-helper')
+  const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
+  // The collector runs inside the measured terminal, so the name has to travel in the generated command itself,
+  // not only in the job's environment.
+  expect(collect?.run, "the generated collect command exports the helper path").toContain(
+    'export TERMINFO_DARWIN_INPUT_HELPER="$HELPER_PATH"',
+  )
+  expect(collect?.run).toMatch(/^\s*test -x "\$HELPER_PATH" \|\|/mu)
+})

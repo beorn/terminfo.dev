@@ -3293,8 +3293,12 @@ describe("private finite daemon startup", () => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
           if (routeOwnInput) {
-            assert.equal(options.input, undefined, "a route's own key fixture is never the run's input")
-            assert.equal(installCalls, 0, "a route that performs its own steps installs no key input")
+            // #30723: a route's own fixture is the route's for scroll, and it is not a key install — treating it as one
+            // is what left Ghostty's key rows with no key pressed at all. The run installs its own keys either way, and
+            // the route keeps its fixture, so this asserts the install happens and never that the route's fixture
+            // became the run's input.
+            if (inputMode !== "installed") assert.equal(options.input, undefined, "a route's own key fixture is never the run's input")
+            assert.equal(installCalls, 1, "a route that performs its own steps still installs keys, so its key rows measure")
             assert.equal(typeof options.viewportScroll?.press, "function", "the route still reaches the viewport scroll")
           }
           if (inputMode === "installed") {
@@ -3467,7 +3471,9 @@ describe("private finite daemon startup", () => {
               ],
         )
       } else if (arm === "darwinHosted") {
-        if (pid && input !== "installed" && routeInput !== "yes") {
+        // #30723: a route that performs its own steps reaches the key install too now, so its run must show the same
+        // loud refusal rather than quietly measuring nothing.
+        if (pid && input !== "installed") {
           expect(result.stderr).toContain(
             retained
               ? "collector.inputInstall refused: macOS input requires the built helper: TERMINFO_DARWIN_INPUT_HELPER is unset"

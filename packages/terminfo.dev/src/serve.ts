@@ -2067,19 +2067,25 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // #30723 rev 2 (@cto 914b7e68): keys-only installs with or without a viewport route, and the install's own
         // fixture is the run's input, so a hosted run's key rows measure instead of getting nothing.
         const viewportKeys = ownedTerminal.viewportKeys
-        if (viewportKeys?.input !== undefined) {
-          // #37249: a route that performs its own steps carries its own key fixture. That fixture is the route's — the
-          // subject types it as injectKey only — and never the run's `input`, which the pointer verbs need too; handing
-          // it over made pointer rows fail "injectClick is not a function" and Ghostty's key rows "not a viewport action".
-          viewportScroll = viewportScrollRoute(viewportKeys, { input: viewportKeys.input })
-        } else {
-          const installed = await installDarwinInput(
-            ownedTerminal,
-            darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
-            "keysOnly",
+        // #37249: a route that performs its own steps carries its own key fixture. That fixture is the route's — the
+        // subject types it as injectKey only — and never the run's `input`, which the pointer verbs need too; handing
+        // it over made pointer rows fail "injectClick is not a function" and Ghostty's key rows "not a viewport action".
+        // #30723: the fixture a route carries is the route's for scroll, and it is not a key install. Treating it as one
+        // is why Ghostty, whose scroll route has its own fixture, ran every key row with no key input at all and ended
+        // "The terminal stored the setting; no key was pressed" on the rented Mac. Keys are installed for the run
+        // whether or not a scroll route exists; a refusal here keeps that route exactly as #37249 left it and names the
+        // missing apparatus on every press, so the key rows still never read as a terminal negative.
+        const installed = await installDarwinInput(
+          ownedTerminal,
+          darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId },
+          "keysOnly",
+        )
+        if ("input" in installed) input = installed.input
+        if (viewportKeys !== undefined) {
+          viewportScroll = viewportScrollRoute(
+            viewportKeys,
+            viewportKeys.input === undefined ? installed : { input: viewportKeys.input },
           )
-          if ("input" in installed) input = installed.input
-          if (viewportKeys !== undefined) viewportScroll = viewportScrollRoute(viewportKeys, installed)
         }
       } else if (kind === "windowsHosted") {
         if (!hostedReceipt) throw new Error("Owned Windows hosted terminal requires a github-hosted-runner receipt")
