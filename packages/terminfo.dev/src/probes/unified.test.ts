@@ -3905,8 +3905,11 @@ it("grades editing.decsace on measured pixel cells and keeps suiteComplete", asy
 // missing declaration is a collector error that silently costs the feature every run.
 it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-grid read", async () => {
   verifiedBatchFixture()
-  // Mode 45 set: home, wrapped, reversed to the last column. Mode 45 reset: wrapped again, held at column 1.
-  const replies = ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R"]
+  const originalWrite = process.stdout.write
+  // cursor.shape asks for its own cell first (row 2, column 3) and needs no key: a run without the keyboard is
+  // exactly the run that used to end before its first picture. Then mode 45 set: home, wrapped, reversed to the
+  // last column. Mode 45 reset: wrapped again, held at column 1.
+  const replies = ["\x1b[2;3R", "\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R"]
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[6n") {
       const reply = replies.shift()
@@ -3914,22 +3917,50 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
     }
     return true
   }) as typeof process.stdout.write
-  const batch = await runProbeBatch({
-    ids: ["cursor.shape", "cursor.reverse-wrap"],
-    capture: async ({ role, label }) => ({
-      frame: { role, label, capturedAt: Date.now(), ref: `sha256:${"a".repeat(64)}` },
-      trace: {},
-    }),
-    ownedTerminal: geometryOwner(measured(24, 61)),
-  })
-  expect(batch.ungradedDiagnostics).toEqual({})
-  expect(batch.notTested.find((item) => item.featureId === "cursor.shape")).toMatchObject({
-    noObservable: "Focus needs owned key injection and stdin readback; no usable DECRQSS cursor-style reply",
-  })
-  expect(batch.observations.find((item) => item.featureId === "cursor.reverse-wrap")).toMatchObject({
-    outcome: "supported",
-    assertionType: "query_reply",
-  })
+  const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
+  try {
+    const batch = await runProbeBatch({
+      ids: ["cursor.shape", "cursor.reverse-wrap"],
+      prepareCapture: async ({ source }) => {
+        source.captureGeometry = { geometry, source: "measured by complete raster calibration" }
+      },
+      // One picture per shape, and the made-up style is the block again, as a steady cursor in its configured
+      // shape is: the row decides on these cells alone, and the second bar is drawn like the first.
+      capture: async ({ role, label }) => {
+        const lower = label.toLowerCase()
+        const shape = lower.includes("again")
+          ? "steady bar cursor"
+          : lower.includes("stability") || lower.includes("made-up")
+            ? "steady block"
+            : lower
+        const digest = (kind: string) => `sha256:${createHash("sha256").update(`${kind}:${shape}`).digest("hex")}`
+        return {
+          frame: {
+            role,
+            label,
+            capturedAt: Date.now(),
+            ref: digest("ref"),
+            pixelsDigest: digest("whole"),
+            regionDigest: digest("cells"),
+            regionRectangle: { x: 16, y: 16, width: 8, height: 16 },
+          },
+          trace: {},
+        }
+      },
+      ownedTerminal: geometryOwner(measured(24, 61)),
+    })
+    expect(batch.ungradedDiagnostics).toEqual({})
+    expect(batch.observations.find((item) => item.featureId === "cursor.shape")).toMatchObject({
+      outcome: "supported",
+      assertionType: "screenshot",
+    })
+    expect(batch.observations.find((item) => item.featureId === "cursor.reverse-wrap")).toMatchObject({
+      outcome: "supported",
+      assertionType: "query_reply",
+    })
+  } finally {
+    process.stdout.write = originalWrite
+  }
 })
 
 // A text adapter answers a cell-readback row where pixel geometry was refused, and its ref lands in
@@ -7655,7 +7686,7 @@ it.each([
         id === "cursor.shape"
           ? lowerLabel.includes("stability") || lowerLabel.includes("made-up")
             ? "stable"
-            : lowerLabel
+            : lowerLabel.replace(/ again$/, "")
           : unchangingPixels
             ? "unchanged"
             : lowerLabel.includes("stability")
@@ -7746,7 +7777,7 @@ it.each([
           { id: "capture", status: "supported" },
           { id: "review", status: "supported" },
         ])
-        expect(result.frames).toHaveLength(6)
+        expect(result.frames).toHaveLength(7)
       } else {
         expect(result.tests).toMatchObject([
           { id: "primary-marker-restored", status: "supported", assertionRefs: [0] },
