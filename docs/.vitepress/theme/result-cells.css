@@ -162,17 +162,32 @@
    carries a second half is the one that may shrink: it takes at most its row's width and wraps inside it. A compact
    pill shows its mark alone, so it never gets these rules and keeps the height of its neighbours. */
 .result-evidence__label--profile {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.9em;
   min-width: 0;
+  /* Cuts the dot off where the second half starts a line: it hangs to the left of that half. */
+  overflow: hidden;
   white-space: normal;
   text-align: left;
 }
 .result-evidence__default {
   white-space: nowrap;
 }
+/* The page's text color, as the same line has in the opened card: "Supported with ..." in the red of "Unsupported"
+   contradicted itself. */
 .result-evidence__profile {
-  display: inline-block;
+  position: relative;
   max-width: 100%;
   overflow-wrap: anywhere;
+  color: var(--vp-c-text-1);
+}
+.result-evidence__dot {
+  position: absolute;
+  right: 100%;
+  width: 0.9em;
+  text-align: center;
 }
 .result-evidence__trigger--profile {
   max-width: 100%;

@@ -1395,8 +1395,10 @@ onBeforeUnmount(() => {
            line break between two elements. -->
       <span v-if="display !== 'compact' && !profileNote" class="result-evidence__label">{{ shortLabel }}</span>
       <span v-else-if="display !== 'compact'" class="result-evidence__label result-evidence__label--profile"
-        ><span class="result-evidence__default">{{ shortLabel }} ·</span>{{ " "
-        }}<span class="result-evidence__profile">{{ profileNote }}</span></span
+        ><span class="result-evidence__default">{{ shortLabel }}</span>{{ " "
+        }}<span class="result-evidence__profile"
+          ><span class="result-evidence__dot">· </span>{{ profileNote }}</span
+        ></span
       >
     </button>
 
