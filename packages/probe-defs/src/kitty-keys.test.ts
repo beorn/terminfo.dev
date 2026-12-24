@@ -32,6 +32,8 @@ type Terminal = {
   writesModifier?: true
   /** Ctrl is still held when the letter is let go, as the Mac key route does. The Linux route lets go of Ctrl first. */
   ctrlHeldAtRelease?: true
+  /** Every key arrives this long after it is pressed, as the Mac route's 0.3 s sleep after each key makes them. */
+  keyDelayMs?: number
 }
 
 /** A pretend terminal that keeps its pushed Kitty keyboard flags and sends each key as those flags tell it to. */
@@ -40,6 +42,7 @@ function terminal(kind: Terminal) {
   const acts = kind.acts ?? ALL
   let pushed = 0
   let waiting = ""
+  let arrivalAt = 0
   const writes: string[] = []
   const pressed: string[] = []
   const bytesFor = (key: string): string => {
@@ -78,14 +81,29 @@ function terminal(kind: Terminal) {
       input: {
         injectKey: async (key: string) => {
           pressed.push(key)
-          waiting += bytesFor(key)
+          const bytes = bytesFor(key)
+          if (kind.keyDelayMs === undefined) waiting += bytes
+          else {
+            arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
+            setTimeout(() => {
+              waiting += bytes
+            }, arrivalAt - Date.now())
+          }
         },
       },
-      readInput: async (pattern: RegExp, _timeoutMs?: number, inject?: () => Promise<void>) => {
-        await inject?.()
-        const match = pattern.exec(waiting)
+      readInput: async (pattern: RegExp, timeoutMs = 1000, inject?: () => Promise<void>) => {
         waiting = ""
-        return match && [...match]
+        const deadline = Date.now() + timeoutMs
+        await inject?.()
+        for (;;) {
+          const match = pattern.exec(waiting)
+          if (match) {
+            waiting = ""
+            return [...match]
+          }
+          if (Date.now() >= deadline) return null
+          await new Promise<void>((resolve) => setTimeout(resolve, 5))
+        }
       },
     }),
   }
@@ -239,4 +257,13 @@ test.each([
 ])("%s: a library that does not store the setting stays Unsupported", (id, mutation) => {
   const result = definition(id).lib(libProbeSource(createSemanticSurface({ mutations: [mutation] })))
   expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+})
+
+// GitHub's Macs run every key through a helper that sleeps 0.3 s after each one, so report-events' second key, the
+// Enter that ends the read, arrives after the one-key second had already closed (@cpo/term 2026-12-24, run 51633010904).
+test("report-events: the Enter that ends the read arrives a Mac route's sleep after the key, and it still reads Supported", async () => {
+  const { result, pressed } = await run("extensions.kitty-keyboard.report-events", { keyDelayMs: 550 })
+  expect(pressed).toEqual(["a", "ctrl+i", "Return"])
+  expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
+  expect(JSON.parse(result.response!).report).toBe("\x1b[105;5u\x1b[105;1:3u")
 })

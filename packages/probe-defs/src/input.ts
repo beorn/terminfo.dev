@@ -134,6 +134,12 @@ const KITTY_CLICK_END = "\x1b]133;B\x07"
 // so a prompt click is given this much quiet on both sides and the read's own second is counted from the key
 // that ends it (#44175).
 const KITTY_CLICK_INTERVAL_MS = 1000
+// The Mac key route sleeps 0.3 s after every key and proves the window before each one, so a read that covers two
+// keys cannot fit in one key's second: it timed out on GitHub's Macs in every arm (#44175, @cpo/term 2026-12-24).
+// Each extra key gets its own room. A read still ends at the last key, so a terminal that answers at once pays nothing.
+const KEY_READ_MS = 1000
+const EXTRA_KEY_READ_MS = 1500
+export const keysReadMs = (keys: number): number => KEY_READ_MS + Math.max(0, keys - 1) * EXTRA_KEY_READ_MS
 const SGR_MOUSE_PRESS = /\x1b\[<\d+;\d+;\d+M/
 // A drag opens with its press under 1000 as under 1002, so button-event tracking reads past it (#32582): a motion report
 // (SGR Pb with bit 32 set, every such Pb in 0-255) or a release (final m), whichever comes first.
@@ -383,9 +389,12 @@ async function pressedKey(
   ctx: TermProbeSource,
   until: RegExp,
   press: () => Promise<void>,
+  /** How many keys this read presses: the second key of a read needs its own room after the first. */
+  keys = 1,
 ): Promise<{ report: string | undefined; other: string }> {
-  if (!ctx.readInjected) return { report: (await ctx.readInput?.(until, 1000, press))?.[0], other: "" }
-  const read = await ctx.readInjected(until, 1000, press)
+  const timeoutMs = keysReadMs(keys)
+  if (!ctx.readInjected) return { report: (await ctx.readInput?.(until, timeoutMs, press))?.[0], other: "" }
+  const read = await ctx.readInjected(until, timeoutMs, press)
   return { report: read.match?.[0], other: read.match ? "" : read.raw }
 }
 
@@ -559,10 +568,15 @@ export async function keyUnderKittyFlags(
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
   ctx.write(`\x1b[>${check.flags}u`)
   try {
-    const { report: read, other } = await pressedKey(ctx, until, async () => {
-      await input.injectKey(check.key)
-      if (check.thenEnter) await input.injectKey("Return")
-    })
+    const { report: read, other } = await pressedKey(
+      ctx,
+      until,
+      async () => {
+        await input.injectKey(check.key)
+        if (check.thenEnter) await input.injectKey("Return")
+      },
+      check.thenEnter ? 2 : 1,
+    )
     if (read === undefined) {
       const missing = other
         ? `The key pressed after the setting arrived as ${JSON.stringify(other)}, a form this test does not read`

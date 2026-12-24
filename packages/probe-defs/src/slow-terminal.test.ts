@@ -22,11 +22,14 @@ type Terminal = {
   slowRead?: number
   /** A prompt click is held back this long, and a second click inside that time swallows both, as Kitty does. */
   heldPromptClickMs?: number
+  /** Every key arrives this long after it is pressed, as the Mac route's 0.3 s sleep after each key makes them. */
+  keyDelayMs?: number
 }
 
 function terminal(kind: Terminal) {
   const modes = new Set<string>()
   let [prompt, arrived, reads] = [false, "", 0]
+  let arrivalAt = 0
   let [held, heldCount] = [undefined as ReturnType<typeof setTimeout> | undefined, 0]
   const click = () => {
     if (modes.has("1000")) return modes.has("1006") ? "\x1b[<0;40;12M\x1b[<0;40;12m" : "\x1b[M H,\x1b[M#H,"
@@ -61,7 +64,14 @@ function terminal(kind: Terminal) {
         arrived += click()
       },
       injectKey: async (key: string) => {
-        arrived += key === "Up" ? up() : key
+        const bytes = key === "Up" ? up() : key
+        if (kind.keyDelayMs === undefined) arrived += bytes
+        else {
+          arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
+          setTimeout(() => {
+            arrived += bytes
+          }, arrivalAt - Date.now())
+        }
       },
     },
     readInput: async (pattern: RegExp, ms = 1000, act?: () => Promise<void>) => {
@@ -73,7 +83,7 @@ function terminal(kind: Terminal) {
         if (closing === kind.slowRead) return null
         const match = pattern.exec(arrived)
         if (match) return match
-        if (kind.heldPromptClickMs === undefined || Date.now() >= deadline) return null
+        if (Date.now() >= deadline) return null
         await new Promise<void>((resolve) => setTimeout(resolve, 5))
       }
     },
@@ -143,4 +153,10 @@ test("Up in application form with the mode reset decides nothing", async () => {
     reason: "Up was in application form with the mode reset, so the set and reset readings cannot be compared",
   })
   expect(JSON.parse(result.response!)).toMatchObject({ reset: "\x1bOAa", set: "\x1bOAa", resetAgain: "\x1bOAa" })
+})
+
+// The Mac route presses Up and the plain a that ends the read through a helper that sleeps 0.3 s after each key, so the
+// pair cannot fit in one key's second: run 51633010904 read "no Up code followed by the plain a" in every arm.
+test("application cursor: Up and the plain a arrive a Mac route's sleep apart, and the row still reads", async () => {
+  expect(outcome(await run("modes.application-cursor", { applicationCursor: true, keyDelayMs: 550 }))).toBe("supported")
 })

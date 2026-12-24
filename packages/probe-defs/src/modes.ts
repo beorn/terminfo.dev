@@ -50,6 +50,7 @@ import {
   mouseTracking1000,
   focusTracking1004,
   utf8Mouse1005,
+  keysReadMs,
 } from "./input.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import {
@@ -2038,7 +2039,7 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
     const arms: (string | undefined)[] = []
     for (const enabled of [false, true, false]) {
       ctx.write(`\x1b[?1${enabled ? "h" : "l"}`)
-      const read = await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
+      const read = await readInput(/^(?:\x1b(?:\[|O)A)?a$/, keysReadMs(2), async () => {
         await input.injectKey("Up")
         await input.injectKey("a")
       })
