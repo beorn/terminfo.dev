@@ -9,16 +9,14 @@ import {
   fstatSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
   unlinkSync,
 } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { homedir, tmpdir } from "node:os"
+import { homedir } from "node:os"
 
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
@@ -283,174 +281,6 @@ export function buildDarwinInputHelper(
   } finally {
     if (replacement !== undefined && existsSync(replacement)) unlinkSync(replacement)
   }
-}
-
-/**
- * #30723 (@cto, ruled 2026-12-24): the row is for a discarded GitHub-hosted runner and nothing else. Both variables
- * have to say so, and neither is inferred from a receipt, a home directory or a user name, so an owned Mac and every
- * machine we keep fall through to the build-only route and write no row at all.
- */
-export const hostedAccessibilityGrantEnabled = (env: Record<string, string | undefined>): boolean =>
-  env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITHUB_ACTIONS === "true"
-
-/**
- * The one Accessibility row a hosted run writes, in the shape the runner image's own rows carry. `clientType` is 0
- * when the row names a bundle id and 1 when it names a path: the shape macOS uses for the app's own rows is 0, and a
- * bundle id row is what reaches an app the job started through LaunchServices (#30723, @cto 2cbd8483).
- */
-export const accessibilityRow = (client: string, clientType: 0 | 1, csreqHex: string, at: number): string =>
-  `'kTCCServiceAccessibility','${client}',${clientType},2,4,1,X'${csreqHex}',NULL,0,'UNUSED',NULL,0,${at},NULL,NULL,'UNUSED',${at}`
-
-/**
- * The bundle a hosted run's receipt names, from the executable it launched: the row must name the app, and
- * `/Applications/X.app/Contents/MacOS/x` is the app's own frame. Anything without that frame has no bundle to name.
- */
-export const appBundleFromExecutable = (executablePath: string): string | undefined => {
-  const marker = "/Contents/MacOS/"
-  const at = executablePath.indexOf(marker)
-  return at > 0 ? executablePath.slice(0, at) : undefined
-}
-
-/** Where a hosted run writes it: the system database tccd answers Accessibility from, then this user's. */
-export const accessibilityDatabases = (
-  userHome: string,
-): readonly { readonly db: string; readonly sudo: boolean }[] => [
-  { db: "/Library/Application Support/com.apple.TCC/TCC.db", sudo: true },
-  { db: join(userHome, "Library", "Application Support", "com.apple.TCC", "TCC.db"), sudo: false },
-]
-
-/** The compiled requirement `csreq` writes, which is the blob the row's X'…' field carries. */
-export const compiledRequirementHex = (requirement: string): string => {
-  const directory = mkdtempSync(join(tmpdir(), "terminfo-csreq-"))
-  try {
-    const file = join(directory, "darwin-input-helper.csreq")
-    execFileSync("/usr/bin/csreq", ["-r-", "-b", file], {
-      input: requirement,
-      timeout: 10_000,
-      stdio: ["pipe", "ignore", "pipe"],
-    })
-    return readFileSync(file).toString("hex")
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-}
-
-/**
- * #30723 (@cto 2cbd8483, shape A): the one row a GitHub-hosted run writes, and it names the app being measured.
- *
- * The cause is measured, not assumed: a row naming the helper decided nothing in any run, because macOS grants
- * Accessibility to the process *responsible* for a post. A job that starts the app itself has the runner in that
- * chain and needs no row at all; an app the job starts through `open` is responsible for itself, so only a row
- * naming the app reaches the helper's posts (run 51642466542, four apps, `accessibility=false` with the helper row
- * written and read back).
- *
- * Order matters and is why this runs before the input is installed: macOS does not reliably re-read a grant for an
- * app that is already running, so the row is written as early as the collector can see the bundle. Nothing is
- * written when the helper already reads `accessibility=true`, and a row that does not make the helper true is a
- * refusal — never a result (@cpo/term 8822cd71 items 1 and 3).
- *
- * `run` and `databases` are injected so the row, the read-back and the refusal can be read on a host with no tccd.
- */
-export interface AppAccessibilityGrantEvidence {
-  /** False when the helper was already trusted and no row was written: the run records which of the two happened. */
-  readonly granted: boolean
-  readonly identifier: string
-  readonly bundlePath: string
-  readonly requirement: string
-  readonly csreqBytes: number
-  readonly databases: readonly string[]
-  /** The helper's own read before anything was written, kept so "already true" and "made true" cannot be confused. */
-  readonly accessBefore: string
-}
-
-export function grantHostedAppAccessibility(input: {
-  readonly appBundlePath: string
-  readonly helperPath: string
-  readonly run: (argv: readonly string[]) => string
-  readonly csreqHex?: (requirement: string) => string
-  readonly databases: readonly { readonly db: string; readonly sudo: boolean }[]
-  readonly now?: number
-}): AppAccessibilityGrantEvidence {
-  const { appBundlePath, helperPath, run, databases } = input
-  const accessBefore = run([helperPath, "access"]).trim()
-  if (accessBefore.includes("accessibility=true")) {
-    // The job started the app itself, so the responsible process already holds the grant: write nothing.
-    return {
-      granted: false,
-      identifier: "",
-      bundlePath: appBundlePath,
-      requirement: "",
-      csreqBytes: 0,
-      databases: [],
-      accessBefore,
-    }
-  }
-  const identifier = run([
-    "/usr/bin/defaults",
-    "read",
-    join(appBundlePath, "Contents", "Info"),
-    "CFBundleIdentifier",
-  ]).trim()
-  if (!identifier) {
-    throw new Error(
-      `macOS input app grant: ${appBundlePath} named no CFBundleIdentifier; a row needs the bundle id the app ` +
-        "carries, and one typed in by hand would name something this machine does not have",
-    )
-  }
-  const printed = run(["/usr/bin/codesign", "--display", "-r-", appBundlePath])
-  // An ad-hoc signature prints the requirement as a comment -- "# designated => cdhash H"…"" (@cpo/term, codimac).
-  const requirement = printed.match(/(?:#\s*)?designated\s*=>\s*(.+)/)?.[1]?.trim()
-  if (!requirement) {
-    throw new Error(
-      `macOS input app grant: codesign named no designated requirement for ${appBundlePath}; it answered ` +
-        JSON.stringify(printed),
-    )
-  }
-  const csreq = (input.csreqHex ?? compiledRequirementHex)(requirement)
-  const row = accessibilityRow(identifier, 0, csreq, input.now ?? Math.floor(Date.now() / 1000))
-  for (const { db, sudo } of databases) {
-    // `sudo -n`: the write is the job's own process and must never stop to ask for a password it cannot get.
-    const sqlite = sudo ? ["/usr/bin/sudo", "-n", "/usr/bin/sqlite3", db] : ["/usr/bin/sqlite3", db]
-    run([...sqlite, `INSERT OR REPLACE INTO access VALUES(${row});`])
-    const read = run([
-      ...sqlite,
-      `SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='${identifier}';`,
-    ]).trim()
-    if (read !== "2") {
-      throw new Error(
-        `macOS input app grant: the Accessibility row for ${identifier} did not read back from ${db} (got ` +
-          `${JSON.stringify(read)})`,
-      )
-    }
-  }
-  const accessAfter = run([helperPath, "access"]).trim()
-  if (!accessAfter.includes("accessibility=true")) {
-    // Rule 3: refuse as today. A false written down as the app's capability is the one outcome nobody can undo.
-    throw new Error(
-      `macOS input app grant: the row for ${identifier} did not reach the helper; it read ${JSON.stringify(accessBefore)} ` +
-        `before the row and ${JSON.stringify(accessAfter)} after`,
-    )
-  }
-  return {
-    granted: true,
-    identifier,
-    bundlePath: appBundlePath,
-    requirement,
-    csreqBytes: csreq.length / 2,
-    databases: databases.map((one) => one.db),
-    accessBefore,
-  }
-}
-
-/**
- * The only way the collector reaches the grant, so the gate cannot be skipped by a caller that meant well: no runner
- * variables, no command runs and no row is written anywhere.
- */
-export function grantHostedAppAccessibilityIfEnabled(
-  env: Record<string, string | undefined>,
-  input: Parameters<typeof grantHostedAppAccessibility>[0],
-): AppAccessibilityGrantEvidence | undefined {
-  return hostedAccessibilityGrantEnabled(env) ? grantHostedAppAccessibility(input) : undefined
 }
 
 /**

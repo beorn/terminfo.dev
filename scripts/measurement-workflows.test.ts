@@ -2528,12 +2528,12 @@ test.each([
   expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
 })
 
-// #30723 (@cto, ruled 2026-12-24, shape A): the collector compiles the key helper itself, inside the run's capture
-// directory, and on a GitHub-hosted runner writes the one Accessibility row for the binary it has just signed and
-// verified. The job builds no helper and exports no path: a preset helper is refused by the collector on purpose (it
-// would skip the pid and key-window proof), and a row can only name a cdhash that exists after the build, which is
-// why it lives in the collector and not in a step ahead of it.
-test("the hosted Mac job leaves the key helper and its one Accessibility row to the collector", () => {
+// #30723 (@cpo/term, runs L, M, N and O): the key helper is still the collector's -- it compiles it inside the run's
+// capture directory from the staged source, because a preset binary would skip the helper's pid and key-window proof --
+// but no Accessibility row is. Every one of those four runs recorded `collector.inputAppGrant databases=[]` (the
+// collector's write never landed) and `accessibility=true` before the app started, which is the app's own row written
+// by the install step below. So the row lives there, before the launch, and the collector records that it writes none.
+test("the hosted Mac job writes the app's Accessibility row before the app starts, and the collector writes none", () => {
   const source = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const workflow = parse(source)
   const steps = (workflow.jobs["measure-macos"] as { steps: { name?: string; run?: string }[] }).steps
@@ -2544,34 +2544,33 @@ test("the hosted Mac job leaves the key helper and its one Accessibility row to 
   // export that used to be here was also what took Warp, Alacritty and WezTerm off their own key routes.
   expect(source).not.toContain("TERMINFO_DARWIN_INPUT_HELPER")
   expect(source).not.toContain("HELPER_PATH")
-  // One row, for the helper binary, and only the helper: the app grants below still write their own services.
-  expect(source).not.toContain("'kTCCServiceAccessibility','$HELPER_PATH'")
   expect(source, "the step that used to write the row is gone, not merely renamed").not.toContain(
     "--identifier dev.terminfo.owned-input-helper",
   )
-  expect(source, "the job points at where the grant now lives").toContain("grantHostedAppAccessibility")
-  // @dev/19 on 051244eeff: iTerm2, cmux and Terminal.app are launched through LaunchServices, which drops the job
-  // shell's environment, so the two variables the grant gates on are written into the command at generation time --
-  // not escaped, so they expand here, never hardcoded, so an owned Mac still writes no row.
-  expect(collect?.run, "the collect command forwards the two runner variables the grant gates on").toContain(
-    'export RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-}"',
+  // The row is the install step's, and it names the measured app's bundle id in both databases, read back by name.
+  const install = steps.find(
+    (step) => step.name === "Grant Screen Recording to apps that are their own responsible process",
   )
-  expect(collect?.run).toContain('export GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"')
-  expect(source, "the workflow never decides for itself that it is hosted").not.toContain(
-    'RUNNER_ENVIRONMENT="github-hosted"',
+  expect(install?.run, "the install step writes the app's Accessibility row").toContain(
+    "a11y_row=\"'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'",
   )
-  expect(source).not.toContain('GITHUB_ACTIONS="true"')
-  // The collector side the note names: the gate is the two runner variables, and the row is refused by name unless
-  // the helper itself reads accessibility=true.
-  const grant = readFileSync(join(root, "packages/terminfo.dev/src/darwin-input.ts"), "utf8")
-  expect(grant).toContain('env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITHUB_ACTIONS === "true"')
-  expect(grant).toContain("did not read back from")
-  // The row names the measured app now (@cto 2cbd8483): the refusal still proves the row reached the helper or not.
-  expect(grant).toContain("did not reach the helper")
-  expect(grant, "the row names the app, not the helper").toContain("grantHostedAppAccessibility")
-  expect(grant, "sudo cannot stop for a password inside a hosted job").toContain(
-    '"/usr/bin/sudo", "-n", "/usr/bin/sqlite3"',
+  expect(install?.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(install?.run).toContain("did not read back from")
+  // The order is the evidence: the row is written before the launch step, not after it (run 51663893989).
+  const order = steps.map((step) => step.name ?? "")
+  expect(order.indexOf("Grant Screen Recording to apps that are their own responsible process")).toBeLessThan(
+    order.indexOf("Launch, emit the receipt, and collect as the last mutating step"),
   )
+  // And nothing in the collector pretends to write one: no row, no gate on the two runner variables, and one record
+  // that says where the row comes from instead of naming a skip that never happened.
+  const collector = readFileSync(join(root, "packages/terminfo.dev/src/darwin-input.ts"), "utf8")
+  const serve = readFileSync(join(root, "packages/terminfo.dev/src/serve.ts"), "utf8")
+  expect(collector).not.toContain("kTCCServiceAccessibility")
+  expect(collector).not.toContain("grantHostedAppAccessibility")
+  expect(serve).not.toContain("grantHostedAppAccessibility")
+  expect(serve).toContain("the collector writes no Accessibility row")
+  // The install step's own gate stays: a hosted run without both variables stops rather than skipping the row.
+  expect(install?.run).toContain("github-hosted:true")
 })
 
 // #30723 (@cpo/term, 18:04Z): the text pin above passes for the broken form too, so this generates the collect
