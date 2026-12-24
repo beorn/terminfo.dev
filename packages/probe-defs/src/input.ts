@@ -1131,25 +1131,43 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     const reset = await wheel()
     ctx.write(ALT_SCROLL_SET)
     const set = await wheel()
-    const observed = { control, reset, set }
+    ctx.write(ALT_SCROLL_RESET)
+    const again = await wheel()
+    const observed = { control, reset, set, again }
     if (!control || !/^(?:\x1b\[<64;\d+;\d+M)+a$/.test(control)) {
       return notTestedResult(
         "The wheel-up control did not reach the pane as mouse reports followed by plain a",
         observed,
       )
     }
-    if (reset !== "a" || !set) {
-      return notTestedResult("The reset arm was not quiet or an arm missed its ending plain-a control", observed)
+    if (reset === undefined || set === undefined || again === undefined) {
+      return notTestedResult("An arm missed its ending plain-a control", observed)
     }
     const expected = "Wheel-up emits CSI A or SS3 A only after DECSET 1007 on the alternate screen"
-    if (/^(?:\x1b\[A|\x1bOA)+a$/.test(set)) return interactionResult("alt-scroll-1007:4", expected, observed)
-    const alternate = await ctx.queryMode(1049)
-    return alternate === "set"
-      ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
-      : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
-          ...observed,
-          alternate,
-        })
+    const arrows = (one: string | undefined) => one !== undefined && /^(?:\x1b\[A|\x1bOA)+a$/.test(one)
+    // The mode changes what the wheel sends: quiet with it off, arrows with it on, quiet once it is off again.
+    if (arrows(set) && reset === "a" && again === "a") {
+      return interactionResult("alt-scroll-1007:4", expected, observed)
+    }
+    // The same arrows with the mode off, on and off again: 1007 changes nothing. Not inside a multiplexer, where an
+    // outer program may make the arrows (Screen inside Kitty).
+    if (reset === set && set === again && arrows(set) && !ctx.insideMultiplexer) {
+      return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+    }
+    // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
+    if (reset === "a" && set === "a" && again === "a") {
+      const alternate = await ctx.queryMode(1049)
+      return alternate === "set"
+        ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
+        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
+            ...observed,
+            alternate,
+          })
+    }
+    return notTestedResult(
+      "The wheel sent the same answer with mode 1007 off, on and off again in a form this test does not decide, or a different answer in one arm",
+      observed,
+    )
   } finally {
     ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
   }

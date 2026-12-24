@@ -1900,12 +1900,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(card.closing).toBe("The terminal doesn’t answer.")
     })
 
-    it("app: the wheel's arrow key is named as the bytes that came", () => {
+    it("app: the wheel's arrow keys are named with the mode that makes them", () => {
       const { card } = cardFor(APP, "modes.alt-scroll-1007")
-      expect(card.expected?.words).toBe("The mouse wheel sends an arrow key")
+      expect(card.expected?.words).toBe("The mouse wheel sends arrow keys only while mode 1007 is on")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ESC O A")
-      expect(card.closing).toBe("The wheel sent an arrow key.")
+      expect(card.closing).toBe("The wheel sent arrow keys only while mode 1007 was on.")
     })
 
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {

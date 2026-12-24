@@ -575,9 +575,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.alt-scroll-1007": {
     sides: {
       app: {
-        expected: "The mouse wheel sends an arrow key",
-        yes: "The wheel sent an arrow key.",
-        no: "The mouse wheel doesn’t send an arrow key",
+        expected: "The mouse wheel sends arrow keys only while mode 1007 is on",
+        yes: "The wheel sent arrow keys only while mode 1007 was on.",
+        no: "Mode 1007 doesn’t change what the wheel sends",
       },
       lib: {
         expected: "The terminal knows alternate scroll (mode 1007)",

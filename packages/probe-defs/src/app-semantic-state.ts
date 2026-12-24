@@ -39,7 +39,8 @@ function iconPair(value: string): [string, string | null] {
 /**
  * OSC 2 sets title A, then the row sends B. Icon name B is supported. An OSC 0 icon name that
  * reads as some other C is supported. Absent, still A, or unchanged is unsupported. OSC 1 whose
- * title becomes B is unsupported. @cto 09e1912c.
+ * title becomes B is unsupported. OSC 1 with no icon name before or after is unsupported while the
+ * title is still A, and open only when the title moved elsewhere. @cto 09e1912c, 366c2acb.
  */
 export function gradeIconNameReading(featureId: string, reading: AppSemanticReading): ProbeCallbackResult {
   if (reading.status !== "measured" || reading.reader !== "state") return gradeAppSemanticState(reading)
@@ -84,7 +85,10 @@ export function gradeIconNameReading(featureId: string, reading: AppSemanticRead
   if (osc1 && titleAfter === payloadB) {
     return parserStateResult(false, "OSC 1 must not change the window title to its icon payload", seen, note)
   }
-  if (osc1 && iconBefore === null && iconAfter === null) {
+  // A window with no icon name before or after, and the title still the one we set, is the absence the page
+  // promises to call Unsupported. Only a title that moved to something other than A or B stays open, because the
+  // reader may then be looking at another window. @cto 366c2acb.
+  if (osc1 && iconBefore === null && iconAfter === null && titleAfter !== titleA) {
     return iconReaderGap("The owned reader returned no icon label before or after OSC 1")
   }
   if (iconAfter === payloadB && (!osc1 || titleAfter === titleA)) {
