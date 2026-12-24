@@ -425,6 +425,19 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     expect(edited.observed).toBe(`The terminal sent back ${described(reply.length)}.`)
   })
 
+  test("OSC 99: the same answer in VS Code's form, list before the second semicolon, is shown too", () => {
+    const reply = "\x1b]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:a=report,focus:c=1:p=title,body,?:w=1;\x1b\\"
+    const ours = card("probes-apps", KITTY_NOTIFY, "extensions.osc99-kitty-notify", (raw) =>
+      setReply(raw, "extensions.osc99-kitty-notify", 0, [reply]),
+    )
+    expect(ours.observed).toContain("ESC ]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:")
+    const junk = "\x1b]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:a=<script>;\x1b\\"
+    const theirs = card("probes-apps", KITTY_NOTIFY, "extensions.osc99-kitty-notify", (raw) =>
+      setReply(raw, "extensions.osc99-kitty-notify", 0, [junk]),
+    )
+    expect(theirs.observed).toBe(`The terminal sent back ${described(junk.length)}.`)
+  })
+
   test("a window-title report: the title the test set is shown; any other title is described", () => {
     const own = card("probes-apps", ALACRITTY, "device.xtwinops-21", (raw) =>
       setReply(raw, "device.xtwinops-21", 0, ["\x1b]ltest-title\x1b\\", "test-title"]),

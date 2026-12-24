@@ -113,17 +113,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The style was changed in the area.",
     no: "The style doesn’t change in the area",
   },
-  "extensions.osc99-kitty-notify": {
-    sides: {
-      app: {
-        asked: "its notification support",
-        // Rule 1's condition (@cto dea54644, @cpo/term 6b951718): VS Code and Cursor answer in the other form, with
-        // the list of what they support before the second semicolon. A reader of Kitty's form alone misses that list.
-        no: "It lists what it supports before the second semicolon. Kitty’s form has that list after it, so an app that reads only Kitty’s form misses the answer.",
-      },
-      lib: { asked: "its notification support" },
-    },
-  },
+  "extensions.osc99-kitty-notify": { asked: "its notification support" },
   "modes.deccolm": {
     sides: {
       app: {

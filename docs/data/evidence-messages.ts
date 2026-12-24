@@ -292,9 +292,9 @@ const SHAPES = {
       ? { shown: formatControlBytes(reply) }
       : undefined
   },
-  /** OSC 99 capability report: the id is the one the probe wrote; the rest is a closed key list. */
+  /** OSC 99 capability report: only the id the probe wrote, and a closed key list on either side of the second semicolon (#44175 1, 2). */
   "kitty-notify": (reply, stored) => {
-    const found = /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?;[a-z0-9=,:;?]{0,300}(?:\x07|\x1b\\)$/.exec(reply)
+    const found = /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?(?:;[a-z0-9=,:;?]{0,300}|:[a-z0-9=,:;?]{0,300};)(?:\x07|\x1b\\)$/.exec(reply)
     return found && wroteIt(`i=${found[1]}`, stored) ? { shown: formatControlBytes(reply) } : undefined
   },
   /** OSC 7501 capability report: states and kinds supported, saying "all five states" / "all three kinds" when omitted. */

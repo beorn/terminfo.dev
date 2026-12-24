@@ -2743,3 +2743,38 @@ describe("a gray note says only what the card's sentences do not (#45920)", () =
     expect(codeNoteSaidElsewhere("For example, from Kitty", ["The terminal answered with 4"])).toBe(false)
   })
 })
+
+describe("OSC 99's other form earns the card's sentence, and nothing else does (#44175 1, @dev/19 06f3ccb7)", () => {
+  const ID = "0b19ea09-b224-4e1e-9f0b-9fa33ba5f848"
+  const asked = `\x1b]99;i=${ID}:p=?;\x1b\\`
+  const marker = { kind: "query" as const, sequence: "\x1b[c", match: ["\x1b[?62;4c"] }
+  const kittyForm = `\x1b]99;i=${ID}:p=?;a=focus,report:o=always,unfocused,invisible:u=0,1,2:p=title,body,?,close,icon,alive\x1b\\`
+  const otherForm = `\x1b]99;i=${ID}:p=?:a=report,focus:c=1:o=always,unfocused,invisible:p=title,body,buttons,close,alive,?:u=0,1,2:w=1;\x1b\\`
+  const sentence = "It lists what it supports before the second semicolon."
+  const card = (match: string | null, status: "supported" | "unsupported") =>
+    buildCardModel({
+      status,
+      featureId: "extensions.osc99-kitty-notify",
+      featureName: "Desktop notification (OSC 99)",
+      shortSubjectName: "Visual Studio Code",
+      assertionType: "query_reply",
+      exchange: { events: [{ kind: "query", sequence: asked, match: match === null ? null : [match] }, marker] },
+    })
+
+  it("shows the reply's bytes and the sentence on a Supported card whose list comes before the second semicolon", () => {
+    const model = card(otherForm, "supported")
+    expect(model.verdict?.tone).toBe("ok")
+    expect(model.closing).toContain(sentence)
+  })
+
+  it("shows Kitty's answer without the sentence, because Kitty puts the list after it", () => {
+    const model = card(kittyForm, "supported")
+    expect(model.verdict?.tone).toBe("ok")
+    expect(model.closing).not.toContain(sentence)
+  })
+
+  it("never tells a silent app where its list was, because it sent none", () => {
+    const model = card(null, "unsupported")
+    expect(model.closing).not.toContain(sentence)
+  })
+})
