@@ -4712,9 +4712,9 @@ export async function readAppSemanticState(
       const targetPane = pane
       const readRows = (escapes: boolean) => {
         if (subject.id === "kitty") {
-          // Kitty 0.51.1's own text export (@cpo/term's look, /hh/var/@cpo/term/round2/kitty-osc8-look/): the end mark
-          // comes back as ST and the id unchanged, and the lines carry no CR, so the only thing to take away is the SGR
-          // colour reset at the start of every line — after that both expected strings match as the declaration has them.
+          // A 0.51.1 text export: the end mark comes back as ST and the id unchanged, and the lines carry no CR, so the
+          // only thing to take away is the SGR colour reset at the start of every line — after that both expected
+          // strings match as the declaration has them.
           const { remote } = kittyRemote("Kitty OSC 8")
           return remote("get-text", "--extent", "screen", ...(escapes ? ["--ansi"] : [])).replace(/\x1b\[[0-9;]*m/g, "")
         }
