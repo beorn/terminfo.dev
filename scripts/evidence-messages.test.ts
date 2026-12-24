@@ -130,6 +130,8 @@ const XTERM = "524cbe6f4f80add55354810f35fd57c7" // xterm 411, Linux
 const ALACRITTY_CLIPBOARD = "d588d3c3204e4e3e71deba2176aaf361" // Alacritty, Linux
 const KITTY_NOTIFY = "0f6a17be820e41ecf3404199ff00fbb7" // Kitty 0.49.2, Linux
 const ALACRITTY_LIB = "30aa57b2-f889-4188-85f1-6ebab56568a2" // alacritty_terminal 0.26.0 library
+const KITTY_0_51 = "8ab7e181f64bafd912fd9b36f041e478" // Kitty 0.51.1, Linux
+const ITERM2 = "823c87e6c97fc60ea4fa2e547d244189" // iTerm2 3.7.10, macOS
 
 describe("one real record per evidence kind (#37341)", () => {
   const table: Array<
@@ -456,6 +458,29 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     )
   })
 
+
+  // #44175: iTerm2's record keeps the run's own fields — before, controls, readings, title, icon, restored — rather
+  // than the iconAfter/titleAfter pair, and its card must still say which title and which icon name the run saw.
+  test("an icon-and-title record in the run's own shape is read as a card, not refused as an undeclared reading", () => {
+    const { observed } = card("probes-apps", KITTY_0_51, "extensions.osc0-icon-title", (raw) =>
+      editJson(raw, "extensions.osc0-icon-title.callbackResponse", (callback) => {
+        for (const key of Object.keys(callback)) delete callback[key]
+        Object.assign(callback, {
+          before: "bun",
+          controls: ["terminfo-osc0-control-A", "terminfo-osc0-control-B"],
+          readings: ["terminfo-osc0-control-A", "terminfo-osc0-control-B"],
+          title: "terminfo-osc0-control-B",
+          icon: "",
+          restored: "terminfo-osc0-control-B",
+        })
+      }),
+    )
+    expect(observed).toContain("Read the icon name and window title back after the test:")
+    expect(observed).toContain("the window title before,")
+    expect(observed).toContain("the window title the last control set,")
+    expect(observed).toContain("the icon name after, not set")
+    expect(observed).toContain("the window title after the restore,")
+  })
   test("the reverse-wrap step table keeps its measured cursor reports; other live observations are not published", () => {
     const steps = card("probes-apps", ALACRITTY, "cursor.reverse-wrap").cell
     expect(steps.assertions.some((assertion) => assertion.observed?.includes('"measured"'))).toBe(true)
