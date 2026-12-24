@@ -19,6 +19,7 @@ import {
   ALTSCREEN_TRUECOLOR_ON,
   LINUX_SUPPLEMENTS,
   MUX_DEFAULT_CONFIG,
+  READ_ALLOWED,
   SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
   SCREEN_TRUECOLOR_CONFIG,
   SET_TITLES_ON,
@@ -26,7 +27,7 @@ import {
   supplementOf,
 } from "../docs/data/context-supplements.ts"
 import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
-import { secondProfileNote } from "../docs/data/non-default-setting.ts"
+import { secondProfileNote, testedWithSentence } from "../docs/data/non-default-setting.ts"
 import { loadClientProbes } from "../docs/data/probes.data.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
@@ -49,6 +50,13 @@ const TMUX_DEFAULT = "5f186b8bbb07576bd4d18d87eacf5efd"
 const TMUX_SET_TITLES = "23ecc74f3376c6029f722389772e7167"
 // A placed tmux 3.8 default launch (Dec 15) that did not try the rows read from the outer record.
 const TMUX_NOT_TRIED = "875070c393e0124c3c33752b3dc66063"
+// Placed Alacritty 0.17.0 runs of one pass (Nov 29): the default launch, and the launch with clipboard read allowed.
+const ALACRITTY_DEFAULT = "06884aaf8f8df43cd438d2d5dc5882e6"
+const ALACRITTY_READ_ALLOWED = "0a4fa5564e98528d2a1c99d27dab8077"
+// Placed WezTerm runs of one pass (Dec 23): the default launch, and the launch the same profile makes there, which
+// sets nothing, because WezTerm has no setting for clipboard reading.
+const WEZTERM_DEFAULT = "30f926e989e85cde2fdc922b0f277480"
+const WEZTERM_READ_ALLOWED = "855b26751a6137293f07a64f066bb129"
 const PROFILE_RUN = "44175000000000000000000000000008"
 const TITLES_RUN = "44175000000000000000000000000015"
 
@@ -80,6 +88,10 @@ const fixtureIds = new Set([
   TMUX_DEFAULT,
   TMUX_SET_TITLES,
   TMUX_NOT_TRIED,
+  ALACRITTY_DEFAULT,
+  ALACRITTY_READ_ALLOWED,
+  WEZTERM_DEFAULT,
+  WEZTERM_READ_ALLOWED,
 ])
 const placed = loadStoredRuns(CONTENT_DIR, catalog, (run) => (fixtureIds.has(run.runId) ? run : null))
 
@@ -287,6 +299,63 @@ test("tmux's set-titles profile also decides the five results read from the oute
   expect(tmux.cells[DECIDED]?.supplement).toMatchObject({ runId: TITLES_RUN, filled: false, noted: "unsupported" })
   // The profile's rows by name: the pointer row and these five, no other.
   expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, ...OUTER].sort())
+}, 60_000)
+
+test("a card says which setting a profile's run tested with, only where the profile states the program's default", () => {
+  const READ = "extensions.osc52-read"
+  const said = (runs: LoadedRun[], subject: string, id: string) => {
+    const projection = project(runs)
+    const subjects = compatibilitySubjects(projection, CONTENT_DIR)
+    const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
+    const context = Object.values(published.projection.contexts).find((summary) => summary.subject?.id === subject)
+    if (!context) throw new Error(`no published ${subject} context`)
+    const result = context.featureResults[id]
+    return [
+      result?.status,
+      result?.supplement?.filled,
+      testedWithSentence(result?.status, result?.supplement),
+      secondProfileNote(result?.status, result?.supplement),
+    ]
+  }
+  // Every profile that names a setting states what the program does without it; the sentence depends on that.
+  for (const [supplement, subject] of [
+    [SET_TITLES_ON, "tmux"],
+    [TRUECOLOR_ON, "screen"],
+    [ALTSCREEN_TRUECOLOR_ON, "screen"],
+    [READ_ALLOWED, "alacritty"],
+  ] as const) {
+    expect(supplement.declaredDefaults[subject], supplement.name).toMatch(/^by default: /)
+  }
+  expect(said([placedRun(TMUX_DEFAULT), placedRun(TMUX_SET_TITLES)], "tmux", POINTER)).toEqual([
+    "unsupported",
+    true,
+    "Tested with set-titles on.",
+    undefined,
+  ])
+  expect(said([placedRun(ALACRITTY_DEFAULT), placedRun(ALACRITTY_READ_ALLOWED)], "alacritty", READ)).toEqual([
+    "unsupported",
+    true,
+    "Tested with clipboard read allowed (terminal.osc52 = CopyPaste).",
+    undefined,
+  ])
+  // WezTerm has no setting for clipboard reading: the profile states no default for it, its launch sets nothing, and
+  // its two results stay without the sentence.
+  expect(READ_ALLOWED.declaredDefaults.wezterm).toBeUndefined()
+  for (const id of [READ, "extensions.osc52-clipboard"]) {
+    expect(said([placedRun(WEZTERM_DEFAULT), placedRun(WEZTERM_READ_ALLOWED)], "wezterm", id), id).toEqual([
+      "unsupported",
+      true,
+      undefined,
+      undefined,
+    ])
+  }
+  // A result the profile only noted keeps its bold line and gets no sentence: a card never has both.
+  expect(said([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR)], "screen", COLOUR[0]!)).toEqual([
+    "unsupported",
+    false,
+    undefined,
+    "Supported with truecolor on",
+  ])
 }, 60_000)
 
 test("the page says beside each of the eight what the profile answered, in the profile's own words", () => {

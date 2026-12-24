@@ -17,6 +17,7 @@ import {
   qualifiedStatusLabel,
   rowSettingQualifier,
   secondProfileNote,
+  testedWithSentence,
 } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
@@ -194,6 +195,8 @@ const shortLabel = computed(() =>
 )
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
+// #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
+const testedWith = computed(() => testedWithSentence(effectiveStatus.value, currentResult.value?.supplement))
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
 const carriedAttempt = computed(() =>
@@ -1000,6 +1003,7 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="profileNote" class="rc-profile">{{ profileNote }}</p>
+    <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
 
     <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 

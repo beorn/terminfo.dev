@@ -6,12 +6,15 @@
  * @reach pure wording helper and the rowFacts describer over a selected context
  * @testonly none
  */
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
   rowSettingQualifier,
   secondProfileNote,
+  testedWithSentence,
 } from "../docs/data/non-default-setting.ts"
 import { rowFacts } from "../docs/.vitepress/theme/row-facts.ts"
 
@@ -118,5 +121,46 @@ describe("second profile wording", () => {
     ).toBeUndefined()
     expect(secondProfileNote("supported", { ...noted, filled: true, noted: undefined })).toBeUndefined()
     expect(secondProfileNote("unsupported", undefined)).toBeUndefined()
+  })
+
+  // #44175 (@cpo/term 50acb845, 284a39c0): a result the profile's run filled keeps a plain pill; its card names the
+  // setting, and only where the profile states what the program does without it.
+  const filled = {
+    name: "read-allowed",
+    qualifier: "with clipboard read allowed (terminal.osc52 = CopyPaste)",
+    runId: "run-2",
+    declaredDefault: "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)",
+    filled: true,
+  }
+
+  it("says which setting a filled result that is not Supported was tested with", () => {
+    const sentence = "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)."
+    expect(testedWithSentence("unsupported", filled)).toBe(sentence)
+    expect(testedWithSentence("untestable", filled)).toBe(sentence)
+    // The bold line is for a result the profile did not fill, so the two never meet.
+    expect(secondProfileNote("unsupported", filled)).toBeUndefined()
+  })
+
+  it("says nothing for a Supported result, a noted one, a profile with no stated default, or no result", () => {
+    expect(testedWithSentence("supported", filled)).toBeUndefined()
+    // A noted result was measured in the default launch, also where its profile states a default (Screen's colour).
+    const notedWithDefault = {
+      ...noted,
+      declaredDefault: "by default: truecolor off (screen truecolor default off, 5.0.2)",
+    }
+    expect(testedWithSentence("unsupported", notedWithDefault)).toBeUndefined()
+    expect(testedWithSentence("unsupported", { ...notedWithDefault, noted: "unsupported" })).toBeUndefined()
+    // WezTerm has no setting for clipboard reading: the profile states no default, and its launch changed nothing.
+    expect(testedWithSentence("unsupported", { ...filled, declaredDefault: undefined })).toBeUndefined()
+    expect(testedWithSentence(undefined, filled)).toBeUndefined()
+    expect(testedWithSentence("unsupported", undefined)).toBeUndefined()
+  })
+
+  it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {
+    const card = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(card).toMatch(
+      /<p v-if="profileNote" class="rc-profile">\{\{ profileNote \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
+    )
+    expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
   })
 })

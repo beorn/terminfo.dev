@@ -59,7 +59,9 @@ export interface ContextSupplement {
   readonly featureIds: readonly string[]
   /**
    * The words of this supplement's line beside a default result it noted: "Supported <qualifier>"
-   * (secondProfileNote in non-default-setting.ts). A cell it filled carries the marker too and reads plain.
+   * (secondProfileNote in non-default-setting.ts). A cell it filled carries the marker too: its pill reads plain, and
+   * where the result is not Supported its card says "Tested <qualifier>." (testedWithSentence). The words name the
+   * setting and never the program, whose page they stand on.
    */
   readonly qualifier: string
   /**
@@ -102,7 +104,11 @@ export interface ContextSupplement {
    */
   readonly silentIgnore: readonly string[]
   readonly notInForce: string
-  /** Per App id, what the terminal does by default, as declared from its pinned version. Declared, never measured. */
+  /**
+   * Per App id, what the terminal does by default, as declared from its pinned version. Declared, never measured.
+   * An App without one has no setting this supplement changes (WezTerm has none for clipboard reading), so a card
+   * there never says "Tested <qualifier>.".
+   */
   readonly declaredDefaults: Readonly<Record<string, string>>
   /**
    * Per App id, the app's own setting that turns the feature on where it is off by default, in the words of its
@@ -222,7 +228,7 @@ export const SET_TITLES_ON: ContextSupplement = {
   name: "set-titles-on",
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "set-titles"],
   featureIds: ["extensions.osc22-pointer", ...Object.keys(MUX_OUTER_ROWS)],
-  qualifier: "with tmux set-titles on",
+  qualifier: "with set-titles on",
   config: { tmux: TMUX_SET_TITLES_CONFIG },
   notesDecided: true,
   replacesUntestable: true,

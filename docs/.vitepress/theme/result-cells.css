@@ -200,6 +200,14 @@
   margin: 0;
   font-weight: 600;
 }
+/* #44175: the setting a profile's run tested with, under the name line and in that line's size and grey. */
+.rc-tested,
+.vp-doc .rc-tested {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--vp-c-text-2);
+}
 
 /* Unified verdict pill palette (#37631): green Supported, red Unsupported, amber Untestable, neutral gray No result yet. */
 .result-evidence__trigger--yes {

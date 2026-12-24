@@ -35,6 +35,21 @@ export function secondProfileNote(
 }
 
 /**
+ * #44175 (@cpo/term 50acb845, 284a39c0): the sentence under the name line of an opened card whose result a profile's
+ * run filled and that is not Supported: "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)." The pill
+ * stays plain. Written only where the profile states what the program does by default: without that the launch
+ * changed no setting there (WezTerm has none for clipboard reading), and the sentence would be false. It never stands
+ * beside secondProfileNote's line, which needs a result the profile did not fill.
+ */
+export function testedWithSentence(
+  status: string | undefined,
+  supplement: { readonly filled: boolean; readonly qualifier: string; readonly declaredDefault?: string } | undefined,
+): string | undefined {
+  if (!supplement?.filled || !supplement.declaredDefault || !status || status === "supported") return undefined
+  return `Tested ${supplement.qualifier}.`
+}
+
+/**
  * The per-row qualifier a probe writes on its own supported result (#45557): the probe's one helper both writes the
  * reason text and recognises it here, so an older record without one reads plain Supported and no second pattern
  * exists to drift from the wording.

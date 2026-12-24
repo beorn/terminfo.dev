@@ -110,8 +110,11 @@ title on to the terminal around it (off by default). Six rows need that title: `
 five rows read from the outer terminal's command record (`MUX_OUTER_ROWS`: the Kitty graphics query, OSC 701, 702,
 776 and 7770), whose forwarding control is a title (#44175 row 15, @cpo/term 25fbddeb). Under the default config the
 five stay open for want of a printed control, or read Untestable. The profile's answer fills an open one and
-replaces an Untestable one. The page shows such a result plain ("Unsupported"): the words "with tmux set-titles on"
-are written only for a Supported answer beside a default result that differs (`secondProfileNote`). A result the
+replaces an Untestable one. The pill shows such a result plain ("Unsupported"), and its opened card says under the
+name line "Tested with set-titles on." (`testedWithSentence`). That sentence is written for every profile that
+states the program's default, so not for WezTerm under the clipboard profile, which has no setting for reading. The
+bold line "Supported with set-titles on" is written only for a Supported answer beside a default result that differs
+(`secondProfileNote`); a card never has both. A result the
 default launch decided itself keeps it, with the profile's answer as a note. No printed control is built for default
 tmux.
 
