@@ -999,10 +999,10 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     return skippedDecModeFallback(ctx, 1007, "alt-scroll effect needs owned wheel injection and input readback")
   }
   const untilKey = new RegExp(`^(?:${ALT_SCROLL_OR_SGR.source})*a$`)
-  const wheel = async (button: 4 | 5 = 4) =>
+  const wheel = async () =>
     (
       await readInput(untilKey, 1000, async () => {
-        await input.injectClick(button)
+        await input.injectClick(4)
         await input.injectKey("a")
       })
     )?.[0]
