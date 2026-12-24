@@ -167,6 +167,36 @@ jobs:
           cp packages/terminfo.dev/dist/terminfo.bundle.receipt.json "$OUT/collector-build.json"
           cp packages/terminfo.dev/dist/terminfo.bundle.mjs "$OUT/collector-bundle.mjs"
 
+      # #30723: compile the key helper once, at the path the collector is told to use. The command is the one
+      # native/darwin-input/main.swift names in its own header. Until now the collector compiled a private copy inside
+      # each run's capture directory, so the binary that ran was never the binary anything else had looked at; every
+      # app in this job now uses one path. This step grants nothing: it prints the helper's own access reading, and
+      # that reading is what a run reports, whichever way the helper is trusted.
+      # @cto 54644834 (#30723): the one Accessibility row in this repository names the helper binary the job just
+      # built, by its path and code signature -- not a folder, not an app bundle, and not an ancestor inferred from
+      # the process tree, which is the write an earlier ruling forbade. It goes into this runner's user TCC database
+      # and the runner is discarded with the job, so nothing outlives it; a Codimac and any machine we keep get no
+      # row at all. The readback is here so a row that did not take fails the job instead of leaving four apps to
+      # refuse later for a reason nobody reads.
+      - name: Build the macOS input helper
+        run: |
+          set -euo pipefail
+          HELPER_PATH="$RUNNER_TEMP/darwin-input-helper"
+          nice -n 10 /usr/bin/swiftc -O -o "$HELPER_PATH" native/darwin-input/main.swift
+          test -x "$HELPER_PATH" || { echo "macOS input helper was not built at $HELPER_PATH" >&2; exit 1; }
+          printf 'TERMINFO_DARWIN_INPUT_HELPER=%s\n' "$HELPER_PATH" >> "$GITHUB_ENV"
+          nice -n 10 /usr/bin/codesign --force --sign - --identifier dev.terminfo.owned-input-helper "$HELPER_PATH"
+          printf '%s\n' 'identifier "dev.terminfo.owned-input-helper"' | /usr/bin/csreq -r- -b "$RUNNER_TEMP/darwin-input-helper.csreq"
+          csreq_hex="$(xxd -p "$RUNNER_TEMP/darwin-input-helper.csreq" | tr -d '\n')"
+          now="$(date +%s)"
+          row="'kTCCServiceAccessibility','$HELPER_PATH',1,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
+          db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          sqlite3 "$db" "INSERT OR REPLACE INTO access VALUES($row);"
+          granted="$(sqlite3 "$db" "SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$HELPER_PATH';")"
+          test "$granted" = 2 || { echo "Accessibility row for $HELPER_PATH did not read back (got '$granted')" >&2; exit 1; }
+          printf 'Accessibility granted to %s in the runner user database\n' "$HELPER_PATH"
+          "$HELPER_PATH" access || printf 'helper access line refused (status %s)\n' "$?" >&2
+
       - name: Install this job's terminal
         env:
           APP_ID: ${{ matrix.id }}
@@ -394,6 +424,11 @@ jobs:
           NODE_DIR="$(dirname "$(command -v node)")"
           COLLECTOR="$GITHUB_WORKSPACE/packages/terminfo.dev/bin/terminfo.mjs"
           COLLECTOR_BUN="$(command -v bun)"
+          # #30723: the helper built by the step above, named to the collector so the key install uses that binary
+          # instead of compiling a private copy per install. Absent, the step fails here rather than collecting a run
+          # whose key rows would refuse by name for a reason nobody reads until the artifacts land.
+          HELPER_PATH="$RUNNER_TEMP/darwin-input-helper"
+          test -x "$HELPER_PATH" || { echo "macOS input helper missing at $HELPER_PATH" >&2; exit 1; }
           printf 'collect_started_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
           COLLECT_EPOCH="$(date +%s)"
           # The job wall, timeout-minutes above; scripts/measurement-workflows.test.ts pins that the two agree. A second
@@ -460,6 +495,7 @@ jobs:
           export TERMINFO_DISPOSABLE_RECEIPT="$OUT/host-measured.json"
           export TERMINFO_CAPTURE_DIRECTORY="$OUT/artifacts"
           export TERMINFO_CAPTURE_RUN_ID="$CAPTURE_RUN_ID"
+          export TERMINFO_DARWIN_INPUT_HELPER="$HELPER_PATH"
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0

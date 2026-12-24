@@ -3,12 +3,15 @@
 // Build (the job compiles it, nothing is committed as a binary):
 //   swiftc -O -o "$RUNNER_TEMP/darwin-input-helper" native/darwin-input/main.swift
 //
-// NOTHING HERE WRITES A TCC ROW, CALLS SUDO, OR INSTALLS ANYTHING. No workflow step grants Accessibility:
-// macos-measurement.yml writes Screen Recording and Apple Events rows only, and hosted runs read
-// AXIsProcessTrusted=true from rows the runner image seeds itself, with the matched identity UNKNOWN
-// (#30723). This helper only reports what it observes (`access` prints Accessibility, event posting
-// and event listening as three separate readings) and refuses by name when the grant is missing.
-// NEVER run a TCC write from this file, on a fleet host or on a person's Mac.
+// THIS FILE WRITES NO TCC ROW, CALLS NO SUDO, AND INSTALLS NOTHING. The one row written for it anywhere is in
+// .github/workflows/macos-measurement.yml, on the GitHub-hosted Mac, in that runner's user TCC database: a single
+// kTCCServiceAccessibility row naming this binary by its path and by the ad-hoc signature below
+// (identifier dev.terminfo.owned-input-helper), written by the job that compiled it and gone when the runner is
+// discarded (@cto 54644834, #30723). The other macOS arms read AXIsProcessTrusted=true from rows the runner image
+// seeds for the hosted agent, whose matched identity is UNKNOWN. This helper only reports what it observes
+// (`access` prints Accessibility, event posting and event listening as three separate readings) and refuses by
+// name when the grant is missing. NEVER run a TCC write from this file, and never write such a row on a Codimac
+// or on any machine we keep.
 //
 // Keys are posted to the measured app's pid only (CGEvent.postToPid), never to the HID or session
 // tap. What each key post proves, in the same call and immediately before the post: the process (the
