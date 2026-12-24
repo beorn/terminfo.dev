@@ -2073,7 +2073,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // just bound, and the run's tab tty so every key can prove the selected tab is the run's (@cto 75732b9d).
         // A run whose capture bound no window refuses by name, so a press reads as a named apparatus failure,
         // never as a terminal negative.
-        const runTabTty = ownedTerminal.tabTty ?? options.processOwner.tty
         // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
         // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
         // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
@@ -2084,7 +2083,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ownedTerminal,
           {
             ...(darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId }),
-            windowTty: runTabTty,
+            windowTty: options.processOwner.tty,
           },
           signingIdentity === "" ? "keysOnly" : "ownedHost",
         )

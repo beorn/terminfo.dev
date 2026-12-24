@@ -76,6 +76,7 @@ describe("the permission the run inherited (#30723, @cpo/term item 2)", () => {
   const options = (readAccess: (() => Promise<string>) | undefined, selfTest: () => Promise<string | null>) => ({
     appPid: 4242,
     appName: "iTerm2",
+    helperPath: undefined,
     keysOnly: true,
     windowId: 77,
     mechanism: spy().mechanism,
