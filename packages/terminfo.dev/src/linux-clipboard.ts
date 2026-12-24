@@ -573,9 +573,14 @@ function ancestorOfCollector(pid: number): ProcessIdentity[] {
   throw new Error("Owned clipboard Kitty process no longer owns this collector ancestry")
 }
 
-function command(file: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+function command(
+  file: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+  maxBuffer: number = 1024 * 1024,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { encoding: "utf8", timeout: 3000, maxBuffer: 1024 * 1024, env }, (error, stdout) => {
+    execFile(file, args, { encoding: "utf8", timeout: 3000, maxBuffer, env }, (error, stdout) => {
       if (error) reject(error)
       else resolve(stdout)
     })
@@ -678,6 +683,41 @@ export function readHerdrPaneScroll(raw: string): {
     throw new Error(`Owned herdr scroll counts invalid: ${JSON.stringify(scroll)}`)
   }
   return { totalLines: history + rows, screenLines: rows, viewportOffset: history - fromBottom }
+}
+
+/**
+ * The line counts of a Zellij session's one pane (#47994, measured on 0.46.1 by @cpo/term). Zellij prints no count, so
+ * the lines of `action dump-screen --full` (scrollback, then the screen, blank rows included) are counted and the rows
+ * come from `action list-panes --json --all`. Zellij joins a wrapped line into one, so the count is short by a line per
+ * wrap: a test must keep its lines narrower than the pane and compare readings, where older joined lines cancel out. A
+ * new pane dumps only the rows written so far (1 of 28), so clear the screen before the first reading. On the alternate
+ * screen only that screen is dumped, so read before and after it, never during. Zellij names no scroll position, so none
+ * is given.
+ */
+export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
+  let answer: unknown
+  try {
+    answer = JSON.parse(panes)
+  } catch {
+    throw new Error(`Owned Zellij pane list is not JSON: ${JSON.stringify(panes.slice(0, 200))}`)
+  }
+  if (!Array.isArray(answer)) throw new Error(`Owned Zellij pane list is not a list: ${panes.slice(0, 200)}`)
+  const terminals = (answer as { is_plugin?: unknown; pane_content_rows?: unknown }[]).filter(
+    (pane) => pane?.is_plugin === false,
+  )
+  if (terminals.length !== 1) {
+    throw new Error(`Owned Zellij session lists ${terminals.length} terminal panes, and a terminfo run keeps one`)
+  }
+  const rows = terminals[0]?.pane_content_rows
+  if (typeof rows !== "number" || !Number.isSafeInteger(rows) || rows < 1) {
+    throw new Error(`Owned Zellij pane rows invalid: ${JSON.stringify(rows)}`)
+  }
+  if (!dump.endsWith("\n")) throw new Error("Owned Zellij dump does not end with a whole line")
+  const totalLines = dump.split("\n").length - 1
+  if (totalLines < rows) {
+    throw new Error(`Owned Zellij dump has ${totalLines} lines for a ${rows}-row pane: rows never written, or joined`)
+  }
+  return { totalLines, screenLines: rows }
 }
 
 const TMUX_PANE_PROGRESS_STATE: Readonly<Record<string, number>> = {
@@ -1959,6 +1999,27 @@ export async function createLinuxClipboardAdapter(
           const raw = await command(target.executable.path, ["--session", target.session, "pane", "list"], env)
           await assertOwned()
           return readHerdrPaneScroll(raw)
+        },
+      }),
+    ...(receipt.target?.kind === "mux" &&
+      receipt.target.mux === "zellij" && {
+        async getScrollback() {
+          await assertOwned()
+          const target = receipt.target
+          if (target?.kind !== "mux" || target.mux !== "zellij") throw new Error("Owned Zellij history target lost")
+          // The server's socket is <ZELLIJ_SOCKET_DIR>/contract_version_1/<hash>; the action finds it by session name.
+          const zellijEnv = { ...env, ZELLIJ_SOCKET_DIR: dirname(dirname(target.socketPath)) }
+          const action = ["--session", target.session, "action"]
+          // Zellij keeps 10,000 lines by default, more than the usual output limit holds on a wide pane.
+          const dump = await command(
+            target.executable.path,
+            [...action, "dump-screen", "--full"],
+            zellijEnv,
+            16 * 1024 * 1024,
+          )
+          const panes = await command(target.executable.path, [...action, "list-panes", "--json", "--all"], zellijEnv)
+          await assertOwned()
+          return readZellijPaneScroll(dump, panes)
         },
       }),
     get muxAttachmentProof() {

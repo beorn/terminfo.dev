@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, readFile
 import { dirname, isAbsolute, join, relative, win32 } from "node:path"
 import { homedir } from "node:os"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { resolveCaptureRunId } from "./run-identity.ts"
@@ -99,13 +99,10 @@ import { encodeFramePng, retain } from "./capture-core.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
-  accessibilityDatabases,
-  appBundleFromExecutable,
   buildDarwinInputHelper,
   createDarwinInput,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
-  grantHostedAppAccessibilityIfEnabled,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
@@ -1813,24 +1810,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const appPid = terminal.appPid
       if (!appPid) return refuse(`the verified ${kind} terminal has no measured app PID`)
-      /**
-       * #30723: the grant's one lane to the system. stdout and stderr together, because an ad-hoc `codesign
-       * --display -r-` prints the requirement as a comment (#) on some hosts; a non-zero exit is a refusal here, never
-       * a reading.
-       */
-      const runGrantCommand = (argv: readonly string[]): string => {
-        const [command, ...args] = argv
-        const done = spawnSync(command!, args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] })
-        if (done.error) throw done.error
-        const stdout = done.stdout ?? ""
-        const stderr = done.stderr ?? ""
-        if (done.status !== 0) {
-          throw new Error(
-            `macOS input helper grant: ${command} exited ${done.status}: ${stderr.trim() || stdout.trim()}`,
-          )
-        }
-        return `${stdout}${stderr}`
-      }
       let helper: ReturnType<typeof buildDarwinInputHelper> | undefined
       try {
         // Fresh staged build remains in the run; owned input executes its verified signed copy at
@@ -1855,38 +1834,25 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           )
           return helper.path
         })
-        // #30723 (@cto 2cbd8483, shape A): the row a hosted run writes names the app being measured, because macOS
-        // gives Accessibility to the process responsible for the post — the app itself when the job started it
-        // through `open` (run 51642466542). It is written before the input install and only when the helper reads
-        // false; a helper that already reads true means the job started the app and needs no row at all. The gate is
-        // still the two runner variables: an owned Mac and every machine we keep write no row.
-        const appBundlePath =
-          terminal.appExecutablePath === undefined ? undefined : appBundleFromExecutable(terminal.appExecutablePath)
-        const grant =
-          route === "keysOnly" && helperPath && appBundlePath !== undefined
-            ? grantHostedAppAccessibilityIfEnabled(process.env, {
-                appBundlePath,
-                helperPath,
-                run: runGrantCommand,
-                databases: accessibilityDatabases(homedir()),
-              })
-            : undefined
-        if (grant) {
-          darwinInputGrantEvidence = JSON.stringify(grant)
-          process.stderr.write(`collector.inputAppGrant ${darwinInputGrantEvidence}\n`)
-        } else if (route === "keysOnly" && helperPath) {
-          // @dev/19: a skipped grant must not be silent. A launched-through-LaunchServices app that never receives
-          // these two variables fails Accessibility later for a reason nobody reads; this row says which happened.
+        // #30723 (@cpo/term, runs L, M, N and O): the collector writes no Accessibility row on any route. Every one
+        // of those runs recorded `databases=[]` here — the write never landed — and `accessibility=true` before the
+        // app started, because the job's grant step writes the measured app's row before it launches it, which is
+        // the one order macOS honours (run 51663893989 wrote it mid-run and read back 0). So the row is the job's,
+        // and this route records that instead of claiming a grant it did not make: an owned Mac and a kept machine
+        // have no job above them at all, and a hosted one has already been granted to by the time the app exists.
+        if (route === "keysOnly" && helperPath) {
           darwinInputGrantEvidence = JSON.stringify({
             granted: false,
             reason:
-              appBundlePath === undefined
-                ? `the measured app's bundle could not be named from ${JSON.stringify(terminal.appExecutablePath ?? null)}, ` +
-                  "so no row could name the app (#30723)"
-                : "the hosted grant's two runner variables are not both set on this run",
+              "the collector writes no Accessibility row: the job's grant step writes the measured app's row " +
+              "before the app starts (#30723)",
             runnerEnvironment: process.env.RUNNER_ENVIRONMENT ?? null,
             githubActions: process.env.GITHUB_ACTIONS ?? null,
           })
+          // Logged where the row it describes would have been written: a hosted run. Everywhere else the record
+          // above rides in run.json's rawReplies and no line is added to a collector log that has none today.
+          const hosted = process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.env.GITHUB_ACTIONS === "true"
+          if (hosted) process.stderr.write(`collector.inputAppGrant ${darwinInputGrantEvidence}\n`)
         }
         const installed = await createDarwinInput({
           appPid,
@@ -2102,6 +2068,26 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           darwinPreflight: !muxSubject,
         })
         await installDarwinCapture(ownedTerminal)
+        // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
+        // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
+        // just bound, and the run's tab tty so every key can prove the selected tab is the run's (@cto 75732b9d).
+        // A run whose capture bound no window refuses by name, so a press reads as a named apparatus failure,
+        // never as a terminal negative.
+        // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
+        // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
+        // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
+        // set, the owned route runs the full fixture with its lease. Choosing by the identity means codimac's
+        // later (a), behind D349, needs no change here: setting the variable is the whole switch.
+        const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]?.trim() ?? ""
+        const installedInput = await installDarwinInput(
+          ownedTerminal,
+          {
+            ...(darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId }),
+            windowTty: options.processOwner.tty,
+          },
+          signingIdentity === "" ? "keysOnly" : "ownedHost",
+        )
+        if ("input" in installedInput) input = installedInput.input
       } else if (kind === "darwinHosted") {
         if (!hostedReceipt) throw new Error("Owned Darwin hosted terminal requires a github-hosted-runner receipt")
         ownedTerminal = await createOwnedTerminal({
