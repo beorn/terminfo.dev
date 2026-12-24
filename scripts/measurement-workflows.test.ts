@@ -2442,51 +2442,35 @@ test.each([
   expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
 })
 
-// #30723: the helper is compiled once per job, at the path the collector is told to use. Before this the collector
-// compiled a private copy per install inside the run's capture directory, so the binary that ran was never one the
-// job had looked at, and Ghostty's key rows installed no keys at all.
-test("the hosted Mac job builds the macOS input helper once and names it to the collector", () => {
-  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+// #30723 (@cto, ruled 2026-12-24, shape A): the collector compiles the key helper itself, inside the run's capture
+// directory, and on a GitHub-hosted runner writes the one Accessibility row for the binary it has just signed and
+// verified. The job builds no helper and exports no path: a preset helper is refused by the collector on purpose (it
+// would skip the pid and key-window proof), and a row can only name a cdhash that exists after the build, which is
+// why it lives in the collector and not in a step ahead of it.
+test("the hosted Mac job leaves the key helper and its one Accessibility row to the collector", () => {
+  const source = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
+  const workflow = parse(source)
   const steps = (workflow.jobs["measure-macos"] as { steps: { name?: string; run?: string }[] }).steps
-  const build = steps.find((step) => step.name === "Build the macOS input helper")
-  expect(build?.run, "the job compiles the helper with the command its own header names").toContain(
-    'nice -n 10 /usr/bin/swiftc -O -o "$HELPER_PATH" native/darwin-input/main.swift',
-  )
-  expect(build?.run).toContain('HELPER_PATH="$RUNNER_TEMP/darwin-input-helper"')
-  // @cto 54644834: one Accessibility row, for that binary only — by path (client_type 1) and code signature, read
-  // back before the job continues. Not a folder, not a bundle, not an ancestor.
-  expect(build?.run, "the row names the helper by path and signature").toContain(
-    `row="'kTCCServiceAccessibility','$HELPER_PATH',1,2,4,1,X'$csreq_hex'`,
-  )
-  // #30723 (@dev/19, 2026-12-24): the signature pins the binary the job compiled — its designated requirement, the
-  // ad-hoc cdhash — not only the identifier it was signed under.
-  // @cpo/term, measured on codimac: an ad-hoc signature prints "# designated => cdhash H\"...\"", so a pattern
-  // anchored at "designated" alone comes back empty and the step stops before it writes any row (run 51626562863).
-  expect(build?.run, "the csreq carries the helper's designated requirement, comment mark and all").toContain(
-    `requirement="$(/usr/bin/codesign --display -r- "$HELPER_PATH" 2>&1 | sed -n 's/^#* *designated => //p')"`,
-  )
-  expect(build?.run, "and a requirement that still comes back empty prints what codesign answered").toContain(
-    "codesign answered:",
-  )
-  expect(build?.run).not.toContain(`'identifier "dev.terminfo.owned-input-helper"' | /usr/bin/csreq`)
-  expect(build?.run).toContain("--identifier dev.terminfo.owned-input-helper")
-  // Accessibility is a system-domain service: the row goes to the runner's system database, and to the user one
-  // too, since a user-only row reads back and still leaves AXIsProcessTrusted false.
-  expect(build?.run, "the row is written to the system database first, as the Screen Recording grant is").toContain(
-    'grant sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"',
-  )
-  expect(build?.run).toContain('grant sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
-  expect(build?.run, "the row is read back from each database, so a write that did not take fails the job").toContain(
-    'granted="$("$@" "SELECT auth_value FROM access WHERE service=\'kTCCServiceAccessibility\'',
-  )
-  expect(build?.run, "and the helper's own reading fails the job if the row did not reach it").toContain(
-    "accessibility=true*) ;;",
-  )
+  expect(steps.find((step) => step.name === "Build the macOS input helper")).toBeUndefined()
   const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
-  // The collector runs inside the measured terminal, so the name has to travel in the generated command itself,
-  // not only in the job's environment.
-  expect(collect?.run, "the generated collect command exports the helper path").toContain(
-    'export TERMINFO_DARWIN_INPUT_HELPER="$HELPER_PATH"',
+  expect(collect?.run).toBeTruthy()
+  // The measured terminal runs the collector, so a path exported into the job's environment would never reach it; the
+  // export that used to be here was also what took Warp, Alacritty and WezTerm off their own key routes.
+  expect(source).not.toContain("TERMINFO_DARWIN_INPUT_HELPER")
+  expect(source).not.toContain("HELPER_PATH")
+  // One row, for the helper binary, and only the helper: the app grants below still write their own services.
+  expect(source).not.toContain("'kTCCServiceAccessibility','$HELPER_PATH'")
+  expect(source, "the step that used to write the row is gone, not merely renamed").not.toContain(
+    "--identifier dev.terminfo.owned-input-helper",
   )
-  expect(collect?.run).toMatch(/^\s*test -x "\$HELPER_PATH" \|\|/mu)
+  expect(source, "the job points at where the grant now lives").toContain("grantHostedAccessibility")
+  // The collector side the note names: the gate is the two runner variables, and the row is refused by name unless
+  // the helper itself reads accessibility=true.
+  const grant = readFileSync(join(root, "packages/terminfo.dev/src/darwin-input.ts"), "utf8")
+  expect(grant).toContain('env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITHUB_ACTIONS === "true"')
+  expect(grant).toContain("did not read back from")
+  expect(grant).toContain("the row did not reach the helper")
+  expect(grant, "sudo cannot stop for a password inside a hosted job").toContain(
+    '"/usr/bin/sudo", "-n", "/usr/bin/sqlite3"',
+  )
 })

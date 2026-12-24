@@ -9,14 +9,16 @@ import {
   fstatSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   unlinkSync,
 } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
@@ -283,6 +285,121 @@ export function buildDarwinInputHelper(
   }
 }
 
+/** #30723: the identifier a hosted run signs its own helper with, so the row can name its requirement. */
+export const HOSTED_INPUT_HELPER_IDENTIFIER = "dev.terminfo.owned-input-helper"
+
+/**
+ * #30723 (@cto, ruled 2026-12-24): the row is for a discarded GitHub-hosted runner and nothing else. Both variables
+ * have to say so, and neither is inferred from a receipt, a home directory or a user name, so an owned Mac and every
+ * machine we keep fall through to the build-only route and write no row at all.
+ */
+export const hostedAccessibilityGrantEnabled = (env: Record<string, string | undefined>): boolean =>
+  env.RUNNER_ENVIRONMENT === "github-hosted" && env.GITHUB_ACTIONS === "true"
+
+/** The one Accessibility row a hosted run writes, in the shape the runner image's own rows carry. */
+export const accessibilityRow = (helperPath: string, csreqHex: string, at: number): string =>
+  `'kTCCServiceAccessibility','${helperPath}',1,2,4,1,X'${csreqHex}',NULL,0,'UNUSED',NULL,0,${at},NULL,NULL,'UNUSED',${at}`
+
+/** Where a hosted run writes it: the system database tccd answers Accessibility from, then this user's. */
+export const accessibilityDatabases = (
+  userHome: string,
+): readonly { readonly db: string; readonly sudo: boolean }[] => [
+  { db: "/Library/Application Support/com.apple.TCC/TCC.db", sudo: true },
+  { db: join(userHome, "Library", "Application Support", "com.apple.TCC", "TCC.db"), sudo: false },
+]
+
+/** The compiled requirement `csreq` writes, which is the blob the row's X'…' field carries. */
+export const compiledRequirementHex = (requirement: string): string => {
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-csreq-"))
+  try {
+    const file = join(directory, "darwin-input-helper.csreq")
+    execFileSync("/usr/bin/csreq", ["-r-", "-b", file], {
+      input: requirement,
+      timeout: 10_000,
+      stdio: ["pipe", "ignore", "pipe"],
+    })
+    return readFileSync(file).toString("hex")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+export interface AccessibilityGrantEvidence {
+  readonly identifier: string
+  readonly requirement: string
+  readonly csreqBytes: number
+  /** The bytes the row names, hashed after signing: the requirement pins this binary, not an earlier build. */
+  readonly binaryHash: string
+  readonly databases: readonly string[]
+}
+
+/**
+ * #30723 (@cto 54644834, shape ruled 2026-12-24): the one row a GitHub-hosted run writes for the helper it has just
+ * compiled. It cannot be written a step earlier, because a row names a cdhash that only exists once the binary does:
+ * that is why a preset helper is refused here (ownedHostHelperPath) and why this runs in the collector, the job's own
+ * process, rather than in the Swift file, which still writes nothing. Only a hosted run reaches it — an owned Mac has
+ * no runner receipt — and the runner is discarded with the job, so no machine we keep ever carries the row.
+ *
+ * `run` and `databases` are injected so the row, the read-back and the refusal can be read on a host with no tccd.
+ */
+export function grantHostedAccessibility(input: {
+  readonly helperPath: string
+  readonly run: (argv: readonly string[]) => string
+  readonly csreqHex?: (requirement: string) => string
+  readonly databases: readonly { readonly db: string; readonly sudo: boolean }[]
+  readonly now?: number
+}): AccessibilityGrantEvidence {
+  const { helperPath, run, databases } = input
+  run(["/usr/bin/codesign", "--force", "--sign", "-", "--identifier", HOSTED_INPUT_HELPER_IDENTIFIER, helperPath])
+  const printed = run(["/usr/bin/codesign", "--display", "-r-", helperPath])
+  // An ad-hoc signature prints the requirement as a comment -- "# designated => cdhash H"…"" (@cpo/term, codimac).
+  const requirement = printed.match(/(?:#\s*)?designated\s*=>\s*(.+)/)?.[1]?.trim()
+  if (!requirement) {
+    throw new Error(
+      `macOS input helper grant: codesign named no designated requirement; it answered ${JSON.stringify(printed)}`,
+    )
+  }
+  const binaryHash = helperHash(helperPath)
+  const csreq = (input.csreqHex ?? compiledRequirementHex)(requirement)
+  const row = accessibilityRow(helperPath, csreq, input.now ?? Math.floor(Date.now() / 1000))
+  for (const { db, sudo } of databases) {
+    // `sudo -n`: the write is the job's own process and must never stop to ask for a password it cannot get.
+    const sqlite = sudo ? ["/usr/bin/sudo", "-n", "/usr/bin/sqlite3", db] : ["/usr/bin/sqlite3", db]
+    run([...sqlite, `INSERT OR REPLACE INTO access VALUES(${row});`])
+    const read = run([
+      ...sqlite,
+      `SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='${helperPath}';`,
+    ]).trim()
+    if (read !== "2") {
+      throw new Error(
+        `macOS input helper grant: the Accessibility row for ${helperPath} did not read back from ${db} (got ${JSON.stringify(read)})`,
+      )
+    }
+  }
+  const access = run([helperPath, "access"]).trim()
+  if (!access.includes("accessibility=true")) {
+    throw new Error(`macOS input helper grant: the row did not reach the helper; it reads ${JSON.stringify(access)}`)
+  }
+  return {
+    identifier: HOSTED_INPUT_HELPER_IDENTIFIER,
+    requirement,
+    csreqBytes: csreq.length / 2,
+    binaryHash,
+    databases: databases.map((one) => one.db),
+  }
+}
+
+/**
+ * The only way the collector reaches the grant, so the gate cannot be skipped by a caller that meant well: no runner
+ * variables, no command runs and no row is written anywhere.
+ */
+export function grantHostedAccessibilityIfEnabled(
+  env: Record<string, string | undefined>,
+  input: Parameters<typeof grantHostedAccessibility>[0],
+): AccessibilityGrantEvidence | undefined {
+  return hostedAccessibilityGrantEnabled(env) ? grantHostedAccessibility(input) : undefined
+}
+
 /**
  * The helper an owned host runs: always the one built here from the staged source, because the
  * Swift helper's pid and key-window proof is the safety guarantee and a preset binary would skip it
@@ -479,7 +596,9 @@ export function ownedHostMechanism(mechanism: InputMechanism, delivered: () => b
 export function keysOnlyMechanism(mechanism: InputMechanism, delivered: () => boolean): InputMechanism {
   const owned = ownedHostMechanism(mechanism, delivered)
   const refused = (verb: string): Promise<never> =>
-    Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`))
+    Promise.reject(
+      new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`),
+    )
   return {
     focus: () => mechanism.focus(),
     // Only pointer placement reads the frame, so the refusal lands before any window read.

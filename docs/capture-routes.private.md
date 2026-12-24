@@ -9,11 +9,13 @@ the source repository remains public, so host access details and private evidenc
 
 An owned macOS run builds its input helper from the staged Swift source and retains that run's signed binary. It executes a verified byte-identical copy at `~/Library/Application Support/terminfo.dev/owned-mac-input/darwin-input-helper`. Hosted keys-only input continues to execute its per-run helper.
 
+On a GitHub-hosted runner only — `RUNNER_ENVIRONMENT=github-hosted` and `GITHUB_ACTIONS=true`, both, inferred from nothing else — the collector signs that per-run helper with `dev.terminfo.owned-input-helper` and writes its one `kTCCServiceAccessibility` row: the executed path, client type 1, and the designated requirement it has just verified, into the runner's system TCC database and the user one, read back from both, with `sudo -n` so the job cannot stop for a password. The install is refused by name unless the helper itself then reads `accessibility=true`. No other route writes a row, and the runner is discarded with the job.
+
 `TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY` must name the approved signing certificate's full 40-hex SHA-1 fingerprint. This selects an existing identity; the collector never creates, searches for, imports or exports a key. The fixed code identifier and certificate-bound designated requirement are verified before publication. Changing source is expected to change binary bytes while preserving the approved designated requirement.
 
 The collector owns an exclusive publication lease through input self-test, all helper use and teardown. Busy ownership, unsafe destinations, missing signer metadata, build/signature failures and failed publication name an input-install refusal; an older installed binary is never substituted for a failed fresh build. Run evidence retains source/compiler/binary identity, expected and actual requirements, executed path and copied-byte equality. Existing PID/window/TTY checks and the per-event input lock remain in force.
 
-Signing success does not establish Accessibility permission. An authorized native check must prove trust and the run's own input self-test across two byte-different staged builds at that same path. No key provisioning or permission mutation follows from running the collector.
+Signing success does not establish Accessibility permission. An authorized native check must prove trust and the run's own input self-test across two byte-different staged builds at that same path. No key provisioning or permission mutation follows from running the collector, and the grant above exists only inside a discarded hosted runner.
 
 ## Linux: reuse the existing apparatus
 

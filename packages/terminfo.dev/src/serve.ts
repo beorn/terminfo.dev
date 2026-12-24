@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, readFile
 import { dirname, isAbsolute, join, relative, win32 } from "node:path"
 import { homedir } from "node:os"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { resolveCaptureRunId } from "./run-identity.ts"
@@ -99,10 +99,12 @@ import { encodeFramePng, retain } from "./capture-core.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
+  accessibilityDatabases,
   buildDarwinInputHelper,
   createDarwinInput,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
+  grantHostedAccessibilityIfEnabled,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
@@ -1126,6 +1128,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let input: InputFixture | undefined
     let disposeDarwinInputHelper: (() => void) | undefined
     let darwinInputBuildEvidence: string | undefined
+    let darwinInputGrantEvidence: string | undefined
     /**
      * What happened when the Darwin input adapter was installed, so the run record carries it:
      * a refusal that only reached stdout is lost to the artifact (measured: run 43102072805).
@@ -1804,6 +1807,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const appPid = terminal.appPid
       if (!appPid) return refuse(`the verified ${kind} terminal has no measured app PID`)
+      /**
+       * #30723: the grant's one lane to the system. stdout and stderr together, because an ad-hoc `codesign
+       * --display -r-` prints the requirement as a comment (#) on some hosts; a non-zero exit is a refusal here, never
+       * a reading.
+       */
+      const runGrantCommand = (argv: readonly string[]): string => {
+        const [command, ...args] = argv
+        const done = spawnSync(command!, args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] })
+        if (done.error) throw done.error
+        const stdout = done.stdout ?? ""
+        const stderr = done.stderr ?? ""
+        if (done.status !== 0) {
+          throw new Error(
+            `macOS input helper grant: ${command} exited ${done.status}: ${stderr.trim() || stdout.trim()}`,
+          )
+        }
+        return `${stdout}${stderr}`
+      }
       let helper: ReturnType<typeof buildDarwinInputHelper> | undefined
       try {
         // Fresh staged build remains in the run; owned input executes its verified signed copy at
@@ -1828,6 +1849,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           )
           return helper.path
         })
+        // #30723 (@cto, ruled 2026-12-24, shape A): a hosted run grants the helper it has just compiled, from the
+        // collector — the job's own process — because the row names a cdhash that only exists once the build does.
+        // The gate is the two runner variables and nothing else: an owned Mac and every machine we keep write no row.
+        const grant =
+          route === "keysOnly" && helperPath
+            ? grantHostedAccessibilityIfEnabled(process.env, {
+                helperPath,
+                run: runGrantCommand,
+                databases: accessibilityDatabases(homedir()),
+              })
+            : undefined
+        if (grant) {
+          darwinInputGrantEvidence = JSON.stringify(grant)
+          process.stderr.write(`collector.inputHelperGrant ${darwinInputGrantEvidence}\n`)
+        }
         const installed = await createDarwinInput({
           appPid,
           appName: terminal.hostedAppId ?? kind ?? "macOS app",
@@ -2411,6 +2447,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     }
     if (darwinInputBuildEvidence) batch.rawReplies["collector.inputHelperBuild"] = darwinInputBuildEvidence
+    if (darwinInputGrantEvidence) batch.rawReplies["collector.inputHelperGrant"] = darwinInputGrantEvidence
     if (ownedTerminal) batch.rawReplies["collector.terminalOwnership"] = ownedTerminal.summary
     if (clipboard) batch.rawReplies["collector.clipboardFixture"] = clipboard.summary
     const measuredVersion =
