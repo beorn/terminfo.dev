@@ -1851,8 +1851,9 @@ describe("the position question before a press", () => {
 
 // @failure #44175 A: a press the collector refused is no reading, so it must not be graded as a
 // terminal failure — with a picture taken before it or with none at all. Removing the refusal
-// phrase from the collector's own error path must redden the first two cases; an error that is
-// not a refused press, after a picture, must stay the terminal's failure.
+// phrase from the collector's own error path reddens the picture case only: with no picture the
+// press is refused either way, so that case holds. An error that is not a refused press, after a
+// picture, must stay the terminal's failure.
 // @level l1
 // @consumer App native batch -> owned input device -> a press that refuses after a capture.
 describe("a press the collector refused claims no pixels and fails no terminal", () => {
