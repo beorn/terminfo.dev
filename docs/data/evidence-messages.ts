@@ -650,7 +650,12 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
 export type AppStateRead =
   | { read: "readings"; surface: string; readings: ReadonlyArray<readonly [label: string, path: string]> }
   | { read: "sequence"; surface: string; set: string; readings: string; after: string }
-  | { read: "counts"; surface: string; counts: ReadonlyArray<readonly [label: string, path: string]> }
+  /** `endedBy` names an earlier count: when lines were left there the test ended, and this count is stored as null. */
+  | {
+      read: "counts"
+      surface: string
+      counts: ReadonlyArray<readonly [label: string, path: string, endedBy?: string]>
+    }
   | { read: "outer-log"; command: string; control: string }
   /** #33630: Screen's reverse video, read from the outer record's findings beside the row's own pixel outcome. */
   | { read: "outer-reverse" }
@@ -713,7 +718,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
       counts: [
         ["before the erase", "before"],
         ["after it", "after"],
-        ["after more lines were written", "alive"],
+        ["after more lines were written", "alive", "after"],
       ],
     },
     {
@@ -1230,9 +1235,10 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       kind: "app-state",
       read: "counts",
       surface: read.surface,
-      counts: read.counts.flatMap(([label, path]) => {
+      counts: read.counts.flatMap(([label, path, endedBy]) => {
         const lines = at(stored.callback, bare(path))
         if (lines === undefined && optional(path)) return []
+        if (lines === null && endedBy !== undefined && Number(at(stored.callback, endedBy)) > 0) return []
         if (!Number.isSafeInteger(lines)) fail(stored, "app-state", `count ${bare(path)} is not a whole number`)
         return [{ label, lines: lines as number }]
       }),

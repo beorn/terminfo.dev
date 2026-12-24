@@ -188,6 +188,13 @@ describe("one real record per evidence kind (#37341)", () => {
       "Counted the multiplexer's lines of history: 1000 before the erase and 1000 after it.",
     ],
     [
+      "app-state read (history left by the erase, so no more lines were written)",
+      "probes-mux",
+      "7c44eb0cdfdfa7841b3990d972e91a7e",
+      "erase.screen.scrollback",
+      "Counted the lines of history above the screen: 31 before the erase and 31 after it.",
+    ],
+    [
       "app-state read (mux progress)",
       "probes-mux",
       "ff253e1e0bc50eecfa225d540e8bd6c8",
@@ -240,6 +247,19 @@ describe("one real record per evidence kind (#37341)", () => {
     const { observed, panes } = card(dir, runId, featureId, edit)
     expect(observed).toBe(sentences)
     for (const placeholder of PLACEHOLDERS) expect(panes.tested.text).not.toContain(placeholder)
+  })
+
+  test("a history count is left out only when the erase left lines; missing after an empty history it throws", () => {
+    const SCREEN = "7c44eb0cdfdfa7841b3990d972e91a7e"
+    const withAfter = (after: number) => () =>
+      card("probes-mux", SCREEN, "erase.screen.scrollback", (raw) => {
+        editJson(raw, "erase.screen.scrollback.callbackResponse", (callback) => {
+          expect(callback.alive).toBeNull()
+          callback.after = after
+        })
+      })
+    expect(withAfter(31)).not.toThrow()
+    expect(withAfter(0)).toThrow(/count alive is not a whole number/)
   })
 
   test("replyFailureSentence words structured TTY and headless reply-failure fields (#37342)", () => {
