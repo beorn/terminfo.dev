@@ -325,6 +325,8 @@ export default async () => {
     // build can run from a read-only hab landing; unset, VitePress's own defaults are used unchanged.
     outDir: siteDistDir(join(docsDir, "..")),
     cacheDir: siteCacheDir(),
+    // #48422: VitePress renders 64 pages at once by default; four at a time took 1.1 GB off the render.
+    buildConcurrency: 4,
     vite: {
       server: {
         allowedHosts: [".ts.net"],
