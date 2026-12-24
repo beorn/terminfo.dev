@@ -42,6 +42,7 @@ import {
   readHyperlinkMetadata,
   readSentinelReply,
   sentinelAnswer,
+  onlySentinelAnswered,
   replyFrame,
   replyFailure,
   methodUnavailable,
@@ -5651,11 +5652,33 @@ function liveClipboardNotTested(refusal?: string): ProbeCallbackResult {
 const osc52Reply = /\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/
 
 /**
+ * #44175 row 14: a terminal that fetches the clipboard while it already answers the DA1 sentinel sends its OSC 52
+ * reply with that one DA1 answer inside it. xterm 414 sends ESC ] 52 ; c ; then ESC [ ? 64 ; ... c, then the text
+ * and BEL. The reply pattern cannot match across the DA1 answer, so the shared reader reports a sentinel outcome
+ * with no match, and the read took that for silence.
+ */
+const osc52ReplyAroundSentinel = /\x1b\]52;c;([A-Za-z0-9+/=]*)\x1b\[\?[0-9;]+c([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/
+
+/**
+ * The one complete OSC 52 c reply in a read: its bytes as they arrived and its base64 text. A matched reply is read
+ * as before; a sentinel outcome is read with one complete DA1 answer taken out of the reply's middle.
+ */
+function osc52Frame(outcome: TerminalQueryOutcome): { readonly bytes: string; readonly encoded: string } | undefined {
+  if (outcome.reason === "reply" && outcome.match) {
+    const plain = osc52Reply.exec(outcome.raw)
+    return plain ? { bytes: plain[0], encoded: plain[1] ?? "" } : undefined
+  }
+  if (outcome.reason !== "sentinel") return undefined
+  const around = osc52ReplyAroundSentinel.exec(outcome.raw)
+  return around ? { bytes: around[0], encoded: `${around[1] ?? ""}${around[2] ?? ""}` } : undefined
+}
+
+/**
  * The decoded text of a well-formed canonical OSC 52 c reply; undefined for anything else, which
  * clipboardQueryResult then grades by name (no reply, invalid reply).
  */
 function decodedOsc52Reply(outcome: TerminalQueryOutcome): string | undefined {
-  const encoded = outcome.reason === "reply" && outcome.match ? osc52Reply.exec(outcome.raw)?.[1] : undefined
+  const encoded = osc52Frame(outcome)?.encoded
   // A base64 alphabet and length check first, so atob cannot throw and no catch hides a reply.
   if (encoded === undefined || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return undefined
   const decoded = atob(encoded)
@@ -5749,8 +5772,8 @@ function clipboardQueryResult(
   expected: string,
   settled?: SettledClipboardReply,
 ): ProbeCallbackResult {
-  const frame = osc52Reply.exec(outcome.raw)
-  if (!frame || outcome.reason !== "reply" || !outcome.match) {
+  const frame = osc52Frame(outcome)
+  if (!frame) {
     const reason = outcome.raw ? "invalid-reply" : "no-response"
     if (outcome.raw.length === 0) {
       return replyFailure("No complete OSC 52 c reply")
@@ -5765,7 +5788,7 @@ function clipboardQueryResult(
       },
     }
   }
-  const encoded = frame[1] ?? ""
+  const encoded = frame.encoded
   let decoded: string
   try {
     decoded = atob(encoded)
@@ -5785,7 +5808,7 @@ function clipboardQueryResult(
         : `OSC 52 reply carried a value other than the independently written nonce (length=${Buffer.byteLength(decoded)}, sha256=${createHash("sha256").update(decoded).digest("hex")})`
     return {
       pass: false,
-      response: frame[0],
+      response: frame.bytes,
       note,
       observation: { outcome: "inconclusive", reason: "insufficient-evidence", assertionType: "query_reply", note },
       // Undecided, not broken: the fixture verified by independent read that the selection held the nonce before
@@ -5799,7 +5822,7 @@ function clipboardQueryResult(
       : undefined
   return {
     pass: true,
-    response: frame[0],
+    response: frame.bytes,
     observation: {
       outcome: "supported",
       assertionType: "query_reply",
@@ -5810,7 +5833,7 @@ function clipboardQueryResult(
         assertionType: "query_reply" as const,
         kind: "positive" as const,
         expected: "OSC 52 c returns the independently written nonce",
-        observed: frame[0],
+        observed: frame.bytes,
       },
     ],
   }
@@ -6170,7 +6193,7 @@ async function liveClipboardProbe(
         settleOptions,
       )
       const outcome = settled.outcome
-      if (outcome.match && outcome.reason === "reply") {
+      if (osc52Frame(outcome)) {
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
           result.observation = {
@@ -6180,7 +6203,9 @@ async function liveClipboardProbe(
         }
         return result
       }
-      if (outcome.reason === "sentinel" && !outcome.match && !osc52Reply.test(outcome.raw)) {
+      // #44175 row 14: "zero reply bytes" only when the DA1 answer is all that came. A reply that started and
+      // cannot be read goes to clipboardQueryResult below, which records an invalid reply: no result.
+      if (outcome.reason === "sentinel" && !outcome.match && onlySentinelAnswered(outcome.raw)) {
         if (muxDefaultNegativeEligible) {
           const note = `DA1 sentinel answered with zero OSC 52 reply bytes (${muxContextNote})`
           return {
@@ -6245,7 +6270,11 @@ async function liveClipboardProbe(
     //    injects an answer, so the silence grades nothing;
     //  - pinned "deny"/"absent": silence is the default answer — unsupported;
     //  - no citation at all: the row names the missing citation instead of guessing.
-    if ((kind === "read" || readsAfterWrite) && !outcome.match && !osc52Reply.test(outcome.raw)) {
+    //
+    // #44175 row 14: silence means the DA1 answer is all that came. A reply that started and cannot be read is an
+    // answer we failed to read; it goes to clipboardQueryResult below, which records an invalid reply: no result.
+    const silent = outcome.reason !== "sentinel" || onlySentinelAnswered(outcome.raw)
+    if ((kind === "read" || readsAfterWrite) && !osc52Frame(outcome) && silent) {
       if (outcome.reason !== "sentinel") {
         const reason = `${writeLead}OSC 52 c query timed out without a DA1 fence`
         if (ctx.capture) {

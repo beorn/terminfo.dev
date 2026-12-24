@@ -4166,6 +4166,16 @@ export function sentinelAnswer(raw: string): { start: number; end: number } | nu
 }
 
 /**
+ * True when a read holds the sentinel's DA1 answer and nothing else: no byte before it and only whitespace after
+ * it. Only then did the terminal say nothing to the query. Anything more is an answer, readable or not, so no
+ * reader may call it "no reply" (#30559; #44175 row 14 for the OSC 52 read, which had its own looser check).
+ */
+export function onlySentinelAnswered(raw: string): boolean {
+  const answer = sentinelAnswer(raw)
+  return answer !== null && answer.start === 0 && raw.slice(answer.end).trim() === ""
+}
+
+/**
  * F1 (27832): a DA1 sentinel answered on time with nothing else said through the grace window is a
  * measured fact, not an unknown — the terminal was alive and did not answer the query. `sentinel`
  * carries the measured ordering (its arrival and the window that followed), which the negative cites
@@ -4185,9 +4195,8 @@ export function sentinelNegativeResult(
   sentinel: { atMs: number; graceMs: number } | undefined,
   expected: string,
 ): ProbeCallbackResult | null {
-  const answer = sentinelAnswer(raw)
   const cpr = /^(?:\x1b\[[0-9]+;[0-9]+R){2}$/.test(raw)
-  if (!sentinel || (!cpr && (answer === null || answer.start > 0 || raw.slice(answer.end).trim() !== ""))) return null
+  if (!sentinel || (!cpr && !onlySentinelAnswered(raw))) return null
   const silence =
     sentinel.graceMs === 0
       ? "no reply at control; no grace wait"

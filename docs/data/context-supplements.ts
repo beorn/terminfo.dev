@@ -97,7 +97,7 @@ export const READ_ALLOWED: ContextSupplement = {
     kitty: "by default: asks first (kitty clipboard_control default, 0.49.2)",
     ghostty: "by default: asks first (ghostty clipboard-read = ask, 1.4.0)",
     alacritty: "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)",
-    xterm: "by default: read off (xterm disallowedWindowOps includes GetSelection, 411)",
+    xterm: "by default: read off (xterm disallowedWindowOps includes GetSelection, 414)",
   },
   // The allow launch applies this same setting (CLIPBOARD_ALLOW_ARGS); derived-cells.test.ts keeps the two equal.
   turnsOn: { alacritty: { version: "0.17.0", setting: "terminal.osc52 = CopyPaste" } },

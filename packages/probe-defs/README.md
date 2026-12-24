@@ -252,8 +252,13 @@ Unsupported without a key.
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a
-qualified sentinel reaches its grace window. The recorder's `switchable` rule would make
-that same silence PROBE INVALID. The [catalogue reader](../catalog/src/index.ts) currently
+qualified sentinel reaches its grace window. A silence is the DA1 answer and nothing else
+(`onlySentinelAnswered`): bytes that start a reply and cannot be read are PROBE INVALID,
+never Unsupported. A terminal may also send its reply with the DA1 answer inside it. xterm
+does so for an OSC 52 read, because it fetches the clipboard while it already answers DA1;
+that read takes one complete DA1 answer out of the reply before reading it. The recorder's
+`switchable` rule would make that same silence PROBE INVALID. The
+[catalogue reader](../catalog/src/index.ts) currently
 refuses every declared silence rule until the suite manifest carries it to the collectors.
 For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
 Both replies are retained. A valid color count still establishes support.
