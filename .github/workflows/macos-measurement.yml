@@ -353,6 +353,16 @@ jobs:
 
           case "$APP_ID" in
             iterm2 | cmux | cursor | com.microsoft.VSCode)
+              # The collector writes this row only on a GitHub-hosted runner (@cto 2cbd8483, 7e47c223): the same two
+              # variables gate it here, and a run that is one of the four without both stops rather than skipping the
+              # grant silently, because a measurement without the row would report the app's own refusal as a result.
+              case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in
+                github-hosted:true) ;;
+                *)
+                  echo "Accessibility grant: RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-unset} GITHUB_ACTIONS=${GITHUB_ACTIONS:-unset}; the app row is written on a GitHub-hosted runner only" >&2
+                  exit 1
+                  ;;
+              esac
               a11y_row="'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
               grant_a11y() {
                 local db="${*: -1}"
