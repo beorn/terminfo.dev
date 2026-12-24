@@ -273,7 +273,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.color-scheme-reporting": {
     expected: "The terminal knows color scheme reporting (mode 2031)",
     yes: "The terminal answered that it knows color scheme reporting.",
-    no: "The terminal doesn’t know color scheme reporting (mode 2031)",
+    // Two signs for the same answer (#44175 row 3): it says it doesn't know the mode and leaves the extension's own
+    // scheme question (CSI ? 996 n) unanswered. An answer there keeps the row open.
+    no: "The terminal doesn’t know color scheme reporting (mode 2031) and doesn’t answer the color scheme question",
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
   "extensions.osc720-scroll-up": {
