@@ -4338,8 +4338,14 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
         tests: [{ id: "criterion", status: "probe-todo", reason: note }],
       }
     } finally {
-      await input.injectClick(5)
-      endCaptureLifecycle(ctx)
+      // #44175 15: a refused click (a hosted Mac) threw out of this restore and skipped the lifecycle, so the
+      // cursor stayed hidden for every test after it. The restore's own refusal still propagates, but the
+      // lifecycle closes either way.
+      try {
+        await input.injectClick(5)
+      } finally {
+        endCaptureLifecycle(ctx)
+      }
     }
   }
 
