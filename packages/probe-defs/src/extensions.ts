@@ -9635,6 +9635,12 @@ const extensionDefinitions: ProbeDefinition[] = [
           const initial = await readOwnedTitleOrUnavailable(read)
           if (!initial.ok) return initial.result
           const before = initial.title
+          // #44175 12: Ghostty showed the second folder one read late in run b6aa860f ('/terminfo-cwd-A',
+          // '/terminfo-cwd-A', '/terminfo-cwd-B'), and this clause blamed the made-up code for a title that had
+          // simply not caught up. Every read here settles first, the made-up code's included, on a one-second
+          // ceiling: 20 reads 50 ms apart (settledTitle's own default is two seconds).
+          const settle = async (written: string, previous: readonly string[]) =>
+            (await settledTitle(read, written, previous, 20)).value
           const controls = ["terminfo-cwd-title-control-A", "terminfo-cwd-title-control-B"]
           const paths = ["/terminfo-cwd-A", "/terminfo-cwd-B"]
           const controlReadings: string[] = []
@@ -9645,7 +9651,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           try {
             for (const control of controls) {
               ctx.write(`\x1b]2;${control}\x07`)
-              controlReadings.push(await read())
+              controlReadings.push(await settle(control, [before, ...controlReadings]))
             }
             if (controlReadings[0] !== controls[0] || controlReadings[1] !== controls[1]) {
               // #33375: the run's own OSC 2 controls are what qualify this title surface. Where an absent title
@@ -9657,13 +9663,13 @@ const extensionDefinitions: ProbeDefinition[] = [
                 : reviewResult("app-title-control", OSC7_TITLE_CONTROL_OPEN, OSC7_TITLE_CONTROL_OPEN, state)
             } else {
               ctx.write("\x1b]2;\x07")
-              state.empty = await read()
+              state.empty = await settle("", controls)
               for (const path of paths) {
                 ctx.write(`\x1b]7;file://localhost${path}\x07`)
-                readings.push(await read())
+                readings.push(await settle(path, [state.empty, ...readings]))
               }
               ctx.write("\x1b]7654;file://localhost/terminfo-cwd-negative\x07")
-              state.negative = await read()
+              state.negative = await settle("/terminfo-cwd-negative", readings)
               const unexpected = readings.some(
                 (value, index) => value !== paths[index] && value !== (index === 0 ? state.empty : readings[index - 1]),
               )
@@ -9685,7 +9691,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           } finally {
             ctx.write("\x1b]7;\x07")
             ctx.write(`\x1b]2;${before}\x07`)
-            state.restored = await read()
+            state.restored = await settle(before, [...controls, state.empty, ...readings, state.negative])
             if (state.restored !== before) {
               // A cleanup failure is recorded on the reading, or on the error already propagating, never in place of
               // either. `result` is undefined here only because the try threw; a plain return added inside that try
