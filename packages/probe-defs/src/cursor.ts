@@ -565,7 +565,12 @@ export const cursorProbes: ProbeDefinition[] = [
           }
           const read = collectorRegionRead(ctx)
           if (!read) return methodUnavailable(`Cursor shape has no owned region reader; ${reply}`)
-          const region = { top: cursorCell.row, left: cursorCell.col, bottom: cursorCell.row, right: cursorCell.col }
+          const region = {
+            top: cursorCell.row,
+            left: Math.max(1, cursorCell.col - 1),
+            bottom: cursorCell.row,
+            right: cursorCell.col,
+          }
           const capture = (label: string, role: "control" | "target" = "control") =>
             read({ role, label, region, pixelGeometry: measured.geometry })
           ctx.write("\x1b[?25h\x1b[2 q")

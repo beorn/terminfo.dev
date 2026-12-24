@@ -68,7 +68,11 @@ test.each([
  * picture the probe asks for. `keys` says whether the run has the keyboard at all, or a key press that throws the way
  * a window without one does on the Mac.
  */
-function window(pictures: Readonly<Record<string, string>>, keys: "readback" | "none" | "throws" = "readback"): TermProbeSource {
+function window(
+  pictures: Readonly<Record<string, string>>,
+  keys: "readback" | "none" | "throws" = "readback",
+  onCapture?: (request: CaptureRequest) => void,
+): TermProbeSource {
   const digest = (content: string) => `sha256:${createHash("sha256").update(content).digest("hex")}`
   let taken = 0
   const which = (label: string) =>
@@ -78,7 +82,9 @@ function window(pictures: Readonly<Record<string, string>>, keys: "readback" | "
     : /bar/i.test(label) ? "bar"
     : /underline/i.test(label) ? "underline"
     : "block"
-  const capture = async ({ role, label }: CaptureRequest): Promise<ObservationFrame> => {
+  const capture = async (request: CaptureRequest): Promise<ObservationFrame> => {
+    onCapture?.(request)
+    const { role, label } = request
     // The bar is photographed twice; a window that did not change shows the same bar both times.
     const picture = pictures[which(label)] ?? (which(label) === "barAgain" ? pictures.bar : undefined)
     if (picture === undefined) throw new Error(`the test named no picture for "${label}"`)
@@ -108,6 +114,16 @@ const review = async (source: TermProbeSource) => {
 }
 /** Four shapes that differ, the made-up style drawn as the block, and a hidden cursor none of them looks like. */
 const distinct = { block: "block", bar: "bar", underline: "underline", madeUp: "block", hidden: "hidden" }
+
+test("the picture covers the cursor's cell and the cell to its left, where Ghostty and cmux draw the bar", async () => {
+  const regions = new Set<string>()
+  await review(
+    window(distinct, "none", (request) => {
+      if (request.cells !== undefined) regions.add(JSON.stringify(request.cells))
+    }),
+  )
+  expect([...regions]).toEqual([JSON.stringify({ top: 2, left: 2, bottom: 2, right: 3 })])
+})
 
 test("a run with no keys says supported when the shapes differ and the made-up style did not change the block", async () => {
   expect(await review(window(distinct, "none"))).toEqual(

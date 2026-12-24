@@ -76,6 +76,18 @@ let namedKeys: [String: CGKeyCode] = [
 /// X keysym names for printable characters that the probes post by name (tmux copy mode sends
 /// bracketleft); each posts its character through the printable route below.
 let namedCharacters: [String: String] = ["bracketleft": "[", "bracketright": "]"]
+
+/// The ANSI virtual keycode each printable character is posted with, so a key that names a letter
+/// reaches an app that reads keycodes as that letter rather than as the A key (#44175: keycode 0
+/// carried every character, and Warp and Alacritty read 97 for Ctrl+I and for its release).
+let characterKeyCodes: [Character: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+    "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+    "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
+    "m": 46, ".": 47, "`": 50,
+]
 // CGEventPostToPid queues the event on the helper's own connection; exiting at once drops it (#30723).
 // Measured on codimac 2026-12-12, reader on the tab's own tty with the helper proofs green: a bare post
 // delivered 0 of 8, the same helper with only this settle delivered 2 of 2, and the hosted observe path
@@ -119,8 +131,10 @@ func keysym(_ text: String) -> Keysym {
         fail("unknown keysym \(text): expected one printable character, a named key, or ctrl+/shift+ modifiers")
     }
     // A printable character carries its own unicode payload, so the posting does not depend on the
-    // runner's keyboard layout.
-    return Keysym(keyCode: 0, flags: flags, unicode: Array(String(scalar).utf16))
+    // runner's keyboard layout, and its own keycode, so the keycode route carries the character too.
+    let lowered = String(scalar).lowercased()
+    let keyCode = lowered.count == 1 ? (characterKeyCodes[Character(lowered)] ?? 0) : 0
+    return Keysym(keyCode: keyCode, flags: flags, unicode: Array(String(scalar).utf16))
 }
 
 func currentPointer() -> CGPoint {
@@ -278,19 +292,21 @@ final class PassiveKeyTap {
 /// Independent receiving evidence in the helper's own temporary window, never the terminal's TTY.
 @MainActor final class InputControlView: NSView {
     let token: Int64
+    let code: CGKeyCode
     var down = false
     var up = false
-    init(token: Int64) {
+    init(token: Int64, code: CGKeyCode) {
         self.token = token
+        self.code = code
         super.init(frame: NSRect(x: 0, y: 0, width: 160, height: 80))
     }
     required init?(coder: NSCoder) { fatalError("InputControlView is created programmatically") }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with event: NSEvent) {
-        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == 0 { down = true }
+        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == code { down = true }
     }
     override func keyUp(with event: NSEvent) {
-        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == 0 { up = true }
+        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == token && event.keyCode == code { up = true }
     }
 }
 
@@ -314,7 +330,7 @@ func receiverControl(returnTo pid: pid_t) -> [String: Any] {
     application.finishLaunching()
     let controlKey = keysym("z")
     let observer = PassiveKeyTap(pid: getpid(), code: controlKey.keyCode)
-    let view = InputControlView(token: observer.token)
+    let view = InputControlView(token: observer.token, code: controlKey.keyCode)
     let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.title = "terminfo input control"

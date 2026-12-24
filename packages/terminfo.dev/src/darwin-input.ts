@@ -302,8 +302,8 @@ export const DARWIN_INPUT_SELF_TEST_KEYSYM = "z"
 
 /**
  * The second route, for the diagnostic run: a virtual keycode with NO unicode payload. The plain
- * keysym sends virtual keycode 0 WITH a unicode payload, so a null first probe and an echoing second
- * one name the defect as the unicode payload rather than delivery.
+ * keysym sends the character's own keycode WITH a unicode payload, so a null first probe and an
+ * echoing second one name the defect as the unicode payload rather than delivery.
  *
  * It posts a DIFFERENT key on purpose. The reader arms before each injection and a late echo of the
  * first probe can arrive inside the second probe's window; with the same key that echo would be read
@@ -698,7 +698,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       : `the virtual-keycode route ("${DARWIN_INPUT_SELF_TEST_KEYCODE_KEYSYM}", which echoed ${echoOf(keycodeEcho)}) also delivered nothing`
     throw new Error(
       `input not delivered to ${options.appName}: the CGEvent helper posted keysym ` +
-        `"${DARWIN_INPUT_SELF_TEST_KEYSYM}" (virtual keycode 0 with a unicode payload) to pid ${options.appPid} ` +
+        `"${DARWIN_INPUT_SELF_TEST_KEYSYM}" (virtual keycode 6 with a unicode payload) to pid ${options.appPid} ` +
         `and the app's TTY echoed ${echoOf(unicodeEcho)}; ${keycodeRoute}; ` +
         `refusing to measure input rows through it${access}${observation()}`,
     )
