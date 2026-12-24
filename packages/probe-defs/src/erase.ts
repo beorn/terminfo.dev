@@ -1,6 +1,5 @@
 import { HELD_VIEWPORT_WALL_MS, heldEraseScrollback, heldViewportReader } from "./held-viewport-rows.ts"
 import type {
-  ObservationFrame,
   ObservationReason,
   ProbeDefinition,
   ProbeCallbackResult,
@@ -336,22 +335,6 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
   },
 ]
 
-const SCROLLBACK_ED3_EXPECTED =
-  "ED3 removes captured history: wheel-up after ED3 no longer shows the pre-ED3 history frame"
-
-/** Why two frames disagree, in the terms the next run needs to tell the causes apart. Both frames
- * carrying equal digests would have read as the same frame, so only two causes reach here. */
-function frameDivergence(settled: ObservationFrame, bottom: ObservationFrame): string {
-  if (
-    (settled.regionDigest !== undefined && bottom.regionDigest !== undefined) ||
-    (settled.pixelsDigest !== undefined && bottom.pixelsDigest !== undefined)
-  ) {
-    return "the captured pixels differ"
-  }
-  return "the frame refs differ and no pixel digest was carried"
-}
-
-
 /**
  * A multiplexer's history line count through its owned reader, or why it could not be read, named loudly
  * (never a silent notTested). Because `tmux display-message` and `screen -X hardcopy -h` inspect the
@@ -446,6 +429,11 @@ async function scrollbackEraseHistory(
     note,
     observation: { outcome: "inconclusive", reason, assertionType: "buffer_state", note },
   })
+  // The page is cleared before the buffer is emptied, never after: Screen moves a cleared page into its own
+  // history, so a reset followed by CSI 2 J puts a whole page back above the seed and the count below is read
+  // beside it, not about it (@dev/25 on Screen 5.0.3: reset, clear, seed reads 55 where clear, reset, seed
+  // reads 31 on a 24-line page). The same order the scrollback test uses (scrollback.ts:715-717).
+  ctx.write("\x1b[2J\x1b[H")
   // A terminal that keeps a fixed buffer (Screen) cannot show what this run put there until that buffer is
   // emptied, so the reset is fenced like every other read and the seed starts from a known empty one.
   if (ctx.resetScrollback !== undefined) {
@@ -461,7 +449,6 @@ async function scrollbackEraseHistory(
   // The criterion's own shape: write the lines, then ED3, then read the count. The seed goes in as
   // visible rows plus the 30 the criterion asks for, so a screen that keeps everything still leaves
   // the history above zero and the before-read can tell "no history" from "not enough lines".
-  ctx.write("\x1b[2J\x1b[H")
   ctx.write(`${"E".repeat(Math.min(ctx.cols, 40))}\r\n`.repeat(seeded))
   const before = await historyLinesFenced(ctx, "owned terminal history", read, "seed")
   if (before.status === "refused") return invalid(before.reason, before.note)

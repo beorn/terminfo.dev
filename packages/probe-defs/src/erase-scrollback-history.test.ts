@@ -18,10 +18,20 @@ const ROWS = 24
  * input is present unless the test says the clicks refuse, and every click and picture is counted, because this row
  * must send no click and take no picture at all.
  */
-function terminal(readings: readonly number[], options: { readonly clicksRefuse?: boolean; readonly reset?: boolean; readonly resetFails?: boolean; readonly cursorSilent?: boolean } = {}) {
+function terminal(
+  readings: readonly number[],
+  options: { readonly clicksRefuse?: boolean; readonly reset?: boolean; readonly resetFails?: boolean; readonly cursorSilent?: boolean; readonly screen?: number } = {},
+) {
   const digest = (content: string) => `sha256:${createHash("sha256").update(content).digest("hex")}`
   const written: string[] = [], clicks: number[] = [], captures: string[] = []
   let taken = 0
+  // Screen 5.0.3 keeps a fixed buffer and moves a cleared page into its history, and a reset terminal counts one
+  // line beside what is written past the screen (measured by @dev/25 at :55). So the count a Screen session answers
+  // is a function of the bytes this run writes and of the one order it resets in, not a number the test hands over.
+  let history = options.screen ?? 0
+  let resetSince = false
+  const screenModel = options.screen !== undefined
+  const lineCount = (bytes: string) => bytes.split("\r\n").length - 1
   const next = () => {
     const count = readings[taken]
     if (count === undefined) throw new Error("the run asked for more history readings than the test gave")
@@ -33,14 +43,28 @@ function terminal(readings: readonly number[], options: { readonly clicksRefuse?
     cols: 80,
     mux: "tmux",
     now: () => Date.now(),
-    write: (bytes: string) => { written.push(bytes) },
+    write: (bytes: string) => {
+      written.push(bytes)
+      if (!screenModel) return
+      if (bytes.includes("\x1b[3J")) history = 0
+      if (bytes.includes("\x1b[2J")) history += ROWS
+      const lines = lineCount(bytes)
+      if (lines > 0) {
+        history += Math.max(0, lines - ROWS) + (resetSince ? 1 : 0)
+        resetSince = false
+      }
+    },
     getScrollback: async () => {
-      const lines = next()
+      const lines = screenModel ? history : next()
       return { totalLines: ROWS + lines, screenLines: ROWS }
     },
     ...(options.reset === true && {
       resetScrollback: async () => {
         if (options.resetFails === true) throw new Error("screen 0 exited 2")
+        if (screenModel) {
+          history = 0
+          resetSince = true
+        }
         return { status: "reset", capacity: 100 }
       },
     }),
@@ -112,6 +136,18 @@ test("Screen is reset first, and then 31, 31 is unsupported", async () => {
   expect(clicks).toEqual([])
 })
 
+test("Screen's own buffer: clearing the page before the reset leaves the seed's 31, not the page's 55", async () => {
+  const { source, clicks } = terminal([], { reset: true, screen: 0 })
+  const result = await run(source)
+  expect(
+    result.pass,
+    "with the reset first the model reads 55 here and the run stops at 'the history reset left no known buffer'",
+  ).toBe(true)
+  expect(result.observation?.outcome).toBe("supported")
+  expect(result.observation?.note).toContain("31 -> 0")
+  expect(clicks).toEqual([])
+})
+
 test("after a reset, a buffer that reads 1000, 1000 is no result: the reset never happened", async () => {
   const { source } = terminal([1000, 1000], { reset: true })
   const result = await run(source)
@@ -135,10 +171,12 @@ test("a reset that fails is named, never graded", async () => {
   expect(result.observation?.note).toContain("the history reset failed: screen 0 exited 2")
 })
 
-test("a silent cursor stops a reset run before it writes, with the fence named", async () => {
+test("a silent cursor stops a reset run before it seeds, with the fence named", async () => {
   const { source, written } = terminal([31, 31], { reset: true, cursorSilent: true })
   const result = await run(source)
   expect(result.pass).toBe(false)
   expect(result.observation?.note).toContain("no cursor-position reply to fence the history reset")
-  expect(written).toEqual([])
+  expect(written, "the page clear is the one byte before the fence; not a seed line, and no count was read").toEqual([
+    "\x1b[2J\x1b[H",
+  ])
 })
