@@ -1,6 +1,7 @@
 import {
   HELD_VIEWPORT_WALL_MS,
   heldAccumulate,
+  heldAltScreen,
   heldTotalLines,
   heldViewportReader,
   heldViewportHoldOutput,
@@ -250,6 +251,12 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
  * rather than Supported (@cpo/term 555a0116).
  */
 const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+  // A route with pictures and no line count reads the same claim by scrolling back (#44175 8): the held reader
+  // decides it, and its absence on such a route is the row's own no-result rather than the count's.
+  const heldReader = heldViewportReader(ctx)
+  if (heldReader) return heldAltScreen(ctx, heldReader)
+  const heldTodo = heldViewportReadTodo(ctx)
+  if (heldTodo) return heldTodo
   const rows = ctx.rows
   const cols = ctx.cols
   if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols) || rows < 5 || cols < ALT_SCREEN_MIN_COLS) {
@@ -1071,6 +1078,8 @@ export const scrollbackProbes: ProbeDefinition[] = [
   {
     ...probe("scrollback.alt-screen", altScreenSeparateScrollbackLib, altScreenSeparateScrollbackTerm, "screenshot"),
     termNeedsGeometry: true,
+    // The held arm takes about 21 pictures at 0.92 s each; the 30 s default is too short for it (#44175 8).
+    wallMs: HELD_VIEWPORT_WALL_MS,
     // The counts decide the row, but "the primary row came back" is the measured characters of that row in both
     // arms, so the row keeps the character claim its grid readback carried (#45532 case 3).
     textClaim: "characters",

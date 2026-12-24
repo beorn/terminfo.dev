@@ -1349,7 +1349,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer",
     "tags": ["xterm-extensions"],
     "body": "Tests whether the alternate screen buffer maintains its own separate scrollback, independent from the main screen's scrollback. Full-screen applications often manage their own scrolling. Screen switching and cursor positions alone cannot establish whether either screen retains scrollback.",
-    "probe": "We count the main screen’s history, enter the alternate screen with <code>CSI ? 1049 h</code>, write extra lines and return with <code>CSI ? 1049 l</code>. We then add one line to the main screen to check that the history could still grow. Supported means that the history count stays the same across the switch and the main screen text comes back. The result is Unsupported if the history grows by exactly the number of lines that scrolled off the alternate screen, or if the library declares it keeps no history. Other changes or an unreadable count give no result.",
+    "probe": "We put some lines into the main screen’s history, enter the alternate screen with <code>CSI ? 1049 h</code>, write more lines than fit and return with <code>CSI ? 1049 l</code>. Then we check the history: by its line count, or by scrolling back and comparing pictures. Supported means that the history holds only the main screen’s lines and the main screen text comes back. The result is Unsupported if the lines that scrolled off the alternate screen are in the history, or if the library declares it keeps no history. Anything else, or a history we can’t read, gives no result.",
     "baseline": "core",
     "sequence": "ESC [ ? 1049 h/l"
   },

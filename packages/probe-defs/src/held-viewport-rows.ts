@@ -159,6 +159,10 @@ interface Bracket {
 
 type Qualified = { readonly candidate: HeldViewportCandidate; readonly reference: HeldViewportFrame }
 
+/** Two pictures of the same place: the same measured region, with the same digest of its characters. */
+const sameView = (a: HeldViewportFrame, b: HeldViewportFrame) =>
+  a.regionDigest === b.regionDigest && JSON.stringify(a.regionRectangle) === JSON.stringify(b.regionRectangle)
+
 /** The heldViewportReadTodo branch's replacement: the reader, when this source installed one. */
 export function heldViewportReader(ctx: TermProbeSource): Reader | undefined {
   const read = ctx.readHeldViewport
@@ -359,6 +363,107 @@ export function heldAccumulate(ctx: TermProbeSource, reader: Reader): Promise<Pr
   })
 }
 
+/** Main-screen lines in history before 1049. */
+const ALT_MAIN = 6
+/** Lines of the second screen pushed off it; ALT_MAIN + ALT_OVER stays below HELD_ROWS_MIN, so no screen holds them. */
+const ALT_OVER = 3
+
+/**
+ * scrollback.alt-screen where only pictures can read the history (#44175 8). Six main-screen lines sit in history,
+ * then the second screen is given ALT_OVER lines more than it holds, so ALT_OVER of its lines leave it. The second
+ * screen is photographed twice — as written, and with its last lines redrawn in place — and the two must agree,
+ * which is what shows those lines left rather than never arriving. After 1049 l the history is read as it is
+ * elsewhere: a shift of ALT_MAIN means it kept only the main screen's lines, a shift of ALT_MAIN + ALT_OVER means
+ * it also holds the second screen's. Nothing here asks about mode 1049, which WezTerm answers "unknown" and
+ * switches anyway.
+ */
+export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
+  const label = "scrollback.alt-screen"
+  const expected = "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's"
+  return heldRow(ctx, reader, label, async (fixture, bracket) => {
+    fixture.prepare()
+    for (let index = 0; index < ALT_MAIN; index++) fixture.displace("g")
+    const settled = await ctx.queryCursorPosition()
+    const main = await reader.reference(`${label}: main screen before 1049`)
+    // The second screen's own lines, written straight to the pane: lines this row keeps out of the fixture's model,
+    // so the model still describes the primary's history until a shift says otherwise.
+    const alt = Array.from({ length: ctx.rows + ALT_OVER }, (_, index) => `alt${String(index).padStart(3, "0")}`)
+    let scrolled: unknown = null
+    let written: Awaited<ReturnType<ReadViewportReference>> | undefined
+    let redrawn: Awaited<ReturnType<ReadViewportReference>> | undefined
+    try {
+      ctx.write(`\x1b[?1049h\x1b[H${alt.join("\r\n")}`)
+      scrolled = await ctx.queryCursorPosition()
+      if (scrolled) written = await reader.reference(`${label}: second screen after its lines`)
+      // Redrawn at fixed places, without scrolling: equal pictures mean the screen already held these last lines.
+      alt.slice(-ctx.rows).forEach((text, row) => ctx.write(`\x1b[${row + 1};1H\x1b[2K${text}`))
+      if (scrolled) redrawn = await reader.reference(`${label}: second screen, its last lines redrawn`)
+    } finally {
+      ctx.write("\x1b[?1049l")
+    }
+    const left = await ctx.queryCursorPosition()
+    const top = await bracket("after 1049, top", "top")
+    const page = await bracket("after 1049, pageUp", "pageUp")
+    return async (qualify) => {
+      const state = { route: reader.route, top: top.reading, page: page.reading }
+      if (!settled || !scrolled || !left) return todo("no cursor-position reply around the three 1049 crossings", state)
+      if (written?.status !== "reference") return todo(`second screen: ${written?.reason ?? "not read"}`, state)
+      if (redrawn?.status !== "reference") return todo(`second screen redrawn: ${redrawn?.reason ?? "not read"}`, state)
+      if (!sameView(written.frame, redrawn.frame)) {
+        return todo("the second screen does not hold its own last lines, so nothing proves that lines left it", state)
+      }
+      const extra = [main, written, redrawn].flatMap((read) =>
+        read.status === "reference" ? [read.frame.recorded] : [],
+      )
+      if (top.reading.status !== "candidate") {
+        return todo(`after 1049, top: ${top.reading.reason} (${top.reading.detail})`, state)
+      }
+      const { candidate } = top.reading
+      if (candidate.shift === ALT_MAIN) {
+        const kept = await endpoint(reader, top, page, qualify)
+        if (typeof kept === "string") return todo(kept, state)
+        return decidedFrames(
+          "supported",
+          `the history holds only the main screen's ${ALT_MAIN} lines, and the main screen came back`,
+          expected,
+          [
+            ...kept.evidence.flatMap(({ candidate: seen, reference }) =>
+              [seen.b0, ...seen.held, seen.b1, reference].map((frame) => frame.recorded),
+            ),
+            ...extra,
+          ],
+          kept.evidence.at(-1)?.candidate.held[0]?.recorded,
+          { ...state, shift: kept.s },
+        )
+      }
+      if (candidate.shift === ALT_MAIN + ALT_OVER) {
+        // The shift describes a history that also holds the second screen's lines: put them where it says they went,
+        // then the ordinary qualification paints that view and compares the held crop against it.
+        fixture.lines.splice(ALT_MAIN, 0, ...alt.slice(0, ALT_OVER))
+        const merged = await qualify({ ...top, length: fixture.lines.length })
+        if (typeof merged === "string") return todo(merged, state)
+        return decidedFrames(
+          "unsupported",
+          `the history holds the ${ALT_OVER} lines that left the second screen`,
+          expected,
+          [
+            ...[merged.candidate.b0, ...merged.candidate.held, merged.candidate.b1, merged.reference].map(
+              (frame) => frame.recorded,
+            ),
+            ...extra,
+          ],
+          merged.candidate.held[0]?.recorded,
+          { ...state, shift: merged.candidate.shift },
+        )
+      }
+      return todo(
+        `after 1049 the view moved ${candidate.shift} lines up: neither the ${ALT_MAIN} a separate history gives nor the ${ALT_MAIN + ALT_OVER} a shared one`,
+        state,
+      )
+    }
+  })
+}
+
 /** The qualified Linux output row reuses the same held reader and observed-model qualification. */
 export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   if (reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE && reader.route !== XTERM_411_VIEWPORT_ROUTE) {
@@ -385,8 +490,6 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
     const finish = (result: ProbeCallbackResult) => () => Promise.resolve(result)
     const missing = (reason: string) => finish(todo(reason, { route: reader.route, phases }))
     const remember = (...observed: HeldViewportFrame[]) => frames.push(...observed.map((frame) => frame.recorded))
-    const sameView = (a: HeldViewportFrame, b: HeldViewportFrame) =>
-      a.regionDigest === b.regionDigest && JSON.stringify(a.regionRectangle) === JSON.stringify(b.regionRectangle)
     const expected = "ordinary and synchronized output preserve the held view; snapping or following output does not"
     let failed = false
     let primary: unknown
