@@ -5149,7 +5149,7 @@ const defaultClipboardCases: Array<{
     attachedMux: "tmux",
     eligible: false,
     expectedStatus: "probe-todo",
-    expectRefusalNames: ["sits over xterm", "reviewed only for Kitty"],
+    expectRefusalNames: ["tmux ran inside a terminal", "pasting wasn't tested"],
   },
   {
     name: "tmux inside xterm gets no paste route for modes.bracketed-paste",

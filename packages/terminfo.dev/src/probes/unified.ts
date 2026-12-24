@@ -1427,8 +1427,8 @@ async function runProbeBatchInRun(
       isVerifiedLinuxMux && PASTE_PROBE_IDS.has(probe.id) && options.subject?.outerTerminal !== "kitty"
     if (muxPasteOutsideKitty) {
       probeSource.clipboardFixtureRefusal =
-        `this run's ${options.subject?.id ?? "mux"} sits over ${options.subject?.outerTerminal ?? "an unrecorded outer terminal"}, ` +
-        "and a mux's paste key is reviewed only for Kitty, so this row is not tested rather than invalid"
+        `This ${options.subject?.id ?? "mux"} ran inside a terminal whose paste key this test doesn't know, ` +
+        "so pasting wasn't tested"
     } else if (
       clipboard &&
       verify &&
