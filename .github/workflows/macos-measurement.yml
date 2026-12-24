@@ -167,14 +167,15 @@ jobs:
           cp packages/terminfo.dev/dist/terminfo.bundle.receipt.json "$OUT/collector-build.json"
           cp packages/terminfo.dev/dist/terminfo.bundle.mjs "$OUT/collector-bundle.mjs"
 
-      # #30723 (@cto, ruled 2026-12-24): there is no build step here any more. The collector compiles the key helper
-      # from the staged source inside the run's own capture directory and, on a GitHub-hosted runner only, writes its
-      # one kTCCServiceAccessibility row for the binary it has just signed and verified
-      # (packages/terminfo.dev/src/darwin-input.ts, grantHostedAccessibility). The row names a cdhash that only exists
-      # after the build, so no step ahead of the collector could write it; and naming a preset helper to the collector
-      # is refused on purpose, because a preset binary would skip the helper's pid and key-window proof. Nothing is
-      # exported to it either, which is what keeps Warp, Alacritty and WezTerm on their own key routes. An owned Mac
-      # sets neither RUNNER_ENVIRONMENT nor GITHUB_ACTIONS, so it writes no row at all.
+      # #30723 (@cto 2cbd8483, shape A, ruled 2026-12-24): there is no build step here any more. The collector
+      # compiles the key helper from the staged source inside the run's own capture directory and, on a GitHub-hosted
+      # runner only, writes one kTCCServiceAccessibility row that names THE APP BEING MEASURED
+      # (packages/terminfo.dev/src/darwin-input.ts, grantHostedAppAccessibility). It names the app because macOS
+      # grants Accessibility to the process responsible for a post: the runner when this job starts the app itself,
+      # the app when it hands it to LaunchServices through `open` -- which is why the four `open`-started apps read
+      # accessibility=false in run 51642466542 although a row naming the helper was written and read back. Nothing is
+      # written when the helper already reads true, and a row that does not make it true is a refusal, never a result.
+      # An owned Mac sets neither RUNNER_ENVIRONMENT nor GITHUB_ACTIONS, so it writes no row at all.
 
       - name: Install this job's terminal
         env:

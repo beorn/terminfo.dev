@@ -436,6 +436,11 @@ export interface OwnedTerminal {
   readonly consoleWindow?: string
   /** Canonical identity from the hosted receipt's executable mapping, shared by both platforms. */
   readonly hostedAppId?: HostedDarwinAppId | HostedWindowsAppId
+  /**
+   * The executable the hosted receipt launched, when this arm is a hosted Darwin one (#30723). The Accessibility
+   * row a hosted run writes names the app, so the collector needs the app's own frame, not only its pid.
+   */
+  readonly appExecutablePath?: string
   /** Observer-only switches this arm turned on (#37780, @cto e81def55); outside subject identity. */
   readonly observers?: readonly string[]
   /** The hosted app's declared self-repainting chrome strip, for capture calibration (33056). Absent: whole window. */
@@ -2690,6 +2695,7 @@ export async function createOwnedTerminal(options: {
       ...(expectedWindowId !== undefined && { expectedWindowId }),
       ...(binding.platform === "darwin" && { captureWindowSelection: hostedApp?.captureWindowSelection ?? "unique" }),
       ...(hostedAppId && { hostedAppId }),
+      ...(hostedAppExecutablePath !== undefined && { appExecutablePath: hostedAppExecutablePath }),
       ...(hostedWindowsApp?.id === "conhost" &&
         binding.platform === "windows" && { consoleWindow: binding.consoleIdentity }),
       ...(hostedApp?.captureChromeBand && { captureChromeBand: hostedApp.captureChromeBand }),
