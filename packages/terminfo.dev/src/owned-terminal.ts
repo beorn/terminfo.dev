@@ -432,6 +432,8 @@ export interface OwnedTerminal {
   readonly expectedWindowId?: number
   /** Legacy hosted arms retain their census policy; new PID-only routes require a unique window. */
   readonly captureWindowSelection?: "largest" | "unique"
+  /** Classic conhost only: the handle of the console window this run is bound to. */
+  readonly consoleWindow?: string
   /** Canonical identity from the hosted receipt's executable mapping, shared by both platforms. */
   readonly hostedAppId?: HostedDarwinAppId | HostedWindowsAppId
   /** Observer-only switches this arm turned on (#37780, @cto e81def55); outside subject identity. */
@@ -2688,6 +2690,8 @@ export async function createOwnedTerminal(options: {
       ...(expectedWindowId !== undefined && { expectedWindowId }),
       ...(binding.platform === "darwin" && { captureWindowSelection: hostedApp?.captureWindowSelection ?? "unique" }),
       ...(hostedAppId && { hostedAppId }),
+      ...(hostedWindowsApp?.id === "conhost" &&
+        binding.platform === "windows" && { consoleWindow: binding.consoleIdentity }),
       ...(hostedApp?.captureChromeBand && { captureChromeBand: hostedApp.captureChromeBand }),
       ...(hostedApp?.launchSettle && { launchSettle: hostedApp.launchSettle }),
       ...(hostedApp?.scrollbackUnavailable && { scrollbackUnavailable: hostedApp.scrollbackUnavailable }),
