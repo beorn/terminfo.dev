@@ -59,7 +59,11 @@ function paintedTerminal(took: boolean | "other-colour") {
   }
 }
 
-function source(model: ReturnType<typeof paintedTerminal>, kind: "pixels" | "text-cells"): TermProbeSource {
+function source(
+  model: ReturnType<typeof paintedTerminal>,
+  kind: "pixels" | "text-cells",
+  colourReply: () => string = () => `\x1b]10;${START}\x07`,
+): TermProbeSource {
   const isWitness = (request: CaptureRequest) =>
     request.cells !== undefined &&
     request.cells.top === request.cells.bottom &&
@@ -95,9 +99,8 @@ function source(model: ReturnType<typeof paintedTerminal>, kind: "pixels" | "tex
         return { match: ["6;20;8", "20", "8"], reason: "reply", raw: sequence, rawBase64: "" }
       if (sequence === "\x1b[14t")
         return { match: ["4;480;640", "480", "640"], reason: "reply", raw: sequence, rawBase64: "" }
-      void pattern
-      const raw = `\x1b]10;${START}\x07`
-      return { match: reply.exec(raw), reason: "reply", raw, rawBase64: btoa(raw) }
+      const raw = colourReply()
+      return { match: (pattern ?? reply).exec(raw), reason: "reply", raw, rawBase64: btoa(raw) }
     },
     captureKind: kind,
     ...(kind === "text-cells" ? { cells: capture } : { capture }),
@@ -169,4 +172,76 @@ test("a third colour after OSC 110 gives no result in a query-only library", asy
   const result = await probe.lib({ ...inertLibProbeSource(), feed: write, feedCapture: respond })
   expect(result.observation?.outcome).not.toBe("unsupported")
   expect(result.tests ?? []).toContainEqual(expect.objectContaining({ status: "probe-todo" }))
+})
+
+const PALETTE_ROW = "extensions.osc104-reset-palette"
+const BACKGROUND_AT_START = "rgb:00/00/00"
+const REFERENCE = "rgb:12/34/56"
+
+/**
+ * The Windows console shape (@cpo/term 2026-12-24): palette entry 0 IS the window background, and its OSC 104 is
+ * not implemented, so a set on entry 0 repaints the whole window and nothing puts it back. Every other entry is
+ * just an entry. The console layer also answers the OSC 4 query itself, with the colour entry 0 still had.
+ */
+function conhostTerminal() {
+  const palette = new Map<number, string>([[0, BACKGROUND_AT_START]])
+  let paintedWith = "default"
+  const writes: string[] = []
+  const requests: CaptureRequest[] = []
+  const setEntries: number[] = []
+  let paints = 0
+  // The reference sample is the ink SGR colour 12 shows: a palette entry set to that same rgb reads as it.
+  const inkOf = (entry: number) => {
+    const colour = palette.get(entry)
+    if (colour === REFERENCE || (colour === undefined && entry === 12)) return "12"
+    return colour ?? `entry-${entry}`
+  }
+  let ink = "default"
+  const token =
+    /\x1b\]4;(\d+);(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})\x07|\x1b\]104(?:;\d+)?\x07|\x1b\[38;5;(\d+)m|\x1b\[0m|XX/g
+  const write = (text: string) => {
+    writes.push(text)
+    for (const piece of text.matchAll(token)) {
+      const [whole, entry, colour, painted] = piece
+      if (entry !== undefined && colour !== undefined) {
+        setEntries.push(Number(entry))
+        palette.set(Number(entry), colour)
+      } else if (whole.startsWith("\x1b]104")) {
+        // Not implemented here: the reset writes nothing, which is why entry 0's paint would stay.
+      } else if (painted !== undefined) ink = inkOf(Number(painted))
+      else if (whole === "\x1b[0m") ink = "default"
+      // The cell keeps the ink in force when XX lands, not the ink a later reset leaves behind.
+      else paintedWith = ink
+    }
+    // The witness advances on every paint, the one-cell sentinel digit included.
+    if (text.includes("XX")) paints += 1
+    if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text)) paints += 1
+  }
+  return {
+    writes,
+    requests,
+    write,
+    setEntries,
+    // The window background entry 0 holds now: the leak a conhost run carries into its later probes.
+    background: () => palette.get(0),
+    witness: () => digest(`witness:${paints}`),
+    region: () => digest(`region:${paintedWith}/bg:${palette.get(0)}`),
+  }
+}
+
+test("#44175: on a console whose entry 0 is the window background and whose OSC 104 does nothing, the row leaves no colour behind", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === PALETTE_ROW)?.term
+  if (!read) throw new Error(`${PALETTE_ROW} has no term arm`)
+  const model = conhostTerminal()
+  // The console layer answers the query itself and never moves: the unchanged queried colour is the conhost shape.
+  const result = await read(source(model, "pixels", () => `\x1b]4;0;${BACKGROUND_AT_START}\x07`))
+  // The set is still proved by painted cells, so the row is to do rather than Untestable.
+  expect(result.notTested).toEqual({
+    reason: "no-semantic-observable",
+    noObservable: expect.stringContaining("Open: OSC 4 colour setup was not proved absent"),
+  })
+  // And the run ends with the window background it started with: the sample never touched entry 0.
+  expect(model.background()).toBe(BACKGROUND_AT_START)
+  // The sample was entry 240 throughout, and the row's own exchange put entry 0 back after its ignored reset.
+  expect(model.setEntries).toContain(240)
 })

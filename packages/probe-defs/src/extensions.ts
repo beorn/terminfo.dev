@@ -1901,6 +1901,13 @@ function probeForeground(before: string): string {
   return sameRgbText(before, "rgb:aa/bb/cc") ? "rgb:12/34/56" : "rgb:aa/bb/cc"
 }
 
+/**
+ * #44175 (conhost, @cpo/term): palette entry 0 is the console's own window background, and its OSC 104 does not put
+ * a background back, so a set on 0 repaints every later frame of the run. The capture fixture seeds an entry no
+ * program uses and resets that same entry, so the painted sample still proves the set without touching entry 0.
+ */
+const PALETTE_SAMPLE_INDEX = 240
+
 /** Original App colour rows: query silence is only the prerequisite, never the no-setup proof. */
 async function colorSetupAppCapture(
   ctx: TermProbeSource,
@@ -1911,8 +1918,9 @@ async function colorSetupAppCapture(
   fallback: ProbeCallbackResult,
 ): Promise<ProbeCallbackResult> {
   if (!ctx.capture || ctx.captureKind === "text-cells") return fallback
-  const index = setCode === 4 ? "0;" : ""
-  const paint = `\x1b[0m\x1b[3;2H${setCode === 4 ? "\x1b[38;5;0m" : ""}XX\x1b[0m`
+  const palette = setCode === 4
+  const index = palette ? `${PALETTE_SAMPLE_INDEX};` : ""
+  const paint = `\x1b[0m\x1b[3;2H${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
   const expected = "\x1b[0m\x1b[3;2H\x1b[38;5;12mXX\x1b[0m"
   const spec = {
     region: { top: 3, left: 2, bottom: 3, right: 3 },
@@ -1920,7 +1928,8 @@ async function colorSetupAppCapture(
     cursorRow: 2,
     seed: paint,
     expected,
-    cleanup: reset,
+    // The row's own reset names entry 0; this fixture resets the entry it seeded, and no other.
+    cleanup: palette ? `\x1b]${resetCode};${PALETTE_SAMPLE_INDEX}\x07` : reset,
     timeoutMs: 5000,
   }
   // The same independent SGR contrast must distinguish both the unknown control and the setter.
@@ -2728,6 +2737,10 @@ async function colorResetAppProbe(
     // reset and reads Untestable, and every arm without that proof stays To do.
     const notChanged = colourNotChangedFirstResult(response)
     if ((spec.setCode === 4 || spec.setCode === 10) && ctx.capture && ctx.captureKind !== "text-cells") {
+      // #44175 (conhost, @cpo/term): a console that answers this query from its own table cannot see that the set
+      // landed, so its ignored reset leaves palette entry 0 — the console's window background — showing the
+      // exchange colour for the rest of the run. Entry 0 goes back before the painted sample decides.
+      if (spec.setCode === 4) await putBackAndProve()
       return colorSetupAppCapture(
         ctx,
         `extensions.osc${spec.resetCode}`,
