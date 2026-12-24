@@ -1,15 +1,16 @@
 /**
  * @failure A ruling-withdrawn grade stays published, a reopen follows a run id instead of its cell, a stale or
  *   unmatched row silently does nothing, or the page shows a bare probe-todo with no reason. Dec 24: the row for
- *   Zellij's cell size was deleted when 0.46.1 was measured, and 0.46.0 published its withdrawn answer again.
+ *   Zellij's cell size was deleted when 0.46.1 was measured, and 0.46.0 published its withdrawn answer again. The
+ *   refusal asked for that deletion, and asked again for the first run of a suite whose file is not written yet (#48382).
  * @level l2
  * @consumer projectResults and publicResults, the one selection every site page, census and script reads (33164).
  * @testonly none
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { parseRun } from "@terminfo/run-parser"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
 import { initializeRunDraft } from "@terminfo/probe-defs"
@@ -19,8 +20,16 @@ import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import { cellEntryHashes, suiteEntryHashes } from "../docs/data/legacy-entry-hashes.ts"
 import { CONTENT_DIR, readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { placementDowngrades } from "../packages/admin/placement-checks.ts"
 import { readSuiteManifestFile } from "../packages/admin/suite-manifest.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
+
+/** The suite this checkout would derive, set by the one test that places a stored run as that suite's first. */
+const derived = vi.hoisted(() => ({ manifest: undefined as unknown }))
+vi.mock("../packages/admin/versions.ts", async (original) => {
+  const real = await original<typeof import("../packages/admin/versions.ts")>()
+  return { ...real, derivedSuiteManifest: async () => derived.manifest ?? (await real.derivedSuiteManifest()) }
+})
 
 const VERSION = "extensions.osc702-version"
 const BLINK = "sgr.blink"
@@ -218,6 +227,10 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
       return parseRun(path, stored, catalog, new Map([[probeHash, manifest]]))
     },
   )
+  const files = new Map([
+    [OLD_RUNS[0]!, `zellij-0.46.0-linux-${OLD_RUNS[0]}.json`],
+    [OLD_RUNS[1]!, `zellij-0.46.0-linux-${OLD_RUNS[1]}.json`],
+  ])
   const byId = (id: string) => placed.find((stored) => stored.runId === id)!
   const hashes = cellEntryHashes(suiteEntryHashes(CONTENT_DIR), new Map())
   const row = (): ReopenedCell => ({
@@ -253,6 +266,35 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
       expect(() =>
         grades(placed, [row()], (suite, run) => (suite === suiteId ? undefined : hashes(suite, run))),
       ).toThrow(fence)
+    }
+  })
+
+  it("names the withdrawn answers a deletion would publish again, instead of asking for it (#48382)", () => {
+    const old = hashes(byId(OLD_RUNS[1]!).suiteId, "")!
+    const refusal = /do not just delete the row: that publishes 1 withdrawn answer\(s\) again: 0\.46\.0 \(run (\w+)\)$/
+    expect(() => grades(placed, [row()], () => old)).toThrow(refusal)
+    expect(() => grades([byId(NEW_RUN)], [{ ...row(), witnesses: [] }], () => old)).toThrow(/so delete the row$/)
+  })
+
+  it("lets the first run of a suite be placed before that suite's file exists (#48382)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "first-of-suite-"))
+    for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(dir, name))
+    for (const name of ["raw-replies", "artifacts"]) symlinkSync(join(CONTENT_DIR, name), join(dir, name))
+    for (const name of ["features.json", "terminals.json"]) copyFileSync(join(CONTENT_DIR, name), join(dir, name))
+    writeFileSync(join(dir, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    writeFileSync(join(dir, "reopened-cells.json"), JSON.stringify({ rows: [row()] }))
+    for (const [id, file] of files) {
+      copyFileSync(join(CONTENT_DIR, "probes-mux", file), join(dir, "probes-mux", file))
+      const suiteFile = join("suites", `${byId(id).probeHash}.json`)
+      copyFileSync(join(CONTENT_DIR, suiteFile), join(dir, suiteFile))
+    }
+    const { probeHash } = byId(NEW_RUN)
+    derived.manifest = readSuiteManifestFile(join(CONTENT_DIR, "suites", `${probeHash}.json`), probeHash!)
+    try {
+      const report = await placementDowngrades(byId(NEW_RUN), dir)
+      expect(report.after).toContain("zellij")
+    } finally {
+      derived.manifest = undefined
     }
   })
 
