@@ -371,6 +371,28 @@ async function deliveryControl(
 }
 
 /**
+ * Reads a pressed key. `other` is what arrived in its place when no form the test reads did, "" for silence: a
+ * hosted Mac's Ctrl+I reached Alacritty as a plain i, and the reason said that nothing had arrived (#44175).
+ */
+async function pressedKey(
+  ctx: TermProbeSource,
+  until: RegExp,
+  press: () => Promise<void>,
+): Promise<{ report: string | undefined; other: string }> {
+  if (!ctx.readInjected) return { report: (await ctx.readInput?.(until, 1000, press))?.[0], other: "" }
+  const read = await ctx.readInjected(until, 1000, press)
+  return { report: read.match?.[0], other: read.match ? "" : read.raw }
+}
+
+/** Why a key press gave no report, for the reads that stop the test there. */
+const noKeyReport = (key: string, other: string): Error =>
+  new Error(
+    other
+      ? `${key} arrived as ${JSON.stringify(other)}, a form this test does not read, after a successful delivery control`
+      : `${key} did not reach the app after a successful delivery control`,
+  )
+
+/**
  * Clicks, presses plain a and reads up to that key. Undefined: the key did not arrive in time. A switch written
  * before this is read by then: the collector presses only after the terminal has answered a position question
  * (POSITION_UNANSWERED, #44175 A).
@@ -524,16 +546,23 @@ export async function keyUnderKittyFlags(
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
   ctx.write(`\x1b[>${check.flags}u`)
   try {
-    const read = (
-      await readInput(until, 1000, async () => {
-        await input.injectKey(check.key)
-        if (check.thenEnter) await input.injectKey("Return")
-      })
-    )?.[0]
+    const { report: read, other } = await pressedKey(ctx, until, async () => {
+      await input.injectKey(check.key)
+      if (check.thenEnter) await input.injectKey("Return")
+    })
     if (read === undefined) {
+      const missing = other
+        ? `The key pressed after the setting arrived as ${JSON.stringify(other)}, a form this test does not read`
+        : KEY_AFTER_SETTING_MISSING
       return {
-        ...methodUnavailable(KEY_AFTER_SETTING_MISSING),
-        response: JSON.stringify({ flags: check.flags, key: check.key, control, report: null }),
+        ...methodUnavailable(missing),
+        response: JSON.stringify({
+          flags: check.flags,
+          key: check.key,
+          control,
+          report: null,
+          ...(other && { other }),
+        }),
       }
     }
     const report = check.thenEnter ? read.slice(0, -1) : read
@@ -594,10 +623,8 @@ async function modifyOtherKeys2(ctx: TermProbeSource): Promise<ProbeCallbackResu
       PLAIN_A,
       "XTEST delivery control failed: plain a did not reach the app",
     )
-    const report = (await readInput(MODIFY_OTHER_KEYS_REPORT, 1000, () => input.injectKey("ctrl+i")))?.[0]
-    if (!report) {
-      throw new Error("XTEST modifyOtherKeys ctrl+i did not reach the app after a successful delivery control")
-    }
+    const { report, other } = await pressedKey(ctx, MODIFY_OTHER_KEYS_REPORT, () => input.injectKey("ctrl+i"))
+    if (!report) throw noKeyReport("XTEST modifyOtherKeys ctrl+i", other)
     const observed = { mode: "modifyOtherKeys-2", control, report }
     const expected = "OS XTEST ctrl+i report under modifyOtherKeys 2 after plain-a delivery control"
     if (MODIFY_OTHER_KEYS_2_ENCODING.test(report)) {
@@ -1138,10 +1165,8 @@ async function xtestKey(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     PLAIN_A,
     "XTEST delivery control failed: plain a did not reach the app",
   )
-  const report = (await readInput(MODIFIED_KEY, 1000, () => input.injectKey("ctrl+e")))?.[0]
-  if (!report) {
-    throw new Error("XTEST modified key did not reach the app after a successful delivery control")
-  }
+  const { report, other } = await pressedKey(ctx, MODIFIED_KEY, () => input.injectKey("ctrl+e"))
+  if (!report) throw noKeyReport("XTEST modified key", other)
   const observed = { control, report }
   const expected = "OS XTEST ctrl+e report after plain-a delivery control"
   return CTRL_E_ENCODING.test(report)

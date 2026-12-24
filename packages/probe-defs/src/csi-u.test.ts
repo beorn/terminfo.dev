@@ -48,3 +48,32 @@ test("A7: a modifyOtherKeys encoding is not CSI u", async () => {
   const result = await read(ctx)
   expect(result.observation).toMatchObject({ outcome: "unsupported" })
 })
+
+/** The three tests that read a pressed Ctrl key, and what each says of a press that gave no form it reads. */
+const pressed = async (id: string, arrived: string): Promise<string> => {
+  const term = ALL_PROBES.find((entry) => entry.id === id)!.term!
+  const ctx = {
+    write() {},
+    input: { injectKey: async () => undefined },
+    readInput: async () => ["a"],
+    // As the collector answers when nothing matched in time: no match, and every byte that came.
+    readInjected: async () => ({ match: null, reason: "timeout", raw: arrived, rawBase64: btoa(arrived) }),
+  } as unknown as TermProbeSource
+  try {
+    const result = await term(ctx)
+    expect(result.observation?.outcome, "no verdict on the terminal").not.toBe("unsupported")
+    return JSON.stringify(result)
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+test.each(["input.csi-u", "input.modify-other-keys", "input.xtest-key"])(
+  "%s names a key that arrives in no form the test reads, and calls only silence silence (#44175)",
+  async (id) => {
+    const plain = await pressed(id, "i")
+    expect(plain).toMatch(/arrived as \\?"i\\?", a form this test does not read/)
+    expect(plain).not.toMatch(/did not (arrive|reach)/)
+    expect(await pressed(id, "")).toMatch(/did not (arrive|reach)/)
+  },
+)
