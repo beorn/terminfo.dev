@@ -16,7 +16,7 @@
 import { createStyle } from "@silvery/ansi"
 import { openProbeResponse } from "./probe-stream.ts"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, readFileSync, appendFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, win32 } from "node:path"
 import { homedir } from "node:os"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
@@ -2301,6 +2301,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 out,
                 ...(options.signal === undefined ? {} : { signal: options.signal }),
                 captureRunId,
+                // #44175 12 (@cpo/term, Zellij 0.46.1 in Kitty): the messages of this run go to the log beside its
+                // draft, never to stderr — inside a multiplexer the pane shows stderr too, so a diagnostic written
+                // there lands in the very picture the run compares. The line names the run: this log is shared.
+                runMessage: (line) => {
+                  appendFileSync(join(dirname(probeDraftPath(captureRunId)), "daemon.log"), `${captureRunId} ${line}`)
+                },
                 draft,
                 onCheckpoint: (progress) => {
                   Object.assign(draft, {

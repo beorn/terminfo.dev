@@ -1930,7 +1930,7 @@ describe("the position question before a press", () => {
   }, 20000)
 
   // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): a row that pressed the wheel-down with no answer to
-  // the position question keeps no Yes and no No. The press goes to the run log (stderr), never onto the page.
+  // the position question keeps no Yes and no No. The press goes to the log this run keeps, never onto the page.
   it.each([
     ["supported", true],
     ["unsupported", false],
@@ -1939,6 +1939,7 @@ describe("the position question before a press", () => {
     const presses: number[] = []
     const terminalBytes: string[] = []
     const runLog: string[] = []
+    const stderrBytes: string[] = []
     const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
     const original = definition.term
     const stderrWrite = process.stderr.write
@@ -1947,7 +1948,7 @@ describe("the position question before a press", () => {
       return true
     }) as typeof process.stdout.write
     process.stderr.write = ((chunk: string | Uint8Array) => {
-      runLog.push(Buffer.from(chunk).toString("utf8"))
+      stderrBytes.push(Buffer.from(chunk).toString("utf8"))
       return true
     }) as typeof process.stderr.write
     try {
@@ -1970,6 +1971,10 @@ describe("the position question before a press", () => {
       }
       const batch = await runProbeBatch({
         ids: [definition.id],
+        // #44175 12: the message goes where this run keeps it, and the pane never sees it (@cpo/term, Zellij).
+        runMessage: (line) => {
+          runLog.push(line)
+        },
         ownedTerminal: geometryOwner(noGeometry),
         input: {
           injectClick: async (button: number) => {
@@ -1988,6 +1993,7 @@ describe("the position question before a press", () => {
         "#44175 12: " + definition.id + " presses wheel-down without an answer to the position question",
       )
       expect(terminalBytes.join(""), "not one byte of that line lands on the page we measure").not.toContain("#44175 12")
+      expect(stderrBytes.join(""), "and not on stderr, which a multiplexer shows in that same pane").toBe("")
     } finally {
       definition.term = original
       process.stderr.write = stderrWrite

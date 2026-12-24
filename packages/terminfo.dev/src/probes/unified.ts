@@ -738,6 +738,12 @@ async function runProbeBatchInRun(
     draft?: Pick<RunDraft, "results"> & Partial<Pick<RunDraft, "subject">>
     onCheckpoint?: (batch: ProbeBatch) => void
     /**
+     * #44175 12 (@cpo/term, Zellij 0.46.1 in Kitty): where this run's own messages go. Never `process.stderr` on a
+     * recorded run: inside a multiplexer the pane shows stderr too, so a message written there lands in the very
+     * picture the run compares. Absent, the message still goes to stderr, so an inline caller loses nothing.
+     */
+    runMessage?: (line: string) => void
+    /**
      * The outer control a mux colour negative needs (#33041): the placed outer-terminal record the
      * launcher matched, or why there is none, plus the declared harness profile and mux config the
      * default-colour assumption rests on. Absent on a run that is not a mux run.
@@ -1534,14 +1540,17 @@ async function runProbeBatchInRun(
           if ((await queryCursorPosition()) === null) {
             unansweredWheelDownPresses += 1
             wheelDownUnansweredHere += 1
-            // The run log, never `out`: `out` is the stream every test byte goes to (tty.ts lease.out), so a line
-            // written there lands on the page we then photograph — the OSC 720 test's own before/after comparison
-            // would fail on it. serve.ts and owned-terminal.ts write their run messages to stderr for this reason.
-            process.stderr.write(
+            // The log this run owns, never `out`: `out` is the stream every test byte goes to (tty.ts lease.out), so
+            // a line written there lands on the page we then photograph. And never stderr on a recorded run either:
+            // inside a multiplexer the pane shows stderr as well, so the line would land in that same picture
+            // (@cpo/term, Zellij 0.46.1 in Kitty). A caller that gives this run no log of its own still gets the line
+            // on stderr, so nothing is lost silently, and the press and its count also reach the row reason below.
+            const pressLine =
               `#44175 12: ${probe.id} presses wheel-down without an answer to the position question; ` +
                 `a scrolled-back view is brought back without proof the terminal read what came before it ` +
-                `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`,
-            )
+                `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`
+            if (options.runMessage === undefined) process.stderr.write(pressLine)
+            else options.runMessage(pressLine)
             if (unansweredWheelDownPresses >= 5) {
               wheelDownStall =
                 `The pane answered nothing to five wheel-down presses that bring a scrolled-back view back, ` +
