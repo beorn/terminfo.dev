@@ -8,7 +8,6 @@ import type {
   TermProbeSource,
 } from "./types.ts"
 import { regionReadbackProbe, type RegionReadbackRow } from "./region-readback-kind.ts"
-import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts"
 import {
   probe,
   parserStateResult,
@@ -16,7 +15,6 @@ import {
   notTestedResult,
   declaredUntestableResult,
   libvtermHistoryReview,
-  sameFrame,
   heldViewportReadTodo,
 } from "./helpers.ts"
 
@@ -353,12 +351,6 @@ function frameDivergence(settled: ObservationFrame, bottom: ObservationFrame): s
   return "the frame refs differ and no pixel digest was carried"
 }
 
-/** Each multiplexer's one history reader: the owned terminal's getScrollback runs it on the probe's own session (linux-clipboard.ts). */
-const MUX_HISTORY_QUERY: Record<"tmux" | "screen", string> = {
-  tmux: 'tmux display-message -p "#{history_size} #{pane_height} #{scroll_position} #{pane_in_mode}"',
-  screen: "screen -X hardcopy -h",
-}
-type MuxHistory = number | { reason: ObservationReason; note: string }
 
 /**
  * A multiplexer's history line count through its owned reader, or why it could not be read, named loudly
@@ -413,65 +405,11 @@ async function historyLinesFenced(
   }
 }
 
-async function muxHistoryLines(
-  ctx: TermProbeSource,
-  mux: "tmux" | "screen",
-  stage: "seed" | "ED3",
-): Promise<MuxHistory> {
-  const query = MUX_HISTORY_QUERY[mux]
-  const read = ctx.getScrollback
-  if (read === undefined) return { reason: "collector-error", note: `this run has no reader for ${query}` }
-  const fenced = await historyLinesFenced(ctx, query, () => read(), stage)
-  return fenced.status === "read" ? fenced.lines : { reason: fenced.reason, note: fenced.note }
-}
-
 /**
- * A multiplexer decides ED3 from its own history count before and after (#32774, #32784, @cto e078c568, addfd7b2):
- * tmux's first wheel-up only enters copy mode and Screen does not scroll its buffer on X11 wheel events, so the
- * captured frames stay in the result as corroboration while the pane's history count decides.
- */
-function muxScrollbackResult(
-  mux: "tmux" | "screen",
-  before: MuxHistory,
-  after: MuxHistory,
-  observed: object,
-  frames: ObservationFrame[],
-): ProbeCallbackResult {
-  const query = MUX_HISTORY_QUERY[mux]
-  const countLabel = mux === "tmux" ? "history_size" : "history"
-  const state = {
-    ...observed,
-    frames: frames.map(({ ref, label }) => ({ ref, label })),
-    muxHistory: { mux, before, after },
-  }
-  const invalid = (reason: ObservationReason, note: string): ProbeCallbackResult => ({
-    pass: false,
-    response: JSON.stringify(state),
-    note,
-    observation: { outcome: "inconclusive", reason, assertionType: "buffer_state", note },
-  })
-  if (typeof before !== "number") return invalid(before.reason, before.note)
-  if (before === 0) {
-    return invalid(
-      "insufficient-evidence",
-      `the seeding never reached ${mux} history: ${query} read ${countLabel} 0 before ED3`,
-    )
-  }
-  if (typeof after !== "number") return invalid(after.reason, after.note)
-  const erased = after === 0
-  const note = `${mux} ${countLabel} ${before} -> ${after} for the probe's own pane${erased ? "" : ": ED3 left the history in place"}`
-  return parserStateResult(erased, `ED3 removes ${mux} history: ${countLabel} drops from above 0 to 0`, state, note)
-}
-
-/**
- * App ED3 cannot read history as cells. Compose existing XTEST wheel + capture:
- * prove history is observable, then grade whether ED3 removes it.
- * Never enable mouse tracking — that would steal the wheel into stdin.
- * Multiplexers decide from their own history count instead (muxScrollbackResult); their frames only corroborate.
- * A run that owns a history reader needs neither wheel nor capture: the reader counts the lines above
- * the screen, so the seed proves it put lines into history and the read after ED3 proves whether they
- * left. A seed that never reached history is insufficient evidence, never a pass, and a reader that
- * fails is named rather than graded.
+ * ED3 from the program's own line count: the reader counts the lines above the screen, so the seed
+ * proves it put lines into history and the read after ED3 proves whether they left. A seed that never
+ * reached history is insufficient evidence, never a pass, and a reader that fails is named rather than
+ * graded. No wheel and no picture on this row: neither can show history a terminal keeps out of the cells.
  */
 async function scrollbackEraseHistory(
   ctx: TermProbeSource,
@@ -508,6 +446,18 @@ async function scrollbackEraseHistory(
     note,
     observation: { outcome: "inconclusive", reason, assertionType: "buffer_state", note },
   })
+  // A terminal that keeps a fixed buffer (Screen) cannot show what this run put there until that buffer is
+  // emptied, so the reset is fenced like every other read and the seed starts from a known empty one.
+  if (ctx.resetScrollback !== undefined) {
+    if (!(await ctx.queryCursorPosition())) {
+      return invalid("no-response", "no cursor-position reply to fence the history reset")
+    }
+    try {
+      await ctx.resetScrollback()
+    } catch (error) {
+      return invalid("collector-error", `the history reset failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   // The criterion's own shape: write the lines, then ED3, then read the count. The seed goes in as
   // visible rows plus the 30 the criterion asks for, so a screen that keeps everything still leaves
   // the history above zero and the before-read can tell "no history" from "not enough lines".
@@ -518,6 +468,15 @@ async function scrollbackEraseHistory(
   state.before = before.lines
   if (before.receipt !== undefined) state.receipts.seed = before.receipt
   state.fences.push({ stage: "seed", ...before.fence })
+  // A buffer that was just emptied must hold exactly the 30 lines written past the screen plus the one a
+  // reset terminal counts beside them: any other count means the reset never happened, so the reading is
+  // about the old buffer and not about this seed.
+  if (ctx.resetScrollback !== undefined && before.lines !== required + 1) {
+    return invalid(
+      "insufficient-evidence",
+      `the history reset left no known buffer: ${before.lines} lines above a ${rows}-line screen where ${required + 1} was expected`,
+    )
+  }
   // Seeding rows+30 lines must leave at least the 30 the criterion writes past the screen; anything
   // less proves the seed never filled history and says nothing about ED3 (@cto 8511f7e3 condition a).
   if (before.lines < required) {
@@ -564,16 +523,6 @@ async function scrollbackEraseHistory(
   )
 }
 
-/** Screen ED3 seed. Each history line starts with its row index so a one-line scroll changes pixels. */
-export function screenEd3Seed(rows: number, cols: number): { history: string; bottom: string } {
-  const mark = Math.min(cols, 40)
-  const history = Array.from({ length: rows + 2 }, (_, index) => {
-    const label = String(index + 1)
-    const line = label.length >= mark ? label.slice(0, mark) : label + ".".repeat(mark - label.length)
-    return `${line}\r\n`
-  }).join("")
-  return { history, bottom: "B".repeat(mark) }
-}
 
 async function scrollbackEraseApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const heldReader = heldViewportReader(ctx)
@@ -594,151 +543,11 @@ async function scrollbackEraseApp(ctx: TermProbeSource): Promise<ProbeCallbackRe
       ],
     }
   }
-  const capture = ctx.capture
-  const input = ctx.input
-  const readInput = ctx.readInput
   const historyRead = ctx.getScrollback
-  if (!capture || !input || !readInput) {
-    if (historyRead === undefined) {
-      return notTestedResult("OS-level scrollback dump or XTEST wheel+capture", {
-        capture: Boolean(capture),
-        input: Boolean(input),
-        readInput: Boolean(readInput),
-      })
-    }
-    return scrollbackEraseHistory(ctx, () => historyRead())
+  if (historyRead === undefined) {
+    return notTestedResult("this run has neither the program's own line count nor a scroll route", {})
   }
-
-  const control = (await readInput(/^a/, 1000, () => input.injectKey("a")))?.[0]
-  if (!control) throw new Error("XTEST delivery control failed: plain a did not reach the app")
-
-  let handedOff = false
-  try {
-    // The visible cursor is a cell like any other: without DECTCEM off the wheel-down restore
-    // differs from the seeded bottom frame by one cell and the arm grades its own cursor.
-    beginCaptureLifecycle(ctx)
-    const mux = ctx.mux
-    ctx.write("\x1b[2J\x1b[H")
-    const seed = screenEd3Seed(ctx.rows, ctx.cols)
-    ctx.write(seed.history)
-    ctx.write(seed.bottom)
-    const bottom = await capture({ role: "control", label: "Bottom of seeded buffer" })
-    const historyBefore = mux ? await muxHistoryLines(ctx, mux, "seed") : undefined
-    await input.injectClick(4)
-    const history = await capture({ role: "control", label: "After wheel-up before ED3" })
-    if (!mux && sameFrame(history, bottom)) {
-      // A collapsed frame is only unobservable when nothing else can read it (@cto 34448): when the
-      // same context also carries an owned history reader, that reader decides the row. The capture
-      // lifecycle closes first so its cleanup writes cannot race the history seed.
-      if (historyRead === undefined) {
-        return declaredUntestableResult("wheel-up did not change captured pixels; cannot observe history", {
-          control,
-          bottom,
-          history,
-        })
-      }
-      await input.injectClick(5)
-      endCaptureLifecycle(ctx)
-      handedOff = true
-      return await scrollbackEraseHistory(ctx, () => historyRead())
-    }
-    await input.injectClick(5)
-    const restored = await capture({ role: "control", label: "After wheel-down before ED3" })
-    if (!mux && !sameFrame(restored, bottom)) {
-      return {
-        pass: false,
-        response: JSON.stringify({
-          control,
-          bottom: bottom.ref,
-          history: history.ref,
-          restored: restored.ref,
-        }),
-        observation: {
-          outcome: "inconclusive",
-          reason: "insufficient-evidence",
-          assertionType: "screenshot",
-          screenshotRef: restored.ref,
-          note: `wheel-down did not return to the bottom frame: ${frameDivergence(restored, bottom)}`,
-        },
-      }
-    }
-    ctx.write("\x1b[3J")
-    const erased = await capture({ role: "control", label: "After ED3 at bottom" })
-    const historyAfter = mux ? await muxHistoryLines(ctx, mux, "ED3") : undefined
-    await input.injectClick(4)
-    const after = await capture({ role: "target", label: "After ED3 then wheel-up" })
-    const observed = {
-      control,
-      bottom: bottom.ref,
-      history: history.ref,
-      restored: restored.ref,
-      erased: erased.ref,
-      after: after.ref,
-    }
-    const frames = [bottom, history, restored, erased, after]
-    if (mux && historyBefore !== undefined && historyAfter !== undefined) {
-      return muxScrollbackResult(mux, historyBefore, historyAfter, observed, frames)
-    }
-    if (sameFrame(after, history)) {
-      return {
-        pass: false,
-        response: JSON.stringify(observed),
-        observation: {
-          outcome: "unsupported",
-          assertionType: "screenshot",
-          screenshotRef: after.ref,
-          frames,
-        },
-        assertions: [
-          {
-            assertionType: "screenshot" as const,
-            kind: "negative",
-            expected: SCROLLBACK_ED3_EXPECTED,
-            observed: JSON.stringify(observed),
-            action: "erase.screen.scrollback:ed3",
-          },
-        ],
-      }
-    }
-    if (sameFrame(after, erased)) {
-      return {
-        pass: true,
-        response: JSON.stringify(observed),
-        observation: {
-          outcome: "supported",
-          assertionType: "screenshot",
-          screenshotRef: after.ref,
-          frames,
-        },
-        assertions: [
-          {
-            assertionType: "screenshot" as const,
-            kind: "positive",
-            expected: SCROLLBACK_ED3_EXPECTED,
-            observed: JSON.stringify(observed),
-            action: "erase.screen.scrollback:ed3",
-          },
-        ],
-      }
-    }
-    return {
-      pass: false,
-      response: JSON.stringify(observed),
-      observation: {
-        outcome: "inconclusive",
-        reason: "insufficient-evidence",
-        assertionType: "screenshot",
-        screenshotRef: after.ref,
-        frames,
-        note: "Post-ED3 wheel-up matched neither the history frame nor the post-ED3 bottom",
-      },
-    }
-  } finally {
-    if (!handedOff) {
-      await input.injectClick(5)
-      endCaptureLifecycle(ctx)
-    }
-  }
+  return scrollbackEraseHistory(ctx, () => historyRead())
 }
 
 type HistoryState = ReturnType<import("./types.ts").LibProbeSource["getScrollback"]>

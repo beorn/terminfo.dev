@@ -63,8 +63,8 @@ import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-
  * Every fill line is numbered so a partial scroll cannot hide, and the seeded primary lines are numbered too, so
  * the history row this row reads before and after the leave is never an alternate-screen line by accident.
  * A run with no history reader stays To do, never Supported and never Unsupported; an app has no reader of its
- * own, so only an owned mux session decides this row by count (erase.screen.scrollback and muxHistoryLines are
- * the models, and the fence below is the same DSR round-trip).
+ * own, so only an owned session with a history reader decides this row by count (erase.screen.scrollback is
+ * the model, and the fence below is the same DSR round-trip).
  */
 const ALT_SCREEN_HISTORY_UNREADABLE = "this run has no reader for the terminal's history"
 
@@ -243,7 +243,7 @@ const altScreenSeparateScrollbackLib = (ctx: LibProbeSource): ProbeCallbackResul
 }
 
 /**
- * The app arm: only an owned multiplexer session has a count, fenced like muxHistoryLines. "The primary row came
+ * The app arm: only an owned session with a history reader has a count, fenced like erase.screen.scrollback. "The primary row came
  * back" is the collector's own `capture` compared before and after the leave: each frame carries a regionDigest,
  * the digest of the measured cell region, and the two digests must match. A run that records no frame, or a frame
  * without a regionDigest, cannot show the row returned, so a K1 == K0 reading without both digests ends To do
