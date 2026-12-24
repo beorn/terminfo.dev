@@ -471,7 +471,6 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     )
   })
 
-
   // #44175: iTerm2's record keeps the run's own fields — before, controls, readings, title, icon, restored — rather
   // than the iconAfter/titleAfter pair, and its card must still say which title and which icon name the run saw.
   test("an icon-and-title record in the run's own shape is read as a card, not refused as an undeclared reading", () => {
@@ -700,6 +699,53 @@ describe("OSC 7577 and OSC 88 rows from a real Ghostty capture (#38699)", () => 
       expect(replyValue(record(featureId, { status: "supported" }), "\u001b[1;3R")).toHaveProperty("shown")
     },
   )
+})
+
+// iTerm2 3.7.10's run 4af0a741 decided OSC 8 from the app's own links, and no page could be built: "no declared reading".
+describe("OSC 8 links an app reports itself (#44175)", () => {
+  const URI = "https://example.com/osc8-proof"
+  const list = (uris: unknown[]) => ({ links: uris.map((uri) => ({ reported: true, uri })) })
+  const put = [null, URI, URI, URI, URI, null]
+  const read = (callback: unknown, status: "supported" | "unsupported" = "unsupported") =>
+    evidenceSentences(
+      "extensions.osc8",
+      evidenceFacts({
+        runId: "4af0a741c53234780dcc57e3bd462e8d",
+        featureId: "extensions.osc8",
+        subjectKind: "term",
+        os: "macos",
+        status,
+        assertionType: "buffer_state",
+        frameKinds: [],
+        writes: [],
+        queries: [],
+        exchangeExtra: {},
+        callback,
+        assertions: [
+          {
+            kind: status === "supported" ? "positive" : "negative",
+            expected: JSON.stringify(list(put)),
+            observed: JSON.stringify(callback),
+          },
+        ],
+      }),
+    )[1]
+
+  test("the card says which characters carry the address, and whether it leaked to the ones beside them", () => {
+    expect(read(list(put), "supported")).toBe(
+      "All 4 characters the link was put on carry its address, and the 2 beside them carry no link.",
+    )
+    expect(read(list([null, URI, URI, "https://example.com/other", null, URI]))).toBe(
+      "Of the 4 characters the link was put on, 2 had its address; of the 2 beside them, 1 had a link.",
+    )
+  })
+
+  test("a list that is short, or a character without a reading, is refused instead of worded", () => {
+    expect(() => read(list(put.slice(0, 5)))).toThrow("does not cover the characters")
+    expect(() => read({ links: [...list(put.slice(0, 5)).links, { reported: false, uri: null }] })).toThrow(
+      "without an address or none for each character",
+    )
+  })
 })
 
 describe("OSC 7501 program-status rows (#38743)", () => {

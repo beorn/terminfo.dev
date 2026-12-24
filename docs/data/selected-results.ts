@@ -1027,10 +1027,32 @@ function checkReopenedWitnesses(rows: readonly ReopenedCell[], runs: readonly Pr
   }
 }
 
+type EntryHashes = (suiteId: string, runId: string) => Readonly<Record<string, string>> | undefined
+
+/**
+ * #44175 (@cto 5af8407b): whether a run's suite defines this feature's test differently from every listed suite. A hash
+ * missing on either side is not a proven change.
+ */
+function asksDifferently(
+  run: Pick<ProjectionRun, "runId" | "suiteId">,
+  featureId: string,
+  suiteIds: readonly string[],
+  entryHashes: EntryHashes | undefined,
+): boolean {
+  const own = entryHashes?.(run.suiteId, run.runId)?.[featureId]
+  if (!own) return false
+  return suiteIds.every((suiteId) => {
+    const listed = entryHashes?.(suiteId, run.runId)?.[featureId]
+    return listed !== undefined && listed !== own
+  })
+}
+
 /**
  * Read the reopened rows into one context's cells (#33164). A row whose cell this context grades as the row's withdrawn
  * grade reopens it: the feature result reads probe-todo with the row's words; result, run and origin stay. A
- * remeasured row whose cell is graded under a suite it does not name is stale and throws.
+ * remeasured row whose cell is graded under a suite it does not name is stale and throws, unless that suite asks the
+ * row differently (`asksDifferently`): then the grade answers the new question and stands, and the row keeps
+ * withdrawing the old one wherever an older version or setup still has it.
  */
 function applyReopened(
   contextKey: string,
@@ -1038,6 +1060,7 @@ function applyReopened(
   subject: ProbeSubject | undefined,
   rows: readonly ReopenedCell[],
   applied: Set<ReopenedCell>,
+  entryHashes: EntryHashes | undefined,
 ): void {
   if (!subject) return
   for (const row of rows) {
@@ -1065,6 +1088,7 @@ function applyReopened(
       continue
     }
     if (row.exit.kind === "remeasured" && !row.exit.suiteIds.includes(cell.run.suiteId)) {
+      if (asksDifferently(cell.run, row.featureId, row.exit.suiteIds, entryHashes)) continue
       throw new Error(
         `Reopened cell ${cellLabel(row)} is graded ${row.graded} in ${contextKey} by run ${cell.run.runId} under suite ${cell.run.suiteId}, which the row does not name; it was re-measured, so delete the row`,
       )
@@ -1530,7 +1554,7 @@ function composeContextSummaries(
       supplements.filter((input) => input.contextKey === contextKey),
       decided,
     )
-    applyReopened(contextKey, cells, candidates[0]?.subject, reopened, reopenedApplied)
+    applyReopened(contextKey, cells, candidates[0]?.subject, reopened, reopenedApplied, entryHashes)
     // #39007 (@cpo/term 2026-11-27): an attempt that ran the row and did not decide it supersedes a verdict graded
     // under a criterion this build has since tightened. Runs after reopening so a withdrawn grade is not superseded.
     for (const line of applySuperseded(cells, attempts, candidates, entryHashes)) log?.(line)
