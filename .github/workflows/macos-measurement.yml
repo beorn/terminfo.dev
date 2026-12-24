@@ -169,13 +169,16 @@ jobs:
 
       # #30723 (@cto 2cbd8483, shape A, ruled 2026-12-24): there is no build step here any more. The collector
       # compiles the key helper from the staged source inside the run's own capture directory and, on a GitHub-hosted
-      # runner only, writes one kTCCServiceAccessibility row that names THE APP BEING MEASURED
-      # (packages/terminfo.dev/src/darwin-input.ts, grantHostedAppAccessibility). It names the app because macOS
-      # grants Accessibility to the process responsible for a post: the runner when this job starts the app itself,
-      # the app when it hands it to LaunchServices through `open` -- which is why the four `open`-started apps read
-      # accessibility=false in run 51642466542 although a row naming the helper was written and read back. Nothing is
-      # written when the helper already reads true, and a row that does not make it true is a refusal, never a result.
-      # An owned Mac sets neither RUNNER_ENVIRONMENT nor GITHUB_ACTIONS, so it writes no row at all.
+      # runner only, reads the helper's Accessibility first and writes one kTCCServiceAccessibility row naming THE APP
+      # BEING MEASURED (packages/terminfo.dev/src/darwin-input.ts, grantHostedAppAccessibility) only when it reads
+      # false. It names the app because macOS grants Accessibility to the process responsible for a post: the runner
+      # when this job starts the app itself, the app when it hands it to LaunchServices through `open` -- which is why
+      # the four `open`-started apps read accessibility=false in run 51642466542 although a row naming the helper was
+      # written and read back. For those four the row is now written by the install step below, BEFORE the app starts:
+      # run 51663893989 wrote it mid-run and read back 0, because the app had already been asked and macOS kept its own
+      # denial over ours. The collector then finds access true and writes nothing. A row that does not make it true is
+      # a refusal, never a result. An owned Mac sets neither RUNNER_ENVIRONMENT nor GITHUB_ACTIONS, so it writes no
+      # row at all.
 
       - name: Install this job's terminal
         env:
@@ -314,6 +317,10 @@ jobs:
       # run 44792556294 skipped this step and the Automation one below because warp was in neither
       # condition; its settle rerun takes both (37225, @chief 6fe5d2a5).
       # Grant these apps using the existing access row in both TCC databases and replayd approval.
+      # The four `open`-started apps also take their kTCCServiceAccessibility row here, because a row written after
+      # the app is running does not hold (run 51663893989: written mid-run, read back 0). Written before the launch
+      # step, the row names the app's own designated requirement in both databases and is read back, so the next
+      # log says which of the two happened instead of leaving it to inference.
       - name: Grant Screen Recording to apps that are their own responsible process
         if: matrix.id == 'terminal-app' || matrix.id == 'iterm2' || matrix.id == 'cmux' || matrix.id == 'cursor' || matrix.id == 'com.microsoft.VSCode' || matrix.id == 'warp'
         env:
@@ -343,6 +350,32 @@ jobs:
           mkdir -p "$(dirname "$approvals")"
           defaults write "$approvals" "$executable" -date "3024-01-01 00:00:00 +0000"
           defaults read "$approvals" "$executable"
+
+          case "$APP_ID" in
+            iterm2 | cmux | cursor | com.microsoft.VSCode)
+              # The collector writes this row only on a GitHub-hosted runner (@cto 2cbd8483, 7e47c223): the same two
+              # variables gate it here, and a run that is one of the four without both stops rather than skipping the
+              # grant silently, because a measurement without the row would report the app's own refusal as a result.
+              case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in
+                github-hosted:true) ;;
+                *)
+                  echo "Accessibility grant: RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-unset} GITHUB_ACTIONS=${GITHUB_ACTIONS:-unset}; the app row is written on a GitHub-hosted runner only" >&2
+                  exit 1
+                  ;;
+              esac
+              a11y_row="'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
+              grant_a11y() {
+                local db="${*: -1}"
+                "$@" "INSERT OR REPLACE INTO access VALUES($a11y_row);"
+                granted="$("$@" "SELECT auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id' AND client_type=0 AND indirect_object_identifier='UNUSED';")"
+                test "$granted" = 2 || { echo "Accessibility grant for $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
+                printf 'Accessibility granted to %s in %s\n' "$bundle_id" "$db"
+              }
+              grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
+              grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+              printf 'Accessibility rows for %s: %s\n' "$bundle_id" "$(sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client_type||'/'||coalesce(indirect_object_identifier,'-')||'/'||auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id';" | tr '\n' ' ')"
+              ;;
+          esac
 
       # Apps the job drives through Apple events need an Automation row for the process macOS holds
       # responsible for those events: the hosted agent, because Terminal's osascript runs in this job and

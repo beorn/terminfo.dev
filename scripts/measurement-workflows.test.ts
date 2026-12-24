@@ -2006,6 +2006,89 @@ test("macOS workflow's two-window diagnostic grep matches the census refusal the
 // Automation row too (run 42479488706's consent dialog named "hosted-compute-agent"). The route-B note
 // that forbade every Apple-event row is history. 34601 moved that row into its own Automation step (tested
 // below), so the Screen Recording step now writes no Apple-event row for any app.
+// 30723 (@cpo/term 2026-12-24): a row written once the app is running does not hold — run 51663893989 wrote
+// kTCCServiceAccessibility for iTerm2 mid-run and read back 0. The four `open`-started apps take that row in the
+// install step instead, before the launch, in both databases, read back on the full key it wrote. This is a
+// static reading of the step: the executed fixture above answers any SELECT with 2, so it proves the row is
+// placed and shaped, while the run itself is what proves it holds.
+test("Accessibility grant for the four open-started apps is written before the launch", () => {
+  const steps = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")).jobs["measure-macos"]
+    .steps as { name?: string; id?: string; if?: string; run: string }[]
+  const grant = steps.find((step) => step.name?.startsWith("Grant Screen Recording"))
+  if (!grant) throw new Error("the macOS workflow has no Screen Recording grant step")
+  const launch = steps.findIndex((step) => step.id === "collect")
+  expect(launch).toBeGreaterThan(-1)
+  expect(steps.indexOf(grant)).toBeLessThan(launch)
+  const row = grant.run.indexOf("a11y_row=")
+  const block = grant.run.slice(grant.run.lastIndexOf('case "$APP_ID" in', row), grant.run.indexOf("esac", row))
+  const apps = /\b(iterm2|cmux|cursor|com\.microsoft\.VSCode|terminal-app|warp|ghostty|alacritty|wezterm)\b/gu
+  expect([...block.matchAll(apps)].map((match) => match[1])).toEqual([
+    "iterm2",
+    "cmux",
+    "cursor",
+    "com.microsoft.VSCode",
+  ])
+  // The row names the app's own bundle id and its own designated requirement, and the read-back asks for the
+  // exact key that was written: a row under another client_type or indirect object cannot be mistaken for it.
+  expect(grant.run).toContain("'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'")
+  expect(grant.run).toContain("client_type=0 AND indirect_object_identifier='UNUSED';")
+  expect(grant.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain('grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  // The same two variables gate it as gate the collector's own write, and they are read before anything is written.
+  expect(grant.run).toContain('case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in')
+  expect(grant.run).toContain("github-hosted:true)")
+  expect(grant.run.indexOf("RUNNER_ENVIRONMENT:-}")).toBeLessThan(grant.run.indexOf("a11y_row="))
+  // 17 values, the count the Screen Recording row is proved to read back with on the hosted image.
+  const a11yRow = grant.run.match(/a11y_row="([^"]+)"/u)?.[1] ?? ""
+  expect(a11yRow.split(",")).toHaveLength(17)
+})
+
+// @cto 7e47c223: on a run that is not a GitHub-hosted runner the four apps stop with a message, rather than
+// skipping the grant and measuring the app's own refusal as if it were the app's answer.
+test("a non-hosted run of the four open-started apps stops before writing the Accessibility row", () => {
+  const steps = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")).jobs["measure-macos"]
+    .steps as { name?: string; run: string }[]
+  const grant = steps.find((step) => step.name?.startsWith("Grant Screen Recording"))
+  if (!grant) throw new Error("the macOS workflow has no Screen Recording grant step")
+  const directory = mkdtempSync(join(tmpdir(), "a11y-gate-"))
+  const bin = join(directory, "bin")
+  const journal = join(directory, "journal")
+  mkdirSync(bin)
+  const fixture = (name: string, body: string) =>
+    writeFileSync(join(bin, name), `#!/bin/bash\nprintf '%s\\0' ${name} "$@" >> ${shellQuote(journal)}\n${body}\n`, {
+      mode: 0o755,
+    })
+  try {
+    fixture("PlistBuddy", `case "$2" in *Identifier) echo com.example.term ;; *) echo Term ;; esac`)
+    fixture("codesign", `echo 'designated => identifier "com.example.term"'`)
+    fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
+    fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
+    fixture("sudo", `exec "$@"`)
+    fixture("sqlite3", `case "$2" in SELECT*) echo 2 ;; esac`)
+    fixture("defaults", "")
+    const run = spawnSync(
+      "/bin/bash",
+      ["-c", grant.run.replaceAll("/usr/libexec/PlistBuddy", join(bin, "PlistBuddy"))],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          HOME: directory,
+          RUNNER_TEMP: directory,
+          APP_ID: "iterm2",
+          APP_BUNDLE: "/Applications/Term.app",
+        },
+      },
+    )
+    const calls = readFileSync(journal, "utf8").split("\0").join(" ")
+    expect(run.status, run.stderr).toBe(1)
+    expect(run.stderr).toContain("written on a GitHub-hosted runner only")
+    expect(calls).toContain("kTCCServiceScreenCapture")
+    expect(calls).not.toContain("kTCCServiceAccessibility")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 test.each(["granted", "unreadable", "other-app"] as const)(
   "Screen Recording grant step for self-responsible apps: %s",
   (scenario) => {
@@ -2046,6 +2129,9 @@ test.each(["granted", "unreadable", "other-app"] as const)(
             RUNNER_TEMP: directory,
             // Only the workflow's declared app inputs reach this strict shell; fixture defaults
             // previously supplied APP_ID even when the hosted step had never bound it.
+            // The hosted-runner variables are the runner's own, and the Accessibility block stops without them.
+            RUNNER_ENVIRONMENT: "github-hosted",
+            GITHUB_ACTIONS: "true",
             ...Object.fromEntries(
               Object.entries(grant.env).map(([key, expression]) => [
                 key,
