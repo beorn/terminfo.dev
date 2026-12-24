@@ -988,7 +988,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let disposeQualifiedWindow = false
     const installTextCapture = (terminal: OwnedTerminal): boolean => {
       const readCells = terminal.readCells?.bind(terminal)
-      if (!readCells) return false
+      if (!readCells) {
+        process.stderr.write(
+          `${kind}: ${terminal.hostedAppId ?? "this program"} has no cell reader, so no text snapshot can be installed\n`,
+        )
+        return false
+      }
       if (!captureDirectory) {
         // No retention directory, so no frame: the arm keeps exactly the behaviour it had, and the
         // rows that need a frame name the absent adapter instead of grading an unretainable read.
@@ -1960,6 +1965,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       if (!appPid) throw new Error(`Verified ${kind} terminal has no measured app PID for capture`)
       const windowsCapture = await createWindowsCapture(captureDirectory, {
         appPid,
+        ...(terminal.consoleWindow !== undefined && { consoleHwnd: BigInt(terminal.consoleWindow) }),
         assertTerminalOwned: async () => {
           await terminal.readGeometry()
         },
@@ -2085,9 +2091,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: { receiptPath: hostedReceipt },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
-        if (ownedTerminal.hostedAppId === "alacritty") {
+        if (ownedTerminal.hostedAppId === "alacritty" || ownedTerminal.hostedAppId === "conhost") {
           // #39551 (@cto bc2cf99e): Alacritty on Windows exposes no UIA TextPattern or IPC cell reader;
-          // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam.
+          // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam. The
+          // classic conhost window is bound to this run the same way (#41648): Windows names the first
+          // program in the console (here powershell.exe) as that window's owner, not the measured
+          // conhost.exe, so the run passes the window's handle into the census.
           await installWindowsCapture(ownedTerminal)
         } else {
           installTextCapture(ownedTerminal)

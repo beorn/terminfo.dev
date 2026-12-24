@@ -59,8 +59,12 @@ export interface Win32WindowCensus {
 }
 
 export interface Win32CaptureOs {
-  /** Top-level windows owned by `appPid` with current visibility, DPI, class name, and rects. */
-  enumerateOwnedWindows(appPid: number): Win32CaptureWindow[]
+  /**
+   * Top-level windows owned by `appPid`, plus `consoleHwnd` when this run is bound to a console
+   * window that Windows names as owned by another process, with current visibility, DPI, class
+   * name, and rects.
+   */
+  enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[]
   /**
    * Capture `hwnd`'s client area via `PrintWindow(hwnd, hdcMem, PW_CLIENTONLY | PW_RENDERFULLCONTENT)`
    * and return raw top-down 32bpp BGRA bytes (`width * height * 4`). Throws loudly on any Win32 failure.
@@ -232,8 +236,13 @@ function serializeRawWindows(windows: readonly Win32CaptureWindow[]): unknown[] 
   }))
 }
 
+/** The app's own windows, plus the one console window this run is bound to: Windows may name another process as its owner. */
+const belongs = (row: { ownerPid: number; hwnd: bigint }, appPid: number, consoleHwnd?: bigint): boolean =>
+  row.ownerPid === appPid || row.hwnd === consoleHwnd
+
 /**
- * Select the measured app's one visible, non-iconic, non-zero-client top-level window.
+ * Select the measured app's one visible, non-iconic, non-zero-client top-level window, or the
+ * console window this run is bound to.
  *
  * Winit apps (Alacritty 0.17.0 on Windows, run 46296222836) create a second visible top-level
  * `"Winit Thread Event Target"` window with a `0x0` client rect. Filtering `client.width > 0 &&
@@ -244,11 +253,12 @@ export function selectWindowsCaptureWindow(
   rows: readonly Win32CaptureWindow[],
   appPid: number,
   expectedHwnd?: bigint,
+  consoleHwnd?: bigint,
 ): Win32WindowCensus {
   if (!Number.isSafeInteger(appPid) || appPid < 2 || !Array.isArray(rows)) {
     throw new Error("Windows owned window census requires a measured app PID and window list")
   }
-  const owned = rows.filter((row) => row.ownerPid === appPid)
+  const owned = rows.filter((row) => belongs(row, appPid, consoleHwnd))
   const exclusion = (row: Win32CaptureWindow): "hidden" | "iconic" | "zero-client" | null =>
     !row.visible
       ? "hidden"
@@ -374,7 +384,7 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
   }
 
   return {
-    enumerateOwnedWindows(appPid: number): Win32CaptureWindow[] {
+    enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[] {
       const results: Win32CaptureWindow[] = []
       const seen = new Set<bigint>()
       const pidBuf = new Uint8Array(4)
@@ -389,7 +399,7 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
         pidView.setUint32(0, 0, true)
         user32.GetWindowThreadProcessId(handle(hwnd), ptr(pidBuf))
         const ownerPid = pidView.getUint32(0, true)
-        if (ownerPid === appPid) {
+        if (belongs({ ownerPid, hwnd }, appPid, consoleHwnd)) {
           const visible = user32.IsWindowVisible(handle(hwnd)) !== 0
           const iconic = user32.IsIconic(handle(hwnd)) !== 0
           const clientOk = user32.GetClientRect(handle(hwnd), ptr(clientBuf)) !== 0
@@ -497,12 +507,15 @@ export async function createWindowsCapture(
   directory: string,
   {
     appPid,
+    consoleHwnd,
     os,
     assertTerminalOwned,
     ensureVtOutput,
     onRetained,
   }: {
     appPid: number
+    /** Classic conhost only: the console window this run is bound to, which Windows may name as owned by another process. */
+    consoleHwnd?: bigint
     /** Override for L1 tests; production loads user32/gdi32 via bun:ffi. */
     os?: Win32CaptureOs
     /** Re-verifies bound terminal/console ownership before install and every capture. */
@@ -518,7 +531,12 @@ export async function createWindowsCapture(
   const winOs = os ?? loadWin32CaptureOs()
   await assertTerminalOwned?.()
   const vtMode = await (ensureVtOutput ?? (os ? undefined : ensureWindowsVirtualTerminalOutput))?.()
-  const installed = selectWindowsCaptureWindow(winOs.enumerateOwnedWindows(appPid), appPid)
+  const installed = selectWindowsCaptureWindow(
+    winOs.enumerateOwnedWindows(appPid, consoleHwnd),
+    appPid,
+    consoleHwnd,
+    consoleHwnd,
+  )
   const target = installed.selected.window
   const windowId = formatHwnd(target.hwnd)
   if (vtMode !== undefined) {
@@ -531,7 +549,12 @@ export async function createWindowsCapture(
   mkdirSync(directory, { recursive: true, mode: 0o700 })
 
   const assertOwned = (step: "window census" | "restore confirmation"): Win32WindowCensus => {
-    const current = selectWindowsCaptureWindow(winOs.enumerateOwnedWindows(appPid), appPid, target.hwnd)
+    const current = selectWindowsCaptureWindow(
+      winOs.enumerateOwnedWindows(appPid, consoleHwnd),
+      appPid,
+      target.hwnd,
+      consoleHwnd,
+    )
     const now = current.selected.window
     if (
       now.ownerPid !== target.ownerPid ||
