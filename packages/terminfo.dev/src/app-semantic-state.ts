@@ -1168,7 +1168,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.49.2",
     os: "linux",
     featureId: "extensions.osc8",
-    reader: "osc8" as const,
+    pending:
+      "This run saved no OSC 8 text export from Kitty 0.49.2: the bytes the reader was written against came from a 0.51.1 export only, so 0.49.2 waits for an export of its own before its row can claim one.",
   },
   {
     kind: "term",
