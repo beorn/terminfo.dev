@@ -1,0 +1,256 @@
+/**
+ * @failure scrollback.alt-screen stopped at "this run has no reader for the terminal's history" on a route that can
+ *   read history by scrolling back and comparing pictures, so Alacritty and xterm Linux stayed open there (#44175 8).
+ * @level l1
+ * @consumer The held-viewport arm of scrollback.alt-screen, as the collector runs it on a picture route.
+ * @testonly none
+ */
+import { expect, test } from "vitest"
+import { ALACRITTY_0_17_VIEWPORT_ROUTE, heldAltScreen, heldViewportReader } from "./held-viewport-rows.ts"
+import type { HeldViewportFrame, TermProbeSource } from "./types.ts"
+
+const ROWS = 13
+const COLS = 20
+const RECT = { x: 0, y: 0, width: COLS * 8, height: ROWS * 16 }
+const ROUTE = ALACRITTY_0_17_VIEWPORT_ROUTE
+
+/**
+ * A terminal whose history this test owns, with one behaviour per mode: `separate` keeps the second screen's
+ * scrolling out of the primary's history, `merged` lets those lines into it, `ignored` makes 1049 inert so every
+ * second-screen line scrolls the primary, `stuck` never scrolls the second screen at all, `other-screen` leaves
+ * something that is neither screen, `older-history` starts with a line this row did not write, and `no-cursor`
+ * loses the reply to the cursor question asked at the switch.
+ */
+type Mode =
+  | "separate"
+  | "merged"
+  | "ignored"
+  | "stuck"
+  | "other-screen"
+  | "older-history"
+  | "no-cursor"
+  | "corrupt-main"
+
+function terminal(mode: Mode) {
+  let screen: string[] = Array.from({ length: ROWS }, () => "")
+  const history: string[] = []
+  let row = 0
+  let saved: string[] | null = null
+  let inAlt = false
+  const writes: string[] = []
+  const painted: string[][] = []
+  let references = 0
+  let captured = 0
+  let asks = 0
+  let mainView: string[] = []
+
+  const all = () => [...history, ...screen]
+  const bottom = () => {
+    if (row < ROWS - 1) {
+      row++
+      return
+    }
+    if (inAlt) {
+      // A second screen that scrolls pushes its top line out; only a merged history keeps it.
+      if (mode === "merged") history.push(screen[0] ?? "")
+      else if (mode !== "stuck") screen[0] = ""
+      else screen[row] = ""
+      if (mode === "stuck") screen[row] = ""
+      else {
+        screen = [...screen.slice(1), ""]
+        row = ROWS - 1
+      }
+      return
+    }
+    history.push(screen[0] ?? "")
+    screen = [...screen.slice(1), ""]
+  }
+
+  // run-parser accepts only refs that look like digests and only cites frames it was given, so the fixture's
+  // frames carry sha256 refs exactly as a live capture does (#dev/19 1034817c: non-sha refs hid a run-killing cite).
+  const hex = (text: string) => {
+    let out = ""
+    for (let round = 0; round < 8; round++) {
+      let h = 0x811c9dc5 ^ round
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+      out += h.toString(16).padStart(8, "0")
+    }
+    return out
+  }
+  const frame = (label: string, content: readonly string[], role: "control" | "target" = "control") => {
+    const key = content.join("\u0000")
+    captured += 1
+    const ref = `sha256:${hex(`${captured}:${key}`)}`
+    const built: HeldViewportFrame = {
+      ref,
+      capturedAt: captured,
+      regionDigest: key,
+      regionRectangle: RECT,
+      recorded: { role, ref, capturedAt: captured, label },
+    }
+    return built
+  }
+
+  const source = {
+    rows: ROWS,
+    cols: COLS,
+    viewportScroll: { route: ROUTE },
+    now: () => 1,
+    randomUUID: () => `00000000-0000-4000-8000-${String(captured).padStart(12, "0")}`,
+    queryCursorPosition: async () => {
+      asks += 1
+      return mode === "no-cursor" && asks === 2 ? undefined : "\x1b[1;1R"
+    },
+    write: (text: string) => {
+      writes.push(text)
+      const tokens = text.match(/\x1bc|\x1b\[[0-9;?]*[A-Za-z]|\r\n|[^\x1b\r]+/g) ?? []
+      for (const token of tokens) {
+        if (token === "\x1bc") {
+          screen = Array.from({ length: ROWS }, () => "")
+          // A terminal whose reset leaves a line behind is what the row must not mistake for an empty history.
+          history.length = 0
+          row = 0
+        } else if (token === "\r\n") bottom()
+        else if (token === "\x1b[2J") screen = Array.from({ length: ROWS }, () => "")
+        else if (token === "\x1b[3J") {
+          history.length = 0
+          // The row clears history through the terminal's own reset; a terminal that keeps a line is case 6.
+          if (mode === "older-history") history.push("written before this row")
+        } else if (token === "\x1b[H") row = 0
+        else if (token === "\x1b[?25l" || token === "\x1b[2K") {
+          if (token === "\x1b[2K") screen[row] = ""
+        } else if (token === "\x1b[?1049h") {
+          if (mode === "ignored") continue
+          saved = screen
+          screen = Array.from({ length: ROWS }, () => "")
+          row = 0
+          inAlt = true
+        } else if (token === "\x1b[?1049l") {
+          if (mode === "ignored") continue
+          screen = mode === "other-screen" ? Array.from({ length: ROWS }, () => "not a screen") : (saved ?? screen)
+          // The screen is back, but its bottom row is not what it was: the shift alone cannot see that.
+          if (mode === "corrupt-main") screen[ROWS - 1] = "clobbered by the switch"
+          saved = null
+          inAlt = false
+          row = 0
+          // The main screen as the terminal has it once the alternate one is left: the 6 lines the row expects.
+          mainView = all().slice(0, ROWS)
+        } else if (/^\x1b\[\d+;1H$/.test(token)) {
+          row = Number(token.slice(2, -3)) - 1
+        } else screen[row] += token
+      }
+    },
+    readViewportReference: async (label: string) => {
+      references += 1
+      painted.push([...screen])
+      return { status: "reference" as const, frame: frame(label, screen) }
+    },
+    readHeldViewport: async (_hold: unknown, label: string) => {
+      const lines = all()
+      const shift = lines.length - ROWS
+      const held = lines.slice(lines.length - ROWS - shift, lines.length - shift)
+      return {
+        status: "candidate" as const,
+        candidate: {
+          kind: "held-viewport-candidate" as const,
+          featureId: "scrollback.alt-screen",
+          label,
+          route: ROUTE,
+          hold: "top" as const,
+          geometry: {
+            origin: { x: 0, y: 0 },
+            cell: { width: 8, height: 16 },
+            cols: COLS,
+            rows: ROWS,
+            window: "fixture",
+          },
+          bracket: { id: "bracket", started: 0, openedAt: 0, closedAt: 0 },
+          b0: frame(`${label}: bottom`, screen),
+          held: [frame(`${label}: held`, held, "target"), frame(`${label}: held again`, held, "target")] as const,
+          b1: frame(`${label}: bottom again`, screen),
+          shift,
+          qualified: false as const,
+        },
+      }
+    },
+  }
+  return {
+    source: source as unknown as TermProbeSource,
+    writes,
+    painted,
+    /** The main screen's own top lines as the terminal held them when the alternate screen was left. */
+    mainView: () => mainView,
+    history,
+  }
+}
+
+/** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
+function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {
+  const observed = result.assertions?.[0]?.observed ?? ""
+  const frames = (result.observation?.frames ?? []).map((frame) => frame.ref)
+  const cited = observed.match(/sha256:[0-9a-f]{64}/g) ?? []
+  return { cited, frames, missing: cited.filter((ref) => !frames.includes(ref)) }
+}
+
+async function run(mode: Mode) {
+  const model = terminal(mode)
+  const reader = heldViewportReader(model.source)
+  if (!reader) throw new Error("the fixture installs no held-viewport reader")
+  const result = await heldAltScreen(model.source, reader)
+  return { result, model }
+}
+
+test("a separate history is Supported, and the references painted are the 6 main-screen lines", async () => {
+  const { result, model } = await run("separate")
+  expect(result.observation?.outcome).toBe("supported")
+  expect(model.painted.at(-1)).toEqual(model.mainView())
+  const { cited, missing } = citations(result)
+  expect(cited.length).toBeGreaterThan(0)
+  expect(missing).toEqual([])
+})
+
+test("a history that also holds the second screen's lines is Unsupported, as Kitty and Alacritty would read", async () => {
+  const { result } = await run("merged")
+  expect(result.observation?.outcome).toBe("unsupported")
+  const { cited, missing } = citations(result)
+  expect(cited.length).toBeGreaterThan(0)
+  expect(missing).toEqual([])
+})
+
+test("a program that ignores 1049 decides nothing, rather than reading Unsupported from the shared lines", async () => {
+  const { result } = await run("ignored")
+  expect(result.observation).toBeUndefined()
+  expect(result.tests?.[0]?.status).toBe("probe-todo")
+})
+
+test("a second screen that does not scroll decides nothing, because nothing proves that lines left it", async () => {
+  const { result } = await run("stuck")
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("nothing proves that lines left it")
+})
+
+test("a screen that is neither the main screen nor the second one decides nothing", async () => {
+  const { result } = await run("other-screen")
+  expect(result.observation).toBeUndefined()
+  expect(result.tests?.[0]?.status).toBe("probe-todo")
+})
+
+test("a main screen that comes back with its bottom row changed decides nothing", async () => {
+  const { result } = await run("corrupt-main")
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("the main screen is not the one it was before")
+})
+
+test("history this row did not write moves the view further than either answer, and decides nothing", async () => {
+  const { result } = await run("older-history")
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("moved 7 lines up")
+})
+
+test("a missing cursor reply around 1049 decides nothing, and both resets are still sent", async () => {
+  const { result, model } = await run("no-cursor")
+  expect(result.observation).toBeUndefined()
+  expect(result.note).toContain("no cursor-position reply")
+  expect(model.writes.join("")).toContain("\x1b[?1049l")
+  expect(model.writes.join("")).toContain("\x1b[?25h")
+})
