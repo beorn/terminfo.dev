@@ -8,6 +8,7 @@ const root = dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   resolve: { alias: terminfoCheckoutAliases(root) },
   test: {
+    setupFiles: ["scripts/vitest-native-frames.setup.ts"],
     include: ["packages/**/*.test.ts", "scripts/**/*.test.ts"],
     server: { deps: { inline: checkoutInlineDeps(root) } },
   },
