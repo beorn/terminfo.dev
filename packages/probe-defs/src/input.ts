@@ -455,7 +455,16 @@ export interface KittyKeyCheck {
 /** Everything up to Enter, which a raw terminal line delivers as CR or as LF. */
 const ANYTHING_THEN_ENTER = /^[\s\S]*[\r\n]$/
 
-/** By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u. */
+/**
+ * By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u.
+ *
+ * A changed form is every right way to send the key, not one terminal's way (@dev/36 0514864a). The protocol's
+ * modifier field defaults to 1, "no modifiers", so a terminal may write it out: Alacritty sends CSI 97;1;97u where
+ * Kitty sends CSI 97;;97u. A release names the modifiers held at that moment: the Linux key route lets go of Ctrl
+ * before the letter (xdotool releases in the order it pressed), the Mac route after it. The alternate-key test
+ * presses Ctrl+Shift+D because Kitty and Ghostty keep Ctrl+Shift+A for themselves, and because its old form would be
+ * Ctrl+A, GNU Screen's command key.
+ */
 export const KITTY_KEY_CHECKS = {
   1: {
     flags: 1,
@@ -467,20 +476,26 @@ export const KITTY_KEY_CHECKS = {
   3: {
     flags: 3,
     key: "ctrl+i",
-    changedForm: "CSI 105;5u followed by its release, CSI 105;5:3u",
-    changed: /^\x1b\[105;5(?::1)?u\x1b\[105;5:3u$/,
+    changedForm: "CSI 105;5u followed by its release, CSI 105;1:3u or CSI 105;5:3u",
+    changed: /^\x1b\[105;5(?::1)?u\x1b\[105;[15]:3u$/,
     old: /^(?:\x09|\x1b\[27;5;105~|\x1b\[105;5(?::1)?u)$/,
     thenEnter: true,
   },
   5: {
     flags: 5,
-    key: "ctrl+shift+a",
-    changedForm: "CSI 97:65;6u",
-    changed: /^\x1b\[97:65(?::\d+)?;6u$/,
-    old: /^(?:\x01|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+    key: "ctrl+shift+d",
+    changedForm: "CSI 100:68;6u",
+    changed: /^\x1b\[100:68(?::\d+)?;6u$/,
+    old: /^(?:\x04|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
   },
-  9: { flags: 9, key: "a", changedForm: "CSI 97u", changed: /^\x1b\[97u$/, old: /^a$/ },
-  25: { flags: 25, key: "a", changedForm: "CSI 97;;97u", changed: /^\x1b\[97;;97u$/, old: /^(?:a|\x1b\[97u)$/ },
+  9: { flags: 9, key: "a", changedForm: "CSI 97u or CSI 97;1u", changed: /^\x1b\[97(?:;1)?u$/, old: /^a$/ },
+  25: {
+    flags: 25,
+    key: "a",
+    changedForm: "CSI 97;;97u or CSI 97;1;97u",
+    changed: /^\x1b\[97;1?;97u$/,
+    old: /^(?:a|\x1b\[97(?:;1)?u)$/,
+  },
 } as const satisfies Record<number, KittyKeyCheck>
 
 /** Any whole key report in CSI form, so a form this check does not know ends the read and is named. */
@@ -528,7 +543,7 @@ export async function keyUnderKittyFlags(
     if (check.changed.test(report)) return interactionResult(action, expected, observed)
     if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
     return invalidInteraction(
-      `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor ${check.changedForm}`,
+      `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor its changed form, ${check.changedForm}`,
       observed,
     )
   } finally {

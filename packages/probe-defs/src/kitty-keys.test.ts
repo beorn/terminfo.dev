@@ -28,6 +28,10 @@ type Terminal = {
   muteAfterPush?: true
   /** What plain a arrives as while flags are pushed, for a form the check does not know. */
   plainAUnderFlags?: string
+  /** Writes the modifier field out when no modifier is held, as Alacritty does: CSI 97;1;97u. */
+  writesModifier?: true
+  /** Ctrl is still held when the letter is let go, as the Mac key route does. The Linux route lets go of Ctrl first. */
+  ctrlHeldAtRelease?: true
 }
 
 /** A pretend terminal that keeps its pushed Kitty keyboard flags and sends each key as those flags tell it to. */
@@ -45,12 +49,17 @@ function terminal(kind: Terminal) {
       if (pushed !== 0 && kind.plainAUnderFlags !== undefined) return kind.plainAUnderFlags
       // Under flag 2 a letter's release is reported too, after the letter.
       const release = on & 2 ? "\x1b[97;1:3u" : ""
-      return `${on & 8 ? (on & 16 ? "\x1b[97;;97u" : "\x1b[97u") : "a"}${release}`
+      const none = kind.writesModifier ? "1" : ""
+      const report = on & 16 ? `\x1b[97;${none};97u` : none ? "\x1b[97;1u" : "\x1b[97u"
+      return `${on & 8 ? report : "a"}${release}`
     }
     // Enter keeps its byte under flag 1 and has no release report without flag 8.
     if (key === "Return") return "\r"
-    if (key === "ctrl+i") return on & 1 ? `\x1b[105;5u${on & 2 ? "\x1b[105;5:3u" : ""}` : "\x09"
-    if (key === "ctrl+shift+a") return on & 1 ? (on & 4 ? "\x1b[97:65;6u" : "\x1b[97;6u") : "\x01"
+    if (key === "ctrl+i") {
+      const release = on & 2 ? `\x1b[105;${kind.ctrlHeldAtRelease ? 5 : 1}:3u` : ""
+      return on & 1 ? `\x1b[105;5u${release}` : "\x09"
+    }
+    if (key === "ctrl+shift+d") return on & 1 ? (on & 4 ? "\x1b[100:68;6u" : "\x1b[100;6u") : "\x04"
     throw new Error(`fixture: no bytes for the key ${key}`)
   }
   const source = {
@@ -101,7 +110,7 @@ const ROWS = [
   { id: "extensions.kitty-keyboard", flags: 1, bit: 1, key: "ctrl+i" },
   { id: "extensions.kitty-keyboard.disambiguate", flags: 1, bit: 1, key: "ctrl+i" },
   { id: "extensions.kitty-keyboard.report-events", flags: 3, bit: 2, key: "ctrl+i", closed: true },
-  { id: "extensions.kitty-keyboard.report-alternate", flags: 5, bit: 4, key: "ctrl+shift+a" },
+  { id: "extensions.kitty-keyboard.report-alternate", flags: 5, bit: 4, key: "ctrl+shift+d" },
   { id: "extensions.kitty-keyboard.report-all-keys", flags: 9, bit: 8, key: "a" },
   { id: "extensions.kitty-keyboard.report-text", flags: 25, bit: 16, key: "a" },
 ]
@@ -166,14 +175,39 @@ test("the protocol, its disambiguate setting and input.csi-u press the same keys
   }
 })
 
+test.each([
+  ["extensions.kitty-keyboard.report-all-keys", "CSI 97;1u"],
+  ["extensions.kitty-keyboard.report-text", "CSI 97;1;97u"],
+])("%s: a modifier field written out as 1 is the same report (%s)", async (id) => {
+  const { result } = await run(id, { writesModifier: true })
+  expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
+})
+
+test("report-text: every key reported, modifier written out, but no text is still the old form", async () => {
+  const { result } = await run("extensions.kitty-keyboard.report-text", { writesModifier: true, acts: ALL & ~16 })
+  expect(result.response).toContain("[97;1u")
+  expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "input_bytes" })
+})
+
+test("report-events: the release counts with Ctrl already let go, or still held", async () => {
+  for (const [kind, release] of [
+    [{}, "[105;1:3u"],
+    [{ ctrlHeldAtRelease: true }, "[105;5:3u"],
+  ] as const) {
+    const { result } = await run("extensions.kitty-keyboard.report-events", kind)
+    expect(result.response, release).toContain(release)
+    expect(result.observation, release).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
+  }
+})
+
 test("a form the check does not know is named and decides nothing", async () => {
-  const { result } = await run("extensions.kitty-keyboard.report-all-keys", { plainAUnderFlags: "\x1b[97;1u" })
+  const { result } = await run("extensions.kitty-keyboard.report-all-keys", { plainAUnderFlags: "\x1b[97;3u" })
   expect(result.observation).toBeUndefined()
   expect(result.tests).toEqual([
     {
       id: "criterion",
       status: "probe-invalid",
-      reason: 'a arrived as "\\u001b[97;1u", which is neither its old form nor CSI 97u',
+      reason: 'a arrived as "\\u001b[97;3u", which is neither its old form nor its changed form, CSI 97u or CSI 97;1u',
     },
   ])
 })

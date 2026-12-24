@@ -241,7 +241,9 @@ A flags reply shows only that a terminal stored a Kitty keyboard setting. The si
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
 plain a as the control, pushes the row's flags, presses the one key in `KITTY_KEY_CHECKS`
 that shows that setting's effect, and reads its bytes: the changed form is Supported, the
-old form is Unsupported, and a key that never arrives is PROBE TODO. A run with no key
+old form is Unsupported, and a key that never arrives is PROBE TODO. A row's changed form
+covers every right way to send its key, not one terminal's way: a modifier field written
+out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
 pressed." and the host gap `no-owned-input-route`. A library records the same reason
 without a host gap, because it has no keyboard. A flag the terminal does not store stays
