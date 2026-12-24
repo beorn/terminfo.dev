@@ -1,0 +1,25 @@
+input not installed: Capture command /Users/runner/work/_temp/measurement-artifa
+cts/darwin-input-helper/darwin-input-helper failed: exit 2                      
+accessibility grant absent: AXIsProcessTrusted=false for this helper (/Users/run
+ner/work/_temp/measurement-artifacts/darwin-input-helper/darwin-input-helper); n
+o workflow step grants it and this helper never writes one (#30723)             
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
