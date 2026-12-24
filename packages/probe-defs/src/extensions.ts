@@ -4521,6 +4521,10 @@ function unansweredQuery(reply: TerminalQueryOutcome, note: string): ProbeCallba
   }
 }
 
+/** OSC 99's capability reply, whichever side of the second semicolon a terminal puts its list on (#44175 2). */
+const osc99Reply = (id: string) =>
+  new RegExp(`\\x1b\\]99;i=${id}:p=\\?([^;\\x07\\x1b]*);([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
+
 /** OSC99 capability detection only; neither arm displays a desktop notification. */
 function notificationQueryResult(reply: TerminalQueryOutcome, id: string, fallback = false): ProbeCallbackResult {
   if (!reply.match) {
@@ -4533,7 +4537,9 @@ function notificationQueryResult(reply: TerminalQueryOutcome, id: string, fallba
       observation: { outcome: "inconclusive", assertionType: "query_reply", reason: "no-response", note },
     }
   }
-  const payloadFields = reply.match[1]?.split(":").filter((field) => field.startsWith("p=")) ?? []
+  const payloadFields = `${reply.match[1] ?? ""}:${reply.match[2] ?? ""}`
+    .split(":")
+    .filter((field) => field.startsWith("p="))
   const pass = payloadFields.length === 1 && payloadFields[0]?.slice(2).split(",").includes("title") === true
   const note = pass
     ? "Notification capabilities acknowledge title payloads; OS display, activation and close events were not tested"
@@ -10628,7 +10634,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => {
         const id = ctx.randomUUID()
         const sequence = `\x1b]99;i=${id}:p=?;\x1b\\`
-        const pattern = new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
+        const pattern = osc99Reply(id)
         if (ctx.queryWithSentinelOutcome) {
           return notificationQueryResult(ctx.queryWithSentinelOutcome(sequence, pattern), id)
         }
@@ -10639,13 +10645,18 @@ const extensionDefinitions: ProbeDefinition[] = [
         const id = sourceRandomUUID(ctx)
         const reply = await ctx.queryWithSentinelOutcome(
           `\x1b]99;i=${id}:p=?;\x1b\\`,
-          new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
+          osc99Reply(id),
         )
         if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
-        return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
-          reply: reply.raw,
-        })
+        // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
+        if (ctx.backendName === "cmux") {
+          return notTestedResult(
+            "cmux shows these notifications in its own list, and this test doesn't read that list yet",
+            { reply: reply.raw },
+          )
+        }
+        return notificationQueryResult(reply, id)
       },
       "query_reply",
     ),
