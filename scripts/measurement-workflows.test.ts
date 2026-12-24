@@ -2485,3 +2485,52 @@ test("the hosted Mac job leaves the key helper and its one Accessibility row to 
     '"/usr/bin/sudo", "-n", "/usr/bin/sqlite3"',
   )
 })
+
+// #30723 (@cpo/term, 18:04Z): the text pin above passes for the broken form too, so this generates the collect
+// command the way the step does — an unquoted heredoc in the job shell — and then starts it with an empty environment,
+// which is what LaunchServices hands the app. Once with the job's values, once without: the first must arrive at the
+// collector, the second must stay empty so an owned Mac writes no Accessibility row.
+test.each([
+  {
+    label: "a hosted runner, through a LaunchServices launch",
+    env: { RUNNER_ENVIRONMENT: "github-hosted", GITHUB_ACTIONS: "true" },
+    seen: "runner=[github-hosted] actions=[true]",
+  },
+  {
+    label: "a Mac that sets neither",
+    env: { RUNNER_ENVIRONMENT: "", GITHUB_ACTIONS: "" },
+    seen: "runner=[] actions=[]",
+  },
+])("the collect command carries the runner variables across an empty environment ($label)", ({ env, seen }) => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = (workflow.jobs["measure-macos"] as { steps: { name?: string; run?: string }[] }).steps
+  const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
+  const forwarded = (collect?.run as string)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^export (RUNNER_ENVIRONMENT|GITHUB_ACTIONS)=/.test(line))
+  expect(forwarded, "both variables are exported inside the generated command").toHaveLength(2)
+  expect(
+    forwarded.join("\n"),
+    "neither is escaped: a backslash defers the lookup to the launch, where it is empty",
+  ).not.toContain("\\$")
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-collect-env-"))
+  const command = join(directory, "collect.command")
+  // The step writes $COMMAND_PATH with an unquoted heredoc, so these lines are expanded here, in the job shell.
+  const generator = [
+    "set -euo pipefail",
+    'cat > "$COMMAND" <<SCRIPT',
+    "#!/bin/bash",
+    ...forwarded,
+    'printf "runner=[%s] actions=[%s]\\n" "$RUNNER_ENVIRONMENT" "$GITHUB_ACTIONS"',
+    "SCRIPT",
+  ].join("\n")
+  const made = spawnSync("bash", ["-c", generator], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "", COMMAND: command, ...env },
+  })
+  expect(made.status, made.stderr).toBe(0)
+  const ran = spawnSync("bash", [command], { encoding: "utf8", env: {} })
+  expect(ran.status, ran.stderr).toBe(0)
+  expect(ran.stdout.trim()).toBe(seen)
+})

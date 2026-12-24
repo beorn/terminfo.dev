@@ -1,13 +1,14 @@
 // The macOS input mechanism for terminfo's collector (#33574).
 //
-// Build (the job compiles it, nothing is committed as a binary):
-//   swiftc -O -o "$RUNNER_TEMP/darwin-input-helper" native/darwin-input/main.swift
+// Build (the collector compiles it from this source at run time; nothing is committed as a binary):
+//   swiftc -O -o "<the run's capture directory>/darwin-input-helper" native/darwin-input/main.swift
 //
-// THIS FILE WRITES NO TCC ROW, CALLS NO SUDO, AND INSTALLS NOTHING. The one row written for it anywhere is in
-// .github/workflows/macos-measurement.yml, on the GitHub-hosted Mac, in that runner's system TCC database and its
-// user one: a single kTCCServiceAccessibility row naming this binary by its path and its designated requirement --
-// the ad-hoc signature's cdhash, under identifier dev.terminfo.owned-input-helper -- written by the job that
-// compiled it and gone when the runner is discarded (@cto 54644834, #30723). Accessibility is a system-domain
+// THIS FILE WRITES NO TCC ROW, CALLS NO SUDO, AND INSTALLS NOTHING. The one row written for it anywhere is written
+// by the collector itself, in packages/terminfo.dev/src/darwin-input.ts (grantHostedAccessibility), and only on a
+// GitHub-hosted Mac: a single kTCCServiceAccessibility row naming this binary by its path and its designated
+// requirement -- the ad-hoc signature's cdhash, under identifier dev.terminfo.owned-input-helper -- into that
+// runner's system TCC database and then its user one, by the collector that compiled it, in the job's own process,
+// gone when the runner is discarded (@cto 54644834, #30723). Accessibility is a system-domain
 // service, so the system database is the one tccd answers from; the user copy is written too and neither outlives
 // the job. The other macOS arms read AXIsProcessTrusted=true from rows the runner image seeds for the hosted agent,
 // whose matched identity is UNKNOWN. This helper only reports what it observes (`access` prints Accessibility,
