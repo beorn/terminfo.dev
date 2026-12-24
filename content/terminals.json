@@ -142,7 +142,7 @@
     "kind": "mux",
     "url": "https://zellij.dev",
     "description": "Terminal workspace with persistent sessions, layouts, panes, tabs and a plugin system.",
-    "body": "<p><strong>Zellij</strong> is a terminal workspace written in Rust. A client attaches to a session that a background server keeps alive, and the session's layout decides its tabs and panes; plugins add to the interface.</p>\n<p>Zellij emulates each pane itself and answers a program's queries as Zellij, so a program inside it sees Zellij's support, not the outer terminal's.</p>",
+    "body": "<p><strong>Zellij</strong> is a terminal workspace written in Rust. A client attaches to a session that a background server keeps alive, and the session's layout decides its tabs and panes; plugins add to the interface.</p>\n<p>Zellij emulates each pane itself and answers a program's queries as Zellij. Sixel images are the exception: Zellij offers them only when the terminal around it can show them.</p>",
     "platforms": ["linux"],
     "intermediary": true
   },

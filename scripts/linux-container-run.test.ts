@@ -1518,13 +1518,17 @@ describe("xterm paste route launch arguments", () => {
 })
 
 describe("private finite launch arguments", () => {
+  // #44175 row 20: WezTerm and xterm may stand around every multiplexer. Where the pair is allowed the next check
+  // answers (the preset), so the outer check let it through; any other terminal is still refused by name.
   it.each([
-    ["zellij", "wezterm has only the default preset"],
-    ["tmux", "got wezterm for tmux"],
-  ])("validates WezTerm as the outer for %s before image work", (mux, message) => {
+    ["wezterm", "zellij", "wezterm has only the default preset"],
+    ["wezterm", "tmux", "wezterm has only the default preset"],
+    ["xterm", "tmux", "xterm has only the default preset"],
+    ["ghostty", "tmux", "Owned Linux mux outer must be Kitty, WezTerm or xterm; got ghostty for tmux"],
+  ])("validates %s as the outer for %s before image work", (target, mux, message) => {
     const result = spawnSync(
       "bash",
-      [launcher, "--target", "wezterm", "--preset", "baseline", "--clipboard-profile", "default", "--mux", mux, dir],
+      [launcher, "--target", target, "--preset", "baseline", "--clipboard-profile", "default", "--mux", mux, dir],
       { encoding: "utf8" },
     )
     expect(result.status).toBe(2)

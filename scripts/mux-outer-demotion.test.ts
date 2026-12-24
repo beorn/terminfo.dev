@@ -2,6 +2,8 @@
  * @failure The mux-input demotion (@cto fa07833c, #33304) ran only in the instrument's cells.json, so the site and the
  *   status map, which read placed raw drafts, graded tmux's x10-mouse, application-keypad, modify-other-keys,
  *   modify-other-keys-3 and pixel-mouse Unsupported although outer Kitty of the same version reads them Unsupported too.
+ *   Row 20 (#44175): Zellij's extensions.sixel, sixel-da1 and sixel-geometry-report read Unsupported, measured inside
+ *   Kitty, which has no Sixel; inside WezTerm the same Zellij supports all three. The demotion took input rows only.
  * @level l1
  * @consumer composeContextSummaries (loadSelectedResults, write-selection, public results) through applyOuterAbsent (#33665).
  * @testonly none
@@ -29,12 +31,26 @@ const FIVE = [
   "input.x10-mouse",
   "modes.application-keypad",
 ]
+// #44175 row 20. The placed tmux run above also reads Unsupported on the geometry question inside that Kitty.
+const SIXEL = ["extensions.sixel", "extensions.sixel-da1", "extensions.sixel-geometry-report"]
+const TMUX_DEMOTED = ["extensions.sixel-geometry-report", ...FIVE]
+// Zellij 0.46.0 inside Kitty 0.51.1 (Nov 27), bare Kitty 0.51.1 of the same suite, and Zellij 0.46.0 inside WezTerm.
+const ZELLIJ_IN_KITTY = "c06a0d82f15358abe677f2e3a5f1a233"
+const KITTY_SIXEL_RUN = "539844bd99c5080400e866d488ea4923"
+const ZELLIJ_IN_WEZTERM = "7bb26faa1fc40f40faea8e6e2ba8b567"
 
 // 34760: keep only the runs this file asserts on. Retaining the whole parsed corpus peaked at 3.7 GiB in one
 // worker, above the 3 GiB worker RSS cap, so the watchdog SIGKILLed the file; the projecting form drops every
 // other run as soon as it is parsed.
 const catalog = Object.keys(loadFeatures(CONTENT_DIR))
-const fixtureIds = new Set([TMUX_RUN, KITTY_UNSUPPORTED_RUN, KITTY_TODO_RUN])
+const fixtureIds = new Set([
+  TMUX_RUN,
+  KITTY_UNSUPPORTED_RUN,
+  KITTY_TODO_RUN,
+  ZELLIJ_IN_KITTY,
+  KITTY_SIXEL_RUN,
+  ZELLIJ_IN_WEZTERM,
+])
 const placed = loadStoredRuns(CONTENT_DIR, catalog, (run) => (fixtureIds.has(run.runId) ? run : null))
 
 function placedRun(runId: string): LoadedRun {
@@ -73,7 +89,7 @@ test("the placed tmux run's five input rows read To do beside outer Kitty, measu
   const before = Object.fromEntries(Object.entries(cells).map(([id, cell]) => [id, cell.featureResult?.status]))
   expect(applyOuterAbsent("mux:tmux", cells, [outer])).toEqual([])
   const demoted = Object.keys(cells).filter((id) => cells[id]?.outerAbsent !== undefined)
-  expect(demoted.sort()).toEqual(FIVE)
+  expect(demoted.sort()).toEqual(TMUX_DEMOTED)
   for (const id of FIVE) {
     expect(cells[id]).toMatchObject({
       featureResult: { status: "probe-todo", strength: null },
@@ -87,9 +103,89 @@ test("the placed tmux run's five input rows read To do beside outer Kitty, measu
   }
   // Every other cell keeps the status it was composed with, including Unsupported rows outside the five.
   for (const [id, cell] of Object.entries(cells)) {
-    if (!FIVE.includes(id)) expect(cell.featureResult?.status).toBe(before[id])
+    if (!TMUX_DEMOTED.includes(id)) expect(cell.featureResult?.status).toBe(before[id])
   }
 })
+
+test("Zellij's three Sixel results inside Kitty read To do beside outer Kitty, and stay when the outer terminal reads yes", () => {
+  const zellij = placedRun(ZELLIJ_IN_KITTY)
+  const kitty = placedRun(KITTY_SIXEL_RUN)
+  expect(zellij.subject.outerTerminal).toBe("kitty")
+  expect(zellij.outerApp?.subject.version).toBe(kitty.subject.version)
+  for (const id of SIXEL) {
+    const measured = zellij.results!.find((result) => result.featureId === id)
+    expect(measured?.status, `${id} measured inside Kitty`).toBe("unsupported")
+    expect(measured?.assertionType, `${id} is no input row`).not.toBe("input_bytes")
+  }
+  const cells = cellsOf(zellij)
+  applyOuterAbsent("mux:zellij", cells, [kitty])
+  for (const id of SIXEL) {
+    expect(cells[id], id).toMatchObject({
+      featureResult: { status: "probe-todo", strength: null },
+      result: { status: "unsupported" },
+      origin: { runId: ZELLIJ_IN_KITTY },
+      outerAbsent: { terminalId: "kitty", version: kitty.subject.version, runId: kitty.runId, measured: "unsupported" },
+    })
+  }
+  // The same run beside an outer reading that says yes on the three: the "no" is the multiplexer's own and stays.
+  const outerYes = {
+    ...kitty,
+    runId: "outer-reads-yes",
+    path: "content/outer-reads-yes.json",
+    results: kitty.results!.map((result) =>
+      SIXEL.includes(result.featureId) ? { ...result, status: "supported" } : result,
+    ),
+  } as unknown as LoadedRun
+  const kept = cellsOf(zellij)
+  applyOuterAbsent("mux:zellij", kept, [outerYes])
+  for (const id of SIXEL) {
+    expect(kept[id]?.featureResult?.status, `${id} keeps what the run measured`).toBe("unsupported")
+    expect(kept[id]?.outerAbsent, `${id} is not demoted`).toBeUndefined()
+  }
+})
+
+test("with the Kitty result open, the join takes the result of the same Zellij measured inside WezTerm", () => {
+  const inKitty = placedRun(ZELLIJ_IN_KITTY)
+  const real = placedRun(ZELLIJ_IN_WEZTERM)
+  expect(SIXEL.map((id) => real.results!.find((result) => result.featureId === id)?.status)).toEqual([
+    "supported",
+    "supported",
+    "supported",
+  ])
+  // The placed WezTerm run was taken from other code than the Kitty run (19 probe-defs modules differ), and the join
+  // refuses that by its own third test. Here it stands as a run from the Kitty run's commit: the same suite and
+  // source revision, every result, assertion and picture its own.
+  const inWezterm = {
+    ...real,
+    suiteId: inKitty.suiteId,
+    probeHash: inKitty.probeHash,
+    suiteProbeCount: inKitty.suiteProbeCount,
+    catalogIds: inKitty.catalogIds,
+    catalogEntrySha256: inKitty.catalogEntrySha256,
+    probeExecution: inKitty.probeExecution,
+    sourceRevision: inKitty.sourceRevision,
+  } as LoadedRun
+  const runs = [inKitty, placedRun(KITTY_SIXEL_RUN), inWezterm]
+  const projection = projectResults(runs, catalog, { currentProbeHash: probeHash() }, [])
+  const subjects = compatibilitySubjects(projection, CONTENT_DIR)
+  const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
+  const zellij = Object.values(published.selectedByBackend).find((entry) => entry.selected.subject?.id === "zellij")
+  if (!zellij) throw new Error("no Zellij summary published")
+  // The fifth field of a context key is the terminal around the multiplexer (selected-results.ts contextKey).
+  const outerOf = (context: string) => (JSON.parse(context.slice(context.indexOf("@[") + 1)) as unknown[])[4]
+  // The page's main run stays the one inside Kitty; only the three results come from the run inside WezTerm.
+  expect(outerOf(zellij.contextKey)).toBe("kitty")
+  for (const id of SIXEL) {
+    const result = zellij.selected.featureResults[id]
+    expect(result?.status, id).toBe("supported")
+    expect(result?.origin, id).toEqual({ runId: ZELLIJ_IN_WEZTERM, resultId: id })
+    expect(
+      result?.joined?.from.map((grade) => [outerOf(grade.context), grade.status]),
+      id,
+    ).toEqual([["wezterm", "supported"]])
+    expect(zellij.selected.sources[result!.origin.runId], id).toBeDefined()
+  }
+}, 30_000)
 
 test("a mux run inside a terminal that reads yes for the feature decides, and the demotion no longer applies", () => {
   const tmux = placedRun(TMUX_RUN)

@@ -96,9 +96,10 @@ The line reaches a page through three steps, and each one has to carry the marke
 (selected-results.ts) writes it on the cell, `publicResults` publishes it, and `compactClientSelection`
 (probes.data.ts) keeps it in the data the browser gets.
 
-Pairing: a profile run is placed only beside a default run of the same source commit and suite
-(`supplementPlacementRefusal`). The selection then joins it to the default context of the same terminal version and
-system version (`isDefaultOf`), and narrows by commit and suite only when more than one default context matches. So
+Pairing: nothing at placement checks that a profile run's default run is there (`supplementPlacementRefusal` states
+that rule and has no caller), so the default run of the same commit is placed first by hand. The selection joins a
+profile run to the default context of the same terminal version and system version (`isDefaultOf`), and narrows by
+commit and suite only when more than one default context matches; without exactly one it fills nothing and logs. So
 after a later default run from a newer commit, an older profile run's line still stands beside the newer default
 result until the profile is run again.
 
@@ -109,8 +110,10 @@ title on to the terminal around it (off by default). Six rows need that title: `
 five rows read from the outer terminal's command record (`MUX_OUTER_ROWS`: the Kitty graphics query, OSC 701, 702,
 776 and 7770), whose forwarding control is a title (#44175 row 15, @cpo/term 25fbddeb). Under the default config the
 five stay open for want of a printed control, or read Untestable. The profile's answer fills an open one and
-replaces an Untestable one, and the result then reads "with tmux set-titles on". A result the default launch
-decided itself keeps it, with the profile's answer as a note. No printed control is built for default tmux.
+replaces an Untestable one. The page shows such a result plain ("Unsupported"): the words "with tmux set-titles on"
+are written only for a Supported answer beside a default result that differs (`secondProfileNote`). A result the
+default launch decided itself keeps it, with the profile's answer as a note. No printed control is built for default
+tmux.
 
 ## State a clipboard or title probe changes, and how it is put back
 
@@ -158,6 +161,11 @@ is a context change, not a repair of evidence collected under unchanged defaults
 Restoration covers every state the chosen operation can mutate, not just the OS selection;
 the Linux states and their restore are listed above.
 
+The launcher starts a multiplexer inside Kitty, and also inside WezTerm or xterm (`validate_mux_outer` in
+`scripts/linux-container-run.sh`, #44175 row 20): a multiplexer takes some answers from the terminal around it, so
+Sixel is measured inside WezTerm, and the key and mouse modes Kitty lacks inside xterm. A multiplexer inside WezTerm
+or xterm runs only the tests that run was made for.
+
 ## Title: a deciding observer remains separate
 
 The title criterion concerns the terminal window title, including its title-bar or tab
@@ -178,7 +186,8 @@ run/output owner and retains raw reads and read errors. Direct Apps use `xdotool
 getwindowname`; tmux reads its recorded session's pane title (`display-message -p '#{pane_title}'`);
 Screen's own query (`-Q title`) needs passing controls and never falls back to the outer window.
 tmux's forwarding of the pane title to the outer window is what the `set-titles` mux profile
-is for; no forwarding result exists yet, because that profile's configuration was found inert (#33995).
+is for (section above): in its placed run 23ecc74f the title reaches the outer terminal's record and decides
+`extensions.osc22-pointer`. The inert configuration found earlier was #33995.
 The reader is installed for every probe that reads a title wherever the owned run has one (#33375);
 no subject name chooses it. Only on Linux Ghostty does the absence of a title change decide
 `extensions.osc7-cwd` (`titleAbsenceDecides`); elsewhere the OSC 7 arm's own OSC 2 controls qualify

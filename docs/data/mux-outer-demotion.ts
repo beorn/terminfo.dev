@@ -29,12 +29,28 @@ export type OuterTerminalLookup = Readonly<{
 }>
 
 /**
+ * The rows outside the input family whose answer a multiplexer takes from the terminal around it, named one by one
+ * (#44175 row 20, @cto 856131ce: three names are fine; a fourth such feature becomes a property of the test, "depends
+ * on the outer terminal", instead of a longer list).
+ */
+const OUTER_DEPENDENT_ROWS: ReadonlySet<string> = new Set([
+  "extensions.sixel",
+  "extensions.sixel-da1",
+  "extensions.sixel-geometry-report",
+])
+
+/**
  * @cto 1323b615 and e8a77a1d (replacing fa07833c, #33304): a multiplexer re-encodes the input encodings it passes
  * through, so a negative there cannot be attributed to it while its outer terminal shows the same absence. Where the
  * outer terminal's own bare run reads Unsupported on the same row, the input cell records To do naming that terminal,
  * its version and its run: measured only inside it, which itself reads no for this feature. The measured "no" stays
  * beside it. A row the outer terminal supports keeps the multiplexer's own reading, and a row outside the input family
  * is never demoted: tmux really does not implement DECDC, and that absence is the mux's own (#33300 a8326778).
+ *
+ * The three Sixel rows (OUTER_DEPENDENT_ROWS) are demoted the same way, for the same reason: a multiplexer passes the
+ * picture on for the outer terminal to draw and fits its own answers to that terminal (Zellij's DA1 is 62;52 inside
+ * Kitty and 62;4;52 inside WezTerm), so inside a terminal without Sixel its "no" is that terminal's. The same version
+ * measured inside a terminal that has Sixel then decides the row through the join (app-cells.ts joinContextCells).
  */
 export function demoteMuxInputRows(input: {
   context: string
@@ -55,11 +71,11 @@ export function demoteMuxInputRows(input: {
   const rows = input.results.filter(
     (result) =>
       result.status === "unsupported" &&
-      result.assertionType === "input_bytes" &&
+      (result.assertionType === "input_bytes" || OUTER_DEPENDENT_ROWS.has(result.featureId)) &&
       input.states[result.featureId] === "unsupported",
   )
   if (rows.length === 0) return unchanged
-  const keeps = rows.length === 1 ? "1 Unsupported input row keeps" : `${rows.length} Unsupported input rows keep`
+  const keeps = rows.length === 1 ? "1 Unsupported row keeps" : `${rows.length} Unsupported rows keep`
   const outerTerminal = input.subject.outerTerminal
   if (outerTerminal === null || outerTerminal === undefined || outerTerminal === "") {
     refusals.push(`${input.context}: the mux names no outer terminal; ${keeps} this run's reading`)

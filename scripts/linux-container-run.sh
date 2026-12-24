@@ -448,12 +448,14 @@ await_owned_daemon() {
   return 2
 }
 
-# Zellij's sixel transport can only be observed through an outer terminal that renders sixel.
+# A multiplexer takes some answers from the terminal around it, so those are measured inside a terminal that has the
+# feature: Kitty by default, WezTerm for Sixel, xterm for the key and mouse modes Kitty lacks (#44175 row 20). Such a
+# run selects only the tests it was made for (docs/capture-routes.private.md, Multiplexer boundaries).
 validate_mux_outer() {
   local target=$1 mux=$2
   case "$target:$mux" in
-    *:|kitty:*|wezterm:zellij) return 0 ;;
-    *) echo "Owned Linux mux outer must be Kitty, or WezTerm for Zellij; got $target for $mux" >&2; return 2 ;;
+    *:|kitty:*|wezterm:*|xterm:*) return 0 ;;
+    *) echo "Owned Linux mux outer must be Kitty, WezTerm or xterm; got $target for $mux" >&2; return 2 ;;
   esac
 }
 
