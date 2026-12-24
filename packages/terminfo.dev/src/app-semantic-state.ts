@@ -1005,7 +1005,12 @@ const declarations: readonly AppSemanticCapability[] = [
       [
         "com.microsoft.VSCode",
         "1.147.0",
-        "VS Code 1.147.0 on macOS offers no read of a terminal cell or its link. Verified src/vscode-dts/vscode.d.ts at tag 1.147.0: export interface Terminal still carries only name, processId, creationOptions, exitStatus, state, shellIntegration, sendText, show, hide and dispose; TerminalShellExecution.read() returns plain text only. The renderer's link layer needs a --remote-debugging-port launch, which is not a default-launch reader, and its hover tooltip needs a pointer the owned-host no-input rule forbids.",
+        "VS Code 1.147.0 on macOS offers no read of a terminal cell or its link. Verified src/vscode-dts/vscode.d.ts at tag 1.147.0: export interface Terminal still carries only name, processId, creationOptions, exitStatus, state, shellIntegration, sendText, show, hide and dispose; TerminalShellExecution.read() streams the raw data, escape sequences included, that is written to the terminal, so it returns the bytes a command handed the emulator rather than the cells or links the emulator stored. The renderer's link layer needs a --remote-debugging-port launch, which is not a default-launch reader, and its hover tooltip needs a pointer the owned-host no-input rule forbids.",
+      ],
+      [
+        "com.microsoft.VSCode",
+        "1.151.0",
+        "VS Code 1.151.0 on macOS offers no read of a cell's link, and of a cell only the line's text. Verified src/vscode-dts/vscode.d.ts at tag 1.151.0: export interface Terminal (:7672) still carries only name, processId, creationOptions, exitStatus, state, shellIntegration, sendText, show, hide and dispose. The file does declare a link surface — TerminalLinkProvider, TerminalLinkContext, TerminalLink and registerTerminalLinkProvider — and it is no reader: the context hands the extension the unwrapped line's text and takes start, length and tooltip back, so a URL the program set never comes through. TerminalShellExecution.read() (:7996) streams the raw data, escape sequences included, that is written to the terminal, so it returns the bytes a command handed the emulator rather than the cells or links the emulator stored; the proposed terminalSelection API (vscode.proposed.terminalSelection.d.ts at the same tag) returns the selected text alone. The renderer's link layer needs a --remote-debugging-port launch, which is not a default-launch reader, and its hover tooltip needs a pointer the owned-host no-input rule forbids.",
       ],
       [
         "cursor",
@@ -1036,6 +1041,11 @@ const declarations: readonly AppSemanticCapability[] = [
         "warp",
         "v0.2026.11.18.08.17.stable_05",
         "Warp v0.2026.11.18.08.17.stable_05 on macOS has no programmatic read surface: its only input is the write-only launch configuration YAML, and hosted run 45526885127 (a975f203999d956a66e1cd54eaaf0ecd) decides Warp rows by screenshot and query reply alone. Warp is closed source, so its internals are unprobed; its hover tooltip needs a pointer the owned-host no-input rule forbids, and its logs and telemetry are not a default-launch reader.",
+      ],
+      [
+        "warp",
+        "v0.2026.12.09.08.19.stable_01",
+        "Warp v0.2026.12.09.08.19.stable_01 on macOS has no read of a cell or its link. Its one candidate control surface is warpctrl, the local-control CLI merged 2026-06-13 (warpdotdev/warp #12327, specs/warp-control-cli/PRODUCT.md) and disabled by default on the Stable, Preview, OSS and Integration channels alike, so a default launch has no such read: its catalogue is exactly 84 default-authorized actions, of which input.insert and input.replace only stage text, input.get and every block and history read are excluded by name, and the surface family only opens panels, so nothing it offers returns the grid text or a cell's link. Run af5975fa997f2c1fffcfcc2bd6d6d60f (2026-12-23T17:19:25Z, Warp.dmg sha256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94) decides Warp rows by screenshot and query reply alone. Only that spec was read, not the rest of Warp's client, so this row rests on the spec and the run's own screenshots rather than on any claim about its source; its hover tooltip needs a pointer the owned-host no-input rule forbids, and its logs and telemetry are not a default-launch reader.",
       ],
     ] as const
   ).map(([id, version, surface]) => ({
@@ -1158,7 +1168,8 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.49.2",
     os: "linux",
     featureId: "extensions.osc8",
-    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
+    pending:
+      "This run saved no OSC 8 text export from Kitty 0.49.2: the bytes the reader was written against came from a 0.51.1 export only, so 0.49.2 waits for an export of its own before its row can claim one.",
   },
   {
     kind: "term",
@@ -1166,7 +1177,7 @@ const declarations: readonly AppSemanticCapability[] = [
     version: "0.51.1",
     os: "linux",
     featureId: "extensions.osc8",
-    pending: "This run did not read hyperlinks from Kitty with kitten @ get-text --ansi in the owned terminal window.",
+    reader: "osc8" as const,
   },
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.map(({ version }) => ({
     kind: "term" as const,
@@ -4346,8 +4357,11 @@ export async function readAppSemanticState(
         detail,
       }
     }
-    if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
-      const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
+    /**
+     * Kitty's own remote control on this run's private socket: the reader must talk to the socket and window this run
+     * made, never the person's. Kitty 0.49.2 (prompt, cwd) and 0.51.1 (OSC 8) all read through it.
+     */
+    const kittyRemote = (label: string) => {
       const socket = env.KITTY_LISTEN_ON
       const windowId = env.KITTY_WINDOW_ID
       const socketPath = join(dirname(capture), `kitty-${input.runId}.sock`)
@@ -4357,10 +4371,15 @@ export async function readAppSemanticState(
         !/^[1-9]\d*$/.test(windowId) ||
         !statSync(socketPath).isSocket()
       ) {
-        throw new Error(`${kittyLabel} read requires this run's private socket and window ID`)
+        throw new Error(`${label} read requires this run's private socket and window ID`)
       }
       const kitten = join(dirname(input.executable.path), "kitten")
       const remote = (...args: string[]) => run([kitten, "@", "--to", socket, ...args, "--match", `id:${windowId}`])
+      return { socket, windowId, kitten, remote }
+    }
+    if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
+      const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
+      const { socket, windowId, kitten, remote } = kittyRemote(kittyLabel)
       const readWindow = () => {
         const tree: unknown = JSON.parse(remote("ls"))
         if (!Array.isArray(tree)) throw new Error(`${kittyLabel} ls returned no window tree`)
@@ -4695,10 +4714,17 @@ export async function readAppSemanticState(
         }
       }
     }
-    if (row.reader === "osc8" && ((tmux && pane) || subject.id === "wezterm")) {
+    if (row.reader === "osc8" && ((tmux && pane) || subject.id === "wezterm" || subject.id === "kitty")) {
       const command = tmux
       const targetPane = pane
       const readRows = (escapes: boolean) => {
+        if (subject.id === "kitty") {
+          // A 0.51.1 text export: the end mark comes back as ST and the id unchanged, and the lines carry no CR, so the
+          // only thing to take away is the SGR colour reset at the start of every line — after that both expected
+          // strings match as the declaration has them.
+          const { remote } = kittyRemote("Kitty OSC 8")
+          return remote("get-text", "--extent", "screen", ...(escapes ? ["--ansi"] : [])).replace(/\x1b\[[0-9;]*m/g, "")
+        }
         if (command && targetPane) {
           return command("capture-pane", "-p", ...(escapes ? ["-e"] : []), "-t", targetPane)
         }

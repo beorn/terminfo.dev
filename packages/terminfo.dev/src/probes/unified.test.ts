@@ -33,6 +33,7 @@ import {
   type AppSemanticReading,
   type ProbeDefinition,
   POSITION_UNANSWERED,
+  POINTER_NOT_QUALIFIED,
 } from "@terminfo/probe-defs"
 import {
   replyFailure,
@@ -127,6 +128,30 @@ it.each([
     definition.term = original.term
     definition.termWrites = original.termWrites
   }
+})
+
+// #44175 row 7 (@cpo/term round2): the OSC 8 no-way sentence names the version the page measures, and no other.
+it("declares the OSC 8 no-way sentence for the measured VS Code and Warp versions", () => {
+  const vscode = appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
+  expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a cell's link/)
+  expect(vscode["extensions.osc8"]).toContain("--remote-debugging-port")
+  // #44175 7 correction (@dev/25): the file DOES declare a link surface, so the sentence names it and says why it
+  // carries no program-set URL — the old "no member names a hyperlink" was contradicted by the file it cited.
+  expect(vscode["extensions.osc8"]).toContain("TerminalLinkProvider")
+  expect(vscode["extensions.osc8"]).not.toContain("no member of the file's terminal surface names a hyperlink")
+  const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
+  expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
+  expect(warp["extensions.osc8"]).toContain("warpctrl")
+  // #44175 7 correction (@dev/25): Warp's client repo is open (AGPL), so "closed source, internals unprobed" was
+  // false; the row now says what was read and what was not, and cites the spec's default-disabled flag.
+  expect(warp["extensions.osc8"]).not.toContain("closed source")
+  expect(warp["extensions.osc8"]).toContain("disabled by default on the Stable, Preview, OSS and Integration channels")
+  expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
+    "extensions.osc8",
+  )
+  expect(appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })).not.toHaveProperty(
+    "extensions.osc8",
+  )
 })
 
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
@@ -1777,6 +1802,238 @@ describe("the position question before a press", () => {
     expect(pressed).toEqual([])
   })
 
+  // #44175 12 (@cpo/term, @cto 1c73b610): Zellij 0.46.1 holds a pane's output while the view is scrolled back, so
+  // the wheel-down that brings the view back is the one press that must go out unanswered — otherwise the pane stays
+  // stuck and every row after it is lost. The question still goes out first, and the unanswered press is named.
+  it("presses the wheel-down that brings a scrolled-back view back, and the page answers again after it", async () => {
+    verifiedBatchFixture()
+    let mute = false
+    const presses: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n" && !mute) {
+        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const input = {
+      injectClick: async (button: number) => {
+        presses.push(`click ${button}`)
+      },
+      injectKey: async (key: string) => {
+        presses.push(`key ${key}`)
+      },
+    }
+    const first = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const second = ALL_PROBES.find((probe) => probe.id === "device.secondary-da")!
+    const originals = [first.term, second.term]
+    try {
+      first.term = async (ctx) => {
+        await ctx.input!.injectClick(4)
+        mute = true
+        await ctx.input!.injectClick(5)
+        mute = false
+        await ctx.input!.injectKey("a")
+        return notTestedResult("The scrolled-back view came back", {})
+      }
+      second.term = async (ctx) => {
+        await ctx.input!.injectKey("b")
+        return notTestedResult("The next row's press reached the page", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [first.id, second.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input,
+      })
+      expect(presses).toEqual(["click 4", "click 5", "key a", "key b"])
+      expect(batch.results.find((row) => row.featureId === first.id)).toMatchObject({ status: "probe-todo" })
+      expect(batch.results.find((row) => row.featureId === second.id)).toMatchObject({ status: "probe-todo" })
+    } finally {
+      first.term = originals[0]
+      second.term = originals[1]
+    }
+  })
+
+  it("presses no click when the question stays unanswered", async () => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(1)
+        return notTestedResult("A click that never reached the terminal", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      expect(presses).toEqual([])
+      expect(batch.results.find((result) => result.featureId === definition.id)).toMatchObject({
+        status: "probe-todo",
+        reason: POSITION_UNANSWERED,
+      })
+    } finally {
+      definition.term = original
+    }
+  })
+
+  it("stops the run when five wheel-downs bring no answer back, and no later row gets a result", async () => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    const ran: string[] = []
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const first = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const second = ALL_PROBES.find((probe) => probe.id === "device.secondary-da")!
+    const originals = [first.term, second.term]
+    try {
+      first.term = async (ctx) => {
+        ran.push(first.id)
+        for (let press = 0; press < 5; press += 1) await ctx.input!.injectClick(5)
+        await ctx.input!.injectKey("a")
+        return notTestedResult("The page never came back", {})
+      }
+      second.term = async () => {
+        ran.push(second.id)
+        return notTestedResult("A later row must not run", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [first.id, second.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      expect(presses).toEqual([5, 5, 5, 5, 5])
+      expect(ran).toEqual([first.id])
+      expect(batch.results.find((row) => row.featureId === first.id)).toMatchObject({
+        status: "probe-todo",
+        reason: POSITION_UNANSWERED,
+      })
+      expect(batch.results.find((row) => row.featureId === second.id)).toMatchObject({
+        status: "probe-invalid",
+        reason: expect.stringContaining("five wheel-down presses"),
+      })
+    } finally {
+      first.term = originals[0]
+      second.term = originals[1]
+    }
+  }, 20000)
+
+  // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): a row that pressed the wheel-down with no answer to
+  // the position question keeps no Yes and no No. The press goes to the run log (stderr), never onto the page.
+  it.each([
+    ["supported", true],
+    ["unsupported", false],
+  ] as const)("a row that pressed an unanswered wheel-down ends No result yet, not the %s its own test gives", async (outcome, pass) => {
+    verifiedBatchFixture()
+    const presses: number[] = []
+    const terminalBytes: string[] = []
+    const runLog: string[] = []
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    const stderrWrite = process.stderr.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      terminalBytes.push(Buffer.from(chunk).toString("utf8"))
+      return true
+    }) as typeof process.stdout.write
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      runLog.push(Buffer.from(chunk).toString("utf8"))
+      return true
+    }) as typeof process.stderr.write
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(5)
+        return {
+          pass,
+          response: '{"measured":"' + outcome + '"}',
+          note: "the pictures say it",
+          observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
+          assertions: [
+            {
+              assertionType: "query_reply" as const,
+              kind: pass ? ("positive" as const) : ("negative" as const),
+              expected: "the picture after the press",
+              observed: "the picture after the press",
+            },
+          ],
+        }
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: {
+          injectClick: async (button: number) => {
+            presses.push(button)
+          },
+          injectKey: async () => {},
+        },
+      })
+      const row = batch.results.find((result) => result.featureId === definition.id)
+      expect(presses, "the press went out, because it is the only way back from a held view").toEqual([5])
+      expect(row).toMatchObject({
+        status: "probe-todo",
+        reason: expect.stringContaining("with no answer to the position question, so this row has no result yet"),
+      })
+      expect(runLog.join(""), "the run log names the press and its count").toContain(
+        "#44175 12: " + definition.id + " presses wheel-down without an answer to the position question",
+      )
+      expect(terminalBytes.join(""), "not one byte of that line lands on the page we measure").not.toContain("#44175 12")
+    } finally {
+      definition.term = original
+      process.stderr.write = stderrWrite
+    }
+  })
+
+  it.each([
+    ["supported", true],
+    ["unsupported", false],
+  ] as const)("the same %s row keeps its grade when its own press was answered", async (outcome, pass) => {
+    verifiedBatchFixture()
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      definition.term = async (ctx) => {
+        await ctx.input!.injectClick(5)
+        return {
+          pass,
+          response: '{"measured":"' + outcome + '"}',
+          note: "the pictures say it",
+          observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
+          assertions: [
+            {
+              assertionType: "query_reply" as const,
+              kind: pass ? ("positive" as const) : ("negative" as const),
+              expected: "the picture after the press",
+              observed: "the picture after the press",
+            },
+          ],
+        }
+      }
+      const batch = await runProbeBatch({
+        ids: [definition.id],
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { injectClick: async () => {}, injectKey: async () => {} },
+      })
+      expect(batch.results.find((result) => result.featureId === definition.id)).toMatchObject({ status: outcome })
+    } finally {
+      definition.term = original
+    }
+  })
+
   it("asks before a press, and never between a press and the end of its read", async () => {
     verifiedBatchFixture()
     const seen: string[] = []
@@ -1818,6 +2075,72 @@ describe("the position question before a press", () => {
         },
       })
       expect(seen).toEqual(["question", "Prior", "question", "click", "a", "question", "move", "question", "drag"])
+    } finally {
+      definition.term = original
+    }
+  })
+})
+
+// @failure #44175 A: a press the collector refused is no reading, so it must not be graded as a
+// terminal failure — with a picture taken before it or with none at all. Removing the refusal
+// phrase from the collector's own error path reddens the picture case only: with no picture the
+// press is refused either way, so that case holds. An error that is not a refused press, after a
+// picture, must stay the terminal's failure.
+// @level l1
+// @consumer App native batch -> owned input device -> a press that refuses after a capture.
+describe("a press the collector refused claims no pixels and fails no terminal", () => {
+  it.each([
+    ["with a picture taken before it", true, false],
+    ["with no picture at all", false, false],
+    ["after a picture, when the failure is not a refused press", true, true],
+  ] as const)("grades a press that refuses %s", async (_label, picture, otherError) => {
+    verifiedBatchFixture()
+    process.stdout.write = ((sequence: string | Uint8Array) => {
+      answerPosition(sequence)
+      return true
+    }) as typeof process.stdout.write
+    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+    const original = definition.term
+    try {
+      definition.term = async (ctx) => {
+        if (picture) await ctx.capture!({ role: "target", label: "Frame taken before the press" })
+        await ctx.input!.injectClick(1)
+        return notTestedResult("A press that never reached the terminal", {})
+      }
+      const batch = await runProbeBatch({
+        ids: ["device.primary-da"],
+        ownedTerminal: geometryOwner(measured(24, 80)),
+        capture: async ({ role, label }) => ({
+          frame: { role, label, capturedAt: 1, ref: `sha256:${"a".repeat(64)}`, pixelsDigest: "unchanged-surface" },
+          trace: {},
+        }),
+        input: {
+          injectKey: async () => {},
+          injectClick: async () => {
+            throw new Error(
+              otherError
+                ? "the grid changed under the press"
+                : `macOS left refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`,
+            )
+          },
+        },
+      })
+      const row = batch.results.find((result) => result.featureId === "device.primary-da")
+      if (otherError) {
+        expect(batch.ungradedDiagnostics["device.primary-da"]).toBeUndefined()
+        expect(batch.observations).toMatchObject([
+          { featureId: "device.primary-da", outcome: "error", reason: "collector-error", assertionType: "screenshot" },
+        ])
+        expect(row?.status).toBe("probe-invalid")
+      } else {
+        expect(batch.ungradedDiagnostics["device.primary-da"]).toMatchObject({
+          kind: "collector-error",
+          message: expect.stringContaining(POINTER_NOT_QUALIFIED),
+        })
+        expect(batch.observations).toEqual([])
+        expect(row).toMatchObject({ status: "probe-todo", hostGap: "pointer-not-qualified" })
+        expect(row?.reason).toContain("pointer route not yet qualified")
+      }
     } finally {
       definition.term = original
     }
@@ -1950,7 +2273,7 @@ it.each([
   const batch = await runProbeBatch({
     ids: [id],
     subject,
-    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title },
+    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title, titleRereads: 2 },
   })
   const row = batch.results.find((result) => result.featureId === id)!
   const trace = JSON.parse(batch.rawReplies[id]!) as { titleReads: unknown[] }
@@ -4809,13 +5132,13 @@ const defaultClipboardCases: Array<{
   },
   {
     name: "verified tmux default paste",
-    subject: { kind: "mux", id: "tmux", os: "linux" },
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "kitty" },
     attachedMux: "tmux",
     eligible: true,
   },
   {
     name: "verified Screen default paste with blind 2004 setup",
-    subject: { kind: "mux", id: "screen", os: "linux" },
+    subject: { kind: "mux", id: "screen", os: "linux", outerTerminal: "kitty" },
     attachedMux: "screen",
     nullMode2004: true,
     eligible: true,
@@ -4941,10 +5264,51 @@ const defaultClipboardCases: Array<{
     // disposable paste read as clipboard-paste.
     name: "Screen modes.bracketed-paste decides by the disposable paste effect read",
     featureId: "modes.bracketed-paste",
-    subject: { kind: "mux", id: "screen", os: "linux" },
+    subject: { kind: "mux", id: "screen", os: "linux", outerTerminal: "kitty" },
     attachedMux: "screen",
     nullMode2004: true,
     eligible: true,
+  },
+  // #44175 11 (@cpo/term): the mux paste route presses Kitty's own key, so it exists only when the terminal around
+  // the mux is Kitty. A tmux over xterm must come back "not tested", never invalid: an invalid attempt would
+  // withdraw the good result the same mux got inside Kitty.
+  {
+    name: "tmux inside xterm gets no paste route for extensions.clipboard-paste",
+    featureId: "extensions.clipboard-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "xterm" },
+    attachedMux: "tmux",
+    eligible: false,
+    expectedStatus: "probe-todo",
+    expectRefusalNames: ["tmux ran inside a terminal", "pasting wasn't tested"],
+  },
+  {
+    name: "tmux inside xterm gets no paste route for modes.bracketed-paste",
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "xterm" },
+    attachedMux: "tmux",
+    eligible: false,
+    expectedStatus: "probe-todo",
+  },
+  {
+    name: "tmux inside Kitty still presses its paste key",
+    featureId: "extensions.clipboard-paste",
+    subject: { kind: "mux", id: "tmux", os: "linux", outerTerminal: "kitty" },
+    attachedMux: "tmux",
+    eligible: true,
+  },
+  ...["alacritty", "ghostty", "kitty", "wezterm", "xterm"].map((id) => ({
+    // #44175 8: a direct Linux program's paste key serves both paste tests, not only extensions.clipboard-paste.
+    name: `direct Linux ${id} gives modes.bracketed-paste its clipboard`,
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "term" as const, id, os: "linux" },
+    eligible: true,
+  })),
+  {
+    name: "a direct Linux program with no reviewed paste route gets no clipboard",
+    featureId: "modes.bracketed-paste",
+    subject: { kind: "term" as const, id: "cursor", os: "linux" },
+    eligible: false,
+    expectedStatus: "probe-todo",
   },
   { name: "library subject", subject: { kind: "lib", id: "kitty", os: "linux" }, eligible: false },
   { name: "other OS", subject: { kind: "term", id: "kitty", os: "darwin" }, eligible: false },
@@ -5042,8 +5406,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     },
     { writeDeadlineMs: 25, writePollMs: 5 },
   )
+  // #44175 8: both paste tests read xterm's own route, shift+Insert over the PRIMARY selection.
   const isXtermPaste =
-    (scenario.featureId ?? "extensions.clipboard-paste") === "extensions.clipboard-paste" &&
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].includes(scenario.featureId ?? "extensions.clipboard-paste") &&
     subject.kind === "term" &&
     subject.id === "xterm" &&
     subject.os === "linux"
@@ -5150,11 +5515,11 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   } else {
     const batch = await collected
     const expectedOutcome = scenario.refuseWrite ? "unsupported" : "supported"
-    const expectedStatus = scenario.eligible
-      ? expectedOutcome
-      : featureId === "modes.bracketed-paste"
-        ? "probe-invalid"
-        : "probe-todo"
+    // #44175 8: a direct Linux app with no reviewed paste route is "not tested", as it was before the paste
+    // set widened; the invalid reading belongs to a run whose gate itself refused.
+    const expectedStatus =
+      (scenario as { expectedStatus?: string }).expectedStatus ??
+      (scenario.eligible ? expectedOutcome : featureId === "modes.bracketed-paste" ? "probe-invalid" : "probe-todo")
     expect(batch.results.find((result) => result.featureId === featureId)?.status).toBe(expectedStatus)
     if (scenario.expectRefusalNames !== undefined) {
       // #31741: the declined row names what the gate found, never "no owned clipboard fixture" — the
@@ -5773,7 +6138,7 @@ it("binds an SGR row to its installed calibration and replays it offline with th
       checkpoint: request,
       source: { format: "png", bytes: png, width: 160, height: 96, capturedAt: captures },
       png,
-      decoded: { width: 160, height: 96, rgba: new Uint8Array(160 * 96 * 4).fill(255) },
+      decoded: { width: 160, height: 96, rgba: new Uint8Array(160 * 96 * 4).fill(250 - captures) },
       origin: { origin: { x: 0, y: 0 }, basis: "whole-frame fixture" },
       trace: {},
     })

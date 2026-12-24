@@ -46,6 +46,7 @@ import {
   basisScopeAdmits,
   basisScopeRefusal,
   POSITION_UNANSWERED,
+  POINTER_NOT_QUALIFIED,
 } from "@terminfo/probe-defs"
 import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS } from "../wezterm-linux-reviewed.ts"
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
@@ -1098,20 +1099,31 @@ async function runProbeBatchInRun(
     }
   }
   let sizeLeftBehind: string | undefined
+  // #44175 12, cto's condition 3 (@cto 1c73b610): five wheel-downs pressed with no answer coming back and the page is
+  // not returning at all, so the run stops there and says why instead of spending every later row on a stuck page.
+  // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
+  let unansweredWheelDownPresses = 0
+  let wheelDownStall: string | undefined
   for (const probe of selected) {
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
     options.signal?.throwIfAborted()
-    if (sizeLeftBehind) {
+    // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): this row's own wheel-downs that went out with no
+    // answer. A row that ends Yes or No after one of them has no answer of its own to report — nothing shows the
+    // page was read after the press that brought the view back — so the finalizer below turns that grade into "No
+    // result yet" with this count in its reason.
+    let wheelDownUnansweredHere = 0
+    const stopReason = sizeLeftBehind ?? wheelDownStall
+    if (stopReason) {
       const pending = batch.results.find((result) => result.featureId === probe.id)
       if (!pending) throw new Error(`Native size stop ${probe.id} is outside initialized catalogue`)
       const attempt = { scope: "none" as const }
       pending.status = "probe-invalid"
       pending.attempt = attempt
-      pending.reason = sizeLeftBehind
+      pending.reason = stopReason
       pending.rawReplyRef = probe.id
       pending.tests = [
-        { id: "geometry", status: "probe-invalid", attempt, reason: sizeLeftBehind, rawReplyRef: probe.id },
+        { id: "geometry", status: "probe-invalid", attempt, reason: stopReason, rawReplyRef: probe.id },
       ]
       batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries: [], events: [] })
       options.onCheckpoint?.(batch)
@@ -1344,6 +1356,7 @@ async function runProbeBatchInRun(
     }
     const readTitle = ownsTerminal ? options.ownedTerminal?.readTitle : undefined
     if (readTitle) {
+      probeSource.titleRereads = options.ownedTerminal?.titleRereads
       // #33375: the reader installs wherever the owned run has one, for every probe that reads a title. No
       // subject name chooses whether the OSC 7 arm gets this surface; its own OSC 2 controls qualify the reading.
       probeSource.readTitle = async () => {
@@ -1411,7 +1424,17 @@ async function runProbeBatchInRun(
       options.subject.os === "macos" &&
       clipboard.pasteboardApp === options.subject.id &&
       !clipboard.muxAttachmentProof
-    if (
+    // A paste route only where it is reviewed: the direct App's own, or Kitty's for a mux — and for a mux only when
+    // the terminal AROUND it is Kitty, because Kitty's key is what the route presses. From the launcher's row 20 the
+    // outer may also be WezTerm or xterm, where that key is not bound; #44175 11 keeps those runs "not tested"
+    // rather than letting a newer invalid attempt withdraw the good Kitty result.
+    const muxPasteOutsideKitty =
+      isVerifiedLinuxMux && PASTE_PROBE_IDS.has(probe.id) && options.subject?.outerTerminal !== "kitty"
+    if (muxPasteOutsideKitty) {
+      probeSource.clipboardFixtureRefusal =
+        `This ${options.subject?.id ?? "mux"} ran inside a terminal whose paste key this test doesn't know, ` +
+        "so pasting wasn't tested"
+    } else if (
       clipboard &&
       verify &&
       (clipboard.profile !== "default" ||
@@ -1420,7 +1443,7 @@ async function runProbeBatchInRun(
         // 0.17.0: CLIPBOARD_READ_DEFAULTS), so that silence is the answer. Elsewhere silence could be an unanswered
         // prompt, and the row stays open (#44175, @cto 145a7517).
         (isDirectLinuxApp && probe.id === "extensions.osc52-read" && clipboard.readDefault?.posture === "deny") ||
-        (directLinuxPasteRoute && probe.id === "extensions.clipboard-paste") ||
+        (directLinuxPasteRoute && PASTE_PROBE_IDS.has(probe.id)) ||
         (isDirectDarwinApp &&
           (probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||
@@ -1438,13 +1461,11 @@ async function runProbeBatchInRun(
         (probe.id === "extensions.clipboard-paste" || probe.id === "modes.bracketed-paste") &&
         isVerifiedLinuxMux &&
         options.subject?.id === "screen"
-      // A paste route only where it is reviewed: the direct App's own, or Kitty's for a mux, whose outer the
-      // owned launch refuses to be anything but Kitty (linux-container-run.sh "Owned Linux mux outer must be Kitty").
       const pasteRoute =
         !PASTE_PROBE_IDS.has(probe.id) || clipboard.pasteboard === "darwin"
           ? undefined
           : isVerifiedLinuxMux
-            ? LINUX_PASTE_ROUTES.kitty
+            ? options.subject?.outerTerminal === "kitty" ? LINUX_PASTE_ROUTES.kitty : undefined
             : LINUX_PASTE_ROUTES[options.subject?.id ?? ""]
       const missingPrimary = (): Promise<never> =>
         Promise.reject(new Error("Owned PRIMARY selection is absent from this run's clipboard receipt"))
@@ -1486,10 +1507,41 @@ async function runProbeBatchInRun(
       // read is open, where its answer would land in what the test reads.
       let openReads = 0
       const terminalHasRead = async () => {
-        if (openReads === 0 && (await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+        if (openReads !== 0) return
+        if ((await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
+        unansweredWheelDownPresses = 0
       }
       const press = async (act: () => Promise<void>) => {
         await terminalHasRead()
+        await withTTYOperation(act, out, verify)
+      }
+      // #44175 12 (@cpo/term, @cto 1c73b610): a wheel-down only brings a scrolled-back view back. Zellij 0.46.1
+      // holds a pane's output while the view is scrolled back, so it never answers the position question and the
+      // view would stay stuck for the rest of the run — the press is the only way out of that state. So this one
+      // press still sends the question first, and presses when no answer comes; every other key and click keeps the
+      // rule above. An unanswered press is named in this run's log rather than counted as an answered one.
+      const pressWheelDown = async (act: () => Promise<void>) => {
+        if (openReads === 0) {
+          if ((await queryCursorPosition()) === null) {
+            unansweredWheelDownPresses += 1
+            wheelDownUnansweredHere += 1
+            // The run log, never `out`: `out` is the stream every test byte goes to (tty.ts lease.out), so a line
+            // written there lands on the page we then photograph — the OSC 720 test's own before/after comparison
+            // would fail on it. serve.ts and owned-terminal.ts write their run messages to stderr for this reason.
+            process.stderr.write(
+              `#44175 12: ${probe.id} presses wheel-down without an answer to the position question; ` +
+                `a scrolled-back view is brought back without proof the terminal read what came before it ` +
+                `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`,
+            )
+            if (unansweredWheelDownPresses >= 5) {
+              wheelDownStall =
+                `The pane answered nothing to five wheel-down presses that bring a scrolled-back view back, ` +
+                `so the run stopped here instead of reading a page that is not returning (${probe.id})`
+            }
+          } else {
+            unansweredWheelDownPresses = 0
+          }
+        }
         await withTTYOperation(act, out, verify)
       }
       const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
@@ -1512,7 +1564,8 @@ async function runProbeBatchInRun(
       }
       probeSource.input = {
         injectKey: (keys) => press(() => input.injectKey(keys)),
-        injectClick: (button, position) => press(() => input.injectClick(button, position)),
+        injectClick: (button, position) =>
+          button === 5 ? pressWheelDown(() => input.injectClick(button, position)) : press(() => input.injectClick(button, position)),
         ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
         ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
         ...(focusRoundTrip && {
@@ -2330,7 +2383,8 @@ async function runProbeBatchInRun(
         name === "FrameUnavailable" ||
         name === "CaptureHoldUnresolved" ||
         name === "SentinelFrameMoved" ||
-        rawMessage.includes(POSITION_UNANSWERED)
+        rawMessage.includes(POSITION_UNANSWERED) ||
+        rawMessage.includes(POINTER_NOT_QUALIFIED)
           ? undefined
           : captureAttempted
             ? attemptCaptureKind === "text-cells"
@@ -2517,6 +2571,27 @@ async function runProbeBatchInRun(
         // record is the only claim this run keeps, so both lists drop the feature as well.
         batch.observations = batch.observations.filter((entry) => entry.featureId !== probe.id)
         batch.assertions = batch.assertions.filter((entry) => entry.featureId !== probe.id)
+      }
+      // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): a row that pressed the wheel-down with no answer
+      // to the position question keeps no Yes and no No. The press is the only way out of a held view, so the row goes
+      // on and may form its usual grade from pictures taken after it — but nothing proves the page was read after that
+      // press, so the grade becomes "No result yet" with the press named. The five-press stop above is unchanged.
+      if (
+        wheelDownUnansweredHere > 0 &&
+        (finalized.status === "supported" || finalized.status === "unsupported")
+      ) {
+        const pressed = `${probe.id} pressed wheel-down ${String(wheelDownUnansweredHere)} ${
+          wheelDownUnansweredHere === 1 ? "time" : "times"
+        } with no answer to the position question, so this row has no result yet: nothing shows the page was read after the press that brought the view back`
+        finalized = finalizeProbeResult({
+          ...finalized,
+          reason: pressed,
+          tests: finalized.tests.map((test) =>
+            test.status === "supported" || test.status === "unsupported"
+              ? { ...test, status: "probe-todo" as const, reason: pressed }
+              : test,
+          ),
+        })
       }
       // The coverage result stands alone: spreading `finalized` would carry the pixel arm's frames,
       // screenshotRef, assertionType and criterionBranch onto a record that measured nothing.

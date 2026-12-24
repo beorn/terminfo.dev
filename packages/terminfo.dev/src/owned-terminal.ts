@@ -400,6 +400,7 @@ export interface OwnedTerminal {
   readonly historyControl?: () => TerminalHistoryControl | undefined
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
   readonly readTitle?: TermProbeSource["readTitle"]
+  readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
   readonly readProgramResumeToken?: TermProbeSource["readProgramResumeToken"]

@@ -292,9 +292,9 @@ const SHAPES = {
       ? { shown: formatControlBytes(reply) }
       : undefined
   },
-  /** OSC 99 capability report: the id is the one the probe wrote; the rest is a closed key list. */
+  /** OSC 99 capability report: only the id the probe wrote, and a closed key list on either side of the second semicolon (#44175 1, 2). */
   "kitty-notify": (reply, stored) => {
-    const found = /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?;[a-z0-9=,:;?]{0,300}(?:\x07|\x1b\\)$/.exec(reply)
+    const found = /^\x1b\]99;i=([0-9a-f-]{1,64}):p=\?(?:;[a-z0-9=,:;?]{0,300}|:[a-z0-9=,:;?]{0,300};)(?:\x07|\x1b\\)$/.exec(reply)
     return found && wroteIt(`i=${found[1]}`, stored) ? { shown: formatControlBytes(reply) } : undefined
   },
   /** OSC 7501 capability report: states and kinds supported, saying "all five states" / "all three kinds" when omitted. */
@@ -665,13 +665,13 @@ const ICON_AND_TITLE: AppStateRead = {
     ["window title", "titleAfter"],
   ],
 }
-/** The form an application's own reader stores: the icon reply and the title it read after OSC 0 (#44173). */
-const ICON_AND_TITLE_READ: AppStateRead = {
+const ICON_AND_TITLE_STORED: AppStateRead = {
   read: "readings",
-  surface: "icon name and window title",
+  surface: "window title",
   readings: [
-    ["icon name", "icon"],
-    ["window title", "title"],
+    ["the window title before", "before"],
+    ["the window title after the test", "title"],
+    ["the window title after the restore", "restored"],
   ],
 }
 const TITLE_STACK: AppStateRead = {
@@ -692,7 +692,7 @@ const LINE_TOTALS: AppStateRead = {
 }
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_READ],
+  "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
   "extensions.osc1-icon": [ICON_AND_TITLE],
   "device.xtwinops-22": [TITLE_STACK],
   "device.xtwinops-23": [TITLE_STACK],

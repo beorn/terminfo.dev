@@ -6065,6 +6065,19 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
   return `ESC [ ${at[1]};${Number(at[2]) + width + letters} R`
 }
 
+/** Rule 1's condition (@cto dea54644, @cpo/term 6b951718): VS Code and Cursor answer OSC 99 in the other form, with the
+ * list of what they support before the second semicolon, so an app that reads only Kitty's form misses that answer. Only
+ * a Supported card whose stored reply is that form earns the sentence; Kitty's answer and a silent app keep the plain line. */
+const OSC99_OTHER_FORM = /^\x1b\]99;i=[0-9a-f-]{1,64}:p=\?:/
+const OSC99_OTHER_FORM_SENTENCE =
+  "It lists what it supports before the second semicolon. Kitty’s form has that list after it, so an app that reads only Kitty’s form misses the answer."
+
+function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
+  if (input.featureId !== "extensions.osc99-kitty-notify" || card.verdict?.tone !== "ok") return card
+  const replied = recordedQueries(input.exchange).some((query) => query.match?.[0] !== undefined && OSC99_OTHER_FORM.test(query.match[0]))
+  return replied ? { ...card, closing: `${card.closing.replace(/\.+$/, "")}. ${OSC99_OTHER_FORM_SENTENCE}` } : card
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -6084,16 +6097,19 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  return applyTopLine(
-    showRealReply(
-      decorateStrips(
-        showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
-        input.featureId,
+  return saidOsc99OtherForm(
+    applyTopLine(
+      showRealReply(
+        decorateStrips(
+          showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          input.featureId,
+        ),
+        input,
       ),
-      input,
+      input.featureId,
+      input.hasPicture === true,
     ),
-    input.featureId,
-    input.hasPicture === true,
+    input,
   )
 }
 

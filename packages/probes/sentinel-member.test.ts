@@ -592,15 +592,15 @@ test.each(["", "\x1b]5;0;rgb:1234/5678/abcd\x07"])("OSC 5 separates the colour r
 })
 
 test.each([
-  ["\x1b[?62;4c", "terminal refused the geometry read"],
-  ["\x1b[?62;1c", "DA1 does not advertise Sixel"],
-  ["", "DA1 did not answer"],
-])("Sixel geometry checks DA1 after status 3: %j", async (da1, reason) => {
+  ["\x1b[?62;4c"],
+  ["\x1b[?62;1c"],
+  [""],
+])("Sixel geometry reads status 3 as Unsupported whichever way DA1 answers (#44175 14): %j", async (da1) => {
   const { lib, term } = armsOf("extensions.sixel-geometry-report")
   const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? da1 : "\x1b[?2;3S"))
   const result = lib(ctx)
-  expect(result.note).toContain(reason)
-  expect(result.observation?.outcome).toBe(da1.includes(";4") ? "unsupported" : undefined)
+  expect(result.note).toContain("terminal refused the geometry read")
+  expect(result.observation?.outcome).toBe("unsupported")
   expect(
     await term({
       ...replayingLive(outcomes),

@@ -130,6 +130,8 @@ const XTERM = "524cbe6f4f80add55354810f35fd57c7" // xterm 411, Linux
 const ALACRITTY_CLIPBOARD = "d588d3c3204e4e3e71deba2176aaf361" // Alacritty, Linux
 const KITTY_NOTIFY = "0f6a17be820e41ecf3404199ff00fbb7" // Kitty 0.49.2, Linux
 const ALACRITTY_LIB = "30aa57b2-f889-4188-85f1-6ebab56568a2" // alacritty_terminal 0.26.0 library
+const KITTY_0_51 = "8ab7e181f64bafd912fd9b36f041e478" // Kitty 0.51.1, Linux
+const ITERM2 = "823c87e6c97fc60ea4fa2e547d244189" // iTerm2 3.7.10, macOS
 
 describe("one real record per evidence kind (#37341)", () => {
   const table: Array<
@@ -423,6 +425,19 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     expect(edited.observed).toBe(`The terminal sent back ${described(reply.length)}.`)
   })
 
+  test("OSC 99: the same answer in VS Code's form, list before the second semicolon, is shown too", () => {
+    const reply = "\x1b]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:a=report,focus:c=1:p=title,body,?:w=1;\x1b\\"
+    const ours = card("probes-apps", KITTY_NOTIFY, "extensions.osc99-kitty-notify", (raw) =>
+      setReply(raw, "extensions.osc99-kitty-notify", 0, [reply]),
+    )
+    expect(ours.observed).toContain("ESC ]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:")
+    const junk = "\x1b]99;i=2a75fc9a-8057-4b90-bacf-3997cfd752e9:p=?:a=<script>;\x1b\\"
+    const theirs = card("probes-apps", KITTY_NOTIFY, "extensions.osc99-kitty-notify", (raw) =>
+      setReply(raw, "extensions.osc99-kitty-notify", 0, [junk]),
+    )
+    expect(theirs.observed).toBe(`The terminal sent back ${described(junk.length)}.`)
+  })
+
   test("a window-title report: the title the test set is shown; any other title is described", () => {
     const own = card("probes-apps", ALACRITTY, "device.xtwinops-21", (raw) =>
       setReply(raw, "device.xtwinops-21", 0, ["\x1b]ltest-title\x1b\\", "test-title"]),
@@ -456,6 +471,50 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     )
   })
 
+
+  // #44175: iTerm2's record keeps the run's own fields — before, controls, readings, title, icon, restored — rather
+  // than the iconAfter/titleAfter pair, and its card must still say which title and which icon name the run saw.
+  test("an icon-and-title record in the run's own shape is read as a card, not refused as an undeclared reading", () => {
+    const { observed } = card("probes-apps", KITTY_0_51, "extensions.osc0-icon-title", (raw) =>
+      editJson(raw, "extensions.osc0-icon-title.callbackResponse", (callback) => {
+        for (const key of Object.keys(callback)) delete callback[key]
+        Object.assign(callback, {
+          before: "bun",
+          controls: ["terminfo-osc0-control-A", "terminfo-osc0-control-B"],
+          readings: ["terminfo-osc0-control-A", "terminfo-osc0-control-B"],
+          title: "terminfo-osc0-control-B",
+          icon: "",
+          restored: "terminfo-osc0-control-B",
+        })
+      }),
+    )
+    expect(observed).toContain("Read the window title back after the test:")
+    expect(observed).toContain("the window title before,")
+    expect(observed).toContain("the window title after the test,")
+    expect(observed).toContain("the window title after the restore,")
+    expect(observed, "the icon question is never asked on this route, so no icon line").not.toContain("icon name")
+  })
+
+  test("a correct yes in the run's own shape says the title the test set and the one it put back", () => {
+    const { observed } = card("probes-apps", KITTY_0_51, "extensions.osc0-icon-title", (raw) =>
+      editJson(raw, "extensions.osc0-icon-title.callbackResponse", (callback) => {
+        for (const key of Object.keys(callback)) delete callback[key]
+        Object.assign(callback, {
+          before: "bun",
+          controls: ["osc0-icon-title"],
+          readings: ["osc0-icon-title"],
+          title: "osc0-icon-title",
+          icon: "osc0-icon",
+          restored: "bun",
+        })
+      }),
+    )
+    expect(observed).toContain("the window title before,")
+    expect(observed).toContain("the window title after the test,")
+    expect(observed).toContain("the window title after the restore,")
+    expect(observed.split(`"bun"`).length - 1, "the title put back is the one the run had").toBe(2)
+    expect(observed, "no icon line on a yes either").not.toContain("icon name")
+  })
   test("the reverse-wrap step table keeps its measured cursor reports; other live observations are not published", () => {
     const steps = card("probes-apps", ALACRITTY, "cursor.reverse-wrap").cell
     expect(steps.assertions.some((assertion) => assertion.observed?.includes('"measured"'))).toBe(true)

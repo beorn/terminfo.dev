@@ -271,9 +271,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "modes.color-scheme-reporting": {
-    expected: "The terminal knows color scheme reporting (mode 2031)",
-    yes: "The terminal answered that it knows color scheme reporting.",
-    no: "The terminal doesn’t know color scheme reporting (mode 2031)",
+    // Two signs for the app's answer (#44175 row 3): it says it doesn't know the mode and leaves the extension's own
+    // scheme question (CSI ? 996 n) unanswered. An answer there keeps the row open. No library is asked either
+    // question (review @dev/25, verdict-row3.txt), so the library keeps its own words (@cpo/term, additions-t.md).
+    sides: {
+      app: {
+        expected: "The terminal knows color scheme reporting (mode 2031)",
+        yes: "The terminal answered that it knows color scheme reporting.",
+        no: "The terminal doesn’t know color scheme reporting (mode 2031) and doesn’t answer the color scheme question",
+      },
+      lib: {
+        expected: "The library knows color scheme reporting (mode 2031)",
+        yes: "The library reported the mode on after we turned it on and off after we turned it off.",
+        no: "The library doesn’t know color scheme reporting (mode 2031)",
+      },
+    },
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
   "extensions.osc720-scroll-up": {

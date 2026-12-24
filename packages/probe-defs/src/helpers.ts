@@ -3124,6 +3124,41 @@ const MODE_EFFECT_GAPS: Readonly<Partial<Record<number, string>>> = {
   2031: "An unsolicited scheme-change report (CSI ? 997 ; Ps n) after a light or dark theme switch remains unmeasured.",
 }
 
+/** The color scheme reporting extension's own scheme question, and its answer (#44175). */
+const COLOR_SCHEME_QUERY = "\x1b[?996n"
+const COLOR_SCHEME_REPLY = /\x1b\[\?997;[12]n/
+
+/**
+ * DECRPM said "mode 2031 not recognized" (Ps 0). That alone is not a negative (#44175, @cto 301a89be): VS Code and
+ * Cursor answer 0 for 2031 and do answer the extension's own scheme question, so 0 alone was false for them. Ask
+ * `CSI ? 996 n` and let a measured silence decide with the 0 — device attributes answered, nothing else said, is
+ * Unsupported; any answer to 996 n (or a silence that was not clean) keeps the row open. The no-answer half of the
+ * same rule (Ps null) is not built here.
+ */
+async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): Promise<ProbeCallbackResult> {
+  const note = `Doesn't know mode 2031 (Ps ${String(ps)}) and doesn't answer the color scheme question (CSI ? 996 n)`
+  const scheme = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
+  const seen = { ...state, scheme: scheme.raw }
+  const response = JSON.stringify(seen)
+  // #44175 row 3, review (@dev/25, verdict-row3.txt): "sentinel" only says the device attributes answer came, not that
+  // nothing else did. Bytes beside it — an unreadable `CSI ? 997 ; 3 n`, a cut-off frame, a late `0 n` after the
+  // answer — are the terminal saying something, and the plan keeps such a row open. sentinelNegativeResult answers
+  // null for exactly those captures, and for a partial frame, so the mark comes from the capture and not the reason.
+  const silent = sentinelNegativeResult(scheme.raw, scheme.sentinel, "mode 2031 known, or an answer to CSI ? 996 n")
+  if (silent !== null) {
+    // The observation keeps this row's sentence (the card's words) while the assertion keeps the sentinel's own measured
+    // text, so a reader can see both what was decided and when the answer came.
+    const marked = silent.observation
+    return { ...silent, response, note, ...(marked === undefined ? {} : { observation: { ...marked, note } }) }
+  }
+  return notTestedResult(
+    scheme.match
+      ? "Answers the color scheme question, but says it doesn't know mode 2031; no theme switch was watched"
+      : "No usable answer to the color scheme question after mode 2031 came back not recognized",
+    seen,
+  )
+}
+
 /**
  * DECRPM mode probe. Responsiveness after enabling a mode does not prove that mode,
  * and blindly disabling it could change a mode the user already had enabled.
@@ -3169,6 +3204,9 @@ export function decrpmModeProbe(
         snapshot,
         ...(snapshot === 2 ? { afterSet: ps } : {}),
       }
+      // "Mode not recognized" (Ps 0) never decides alone for the color scheme reporting extension: its own second
+      // question decides with it (#44175, @cpo/term 895a76bf, @cto 301a89be).
+      if (modeNum === 2031 && ps === 0) return colorSchemeAbsence(ctx, ps, state)
       if (ps === null) {
         return {
           pass: false,

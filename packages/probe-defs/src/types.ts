@@ -1937,6 +1937,8 @@ export interface TermProbeSource {
   resetScrollback?: () => Promise<TerminalScrollbackReset>
   /** This run's owned public title surface; empty is a title, and a failed read throws its cause. */
   readTitle?: () => Promise<string>
+  /** Re-reads a stale title may spend while it settles; the owner says how patient its surface is (20 in a real run). */
+  titleRereads?: number
   /** One cell's link from the terminal's own store (iTerm2 3.7.9's CellStyle.url); same meaning as the
    * library reader: absent = no reader, null = unlinked, string = URI. A failed read throws its cause. */
   getHyperlinkAt?: (row: number, col: number) => Promise<string | null>

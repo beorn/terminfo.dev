@@ -752,19 +752,6 @@ function sixelGeometryResult(
   }
   const status = Number(reply[1])
   if (status === 3) {
-    const attributes = da1 === undefined ? null : sixelDa1Reply.exec(da1)
-    if (attributes === null) {
-      return notTestedResult(
-        "Sixel geometry returned status 3. DA1 did not answer, so whether Sixel is on in this launch is unknown.",
-        { geometry: raw, da1 },
-      )
-    }
-    if (!attributes[1]?.split(";").slice(1).includes("4")) {
-      return notTestedResult("Sixel geometry returned status 3. DA1 does not advertise Sixel in this launch.", {
-        geometry: raw,
-        da1,
-      })
-    }
     const note = "Sixel geometry query returned status 3: the terminal refused the geometry read"
     return {
       pass: false,
@@ -2457,6 +2444,15 @@ async function wholeWindowOscAppCapture(
     const baseline = pair.second.pixelsDigest
     const baselineRef = pair.second.frame.ref
     const compare = kind === "flash" ? { against: baselineRef } : undefined
+    // #44175 11: VS Code needed 6bb918d3 to clear where the start picture was e0f2301e (run b77f37d5), so one
+    // capture after a clear read a window that was still fading and the row failed although the progress had been
+    // seen. A clear is read until the exact start picture comes back, five pictures at most; the start of the test
+    // already allows such extra pictures for the same reason.
+    const backToStart = async (label: string) => {
+      let shot = await shoot(label)
+      for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
+      return shot
+    }
     ctx.write("\x1b[2;2HX")
     const painted = await shoot("plain paint sensitivity")
     ctx.write("\x1b[2;2H \x1b[H")
@@ -2548,7 +2544,7 @@ async function wholeWindowOscAppCapture(
       }
     }
     ctx.write(clear)
-    const cleared = await shoot("effect cleared")
+    const cleared = await backToStart("effect cleared")
     if (
       kind === "progress" &&
       ctx.mux === undefined &&
@@ -2572,7 +2568,7 @@ async function wholeWindowOscAppCapture(
           () => shoot(`${phase} second`, "target"),
         )
         ctx.write(clear)
-        const restored = await shoot(`${phase} cleared`)
+        const restored = await backToStart(`${phase} cleared`)
         if (sample.refusal) {
           return notTestedResult(`${id}: ${phase} captures were not byte-stable`, state())
         }
@@ -4343,8 +4339,14 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
         tests: [{ id: "criterion", status: "probe-todo", reason: note }],
       }
     } finally {
-      await input.injectClick(5)
-      endCaptureLifecycle(ctx)
+      // #44175 15: a refused click (a hosted Mac) threw out of this restore and skipped the lifecycle, so the
+      // cursor stayed hidden for every test after it. The restore's own refusal still propagates, but the
+      // lifecycle closes either way.
+      try {
+        await input.injectClick(5)
+      } finally {
+        endCaptureLifecycle(ctx)
+      }
     }
   }
 
@@ -4568,6 +4570,10 @@ function unansweredQuery(reply: TerminalQueryOutcome, note: string): ProbeCallba
   }
 }
 
+/** OSC 99's capability reply, whichever side of the second semicolon a terminal puts its list on (#44175 2). */
+const osc99Reply = (id: string) =>
+  new RegExp(`\\x1b\\]99;i=${id}:p=\\?([^;\\x07\\x1b]*);([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
+
 /** OSC99 capability detection only; neither arm displays a desktop notification. */
 function notificationQueryResult(reply: TerminalQueryOutcome, id: string, fallback = false): ProbeCallbackResult {
   if (!reply.match) {
@@ -4580,7 +4586,9 @@ function notificationQueryResult(reply: TerminalQueryOutcome, id: string, fallba
       observation: { outcome: "inconclusive", assertionType: "query_reply", reason: "no-response", note },
     }
   }
-  const payloadFields = reply.match[1]?.split(":").filter((field) => field.startsWith("p=")) ?? []
+  const payloadFields = `${reply.match[1] ?? ""}:${reply.match[2] ?? ""}`
+    .split(":")
+    .filter((field) => field.startsWith("p="))
   const pass = payloadFields.length === 1 && payloadFields[0]?.slice(2).split(",").includes("title") === true
   const note = pass
     ? "Notification capabilities acknowledge title payloads; OS display, activation and close events were not tested"
@@ -6605,7 +6613,10 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   if (!input || !readInput) {
     return notTestedResult(NO_INPUT_ROUTE, { input: false }, "no-owned-input-route")
   }
-  if (!ctx.withClipboardFixture) return notTestedResult("owned disposable clipboard paste", { clipboard: false })
+  // #31741's argument, one line further: when the gate refused for a named reason, the row says that reason rather
+  // than "no fixture" — the run's own artifact records the fixture as present. #44175 11 is such a case: a mux over a
+  // terminal that does not bind Kitty's paste key.
+  if (!ctx.withClipboardFixture) return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })
@@ -9512,13 +9523,16 @@ const extensionDefinitions: ProbeDefinition[] = [
           try {
             for (const control of controls) {
               ctx.write(`\x1b]2;${control}\x07`)
-              readings.push(await read())
+              // #44175 13: iTerm2's public title caught up one read late in run 823c87e6 (the OSC 0 read and the
+              // restoring OSC 2 both still showed the control title). Every read in this clause settles first, the
+              // same way the OSC 2 clause does, so a late title is late rather than unchanged.
+              readings.push((await settledTitle(read, control, [before, ...readings])).value)
             }
             if (readings[0] !== controls[0] || readings[1] !== controls[1]) {
               result = methodUnavailable("Owned title reader failed the OSC 0 title-clause controls")
             } else {
               ctx.write(`\x1b]0;${OSC0_PAYLOAD}\x07`)
-              state.title = await read()
+              state.title = (await settledTitle(read, OSC0_PAYLOAD, readings.at(-1) ?? before)).value
               if (state.title === controls[1]) {
                 result = parserStateResult(false, "OSC 0 sets both icon and window title", state)
               } else if (state.title !== OSC0_PAYLOAD) {
@@ -9562,13 +9576,14 @@ const extensionDefinitions: ProbeDefinition[] = [
             throw error
           } finally {
             ctx.write(`\x1b]2;${before}\x07`)
-            state.restored = await read()
+            state.restored = (await settledTitle(read, before, [controls[0], controls[1], OSC0_PAYLOAD])).value
             if (state.restored !== before) {
-              // A cleanup failure is recorded on the reading, or on the error already propagating, never in place of
-              // either. `result` is undefined here only because the try threw; a plain return added inside that try
-              // would leave neither, so this branch names that invariant instead of assuming it.
-              const cleanup = `Owned title restoration mismatch: ${JSON.stringify(state)}`
-              if (result) result = cleanupReading(result, cleanup)
+              // #44175 13: a restore the reader never shows again leaves the surface changed, so the reading above
+              // measured a surface we could not put back — iTerm2's 823c87e6 restore still showed the control title —
+              // and says nothing about OSC 0. On the error path the detail joins the failure already propagating;
+              // `result` is undefined there only because the try threw, so that branch names the invariant.
+              const cleanup = `Owned title restoration was not read back: ${JSON.stringify(state)}`
+              if (result) result = notTestedResult(cleanup, state)
               else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
               else {
                 throw withCleanupDetail(
@@ -9711,6 +9726,12 @@ const extensionDefinitions: ProbeDefinition[] = [
           const initial = await readOwnedTitleOrUnavailable(read)
           if (!initial.ok) return initial.result
           const before = initial.title
+          // #44175 12: Ghostty showed the second folder one read late in run b6aa860f ('/terminfo-cwd-A',
+          // '/terminfo-cwd-A', '/terminfo-cwd-B'), and this clause blamed the made-up code for a title that had
+          // simply not caught up. Every read here settles first, the made-up code's included, on a one-second
+          // ceiling: 20 reads 50 ms apart, fewer when the owned run asks for fewer (settledTitle's default is two seconds).
+          const settle = async (written: string, previous: readonly string[]) =>
+            (await settledTitle(read, written, previous, ctx.titleRereads ?? 20)).value
           const controls = ["terminfo-cwd-title-control-A", "terminfo-cwd-title-control-B"]
           const paths = ["/terminfo-cwd-A", "/terminfo-cwd-B"]
           const controlReadings: string[] = []
@@ -9721,7 +9742,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           try {
             for (const control of controls) {
               ctx.write(`\x1b]2;${control}\x07`)
-              controlReadings.push(await read())
+              controlReadings.push(await settle(control, [before, ...controlReadings]))
             }
             if (controlReadings[0] !== controls[0] || controlReadings[1] !== controls[1]) {
               // #33375: the run's own OSC 2 controls are what qualify this title surface. Where an absent title
@@ -9733,13 +9754,13 @@ const extensionDefinitions: ProbeDefinition[] = [
                 : reviewResult("app-title-control", OSC7_TITLE_CONTROL_OPEN, OSC7_TITLE_CONTROL_OPEN, state)
             } else {
               ctx.write("\x1b]2;\x07")
-              state.empty = await read()
+              state.empty = await settle("", controls)
               for (const path of paths) {
                 ctx.write(`\x1b]7;file://localhost${path}\x07`)
-                readings.push(await read())
+                readings.push(await settle(path, [state.empty, ...readings]))
               }
               ctx.write("\x1b]7654;file://localhost/terminfo-cwd-negative\x07")
-              state.negative = await read()
+              state.negative = await settle("/terminfo-cwd-negative", readings)
               const unexpected = readings.some(
                 (value, index) => value !== paths[index] && value !== (index === 0 ? state.empty : readings[index - 1]),
               )
@@ -9761,7 +9782,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           } finally {
             ctx.write("\x1b]7;\x07")
             ctx.write(`\x1b]2;${before}\x07`)
-            state.restored = await read()
+            state.restored = await settle(before, [...controls, state.empty, ...readings, state.negative])
             if (state.restored !== before) {
               // A cleanup failure is recorded on the reading, or on the error already propagating, never in place of
               // either. `result` is undefined here only because the try threw; a plain return added inside that try
@@ -10696,7 +10717,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => {
         const id = ctx.randomUUID()
         const sequence = `\x1b]99;i=${id}:p=?;\x1b\\`
-        const pattern = new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`)
+        const pattern = osc99Reply(id)
         if (ctx.queryWithSentinelOutcome) {
           return notificationQueryResult(ctx.queryWithSentinelOutcome(sequence, pattern), id)
         }
@@ -10707,13 +10728,18 @@ const extensionDefinitions: ProbeDefinition[] = [
         const id = sourceRandomUUID(ctx)
         const reply = await ctx.queryWithSentinelOutcome(
           `\x1b]99;i=${id}:p=?;\x1b\\`,
-          new RegExp(`\\x1b\\]99;i=${id}:p=\\?;([^\\x07\\x1b]*)(?:\\x07|\\x1b\\\\)`),
+          osc99Reply(id),
         )
         if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
-        return notTestedResult("No OSC 99 capability reply or qualified desktop notification observer", {
-          reply: reply.raw,
-        })
+        // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
+        if (ctx.backendName === "cmux") {
+          return notTestedResult(
+            "cmux shows these notifications in its own list, and this test doesn't read that list yet",
+            { reply: reply.raw },
+          )
+        }
+        return notificationQueryResult(reply, id)
       },
       "query_reply",
     ),

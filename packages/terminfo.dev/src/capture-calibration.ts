@@ -37,7 +37,7 @@ export interface CaptureCalibrationRefusal extends Error {
    * The stable kind of refusal. `paint-outside-grid` is the one case the run retries once (#37667 a);
    * the message stays the stored rows' stable sentence, so the kind never rides on wording.
    */
-  code?: "paint-outside-grid"
+  code?: "paint-outside-grid" | "witness-already-visible"
 }
 
 function outsideGridRefusal(detail: string, frames: CaptureCalibrationRefusal["frames"]): Error {
@@ -211,6 +211,31 @@ function equal(left: CapturedFrame, right: CapturedFrame): boolean {
   }
   return left.rgba.every((byte, index) => byte === right.rgba[index])
 }
+
+/**
+ * An empty screen differs from the painted one in most of the text area, not only somewhere in the window
+ * (#44175 row 4): VS Code's stored background of the second screen was our own magenta paint, which differs from
+ * the real one only in the title bar, and any two equal pictures that changed somewhere were taken as empty.
+ * A third is enough, because the painted picture can be red and black stripes, of which only the red half changes.
+ */
+export const gridMostlyChanged =
+  (grid: CaptureRectangle) =>
+  (from: CapturedFrame) =>
+  (frame: CapturedFrame): boolean => {
+    validateFrame(from)
+    validateFrame(frame)
+    if (from.width !== frame.width || from.height !== frame.height) {
+      throw new Error("Capture calibration window dimensions changed")
+    }
+    let changed = 0
+    for (let y = grid.y; y < grid.y + grid.height; y++) {
+      for (let x = grid.x; x < grid.x + grid.width; x++) {
+        const offset = (y * frame.width + x) * 4
+        if ([0, 1, 2].some((channel) => frame.rgba[offset + channel] !== from.rgba[offset + channel])) changed++
+      }
+    }
+    return changed * 3 > grid.width * grid.height
+  }
 
 /**
  * Pixel equality restricted to one axis-aligned box (#38084): after a paint-outside-grid refusal
@@ -877,7 +902,12 @@ const findSolidWitnessClass = (
     if (inColorClass(before, offset, witnessClass)) {
       // A named refusal like every other ambiguous witness, so the reverse screen stage names it unavailable (#37278:
       // kitty's SGR 7 form under DECSCNM shows only the black of its unreversed padding).
-      throw refusal("Capture calibration grid witness colour was already visible before the requested paint")
+      throw Object.assign(
+        refusal("Capture calibration grid witness colour was already visible before the requested paint"),
+        {
+          code: "witness-already-visible" as const,
+        },
+      )
     }
   }
   return { witness, witnessClass }
@@ -1160,20 +1190,44 @@ export async function calibrateCaptureOrigin({
     reference: CapturedFrame,
     timedOut: (cause: unknown) => boolean,
   ): Promise<{
-    observed?: { frame: CapturedFrame; form: CalibrationSentinelForm }
+    observed?: {
+      frame: CapturedFrame
+      form: CalibrationSentinelForm
+      witness: RgbTriple
+      witnessClass: PaintColorClass
+    }
     attempts: string[]
     lastTimeout?: Error
   }> => {
     const attempts: string[] = []
     let lastTimeout: Error | undefined
+    let shown: CapturedFrame | undefined
     for (const candidate of CALIBRATION_SENTINEL_FORMS) {
       ctx.write("\x1b[0m")
       paintGrid("solid", candidate)
       try {
-        const frame = await confirmedFrame(label(candidate), () => true, reference)
+        // The next form has to change the last picture too, so a late picture of the form before can't count as this one.
+        const frame = await confirmedFrame(
+          label(candidate),
+          (current) => shown === undefined || changedOutsideBand(current, shown),
+          reference,
+        )
+        shown = frame
+        const { witness, witnessClass } = findSolidWitnessClass(reference, frame)
         attempts.push(`${candidate}: observed`)
-        return { observed: { frame, form: candidate }, attempts }
+        return { observed: { frame, form: candidate, witness, witnessClass }, attempts }
       } catch (cause) {
+        if (cause instanceof Error && cause.name === "CaptureCalibrationRefused") {
+          // Only the ambiguous-witness refusal means the next form is worth painting; any other refusal is named as it is.
+          attempts.push(
+            `${candidate}: ${
+              (cause as CaptureCalibrationRefusal).code === "witness-already-visible"
+                ? "its colour was already on screen"
+                : cause.message
+            }`,
+          )
+          continue
+        }
         if (!timedOut(cause)) throw cause
         if (cause instanceof Error) lastTimeout = cause
         attempts.push(`${candidate}: not observed`)
@@ -1236,7 +1290,7 @@ export async function calibrateCaptureOrigin({
     const solid = normalPaint.observed.frame
     const form = normalPaint.observed.form
     observedPaint = solid
-    const { witness, witnessClass } = findSolidWitnessClass(before, solid)
+    const { witness, witnessClass } = normalPaint.observed
     const [red, green, blue] = witness
     const solidFrame = solid
     const { grid, fillets } = shrinkEdgeBlendPerimeter(
@@ -1410,7 +1464,7 @@ export async function calibrateCaptureOrigin({
       reverseScreen = await (async (): Promise<ReverseScreenWitness> => {
         let reverseBlank: CapturedFrame
         try {
-          reverseBlank = await confirmedFrame("reverse screen blank", () => true, rowsFrame)
+          reverseBlank = await confirmedFrame("reverse screen blank", gridMostlyChanged(grid)(rowsFrame), rowsFrame)
           reverseBlankFrame = reverseBlank
         } catch (cause) {
           if (!reverseStageTimedOut(cause)) throw cause
@@ -1437,7 +1491,7 @@ export async function calibrateCaptureOrigin({
         const reverseSolid = reversePaint.observed.frame
         const reverseForm = reversePaint.observed.form
         try {
-          const reversed = findSolidWitnessClass(reverseBlank, reverseSolid)
+          const reversed = reversePaint.observed
           const painted = reverseSolid
           const shrunk = shrinkEdgeBlendPerimeter(
             painted,
@@ -1611,7 +1665,11 @@ export async function calibrateCaptureOrigin({
       const witness = await (async (): Promise<AlternateScreenWitness> => {
         let altBlank: CapturedFrame
         try {
-          altBlank = await confirmedFrame(`${altMode} screen blank`, () => true, previousFrame)
+          altBlank = await confirmedFrame(
+            `${altMode} screen blank`,
+            gridMostlyChanged(grid)(previousFrame),
+            previousFrame,
+          )
         } catch (cause) {
           if (!reverseStageTimedOut(cause)) throw cause
           return {
@@ -1633,7 +1691,7 @@ export async function calibrateCaptureOrigin({
         const altSolid = altPaint.observed.frame
         const altForm = altPaint.observed.form
         try {
-          const altMeasured = findSolidWitnessClass(altBlank, altSolid)
+          const altMeasured = altPaint.observed
           const altShrunk = shrinkEdgeBlendPerimeter(
             altSolid,
             altBlank,

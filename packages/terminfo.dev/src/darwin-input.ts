@@ -19,6 +19,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { homedir } from "node:os"
 
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
+import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
 import { createInjectedInput, type InputButton, type InputMechanism, type OwnedFrame } from "./input-fixture.ts"
 import { currentTTYTraceMark } from "./tty.ts"
@@ -478,7 +479,7 @@ export function ownedHostMechanism(mechanism: InputMechanism, delivered: () => b
 export function keysOnlyMechanism(mechanism: InputMechanism, delivered: () => boolean): InputMechanism {
   const owned = ownedHostMechanism(mechanism, delivered)
   const refused = (verb: string): Promise<never> =>
-    Promise.reject(new Error(`macOS ${verb} refused: this hosted install posts keys only (34313)`))
+    Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`))
   return {
     focus: () => mechanism.focus(),
     // Only pointer placement reads the frame, so the refusal lands before any window read.
