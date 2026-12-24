@@ -132,6 +132,8 @@ test("a query answered elsewhere with painted cells that did nothing is Untestab
   const result = await read(source(model, "pixels"))
   expect(result.observation).toBeUndefined()
   expect(result.tests).toEqual([expect.objectContaining({ status: "untestable", reason: NO_COLOUR_TO_RESET })])
+  // Nothing changed, so nothing has to be shown back: the made-up control is painted once, not again as a proof.
+  expect(model.writes.filter((text) => text.includes("\x1b]7110;"))).toHaveLength(1)
 })
 
 test("a text-only arm keeps the set unproved and stays To do", async () => {
@@ -245,3 +247,120 @@ test("#44175: on a console whose entry 0 is the window background and whose OSC 
   // The sample was entry 240 throughout, and the row's own exchange put entry 0 back after its ignored reset.
   expect(model.setEntries).toContain(240)
 })
+
+const TEXT_ROWS = [RESET_ROW, "extensions.osc30001-color-stack-push", "extensions.osc30101-color-stack-pop"]
+
+/** A console that answers no colour question. `reset` says whether its OSC 110 puts the default text back. */
+function silentTextConsole(reset: boolean) {
+  let osc = "default"
+  let sgr: string | null = null
+  let paints = 0
+  let paintedWith = "default"
+  const writes: string[] = []
+  const requests: CaptureRequest[] = []
+  const token = /\x1b\[38;5;12m|\x1b\[0m|\x1b\]10;(rgb:[0-9a-f/]+)\x07|\x1b\]110\x07|XX/g
+  return {
+    writes,
+    requests,
+    text: () => osc,
+    write(text: string) {
+      writes.push(text)
+      for (const [piece, colour] of text.matchAll(token)) {
+        if (colour !== undefined) osc = colour
+        else if (piece === "\x1b]110\x07") osc = reset ? "default" : osc
+        else if (piece === "XX") paintedWith = sgr ?? osc
+        else sgr = piece === "\x1b[0m" ? null : "12"
+      }
+      if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text) || text.includes("XX")) paints += 1
+    },
+    witness: () => digest(`witness:${paints}`),
+    region: () => digest(`region:${paintedWith}`),
+  }
+}
+
+async function runTextRow(id: string, model: ReturnType<typeof silentTextConsole>, answer = "") {
+  const read = ALL_PROBES.find((entry) => entry.id === id)?.term
+  if (!read) throw new Error(`${id} has no term arm`)
+  const refused: string[] = []
+  const ctx = source(model, "pixels", () => answer)
+  const answering = ctx.queryWithSentinelOutcome
+  ctx.queryWithSentinelOutcome = async (...args) => {
+    const outcome = await answering(...args)
+    return outcome.match ? outcome : { ...outcome, reason: "sentinel" }
+  }
+  ctx.refuseLaterCaptures = (reason) => refused.push(reason)
+  return { result: await read(ctx), refused }
+}
+
+test.each(TEXT_ROWS)("#44175: %s on a silent console that ignores OSC 110 refuses every later picture", async (id) => {
+  const model = silentTextConsole(false)
+  const { result, refused } = await runTextRow(id, model)
+  expect(model.text()).toBe(REFERENCE)
+  expect(refused).toEqual([expect.stringContaining("the picture of default text differs")])
+  expect(result.observation?.outcome).not.toBe("supported")
+})
+
+test.each(TEXT_ROWS)("#44175: %s on a silent console whose OSC 110 works refuses nothing", async (id) => {
+  const model = silentTextConsole(true)
+  const { result, refused } = await runTextRow(id, model)
+  expect(model.text()).toBe("default")
+  expect(refused).toEqual([])
+  expect(result.notTested?.noObservable).toContain("Open: OSC 10 colour setup was not proved absent")
+})
+
+test("#44175: an answer from elsewhere hides a set that landed before the first picture", async () => {
+  const ignored = await runTextRow(RESET_ROW, silentTextConsole(false), `\x1b]10;${START}\x07`)
+  expect(ignored.refused).toEqual([expect.stringContaining("the picture of default text differs")])
+  const works = await runTextRow(RESET_ROW, silentTextConsole(true), `\x1b]10;${START}\x07`)
+  expect(works.refused).toEqual([])
+})
+
+test("#44175: a text colour that cannot be reported stops the run instead of passing silently", async () => {
+  const read = ALL_PROBES.find((entry) => entry.id === RESET_ROW)?.term
+  await expect(read!(source(silentTextConsole(false), "pixels"))).rejects.toMatchObject({
+    name: "MutationRestoreRefused",
+  })
+})
+
+test("#44175: the OSC 104 row leaves a silent console's background alone and resets the entry it painted", async () => {
+  const model = conhostTerminal()
+  await runTextRow(PALETTE_ROW, model as never)
+  expect(model.background()).toBe(BACKGROUND_AT_START)
+  expect(new Set(model.setEntries)).toEqual(new Set([240]))
+  expect(model.writes).toContain("\x1b]104;240\x07")
+})
+
+test("#44175: without a usable first picture, only a row that already set the colour refuses later pictures", async () => {
+  const unstable = () => {
+    let reads = 0
+    return { ...silentTextConsole(true), region: () => digest(`region:${reads++}`) }
+  }
+  const answered = await runTextRow(RESET_ROW, unstable(), `\x1b]10;${START}\x07`)
+  expect(answered.refused).toEqual([expect.stringContaining("no picture shows default text from before")])
+  const silent = await runTextRow(RESET_ROW, unstable())
+  expect(silent.refused).toEqual([])
+})
+
+test.each(["extensions.osc30001-color-stack-push", "modes.deccolm", "extensions.iterm2-images"])(
+  "#44175: %s, which runs after the text-colour rows, names a refused picture and never reads as an ordinary gap",
+  async (id) => {
+    const read = ALL_PROBES.find((entry) => entry.id === id)?.term
+    if (!read) throw new Error(`${id} has no term arm`)
+    const run = async (refusal: string | undefined, runCaptureKind: "pixels" | "text-cells") =>
+      read({
+        ...source(silentTextConsole(true), "pixels", () => ""),
+        capture: undefined,
+        queryMode: async () => null,
+        queryWithSentinelOutcome: async () => ({ match: null, reason: "sentinel", raw: "", rawBase64: "" }),
+        captureGeometryRefusal: refusal,
+        runCaptureKind,
+      } as unknown as TermProbeSource)
+    await expect(run("text color left behind", "pixels")).rejects.toMatchObject({
+      name: "FrameUnavailable",
+      message: expect.stringContaining("text color left behind"),
+    })
+    // Without a refusal, and on a text run, the row keeps its own open result.
+    for (const open of [await run(undefined, "pixels"), await run("text color left behind", "text-cells")])
+      expect(open.observation?.outcome).not.toBe("unsupported")
+  },
+)

@@ -129,6 +129,9 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
 - Retain the reason for a failed control, missing read, unqualified route or
   inconclusive comparison.
 - Restore the state the route changes and retain the limits of what restoration proves.
+- A text colour that no reply can show back needs a picture of it. Without one the row calls
+  `refuseLaterCaptures`: the run takes no later picture and says why. Such rows run after the
+  other picture rows, except the ones that can cover or resize the window (`scheduleAppProbes`).
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or

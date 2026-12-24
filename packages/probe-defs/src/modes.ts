@@ -2267,6 +2267,7 @@ async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     }
   }
   if (!ctx.capture && !ctx.cells) {
+    raiseRefusedCapture(ctx, "DECCOLM effect needs a size reply or owned width frame")
     return noEffectRoute(decrpm, 3, "DECCOLM effect needs a size reply or owned width frame")
   }
   const refusal = captureRefusal(ctx, 4, 54, "DECCOLM")

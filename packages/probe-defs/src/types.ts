@@ -1991,6 +1991,11 @@ export interface TermProbeSource {
     >
   }
   /**
+   * This row changed the default text colour and no picture shows it back. The collector then refuses every later
+   * capture of the run with this reason; rows that need no picture go on (#44175, OSC 110 on conhost).
+   */
+  refuseLaterCaptures?: (reason: string) => void
+  /**
    * Re-measure this run's pixel origin after a frame that re-lays-out the window. A full reset (RIS)
    * re-renders a block terminal's shell-integration block, so every absolute row after it renders
    * elsewhere while the grid size and the calibrated footprint stay identical — a move the footprint
