@@ -20,6 +20,7 @@ import {
   type PartReading,
 } from "../docs/data/derived-cells.ts"
 import { READ_ALLOWED } from "../docs/data/context-supplements.ts"
+import { secondProfileNote } from "../docs/data/non-default-setting.ts"
 import { CLIPBOARD_ALLOW_ARGS } from "../packages/terminfo.dev/src/linux-clipboard.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
@@ -71,7 +72,13 @@ type Row =
   | { status: "untestable" | "probe-invalid" | "probe-todo"; reason: string }
 
 /** The app a pretend run measured. */
-type Measured = { readonly id: string; readonly version: string; readonly os: "linux" | "macos" }
+type Measured = {
+  readonly id: string
+  readonly version: string
+  readonly os: "linux" | "macos"
+  /** The permissions a launch under a clipboard profile records; a default launch records none. */
+  readonly permissions?: string
+}
 const XTERM_LINUX: Measured = { id: "xterm", version: "411", os: "linux" }
 
 /**
@@ -98,7 +105,7 @@ function run(runId: string, rows: Record<string, Row>, catalog: string[] = ids, 
     outerTerminal: null,
     mux: null,
     config: "xterm bun collector",
-    permissions: null,
+    permissions: measured.permissions ?? null,
   }
   draft.identity = "verified"
   draft.measuredAt = measuredAt
@@ -648,6 +655,68 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     })
     expect(ctx.cells[C]!.featureResult!.status).toBe("untestable")
     expect(ctx.cells[C]!.derived).toMatchObject({ words: "OSC 52 read is untestable here" })
+  })
+
+  // #44175 row 8 (@cpo/term 825a7fff a, d): xterm's allow launch turns writing on too (SetSelection leaves the
+  // disallowed list), so its write answer may only add a line beside the default's own result.
+  it("the allow launch's write answer never stands in for the default's and is read for xterm alone; each app's line names its own setting", () => {
+    const NO_WRITE = "the application did not write under this configuration"
+    const yes: Record<string, Row> = {
+      [W]: { status: "supported" },
+      [R]: { status: "supported", note: "allow: xterm -xrm *disallowedWindowOps: GetChecksum,GetIconTitle" },
+      [C]: { status: "supported" },
+    }
+    const cells = (app: Measured, defaults: Record<string, Row>) =>
+      projectResults(
+        [
+          run("default", defaults, OSC52_IDS, app),
+          run("allowed", yes, OSC52_IDS, { ...app, permissions: READ_ALLOWED.permissions![app.id]! }),
+        ],
+        OSC52_IDS,
+        { currentProbeHash: "suite", reopened: [] },
+        [],
+      ).contexts[`term:${app.id}`]!.cells
+    const xterm = "with clipboard access allowed (disallowedWindowOps)"
+    const decided = cells(XTERM_LINUX, { [W]: { status: "unsupported", note: NO_WRITE } })
+    expect(decided[W]).toMatchObject({
+      origin: { runId: "default", resultId: W },
+      result: { status: "unsupported", reason: NO_WRITE },
+      supplement: { name: "read-allowed", qualifier: xterm, runId: "allowed", filled: false, noted: "supported" },
+    })
+    // The read was not asked at defaults, so the allowed run still fills it, in xterm's words.
+    expect(decided[R]).toMatchObject({ origin: { runId: "allowed" }, supplement: { filled: true, qualifier: xterm } })
+    // The sum row gets no marker from the allow launch where the default launch decided it itself, the one state a
+    // note could arise in.
+    const summed = cells(XTERM_LINUX, {
+      [W]: { status: "unsupported", note: NO_WRITE },
+      [C]: { status: "unsupported" },
+    })
+    expect(summed[C]!.featureResult!.status).toBe("unsupported")
+    expect(summed[C]!.supplement).toBeUndefined()
+    // The sum row is graded from its parts, so it keeps the default's "copy does not work" and gets no line of its
+    // own: the allow launch's yes for the sum is nothing a reader can turn on beside it (@cpo/term 825a7fff b).
+    expect(decided[C]!.featureResult!.status).toBe("unsupported")
+    expect(decided[C]!.derived).toMatchObject({ cites: W, words: "copy does not work (OSC 52 write)" })
+    expect(secondProfileNote(decided[C]!.featureResult!.status, decided[C]!.supplement)).toBeUndefined()
+    // An open default write stays open: the allow launch's yes is no answer to "does copy work as shipped".
+    const open = cells(XTERM_LINUX, { [W]: { status: "probe-invalid", reason: "the clipboard holder was not ready" } })
+    expect(open[W]!.origin).toEqual({ runId: "default", resultId: W })
+    expect(open[W]!.result.status).toBe("probe-invalid")
+    expect(open[W]!.supplement).toBeUndefined()
+    // On the other apps both launches write as shipped (WezTerm's allow launch passes no setting at all), so the
+    // allow launch's write answer is not read: where the two disagree, no line puts that down to a read setting.
+    expect(READ_ALLOWED.onlyOn).toEqual({ [W]: ["xterm"] })
+    for (const [id, version, words] of [
+      ["alacritty", "0.17.0", `with clipboard read allowed (${READ_ALLOWED.turnsOn!.alacritty!.setting})`],
+      ["kitty", "0.51.1", "with clipboard read allowed"],
+      ["wezterm", "20240203-110809-5046fc22", "with clipboard read allowed"],
+    ] as const) {
+      const app = cells({ id, version, os: "linux" }, { [W]: { status: "unsupported", note: NO_WRITE } })
+      expect(app[R]!.supplement, id).toMatchObject({ filled: true, qualifier: words })
+      expect(app[W]!.origin, id).toEqual({ runId: "default", resultId: W })
+      expect(app[W]!.result.status, id).toBe("unsupported")
+      expect(app[W]!.supplement, id).toBeUndefined()
+    }
   })
 
   it("compares the halves on app version, OS and profile; a read run on its own named setting may differ in config", () => {

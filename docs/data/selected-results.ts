@@ -520,7 +520,7 @@ export interface SelectedContextCell {
    * Set only when a context supplement (context-supplements.ts) read this cell. `filled`: the cell is the
    * supplement's own result and run. `open`: the supplement gave no proof, so the default cell stays, with this reason.
    * `noted`: a decided default cell keeps its status, reason and tests; the supplement's decided status is only a note
-   * (#33151, a supplement that declares notesDecided).
+   * (#33151, a supplement that declares notesDecided, or notesOnly for the id).
    */
   /**
    * 34675 (@cto go-r2-1341): set only when a newer same-version, same-suite attempt's harness reading did not finish and
@@ -1623,7 +1623,11 @@ function composeContextSummaries(
 /**
  * Read a default context's supplements into its open cells, for their declared ids only (33119, @cto f7b7afb2). The
  * newest supplement run that emitted an id answers it, and only when that run's subject version is the open cell's.
- * A decided default cell is never touched. Returns the run ids that filled a cell, in fill order.
+ * A decided default cell keeps its status, reason and tests: a supplement that notes (notesDecided, or notesOnly for
+ * that id) adds its marker beside it, and only one that declares replacesUntestable may stand in for an Untestable
+ * one (#44175 row 8). An id a supplement declares notesOnly is never filled: Screen's two profiles and the allow
+ * launch's write leave an open default cell open. An id it declares onlyOn other contexts is not read at all.
+ * Returns the run ids that filled a cell, in fill order.
  */
 function applySupplements(
   cells: Record<string, SelectedContextCell>,
@@ -1635,19 +1639,22 @@ function applySupplements(
     (a, b) => Date.parse(b.run.measuredAt) - Date.parse(a.run.measuredAt) || b.run.runId.localeCompare(a.run.runId),
   )
   const ids = [...new Set(newestFirst.flatMap(({ supplement }) => supplement.featureIds))]
+  const notes = (supplement: ContextSupplement, id: string): boolean =>
+    supplement.notesDecided === true || (supplement.notesOnly?.includes(id) ?? false)
   for (const id of ids) {
     const prior = cells[id]
     const priorStatus = prior?.featureResult?.status ?? prior?.result.status
     const priorDecided = priorStatus !== undefined && decided.has(priorStatus)
     if (
       priorDecided &&
-      !newestFirst.some(({ supplement }) => supplement.notesDecided && supplement.featureIds.includes(id))
+      !newestFirst.some(({ supplement }) => notes(supplement, id) && supplement.featureIds.includes(id))
     ) {
       continue
     }
     const source = newestFirst.find(
       ({ run, supplement }) =>
         supplement.featureIds.includes(id) &&
+        (supplement.onlyOn?.[id]?.includes(run.subject.id) ?? true) &&
         (prior === undefined || run.subject.version === prior.run.subject.version) &&
         run.results?.some((result) => result.featureId === id && result.attempt.scope !== "none"),
     )
@@ -1663,21 +1670,25 @@ function applySupplements(
     const declaredDefault = supplement.declaredDefaults[run.subject.id]
     const marker = {
       name: supplement.name,
-      qualifier: supplement.qualifier,
+      qualifier: supplement.qualifiers?.[run.subject.id] ?? supplement.qualifier,
       runId: run.runId,
       ...(declaredDefault && { declaredDefault }),
     }
-    if (priorDecided && !(prior && supplement.notesDecided && priorStatus === "untestable")) {
+    if (priorDecided && !(prior && supplement.replacesUntestable && priorStatus === "untestable")) {
       // A decided default cell keeps its status, reason and tests: the supplement's decided status is a note only.
-      if (prior && supplement.notesDecided) {
+      if (prior && notes(supplement, id)) {
         cells[id] = { ...prior, supplement: { ...marker, filled: false, noted: result.status } }
       }
       continue
     }
+    // An id the supplement only notes never fills an open default cell: its answer comes from the launch's own
+    // setting (xterm's allow launch turns writing on), so the cell waits for a default measurement (#44175 row 8).
+    if (supplement.notesOnly?.includes(id)) continue
     // The one decided status a supplement may replace is Untestable: it is a statement about the config the default
     // run measured (the default tmux config forwards no title), so a run under a declared config that can decide the
-    // row is the deciding observation, not a note (#32593, @cto 2026-11-12 (a)). It still takes a supplement that
-    // declares notesDecided, and only its own declared ids, so no other decided row moves.
+    // row is the deciding observation, not a note (#32593, @cto 2026-11-12 (a)). It takes a supplement that declares
+    // replacesUntestable, today tmux's set-titles alone, and only its own declared ids, so no other decided row
+    // moves: Screen's second profile leaves its Untestable exit row as the default measured it (@cpo/term fff8c662).
     if (result.status !== "supported" && ignoresInSilence) {
       // No reply under a setting the terminal may have ignored proves nothing unless the same launch recorded an
       // in-force read-back (#33134): the default cell stays open with the missing or contrary read-back reason. A

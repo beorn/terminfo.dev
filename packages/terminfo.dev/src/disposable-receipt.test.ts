@@ -19,6 +19,7 @@ import {
   parseMuxAttachmentProof,
   parseLstart,
   muxAttachmentConfigMatches,
+  SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
   SCREEN_TRUECOLOR_CONFIG,
 } from "./disposable-receipt.ts"
 
@@ -71,6 +72,12 @@ test("a mux profile config matches only its declared file bytes on its own mux; 
   expect(muxAttachmentConfigMatches({ ...truecolor, mux: "tmux" }, SCREEN_TRUECOLOR_CONFIG)).toBe(false)
   expect(muxAttachmentConfigMatches(truecolor, "screen: something else")).toBe(false)
   expect(muxAttachmentConfigMatches(truecolor, null)).toBe(false)
+  // #44175 row 8: Screen's second profile has its own label and its own bytes; neither stands in for the other.
+  const both = screen("defscrollback 1000\naltscreen on\ntruecolor on\n")
+  expect(muxAttachmentConfigMatches(both, SCREEN_ALTSCREEN_TRUECOLOR_CONFIG)).toBe(true)
+  expect(muxAttachmentConfigMatches(both, SCREEN_TRUECOLOR_CONFIG)).toBe(false)
+  expect(muxAttachmentConfigMatches(truecolor, SCREEN_ALTSCREEN_TRUECOLOR_CONFIG)).toBe(false)
+  expect(muxAttachmentConfigMatches({ ...both, mux: "tmux" }, SCREEN_ALTSCREEN_TRUECOLOR_CONFIG)).toBe(false)
 })
 
 // A retained process snapshot is historical data, never a reason to query the current /proc tree.

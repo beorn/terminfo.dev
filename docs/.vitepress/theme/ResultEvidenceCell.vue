@@ -12,7 +12,12 @@ import { describeTracePanes, readCellTrace, type LoadedCellTrace } from "../../d
 import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
-import { nonDefaultSettingQualifier, qualifiedStatusLabel, rowSettingQualifier } from "../../data/non-default-setting"
+import {
+  nonDefaultSettingQualifier,
+  qualifiedStatusLabel,
+  rowSettingQualifier,
+  secondProfileNote,
+} from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
@@ -187,6 +192,8 @@ const settingQualifier = computed(
 const shortLabel = computed(() =>
   qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
 )
+// #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
+const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
 const carriedAttempt = computed(() =>
@@ -623,7 +630,8 @@ const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "
 const accessibleName = computed(() => {
   const who = `${props.featureName} in ${props.subjectName}${sourceRun.value ? ` ${displayVersion(sourceRun.value.subject.version)}` : ""}`
   if (blank.value) return `${who}: ${noResultSentenceOf.value ?? NO_RESULT_STATUS.title} Opens why there is no result.`
-  return `${who}: ${status.value.text}. ${actionLabel.value}`
+  const profile = profileNote.value ? `, ${profileNote.value}` : ""
+  return `${who}: ${status.value.text}${profile}. ${actionLabel.value}`
 })
 const evidenceIdentity = computed(() =>
   JSON.stringify([
@@ -991,6 +999,8 @@ onBeforeUnmount(() => {
       <span v-for="detail in whoDetails" :key="detail">· {{ detail }}</span>
     </div>
 
+    <p v-if="profileNote" class="rc-profile">{{ profileNote }}</p>
+
     <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 
     <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
@@ -1357,7 +1367,13 @@ onBeforeUnmount(() => {
       ref="trigger"
       type="button"
       class="result-evidence__trigger"
-      :class="[`result-evidence__trigger--${status.tone}`, { 'result-evidence__trigger--active': previewVisible }]"
+      :class="[
+        `result-evidence__trigger--${status.tone}`,
+        {
+          'result-evidence__trigger--active': previewVisible,
+          'result-evidence__trigger--profile': profileNote && display !== 'compact',
+        },
+      ]"
       :aria-label="accessibleName"
       :aria-expanded="previewVisible"
       :aria-controls="previewVisible ? tooltipId : undefined"
@@ -1371,7 +1387,13 @@ onBeforeUnmount(() => {
       @click="onTriggerClick"
     >
       <span v-if="display !== 'label'" aria-hidden="true">{{ status.icon }}</span>
-      <span v-if="display !== 'compact'" class="result-evidence__label">{{ shortLabel }}</span>
+      <!-- #44175 row 8: the space between the two halves is an interpolation, because the template compiler drops a
+           line break between two elements. -->
+      <span v-if="display !== 'compact' && !profileNote" class="result-evidence__label">{{ shortLabel }}</span>
+      <span v-else-if="display !== 'compact'" class="result-evidence__label result-evidence__label--profile"
+        ><span class="result-evidence__default">{{ shortLabel }} ·</span>{{ " "
+        }}<span class="result-evidence__profile">{{ profileNote }}</span></span
+      >
     </button>
 
     <Teleport to="body">

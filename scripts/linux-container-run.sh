@@ -459,8 +459,8 @@ validate_mux_outer() {
 
 # A mux profile is a documented user option of the multiplexer, measured as a context supplement (#33151, @cto
 # 918fccd1 rule 2). Prints the subject.config the run records for MUX and PROFILE: the default is the empty-config
-# path every default mux run records; Screen truecolor names exactly what its config file says. Any other pair is
-# refused by name. docs/data/context-supplements.ts holds the same two values; the launcher test keeps them equal.
+# path every default mux run records; a Screen profile names exactly what its config file says. Any other pair is
+# refused by name. docs/data/context-supplements.ts holds the same values; the launcher test keeps them equal.
 mux_profile_config() {
   local mux=$1 profile=$2
   case "$profile" in
@@ -475,6 +475,13 @@ mux_profile_config() {
       fi
       printf '%s\n' 'screen: defscrollback 1000; truecolor on'
       ;;
+    altscreen-truecolor)
+      if [[ "$mux" != screen ]]; then
+        echo "mux profile $profile has no declared option on mux ${mux:-(none)}" >&2
+        return 2
+      fi
+      printf '%s\n' 'screen: defscrollback 1000; altscreen on; truecolor on'
+      ;;
     set-titles)
       if [[ "$mux" != tmux ]]; then
         echo "mux profile $profile has no declared option on mux ${mux:-(none)}" >&2
@@ -486,13 +493,14 @@ mux_profile_config() {
   esac
 }
 
-# The exact bytes Screen starts with for PROFILE: the unchanged default line, then truecolor's documented option
-# (#33151). The mux receipt hashes this file, and the placement check (MUX_PROFILE_CONFIG_FILES in
-# disposable-receipt.ts) accepts a profile's recorded config only when that hash matches these bytes; the launcher
-# test keeps the two equal.
+# The exact bytes Screen starts with for PROFILE: the unchanged default line, then the profile's documented options
+# (#33151 truecolor; #44175 altscreen-truecolor, both options Screen ships off). The mux receipt hashes this file, and
+# the placement check (MUX_PROFILE_CONFIG_FILES in disposable-receipt.ts) accepts a profile's recorded config only
+# when that hash matches these bytes; the launcher test keeps the two equal.
 screen_config_content() {
   printf 'defscrollback 1000\n'
-  if [[ "$1" == truecolor ]]; then printf 'truecolor on\n'; fi
+  if [[ "$1" == altscreen-truecolor ]]; then printf 'altscreen on\n'; fi
+  if [[ "$1" == truecolor || "$1" == altscreen-truecolor ]]; then printf 'truecolor on\n'; fi
 }
 
 # The exact bytes the owned tmux server starts with for PROFILE (#32593, @cto 33919). Both profiles remove the
@@ -1833,7 +1841,7 @@ if [[ "${1:-}" == "--inside" ]]; then
 fi
 
 usage() {
-  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
+  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|altscreen-truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
   echo "A source-tree collector also needs TERMINFO_PROBE_HASH and TERMINFO_SOURCE_REVISION" >&2
   echo "  from sourceSuiteEnvironment() in packages/admin/versions.ts, or serve.ts refuses the run." >&2
   echo "Retains raw/v3-capture.json, then finalizes a private sibling." >&2

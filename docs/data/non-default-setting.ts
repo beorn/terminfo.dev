@@ -22,6 +22,19 @@ export function qualifiedStatusLabel(label: string, status: string | undefined, 
 }
 
 /**
+ * #44175 row 8 (@cpo/term fff8c662): what a second declared profile answered, beside a default result that differs
+ * from it: "Unsupported · Supported with altscreen on and truecolor on". One rule for every profile, in the profile's
+ * own declared words. The first half of the label and the mark in the tables stay the default's.
+ */
+export function secondProfileNote(
+  status: string | undefined,
+  supplement: { readonly filled: boolean; readonly noted?: string; readonly qualifier: string } | undefined,
+): string | undefined {
+  if (!supplement || supplement.filled || supplement.noted !== "supported" || status === "supported") return undefined
+  return `Supported ${supplement.qualifier}`
+}
+
+/**
  * The per-row qualifier a probe writes on its own supported result (#45557): the probe's one helper both writes the
  * reason text and recognises it here, so an older record without one reads plain Supported and no second pattern
  * exists to drift from the wording.

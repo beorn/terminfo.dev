@@ -33,7 +33,9 @@ import { OWNED_LAYOUT } from "../packages/probes/fixtures/owned-layout.fixture.t
 import type { LinuxMuxAttachmentProof, CapturedRunDraft } from "@terminfo/probe-defs"
 import { bindReceiptToRun, parseDisposableReceipt } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 import {
+  ALTSCREEN_TRUECOLOR_ON,
   MUX_DEFAULT_CONFIG,
+  SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
   SCREEN_TRUECOLOR_CONFIG,
   SET_TITLES_ON,
   TRUECOLOR_ON,
@@ -1234,7 +1236,10 @@ describe("explicit Linux image selection", () => {
     )
     // ...and the one non-default-setting declaration the host hands into the container (#44175).
     mkdirSync(join(root, "packages/admin/src"), { recursive: true })
-    copyFileSync(join(dirname(launcher), "..", "packages/admin/src/non-default-settings.json"), join(root, "packages/admin/src/non-default-settings.json"))
+    copyFileSync(
+      join(dirname(launcher), "..", "packages/admin/src/non-default-settings.json"),
+      join(root, "packages/admin/src/non-default-settings.json"),
+    )
     const fixtureLauncher = join(scripts, "linux-container-run.sh")
     copyFileSync(launcher, fixtureLauncher)
     const frozenBytes = "console.log('fresh frozen collector fixture')\n"
@@ -2351,6 +2356,40 @@ describe("mux profile configs", () => {
     expect(readFileSync(launcher, "utf8")).toContain(
       'screen_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"',
     )
+  })
+
+  // #44175 row 8 (@cpo/term fff8c662): Screen's second profile turns on both documented options it ships off, so one
+  // launch answers the colour rows and the alternate-screen rows. The stored truecolor-only runs keep their own bytes.
+  it("records Screen's altscreen-truecolor config as the selection keys it, and refuses it on any other mux", () => {
+    expect(muxProfileConfig("screen", "altscreen-truecolor")).toMatchObject({
+      status: 0,
+      stdout: SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
+    })
+    expect(SCREEN_ALTSCREEN_TRUECOLOR_CONFIG).toBe("screen: defscrollback 1000; altscreen on; truecolor on")
+    expect(ALTSCREEN_TRUECOLOR_ON.config).toEqual({ screen: SCREEN_ALTSCREEN_TRUECOLOR_CONFIG })
+    expect(muxProfileConfig("tmux", "altscreen-truecolor")).toMatchObject({
+      status: 2,
+      stderr: "mux profile altscreen-truecolor has no declared option on mux tmux",
+    })
+    expect(muxProfileConfig("", "altscreen-truecolor")).toMatchObject({
+      status: 2,
+      stderr: "mux profile altscreen-truecolor has no declared option on mux (none)",
+    })
+  })
+
+  it("writes altscreen on and truecolor on after the unchanged default line, the bytes the receipt check declares", () => {
+    const content = (profile: string) =>
+      spawnSync("bash", ["-c", 'source "$1"; screen_config_content "$2"', "_", launcher, profile], { encoding: "utf8" })
+    expect(content("altscreen-truecolor")).toMatchObject({
+      status: 0,
+      stdout: "defscrollback 1000\naltscreen on\ntruecolor on\n",
+    })
+    expect(MUX_PROFILE_CONFIG_FILES[SCREEN_ALTSCREEN_TRUECOLOR_CONFIG]).toEqual({
+      mux: "screen",
+      content: "defscrollback 1000\naltscreen on\ntruecolor on\n",
+    })
+    expect(content("truecolor")).toMatchObject({ status: 0, stdout: "defscrollback 1000\ntruecolor on\n" })
+    expect(content("default")).toMatchObject({ status: 0, stdout: "defscrollback 1000\n" })
   })
 
   // #32593 (@cto 33919): tmux's set-titles profile is the one context in which a title forwarding control can reach

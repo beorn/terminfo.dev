@@ -1,8 +1,9 @@
 /**
  * Context supplements (issue 33119, @cto f7b7afb2): a second launch of a context's own terminal that may answer only
  * the feature ids it declares. A supplement is never a context. The collection keeps it on the default row, and the
- * one selection (selected-results.ts) reads it only for its declared ids, into the default context's open cell, so
- * every context key and every other cell stay as they are.
+ * one selection (selected-results.ts) reads it only for its declared ids: into the default context's open cell, or as
+ * a note beside a decided one (notesDecided and notesOnly below). Every context key and every other cell stay as
+ * they are.
  *
  * A placed run names its supplement by exactly one recorded field (#33151, @cto 4a546051): `subject.permissions` for
  * a permission (clipboard read allowed), or `subject.config` for a documented user option of a multiplexer (Screen's
@@ -21,7 +22,11 @@ import {
   type ClipboardReadAllowedReadback,
   type XtermReadAllowedReadback,
 } from "../../packages/terminfo.dev/src/clipboard-config.ts"
-import { SCREEN_TRUECOLOR_CONFIG, TMUX_SET_TITLES_CONFIG } from "../../packages/terminfo.dev/src/disposable-receipt.ts"
+import {
+  SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
+  SCREEN_TRUECOLOR_CONFIG,
+  TMUX_SET_TITLES_CONFIG,
+} from "../../packages/terminfo.dev/src/disposable-receipt.ts"
 
 export {
   CLIPBOARD_READ_ALLOWED_KEY,
@@ -40,6 +45,8 @@ export {
 export const MUX_DEFAULT_CONFIG = "/out/mux-empty.conf"
 /** The config a Screen `--mux-profile truecolor` run records; its one home is the receipt check that verifies it. */
 export { SCREEN_TRUECOLOR_CONFIG }
+/** The config a Screen `--mux-profile altscreen-truecolor` run records; same home. */
+export { SCREEN_ALTSCREEN_TRUECOLOR_CONFIG }
 /** The config a tmux `--mux-profile set-titles` run records; its one home is the receipt check that verifies it. */
 export { TMUX_SET_TITLES_CONFIG }
 
@@ -50,17 +57,45 @@ export interface ContextSupplement {
   readonly launcherArgs: readonly string[]
   /** The only feature ids this supplement may answer; the run measures exactly these. */
   readonly featureIds: readonly string[]
-  /** Shown beside a cell the supplement filled. */
+  /**
+   * The words of this supplement's line beside a default result it noted: "Supported <qualifier>"
+   * (secondProfileNote in non-default-setting.ts). A cell it filled carries the marker too and reads plain.
+   */
   readonly qualifier: string
+  /**
+   * Per App id, the qualifier in that terminal's own words, where the general one would mislead (#44175 row 8):
+   * xterm's allow launch turns writing on as well as reading, and Alacritty's line names its one setting.
+   */
+  readonly qualifiers?: Readonly<Record<string, string>>
   /** Per App id, the subject.permissions the launcher records for this supplement; it identifies a placed run. */
   readonly permissions?: Readonly<Record<string, string>>
   /** Per mux id, the subject.config the launcher records for this supplement; it identifies a placed run. */
   readonly config?: Readonly<Record<string, string>>
   /**
    * May add a note-only marker to a decided default cell (#33151, @cto a2cb755c): the cell's status, reason and tests
-   * are never touched. Without it, a decided default cell is never touched.
+   * are never touched, and an open default cell it fills. Without it, and without notesOnly for the id, a decided
+   * default cell is never touched.
    */
   readonly notesDecided?: true
+  /**
+   * Declared ids this supplement only ever notes (#44175 row 8): beside a decided default cell it adds its line, and
+   * an open default cell stays open, with no line (@cpo/term 3b5afe1a). For an answer the launch's own setting
+   * produces, which says nothing about the terminal as shipped: filling would publish it as the default's.
+   */
+  readonly notesOnly?: readonly string[]
+  /**
+   * Per declared id, the only context ids this supplement speaks for (#44175 row 8). An id absent here is answered on
+   * every context the supplement runs on. For an id the launch's setting changes on some terminals only: where it
+   * changes nothing, the launch's answer is a second reading of the default's and gets no line.
+   */
+  readonly onlyOn?: Readonly<Record<string, readonly string[]>>
+  /**
+   * May replace a default cell that reads Untestable (#32593, @cto 2026-11-12 (a)): the default config could not
+   * decide the row at all, and this one can. It needs notesDecided: without a note for the id, any decided cell, an
+   * Untestable one included, is passed over before this switch is looked at; and with the id in notesOnly the cell
+   * gets neither the fill nor the note. Without it an Untestable default is treated like any decided cell.
+   */
+  readonly replacesUntestable?: true
   /**
    * App ids whose pinned version ignores an unknown setting without a word (@cto f7b7afb2). For these, a reply proves
    * the setting in force; no reply leaves the default cell open with `notInForce` as its reason.
@@ -78,12 +113,27 @@ export interface ContextSupplement {
 }
 
 const allowed = "clipboard: read=allow,write=allow"
+const ALACRITTY_READ_SETTING = "terminal.osc52 = CopyPaste"
 
+/**
+ * The allow launch also answers the write row, as a note only and for xterm alone (#44175 row 8, @cpo/term 825a7fff):
+ * xterm's allow resource takes SetSelection off the disallowed list together with GetSelection, so under it copy
+ * works too, while the default launch's "no" stays the result a reader gets as shipped. On the other four the write
+ * this test sends (OSC 52 to the clipboard) is allowed as shipped under either launch: their allow setting is about
+ * reading (WezTerm's passes none at all; Kitty's also drops writing to the primary selection, which the test never
+ * uses). A line there would put a difference between two readings of one write setting down to a read setting.
+ */
 export const READ_ALLOWED: ContextSupplement = {
   name: "read-allowed",
   launcherArgs: ["--clipboard-profile", "allow"],
-  featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard"],
+  featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard", "extensions.osc52-write"],
+  notesOnly: ["extensions.osc52-write"],
+  onlyOn: { "extensions.osc52-write": ["xterm"] },
   qualifier: "with clipboard read allowed",
+  qualifiers: {
+    alacritty: `with clipboard read allowed (${ALACRITTY_READ_SETTING})`,
+    xterm: "with clipboard access allowed (disallowedWindowOps)",
+  },
   permissions: {
     kitty: allowed,
     ghostty: allowed,
@@ -97,28 +147,64 @@ export const READ_ALLOWED: ContextSupplement = {
     kitty: "by default: asks first (kitty clipboard_control default, 0.49.2)",
     ghostty: "by default: asks first (ghostty clipboard-read = ask, 1.4.0)",
     alacritty: "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)",
-    xterm: "by default: read off (xterm disallowedWindowOps includes GetSelection, 414)",
+    xterm: "by default: read off and write off (xterm disallowedWindowOps has GetSelection and SetSelection, 414)",
   },
   // The allow launch applies this same setting (CLIPBOARD_ALLOW_ARGS); derived-cells.test.ts keeps the two equal.
-  turnsOn: { alacritty: { version: "0.17.0", setting: "terminal.osc52 = CopyPaste" } },
+  turnsOn: { alacritty: { version: "0.17.0", setting: ALACRITTY_READ_SETTING } },
 }
+
+/** The three 24-bit colour rows, and with them the five alternate-screen rows: what Screen's two profiles answer. */
+const TRUECOLOR_IDS = ["sgr.fg.truecolor", "sgr.bg.truecolor", "extensions.truecolor"] as const
+const ALTSCREEN_TRUECOLOR_IDS = [
+  ...TRUECOLOR_IDS,
+  "modes.alt-screen.enter",
+  "modes.alt-screen.exit",
+  "modes.altscreen-1047",
+  "modes.altscreen-47",
+  "scrollback.alt-screen",
+] as const
 
 /**
  * Screen with its documented `truecolor on` option (#33151, @cto 918fccd1 rule 2): GNU Screen 5.0.2 emits 24-bit colour
  * only with it on (display.c:1349, :1386; screen.c:144; doc/screen.1:3572-3582). The base run stays the default
- * configuration; this run notes the decided truecolour rows and may fill the open one. The colour-stack rows are not
- * here: they decide from OSC 10 replies, not 38;2 output.
+ * configuration; this run only notes the decided truecolour rows. Until #44175 row 8 it could fill an open one, and
+ * Screen's 24-bit colour then read plain Supported whenever the paired default run could not decide.
+ * The colour-stack rows are not here: they decide from OSC 10 replies, not 38;2 output.
+ *
+ * No longer collected (#44175 row 8): ALTSCREEN_TRUECOLOR_ON answers these three rows too. It stays declared so the
+ * runs stored under it keep their name and their words.
  */
 export const TRUECOLOR_ON: ContextSupplement = {
   name: "truecolor-on",
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "truecolor"],
-  featureIds: ["sgr.fg.truecolor", "sgr.bg.truecolor", "extensions.truecolor"],
+  featureIds: TRUECOLOR_IDS,
   qualifier: "with truecolor on",
   config: { screen: SCREEN_TRUECOLOR_CONFIG },
-  notesDecided: true,
+  notesOnly: TRUECOLOR_IDS,
   silentIgnore: [],
   notInForce: "truecolor on by config, not proved in force",
   declaredDefaults: { screen: "by default: truecolor off (screen truecolor default off, 5.0.2)" },
+}
+
+/**
+ * Screen with both documented options it ships off (#44175 row 8, @cpo/term fff8c662, @cto ef86f327): `truecolor on`
+ * as above, and `altscreen on`, without which Screen ignores the alternate-screen modes (manual, altscreen: "If set to
+ * on, "alternate screen" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'.").
+ * One launch answers the three colour rows and the five alternate-screen rows. Every one of them keeps the default
+ * launch's result as its main result: this run only adds its line beside a decided one, the Untestable exit row
+ * included, and never fills one the default launch left open.
+ * modes.reverse-video and modes.deccolm are not here: they need termcapinfo lines, a different thing to measure.
+ */
+export const ALTSCREEN_TRUECOLOR_ON: ContextSupplement = {
+  name: "altscreen-truecolor-on",
+  launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "altscreen-truecolor"],
+  featureIds: ALTSCREEN_TRUECOLOR_IDS,
+  qualifier: "with altscreen on and truecolor on",
+  config: { screen: SCREEN_ALTSCREEN_TRUECOLOR_CONFIG },
+  notesOnly: ALTSCREEN_TRUECOLOR_IDS,
+  silentIgnore: [],
+  notInForce: "altscreen on and truecolor on by config, not proved in force",
+  declaredDefaults: { screen: "by default: altscreen off and truecolor off (screen defaults, 5.0.3)" },
 }
 
 /**
@@ -135,10 +221,18 @@ export const SET_TITLES_ON: ContextSupplement = {
   qualifier: "with tmux set-titles on",
   config: { tmux: TMUX_SET_TITLES_CONFIG },
   notesDecided: true,
+  replacesUntestable: true,
   silentIgnore: [],
   notInForce: "set-titles on by config, not proved in force",
   declaredDefaults: { tmux: "by default: set-titles off (tmux 3.8 default)" },
 }
+
+/**
+ * Declared supplements the collection no longer runs, by context id: a stored run under one keeps its name and its
+ * words. Per id, the newest paired run that attempted it speaks (applySupplements), so a newer run of the collected
+ * profile takes the line over, also when its own answer is undecided and the line then goes.
+ */
+const RETAINED_SUPPLEMENTS: Readonly<Record<string, readonly ContextSupplement[]>> = { screen: [TRUECOLOR_ON] }
 
 /** The supplements each Linux row runs after its default launch, by context id: Apps and the two mux rows. */
 export const LINUX_SUPPLEMENTS: Readonly<Record<string, readonly ContextSupplement[]>> = {
@@ -147,7 +241,7 @@ export const LINUX_SUPPLEMENTS: Readonly<Record<string, readonly ContextSuppleme
   alacritty: [READ_ALLOWED],
   xterm: [READ_ALLOWED],
   wezterm: [READ_ALLOWED],
-  screen: [TRUECOLOR_ON],
+  screen: [ALTSCREEN_TRUECOLOR_ON],
   tmux: [SET_TITLES_ON],
 }
 
@@ -161,7 +255,11 @@ export function checkSupplement(supplement: ContextSupplement): void {
     )
   }
 }
-for (const supplement of new Set(Object.values(LINUX_SUPPLEMENTS).flat())) checkSupplement(supplement)
+for (const supplement of new Set(
+  [LINUX_SUPPLEMENTS, RETAINED_SUPPLEMENTS].flatMap((byId) => Object.values(byId).flat()),
+)) {
+  checkSupplement(supplement)
+}
 
 /**
  * The declared supplement a placed run belongs to, from its id and the one field its supplement declares: an App's
@@ -175,7 +273,7 @@ export function supplementOf(subject: {
   permissions: string | null
 }): ContextSupplement | undefined {
   if ((subject.kind !== "term" && subject.kind !== "mux") || subject.os !== "linux") return undefined
-  return (LINUX_SUPPLEMENTS[subject.id] ?? []).find((supplement) =>
+  return [...(LINUX_SUPPLEMENTS[subject.id] ?? []), ...(RETAINED_SUPPLEMENTS[subject.id] ?? [])].find((supplement) =>
     subject.kind === "term"
       ? subject.permissions !== null && supplement.permissions?.[subject.id] === subject.permissions
       : subject.config !== null &&

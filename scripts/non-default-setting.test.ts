@@ -7,7 +7,12 @@
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
-import { nonDefaultSettingQualifier, qualifiedStatusLabel, rowSettingQualifier } from "../docs/data/non-default-setting.ts"
+import {
+  nonDefaultSettingQualifier,
+  qualifiedStatusLabel,
+  rowSettingQualifier,
+  secondProfileNote,
+} from "../docs/data/non-default-setting.ts"
 import { rowFacts } from "../docs/.vitepress/theme/row-facts.ts"
 
 const setting = {
@@ -82,5 +87,36 @@ describe("rowFacts Supported note", () => {
 
   it("keeps every other Supported row quiet, as before", () => {
     expect(describe_("sgr.bold", "supported").note).toBeUndefined()
+  })
+})
+
+// #44175 row 8 (@cpo/term fff8c662): one rule for every second profile, in the profile's own declared words.
+describe("second profile wording", () => {
+  const noted = {
+    name: "altscreen-truecolor-on",
+    qualifier: "with altscreen on and truecolor on",
+    runId: "run-2",
+    filled: false,
+    noted: "supported",
+  }
+
+  it("says what the profile answered beside a default result that differs from it", () => {
+    expect(secondProfileNote("unsupported", noted)).toBe("Supported with altscreen on and truecolor on")
+    // A default that could not be tested keeps its own word in the first half; the second half is the same.
+    expect(secondProfileNote("untestable", noted)).toBe("Supported with altscreen on and truecolor on")
+    expect(secondProfileNote("unsupported", { ...noted, qualifier: "with truecolor on" })).toBe(
+      "Supported with truecolor on",
+    )
+  })
+
+  it("stays quiet when the profile agrees, did not say yes, was not in force, or is itself the main result", () => {
+    expect(secondProfileNote("supported", noted)).toBeUndefined()
+    expect(secondProfileNote("unsupported", { ...noted, noted: "unsupported" })).toBeUndefined()
+    expect(secondProfileNote("unsupported", { ...noted, noted: "untestable" })).toBeUndefined()
+    expect(
+      secondProfileNote("unsupported", { ...noted, noted: undefined, open: "not proved in force" }),
+    ).toBeUndefined()
+    expect(secondProfileNote("supported", { ...noted, filled: true, noted: undefined })).toBeUndefined()
+    expect(secondProfileNote("unsupported", undefined)).toBeUndefined()
   })
 })

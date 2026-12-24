@@ -1087,7 +1087,7 @@ export async function collectPass(
   }
   for (const row of pass.contexts) {
     const { context } = row
-    // Linux App rows and, since #33151, the Screen mux row (its truecolor-on supplement).
+    // Linux App rows and, since #33151, the mux rows with a declared second profile (Screen, tmux).
     if (context.route !== "linux-container" || (context.kind !== "term" && context.kind !== "mux")) continue
     const declared = LINUX_SUPPLEMENTS[context.id] ?? []
     if (declared.length === 0) continue

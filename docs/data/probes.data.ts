@@ -510,6 +510,11 @@ export async function loadFullProbes(
   return result
 }
 
+/**
+ * The published selection as the browser receives it: each cell cut down to the fixed list of fields below. A field
+ * missing from that list never reaches a page, whatever publicResults carries (#44175 row 8: the second profile's
+ * marker was published and never shown; scripts/second-profile-notes.test.ts holds it through the loader).
+ */
 function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"]): ProbeData["selectedByBackend"] {
   return Object.fromEntries(
     Object.entries(selectedByBackend).map(([key, entry]) => {
@@ -547,6 +552,7 @@ function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"
             ...(cell.derived !== undefined ? { derived: cell.derived } : {}),
             ...(cell.declared !== undefined ? { declared: cell.declared } : {}),
             ...(cell.history !== undefined ? { history: cell.history } : {}),
+            ...(cell.supplement !== undefined ? { supplement: cell.supplement } : {}),
             ...(compactJoined !== undefined ? { joined: compactJoined } : {}),
           }
           return [fid, compact]

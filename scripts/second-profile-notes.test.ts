@@ -1,0 +1,281 @@
+/**
+ * @failure A second declared profile's answer replaces a default result that could not be tested (Screen's
+ *   alternate-screen exit would read Supported beside an Unsupported enter), or fills one the default launch left
+ *   open (Screen's 24-bit colour would read plain Supported), a stored truecolor-only run loses its words or takes
+ *   the new profile's, tmux's set-titles profile stops deciding its one row, or the page says nothing beside a result
+ *   a profile answered differently, because the data the browser gets left the marker out (#44175 row 8, @cpo/term
+ *   fff8c662, 3b5afe1a).
+ * @level l1
+ * @consumer projectResults and publicResults, the one selection every page reads; loadClientProbes, the data the
+ *   browser gets; and the label every card prints.
+ * @testonly none
+ */
+import { expect, test, vi } from "vitest"
+import { loadFeatures } from "@terminfo/catalog"
+import type { LoadedRun } from "@terminfo/run-parser"
+import { CONTENT_DIR, loadStoredRuns } from "../packages/admin/corpus-placement.ts"
+import { probeHash } from "../packages/admin/versions.ts"
+import {
+  ALTSCREEN_TRUECOLOR_ON,
+  LINUX_SUPPLEMENTS,
+  MUX_DEFAULT_CONFIG,
+  SCREEN_ALTSCREEN_TRUECOLOR_CONFIG,
+  SCREEN_TRUECOLOR_CONFIG,
+  SET_TITLES_ON,
+  TRUECOLOR_ON,
+  supplementOf,
+} from "../docs/data/context-supplements.ts"
+import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-results.ts"
+import { secondProfileNote } from "../docs/data/non-default-setting.ts"
+import { loadClientProbes } from "../docs/data/probes.data.ts"
+import { publicResults } from "../docs/data/public-results.ts"
+import { projectResults } from "../docs/data/selected-results.ts"
+
+// The page loader reads the whole stored corpus through loadCurrentResults. Here it is handed Screen's two stored
+// runs of one pass instead, so the last test runs the loader itself, publication and the cut-down for the browser
+// included, in seconds. Every other export of the module stays the real one.
+vi.mock("../docs/data/current-results.ts", async (original) => ({
+  ...(await original<typeof import("../docs/data/current-results.ts")>()),
+  loadCurrentResults: async () => ({ projection: project([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR)]) }),
+}))
+
+// Placed Screen 5.0.3 runs of one pass (Nov 29): the default launch and the truecolor-only launch.
+const SCREEN_DEFAULT = "10c96c655e6382c035c3009f12e6f363"
+const SCREEN_TRUECOLOR = "fc2fe4d918045a08c14fc85382d0e3ef"
+// A placed Screen 5.0.3 default launch (Nov 27) that tried the three colour rows and could not decide them.
+const SCREEN_UNDECIDED = "d8d79b06152b6ae1c0f24d620d21c187"
+// Placed tmux 3.8 runs of one pass (Nov 28): the default launch reads the pointer row Untestable, set-titles decides it.
+const TMUX_DEFAULT = "5f186b8bbb07576bd4d18d87eacf5efd"
+const TMUX_SET_TITLES = "23ecc74f3376c6029f722389772e7167"
+const PROFILE_RUN = "44175000000000000000000000000008"
+
+const COLOUR = ["sgr.fg.truecolor", "sgr.bg.truecolor", "extensions.truecolor"]
+const EXIT = "modes.alt-screen.exit"
+const ALT_SCREEN = [
+  "modes.alt-screen.enter",
+  EXIT,
+  "modes.altscreen-1047",
+  "modes.altscreen-47",
+  "scrollback.alt-screen",
+]
+const EIGHT = [...COLOUR, ...ALT_SCREEN]
+const POINTER = "extensions.osc22-pointer"
+
+const catalog = Object.keys(loadFeatures(CONTENT_DIR))
+const fixtureIds = new Set([SCREEN_DEFAULT, SCREEN_TRUECOLOR, SCREEN_UNDECIDED, TMUX_DEFAULT, TMUX_SET_TITLES])
+const placed = loadStoredRuns(CONTENT_DIR, catalog, (run) => (fixtureIds.has(run.runId) ? run : null))
+
+function placedRun(runId: string): LoadedRun {
+  const run = placed.find((candidate) => candidate?.runId === runId)
+  if (!run) throw new Error(`placed run ${runId} is absent from ${CONTENT_DIR}`)
+  return run
+}
+
+/**
+ * A launch of Screen's second profile that says yes to all eight: the placed truecolor-only run, a minute later, with
+ * the new profile's recorded config and its own Supported colour answer copied onto the five alternate-screen rows.
+ */
+function profileRun(): LoadedRun {
+  const truecolor = placedRun(SCREEN_TRUECOLOR)
+  const yes = truecolor.results?.find((result) => result.featureId === "sgr.fg.truecolor")
+  if (yes?.status !== "supported") throw new Error(`${SCREEN_TRUECOLOR} no longer reads sgr.fg.truecolor Supported`)
+  return {
+    ...truecolor,
+    runId: PROFILE_RUN,
+    measuredAt: new Date(Date.parse(truecolor.measuredAt) + 60_000).toISOString(),
+    subject: { ...truecolor.subject, config: SCREEN_ALTSCREEN_TRUECOLOR_CONFIG },
+    results: truecolor.results?.map((result) =>
+      ALT_SCREEN.includes(result.featureId) ? { ...yes, featureId: result.featureId } : result,
+    ),
+  }
+}
+
+/**
+ * The default launch of the Nov 29 pass, had it left `ids` open. A colour row takes the open result the Nov 27
+ * default launch really stored for it (tried, the two frames read the same); another row takes that launch's open
+ * foreground-colour result under its own id.
+ */
+function defaultLeavingOpen(ids: readonly string[]): LoadedRun {
+  const base = placedRun(SCREEN_DEFAULT)
+  const undecided = placedRun(SCREEN_UNDECIDED).results ?? []
+  const openFor = (id: string) => {
+    const from = COLOUR.includes(id) ? id : COLOUR[0]
+    const open = undecided.find((result) => result.featureId === from)
+    if (open?.status !== "probe-todo" || open.attempt.scope === "none") {
+      throw new Error(`${SCREEN_UNDECIDED} no longer leaves ${from} open after trying it`)
+    }
+    return { ...open, featureId: id }
+  }
+  return {
+    ...base,
+    results: base.results?.map((result) => (ids.includes(result.featureId) ? openFor(result.featureId) : result)),
+  }
+}
+
+function project(runs: LoadedRun[]) {
+  return projectResults(runs, catalog, { currentProbeHash: probeHash() }, [])
+}
+
+function contextOf(runs: LoadedRun[], id: string) {
+  const context = Object.values(project(runs).contexts).find((summary) => summary.subject?.id === id)
+  if (!context) throw new Error(`no ${id} context composed from ${runs.map((run) => run.runId).join(", ")}`)
+  return context
+}
+
+test("Screen's second profile answers exactly its eight results; the truecolor-only profile is kept for stored runs", () => {
+  expect(LINUX_SUPPLEMENTS.screen).toEqual([ALTSCREEN_TRUECOLOR_ON])
+  expect([...ALTSCREEN_TRUECOLOR_ON.featureIds].sort()).toEqual([...EIGHT].sort())
+  for (const id of EIGHT) expect(catalog, id).toContain(id)
+  expect(ALTSCREEN_TRUECOLOR_ON.launcherArgs).toEqual([
+    "--clipboard-profile",
+    "default",
+    "--mux-profile",
+    "altscreen-truecolor",
+  ])
+  const screen = (config: string) => ({ kind: "mux", id: "screen", os: "linux", config, permissions: null })
+  expect(supplementOf(screen(SCREEN_ALTSCREEN_TRUECOLOR_CONFIG))).toBe(ALTSCREEN_TRUECOLOR_ON)
+  expect(supplementOf(screen(SCREEN_TRUECOLOR_CONFIG))).toBe(TRUECOLOR_ON)
+  expect(supplementOf(screen(MUX_DEFAULT_CONFIG))).toBeUndefined()
+  expect(supplementOf({ ...screen(SCREEN_ALTSCREEN_TRUECOLOR_CONFIG), id: "tmux" })).toBeUndefined()
+})
+
+test("under Screen's second profile every default result stays the main one, the one that could not be tested included", () => {
+  const before = contextOf([placedRun(SCREEN_DEFAULT)], "screen")
+  const screen = contextOf([placedRun(SCREEN_DEFAULT), profileRun()], "screen")
+  for (const id of ALT_SCREEN) {
+    const cell = screen.cells[id]
+    expect(cell?.origin, id).toEqual({ runId: SCREEN_DEFAULT, resultId: id })
+    expect(cell?.featureResult?.status, id).toBe(id === EXIT ? "untestable" : "unsupported")
+    // Status, reason and tests are the default run's own, untouched.
+    expect(cell?.result, id).toEqual(before.cells[id]?.result)
+    expect(cell?.supplement, id).toEqual({
+      name: "altscreen-truecolor-on",
+      qualifier: "with altscreen on and truecolor on",
+      runId: PROFILE_RUN,
+      declaredDefault: ALTSCREEN_TRUECOLOR_ON.declaredDefaults.screen,
+      filled: false,
+      noted: "supported",
+    })
+  }
+}, 60_000)
+
+test("the stored truecolor-only run keeps its own words, until a run of the second profile is newer", () => {
+  const stored = contextOf([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR)], "screen")
+  for (const id of COLOUR) {
+    expect(stored.cells[id]?.featureResult?.status, id).toBe("unsupported")
+    expect(stored.cells[id]?.supplement, id).toMatchObject({
+      name: "truecolor-on",
+      qualifier: "with truecolor on",
+      runId: SCREEN_TRUECOLOR,
+      filled: false,
+      noted: "supported",
+    })
+  }
+  for (const id of ALT_SCREEN) expect(stored.cells[id]?.supplement, id).toBeUndefined()
+  const later = contextOf([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR), profileRun()], "screen")
+  for (const id of EIGHT) {
+    expect(later.cells[id]?.origin.runId, id).toBe(SCREEN_DEFAULT)
+    expect(later.cells[id]?.supplement, id).toMatchObject({
+      name: "altscreen-truecolor-on",
+      qualifier: "with altscreen on and truecolor on",
+      runId: PROFILE_RUN,
+      filled: false,
+      noted: "supported",
+    })
+  }
+}, 60_000)
+
+test("neither of Screen's profiles fills a result the default launch left open", () => {
+  const staysOpen = (runs: LoadedRun[], ids: readonly string[]) => {
+    const screen = contextOf(runs, "screen")
+    for (const id of ids) {
+      // Still the default launch's own open result: no profile run behind it, no line beside it.
+      expect(screen.cells[id]?.origin, id).toEqual({ runId: SCREEN_DEFAULT, resultId: id })
+      expect(screen.cells[id]?.result.status, id).toBe("probe-todo")
+      expect(screen.cells[id]?.supplement, id).toBeUndefined()
+    }
+    return screen
+  }
+  // The stored truecolor-only run said Supported for all three; before this rule it became their result.
+  staysOpen([defaultLeavingOpen(COLOUR), placedRun(SCREEN_TRUECOLOR)], COLOUR)
+  // The second profile, beside a default launch that decided none of its eight.
+  staysOpen([defaultLeavingOpen(EIGHT), profileRun()], EIGHT)
+  // A decided result in the same launch still gets its line.
+  const mixed = staysOpen([defaultLeavingOpen(COLOUR), profileRun()], COLOUR)
+  for (const id of ALT_SCREEN) {
+    expect(mixed.cells[id]?.supplement, id).toMatchObject({ runId: PROFILE_RUN, filled: false, noted: "supported" })
+  }
+  // Declared for every id each profile answers, so an id added to one later cannot fill either.
+  expect(TRUECOLOR_ON.notesOnly).toEqual(TRUECOLOR_ON.featureIds)
+  expect(ALTSCREEN_TRUECOLOR_ON.notesOnly).toEqual(ALTSCREEN_TRUECOLOR_ON.featureIds)
+}, 60_000)
+
+test("tmux's set-titles profile is the one profile that replaces a default result that could not be tested", () => {
+  // Every declared profile: the ones the collection runs, and the stored truecolor-only one.
+  const declared = [...new Set([...Object.values(LINUX_SUPPLEMENTS).flat(), TRUECOLOR_ON])]
+  expect(declared.filter((profile) => profile.replacesUntestable).map((profile) => profile.name)).toEqual([
+    SET_TITLES_ON.name,
+  ])
+  const alone = contextOf([placedRun(TMUX_DEFAULT)], "tmux")
+  expect(alone.cells[POINTER]?.featureResult?.status).toBe("untestable")
+  const tmux = contextOf([placedRun(TMUX_DEFAULT), placedRun(TMUX_SET_TITLES)], "tmux")
+  expect(tmux.cells[POINTER]?.origin).toEqual({ runId: TMUX_SET_TITLES, resultId: POINTER })
+  expect(tmux.cells[POINTER]?.featureResult?.status).toBe("unsupported")
+  expect(tmux.cells[POINTER]?.supplement).toMatchObject({ name: "set-titles-on", filled: true })
+}, 60_000)
+
+test("the page says beside each of the eight what the profile answered, in the profile's own words", () => {
+  const said = (runs: LoadedRun[]) => {
+    const projection = project(runs)
+    const subjects = compatibilitySubjects(projection, CONTENT_DIR)
+    const published = publicResults(projection, subjects, joinedAppCells(projection, subjects, CONTENT_DIR))
+    const screen = Object.values(published.projection.contexts).find((summary) => summary.subject?.id === "screen")
+    if (!screen) throw new Error("no published Screen context")
+    return Object.fromEntries(
+      EIGHT.map((id) => {
+        const result = screen.featureResults[id]
+        return [id, [result?.status, secondProfileNote(result?.status, result?.supplement)]]
+      }),
+    )
+  }
+  // Today's stored runs, with no new run: the three colour results get their line.
+  expect(said([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR)])).toEqual({
+    ...Object.fromEntries(COLOUR.map((id) => [id, ["unsupported", "Supported with truecolor on"]])),
+    ...Object.fromEntries(ALT_SCREEN.map((id) => [id, [id === EXIT ? "untestable" : "unsupported", undefined]])),
+  })
+  expect(said([placedRun(SCREEN_DEFAULT), profileRun()])).toEqual(
+    Object.fromEntries(
+      EIGHT.map((id) => [
+        id,
+        [id === EXIT ? "untestable" : "unsupported", "Supported with altscreen on and truecolor on"],
+      ]),
+    ),
+  )
+  // A result the default launch left open is not published as Supported, and no line stands beside it.
+  const open = said([defaultLeavingOpen(COLOUR), placedRun(SCREEN_TRUECOLOR)])
+  for (const id of COLOUR) {
+    expect(open[id]?.[0], id).not.toBe("supported")
+    expect(open[id]?.[1], id).toBeUndefined()
+  }
+}, 60_000)
+
+test("the data the browser gets still carries the profile's line", async () => {
+  // The real loader: stored runs, selection, publication, then the cut-down every page component reads.
+  const client = await loadClientProbes()
+  const screen = Object.values(client.selectedByBackend).find((entry) => entry.selected.subject?.id === "screen")
+  if (!screen) throw new Error("the client data holds no Screen context")
+  for (const id of COLOUR) {
+    const result = screen.selected.featureResults[id]
+    expect(result?.status, id).toBe("unsupported")
+    expect(result?.supplement, id).toEqual({
+      name: "truecolor-on",
+      qualifier: "with truecolor on",
+      runId: SCREEN_TRUECOLOR,
+      declaredDefault: TRUECOLOR_ON.declaredDefaults.screen,
+      filled: false,
+      noted: "supported",
+    })
+    expect(secondProfileNote(result?.status, result?.supplement), id).toBe("Supported with truecolor on")
+  }
+  for (const id of ALT_SCREEN) expect(screen.selected.featureResults[id]?.supplement, id).toBeUndefined()
+}, 120_000)

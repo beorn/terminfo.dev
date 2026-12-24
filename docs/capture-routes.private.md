@@ -73,6 +73,35 @@ for Kitty only. Under any profile other than `default`, the collector installs t
 every clipboard probe, including `extensions.osc52-read` and `extensions.osc52-clipboard`. Those results
 describe that non-default context, never the default one.
 
+The allow launch also measures `extensions.osc52-write` (#44175 row 8). The selection reads that answer for xterm
+alone, as a note only: xterm's allow resource takes `SetSelection` off the disallowed list together with
+`GetSelection`, so under it copy works too. That answer stands beside the default launch's result ("Unsupported ·
+Supported with clipboard access allowed (disallowedWindowOps)") and never fills or replaces it: `notesOnly` and
+`onlyOn` in `docs/data/context-supplements.ts`. On the other four apps both launches write as shipped, so the
+second answer is not read.
+
+## Screen's second profile
+
+`--mux-profile altscreen-truecolor` starts Screen with `altscreen on` and `truecolor on`, the two documented
+options it ships off (#44175 row 8). The run answers eight rows: the three truecolour rows and
+`modes.alt-screen.enter`, `modes.alt-screen.exit`, `modes.altscreen-1047`, `modes.altscreen-47` and
+`scrollback.alt-screen`. Each keeps the default launch's result as its main result, the Untestable exit row
+included; the profile's answer is a line beside a decided one ("Unsupported · Supported with altscreen on and
+truecolor on"). It never fills a result the default launch left open: that one stays open, with no line
+(`notesOnly`, @cpo/term 3b5afe1a). Only tmux's `set-titles` profile may replace a default result that could not be
+tested (`replacesUntestable`). The older `truecolor` profile is no longer collected; its stored runs keep their
+name and their words, and they too only note.
+
+The line reaches a page through three steps, and each one has to carry the marker: `applySupplements`
+(selected-results.ts) writes it on the cell, `publicResults` publishes it, and `compactClientSelection`
+(probes.data.ts) keeps it in the data the browser gets.
+
+Pairing: a profile run is placed only beside a default run of the same source commit and suite
+(`supplementPlacementRefusal`). The selection then joins it to the default context of the same terminal version and
+system version (`isDefaultOf`), and narrows by commit and suite only when more than one default context matches. So
+after a later default run from a newer commit, an older profile run's line still stands beside the newer default
+result until the profile is run again.
+
 ## State a clipboard or title probe changes, and how it is put back
 
 | State                                          | Changed by                                                                                                                                          | Put back by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
