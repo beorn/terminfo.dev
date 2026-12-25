@@ -23,6 +23,7 @@ import {
 import {
   buildCardModel,
   reverseWrapNamesItsFailure,
+  altScrollNamesItsFailure,
   decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
@@ -1614,6 +1615,66 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(decsaceNamesItsFailure(ok, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(ok)
     expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
     expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df, item 4): eleven of `modes.alt-scroll-1007`'s thirteen stored red columns never turned a
+  // wheel — seven store the mode as unhandled, four store DECRPM's "not recognized" — so "Mode 1007 doesn't change what
+  // the wheel sends" names a comparison that never ran. tmux-3.8a did turn it twice, with the same bytes both ways.
+  it("#45920: an alt-scroll red that never turned the wheel says the mode is unknown, and a same-bytes pair says so", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "Mode 1007 doesn’t change what the wheel sends.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Mode 1007 doesn’t change what the wheel sends." },
+      expected: { code: "", words: "The wheel reaches the cursor under mode 1007" },
+      received: { code: "", words: "Mode 1007 doesn’t change what the wheel sends" },
+    }
+    const unhandled = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ unhandled: { control: "\u001b[?7l", target: { kind: "csi", code: "?1007h" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows mode 1007" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know mode 1007" }))
+    expect(unhandled.closing).toBe("The library doesn’t know mode 1007.")
+    const notRecognized = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify("\u001b[?1007;0$y\u001b[?62;52;c"),
+    )
+    expect(notRecognized.closing).toBe("The library doesn’t know mode 1007.")
+    // The stored reply is the bytes themselves, not JSON — this is the form four stored columns hold.
+    const rawBytes = altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "\u001b[?1007;0$y\u001b[?62;52;c")
+    expect(rawBytes.closing).toBe("The library doesn’t know mode 1007.")
+    const sameBothWays = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ control: "\u001b[<64;31;11Ma", reset: "a", set: "a", alternate: "set" }),
+    )
+    expect(sameBothWays.closing).toBe("The wheel sends the same with the mode on and off.")
+    // A wheel that was turned and answered nothing, another feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(
+      altScrollNamesItsFailure(
+        box,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ mode: "1007", control: "\u001b[<0;31;11M", report: null }),
+      ),
+    ).toBe(box)
+    expect(
+      altScrollNamesItsFailure(box, "text.wrap", JSON.stringify({ unhandled: { target: { code: "?1007h" } } })),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      altScrollNamesItsFailure(
+        ok,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ unhandled: { target: { code: "?1007h" } } }),
+      ),
+    ).toBe(ok)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor

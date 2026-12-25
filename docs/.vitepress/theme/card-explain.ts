@@ -6194,6 +6194,60 @@ export function decsaceNamesItsFailure(
 }
 
 /**
+ * #45920 (@cpo/term c0e242df, item 4): `modes.alt-scroll-1007`'s one sentence, "Mode 1007 doesn't change what the
+ * wheel sends", claims a wheel comparison. Eleven of its thirteen stored red columns never turned a wheel: seven
+ * store the mode as unhandled and four store DECRPM's "not recognized" (Ps 0). There the measured outcome is that the
+ * terminal doesn't know mode 1007, so the card says that instead of naming a comparison that never ran. A run that
+ * did turn the wheel keeps its words, and when both turns carry the same bytes the sentence says that too.
+ */
+export function altScrollNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let shape: "unknown" | "same" | undefined
+  if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(observed)) {
+    // The stored reply is the bytes themselves, escape and all, not JSON.
+    shape = "unknown"
+  } else {
+    try {
+      const parsed = JSON.parse(observed) as
+        | string
+        | { unhandled?: { target?: { kind?: unknown; code?: unknown } } | null; set?: unknown; reset?: unknown }
+      if (typeof parsed === "string") {
+        if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(parsed)) shape = "unknown"
+      } else if (parsed?.unhandled?.target?.code === "?1007h") {
+        shape = "unknown"
+      } else if (typeof parsed?.set === "string" && parsed.set !== "" && parsed.set === parsed.reset) {
+        shape = "same"
+      }
+    } catch {
+      return model
+    }
+  }
+  if (!shape) return model
+  const words =
+    shape === "unknown" ? "The library doesn’t know mode 1007" : "The wheel sends the same with the mode on and off"
+  return {
+    ...model,
+    expected: {
+      ...expected,
+      words: shape === "unknown" ? "The library knows mode 1007" : "The wheel sends what the mode says",
+    },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
+const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
+
+/**
  * The two extent patterns `editing.decsace`'s own 2x8 fixture produces (`packages/probe-defs/src/editing.ts`). Copied
  * rather than imported because the theme does not reach into probe-defs; a fixture change leaves both unmatched, which
  * keeps today's sentence instead of naming the wrong one.
@@ -6255,9 +6309,13 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          decsaceNamesItsFailure(
-            reverseWrapNamesItsFailure(
-              showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          altScrollNamesItsFailure(
+            decsaceNamesItsFailure(
+              reverseWrapNamesItsFailure(
+                showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                input.featureId,
+                input.exchange?.assertions?.[0]?.observed,
+              ),
               input.featureId,
               input.exchange?.assertions?.[0]?.observed,
             ),
