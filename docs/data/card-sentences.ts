@@ -206,7 +206,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.selective": {
     expected: "Only the protected text stays",
     yes: "Only the unprotected cells were erased.",
-    no: "All the text stays",
+    // F1 (@cpo/term, repairs-1225-3): the run erases the protected letter as well, so neither side may claim the text
+    // stayed.
+    no: "The protected text is erased too",
   },
   "modes.xtsave": {
     expected: "The saved mode is back",
@@ -214,10 +216,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The saved mode isn’t back",
   },
   "device.dsr-996-color-scheme": { asked: "the color scheme" },
+  // F11 (@cpo/term, repairs-1225-3): a multiplexer's card says whether it minted its own token or passed the outer
+  // terminal's on, which is the read the run stores.
   "extensions.osc7577-token": {
-    expected: "The token is set",
-    yes: "The token was in the environment.",
-    no: "The token isn’t set",
+    sides: {
+      app: {
+        expected: "The token is set",
+        yes: "The token was in the environment.",
+        no: "The token isn’t set",
+      },
+      mux: {
+        expected: "The multiplexer sets its own token",
+        yes: "The multiplexer set its own token.",
+        no: "It passes on the outer terminal’s token",
+      },
+    },
   },
   "modes.decsclm": {
     sides: {
@@ -300,10 +313,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The image was drawn.",
     no: "The image isn’t on screen",
   },
+  // F13 (@cpo/term, repairs-1225-3): an alacritty library run made no click at all, so its card may only say whether
+  // the library knows the mode.
   "input.urxvt-mouse": {
-    expected: "The click comes in urxvt’s format",
-    yes: "The mouse report came in urxvt’s form.",
-    no: "The click comes in another format",
+    sides: {
+      app: {
+        expected: "The click comes in urxvt’s format",
+        yes: "The mouse report came in urxvt’s form.",
+        no: "The click comes in another format",
+      },
+      lib: {
+        expected: "The library knows mode 1015",
+        yes: "The library knows mode 1015.",
+        no: "The library doesn’t know mode 1015",
+      },
+    },
   },
   "text.wide.emoji-vs16": {
     expected: "The emoji is two columns wide",
@@ -345,9 +369,10 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         no: "The folder we sent isn’t recorded",
       },
       lib: {
-        expected: "The library stores the mark",
-        yes: "The mark was stored.",
-        no: "The library doesn’t store the mark correctly",
+        // F6 (@cpo/term, repairs-1225-3): as on 306, the sentence names the folder the run sent, not "the mark".
+        expected: "The library records the folder we sent",
+        yes: "The folder was recorded.",
+        no: "The folder we sent isn’t recorded",
       },
     },
   },
@@ -570,9 +595,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "input.pixel-mouse": {
-    expected: "The mouse position comes in pixels",
-    yes: "The mouse report came in pixels.",
-    no: "The mouse position doesn’t come in pixels",
+    sides: {
+      app: {
+        expected: "The mouse position comes in pixels",
+        yes: "The mouse report came in pixels.",
+        no: "The mouse position doesn’t come in pixels",
+      },
+      lib: {
+        expected: "The library knows mode 1016",
+        yes: "The library knows mode 1016.",
+        no: "The library doesn’t know mode 1016",
+      },
+    },
   },
   "modes.alt-scroll-1007": {
     sides: {
@@ -754,17 +788,19 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The character was repeated.",
     no: "The letter isn’t repeated",
   },
+  // F2 (@cpo/term, repairs-1225-3): the run puts the cursor in row 2 and grades only the line above it, so nothing on
+  // the card may speak for rows it did not measure.
   "erase.screen.above": {
     sides: {
       app: {
-        expected: "Only the lines above the cursor are gone",
-        yes: "The lines above were erased.",
-        no: "The erased part isn’t just the lines above the cursor",
+        expected: "The line above the cursor is gone",
+        yes: "The line above was erased.",
+        no: "With the cursor in row 2, the line above is still there",
       },
       lib: {
-        expected: "Only the lines above the cursor are gone",
-        yes: "The lines above were erased.",
-        no: "The lines above are still there",
+        expected: "The line above the cursor is gone",
+        yes: "The line above was erased.",
+        no: "With the cursor in row 2, the line above is still there",
       },
     },
   },
@@ -1174,10 +1210,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The letter took one column.",
     no: "The ● isn’t one column wide",
   },
+  // F7 (@cpo/term, repairs-1225-3): the run stored where the cursor stopped — one column past the last — and each side
+  // says which one it read.
   "cursor.cup-boundaries": {
-    expected: "The X is in the last row and column",
-    yes: "The cursor stopped at the edges.",
-    no: "The X isn’t in the last row and column",
+    sides: {
+      app: {
+        expected: "The X is in the last row and column",
+        yes: "The cursor stopped at the edges.",
+        no: "The X is drawn one column past the last",
+      },
+      lib: {
+        expected: "The cursor is in the last row and column",
+        yes: "The cursor stopped at the edges.",
+        no: "The cursor is one column past the last",
+      },
+    },
   },
   "cursor.hide": { expected: "The cursor is hidden", yes: "The cursor was hidden.", no: "The cursor is still visible" },
   "cursor.position-report": { asked: "the cursor position", yes: "The terminal answered with the position." },
@@ -1456,9 +1503,13 @@ export interface FactRow {
 /** The stored-fact rules, in the order a card reads them. */
 export const FACT_ROWS: readonly FactRow[] = [
   {
+    // F8 (@cpo/term, repairs-1225-3): a library that keeps no lines once they scroll off says so in its own words, and
+    // the Expected says what the check needed rather than a state the run could not read.
     id: "read-no-history",
     facts: [{ path: "read", equals: "no-history" }],
-    sentence: "{who} keeps no history",
+    sentence: "{who} keeps no scroll history",
+    expected: "The terminal keeps a scroll history",
+    expectedWins: true,
   },
   {
     id: "read-no-tab-stop",

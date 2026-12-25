@@ -6136,16 +6136,27 @@ export function reverseWrapNamesItsFailure(
   if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "no") return model
   const { expected, received } = model
   if (!expected || !received || typeof observed !== "string") return model
-  let measured: ReadonlyArray<{ step?: unknown; report?: { row?: unknown; col?: unknown } | null }>
+  let held: { row?: unknown; col?: unknown } | null | undefined
   try {
-    const parsed = JSON.parse(observed) as { measured?: unknown }
-    if (!Array.isArray(parsed?.measured)) return model
-    measured = parsed.measured as typeof measured
+    const parsed = JSON.parse(observed) as { measured?: unknown; held?: unknown }
+    if (Array.isArray(parsed?.measured)) {
+      const measured = parsed.measured as ReadonlyArray<{
+        step?: unknown
+        report?: { row?: unknown; col?: unknown } | null
+      }>
+      held = measured.find((step) => step.step === "held")?.report
+    } else if (parsed?.held && typeof parsed.held === "object") {
+      // F5 (@cpo/term, repairs-1225-3): a library stores the same reads as one state object, numbered from 0, so the
+      // held read in row 0 is row 1 and the sentence is the one the app cards already print.
+      held = parsed.held as { row?: unknown; col?: unknown }
+    } else {
+      return model
+    }
   } catch {
     return model
   }
-  const held = measured.find((step) => step.step === "held")?.report
-  if (!held || held.row !== 1 || typeof held.col !== "number") return model
+  const firstRow = held?.row === 1 || held?.row === 0
+  if (!held || !firstRow || typeof held.col !== "number") return model
   const wanted = "With reverse wrap off, the cursor stays at the start of the row"
   const went = "The cursor went back to the row above, although reverse wrap is off"
   return {
@@ -6767,10 +6778,62 @@ export function imageQueryExpectedHasNoReplyCode(model: CardModel, featureId: st
   return { ...model, expected: { ...plain, code: reply.replace("i=1;OK", "i=31;OK") } }
 }
 
+/**
+ * E7 (@cpo/term, repairs-1225-3, 25 Dec): the mouse cards printed Kitty's or Ghostty's example coordinates, and a run
+ * whose click was never reported drew our own test key back as the Actual. The Expected is the click this run made in
+ * its own control read, in the format that test asks for, and a click the run saw no report for says exactly that.
+ */
+const CLICK_FORMAT: Readonly<Record<string, "sgr" | "urxvt" | "x10">> = {
+  "input.kitty-click-events": "sgr",
+  "input.urxvt-mouse": "urxvt",
+  "input.x10-mouse": "x10",
+}
+
+function clickExpectedCode(form: "sgr" | "urxvt" | "x10", x: number, y: number): string {
+  if (form === "sgr") return "ESC [<0;" + x + ";" + y + "M"
+  if (form === "urxvt") return "ESC [ 32;" + x + ";" + y + " M"
+  return formatControlBytes("\x1b[M" + String.fromCharCode(32, 32 + x, 32 + y)) || "ESC [ M"
+}
+
+export function mouseClickNamesItsOwnClick(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  const form = featureId === undefined ? undefined : CLICK_FORMAT[featureId]
+  if (!form || typeof observed !== "string" || !model.expected) return model
+  let record: { control?: unknown; report?: unknown; pointer?: { x?: unknown; y?: unknown } }
+  try {
+    record = JSON.parse(observed) as typeof record
+  } catch {
+    return model
+  }
+  const control = typeof record.control === "string" ? /<(\d+);(\d+);(\d+)M/.exec(record.control) : null
+  const x = Number(control?.[2] ?? record.pointer?.x)
+  const y = Number(control?.[3] ?? record.pointer?.y)
+  const example = model.expected.codeNote?.startsWith("For example") === true
+  const said = "report" in record && record.report === null
+  if (!example && !said) return model
+  if (example && (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 1 || y < 1)) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  return {
+    ...model,
+    expected: example ? { ...plain, code: clickExpectedCode(form, x, y) } : model.expected,
+    ...(said ? { received: { words: "The click isn’t reported", codeMuted: "nothing" as const } } : {}),
+  }
+}
+
 /** The E items of repairs-1225-3 that read the stored run rather than the card: applied last, in one place. */
 function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): CardModel {
   return modeQuestionSaysWhatItNeeded(
-    imageQueryExpectedHasNoReplyCode(reverseWrapNamesItsWidth(model, input.featureId, input.exchange), input.featureId),
+    mouseClickNamesItsOwnClick(
+      imageQueryExpectedHasNoReplyCode(
+        reverseWrapNamesItsWidth(model, input.featureId, input.exchange),
+        input.featureId,
+      ),
+      input.featureId,
+      input.exchange?.assertions?.[0]?.observed,
+    ),
     input.featureId,
   )
 }

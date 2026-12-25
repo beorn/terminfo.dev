@@ -28,6 +28,7 @@ import {
   reverseWrapNamesItsWidth,
   modeQuestionSaysWhatItNeeded,
   imageQueryExpectedHasNoReplyCode,
+  mouseClickNamesItsOwnClick,
   variationSelectorNamesItsFailure,
   muxForwardingNamesItsFailure,
   muxTokenPassedOnNamesItsFailure,
@@ -1671,6 +1672,67 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(marginPrintCarriesTheMark(unmarked, "modes.left-right-margin")).toBe(unmarked)
   })
 
+  // E7 (@cpo/term, repairs-1225-3): the mouse cards printed an example's coordinates, and a run whose click was never
+  // reported drew our own test key back instead of saying so.
+  it("#45920 E7: a mouse card names the click its own run made, and says when none was reported", () => {
+    const urxvt = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The click comes in another format.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The click comes in another format." },
+      expected: {
+        code: "ESC [ 32;31;13 M",
+        codeNote: "For example, from Kitty",
+        words: "The click comes in urxvt’s format",
+      },
+      received: { code: "ESC [ M M/", words: "The click comes in another format" },
+    }
+    const own = mouseClickNamesItsOwnClick(
+      urxvt,
+      "input.urxvt-mouse",
+      JSON.stringify({ mode: "1015", control: "\u001b[<0;45;15M", report: "\u001b[M M/" }),
+    )
+    expect(own.expected).toEqual({ code: "ESC [ 32;45;15 M", words: "The click comes in urxvt’s format" })
+    // The run proved a report came, so the Actual keeps its own bytes and its own sentence.
+    expect(own.received).toEqual(urxvt.received)
+    // A click the run saw no report for says so, and shows no bytes at all.
+    const silent = mouseClickNamesItsOwnClick(
+      { ...urxvt, expected: { ...urxvt.expected, code: "ESC [<0;31;11M" }, received: { code: "a", words: "x" } },
+      "input.kitty-click-events",
+      JSON.stringify({
+        marker: "OSC 133;A;click_events=1",
+        control: "\u001b[<0;5;3M",
+        pointer: { x: 5, y: 3 },
+        report: null,
+      }),
+    )
+    expect(silent.received).toEqual({ words: "The click isn’t reported", codeMuted: "nothing" })
+    expect(silent.expected?.code).toBe("ESC [<0;5;3M")
+    // X10's form is the three bytes after CSI M, from the same click.
+    const x10 = mouseClickNamesItsOwnClick(
+      {
+        ...urxvt,
+        expected: {
+          code: "ESC [ M ?+",
+          codeNote: "For example, from Ghostty",
+          words: "The click comes in the old X10 format",
+        },
+      },
+      "input.x10-mouse",
+      JSON.stringify({ mode: "9", control: "\u001b[<0;45;15M", report: null }),
+    )
+    expect(x10.expected?.code).toBe("ESC [ M M/")
+    // No stored assertion, another feature, and a card whose Expected is not an example are left alone.
+    expect(mouseClickNamesItsOwnClick(urxvt, "input.urxvt-mouse", undefined)).toBe(urxvt)
+    expect(mouseClickNamesItsOwnClick(urxvt, "input.pixel-mouse", "{}")).toBe(urxvt)
+    const settled = { ...urxvt, expected: { code: "ESC [ 32;45;15 M", words: "The click comes in urxvt’s format" } }
+    expect(
+      mouseClickNamesItsOwnClick(settled, "input.urxvt-mouse", JSON.stringify({ control: "\u001b[<0;45;15M" })),
+    ).toBe(settled)
+  })
+
   // E5 (@cpo/term, repairs-1225-3): a reverse-wrap card whose run stored no width printed Kitty's reply and called it
   // an example, while the run's own reason names the column it measured. The Expected is that column now.
   it("#45920 E5: the reverse-wrap Expected is the run's own width, not an example from Kitty", () => {
@@ -2842,7 +2904,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         exchange: { assertions: result.assertions as never },
         parserState: JSON.parse(result.response!),
       })
-      expect(card.closing).toBe("The library keeps no history.")
+      // F8 (@cpo/term, repairs-1225-3): the sentence names the scroll history, which is the thing the test reads.
+      expect(card.closing).toBe("The library keeps no scroll history.")
     })
 
     it("a library’s cards for mode 1007 and for clearing the history say what the test saw (#44175)", () => {
@@ -2853,9 +2916,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
         "probes-libs/vt220-0.17.0-linux-7a00e059-b40f-465d-a116-45604c619961.json",
       ])
-        expect(cardFor(run, "erase.screen.scrollback", "lib").card.closing).toBe("The library keeps no history.")
+        expect(cardFor(run, "erase.screen.scrollback", "lib").card.closing).toBe("The library keeps no scroll history.")
       // A library that has a history keeps the ordinary words.
-      expect(cardFor(LIB, "erase.screen.scrollback", "lib").card.closing).not.toContain("keeps no history")
+      expect(cardFor(LIB, "erase.screen.scrollback", "lib").card.closing).not.toContain("keeps no scroll history")
     })
 
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {
