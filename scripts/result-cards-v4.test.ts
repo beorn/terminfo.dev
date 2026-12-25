@@ -23,6 +23,7 @@ import {
 import {
   buildCardModel,
   reverseWrapNamesItsFailure,
+  decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
   expectedVisualSpecimen,
@@ -1559,6 +1560,60 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(reverseWrapNamesItsFailure(fail, "text.wrap", neverBack)).toBe(fail)
     const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
     expect(reverseWrapNamesItsFailure(pass, "cursor.reverse-wrap", neverBack)).toBe(pass)
+  })
+
+  // #45920: `editing.decsace`'s stored red columns name a step other than the one its card's sentence names — vterm
+  // 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle extent". The two other
+  // tests I first put in the repair set are pinned here the other way: their stored reds are the first step, so the
+  // card's sentence is already right and nothing is rewritten.
+  it("#45920: the second DECSACE step names itself, and the shapes that were not in the runs change nothing", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The style also changes outside the chosen area.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The style also changes outside the chosen area." },
+      expected: { code: "", words: "The style changes only in the chosen area" },
+      received: { code: "", words: "The style also changes outside the chosen area" },
+    }
+    const streamIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".##.....|.##.....", stream: ".##.....|.##....." }),
+    )
+    expect(streamIgnored.expected).toEqual(expect.objectContaining({ words: "The style changes along the whole line" }))
+    expect(streamIgnored.received).toEqual(
+      expect.objectContaining({
+        words: "The style stayed inside the rectangle, although stream mode asked for the whole line",
+      }),
+    )
+    expect(streamIgnored.closing).toBe(
+      "The style stayed inside the rectangle, although stream mode asked for the whole line.",
+    )
+    const rectIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+    )
+    expect(rectIgnored.closing).toBe(
+      "The style reached the whole line, although rectangle mode asked for the chosen area.",
+    )
+    // Both frames differing is the passing shape; two equal frames of neither pattern are unmeasured; and another
+    // feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "a", stream: "b" }))).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(box)
+    expect(
+      decsaceNamesItsFailure(
+        box,
+        "text.wrap",
+        JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(decsaceNamesItsFailure(ok, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(ok)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor

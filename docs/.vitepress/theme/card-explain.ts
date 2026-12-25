@@ -6150,6 +6150,57 @@ export function reverseWrapNamesItsFailure(
   }
 }
 
+/**
+ * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
+ * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
+ * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
+ * — the rectangle mode's words — is not what happened. A run whose patterns differ, or hold neither shape, keeps the
+ * sentence it has.
+ */
+export function decsaceNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "editing.decsace" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received || typeof observed !== "string") return model
+  let parsed: { rect?: unknown; stream?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  if (parsed.rect !== parsed.stream) return model
+  const words =
+    parsed.rect === DECSACE_RECTANGLE_PATTERN
+      ? "The style stayed inside the rectangle, although stream mode asked for the whole line"
+      : parsed.rect === DECSACE_STREAM_PATTERN
+        ? "The style reached the whole line, although rectangle mode asked for the chosen area"
+        : undefined
+  if (!words) return model
+  return {
+    ...model,
+    expected: {
+      ...(model.expected as NonNullable<CardModel["expected"]>),
+      words:
+        parsed.rect === DECSACE_RECTANGLE_PATTERN
+          ? "The style changes along the whole line"
+          : "The style changes only in the chosen area",
+    },
+    received: { ...(model.received as NonNullable<CardModel["received"]>), words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * The two extent patterns `editing.decsace`'s own 2x8 fixture produces (`packages/probe-defs/src/editing.ts`). Copied
+ * rather than imported because the theme does not reach into probe-defs; a fixture change leaves both unmatched, which
+ * keeps today's sentence instead of naming the wrong one.
+ */
+const DECSACE_RECTANGLE_PATTERN = ".##.....|.##....."
+const DECSACE_STREAM_PATTERN = ".#######|###....."
+
 /** The cursor's place after the sample and any plain letters behind it, counted from the last move before the judged step. */
 function placeAfter(steps: readonly CardStepRow[], width: number): string | undefined {
   const judged = steps.findLastIndex((step) => step.result !== undefined)
@@ -6204,8 +6255,12 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          reverseWrapNamesItsFailure(
-            showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          decsaceNamesItsFailure(
+            reverseWrapNamesItsFailure(
+              showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+              input.featureId,
+              input.exchange?.assertions?.[0]?.observed,
+            ),
             input.featureId,
             input.exchange?.assertions?.[0]?.observed,
           ),
