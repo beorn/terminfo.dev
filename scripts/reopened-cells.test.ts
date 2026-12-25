@@ -366,11 +366,14 @@ describe("loadReopenedCells", () => {
   // Ghostty, WezTerm and iTerm2, whose runs asked only ESC [ ?3$p and got 2; newer measured runs of each are Unsupported.
   // Sixteen rows came back on Dec 24 (#44175): each was deleted when a newer version answered the corrected question,
   // and 35 answers to the old one were published again for older versions and setups.
-  it("the committed file holds the 6 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // One row is new on Dec 25 (G2, #45920): screen's underline-colour reset was graded Unsupported while the setup
+  // colour never reached the outer terminal, and the criterion text already says a failed setup gives no result and
+  // does not make the reset Unsupported.
+  it("the committed file holds the 7 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(65)
+    expect(rows).toHaveLength(66)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -380,6 +383,7 @@ describe("loadReopenedCells", () => {
       "mux/screen/linux/extensions.osc701-locale",
       "mux/screen/linux/extensions.osc776-cell-size",
       "mux/screen/linux/extensions.osc7770-font-size",
+      "mux/screen/linux/sgr.underline-color-reset",
       "term/iterm2/macos/sgr.blink",
       "term/ghostty/linux/sgr.overline",
       "term/ghostty/linux/sgr.underline-color-indexed",
@@ -441,10 +445,13 @@ describe("loadReopenedCells", () => {
       "mux/zellij/linux/extensions.osc776-cell-size",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
-    expect(criterion).toHaveLength(6)
+    expect(criterion).toHaveLength(7)
     expect(new Set(criterion.map((row) => row.kind))).toEqual(new Set(["mux"]))
     expect(new Set(criterion.map((row) => row.reason))).toEqual(
-      new Set(["The multiplexer may have blocked the question or the answer; it gets measured again"]),
+      new Set([
+        "The multiplexer may have blocked the question or the answer; it gets measured again",
+        "The pink underline never reached the outer terminal, so the reset had nothing to clear: no result.",
+      ]),
     )
     expect(rows.filter((row) => row.exit.kind === "remeasured").map((row) => `${row.id}/${row.featureId}`)).toEqual([
       "iterm2/sgr.blink",
