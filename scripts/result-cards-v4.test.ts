@@ -25,6 +25,8 @@ import {
   reverseWrapNamesItsFailure,
   cursorRestoreNamesItsFailure,
   variationSelectorNamesItsFailure,
+  muxForwardingNamesItsFailure,
+  muxTokenPassedOnNamesItsFailure,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
@@ -1645,6 +1647,76 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
     // Another feature's card is never touched.
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-zwj", events)).toBe(fail)
+  })
+
+  // D6 (@cpo/term, repairs-1225-2 part D, 25 Dec): the four tmux and screen rows that said "doesn't answer" where the
+  // outer terminal's own log shows the query never arrived — with the title change sent after it as the same-run control.
+  it("#45920 D6: a multiplexer that never passed the query on says so, and only on the run's own proof", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t answer." },
+      expected: { words: "The multiplexer answers with the locale" },
+      received: { words: "The multiplexer doesn’t answer" },
+    }
+    const proof = [
+      "Read the outer terminal's own log of the commands it got.",
+      "The OSC 701 locale query did not reach it, but the title change sent after it did.",
+    ]
+    const read = muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "mux")
+    expect(read.received?.words).toBe("The multiplexer doesn’t pass this on")
+    expect(read.closing).toBe("The multiplexer doesn’t pass this on.")
+    // An app's card, a log with no control, and a log about something else are all left alone. The sentence follows the
+    // proof, not a list of feature ids, so any multiplexer row that stored this pairing gets it.
+    expect(muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "app")).toBe(fail)
+    expect(muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof.slice(0, 1), "mux")).toBe(fail)
+    expect(
+      muxForwardingNamesItsFailure(
+        fail,
+        "extensions.osc701-locale",
+        ["Read the outer terminal's own log of the commands it got.", "The title change arrived."],
+        "mux",
+      ),
+    ).toBe(fail)
+  })
+
+  // D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux stored the token present, 22 characters, equal to the outer
+  // sentinel it was planted with — the multiplexer passed the outer one on, which is not "the token isn't valid".
+  it("#45920 D5: a multiplexer that passes the outer token on says so, in its own name", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The token isn’t valid.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The token isn’t valid." },
+      expected: { words: "The token is set" },
+      received: { words: "The token isn’t valid" },
+    }
+    const read = muxTokenPassedOnNamesItsFailure(
+      fail,
+      "extensions.osc7577-token",
+      "present, 22 characters, equal to planted outer sentinel",
+      "tmux",
+    )
+    expect(read.received?.words).toBe("tmux passes on a token instead of making its own")
+    expect(read.closing).toBe("tmux passes on a token instead of making its own.")
+    // A token that differs, a run that stores no comparison, and another feature are left alone.
+    expect(muxTokenPassedOnNamesItsFailure(fail, "extensions.osc7577-token", "present, 22 characters", "tmux")).toBe(
+      fail,
+    )
+    expect(muxTokenPassedOnNamesItsFailure(fail, "extensions.osc7577-token", undefined, "tmux")).toBe(fail)
+    expect(
+      muxTokenPassedOnNamesItsFailure(
+        fail,
+        "extensions.osc7577-silent",
+        "present, 22 characters, equal to planted outer sentinel",
+        "tmux",
+      ),
+    ).toBe(fail)
   })
 
   // #45920: `editing.decsace`'s stored red columns name a step other than the one its card's sentence names — vterm

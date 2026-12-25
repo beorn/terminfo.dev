@@ -6261,6 +6261,57 @@ export function variationSelectorNamesItsFailure(
 }
 
 /**
+ * D6 (@cpo/term, repairs-1225-2 part D, 25 Dec): where the multiplexer never sent the query on, "the multiplexer doesn't
+ * answer" is the wrong sentence — it did not pass the command on at all. The run proves which of the two it is with its
+ * own control: the outer terminal's log shows the query absent while the title change sent after it arrived. Only that
+ * pairing earns the sentence; anything else keeps the words it has.
+ */
+const MUX_NOT_FORWARDED = /The OSC \d+ \S+ query did not reach it, but the title change sent after it did\./
+
+/**
+ * D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux's OSC7577_TOKEN card said "The token isn't valid" for a run that
+ * stored the token present, 22 characters, equal to the outer sentinel it was planted with — so the multiplexer passed
+ * the outer one on instead of minting its own. The card then says exactly that, in the subject's own name and with no
+ * outer terminal's. A run whose stored token differs, or that stores no comparison, keeps the words it has.
+ */
+const MUX_TOKEN_IS_THE_OUTER_ONE = /equal to (?:the )?planted outer sentinel/
+
+export function muxTokenPassedOnNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  shortSubjectName: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc7577-token" || model.verdict?.tone !== "no" || !model.received) return model
+  if (typeof observed !== "string" || !MUX_TOKEN_IS_THE_OUTER_ONE.test(observed)) return model
+  const who = shortSubjectName ?? "The multiplexer"
+  const did = `${who} passes on a token instead of making its own`
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+export function muxForwardingNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  evidence: readonly string[] | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
+  if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
+  const did = "The multiplexer doesn’t pass this on"
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
  * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
  * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
  * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
@@ -6508,11 +6559,21 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                 decsaceNamesItsFailure(
                   reverseWrapNamesItsFailure(
                     variationSelectorNamesItsFailure(
-                      cursorRestoreNamesItsFailure(
-                        showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                      muxForwardingNamesItsFailure(
+                        muxTokenPassedOnNamesItsFailure(
+                          cursorRestoreNamesItsFailure(
+                            showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                            input.featureId,
+                            input.exchange?.assertions?.[0]?.observed,
+                            input.exchange?.events,
+                          ),
+                          input.featureId,
+                          input.exchange?.assertions?.[0]?.observed,
+                          input.shortSubjectName,
+                        ),
                         input.featureId,
-                        input.exchange?.assertions?.[0]?.observed,
-                        input.exchange?.events,
+                        input.exchange?.evidence,
+                        input.subjectKind,
                       ),
                       input.featureId,
                       input.exchange?.events,
