@@ -8,8 +8,8 @@ next: false
 import { useData } from 'vitepress'
 import { computed, ref } from 'vue'
 import { data } from '../data/probes.data'
-import { aggregateCurrentResults, hasCurrentSource, staleCaption, publicResultFor, rollupInputs } from '../data/release-scope.ts'
-import { MIN_SUMMARY_RESULTS, terminalSummary, unclearResults } from '../data/result-summary'
+import { aggregateCurrentResults, publicResultFor, rollupInputs } from '../data/release-scope.ts'
+import { terminalSummary } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
 import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayShortMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
@@ -41,6 +41,9 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
   }
 })
 const multipleSystems = osColumns.length > 1
+// @cpo/term 24 Dec (point 9): a configuration the run was given ("focus-events on; default off") is said once, in the
+// header beside the version and the date. The title, the breadcrumb and every card name the terminal itself.
+const pageName = p.pageName ?? p.terminalName
 // @cpo/term 00:39Z: where the systems disagree, the small type names the version too, because the version is what
 // differs (WezTerm's DECRQCRA: macOS Feb 2024 says Supported, the Linux Dec 2026 build says Unsupported). The version
 // is the one the result's own run measured; `selected.subject` carries the system, not a version.
@@ -53,9 +56,12 @@ function versionOf(column, featureId) {
 }
 const oneVersion = (featureId) =>
   new Set(osColumns.map(column => versionOf(column, featureId)).filter(version => version !== undefined)).size <= 1
+// @cpo/term 24 Dec (point 10): the line under a split row names the system ("Linux"), as the card's "On other
+// systems" line does, never the terminal and its system again ("WezTerm (Linux)").
+const systemWord = (system) => (system.selected?.subject?.os ? displayOs(system.selected.subject.os) : system.label)
 const underOf = (system, featureId) => system === undefined ? undefined
-  : oneVersion(featureId) || versionOf(system, featureId) === undefined ? system.label
-  : system.label + ' · ' + versionOf(system, featureId)
+  : oneVersion(featureId) || versionOf(system, featureId) === undefined ? systemWord(system)
+  : systemWord(system) + ' · ' + versionOf(system, featureId)
 // #45920 item 1: a setting the run turned on stands in small type under the row's name, not in the pill. The words and
 // their inputs are the ones ResultEvidenceCell's pill uses (#44175), so the two can never disagree about a run.
 function smallTypeUnder(featureId, subject) {
@@ -221,20 +227,22 @@ function featureRows(features) {
       tone: category.style,
       note: featureNote(f.id, subject) || undefined,
       subject,
-      subjectName: bySystem ? leading.label : selectedRun.value?.terminalName ?? p.backendName,
+      subjectName: bySystem ? leading.label : pageName,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
       offByDefault: offByDefaultOf(f.id, subject),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
+      // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
+      // row count and the header's test count can be read together. Only the marks that say what the line says count:
+      // a mark with no result of its own is a test the header does not count either.
+      testsInLine: !split && folding.inside.has(f.id)
+        ? 1 + (folding.inside.get(f.id) ?? []).filter(one => one.status === (category.id === 'unsupported' ? 'unsupported' : 'supported')).length
+        : undefined,
       comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject) : undefined,
     }
   })
 }
 const sourceCells = computed(() => Object.values(selectedRun.value?.featureResults ?? {}))
-const stale = computed(() => !hasCurrentSource(sourceCells.value))
-const staleText = computed(() => !stale.value ? '' : sourceCells.value.some(cell => cell.sourceComparison?.state === 'changed')
-  ? 'The test code has changed since these results were recorded. Running the tests again may give different results.'
-  : 'We can’t tell whether these results used the current test code.')
 const runtimeDetails = computed(() => [...new Set(sourceCells.value.map(cell => cell.runtimeComparison?.detail ?? 'Collector runtime: unknown (not recorded)'))])
 // #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
 function measurementLine(runs, os) {
@@ -305,7 +313,6 @@ const crossLinks = {
 const relatedPages = crossLinks[p.id] ?? []
 const options = JSON.parse(p.comparisons ?? '[]')
 const comparisons = options.filter(other => other.id)
-const unavailable = options.filter(other => !other.id).map(other => other.label)
 
 const breadcrumbParent = (() => {
   const t = p.terminalType
@@ -325,10 +332,10 @@ const breadcrumbParent = (() => {
     <a :href="breadcrumbParent.link">{{ breadcrumbParent.label }}</a>
   </template>
   <span class="sep">›</span>
-  <span>{{ p.terminalName }}</span>
+  <span>{{ pageName }}</span>
 </nav>
 
-# {{ p.terminalName }}
+# {{ pageName }}
 
 <p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
 
@@ -346,7 +353,6 @@ const breadcrumbParent = (() => {
   Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
 </div>
 <p v-else><a href="/compare">Compare measured terminals</a></p>
-<p v-if="unavailable.length">We have fewer than {{ MIN_SUMMARY_RESULTS }} results to compare with {{ comparisons.length ? unavailable.join(', ') : 'any other terminal' }} on the same system.</p>
 
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>
@@ -369,7 +375,7 @@ const breadcrumbParent = (() => {
   <strong>Significance:</strong> {{ p.significance }}
 </div>
 
-<div v-if="!isHistorical && !isCurrentApp && p.backendDescription" class="backend-info">
+<div v-if="!isHistorical && !isCurrentApp && p.backendDescription && p.backendDescription !== p.terminalDescription" class="backend-info">
   <strong>Backend:</strong> {{ p.backendDescription }}
   <span v-if="p.backendType"> ({{ p.backendType }})</span>
   <span v-if="selectedRun || p.version"> · {{ sourceVersions || p.version }}</span>
@@ -388,9 +394,8 @@ const breadcrumbParent = (() => {
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
-    <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
+    <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
     <p class="result-share-label">{{ column.summary.text }}</p>
-    <p v-if="column.summary.showBar" class="result-detail">{{ unclearResults(column.bar.counts) }}</p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
   </div>
@@ -398,10 +403,8 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p v-if="stale" class="stale-line">{{ staleText }}</p>
   <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
   <p class="result-share-label">{{ summary.text }}</p>
-  <p v-if="summary.showBar" class="result-detail">{{ unclearResults(measuredBar.counts) }}</p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
@@ -439,7 +442,7 @@ const breadcrumbParent = (() => {
   <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
 </details>
 
-<p v-if="selectedRun">Select a result to see its notes and evidence. Results marked “Images” include screenshots.</p>
+<p v-if="selectedRun">Select Supported or Unsupported to see how it was tested.</p>
 
 <div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
 
@@ -448,7 +451,7 @@ const breadcrumbParent = (() => {
 <ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" display="label" plain-pill>
+      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" display="label" plain-pill>
       <template v-if="item.systems?.length" #below-card>
         <SystemResults :rows="item.systems" />
       </template>
@@ -608,7 +611,6 @@ const breadcrumbParent = (() => {
 }
 
 .tier-line { margin: 0.75em 0 0.25em; font-weight: 600; }
-.stale-line { margin: 0 0 0.5em; color: var(--vp-c-text-2); }
 .unmeasured { margin: 1em 0; }
 .selected-run { margin: 0.5em 0 1em; color: var(--vp-c-text-2); }
 /* #45920 (@cpo/term 2026-12-25): a page that measured two versions says both, and the line may wrap between them; the
@@ -619,7 +621,6 @@ const breadcrumbParent = (() => {
 .score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
 .result-verdict-detail { font-weight: 400; color: var(--vp-c-text-2); }
-.score-card .result-detail { font-size: 0.9em; margin: 0; }
 .result-share-label { margin: 0 0 0.35em; font-weight: 400; color: var(--vp-c-text-2); }
 .term-rows-single { margin: 0.4em 0 0.8em; }
 .category-section .result-list { margin: 0.4em 0 1.2em; }

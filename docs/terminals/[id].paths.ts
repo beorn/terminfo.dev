@@ -180,6 +180,13 @@ export default {
             backendUpstream: meta.upstream ?? "",
             backendType: meta.type ?? "",
             backendCaveat: meta.caveat ?? "",
+            // @cpo/term 24 Dec (point 9): the run's configuration, so the page can say it once in the header, and the
+            // terminal's own name without it for the title, the breadcrumb and every card.
+            terminalVariant: meta.variant ?? "",
+            pageName:
+              meta.variant && (meta.label ?? "").endsWith(" (" + meta.variant + ")")
+                ? (meta.label ?? "").slice(0, -(meta.variant.length + 3))
+                : (meta.label ?? terminal.name ?? b.name),
             // Terminal app info (separate from backend)
             terminalName:
               columns.length > 1 && selected?.subject
@@ -276,6 +283,8 @@ export default {
           backendType: "",
           backendCaveat: "",
           terminalName: term.label,
+          terminalVariant: "",
+          pageName: term.label,
           terminalDescription: term.description ?? "",
           terminalBody: linkifyContentExcluding(term.body ?? "", new Set([`/terminals/${term.slug}`])),
           terminalUrl: term.url ?? "",

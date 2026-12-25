@@ -3839,6 +3839,7 @@ const MODE_KNOWLEDGE: Readonly<Record<string, { readonly name: string; readonly 
   "modes.mouse-all": { name: "all-motion mouse", mode: "1003" },
   "modes.mouse-sgr": { name: "SGR mouse mode", mode: "1006" },
   "modes.mouse-tracking": { name: "mouse tracking", mode: "1000" },
+  "input.x10-mouse": { name: "X10 mouse reporting", mode: "9" },
   "modes.alt-screen.enter": { name: "the alternate screen", mode: "1049" },
   "modes.deccolm": { name: "the 80/132 column switch", mode: "3" },
   "modes.focus-tracking": { name: "focus tracking", mode: "1004" },

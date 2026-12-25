@@ -78,6 +78,11 @@ const props = withDefaults(
     plainPill?: boolean
     /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
     offByDefault?: { program: string; setting: string; url: string; readOn: string }
+    /**
+     * #45920 (@cpo/term 24 Dec, point 4): how many tests a combined line holds — its own and the shell marks standing
+     * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
+     */
+    testsInLine?: number
   }>(),
   { display: "compact", inline: false, closable: false, plainPill: false },
 )
@@ -199,11 +204,13 @@ const settingQualifier = computed(
     nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
     rowSettingQualifier(currentResult.value),
 )
-const shortLabel = computed(() =>
-  props.plainPill
+const shortLabel = computed(() => {
+  const label = props.plainPill
     ? status.value.text
-    : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
-)
+    : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
+  const tests = props.testsInLine ?? 0
+  return tests > 1 ? `${label} · ${tests} tests` : label
+})
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
 /** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
@@ -453,7 +460,16 @@ watch(
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
-const testedMethod = computed(() => methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType))
+/** How the result was measured. A card whose evidence is the terminal's own log says so, in the log's own words: the
+ * assertion type is how the harness read the run, and "screen state" is not what a log line proves (@cpo/term 24 Dec). */
+const testedMethod = computed(() => {
+  const log = [card.value.expected?.codeNote, card.value.actual?.codeNote].find(
+    (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
+  )
+  return log === undefined
+    ? methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType)
+    : log.replace(/^From /u, "")
+})
 /** #45920: the listening check's reply is proof, not a sentence under the step; it reads in Technical details. */
 const listeningStep = computed(() =>
   cardModel.value.steps.find((step) => step.words === "Check that the terminal is listening"),

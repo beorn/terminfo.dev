@@ -2177,6 +2177,31 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(invalidToken.topLine).toBe("The token isn’t valid")
     })
 
+    it("a mode-9 question is answered in mode words, never as a click (@cpo/term 24 Dec, #45920 point 3)", () => {
+      // iTerm2 3.7.10's own stored cell: the whole test is the question "do you know mode 9?" and its DECRPM answer,
+      // "4 = always off". No click was made, so no sentence on the card may claim one.
+      const modeNine = buildCardModel({
+        status: "unsupported",
+        featureId: "input.x10-mouse",
+        featureName: "X10 Mouse Tracking (9)",
+        shortSubjectName: "iTerm2",
+        subjectKind: "term",
+        assertionType: "query_reply",
+        traceEvidence: ["The terminal sent back ESC [ ?9;4 $ y."],
+        exchange: {
+          events: [{ kind: "query", sequence: "\u001b[?9$p\u001b[c", reason: "reply", match: ["\u001b[?9;4$y", "4"] }],
+          withheldReply: false,
+          assertions: [{ kind: "negative", expected: "DECRPM mode 9 can be set" }],
+        } as never,
+      })
+      expect(modeNine.expected?.words).toBe("X10 mouse reporting (mode 9) is on")
+      expect(modeNine.topLine).toBe("X10 mouse reporting (mode 9) is always off")
+      expect(modeNine.steps.map((step) => step.words)).toEqual([
+        "Ask: do you know mode 9?",
+        "Check that the terminal is listening",
+      ])
+    })
+
     it("app unsupported cards say what came, never that the key or the wheel worked", () => {
       const key = cardFor(
         "probes-apps/alacritty-0.17.0-linux-984b034da17ca52406e50e60a3b88bc4.json",

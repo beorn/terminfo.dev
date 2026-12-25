@@ -80,6 +80,11 @@ export interface BackendMeta {
   upstream?: string
   type?: string
   caveat?: string
+  /**
+   * @cpo/term 24 Dec (point 9): the run's own configuration, when it is not the program's default. It stays in the
+   * label for the lists, and the terminal's own page says it once, in the header, instead of on every row.
+   */
+  variant?: string
   slug?: string
   repo?: string
   terminal?: TerminalMeta
@@ -383,8 +388,9 @@ export async function loadFullProbes(
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
     if (kind === "mux" && id === "tmux" && selected.subject.config === "tmux: focus-events on") {
-      contextMeta.label = `${contextMeta.label ?? id} (focus-events on; default off)`
-      contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (focus-events on; default off)`
+      contextMeta.variant = "focus-events on; default off"
+      contextMeta.label = `${contextMeta.label ?? id} (${contextMeta.variant})`
+      contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (${contextMeta.variant})`
     }
     meta[key] = contextMeta
   }

@@ -1,5 +1,6 @@
 import { testedOfGraded, type ReadableCounts } from "./release-scope"
-import { supportCounts } from "./result-categories.ts"
+import { DIFFERS_BY_CONTEXT } from "./app-cells.ts"
+import { RESULT_CATEGORIES, type CategoryId } from "./result-categories.ts"
 
 /** A summary needs ten results for one system, or ten comparable results for one pair. */
 export const MIN_SUMMARY_RESULTS = 10
@@ -16,6 +17,28 @@ export function platformSources(
   return { source, page: source ?? matches[0]?.name }
 }
 
+/** One bucket's name in the row's own words: the label every result list prints, never a second word for it. */
+const bucketWord = (id: CategoryId): string =>
+  RESULT_CATEGORIES.find((category) => category.id === id)?.label.toLowerCase() ?? id
+
+/**
+ * A page's one count line (@cpo/term 24 Dec, #45920): the four buckets the lists under it show, each in the row
+ * words. "No result yet" is every graded position the run did not decide — undecided, faulted, and a disagreement
+ * between contexts, which the lists draw as "No result yet" too — and "untestable" is a position the run proved it
+ * could not measure. Those two used to be one number with a second line splitting it.
+ */
+export function resultCountsLine(counts: ReadableCounts, showTotal = false): string {
+  const { tested, graded } = testedOfGraded(counts)
+  const differs = counts[DIFFERS_BY_CONTEXT] ?? 0
+  const yes = showTotal ? `${counts.supported} of ${graded}` : String(counts.supported)
+  return [
+    `${yes} ${bucketWord("supported")}`,
+    `${counts.unsupported} ${bucketWord("unsupported")}`,
+    `${graded - tested + differs} ${bucketWord("no-result")}`,
+    `${counts.untestable} ${bucketWord("untestable")}`,
+  ].join(" · ")
+}
+
 /** Use the same tested count as the coverage sentence. Individual results remain available. */
 export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: readonly string[]) {
   const { tested, graded } = testedOfGraded(bar.counts, catalogIds)
@@ -26,14 +49,7 @@ export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: rea
   }
   return {
     tested,
-    text: supportCounts(bar.counts.supported, bar.counts.unsupported, graded, graded !== catalogIds.length),
+    text: resultCountsLine(bar.counts, graded !== catalogIds.length),
     showBar: true,
   }
-}
-
-/** Split the third count on a terminal's own page. */
-export function unclearResults(counts: ReadableCounts): string {
-  const { tested, graded } = testedOfGraded(counts)
-  const inconclusive = tested - counts.supported - counts.unsupported
-  return `${graded - tested} not tested yet, ${inconclusive} where the test can't tell`
 }
