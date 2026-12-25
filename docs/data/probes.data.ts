@@ -46,6 +46,20 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
 
+/** The tmux settings a run turns on that are off in tmux's own defaults, so the header can say "off by default". */
+const TMUX_OFF_BY_DEFAULT = ["focus-events", "set-titles"]
+
+/**
+ * #45920 B4 (@cpo/term 2026-12-25): the header's words for the tmux settings a shown result was measured under —
+ * "focus-events and set-titles on (off by default)". The default is named only where it is true of every setting
+ * named, so a setting the program ships on cannot be called off by default.
+ */
+export function tmuxVariant(named: readonly string[]): string {
+  const names = named.length > 0 ? named : [TMUX_OFF_BY_DEFAULT[0]]
+  const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+  return `${listed} on${names.every((name) => TMUX_OFF_BY_DEFAULT.includes(name)) ? " (off by default)" : ""}`
+}
+
 export interface BackendInfo {
   name: string
   versions: string[]
@@ -389,19 +403,22 @@ export async function loadFullProbes(
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
     // #45920 B4 (@cpo/term 2026-12-25): every setting a shown tmux result was measured under stands in the header,
-    // so "set-titles on" is said beside "focus-events on" when a result the page shows was measured with it on.
+    // so "set-titles" is said beside "focus-events" when a result the page shows was measured with it on. The words are
+    // the ones cpo/term asked for — "focus-events and set-titles on (off by default)" — and the program's default is
+    // named only where it is true of every setting named.
     if (kind === "mux" && id === "tmux" && selected.subject.config?.startsWith("tmux: focus-events on")) {
       const shown = new Set(Object.values(selected.featureResults).map((cell) => cell.origin?.runId))
-      const settings = [
+      const names = [
         ...new Set(
           Object.values(selected.sources)
             .filter((source) => shown.has(source.runId))
             .flatMap((source) => (source.subject.config ?? "").replace(/^tmux:\s*/u, "").split(";"))
             .map((setting) => setting.trim())
-            .filter((setting) => /^(?:focus-events|set-titles) on$/u.test(setting)),
+            .filter((setting) => TMUX_OFF_BY_DEFAULT.some((name) => setting === `${name} on`))
+            .map((setting) => setting.replace(/ on$/u, "")),
         ),
       ]
-      contextMeta.variant = `${settings.length > 0 ? settings.join("; ") : "focus-events on"}; default off`
+      contextMeta.variant = tmuxVariant(names)
       contextMeta.label = `${contextMeta.label ?? id} (${contextMeta.variant})`
       contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (${contextMeta.variant})`
     }

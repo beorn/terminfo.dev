@@ -8,6 +8,7 @@
  */
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { tmuxVariant } from "../docs/data/probes.data.ts"
 
 const source = readFileSync(new URL("../docs/terminals/[id].md", import.meta.url), "utf8")
 
@@ -27,10 +28,23 @@ describe("the terminal page top", () => {
     expect(source).not.toContain('v-if="selectedRun && !multipleSystems"')
   })
 
-  it("keeps the Analysis fold out and names only the systems a column actually shows", () => {
+  it("keeps the Analysis fold out and names only the system the rows below it are", () => {
     expect(source).not.toContain('class="analysis"')
-    // K18 (@cpo/term 2026-12-25): "Results on Linux" — the rows are the leading system's, and the line says so.
-    expect(source).toContain("Results on ${displayOs(lead.measured.os)}")
+    // K18 revised (@cpo/term 2026-12-25): "Results on Linux" stands once, above the first group. The counts it used to
+    // repeat ("Results on Linux: 263 and 2 on macOS") are gone, and each system keeps its own count line.
+    expect(source).toContain("Results on ${displayOs(osColumns[0].measured.os)}")
+    expect(source).not.toContain("measuredSystems")
+    // A small system's count is a link into the rows that count it, inside Technical details.
+    expect(source).toContain("'#system-results-' + column.name")
+  })
+
+  it("says a multiplexer's settings in cpo/term's words, and calls a setting off by default only when it is", () => {
+    // B4 (@cpo/term 2026-12-25): "focus-events on; set-titles on; default off" became one sentence a reader can parse.
+    expect(tmuxVariant(["focus-events"])).toBe("focus-events on (off by default)")
+    expect(tmuxVariant(["focus-events", "set-titles"])).toBe("focus-events and set-titles on (off by default)")
+    expect(tmuxVariant([])).toBe("focus-events on (off by default)")
+    // A setting tmux ships on keeps its own words and takes the default claim with it.
+    expect(tmuxVariant(["focus-events", "mouse"])).toBe("focus-events and mouse on")
   })
 
   it("takes every header version and date from the runs a page shows", () => {

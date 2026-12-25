@@ -57,6 +57,10 @@ describe("public summaries for sparse measurements", () => {
     )
     expect(terminalSummary({ counts }, ids)).toEqual({
       tested: 196,
+      // #45920 (@cpo/term 2026-12-25): a bar's line has no count to link, so the count field is empty and the whole
+      // sentence stands in `text` and in `rest`.
+      results: "",
+      rest: "169 supported · 24 unsupported · 73 no result yet · 3 untestable",
       text: "169 supported · 24 unsupported · 73 no result yet · 3 untestable",
       showBar: true,
     })
@@ -75,17 +79,18 @@ describe("public summaries for sparse measurements", () => {
   })
 
   it.each([
-    [0, "Not measured here yet", false],
-    [1, "1 result so far, too few for a score", false],
-    [9, "9 results so far, too few for a score", false],
-    [10, "0 supported · 10 unsupported · 0 no result yet · 0 untestable", true],
-  ] as const)("shows the right label and bar for %i results", (tested, text, showBar) => {
+    [0, "", "Not measured here yet", false],
+    [1, "1 result", "1 result so far, too few for a score", false],
+    [9, "9 results", "9 results so far, too few for a score", false],
+    [10, "", "0 supported · 10 unsupported · 0 no result yet · 0 untestable", true],
+  ] as const)("shows the right label and bar for %i results", (tested, results, text, showBar) => {
     const ids = Array.from({ length: 10 }, (_, i) => `test.${i}`)
     const rows = ids.map((featureId, i) => ({
       featureId,
       status: i < tested ? ("unsupported" as const) : ("probe-todo" as const),
     }))
-    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toEqual({ tested, text, showBar })
+    // #45920 (@cpo/term 2026-12-25): a small system's count is its own field, so the page links it to its rows.
+    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toEqual({ tested, results, rest: text.slice(results.length), text, showBar })
   })
 
   it("requires ten comparable results on one OS before choosing the preferred OS", () => {

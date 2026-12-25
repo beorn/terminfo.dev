@@ -40,14 +40,16 @@ export function resultCountsLine(counts: ReadableCounts, showTotal = false): str
 /** Use the same tested count as the coverage sentence. Individual results remain available. */
 export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: readonly string[]) {
   const { tested, graded } = testedOfGraded(bar.counts, catalogIds)
-  if (tested === 0) return { tested, text: "Not measured here yet", showBar: false }
+  // #45920 (@cpo/term 2026-12-25): a small system's count is its own field, so the page can link "2 results" to the
+  // rows that count it, and the rest of the sentence stays in one piece beside the link.
+  if (tested === 0) {
+    return { tested, results: "", rest: "Not measured here yet", text: "Not measured here yet", showBar: false }
+  }
   if (tested < MIN_SUMMARY_RESULTS) {
     const results = tested === 1 ? "1 result" : `${tested} results`
-    return { tested, text: `${results} so far, too few for a score`, showBar: false }
+    const rest = " so far, too few for a score"
+    return { tested, results, rest, text: `${results}${rest}`, showBar: false }
   }
-  return {
-    tested,
-    text: resultCountsLine(bar.counts, graded !== catalogIds.length),
-    showBar: true,
-  }
+  const text = resultCountsLine(bar.counts, graded !== catalogIds.length)
+  return { tested, results: "", rest: text, text, showBar: true }
 }
