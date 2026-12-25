@@ -599,6 +599,15 @@ a.result-row:focus-visible {
   display: inline-flex;
   align-items: center;
 }
+/* #45920 item 2: at a phone's width the pill and the marks cannot stand beside a long name — the marks take their own
+   line, under the name like a split line's system, so the name keeps its room and never breaks inside a word. */
+@media (max-width: 600px) {
+  .backend-page .result-with-after > .result-marks {
+    flex: 0 0 auto;
+    width: calc(100% - 1.1em - 16px);
+    margin-inline-start: calc(1.1em + 16px);
+  }
+}
 .result-note-details {
   flex-basis: 100%;
   margin: 0 8px 8px 29px;

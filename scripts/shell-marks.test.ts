@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { foldMarks } from "../docs/.vitepress/theme/shell-marks.ts"
 
@@ -65,4 +67,11 @@ describe("the shell marks inside their line (#48209 A)", () => {
     ).toBeUndefined()
   })
 
+  it("gives the row a real basis on a phone, so its name wraps on its own line instead of breaking inside a word", () => {
+    const css = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/bar-rows.css"), "utf8")
+    expect(
+      css,
+      "with the marks still beside it, the name comes out 1px wide at 390 and breaks inside a word",
+    ).toContain(".backend-page .result-with-after > .result-marks {\n    flex: 0 0 auto;")
+  })
 })
