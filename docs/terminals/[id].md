@@ -44,14 +44,25 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
       measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
       selected.subject?.os ?? null,
     ),
+    // #45920 B5 (@cpo/term 2026-12-25): a system with too few results for a bar still names each of them, and each one
+    // opens its own card — Kitty's two macOS results could not be opened from this page at all.
+    results: Object.entries(selected.featureResults ?? {}).map(([id, cell]) => ({
+      featureId: id,
+      name: data.featureDescriptions[id]?.name ?? id,
+      cell,
+    })),
   }
 })
 const multipleSystems = osColumns.length > 1
 // #45920 B5 (@cpo/term 2026-12-25): a page over several systems says which systems the list carries and how many results
 // each one has. "263 on Linux and 2 on macOS" — the numbers the columns' own count lines stand on.
-const measuredSystems = computed(() =>
-  osColumns.map((column) => `${column.summary.tested} on ${displayOs(column.measured.os)}`).join(', ').replace(/,([^,]*)$/, ' and$1'),
-)
+const measuredSystems = computed(() => {
+  const counts = osColumns.map((column) => `${column.summary.tested} on ${displayOs(column.measured.os)}`)
+    .join(', ').replace(/,([^,]*)$/, ' and$1')
+  // The rows are the leading system's, so the line says so: K18 asked for "Results on Linux" and nothing said it.
+  const lead = osColumns[0] ? displayOs(osColumns[0].measured.os) : undefined
+  return lead ? `${counts}; the rows below are ${lead}'s` : counts
+})
 // #45920 B7 (@cpo/term 2026-12-25): the About text names its author, so the link line repeats it only where the body does not.
 const authorInBody = computed(() => Boolean(p.terminalAuthor) && (p.terminalBody ?? '').includes(p.terminalAuthor))
 // @cpo/term 24 Dec (point 9): a configuration the run was given ("focus-events on; default off") is said once, in the
@@ -393,6 +404,12 @@ const breadcrumbParent = (() => {
     <p class="result-share-label">{{ column.summary.text }}</p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
+    <ul v-if="!column.summary.showBar && column.results.length" class="systems-results">
+      <li v-for="result in column.results" :key="result.featureId">
+        <span class="systems-result-name">{{ result.name }}</span>
+        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" plain-pill />
+      </li>
+    </ul>
   </div>
 </section>
 
@@ -405,6 +422,34 @@ const breadcrumbParent = (() => {
       :readout="summary.text" />
   </div>
 </section>
+
+<div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
+
+<h2 :id="cat.name">{{ cat.label }}</h2>
+
+<ResultList :items="featureRows(cat.features)" technical-notes>
+  <template #after="{ item }">
+    <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
+      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" display="label" plain-pill>
+      <template v-if="item.systems?.length" #below-card>
+        <SystemResults :rows="item.systems" />
+      </template>
+    </ResultEvidenceCell>
+  </template>
+  <template #marks="{ item }">
+    <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
+    <template v-if="item.marks?.length">
+      <span class="result-marks-lead">Marks:</span>
+      <span v-for="(group, at) in item.marks" :key="at" class="result-mark-group">
+        <span v-if="at > 0" class="result-marks-dot" aria-hidden="true">·</span>
+        <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
+        <span v-if="group.word" class="result-mark-word">: {{ group.word }}</span>
+      </span>
+    </template>
+  </template>
+</ResultList>
+
+</div>
 
 <details v-if="selectedRun" class="run-context">
   <summary>Technical details</summary>
@@ -435,34 +480,6 @@ const breadcrumbParent = (() => {
     <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
   </dl>
 </details>
-
-<div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
-
-<h2 :id="cat.name">{{ cat.label }}</h2>
-
-<ResultList :items="featureRows(cat.features)" technical-notes>
-  <template #after="{ item }">
-    <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" display="label" plain-pill>
-      <template v-if="item.systems?.length" #below-card>
-        <SystemResults :rows="item.systems" />
-      </template>
-    </ResultEvidenceCell>
-  </template>
-  <template #marks="{ item }">
-    <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
-    <template v-if="item.marks?.length">
-      <span class="result-marks-lead">Marks:</span>
-      <span v-for="(group, at) in item.marks" :key="at" class="result-mark-group">
-        <span v-if="at > 0" class="result-marks-dot" aria-hidden="true">·</span>
-        <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
-        <span v-if="group.word" class="result-mark-word">: {{ group.word }}</span>
-      </span>
-    </template>
-  </template>
-</ResultList>
-
-</div>
 
 <details v-if="hasAbout" class="terminal-about">
   <summary>About {{ pageName }}</summary>
@@ -638,6 +655,10 @@ const breadcrumbParent = (() => {
    page never scrolls sideways for it. The mono span is nowrap everywhere else, so this is the one place it may break. */
 .selected-run .term-version { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .terminal-about summary { cursor: pointer; font-weight: 600; }
+/* #45920 B5: a system too small for a bar lists its results beside their words, each opening its own card. */
+.systems-results { margin: 0.4em 0 0; padding-left: 1.1em; }
+.systems-results li { margin: 0.2em 0; }
+.systems-result-name { margin-right: 0.5em; }
 
 .score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
