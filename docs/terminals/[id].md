@@ -18,6 +18,7 @@ import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
+import { offByDefaultFor } from '../data/off-by-default.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
@@ -65,6 +66,26 @@ function smallTypeUnder(featureId, subject) {
     : undefined
   return setting ?? rowSettingQualifier(result) ?? secondProfileNote(result.status, result.supplement)
 }
+// #45920 item 5 (@cpo/term's sheet): a red result whose program ships the switch off says which setting its
+// documentation names. Asked of the same run the pill and the small type read, so a card cannot name another version.
+function offByDefaultOf(featureId, subject) {
+  const result = publicResultFor(subject, featureId)
+  if (!result || statusOfResult(result) !== "unsupported") return undefined
+  const origin = result.origin
+  const run = origin ? subject?.sources?.[origin.runId] : undefined
+  return offByDefaultFor({
+    page: p.id,
+    feature: featureId,
+    version: run?.subject?.version,
+    os: run?.subject?.os,
+    // The run the card reads may have switched on a setting for another feature (WezTerm's kitty keyboard): only a
+    // setting that lists this feature, or this result's own supplement, already says it on the card.
+    alreadyShownWithSetting: Boolean(
+      nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId) || result.supplement,
+    ),
+  })
+}
+
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.
 function statusOfResult(result) {
@@ -198,6 +219,7 @@ function featureRows(features) {
       subjectName: bySystem ? leading.label : selectedRun.value?.terminalName ?? p.backendName,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
+      offByDefault: offByDefaultOf(f.id, subject),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
       comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject) : undefined,
     }
@@ -421,7 +443,7 @@ const breadcrumbParent = (() => {
 <ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" display="label" plain-pill>
+      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" display="label" plain-pill>
       <template v-if="item.systems" #above-card>
         <SystemResults :rows="item.systems" />
       </template>

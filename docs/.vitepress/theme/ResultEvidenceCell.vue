@@ -75,6 +75,8 @@ const props = withDefaults(
      * instead. Set only by a terminal page; every other surface keeps the qualifier in the pill as #44175 left it.
      */
     plainPill?: boolean
+    /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
+    offByDefault?: { program: string; setting: string; url: string; readOn: string }
   }>(),
   { display: "compact", inline: false, closable: false, plainPill: false },
 )
@@ -1025,6 +1027,14 @@ onBeforeUnmount(() => {
 
     <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 
+    <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
+         documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
+    <p v-if="offByDefault" class="rc-off-by-default">
+      Off by default. {{ offByDefault.program }}’s documentation names the setting:
+      <a :href="offByDefault.url" target="_blank" rel="noopener"
+        :title="`Documentation read on ${offByDefault.readOn}`">{{ offByDefault.setting }}</a>.
+    </p>
+
     <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
       {{ evidenceError || cardModel.closing }}
     </p>
@@ -1452,6 +1462,7 @@ onBeforeUnmount(() => {
           :subject-name="subjectName"
           :version="version"
           :cell="cell"
+          :off-by-default="offByDefault"
           @close="closePreview"
         />
       </div>
