@@ -118,6 +118,26 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(entry.quote).toContain("set the contents of the system pasteboard")
   })
 
+  // D10 (@cpo/term, repairs-1225-2 part D, 25 Dec): the group card on iTerm2's page asks the same question the write card
+  // does — does the program let a running app reach the clipboard at all — so it names the same setting. A group that has
+  // an entry of its own (tmux's) keeps its own words.
+  it("names the same setting on iTerm2's OSC 52 group card, and keeps tmux's own", () => {
+    expect(
+      offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-clipboard", version: "3.7.10", os: "macos" }),
+    ).toEqual({
+      program: "iTerm2",
+      setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
+      url: "https://iterm2.com/documentation-preferences-general.html",
+      readOn: "2026-12-25",
+    })
+    expect(
+      offByDefaultFor({ page: "tmux", feature: "extensions.osc52-clipboard", version: "3.8a", os: "linux" }),
+    ).toMatchObject({
+      program: "tmux",
+      setting: "set -s set-clipboard on, and set -s get-clipboard request for reading",
+    })
+  })
+
   it("says nothing for a feature its program's documentation does not name", () => {
     expect(
       offByDefaultFor({ page: "kitty", feature: "editing.decrqcra", version: "0.51.1", os: "linux" }),

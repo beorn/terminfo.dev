@@ -27,6 +27,9 @@ import {
   variationSelectorNamesItsFailure,
   muxForwardingNamesItsFailure,
   muxTokenPassedOnNamesItsFailure,
+  picturePlaceholderNamesItsFailure,
+  columnSwitchNamesItsWidth,
+  osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
@@ -1681,6 +1684,129 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "mux",
       ),
     ).toBe(fail)
+  })
+
+  // D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card said the width goes "from 80 to 132 and back"
+  // for runs whose window was 61 or 133 columns and never moved. The card names the width the run stored, and says it
+  // stayed there; a run that stored 80 among its reads (a real switch) keeps the words it has.
+  it("#45920 D8: a column-switch card names the width its run stored", () => {
+    const card = (reads: readonly string[]) => ({
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ 18 t", words: "Ask for the size in rows and columns" },
+        ...reads.map((read, i) => ({
+          num: i + 2,
+          code: "ESC [ 18 t",
+          words: `Ask for the size in rows and columns → grid ${read}`,
+        })),
+      ],
+      readouts: [],
+      closing: "The width doesn’t go to 132 columns and back.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The width doesn’t go to 132 columns and back." },
+      expected: { code: "ESC [ 8;20;132 t", words: "The width goes from 80 to 132 columns and back" },
+      received: { code: "ESC [ 8;20;61 t", words: "The width doesn’t go to 132 columns and back" },
+    })
+    const held = columnSwitchNamesItsWidth(card(["20×61", "20×61"]), "modes.deccolm")
+    expect(held.expected?.words).toBe("The width goes from 61 to 132 columns and back")
+    expect(held.received?.words).toBe("The width stayed at 61 columns")
+    expect(held.closing).toBe("The width stayed at 61 columns.")
+    // A run that stored a real 80/132 switch keeps today's words, and so does a run that stored no width at all.
+    const switched = card(["30×100", "30×80"])
+    expect(columnSwitchNamesItsWidth(switched, "modes.deccolm")).toBe(switched)
+    const unread = card([])
+    expect(columnSwitchNamesItsWidth(unread, "modes.deccolm")).toBe(unread)
+    expect(columnSwitchNamesItsWidth(held, "modes.altscreen-1048")).toBe(held)
+  })
+
+  // D9 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 66's card showed `ESC [ 1;5 R` after two sized spaces while its
+  // sentence names one space and its steps show one answered read after the print. The strip names that read's target and
+  // the failing mark stands on it.
+  it("#45920 D9: the OSC 66 card names the read that answered", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ 1;1 H", words: "Move to 1;1" },
+        { num: 2, code: "CR", words: "Carriage return" },
+        { num: 3, code: "ESC [ 6 n", words: "Ask where the cursor is → “At 1;1”" },
+        { num: 4, code: "ESC ]66;w=2; BEL", words: "Print text at another size" },
+        { num: 5, code: "ESC [ 6 n", words: "Ask where the cursor is → “At 1;1”" },
+        { num: 6, code: "ESC ]66;s=2; BEL", words: "Print text at another size" },
+        { num: 7, code: "ESC [ 6 n", words: "Ask where the cursor is", result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "A double-size space takes no columns.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "A double-size space takes no columns." },
+      expected: { code: "ESC [ 1;5 R", words: "A double-size space takes two columns" },
+      received: { code: "ESC [ 1;1 R", words: "A double-size space takes no columns" },
+    }
+    const read = osc66NamesItsAnsweredRead(
+      card,
+      "extensions.osc66-text-sizing",
+      "Each OSC 66 width/scale sequence advances two columns without changing row",
+    )
+    expect(read.expected?.code).toBe("ESC [ 1;3 R")
+    expect(read.expected?.words).toBe("A double-size space takes two columns")
+    expect(read.steps[4]?.result).toBe("fail")
+    expect(read.steps[6]?.result).toBeUndefined()
+    // Another test, and a criterion that names no advance, keep today's card.
+    expect(
+      osc66NamesItsAnsweredRead(card, "modes.deccolm", "Each OSC 66 width/scale sequence advances two columns"),
+    ).toBe(card)
+    expect(
+      osc66NamesItsAnsweredRead(
+        { ...card, verdict: { tone: "ok", text: "Supported." } },
+        "extensions.osc66-text-sizing",
+        "x",
+      ),
+    ).toEqual({
+      ...card,
+      verdict: { tone: "ok", text: "Supported." },
+    })
+  })
+
+  // D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card answered with a note about the trace that says
+  // nothing about the test. The run's assertion says what the picture had to show, so a failed one says what it showed.
+  it("#45920 D7: a picture card answers with what the picture showed", () => {
+    const placeholder = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "Individual cell contents were not recorded in this run's trace.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Individual cell contents were not recorded in this run's trace." },
+      expected: { words: "The original color is back" },
+      received: { words: "Individual cell contents were not recorded in this run's trace" },
+    }
+    const reset = picturePlaceholderNamesItsFailure(placeholder, {
+      assertions: [{ expected: "The picture after OSC 110 matches the one from before the colour was provably set" }],
+    })
+    expect(reset.received?.words).toBe("The color stayed changed")
+    expect(reset.closing).toBe("The color stayed changed.")
+    const flash = picturePlaceholderNamesItsFailure(placeholder, {
+      assertions: [
+        {
+          expected: "OSC 555 changes more than half the window pixels and restores the baseline within two seconds",
+        },
+      ],
+    })
+    expect(flash.received?.words).toBe("The screen didn’t flash")
+    // A picture test whose assertion is not one of these, a pass, and a card that already says something else keep
+    // their words.
+    expect(picturePlaceholderNamesItsFailure(placeholder, { assertions: [{ expected: "The window is red" }] })).toBe(
+      placeholder,
+    )
+    expect(
+      picturePlaceholderNamesItsFailure(
+        { ...placeholder, verdict: { tone: "ok", text: "Supported." } },
+        {
+          assertions: [
+            { expected: "The picture after OSC 110 matches the one from before the colour was provably set" },
+          ],
+        },
+      ),
+    ).toEqual({ ...placeholder, verdict: { tone: "ok", text: "Supported." } })
   })
 
   // D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux stored the token present, 22 characters, equal to the outer

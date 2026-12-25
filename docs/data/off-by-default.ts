@@ -57,6 +57,15 @@ function sameBuild(checked: string, measured: string): boolean {
   return date !== undefined && date === dateOf(measured)
 }
 
+/**
+ * D10 (@cpo/term, repairs-1225-2 part D, 25 Dec): iTerm2's OSC 52 group card names the same setting its write card does —
+ * the switch that grants clipboard access at all — so a group feature with no entry of its own reads its members'
+ * entries. A group that carries an entry of its own (tmux's) is unaffected.
+ */
+const FEATURE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  "extensions.osc52-clipboard": ["extensions.osc52-write", "extensions.osc52-read"],
+}
+
 export function offByDefaultFor(ask: {
   readonly page: string
   readonly feature: string
@@ -65,10 +74,12 @@ export function offByDefaultFor(ask: {
   readonly alreadyShownWithSetting?: boolean
 }): OffByDefault | undefined {
   if (ask.alreadyShownWithSetting === true || ask.version === undefined) return undefined
+  const members = FEATURE_GROUPS[ask.feature]
+  const features = members === undefined ? [ask.feature] : [ask.feature, ...members]
   const entry = OFF_BY_DEFAULT.find(
     (one) =>
       one.page === ask.page &&
-      one.feature === ask.feature &&
+      features.includes(one.feature) &&
       one.versions.some(
         (v) =>
           sameBuild(v.version, ask.version!) &&

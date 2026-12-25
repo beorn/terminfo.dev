@@ -2283,8 +2283,9 @@ function expectedReplyForProbe(opts: {
     return apply("ESC [ ?… c", "Primary terminal ID")
   }
   if (queryCommands.some((q) => q === "\x1b[?u") || featureId.includes("kitty-keyboard")) {
-    const flags = /^ESC \[ > (\d+) u$/.exec(opts.declaredSequence ?? "")?.[1]
-    return apply(`ESC [ ?${flags ?? "…"} u`, "Active keyboard flags")
+    // D4 (@cpo/term, repairs-1225-2 part D, 25 Dec): the reply's flags value is the terminal's own answer, so the
+    // Expected row shows the shape it must take, never a number taken from the question we asked.
+    return apply("ESC [ ?… u", "The terminal’s own flags")
   }
   if (queryCommands.some((q) => /^\x1b_G/.test(q)) || featureId === "extensions.kitty-graphics") {
     return apply("ESC _ G … ;OK ESC \\", "“OK” acknowledgement")
@@ -5982,7 +5983,6 @@ const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: stri
   "extensions.kitty-graphics": ["ESC _Gi=31;OK ESC \\"],
   "extensions.kitty-graphics.display": ["ESC _Gi=1;OK ESC \\"],
   "extensions.kitty-graphics.transmit": ["ESC _Gi=1;OK ESC \\"],
-  "extensions.kitty-keyboard": ["ESC [ ?1 u"],
   "extensions.osc52-clipboard": ["ESC ]52;c;", "then our test text in base64"],
   "extensions.osc52-read": ["ESC ]52;c;", "then our test text in base64"],
   "extensions.osc7501-query": ["ESC ]7501;?", "then the states it knows"],
@@ -6267,6 +6267,107 @@ export function variationSelectorNamesItsFailure(
  * pairing earns the sentence; anything else keeps the words it has.
  */
 const MUX_NOT_FORWARDED = /The OSC \d+ \S+ query did not reach it, but the title change sent after it did\./
+
+/**
+ * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
+ * "Individual cell contents were not recorded in this run's trace" — true about the trace, useless about the test, and
+ * the same words for every picture test. The run's own assertion says what the picture had to show, so a failed one
+ * says what it showed instead, in that row's own words. A run whose assertion is not one of these keeps its sentence.
+ */
+const SCREEN_PLACEHOLDER = /^Individual cell contents were not recorded in this run's trace\.?$/
+const SCREEN_PICTURE_FAILURES: readonly (readonly [RegExp, string])[] = [
+  // OSC 110/111/112 and their relatives: the reset is judged by the after-picture matching the before-picture.
+  [/^The picture after OSC \d+ matches the one from before the colour was provably set$/, "The color stayed changed"],
+  // OSC 555: a flash is judged by more than half the window changing and the baseline coming back in two seconds.
+  [
+    /^OSC \d+ changes more than half the window pixels and restores the baseline within two seconds$/,
+    "The screen didn’t flash",
+  ],
+]
+
+export function picturePlaceholderNamesItsFailure(model: CardModel, exchange: BuildCardInput["exchange"]): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  if (!SCREEN_PLACEHOLDER.test(model.received.words)) return model
+  const expected = exchange?.assertions?.find((assertion) => assertion.expected)?.expected ?? ""
+  const row = SCREEN_PICTURE_FAILURES.find(([pattern]) => pattern.test(expected))
+  if (!row) return model
+  const did = row[1]
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card says the width goes "from 80 to 132 columns and
+ * back", but some runs stored a window that was never 80 wide — 61 columns inside a multiplexer, 88 or 133 in an editor —
+ * and the width stayed there. The card names the width those runs stored and says it stayed there. A run that stored 80
+ * among its own size reads (a real 80/132 switch), or stored no width at all, keeps today's words.
+ */
+export function columnSwitchNamesItsWidth(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "modes.deccolm" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  const widths = [
+    ...new Set(
+      model.steps
+        .map((step) => /→ grid \d+×(\d+)$/.exec(step.words)?.[1])
+        .filter((width): width is string => width !== undefined),
+    ),
+  ]
+  if (widths.length !== 1) return model
+  const [width] = widths
+  if (width === undefined || width === "80" || width === "132") return model
+  const wanted = `The width goes from ${width} to 132 columns and back`
+  const did = `The width stayed at ${width} columns`
+  return {
+    ...model,
+    expected: { ...model.expected, words: wanted },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D9 (@cpo/term, repairs-1225-2 part D, 25 Dec): the OSC 66 card answered with `ESC [ 1;5 R` as its target, but its own
+ * Expected sentence names one double-size space and the steps show one answered read after the first print — two spaces,
+ * four columns, is arithmetic a reader cannot do from the card. The strip names the read that answered instead (one
+ * double-size space after 1;1 is 1;3), and the failing mark stands on that read rather than on the ask whose reply the
+ * card already keeps for the strip. A card with no answered read after the print keeps the words it has.
+ */
+export function osc66NamesItsAnsweredRead(
+  model: CardModel,
+  featureId: string | undefined,
+  criterion: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc66-text-sizing" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  const advance = /row;col\+(\d+)/.exec(relativeCursorExpectation(criterion ?? "")?.code ?? "")?.[1]
+  if (advance === undefined) return model
+  const steps = model.steps
+  const from = steps.findLastIndex((step) => /^Move to \d+;\d+$/.test(step.words))
+  const at = /(\d+);(\d+)/.exec(steps[from]?.words ?? "")
+  if (!at) return model
+  const printed = steps.findIndex((step) => step.words.startsWith("Print "))
+  const judged = steps.findLastIndex((step) => step.result !== undefined)
+  const read = steps.findIndex(
+    (step, i) => i > from && i > printed && i !== judged && /^Ask .* → “At \d+;\d+”$/.test(step.words),
+  )
+  if (printed < 0 || read < 0) return model
+  const code = `ESC [ ${at[1]};${Number(at[2]) + Number(advance)} R`
+  return {
+    ...model,
+    expected: { ...model.expected, code },
+    steps: steps.map((step, i) => {
+      if (i === read) return { ...step, result: "fail" as const }
+      if (i !== judged || step.result === undefined) return step
+      const { result: _result, ...plain } = step
+      return plain
+    }),
+  }
+}
 
 /**
  * D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux's OSC7577_TOKEN card said "The token isn't valid" for a run that
@@ -6559,21 +6660,31 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                 decsaceNamesItsFailure(
                   reverseWrapNamesItsFailure(
                     variationSelectorNamesItsFailure(
-                      muxForwardingNamesItsFailure(
-                        muxTokenPassedOnNamesItsFailure(
-                          cursorRestoreNamesItsFailure(
-                            showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                      picturePlaceholderNamesItsFailure(
+                        osc66NamesItsAnsweredRead(
+                          columnSwitchNamesItsWidth(
+                            muxForwardingNamesItsFailure(
+                              muxTokenPassedOnNamesItsFailure(
+                                cursorRestoreNamesItsFailure(
+                                  showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                                  input.featureId,
+                                  input.exchange?.assertions?.[0]?.observed,
+                                  input.exchange?.events,
+                                ),
+                                input.featureId,
+                                input.exchange?.assertions?.[0]?.observed,
+                                input.shortSubjectName,
+                              ),
+                              input.featureId,
+                              input.exchange?.evidence,
+                              input.subjectKind,
+                            ),
                             input.featureId,
-                            input.exchange?.assertions?.[0]?.observed,
-                            input.exchange?.events,
                           ),
                           input.featureId,
-                          input.exchange?.assertions?.[0]?.observed,
-                          input.shortSubjectName,
+                          input.exchange?.assertions?.[0]?.expected,
                         ),
-                        input.featureId,
-                        input.exchange?.evidence,
-                        input.subjectKind,
+                        input.exchange,
                       ),
                       input.featureId,
                       input.exchange?.events,

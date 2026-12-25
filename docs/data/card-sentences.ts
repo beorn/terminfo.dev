@@ -1670,12 +1670,15 @@ export const UNANSWERED_ROWS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics": "answers that the image arrived",
   "extensions.kitty-graphics.transmit": "answers that the image arrived",
   "extensions.kitty-graphics.display": "answers that the image arrived",
-  "extensions.kitty-keyboard": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.disambiguate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-events": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-alternate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-all-keys": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-text": "answers with its keyboard flags",
+  // D4 (@cpo/term, repairs-1225-2 part D, 25 Dec): the test asks one question (`ESC [ ? u`), so its expected answer is
+  // that the terminal knows the protocol at all — the flags value is the terminal's own answer, never something the
+  // test can name ahead.
+  "extensions.kitty-keyboard": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.disambiguate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-events": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-alternate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-all-keys": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-text": "knows the Kitty keyboard protocol",
   "input.csi-u": "answers with its keyboard flags",
   "modes.altscreen-1048": "answers with the cursor position",
   "extensions.sixel-da1": "answers with its terminal ID",
