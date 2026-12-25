@@ -547,6 +547,14 @@ a.result-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Layout B (#45920): on a terminal page a feature's name wraps between words and is never cut. */
+.backend-page .result-name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .result-row:has(.result-under) {
   flex-wrap: wrap;
   row-gap: 1px;
