@@ -57,11 +57,12 @@ const multipleSystems = osColumns.length > 1
 // #45920 B5 (@cpo/term 2026-12-25): a page over several systems says which systems the list carries and how many results
 // each one has. "263 on Linux and 2 on macOS" — the numbers the columns' own count lines stand on.
 const measuredSystems = computed(() => {
-  const counts = osColumns.map((column) => `${column.summary.tested} on ${displayOs(column.measured.os)}`)
-    .join(', ').replace(/,([^,]*)$/, ' and$1')
+  const [lead, ...rest] = osColumns
+  if (!lead) return ''
   // The rows are the leading system's, so the line says so: K18 asked for "Results on Linux" and nothing said it.
-  const lead = osColumns[0] ? displayOs(osColumns[0].measured.os) : undefined
-  return lead ? `${counts}; the rows below are ${lead}'s` : counts
+  const counts = [String(lead.summary.tested), ...rest.map((column) => `${column.summary.tested} on ${displayOs(column.measured.os)}`)]
+    .join(', ').replace(/,([^,]*)$/, ' and$1')
+  return `Results on ${displayOs(lead.measured.os)}: ${counts}`
 })
 // #45920 B7 (@cpo/term 2026-12-25): the About text names its author, so the link line repeats it only where the body does not.
 const authorInBody = computed(() => Boolean(p.terminalAuthor) && (p.terminalBody ?? '').includes(p.terminalAuthor))
@@ -398,18 +399,12 @@ const breadcrumbParent = (() => {
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="systems-line">Results: {{ measuredSystems }}.</p>
+  <p class="systems-line">{{ measuredSystems }}.</p>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
     <p class="result-share-label">{{ column.summary.text }}</p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
-    <ul v-if="!column.summary.showBar && column.results.length" class="systems-results">
-      <li v-for="result in column.results" :key="result.featureId">
-        <span class="systems-result-name">{{ result.name }}</span>
-        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" plain-pill />
-      </li>
-    </ul>
   </div>
 </section>
 
@@ -472,6 +467,13 @@ const breadcrumbParent = (() => {
     <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
     <ul>
       <li v-for="run in column.sources" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
+    </ul>
+    <!-- #45920 B5: a system too small for a bar names its results here, and each one opens its own card. -->
+    <ul v-if="!column.summary.showBar" class="systems-results">
+      <li v-for="result in column.results" :key="result.featureId">
+        <span class="systems-result-name">{{ result.name }}</span>
+        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" plain-pill />
+      </li>
     </ul>
   </div>
   <dl>

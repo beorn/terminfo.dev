@@ -29,7 +29,8 @@ describe("the terminal page top", () => {
 
   it("keeps the Analysis fold out and names only the systems a column actually shows", () => {
     expect(source).not.toContain('class="analysis"')
-    expect(source).toContain("Results: {{ measuredSystems }}.")
+    // K18 (@cpo/term 2026-12-25): "Results on Linux" — the rows are the leading system's, and the line says so.
+    expect(source).toContain("Results on ${displayOs(lead.measured.os)}")
   })
 
   it("takes every header version and date from the runs a page shows", () => {
