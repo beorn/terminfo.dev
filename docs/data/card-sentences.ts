@@ -64,7 +64,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc702-version": { asked: "its version" },
   "extensions.osc776-cell-size": { asked: "the cell size" },
   "extensions.osc7770-font-size": { asked: "the font size" },
-  "extensions.osc7777-font-window-size": { asked: "the window size" },
+  // D3 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 7777's query answers with the font size (content/features.json),
+  // and the card said "the window size" — the window size is what the command changes, not what it answers.
+  "extensions.osc7777-font-window-size": { asked: "the font size" },
   "extensions.osc1337-capabilities": { asked: "its capabilities" },
   "editing.deccra": {
     expected: "The area is copied to a new place",
@@ -1637,7 +1639,7 @@ export const FACT_ROWS: readonly FactRow[] = [
 export const KIND_ROWS: readonly { readonly pattern: string; readonly kind: "mode" | "arrival" | "environment" }[] = [
   {
     pattern:
-      "^(?:device\\.decrpm|modes\\.(?:decsscls|decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
+      "^(?:device\\.decrpm|modes\\.(?:decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
     kind: "mode",
   },
   { pattern: "^extensions\\.kitty-keyboard(?:$|\\.)", kind: "mode" },
@@ -1668,12 +1670,15 @@ export const UNANSWERED_ROWS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics": "answers that the image arrived",
   "extensions.kitty-graphics.transmit": "answers that the image arrived",
   "extensions.kitty-graphics.display": "answers that the image arrived",
-  "extensions.kitty-keyboard": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.disambiguate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-events": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-alternate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-all-keys": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-text": "answers with its keyboard flags",
+  // D4 (@cpo/term, repairs-1225-2 part D, 25 Dec): the test asks one question (`ESC [ ? u`), so its expected answer is
+  // that the terminal knows the protocol at all — the flags value is the terminal's own answer, never something the
+  // test can name ahead.
+  "extensions.kitty-keyboard": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.disambiguate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-events": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-alternate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-all-keys": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-text": "knows the Kitty keyboard protocol",
   "input.csi-u": "answers with its keyboard flags",
   "modes.altscreen-1048": "answers with the cursor position",
   "extensions.sixel-da1": "answers with its terminal ID",

@@ -35,6 +35,7 @@ import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-
 import { storedCounts } from "../docs/data/release-scope.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { buildCardModel, cardStepCode, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
+import { noResultPlainSentence } from "../docs/data/result-categories.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import { proveRedCard, cardProofViolations, runFacts, type RunFacts } from "../docs/.vitepress/theme/card-proof.ts"
 import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
@@ -673,6 +674,19 @@ export async function generateApi(
       cardViolations.push(...validateUntestableCard(model, `${contextKey}#${featureId}`))
     }
   }
+  // #45920 A2 (@cpo/term, 25 Dec): a blank card prints a plain sentence for its reason's group and never the stored
+  // text, so the build says how many of the unclear cells a terminal page shows get a group's sentence and how many
+  // keep the dated fallback (a reason that fits no group, #30723 reasons included).
+  const shownUnclear = { total: 0, grouped: 0 }
+  for (const column of Object.values(published.selectedByBackend)) {
+    const detail = column.selected.noResultDetail ?? {}
+    for (const [featureId, classId] of Object.entries(column.selected.noResult ?? {})) {
+      if (classId !== "unclear") continue
+      shownUnclear.total++
+      const reason = detail[featureId]?.reason
+      if (reason !== undefined && noResultPlainSentence(reason) !== undefined) shownUnclear.grouped++
+    }
+  }
   const cardCounts: string[] = []
   cardCounts.push(
     "  Red cards (part C): " +
@@ -704,6 +718,9 @@ export async function generateApi(
       " taken away, examples no run of that terminal could confirm " +
       String(redProved.get("C2-unread-taken") ?? 0) +
       " taken away too",
+  )
+  cardCounts.push(
+    `  Unclear cards the terminal pages show: ${String(shownUnclear.total)}, with a plain sentence for their reason's group: ${String(shownUnclear.grouped)}, on the dated fallback: ${String(shownUnclear.total - shownUnclear.grouped)}`,
   )
   cardCounts.push(
     `  Untestable cards: ${String(validatedUntestableCards)}, with a stored reason: ${String(untestableReasoned)} of ${String(validatedUntestableCards)}` +

@@ -1,0 +1,128 @@
+/**
+ * @failure A public card prints the stored reason of an undecided test — "(#30723)", "operator 2026-11-03",
+ *   "OpenConsole.exe" — or a sentence that claims something no stored run measured. #45920 A2: an unclear cell shows
+ *   one plain sentence chosen by the reason's group from @cpo/term's table, or the dated class sentence when no group
+ *   fits (cpo/term 25 Dec, `table.json` sha256 223688cf…).
+ * @level l2
+ * @consumer docs/data/result-categories.ts (`blankResultSentence`, `blankResultPlainSentence`) and the theme's red mark
+ *   chip (A4), which reads the plain sentence and never `noResultDetail.reason`
+ * @testonly none
+ */
+import { describe, expect, it } from "vitest"
+import type { PublicContextSummary } from "../docs/data/public-results.ts"
+import { NO_RESULT_SENTENCE_TABLE } from "../docs/data/no-result-sentences.data.ts"
+import {
+  blankResultSentence,
+  noResultClass,
+  noResultDetailEligible,
+  noResultPlainSentence,
+} from "../docs/data/result-categories.ts"
+
+const AT = "2026-12-23T19:00:00.000Z"
+const FID = "extensions.osc1-icon"
+
+function summary(reason: string): PublicContextSummary {
+  return {
+    featureResults: {},
+    noResult: { [FID]: "unclear" },
+    noResultDetail: { [FID]: { reason, at: AT } },
+  } as unknown as PublicContextSummary
+}
+
+const card = (reason: string) => blankResultSentence(summary(reason), FID)
+
+/** Nothing a reader may meet, whatever the run stored (cpo/term's test, 25 Dec). */
+const FORBIDDEN = [/#\s*\d/, /operator/i, /\.exe/, /\(\s*(19|20)\d{2}/]
+
+describe("#45920 A2: a blank cell's sentence comes from its reason's group, never from the stored text", () => {
+  it("prints cpo/term's sentence for the group the stored reason falls in", () => {
+    expect(card("answered by the Windows console host conhost.exe, not measured on the terminal")).toBe(
+      "Tested on Dec 23, 2026. On Windows, the system's own console answered instead of the terminal.",
+    )
+    expect(card("no installed input route for this context (#30723)")).toBe(
+      "Tested on Dec 23, 2026. Our test can't press keys or move the mouse here yet.",
+    )
+    expect(card("graded from a status reply only; this row is decided by what is painted")).toBe(
+      "Tested on Dec 23, 2026. We only have the terminal's reply. We haven't checked what it draws.",
+    )
+  })
+
+  it("keeps the dated class sentence when the reason fits no group, and never the stored text", () => {
+    const reason = "our probe gave up on this one (#30723) before the control ran"
+    expect(noResultPlainSentence(reason)).toBeUndefined()
+    expect(card(reason)).toBe("Tested on Dec 23, 2026, but the result was unclear.")
+  })
+
+  it("lets no card text carry a number in brackets, 'operator', '.exe' or a bracketed date from a reason", () => {
+    const stored = [
+      "answered by the Windows console host OpenConsole.exe, not measured on the terminal",
+      "no reply after the console host's DA1; the host may have swallowed the query",
+      "This run doesn't show that the Windows console host conhost.exe passed the commands on unchanged",
+      "source answer no longer counts (operator 2026-11-03)",
+      "No owned clipboard fixture on this run for this probe; OSC 52 was not sent",
+      "No owned desktop notification observer for OSC 9",
+      "A line numbering beyond the TOP control shows the viewport scrolled past one screen",
+      "OSC 133;D command-finished mark registration",
+      "no installed input route for this context (#30723)",
+      "our probe gave up on this one (#30723) before the control ran",
+    ]
+    for (const reason of stored) {
+      const text = [noResultPlainSentence(reason), card(reason)].filter(Boolean).join(" ")
+      for (const pattern of FORBIDDEN) expect(text, `${reason} -> ${text}`).not.toMatch(pattern)
+    }
+  })
+
+  it("says the title was read and only the icon name was not, on a reason of its own row", () => {
+    // @cpo/term's row stands in front of "title", so the first match settles it and the row needs no exception
+    // (their table, 25 Dec 16:00Z): a run that read the title fine must not be told the title could not be read.
+    const readOnlyTheIcon =
+      "Open: the owned title read proved OSC 0 sets the window title, and the icon-label query (CSI 20 t) got no answer"
+    expect(noResultPlainSentence(readOnlyTheIcon)).toBe("We read the window title, but couldn't read the icon name.")
+    expect(card(readOnlyTheIcon)).toBe(
+      "Tested on Dec 23, 2026. We read the window title, but couldn't read the icon name.",
+    )
+    expect(noResultPlainSentence("No icon-name readback for OSC 1")).toBe(
+      "We couldn't read the title or the icon name here.",
+    )
+    expect(noResultPlainSentence("the title carried neither OSC 7 path for the folder")).toBe(
+      "We looked for the folder in the window title, and it wasn't there.",
+    )
+  })
+
+  // #45920 D13 (@cpo/term 25 Dec): a stored "Recognized; effect not tested" row says the terminal answered the
+  // question and only our own test did not check the effect, so that card names the day and that sentence — and it is
+  // the one reason outside the unclear class whose card may name a day at all.
+  it("names the day and the terminal's own answer on a stored recognized row", () => {
+    const recognized =
+      "Recognized; effect not tested: DECRPM mode 5522 returned reset (Ps 2), and the clipboard effect needs an owned clipboard"
+    const version = {
+      featureResults: {},
+      noResult: { [FID]: "not-allowed" as const },
+      noResultDetail: { [FID]: { reason: recognized, at: AT } },
+    } as unknown as PublicContextSummary
+    expect(noResultClass("probe-todo", recognized)).toBe("not-allowed")
+    expect(noResultDetailEligible("not-allowed", recognized)).toBe(true)
+    expect(blankResultSentence(version, FID)).toBe(
+      "Tested on Dec 23, 2026. The terminal says it knows this, but we haven't tested what it does yet.",
+    )
+    // A grant or a route that is missing keeps the class sentence and publishes no reason.
+    const missing = "Required grant missing: modes.auto-wrap is not admitted"
+    expect(noResultDetailEligible("not-allowed", missing)).toBe(false)
+    expect(
+      blankResultSentence(
+        { ...version, noResultDetail: { [FID]: { reason: missing, at: AT } } } as unknown as PublicContextSummary,
+        FID,
+      ),
+    ).toBe("Not tested: our test isn't set up for this yet.")
+  })
+
+  it("carries cpo/term's table as it stands", () => {
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(30)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(30)
+    for (const group of NO_RESULT_SENTENCE_TABLE) {
+      expect(() => new RegExp(group.pattern), group.id).not.toThrow()
+      expect(group.text.endsWith("."), group.id).toBe(true)
+      for (const pattern of FORBIDDEN) expect(group.text, group.id).not.toMatch(pattern)
+    }
+  })
+})

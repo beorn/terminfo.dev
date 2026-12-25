@@ -4,6 +4,7 @@
  */
 import type { CurrentAggregate } from "./release-scope.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
+import { NO_RESULT_SENTENCE_TABLE, type NoResultSentenceGroup } from "./no-result-sentences.data.ts"
 
 type SupportCounts = { supported: number; unsupported: number }
 
@@ -179,13 +180,41 @@ export function noResultSentence(id: NoResultClass): string | undefined {
 /** The day a run measured, in the card's own date words ("Dec 24, 2026"); UTC, as every stored day is read. */
 const cardDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
 
-/** A stored reason's first sentence, so a card keeps one line rather than a paragraph of the record. */
-function firstSentence(text: string): string {
-  const end = text.search(/\.\s/)
-  const one = end === -1 ? text : text.slice(0, end)
-  return one.trim().replace(/\.+$/, "")
+/**
+ * The group of stored reasons this reason falls in, the first match in @cpo/term's table winning (#45920 A2, 25 Dec;
+ * table copied to `no-result-sentences.data.ts`). A reason that fits no group answers nothing, and a card then keeps
+ * the dated class sentence: the stored text itself is never printed (@cto 760e9219).
+ */
+export function noResultSentenceGroup(reason: string): NoResultSentenceGroup | undefined {
+  const text = reason.trim()
+  if (text === "") return undefined
+  return NO_RESULT_SENTENCE_TABLE.find((group) => new RegExp(group.pattern).test(text))
 }
 
+/**
+ * Reasons whose card may name the day outside the unclear class too (#45920 D13, @cpo/term 25 Dec): a stored
+ * "Recognized; effect not tested" row records that the terminal answered the question and only our own test did not
+ * check the effect, which a reader should be told; the card shows the day and the table's sentence, never the text.
+ */
+const NAMES_THE_DAY_OUTSIDE_UNCLEAR = /^Recognized; effect not tested/
+
+/** Whether a blank cell's own reason and day may be published for its class (#45920 A2, D13). */
+export function noResultDetailEligible(classId: NoResultClass, reason: string): boolean {
+  return classId === "unclear" || NAMES_THE_DAY_OUTSIDE_UNCLEAR.test(reason.trim())
+}
+
+/** The one plain sentence a card shows for a stored reason's group, or nothing when no group fits (#45920 A2). */
+export function noResultPlainSentence(reason: string): string | undefined {
+  return noResultSentenceGroup(reason)?.text
+}
+
+/**
+ * The sentence a blank card shows, and never the stored text (#45920 A2, @cpo/term 25 Dec).
+ *
+ * The unclear class is the one that tells a reader nothing they can act on, so its card says the day the run measured
+ * and one plain sentence for the group the stored reason falls in; a reason that fits no group keeps the dated class
+ * sentence. Every other class keeps its class sentence, and a stored reason never reaches a page (@cto 760e9219).
+ */
 export function blankResultSentence(
   version: PublicContextSummary | PublicRunMetadata | undefined,
   featureId: string,
@@ -194,16 +223,33 @@ export function blankResultSentence(
   const withdrawn = version.reopened?.[featureId]
   if (withdrawn) return `${withdrawn}.`
   const classId = version.noResult?.[featureId] ?? "not-run"
-  // #45920 A2 (@cpo/term, 25 Dec): the unclear class is the one that tells a reader nothing they can act on, so its
-  // sentence names the stored reason and the day the run measured it. Every other class keeps the class sentence, and
-  // its internal reason stays unpublished (@cto 760e9219).
-  const detail = classId === "unclear" ? version.noResultDetail?.[featureId] : undefined
+  const detail = version.noResultDetail?.[featureId]
   if (detail === undefined) return noResultSentence(classId)
   const at = new Date(detail.at)
   const day = Number.isNaN(at.getTime()) ? undefined : cardDay.format(at)
-  const reason = firstSentence(detail.reason)
-  if (reason === "") return noResultSentence(classId)
-  return `Tested${day === undefined ? "" : ` on ${day}`}, but the result was unclear: ${reason}.`
+  const plain = noResultPlainSentence(detail.reason)
+  if (plain === undefined) {
+    // The dated fallback is the unclear class's own words; every other class keeps its class sentence (#45920 D13).
+    if (classId !== "unclear") return noResultSentence(classId)
+    return day === undefined ? noResultSentence(classId) : `Tested on ${day}, but the result was unclear.`
+  }
+  return day === undefined ? `Tested. ${plain}` : `Tested on ${day}. ${plain}`
+}
+
+/**
+ * The same blank cell's sentence with no day, for a mark that has one line of room (#45920 A4). It reads the stored
+ * reason only to choose the group and prints only the group's plain sentence, or the class sentence when no group
+ * fits; the stored text is never in it (@cto 760e9219).
+ */
+export function blankResultPlainSentence(
+  version: PublicContextSummary | PublicRunMetadata | undefined,
+  featureId: string,
+): string | undefined {
+  if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
+  const classId = version.noResult?.[featureId] ?? "not-run"
+  const detail = version.noResultDetail?.[featureId]
+  if (detail === undefined) return noResultSentence(classId)
+  return noResultPlainSentence(detail.reason) ?? noResultSentence(classId)
 }
 
 const NOT_ALLOWED =

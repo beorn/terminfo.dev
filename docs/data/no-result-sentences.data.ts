@@ -1,0 +1,180 @@
+/**
+ * The plain sentences a blank card may show, one per group of stored reasons (@cpo/term, 25 Dec 2026).
+ *
+ * Copied verbatim, in this order, from @cpo/term's `45920/reasons/table.json`
+ * (sha256 1c1f622182df18625b083b6ea63a5cfa78043a6248adaa7dd4dc5b0e85bd00d8, plus @cpo/term's
+ * "Recognized; effect not tested" row of 16:06Z, which their table carries from the next revision). Their `cover.ts`,
+ * beside it, reads the same table over the stored reasons. The first group whose pattern matches wins; a reason
+ * that fits no group keeps the dated class sentence, and a stored reason itself is never printed
+ * (@cto 760e9219). A sentence that is untrue for one of its reasons means the reason comes out, not that the
+ * pattern widens — so a row may be removed here only with @cpo/term told.
+ */
+export interface NoResultSentenceGroup {
+  /** The group's name in @cpo/term's table, so a report can name the row it used. */
+  readonly id: string
+  /** A regular expression over the stored reason, as written in the table; case as written. */
+  readonly pattern: string
+  /** The one plain sentence a card shows for a reason of this group. */
+  readonly text: string
+}
+
+export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
+  {
+    id: "recognized-not-tested",
+    pattern: "Recognized; effect not tested",
+    text: "The terminal says it knows this, but we haven't tested what it does yet.",
+  },
+  {
+    id: "win-held-back",
+    pattern: "host may have swallowed the query",
+    text: "On Windows, the system's own console may have held back the answer.",
+  },
+  {
+    id: "win-answered",
+    pattern: "answered by the Windows console host",
+    text: "On Windows, the system's own console answered instead of the terminal.",
+  },
+  {
+    id: "win-passed-on",
+    pattern: "passed the commands on unchanged",
+    text: "On Windows, the system's own console may have changed the command on the way.",
+  },
+  {
+    id: "mux-or-around",
+    pattern:
+      "cannot separate the multiplexer|whether the multiplexer forwarded|came from the terminal around it|would grade the outer terminal|the mux and its outer",
+    text: "We can't tell yet whether this came from the multiplexer or from the terminal around it.",
+  },
+  {
+    id: "stored-no-key",
+    pattern: "stored the setting; no key was pressed",
+    text: "The terminal stored the setting, but no key was pressed.",
+  },
+  {
+    id: "clipboard-silent",
+    pattern: "OSC 52 c (returned no reply|query timed out)",
+    text: "The terminal didn't answer when asked for the clipboard. It may block this, or wait for a yes.",
+  },
+  {
+    id: "clipboard",
+    pattern: "clipboard fixture|disposable clipboard|reads the clipboard for this mode",
+    text: "Our test couldn't use the clipboard here.",
+  },
+  {
+    id: "no-input",
+    pattern:
+      "no installed input route|pointer route not yet qualified|key injection|click injection|owned buttonless movement|needs a controlled key press",
+    text: "Our test can't press keys or move the mouse here yet.",
+  },
+  {
+    id: "reply-only",
+    pattern: "graded from a status reply only|does not verify the painted colour",
+    text: "We only have the terminal's reply. We haven't checked what it draws.",
+  },
+  {
+    id: "notification",
+    pattern: "desktop notification observer|shows these notifications in its own list",
+    text: "We can't see yet whether a notification appears.",
+  },
+  {
+    id: "blink",
+    pattern: "blink phase not covered|do not establish a blink period",
+    text: "We didn't watch long enough to be sure about the blinking.",
+  },
+  {
+    id: "smooth-scroll",
+    pattern: "scroll cadence",
+    text: "We haven't measured yet how smoothly the screen scrolls.",
+  },
+  {
+    id: "resize",
+    pattern: "measure reflow",
+    text: "Our test doesn't change the window size here yet.",
+  },
+  {
+    id: "light-dark",
+    pattern: "scheme-change report|no theme switch was watched",
+    text: "We haven't switched between light and dark while testing.",
+  },
+  {
+    id: "flash",
+    pattern: "too slow to observe a 50 ms flash",
+    text: "The flash is too short for our pictures.",
+  },
+  {
+    id: "prompt-marks",
+    pattern:
+      "OSC (133|633)[; ]|osc(133|633)-|Ghostty prompt marks|Ghostty command-finish|(shell|prompt) integration metadata",
+    text: "Our test can't see yet what the terminal does with this mark.",
+  },
+  {
+    id: "scrolled-off",
+    pattern: "viewport|[Ss]crollback|scroll route|retained-history",
+    text: "We couldn't read the lines that had scrolled off the screen.",
+  },
+  {
+    id: "second-screen",
+    pattern: "alternate screen not calibrated",
+    text: "We couldn't get a clear picture of the second screen.",
+  },
+  {
+    id: "needs-picture",
+    pattern:
+      "no owned capture adapter|no pixel capture|need rendered pixels|needs rendered|fixture needs capture|whole-window pixel capture|has no picture that shows|refused capture geometry",
+    text: "This needs a picture of the screen, and we don't have a usable one.",
+  },
+  {
+    id: "color-first",
+    pattern:
+      "colour query .* got no answer|text-colour query|OSC 5 query was silent|couldn't change the color first|colour setup does not work|colour setup was not proved|did not report the seeded colour",
+    text: "The test couldn't read or set the color first, so it can't show whether this works.",
+  },
+  {
+    id: "same-color",
+    pattern: "painted the same colour",
+    text: "The two test colors looked the same, so the picture doesn't decide it.",
+  },
+  {
+    id: "icon-only",
+    pattern: "icon-label query \\(CSI 20 t\\) got no answer",
+    text: "We read the window title, but couldn't read the icon name.",
+  },
+  {
+    id: "folder-not-in-title",
+    pattern: "carried neither OSC 7 path",
+    text: "We looked for the folder in the window title, and it wasn't there.",
+  },
+  {
+    id: "title",
+    pattern:
+      "icon-name readback|icon-label query|icon label \\(CSI 20 t\\)|title read|title controls|public title carried",
+    text: "We couldn't read the title or the icon name here.",
+  },
+  {
+    id: "kept-working",
+    pattern:
+      "^Cursor (response|responsiveness|movement|position|answered|advance)|Cursor (response|responsiveness|movement|position|advance).* (does|do) not (measure|verify)|this probe does not measure|cursor stayed in place but no qualified",
+    text: "We only checked that the terminal kept working, not what the command did.",
+  },
+  {
+    id: "no-mode-answer",
+    pattern: "[Nn]o (usable )?DECRPM reply",
+    text: "The terminal gave no clear answer when asked about this mode.",
+  },
+  {
+    id: "cannot-see",
+    pattern:
+      "OSC 3008 has no qualified|working-directory metadata readback|cannot see whether the library stored|needs a size reply|No reviewed App semantic reader",
+    text: "Our test can't see yet what the terminal does with this.",
+  },
+  {
+    id: "no-control",
+    pattern: "no control in this run showed",
+    text: "The test couldn't show that it would have noticed a mistake.",
+  },
+  {
+    id: "no-progress-seen",
+    pattern: "showed no OSC 9;4 progress",
+    text: "We saw no progress in the terminal window.",
+  },
+]
