@@ -2680,6 +2680,35 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(
       ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
     ).toBe("The terminal answers with something else.")
+    // #45920 (@cpo/term): the tmux row is graded by the outer terminal's own log, and that log holds no reply at all,
+    // so the card says the multiplexer doesn't answer rather than inventing a different one.
+    const outerLog = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc776-cell-size",
+      featureName: "Cell size report (OSC 776)",
+      subjectKind: "mux",
+      shortSubjectName: "tmux",
+      assertionType: "buffer_state",
+      traceEvidence: [
+        "Read the outer terminal's own log of the commands it got.",
+        "The OSC 776 cell-size query did not reach it, but the title change sent after it did.",
+      ],
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b]776;?\x07" },
+          { kind: "write", sequence: "\x1b]2;tdv-title\x1b\\" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected:
+              "the outer terminal's command record shows the forwarding control arriving after the row's write and no OSC 776 line",
+          },
+        ],
+      } as never,
+    })
+    expect(outerLog.expected?.words).toBe("The multiplexer answers with the cell size")
+    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t answer.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",

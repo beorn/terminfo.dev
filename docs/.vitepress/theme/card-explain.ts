@@ -3905,6 +3905,18 @@ function logStrip(line: string, command: string | undefined, name: string): Part
   }
 }
 
+/**
+ * Whether the run stored an answer at all (#45920, @cpo/term): a card may say the terminal "answers with something
+ * else" only when the trace holds a reply — its bytes, or the value read back from the terminal's own state. A screen
+ * or outer-log result whose trace holds neither records no answer, so the card says the terminal doesn't answer.
+ */
+function storedAnswer(model: CardModel): boolean {
+  const received = model.received
+  return Boolean(
+    received && (received.code !== undefined || received.fullCode !== undefined || received.value !== undefined),
+  )
+}
+
 function failingFact(
   model: CardModel,
   kind: "mode" | "arrival" | "environment" | undefined,
@@ -4227,7 +4239,13 @@ function applyTestSentences(
       fact?.words ??
       otherCode ??
       (entry?.no === undefined ? undefined : say(entry.no)) ??
-      (asked ? `${who} answers with something else` : entry ? model.received?.words : undefined))
+      (asked
+        ? storedAnswer(model)
+          ? `${who} answers with something else`
+          : `${who} doesn’t answer`
+        : entry
+          ? model.received?.words
+          : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
   // When the run stored only the terminal's own log line, the Actual row says what that line proves and the strip

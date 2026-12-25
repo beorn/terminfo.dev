@@ -48,10 +48,17 @@ const props = defineProps<{
   termSlug?: string
 }>()
 
+/** The card names the terminal itself (#45920, @cpo/term point 9): a configuration the run was given stays out of the
+ * name, said once under the name instead. A platform in brackets stays — it is what tells two columns apart. */
+const PLATFORM_SUFFIX = / \((?:Linux|macOS|Windows|lib|library)\)$/u
+const cardName = computed(() =>
+  PLATFORM_SUFFIX.test(props.label) ? props.label : props.label.replace(/ \([^()]*\)$/u, ""),
+)
+
 /** The terminal and the system it was measured on; the label carries the platform only where no run names one. */
 const subject = computed(() => {
   const system = systemName(props.version)
-  return system ? `${props.label.replace(/ \([^()]*\)$/u, "")} · ${system}` : props.label
+  return system ? `${cardName.value} · ${system}` : cardName.value
 })
 
 // App only features are outside the row's count (#38772): a tab lists them, the bar never sizes them.
@@ -547,7 +554,7 @@ onBeforeUnmount(close)
                   :feature-id="item.id"
                   :feature-name="item.name"
                   :probe-guidance="data.featureDescriptions[item.id]?.probe"
-                  :subject-name="label"
+                  :subject-name="cardName"
                   :version="version"
                   :cell="publicResultFor(version, item.id)"
                   :title-href="item.href"
@@ -582,7 +589,7 @@ onBeforeUnmount(close)
             :feature-id="activeItem.id"
             :feature-name="activeItem.name"
             :probe-guidance="data.featureDescriptions[activeItem.id]?.probe"
-            :subject-name="label"
+            :subject-name="cardName"
             :version="version"
             :cell="activeCell"
             :title-href="activeItem.href"
