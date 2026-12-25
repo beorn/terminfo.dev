@@ -67,18 +67,26 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     }
   })
 
-  it("keeps the dated sentence for a reason its group's sentence would be untrue of", () => {
+  it("says the title was read and only the icon name was not, on a reason of its own row", () => {
+    // @cpo/term's row stands in front of "title", so the first match settles it and the row needs no exception
+    // (their table, 25 Dec 16:00Z): a run that read the title fine must not be told the title could not be read.
     const readOnlyTheIcon =
       "Open: the owned title read proved OSC 0 sets the window title, and the icon-label query (CSI 20 t) got no answer"
-    expect(card(readOnlyTheIcon)).toBe("Tested on Dec 23, 2026, but the result was unclear.")
+    expect(noResultPlainSentence(readOnlyTheIcon)).toBe("We read the window title, but couldn't read the icon name.")
+    expect(card(readOnlyTheIcon)).toBe(
+      "Tested on Dec 23, 2026. We read the window title, but couldn't read the icon name.",
+    )
     expect(noResultPlainSentence("No icon-name readback for OSC 1")).toBe(
       "We couldn't read the title or the icon name here.",
+    )
+    expect(noResultPlainSentence("the title carried neither OSC 7 path for the folder")).toBe(
+      "We looked for the folder in the window title, and it wasn't there.",
     )
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(27)
-    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(27)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(29)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(29)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
       expect(group.text.endsWith("."), group.id).toBe(true)

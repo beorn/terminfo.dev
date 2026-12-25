@@ -181,10 +181,7 @@ const cardDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric
 export function noResultSentenceGroup(reason: string): NoResultSentenceGroup | undefined {
   const text = reason.trim()
   if (text === "") return undefined
-  return NO_RESULT_SENTENCE_TABLE.find(
-    (group) =>
-      new RegExp(group.pattern).test(text) && (group.notWhen === undefined || !new RegExp(group.notWhen).test(text)),
-  )
+  return NO_RESULT_SENTENCE_TABLE.find((group) => new RegExp(group.pattern).test(text))
 }
 
 /** The one plain sentence a card shows for a stored reason's group, or nothing when no group fits (#45920 A2). */

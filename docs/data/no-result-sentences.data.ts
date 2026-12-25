@@ -2,7 +2,7 @@
  * The plain sentences a blank card may show, one per group of stored reasons (@cpo/term, 25 Dec 2026).
  *
  * Copied verbatim, in this order, from @cpo/term's `45920/reasons/table.json`
- * (sha256 223688cfb47ee3100b47f07289bed60f7487aa948c5aeb9c3ff4fed99890d3c8). Their `cover.ts`,
+ * (sha256 1c1f622182df18625b083b6ea63a5cfa78043a6248adaa7dd4dc5b0e85bd00d8). Their `cover.ts`,
  * beside it, reads the same table over the stored reasons. The first group whose pattern matches wins; a reason
  * that fits no group keeps the dated class sentence, and a stored reason itself is never printed
  * (@cto 760e9219). A sentence that is untrue for one of its reasons means the reason comes out, not that the
@@ -15,12 +15,6 @@ export interface NoResultSentenceGroup {
   readonly pattern: string
   /** The one plain sentence a card shows for a reason of this group. */
   readonly text: string
-  /**
-   * Reasons this sentence is untrue of, kept out of the group (@dev/luna6, told to @cpo/term): the stored run read the
-   * title fine and missed only the icon name, so "we couldn't read the title" would be wrong of them. They keep the
-   * dated class sentence instead. Only a row whose sentence overstates carries this.
-   */
-  readonly notWhen?: string
 }
 
 export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
@@ -135,11 +129,20 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "The two test colors looked the same, so the picture doesn't decide it.",
   },
   {
+    id: "icon-only",
+    pattern: "icon-label query \\(CSI 20 t\\) got no answer",
+    text: "We read the window title, but couldn't read the icon name.",
+  },
+  {
+    id: "folder-not-in-title",
+    pattern: "carried neither OSC 7 path",
+    text: "We looked for the folder in the window title, and it wasn't there.",
+  },
+  {
     id: "title",
     pattern:
       "icon-name readback|icon-label query|icon label \\(CSI 20 t\\)|title read|title controls|public title carried",
     text: "We couldn't read the title or the icon name here.",
-    notWhen: "proved OSC 0 sets the window title|public title carried ",
   },
   {
     id: "kept-working",
