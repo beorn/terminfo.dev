@@ -112,7 +112,7 @@
     "kind": "mux",
     "url": "https://github.com/tmux/tmux",
     "description": "Terminal multiplexer — session persistence, window management, and pane splitting. The most widely used multiplexer.",
-    "body": "<p><strong>tmux</strong> keeps shell sessions running when you disconnect and lets you arrange them in windows and panes. It maintains a virtual screen for each pane and can answer terminal queries itself.</p>\n<p>tmux 3.4 added optional SIXEL support for builds configured with <code>--enable-sixel</code>. Check the build and the outer terminal when testing images.</p>\n<p>The <code>extended-keys</code> setting controls how tmux reports modified keys. All three tmux configurations tested here failed the separate Kitty keyboard negotiation test.</p>",
+    "body": "<p><strong>tmux</strong> keeps shell sessions running when you disconnect and lets you arrange them in windows and panes. It maintains a virtual screen for each pane and can answer terminal queries itself.</p>\n<p>tmux 3.4 added optional SIXEL support for builds configured with <code>--enable-sixel</code>. Check the build and the outer terminal when testing images.</p>\n<p>The <code>extended-keys</code> setting controls how tmux reports modified keys.</p>",
     "platforms": ["macos", "linux"],
     "intermediary": true
   },

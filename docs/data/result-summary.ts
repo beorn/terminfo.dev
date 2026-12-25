@@ -1,6 +1,6 @@
 import { testedOfGraded, type ReadableCounts } from "./release-scope"
 import { DIFFERS_BY_CONTEXT } from "./app-cells.ts"
-import { RESULT_CATEGORIES, type CategoryId } from "./result-categories.ts"
+import { rowCountsLine } from "./result-categories.ts"
 
 /** A summary needs ten results for one system, or ten comparable results for one pair. */
 export const MIN_SUMMARY_RESULTS = 10
@@ -17,10 +17,6 @@ export function platformSources(
   return { source, page: source ?? matches[0]?.name }
 }
 
-/** One bucket's name in the row's own words: the label every result list prints, never a second word for it. */
-const bucketWord = (id: CategoryId): string =>
-  RESULT_CATEGORIES.find((category) => category.id === id)?.label.toLowerCase() ?? id
-
 /**
  * A page's one count line (@cpo/term 24 Dec, #45920): the four buckets the lists under it show, each in the row
  * words. "No result yet" is every graded position the run did not decide — undecided, faulted, and a disagreement
@@ -30,13 +26,15 @@ const bucketWord = (id: CategoryId): string =>
 export function resultCountsLine(counts: ReadableCounts, showTotal = false): string {
   const { tested, graded } = testedOfGraded(counts)
   const differs = counts[DIFFERS_BY_CONTEXT] ?? 0
-  const yes = showTotal ? `${counts.supported} of ${graded}` : String(counts.supported)
-  return [
-    `${yes} ${bucketWord("supported")}`,
-    `${counts.unsupported} ${bucketWord("unsupported")}`,
-    `${graded - tested + differs} ${bucketWord("no-result")}`,
-    `${counts.untestable} ${bucketWord("untestable")}`,
-  ].join(" · ")
+  return rowCountsLine(
+    {
+      supported: counts.supported,
+      unsupported: counts.unsupported,
+      noResult: graded - tested + differs,
+      untestable: counts.untestable,
+    },
+    showTotal,
+  )
 }
 
 /** Use the same tested count as the coverage sentence. Individual results remain available. */

@@ -44,7 +44,7 @@ it("ranks by more support, then fewer unsupported results, then name", () => {
 describe("public summaries for sparse measurements", () => {
   it("counts only explicit failures and leaves app-only positions out of the baseline", () => {
     const counts = { supported: 72, unsupported: 0, untestable: 1, "probe-todo": 6, "probe-invalid": 0, "app-only": 2 }
-    expect(baselineReadout({ counts }).text).toBe("72 of 79 supported · 0 not supported · 7 without a clear result")
+    expect(baselineReadout({ counts }).text).toBe("72 of 79 supported · 0 unsupported · 6 no result yet · 1 untestable")
   })
 
   it("prints one line in the row words, with untestable kept apart from no result (@cpo/term 24 Dec, #45920)", () => {

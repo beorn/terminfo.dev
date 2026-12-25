@@ -441,6 +441,21 @@ describe("check-private-leak — public catalogue", () => {
     expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.path)).toEqual(["dist/terminals/x.html"])
   })
 
+  it("reads the row words of #45920 the same way: four buckets that must add up", () => {
+    api(PUBLIC)
+    home("1 supported · 1 unsupported · 0 no result yet · 1 untestable")
+    writeFileSync(
+      join(dist, "terminals", "x.html"),
+      "<html><body><td>1 of 2 supported · 1 unsupported · 0 no result yet · 0 untestable</td></body></html>",
+    )
+    expect(scanPublicCatalogue(dist, PUBLIC)).toEqual([])
+    writeFileSync(
+      join(dist, "terminals", "y.html"),
+      "<html><body><td>1 supported · 1 unsupported · 0 no result yet · 2 untestable</td></body></html>",
+    )
+    expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.path)).toEqual(["dist/terminals/y.html"])
+  })
+
   it("refuses a home page with no readout over the whole public catalogue", () => {
     api(PUBLIC)
     home("1 of 2 supported · 1 not supported · 0 without a clear result")

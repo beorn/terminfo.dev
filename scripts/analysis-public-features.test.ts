@@ -12,7 +12,6 @@ import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { loadFeatures } from "@terminfo/catalog"
 import { isEnvironmentGroup } from "@terminfo/probe-defs"
-import * as categories from "../docs/data/result-categories.ts"
 import { generateAnalysis } from "./generate-analysis.ts"
 import { featurePageCounts } from "../docs/data/app-cells.ts"
 
@@ -77,18 +76,17 @@ function storeOneContext(): void {
 }
 
 describe("the generated analysis covers the public catalogue only", () => {
-  it("refuses a swapped supported and unclear count even though the sum is unchanged", async () => {
+  it("prints no count line of its own: the bar above the Analysis states the counts (#45920)", async () => {
     storeOneContext()
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const counts = vi
-      .spyOn(categories, "supportCounts")
-      .mockReturnValue(
-        `${shownIds.length - 1} of ${shownIds.length} supported · 0 not supported · 1 without a clear result`,
-      )
     try {
-      await expect(generateAnalysis()).rejects.toThrow(/Supported count in text/)
+      const analysis = await generateAnalysis()
+      const terminal = Object.entries(analysis).filter(([key]) => key.startsWith("terminals/"))
+      expect(terminal.length).toBeGreaterThan(0)
+      for (const [key, entry] of terminal) {
+        expect(entry.analysis, key).not.toMatch(/\d+(?: of \d+)? supported · \d+ (?:un)?supported/)
+      }
     } finally {
-      counts.mockRestore()
       warning.mockRestore()
     }
   })
@@ -102,7 +100,7 @@ describe("the generated analysis covers the public catalogue only", () => {
     const analysis = await generateAnalysis()
     warning.mockRestore()
     expect(analysis["reset/backend-reset-method"]?.analysis).toContain(
-      "1 of 1 supported · 0 not supported · 0 without a clear result",
+      "1 of 1 supported · 0 unsupported · 0 no result yet · 0 untestable",
     )
     expect(warnings.filter((line) => !/^Warning: Terminal .+ has no stored current runs$/.test(line))).toEqual([])
     const hiddenKeys = catalogIds
@@ -139,12 +137,12 @@ describe("the feature summary counts only the displayed apps and headless backen
       { name: "libvterm", type: "lib", result: "app-only" },
       { name: "tmux", type: "mux", result: "supported" },
     ]
-    expect(featurePageCounts(rows, "fixture")).toBe("2 of 5 supported · 1 not supported · 2 without a clear result")
+    expect(featurePageCounts(rows, "fixture")).toBe("2 of 5 supported · 1 unsupported · 1 no result yet · 1 untestable")
   })
 
   it("reports no failures when every app is untestable", () => {
     const rows = Array.from({ length: 19 }, (_, i) => ({ name: String(i), type: "term", result: "untestable" }))
-    expect(featurePageCounts(rows, "fixture")).toBe("0 of 19 supported · 0 not supported · 19 without a clear result")
+    expect(featurePageCounts(rows, "fixture")).toBe("0 of 19 supported · 0 unsupported · 0 no result yet · 19 untestable")
   })
 
   it("still refuses an undecided status from the page loader", () => {

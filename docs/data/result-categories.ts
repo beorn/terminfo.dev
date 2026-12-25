@@ -11,10 +11,36 @@ export function compareSupport(a: SupportCounts, b: SupportCounts, nameA: string
   return b.supported - a.supported || a.unsupported - b.unsupported || nameA.localeCompare(nameB)
 }
 
-/** A missing answer includes an inconclusive test. App-only exclusions are already outside the total. */
-export function supportCounts(supported: number, unsupported: number, total: number, showTotal = false): string {
+/** One bucket's name in the row's own words: the label every result list prints, never a second word for it. */
+export function bucketWord(id: CategoryId): string {
+  return RESULT_CATEGORIES.find((category) => category.id === id)?.label.toLowerCase() ?? id
+}
+
+/** The four bucket sizes a count line prints, in the row words. */
+export interface RowBucketSizes {
+  readonly supported: number
+  readonly unsupported: number
+  /** Every graded position the run did not decide, drawn as "No result yet" in the lists under it. */
+  readonly noResult: number
+  /** A position the run proved it could not measure, kept apart from "No result yet" (#45920). */
+  readonly untestable: number
+}
+
+/**
+ * One count line in the row words (@cpo/term 24 Dec, #45920): the four buckets the lists under it show, each in the
+ * label its list prints. Every surface that prints a count uses this one function — a page, a row, a baseline card and
+ * a comparison — so the site has one set of words, never a second.
+ */
+export function rowCountsLine(sizes: RowBucketSizes, showTotal = false): string {
+  const { supported, unsupported, noResult, untestable } = sizes
+  const total = supported + unsupported + noResult + untestable
   const yes = showTotal ? `${supported} of ${total}` : String(supported)
-  return `${yes} supported · ${unsupported} not supported · ${total - supported - unsupported} without a clear result`
+  return [
+    `${yes} ${bucketWord("supported")}`,
+    `${unsupported} ${bucketWord("unsupported")}`,
+    `${noResult} ${bucketWord("no-result")}`,
+    `${untestable} ${bucketWord("untestable")}`,
+  ].join(" · ")
 }
 
 export type CategoryId = "supported" | "unsupported" | "untestable" | "app-only" | "no-result"
