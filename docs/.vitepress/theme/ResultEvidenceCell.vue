@@ -33,6 +33,7 @@ import {
   shortTerminalName,
   vendorExtensionOrigin,
   methodWord,
+  oneBoxAsExpected,
   whoLineParts,
 } from "./card-explain"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
@@ -196,7 +197,9 @@ const settingQualifier = computed(
     rowSettingQualifier(currentResult.value),
 )
 const shortLabel = computed(() =>
-  props.plainPill ? status.value.text : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
+  props.plainPill
+    ? status.value.text
+    : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
 )
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
@@ -353,6 +356,14 @@ const actualHasStrip = computed(() =>
   ),
 )
 const answerExpected = computed(() => Boolean(card.value.expected?.code || card.value.actual?.codeMuted))
+// #45920 item 3: a passed card whose two sides read the same says it once, in one box titled "As expected".
+const oneBox = computed(() =>
+  oneBoxAsExpected({
+    verdict: cardModel.value.verdict,
+    expected: cardModel.value.expected,
+    received: cardModel.value.received,
+  }),
+)
 const showStrips = computed(() => actualHasStrip.value || answerExpected.value)
 const codeFit = ref<CodeFit>({ size: 16, stacked: false })
 const expectedCodeEl = ref<HTMLElement>()
@@ -1055,9 +1066,12 @@ onBeforeUnmount(() => {
             <div
               :ref="bindCmp"
               class="rc-cmp"
-              :class="[`rc-cmp--${cardModel.verdict.tone}`, { 'rc-cmp--stacked': codeFit.stacked }]"
+              :class="[
+                `rc-cmp--${cardModel.verdict.tone}`,
+                { 'rc-cmp--stacked': codeFit.stacked, 'rc-cmp--one': oneBox },
+              ]"
             >
-              <div class="rc-half">
+              <div v-if="!oneBox" class="rc-half">
                 <div class="rc-lbl">Expected</div>
                 <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
                 <div
@@ -1107,7 +1121,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="rc-half rc-half--actual">
-                <div class="rc-lbl">Actual</div>
+                <div class="rc-lbl">{{ oneBox ? "As expected" : "Actual" }}</div>
                 <p
                   v-if="evidenceError || card.actual.words"
                   class="rc-w"

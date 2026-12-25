@@ -1173,6 +1173,13 @@
 .rc-card--inline .rc-half + .rc-half {
   border-left: 1px solid var(--vp-c-divider);
 }
+/* #45920 item 3: a passed card whose two sides read the same stands in one box, titled "As expected". */
+.rc-card--inline .rc-cmp--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rc-card--inline .rc-cmp--one .rc-half--actual {
+  border-left: 0;
+}
 .rc-card--inline .rc-half > .rc-strip {
   grid-row: 4;
 }

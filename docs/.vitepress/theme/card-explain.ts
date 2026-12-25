@@ -313,6 +313,24 @@ export interface ExpectedVisual {
   readonly caption?: string
 }
 
+/**
+ * #45920 item 3 (@cpo/term's sheet): a passed card whose Expected and Actual read the same says it once, in one box
+ * titled "As expected", showing the terminal's own reply once — every passed card today repeats the sentence under both
+ * labels (427 of 427 across kitty, iTerm2 and WezTerm Linux). A failed card keeps both sides. So does a card whose
+ * Expected side carries a note of its own: the folded box draws the received side, so a note only Expected holds would
+ * otherwise be lost. A note on the received side survives the fold and stays.
+ */
+export function oneBoxAsExpected(model: Pick<CardModel, "verdict" | "expected" | "received">): boolean {
+  const { verdict, expected, received } = model
+  return (
+    verdict?.tone === "ok" &&
+    expected !== undefined &&
+    received !== undefined &&
+    expected.codeNote === undefined &&
+    expected.words.trim() === received.words.trim()
+  )
+}
+
 export interface ExchangeInput {
   readonly writes?: readonly string[]
   readonly queries?: readonly TraceQuery[]
