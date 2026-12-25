@@ -4269,23 +4269,24 @@ function applyTestSentences(
       : undefined
   // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample has no split to name, and the test's
   // two-letters sentence would describe one it never made.
-  const sentence = model.received?.droppedSample === true
-    ? "The library drops the emoji"
-    : model.received?.emptyList === true
-      ? "The library answers with an empty list"
-      : rowPrefers
-      ? say(entry!.no!)
-    : (negated ??
-      fact?.words ??
-      otherCode ??
-      (entry?.no === undefined ? undefined : say(entry.no)) ??
-      (asked
-        ? storedAnswer(model)
-          ? `${who} answers with something else`
-          : `${who} doesn’t answer`
-        : entry
-          ? model.received?.words
-          : undefined))
+  const sentence =
+    model.received?.droppedSample === true
+      ? "The library drops the emoji"
+      : model.received?.emptyList === true
+        ? "The library answers with an empty list"
+        : rowPrefers
+          ? say(entry!.no!)
+          : (negated ??
+            fact?.words ??
+            otherCode ??
+            (entry?.no === undefined ? undefined : say(entry.no)) ??
+            (asked
+              ? storedAnswer(model)
+                ? `${who} answers with something else`
+                : `${who} doesn’t answer`
+              : entry
+                ? model.received?.words
+                : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
   // When the run stored only the terminal's own log line, the Actual row says what that line proves and the strip
@@ -4858,22 +4859,26 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     const libStepMarked = libSteps.some((step) => step.result !== undefined)
     const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
     // E11: the dropped sample is named in the Actual strip, so no step carries the mark for it.
-    const markedLibSteps = libStepMarked || (deciding?.received === "The library drops the emoji")
-      ? libSteps
-      : libSteps.map((step, index) => {
-          const last = libSteps.findLastIndex(
-            (row) =>
-              !(row.code === "ESC [ c" && !isDa1Feature(featureId)) &&
-              !/^ESC \[ \?[\d;]+ l$|^ESC _Ga=d,/.test(row.fullCode ?? row.code),
-          )
-          const at =
-            libQuestionIdx >= 0
-              ? libQuestionIdx
-              : libSteps.reduce((found, row, i) => (row.underTest ? i : found), last >= 0 ? last : libSteps.length - 1)
-          return index === at
-            ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
-            : step
-        })
+    const markedLibSteps =
+      libStepMarked || deciding?.received === "The library drops the emoji"
+        ? libSteps
+        : libSteps.map((step, index) => {
+            const last = libSteps.findLastIndex(
+              (row) =>
+                !(row.code === "ESC [ c" && !isDa1Feature(featureId)) &&
+                !/^ESC \[ \?[\d;]+ l$|^ESC _Ga=d,/.test(row.fullCode ?? row.code),
+            )
+            const at =
+              libQuestionIdx >= 0
+                ? libQuestionIdx
+                : libSteps.reduce(
+                    (found, row, i) => (row.underTest ? i : found),
+                    last >= 0 ? last : libSteps.length - 1,
+                  )
+            return index === at
+              ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
+              : step
+          })
     // E9 (@cpo/term, repairs-1225-3): the ID question the library did answer is proof it was listening, so that
     // step says it answered and carries a ✓. Left unmarked it read as a second failure on a card whose one fault is
     // the question above it (the Kitty keyboard flags). A run that stored no ID reply keeps its step untouched.
@@ -6541,6 +6546,90 @@ export function muxTokenPassedOnNamesItsFailure(
   }
 }
 
+/**
+ * F3 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` sent the image and got nothing back — the stored observation is
+ * "DA1 answered at +0ms; no reply through the 250 ms window", and the query's capture is empty. The card said "answers
+ * with an error", which is a reply the run never saw. A run that stored a reply keeps its own sentence.
+ */
+const NO_REPLY_IN_WINDOW = /no reply through the \d+ ms window/i
+
+export function imageQueryNamesNoReply(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId === undefined || !/^extensions\.kitty-graphics(?:\..+)?$/.test(featureId)) return model
+  if (model.verdict?.tone !== "no" || !model.received || observed === undefined) return model
+  if (!NO_REPLY_IN_WINDOW.test(observed)) return model
+  const who = subjectKind === "lib" ? "The library" : subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const said = `${who} doesn’t answer`
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** Which flag each Kitty-keyboard report test turns on, so the card can ask whether the run's own flags carry it. */
+const KITTY_REPORT_FLAG: Readonly<Record<string, number>> = {
+  "extensions.kitty-keyboard.report-all-keys": 8,
+  "extensions.kitty-keyboard.report-events": 2,
+  "extensions.kitty-keyboard.report-text": 16,
+}
+
+/**
+ * F4 (@cpo/term, repairs-1225-3): on app-wezterm `d841b1c5` / `bc904930` and warp `0fdf985c` the flag the test turned
+ * on IS on — the run stored `flags` 9, 25 and 3 — and what failed is the delivery of the key. The cards said "the
+ * terminal answers that flag 8 is off", negating a flag their own run proved, so the Actual names what arrived
+ * instead. A run whose stored flags lack the bit keeps the flag sentence, which is then the true fault.
+ */
+export function kittyKeyReportNamesItsDelivery(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  const flag = featureId === undefined ? undefined : KITTY_REPORT_FLAG[featureId]
+  if (flag === undefined || model.verdict?.tone !== "no" || !model.received || observed === undefined) return model
+  let seen: { flags?: unknown; key?: unknown; report?: unknown; control?: unknown }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  const flags = typeof seen.flags === "number" ? seen.flags : undefined
+  if (flags === undefined || (flags & flag) === 0) return model
+  const key = typeof seen.key === "string" ? seen.key : ""
+  const report = typeof seen.report === "string" ? seen.report : ""
+  const control = typeof seen.control === "string" ? seen.control : ""
+  const said =
+    featureId === "extensions.kitty-keyboard.report-all-keys"
+      ? `${key} arrives as plain ${control}`
+      : featureId === "extensions.kitty-keyboard.report-text"
+        ? `${key} arrives without its text`
+        : `The key press arrives, its release doesn’t`
+  const ownCode =
+    featureId === "extensions.kitty-keyboard.report-all-keys" && [...key].length === 1
+      ? `ESC [ ${key.codePointAt(0)} u`
+      : undefined
+  const expected =
+    ownCode === undefined
+      ? model.expected
+      : model.expected === undefined
+        ? undefined
+        : { ...model.expected, code: ownCode, words: `${key} arrives as its own code` }
+  const expectedWords = ownCode === undefined ? undefined : { words: `${key} arrives as its own code` }
+  return {
+    ...model,
+    ...(expected !== undefined ? { expected } : {}),
+    ...(expectedWords !== undefined && model.expected === undefined ? { expected: expectedWords } : {}),
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
 export function muxForwardingNamesItsFailure(
   model: CardModel,
   featureId: string | undefined,
@@ -6957,54 +7046,65 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  const landed = clipboardReadNamesItsFixture(
-    marginPrintCarriesTheMark(
-      saidOsc99OtherForm(
-      applyTopLine(
-        showRealReply(
-          decorateStrips(
-            osc0IconTitleNamesItsFailure(
-              osc1IconNamesItsFailure(
-                altScrollNamesItsFailure(
-                  decsaceNamesItsFailure(
-                    reverseWrapNamesItsFailure(
-                      variationSelectorNamesItsFailure(
-                        picturePlaceholderNamesItsFailure(
-                          osc66NamesItsAnsweredRead(
-                            columnSwitchNamesItsWidth(
-                              notificationNamesItsDelivery(
-                                muxForwardingNamesItsFailure(
-                                  muxTokenPassedOnNamesItsFailure(
-                                    cursorRestoreNamesItsFailure(
-                                      showDecidingRead(
-                                        model,
+  const landed = imageQueryNamesNoReply(
+    kittyKeyReportNamesItsDelivery(
+      clipboardReadNamesItsFixture(
+        marginPrintCarriesTheMark(
+          saidOsc99OtherForm(
+            applyTopLine(
+              showRealReply(
+                decorateStrips(
+                  osc0IconTitleNamesItsFailure(
+                    osc1IconNamesItsFailure(
+                      altScrollNamesItsFailure(
+                        decsaceNamesItsFailure(
+                          reverseWrapNamesItsFailure(
+                            variationSelectorNamesItsFailure(
+                              picturePlaceholderNamesItsFailure(
+                                osc66NamesItsAnsweredRead(
+                                  columnSwitchNamesItsWidth(
+                                    notificationNamesItsDelivery(
+                                      muxForwardingNamesItsFailure(
+                                        muxTokenPassedOnNamesItsFailure(
+                                          cursorRestoreNamesItsFailure(
+                                            showDecidingRead(
+                                              model,
+                                              input.featureId,
+                                              input.exchange?.assertions?.[0]?.expected,
+                                            ),
+                                            input.featureId,
+                                            input.exchange?.assertions?.[0]?.observed,
+                                            input.exchange?.events,
+                                          ),
+                                          input.featureId,
+                                          input.exchange?.assertions?.[0]?.observed,
+                                          input.shortSubjectName,
+                                        ),
                                         input.featureId,
-                                        input.exchange?.assertions?.[0]?.expected,
+                                        input.exchange?.evidence,
+                                        input.subjectKind,
                                       ),
-                                      input.featureId,
-                                      input.exchange?.assertions?.[0]?.observed,
-                                      input.exchange?.events,
+                                      input.assertionType,
+                                      input.exchange?.evidence,
                                     ),
                                     input.featureId,
-                                    input.exchange?.assertions?.[0]?.observed,
-                                    input.shortSubjectName,
                                   ),
                                   input.featureId,
-                                  input.exchange?.evidence,
-                                  input.subjectKind,
+                                  input.exchange?.assertions?.[0]?.expected,
                                 ),
-                                input.assertionType,
-                                input.exchange?.evidence,
+                                input.exchange,
                               ),
                               input.featureId,
+                              input.exchange?.events,
                             ),
                             input.featureId,
-                            input.exchange?.assertions?.[0]?.expected,
+                            input.exchange?.assertions?.[0]?.observed,
                           ),
-                          input.exchange,
+                          input.featureId,
+                          input.exchange?.assertions?.[0]?.observed,
                         ),
                         input.featureId,
-                        input.exchange?.events,
+                        input.exchange?.assertions?.[0]?.observed,
                       ),
                       input.featureId,
                       input.exchange?.assertions?.[0]?.observed,
@@ -7013,28 +7113,26 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                     input.exchange?.assertions?.[0]?.observed,
                   ),
                   input.featureId,
-                  input.exchange?.assertions?.[0]?.observed,
                 ),
-                input.featureId,
-                input.exchange?.assertions?.[0]?.observed,
+                input,
               ),
               input.featureId,
-              input.exchange?.assertions?.[0]?.observed,
+              input.hasPicture === true,
             ),
-            input.featureId,
+            input,
           ),
-          input,
+          input.featureId,
         ),
         input.featureId,
-        input.hasPicture === true,
+        input.subjectKind,
+        input.exchange,
       ),
-      input,
-    ),
       input.featureId,
+      input.exchange?.assertions?.[0]?.observed,
     ),
     input.featureId,
+    input.exchange?.assertions?.[0]?.observed,
     input.subjectKind,
-    input.exchange,
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }

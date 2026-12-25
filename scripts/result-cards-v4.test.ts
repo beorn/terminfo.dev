@@ -35,6 +35,8 @@ import {
   notificationNamesItsDelivery,
   picturePlaceholderNamesItsFailure,
   columnSwitchNamesItsWidth,
+  kittyKeyReportNamesItsDelivery,
+  imageQueryNamesNoReply,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
@@ -211,6 +213,82 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(model.received).toEqual(expect.objectContaining({ words: "The terminal doesn’t answer", silent: true }))
     expect(model.verdict).toEqual({ tone: "no", text: "The terminal doesn’t answer." })
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
+  })
+
+  // F4 (@cpo/term, repairs-1225-3): wezterm's and warp's runs stored the flag ON and the key wrong, so the card must
+  // name the delivery, not negate a flag its own run proved. The control is a run whose flags lack the bit.
+  it("#45920 F4: a kitty-keyboard card names the key's delivery when the flag is on", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal answers that flag 8 is off.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal answers that flag 8 is off." },
+      expected: { words: "The terminal answers that flag 8 is on (reports every key as a code)" },
+      received: { code: "a", words: "The terminal answers that flag 8 is off" },
+    }
+    const allKeys = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-all-keys",
+      JSON.stringify({ flags: 9, key: "a", control: "a", report: "a" }),
+    )
+    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "a arrives as its own code" })
+    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "a arrives as plain a" }))
+    expect(allKeys.verdict).toEqual({ tone: "no", text: "a arrives as plain a." })
+    const text = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-text",
+      JSON.stringify({ flags: 25, key: "a", control: "a", report: "a" }),
+    )
+    expect(text.received?.words).toBe("a arrives without its text")
+    expect(text.expected).toBe(fail.expected)
+    const events = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-events",
+      JSON.stringify({ flags: 3, key: "ctrl+i", control: "a", report: "\u001b[105;5u" }),
+    )
+    expect(events.received?.words).toBe("The key press arrives, its release doesn’t")
+    expect(events.expected).toBe(fail.expected)
+    expect(
+      kittyKeyReportNamesItsDelivery(
+        fail,
+        "extensions.kitty-keyboard.report-all-keys",
+        JSON.stringify({ flags: 1, key: "a", control: "a", report: "a" }),
+      ),
+    ).toBe(fail)
+    expect(kittyKeyReportNamesItsDelivery(fail, "extensions.kitty-keyboard.report-all-keys", "not json")).toBe(fail)
+  })
+
+  // F3 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` sent the image and stored no reply in the window, so "answers
+  // with an error" named a reply the run never saw. A run that stored a reply keeps its own sentence.
+  it("#45920 F3: an image query that got no reply says so, and a stored reply keeps its sentence", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal answers with an error.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal answers with an error." },
+      received: { code: "ESC _ G i=31;OK ESC \\", words: "The terminal answers with an error" },
+    }
+    const silent = "DA1 answered at +0ms; no reply through the 250 ms window"
+    const lib = imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", silent, "lib")
+    expect(lib.received?.words).toBe("The library doesn’t answer")
+    expect(lib.verdict).toEqual({ tone: "no", text: "The library doesn’t answer." })
+    expect(lib.closing).toBe("The library doesn’t answer.")
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", silent, "app").received?.words).toBe(
+      "The terminal doesn’t answer",
+    )
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics", silent, "mux").received?.words).toBe(
+      "The multiplexer doesn’t answer",
+    )
+    const answered = "DA1 answered at +0ms; reply ESC _ G i=31;OK ESC \\ at +42ms"
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", answered, "lib")).toBe(fail)
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", undefined, "lib")).toBe(fail)
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-keyboard.report-all-keys", silent, "lib")).toBe(fail)
+    const pass = { ...fail, verdict: { tone: "yes" as const, text: "ok" } }
+    expect(imageQueryNamesNoReply(pass, "extensions.kitty-graphics.transmit", silent, "lib")).toBe(pass)
   })
 
   // E12 (@cpo/term, repairs-1225-3): vterm-js answered the capability question, and the list it stored is empty, so
