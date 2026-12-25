@@ -271,7 +271,8 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
 
   it("names the withdrawn answers a deletion would publish again, instead of asking for it (#48382)", () => {
     const old = hashes(byId(OLD_RUNS[1]!).suiteId, "")!
-    const refusal = /do not just delete the row: that publishes 1 withdrawn answer\(s\) again: 0\.46\.0 \(run (\w+)\)$/
+    const refusal =
+      /do not just delete the row: that publishes 1 withdrawn answer\(s\) "unsupported" again: 0\.46\.0 \(run (\w+)\)$/
     expect(() => grades(placed, [row()], () => old)).toThrow(refusal)
     expect(() => grades([byId(NEW_RUN)], [{ ...row(), witnesses: [] }], () => old)).toThrow(/so delete the row$/)
   })
