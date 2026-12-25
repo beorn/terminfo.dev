@@ -22,7 +22,7 @@ import {
   type JoinedApp,
 } from "./app-cells.ts"
 import type { FeatureResult, RollupCounts } from "./release-scope.ts"
-import { noResultClass, type NoResultClass } from "./result-categories.ts"
+import { noResultClass, noResultDetailEligible, type NoResultClass } from "./result-categories.ts"
 import { publicReopenedReason } from "./reopened-cells.ts"
 import {
   publicDerivedReason,
@@ -247,10 +247,11 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
    */
   noResult?: Readonly<Record<string, NoResultClass>>
   /**
-   * The stored reason behind an undecided cell and the day its run measured it, by feature id (#45920 A2, @cpo/term
-   * 25 Dec). Only the `unclear` class carries it: "Tested, but the result was unclear." leaves a reader with nothing
-   * to act on, so that card names both. The other classes keep their internal reasons unpublished (@cto 760e9219),
-   * and "one class, never the stored reason" above still holds for them.
+   * The stored reason behind an undecided cell and the day its run measured it, by feature id (#45920 A2, D13,
+   * @cpo/term 25 Dec). The `unclear` class always carries it, and so does a cell whose reason is the stored
+   * "Recognized; effect not tested" row, whose card names the day and the terminal's own answer; both cards show a
+   * sentence from the table and never the stored text. Every other class keeps its reason unpublished (@cto
+   * 760e9219), and "one class, never the stored reason" above still holds for them.
    */
   noResultDetail?: Readonly<Record<string, { readonly reason: string; readonly at: string }>>
   featureResults: Record<
@@ -646,7 +647,7 @@ export function publicResults(
           if (isPublishedStatus(status) || status === APP_ONLY) return []
           if (cell.reopened ?? cell.priorDecision?.reopened) return []
           const reason = (cell.result.reason ?? "").trim()
-          if (noResultClass(status, reason) !== "unclear") return []
+          if (!noResultDetailEligible(noResultClass(status, reason), reason)) return []
           return [[id, { reason, at: cell.run.measuredAt }] as const]
         }),
       )

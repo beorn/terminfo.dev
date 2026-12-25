@@ -184,6 +184,18 @@ export function noResultSentenceGroup(reason: string): NoResultSentenceGroup | u
   return NO_RESULT_SENTENCE_TABLE.find((group) => new RegExp(group.pattern).test(text))
 }
 
+/**
+ * Reasons whose card may name the day outside the unclear class too (#45920 D13, @cpo/term 25 Dec): a stored
+ * "Recognized; effect not tested" row records that the terminal answered the question and only our own test did not
+ * check the effect, which a reader should be told; the card shows the day and the table's sentence, never the text.
+ */
+const NAMES_THE_DAY_OUTSIDE_UNCLEAR = /^Recognized; effect not tested/
+
+/** Whether a blank cell's own reason and day may be published for its class (#45920 A2, D13). */
+export function noResultDetailEligible(classId: NoResultClass, reason: string): boolean {
+  return classId === "unclear" || NAMES_THE_DAY_OUTSIDE_UNCLEAR.test(reason.trim())
+}
+
 /** The one plain sentence a card shows for a stored reason's group, or nothing when no group fits (#45920 A2). */
 export function noResultPlainSentence(reason: string): string | undefined {
   return noResultSentenceGroup(reason)?.text
@@ -204,12 +216,14 @@ export function blankResultSentence(
   const withdrawn = version.reopened?.[featureId]
   if (withdrawn) return `${withdrawn}.`
   const classId = version.noResult?.[featureId] ?? "not-run"
-  const detail = classId === "unclear" ? version.noResultDetail?.[featureId] : undefined
+  const detail = version.noResultDetail?.[featureId]
   if (detail === undefined) return noResultSentence(classId)
   const at = new Date(detail.at)
   const day = Number.isNaN(at.getTime()) ? undefined : cardDay.format(at)
   const plain = noResultPlainSentence(detail.reason)
   if (plain === undefined) {
+    // The dated fallback is the unclear class's own words; every other class keeps its class sentence (#45920 D13).
+    if (classId !== "unclear") return noResultSentence(classId)
     return day === undefined ? noResultSentence(classId) : `Tested on ${day}, but the result was unclear.`
   }
   return day === undefined ? `Tested. ${plain}` : `Tested on ${day}. ${plain}`
@@ -226,7 +240,7 @@ export function blankResultPlainSentence(
 ): string | undefined {
   if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
   const classId = version.noResult?.[featureId] ?? "not-run"
-  const detail = classId === "unclear" ? version.noResultDetail?.[featureId] : undefined
+  const detail = version.noResultDetail?.[featureId]
   if (detail === undefined) return noResultSentence(classId)
   return noResultPlainSentence(detail.reason) ?? noResultSentence(classId)
 }

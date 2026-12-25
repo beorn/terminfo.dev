@@ -2,7 +2,8 @@
  * The plain sentences a blank card may show, one per group of stored reasons (@cpo/term, 25 Dec 2026).
  *
  * Copied verbatim, in this order, from @cpo/term's `45920/reasons/table.json`
- * (sha256 1c1f622182df18625b083b6ea63a5cfa78043a6248adaa7dd4dc5b0e85bd00d8). Their `cover.ts`,
+ * (sha256 1c1f622182df18625b083b6ea63a5cfa78043a6248adaa7dd4dc5b0e85bd00d8, plus @cpo/term's
+ * "Recognized; effect not tested" row of 16:06Z, which their table carries from the next revision). Their `cover.ts`,
  * beside it, reads the same table over the stored reasons. The first group whose pattern matches wins; a reason
  * that fits no group keeps the dated class sentence, and a stored reason itself is never printed
  * (@cto 760e9219). A sentence that is untrue for one of its reasons means the reason comes out, not that the
@@ -18,6 +19,11 @@ export interface NoResultSentenceGroup {
 }
 
 export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
+  {
+    id: "recognized-not-tested",
+    pattern: "Recognized; effect not tested",
+    text: "The terminal says it knows this, but we haven't tested what it does yet.",
+  },
   {
     id: "win-held-back",
     pattern: "host may have swallowed the query",

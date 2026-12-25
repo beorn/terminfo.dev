@@ -11,7 +11,12 @@
 import { describe, expect, it } from "vitest"
 import type { PublicContextSummary } from "../docs/data/public-results.ts"
 import { NO_RESULT_SENTENCE_TABLE } from "../docs/data/no-result-sentences.data.ts"
-import { blankResultSentence, noResultPlainSentence } from "../docs/data/result-categories.ts"
+import {
+  blankResultSentence,
+  noResultClass,
+  noResultDetailEligible,
+  noResultPlainSentence,
+} from "../docs/data/result-categories.ts"
 
 const AT = "2026-12-23T19:00:00.000Z"
 const FID = "extensions.osc1-icon"
@@ -84,9 +89,36 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     )
   })
 
+  // #45920 D13 (@cpo/term 25 Dec): a stored "Recognized; effect not tested" row says the terminal answered the
+  // question and only our own test did not check the effect, so that card names the day and that sentence — and it is
+  // the one reason outside the unclear class whose card may name a day at all.
+  it("names the day and the terminal's own answer on a stored recognized row", () => {
+    const recognized =
+      "Recognized; effect not tested: DECRPM mode 5522 returned reset (Ps 2), and the clipboard effect needs an owned clipboard"
+    const version = {
+      featureResults: {},
+      noResult: { [FID]: "not-allowed" as const },
+      noResultDetail: { [FID]: { reason: recognized, at: AT } },
+    } as unknown as PublicContextSummary
+    expect(noResultClass("probe-todo", recognized)).toBe("not-allowed")
+    expect(noResultDetailEligible("not-allowed", recognized)).toBe(true)
+    expect(blankResultSentence(version, FID)).toBe(
+      "Tested on Dec 23, 2026. The terminal says it knows this, but we haven't tested what it does yet.",
+    )
+    // A grant or a route that is missing keeps the class sentence and publishes no reason.
+    const missing = "Required grant missing: modes.auto-wrap is not admitted"
+    expect(noResultDetailEligible("not-allowed", missing)).toBe(false)
+    expect(
+      blankResultSentence(
+        { ...version, noResultDetail: { [FID]: { reason: missing, at: AT } } } as unknown as PublicContextSummary,
+        FID,
+      ),
+    ).toBe("Not tested: our test isn't set up for this yet.")
+  })
+
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(29)
-    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(29)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(30)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(30)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
       expect(group.text.endsWith("."), group.id).toBe(true)
