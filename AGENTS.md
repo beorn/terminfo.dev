@@ -10,14 +10,14 @@ TypeScript, Bun, VitePress, Termless (headless terminal testing), Vitest.
 
 ## Choose a checkout
 
-For text and code edits, keep the catalogs and skip about 9 GiB of stored results and artifacts. Set `branch` to a new branch name and `tree` to a new worktree path, then run from a checkout with current `origin/main`.
+For text and code edits, keep the catalogs and skip about 11 GB of stored results and artifacts. Set `branch` to a new branch name and `tree` to a new worktree path, then run from a checkout with current `origin/main`.
 
 ```sh
 git worktree add --no-checkout -b "$branch" "$tree" origin/main
 git -C "$tree" sparse-checkout set --no-cone '/*' '!/content/*/' && git -C "$tree" checkout HEAD
 ```
 
-Use the full checkout for `bun run build`, probe collection and tests that read stored results. The sparse tree includes `content/*.json` but omits directories such as `content/probes-apps/`.
+A full checkout takes about 11 GB. Make one only for `bun run build`, probe collection or tests that read stored results, put `full` in its folder name, and run `git sparse-checkout set --no-cone '/*' '!/content/*/'` in it when that work is over. The sparse tree includes `content/*.json` but omits directories such as `content/probes-apps/`.
 
 ## Before working on probes
 
