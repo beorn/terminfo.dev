@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Ref } from "vue"
-import { withBase } from "vitepress"
+import { useData, withBase } from "vitepress"
 import type { FeatureResultStatus } from "@terminfo/probe-defs"
 import type {
   PublicProbeResult,
@@ -433,6 +433,30 @@ const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
 const testedMethod = computed(() => methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType))
+// #45920 B6 (@cpo/term 2026-12-25): a reader who thinks a result is wrong has somewhere to take it with the facts filled in, and a reader who wants to check us can run the same test themselves.
+const WRONG_RESULT_ISSUE = "https://github.com/beorn/terminfo.dev/issues/new"
+const { page } = useData()
+const pageUrl = computed(
+  () => `https://terminfo.dev${withBase(`/${(page.value.relativePath ?? "").replace(/\.md$/u, "")}`)}`,
+)
+const wrongResultHref = computed(() => {
+  const subject = sourceRun.value?.subject
+  const version = subject?.version ? displayVersion(subject.version) : ""
+  const title = `Wrong result: ${props.featureName} on ${props.subjectName}${version ? ` ${version}` : ""}`
+  const body = [
+    `Test id: ${props.featureId}`,
+    `Feature: ${props.featureName}`,
+    `Terminal: ${props.subjectName}`,
+    `Version: ${version || "not recorded"}`,
+    `OS: ${subject?.os ? displayOs(subject.os) : "not recorded"}`,
+    `Result: ${shortLabel.value}`,
+    `Test date: ${testedDate.value ?? "not recorded"}`,
+    `Page: ${pageUrl.value}`,
+    "",
+    "What looked wrong:",
+  ].join("\n")
+  return `${WRONG_RESULT_ISSUE}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`
+})
 /** #45920: the listening check's reply is proof, not a sentence under the step; it reads in Technical details. */
 const listeningStep = computed(() =>
   cardModel.value.steps.find((step) => step.words === "Check that the terminal is listening"),
@@ -1175,7 +1199,7 @@ onBeforeUnmount(() => {
         </template>
       </ol>
 
-      <div v-if="!blank && (testedDate || hasDetails)" class="rc-end">
+      <div class="rc-end">
         <span>
           <template v-if="testedDate">
             <template v-if="testedMethod"
@@ -1188,6 +1212,10 @@ onBeforeUnmount(() => {
         <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
           Technical details {{ detailsOpen ? "⌃" : "⌄" }}
         </button>
+        <span class="rc-end-links">
+          <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
+          <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+        </span>
       </div>
 
       <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>

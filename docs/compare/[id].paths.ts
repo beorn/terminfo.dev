@@ -7,6 +7,7 @@ import { publicResultFor } from "../data/release-scope"
 import { terminalSummary } from "../data/result-summary"
 import type { AppCellStatus } from "../data/app-cells"
 import { displayVersions } from "../.vitepress/theme/display-version"
+import { measuredSourceRuns } from "../data/measured-sources"
 import { comparisonRoute } from "../data/comparison-routes"
 import { appComparisonOmission, defaultAppComparison } from "../data/app-comparison"
 import { loadCurrentResults } from "../data/current-results"
@@ -265,8 +266,13 @@ async function buildComparisons(library: boolean) {
           termBType: b.type,
           termAKind: subjectA.kind,
           termBKind: subjectB.kind,
-          termAVersion: displayVersions(Object.values(a.selected.sources)).join(", "),
-          termBVersion: displayVersions(Object.values(b.selected.sources)).join(", "),
+          // #45920 B1: a header names only the runs that supply a shown result, on this page too.
+          termAVersion: displayVersions(
+            measuredSourceRuns(Object.values(a.selected.sources), Object.values(a.selected.featureResults)),
+          ).join(", "),
+          termBVersion: displayVersions(
+            measuredSourceRuns(Object.values(b.selected.sources), Object.values(b.selected.featureResults)),
+          ).join(", "),
           termAOs: subjectA.os ?? "Not recorded",
           termBOs: subjectB.os ?? "Not recorded",
           termAOsVersion: subjectA.osVersion ?? "Not recorded",

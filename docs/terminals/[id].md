@@ -16,6 +16,7 @@ import { categoryIds, categoryOf } from '../data/result-categories.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
+import { measuredSourceRuns } from '../data/measured-sources.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
 const p = params.value
@@ -25,14 +26,25 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
     name,
     label: data.meta[name]?.label ?? name,
     selected,
+    // #45920 B5 (@cpo/term 2026-12-25): a column with no shown result is not a system this list shows; it is dropped.
+    shown: Object.keys(selected?.featureResults ?? {}).length,
     // #38806: the release bar, folded over the live public catalogue like every other current readout.
     bar: data.releaseBars[name],
     summary: terminalSummary(data.releaseBars[name], data.releaseCatalogIds),
     sources: Object.values(selected.sources),
-    measured: measurementLine(Object.values(selected.sources), selected.subject?.os ?? null),
+    measured: measurementLine(
+      measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
+      selected.subject?.os ?? null,
+    ),
   }
-})
+}).filter((column) => column.shown > 0).sort((a, b) => b.shown - a.shown)
 const multipleSystems = osColumns.length > 1
+// #45920 B5 (@cpo/term 2026-12-25): the page says which systems its rows carry, and how many results each one has.
+const measuredSystems = computed(() =>
+  osColumns.map((column) => `${column.shown} on ${displayOs(column.measured.os)}`).join(', ').replace(/,([^,]*)$/, ' and$1'),
+)
+// #45920 B7 (@cpo/term 2026-12-25): the About text names its author, so the link line repeats it only where the body does not.
+const authorInBody = computed(() => Boolean(p.terminalAuthor) && (p.terminalBody ?? '').includes(p.terminalAuthor))
 
 const categories = p.categories ? JSON.parse(p.categories) : []
 const defaultRun = data.selectedByBackend[p.backendId]?.selected
@@ -104,7 +116,14 @@ function measurementLine(runs, os) {
     when: runs.length ? `measured ${displayMeasuredRange(runs.map(run => run.measuredAt))}` : 'measurement date not recorded',
   }
 }
-const measured = computed(() => measurementLine(sourceRuns.value, selectedRun.value?.subject?.os ?? facts.os(p.backendId)))
+// #45920 B1 (@cpo/term 2026-12-25): the version and date line names only runs that supply a shown result.
+const headerRuns = computed(() =>
+  measuredSourceRuns(
+    sourceRuns.value,
+    selectedRun.value?.featureResults ? Object.values(selectedRun.value.featureResults) : undefined,
+  ),
+)
+const measured = computed(() => measurementLine(headerRuns.value, selectedRun.value?.subject?.os ?? facts.os(p.backendId)))
 function runLabel(run) {
   return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
 }
@@ -187,46 +206,10 @@ const breadcrumbParent = (() => {
 
 <p v-if="typeBadge.note" class="badge-note">{{ typeBadge.note }}</p>
 
-<p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
-
-<div v-if="relatedPages.length" class="see-also">
-  See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
-</div>
-
-<div v-if="comparisons.length" class="see-also">
-  Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
-</div>
-<p v-else><a href="/compare">Compare measured terminals</a></p>
-<p v-if="unavailable.length">We have fewer than {{ MIN_SUMMARY_RESULTS }} results to compare with {{ comparisons.length ? unavailable.join(', ') : 'any other terminal' }} on the same system.</p>
-
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>
   <span>Historical Terminal · {{ p.year }} · {{ p.manufacturer }}</span>
 </div>
-
-<div class="terminal-links">
-  <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
-  <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
-  <span v-if="p.terminalAuthor"> · by {{ p.terminalAuthor }}</span>
-</div>
-
-<details v-if="p.terminalBody && isCurrentApp" class="terminal-about">
-  <summary>About {{ p.terminalName }}</summary>
-  <div class="terminal-body" v-html="p.terminalBody"></div>
-</details>
-<div v-else-if="p.terminalBody" class="terminal-body" v-html="p.terminalBody"></div>
-
-<div v-if="isHistorical && p.significance" class="historical-significance">
-  <strong>Significance:</strong> {{ p.significance }}
-</div>
-
-<div v-if="!isHistorical && !isCurrentApp && p.backendDescription" class="backend-info">
-  <strong>Backend:</strong> {{ p.backendDescription }}
-  <span v-if="p.backendType"> ({{ p.backendType }})</span>
-  <span v-if="selectedRun || p.version"> · {{ sourceVersions || p.version }}</span>
-</div>
-
-<p v-if="p.backendCaveat" class="backend-caveat">&#x26A0; {{ p.backendCaveat }}</p>
 
 <p v-if="p.inheritedFrom" class="inherited-note">
   Feature results inherited from
@@ -238,7 +221,8 @@ const breadcrumbParent = (() => {
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <div v-for="column in osColumns" :key="column.name" class="measurement-system">
+  <p class="systems-line">Results: {{ measuredSystems }}.</p>
+  <div v-for="column in osColumns.slice(0, 1)" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
     <p class="result-share-label">{{ column.summary.text }}</p>
     <p v-if="column.summary.showBar" class="result-detail">{{ unclearResults(column.bar.counts) }}</p>
@@ -249,48 +233,13 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p v-if="stale" class="stale-line">{{ staleText }}</p>
   <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
-  <p class="result-share-label">{{ summary.text }}</p>
-  <p v-if="summary.showBar" class="result-detail">{{ unclearResults(measuredBar.counts) }}</p>
+  <p class="result-share-label">{{ summary.text }}<template v-if="summary.showBar"> · {{ unclearResults(measuredBar.counts) }}</template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
   </div>
 </section>
-
-<details v-if="selectedRun && !multipleSystems" class="run-context">
-  <summary>Technical details</summary>
-
-  <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
-  <p v-for="detail in runtimeDetails" :key="detail">{{ detail }}</p>
-  <div v-if="recordedRuns.length" class="run-picker">
-    <label for="reviewed-run">Composed context or original run</label>
-    <select id="reviewed-run" v-model="runSha">
-      <option v-if="defaultRun" value="">Composed context (default)</option>
-      <option v-for="run in recordedRuns" :key="run.sha256" :value="run.sha256">Original run · {{ runLabel(run) }}</option>
-    </select>
-    <p>Choosing another record updates this page's counts and evidence. Choices include current configurations and older measurements; the matrix uses the default context.</p>
-  </div>
-
-  <ul>
-    <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
-  </ul>
-  <dl>
-    <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
-    <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
-    <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
-  </dl>
-</details>
-
-<details v-if="summary?.showBar && p.analysis && !runSha && !multipleSystems" class="analysis">
-  <summary>Analysis</summary>
-  <p>{{ p.analysisDate }}</p>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</details>
-
-<p v-if="selectedRun">Select a result to see its notes and evidence. Results marked “Images” include screenshots.</p>
 
 <div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
 
@@ -319,6 +268,73 @@ const breadcrumbParent = (() => {
 </table>
 
 </div>
+
+<details v-if="selectedRun" class="run-context">
+  <summary>Technical details</summary>
+
+  <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
+  <p v-if="stale" class="stale-line">{{ staleText }}</p>
+  <p v-for="detail in runtimeDetails" :key="detail">{{ detail }}</p>
+  <div v-if="recordedRuns.length" class="run-picker">
+    <label for="reviewed-run">Composed context or original run</label>
+    <select id="reviewed-run" v-model="runSha">
+      <option v-if="defaultRun" value="">Composed context (default)</option>
+      <option v-for="run in recordedRuns" :key="run.sha256" :value="run.sha256">Original run · {{ runLabel(run) }}</option>
+    </select>
+    <p>Choosing another record updates this page's counts and evidence. Choices include current configurations and older measurements; the matrix uses the default context.</p>
+  </div>
+
+  <ul>
+    <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
+  </ul>
+  <div v-for="column in multipleSystems ? osColumns : []" :key="column.name" class="run-context-system">
+    <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
+    <ul>
+      <li v-for="run in column.sources" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
+    </ul>
+  </div>
+  <dl>
+    <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
+    <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
+    <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
+  </dl>
+</details>
+
+<details v-if="p.terminalBody" class="terminal-about">
+  <summary>About {{ p.terminalName }}</summary>
+
+  <p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
+
+  <div v-html="p.terminalBody" class="terminal-body"></div>
+
+  <div v-if="isHistorical && p.significance" class="historical-significance">
+    <strong>Significance:</strong> {{ p.significance }}
+  </div>
+
+  <div v-if="!isHistorical && !isCurrentApp && p.backendDescription" class="backend-info">
+    <strong>Backend:</strong> {{ p.backendDescription }}
+    <span v-if="p.backendType"> ({{ p.backendType }})</span>
+    <span v-if="selectedRun || p.version"> · {{ p.version }}</span>
+  </div>
+
+  <p v-if="p.backendCaveat" class="backend-caveat">&#x26A0; {{ p.backendCaveat }}</p>
+
+  <div class="terminal-links">
+    <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
+    <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
+    <span v-if="p.terminalAuthor && !authorInBody"> · by {{ p.terminalAuthor }}</span>
+  </div>
+
+  <div v-if="relatedPages.length" class="see-also">
+    See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
+  </div>
+
+  <div v-if="comparisons.length" class="see-also">
+    Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
+  </div>
+  <p v-else><a href="/compare">Compare measured terminals</a></p>
+  <p v-if="unavailable.length">We have fewer than {{ MIN_SUMMARY_RESULTS }} results to compare with {{ comparisons.length ? unavailable.join(', ') : 'any other terminal' }} on the same system.</p>
+</details>
 
 <p class="back-link">
   <a href="/">← Back to matrix</a>
