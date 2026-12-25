@@ -547,6 +547,18 @@ a.result-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.result-row:has(.result-under) {
+  flex-wrap: wrap;
+  row-gap: 1px;
+}
+.result-under {
+  flex: 0 0 auto;
+  width: calc(100% - 1.1em - 8px);
+  margin-inline-start: calc(1.1em + 8px);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vp-c-text-3);
+}
 .result-icon {
   display: inline-flex;
   flex: none;

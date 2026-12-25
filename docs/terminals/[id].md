@@ -15,6 +15,7 @@ import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDa
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
+import { featureLines } from '../.vitepress/theme/feature-lines.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
@@ -57,8 +58,8 @@ const measuredBar = computed(() => {
 const summary = computed(() => measuredBar.value && terminalSummary(measuredBar.value, measuredCatalogIds.value))
 // #45557: a reflow cell's history stands beside its status, in its own sentence; every other cell has none.
 const historyNote = (history) => history ? `History ${reflowHistoryWords(history)}.` : ''
-function featureNote(id) {
-  const result = publicResultFor(selectedRun.value, id)
+function featureNote(id, subject = selectedRun.value) {
+  const result = publicResultFor(subject, id)
   return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ')
 }
 // #37761: the shared bar, popover and result list. A popover or list row names the feature, links to its result and,
@@ -76,16 +77,24 @@ function describeIn(selection) {
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
 function featureRows(features) {
-  return features.map(f => {
-    const category = categoryOf(measuredBar.value, f.id)
+  return featureLines(features, osColumns, (column, f) => publicResultFor(column.selected, f.id)?.status).map(({ feature: f, system, split, anchor }) => {
+    // A page with several systems draws the line of the system that answered it; one system reads exactly as before.
+    const bySystem = multipleSystems && system !== undefined
+    const subject = bySystem ? system.selected : selectedRun.value
+    const category = categoryOf(bySystem ? system.bar : measuredBar.value, f.id)
     return {
-      id: f.id,
-      anchor: featureAnchorId(f.id),
+      id: split && system !== undefined ? f.id + '@' + system.name : f.id,
+      featureId: f.id,
+      anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
+      under: split && system !== undefined ? system.label : undefined,
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,
       tone: category.style,
-      note: featureNote(f.id) || undefined,
+      note: featureNote(f.id, subject) || undefined,
+      subject,
+      subjectName: bySystem ? system.label : selectedRun.value?.terminalName ?? p.backendName,
+      cell: publicResultFor(subject, f.id),
     }
   })
 }
@@ -296,27 +305,12 @@ const breadcrumbParent = (() => {
 
 <h2 :id="cat.name">{{ cat.label }}</h2>
 
-<ResultList v-if="!multipleSystems" :items="featureRows(cat.features)" technical-notes>
+<ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
-    <ResultEvidenceCell :feature-id="item.id" :probe-guidance="data.featureDescriptions[item.id]?.probe" :feature-name="item.name" :subject-name="selectedRun.terminalName ?? p.backendName"
-      :version="selectedRun" :cell="publicResultFor(selectedRun, item.id)" display="label" />
+    <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
+      :version="item.subject" :cell="item.cell" display="label" />
   </template>
 </ResultList>
-<table v-else class="feature-table">
-  <thead>
-    <tr>
-      <th>Feature</th>
-      <th v-for="column in osColumns" :key="column.name">{{ column.label }}</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr v-for="f in cat.features" :key="f.id" :id="featureAnchorId(f.id)">
-      <td :data-tooltip="featureTooltip(f)"><a :href="'/' + f.category + '/' + f.slug">{{ f.name }}</a></td>
-      <td v-for="column in osColumns" :key="column.name" class="result-cell"><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
-        :version="column.selected" :cell="publicResultFor(column.selected, f.id)" display="text" /></td>
-    </tr>
-  </tbody>
-</table>
 
 </div>
 
@@ -505,52 +499,6 @@ const breadcrumbParent = (() => {
 
 .category-section {
   margin-top: 2em;
-}
-
-.feature-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9em;
-  margin: 1em 0;
-}
-
-.feature-table th,
-.feature-table td {
-  padding: 8px 12px;
-  border: 1px solid var(--vp-c-divider);
-  text-align: left;
-}
-
-.feature-table th {
-  background: var(--vp-c-bg-soft);
-  font-weight: 600;
-}
-
-.feature-table a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.feature-table a:hover {
-  color: var(--vp-c-brand-1);
-  text-decoration: underline;
-}
-
-.result-cell {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-
-@media (max-width: 640px) {
-  .backend-page .feature-table td:first-child {
-    overflow-wrap: anywhere;
-  }
-
-  .backend-page .feature-table th:last-child,
-  .backend-page .feature-table .note-cell {
-    display: none;
-  }
 }
 
 /* cell-yes, cell-partial, cell-no, cell-unknown: use shared result-cells.css */
