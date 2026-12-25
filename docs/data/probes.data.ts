@@ -28,6 +28,7 @@ import { siteProbesPath } from "../../scripts/site-out.ts"
 import { publicFeatures } from "./public-features.ts"
 import { loadRunObservers, type RunObservers } from "./run-observers.ts"
 import { displayVersions } from "../.vitepress/theme/display-version.ts"
+import { measuredSourceRuns } from "./measured-sources.ts"
 import { contextLabel } from "../.vitepress/theme/context-label.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
@@ -387,8 +388,20 @@ export async function loadFullProbes(
       shortLabel: original.label ?? id,
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
-    if (kind === "mux" && id === "tmux" && selected.subject.config === "tmux: focus-events on") {
-      contextMeta.variant = "focus-events on; default off"
+    // #45920 B4 (@cpo/term 2026-12-25): every setting a shown tmux result was measured under stands in the header,
+    // so "set-titles on" is said beside "focus-events on" when a result the page shows was measured with it on.
+    if (kind === "mux" && id === "tmux" && selected.subject.config?.startsWith("tmux: focus-events on")) {
+      const shown = new Set(Object.values(selected.featureResults).map((cell) => cell.origin?.runId))
+      const settings = [
+        ...new Set(
+          Object.values(selected.sources)
+            .filter((source) => shown.has(source.runId))
+            .flatMap((source) => (source.subject.config ?? "").replace(/^tmux:\s*/u, "").split(";"))
+            .map((setting) => setting.trim())
+            .filter((setting) => /^(?:focus-events|set-titles) on$/u.test(setting)),
+        ),
+      ]
+      contextMeta.variant = `${settings.length > 0 ? settings.join("; ") : "focus-events on"}; default off`
       contextMeta.label = `${contextMeta.label ?? id} (${contextMeta.variant})`
       contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (${contextMeta.variant})`
     }
@@ -418,7 +431,8 @@ export async function loadFullProbes(
     if (results[key]) throw new Error(`Ambiguous published terminal ${key}: multiple selected targets`)
     backends.push({
       name: key,
-      versions: displayVersions(Object.values(selected.sources)),
+      // #45920 B1: a header names only the runs that supply a shown result, never one whose cells were superseded.
+      versions: displayVersions(measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))),
       engine: "",
       type: kind,
       ...(os && { platforms: [os] }),

@@ -23,6 +23,7 @@ import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/th
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
+import { measuredSourceRuns } from '../data/measured-sources.ts'
 import { appOfLibrary, linkAppWords } from '../.vitepress/theme/app-links.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
@@ -37,10 +38,22 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
     bar: data.releaseBars[name],
     summary: terminalSummary(data.releaseBars[name], data.releaseCatalogIds),
     sources: Object.values(selected.sources),
-    measured: measurementLine(Object.values(selected.sources), selected.subject?.os ?? null),
+    // #45920 B1 (@cpo/term 2026-12-25): the header names the runs that supply a shown result, never one whose cells
+    // were superseded; iTerm2 said "3.7.9, 3.7.10 · Nov 24 – Dec 24" over 216 results that are all 3.7.10, Dec 23 – 24.
+    measured: measurementLine(
+      measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
+      selected.subject?.os ?? null,
+    ),
   }
 })
 const multipleSystems = osColumns.length > 1
+// #45920 B5 (@cpo/term 2026-12-25): a page over several systems says which systems the list carries and how many results
+// each one has. "263 on Linux and 2 on macOS" — the numbers the columns' own count lines stand on.
+const measuredSystems = computed(() =>
+  osColumns.map((column) => `${column.summary.tested} on ${displayOs(column.measured.os)}`).join(', ').replace(/,([^,]*)$/, ' and$1'),
+)
+// #45920 B7 (@cpo/term 2026-12-25): the About text names its author, so the link line repeats it only where the body does not.
+const authorInBody = computed(() => Boolean(p.terminalAuthor) && (p.terminalBody ?? '').includes(p.terminalAuthor))
 // @cpo/term 24 Dec (point 9): a configuration the run was given ("focus-events on; default off") is said once, in the
 // header beside the version and the date. The title, the breadcrumb and every card name the terminal itself.
 const pageName = p.pageName ?? p.terminalName
@@ -253,7 +266,11 @@ function measurementLine(runs, os) {
     when: runs.length ? `measured ${displayMeasuredRange(runs.map(run => run.measuredAt))}` : 'measurement date not recorded',
   }
 }
-const measured = computed(() => measurementLine(sourceRuns.value, selectedRun.value?.subject?.os ?? facts.os(p.backendId)))
+// #45920 B1: the same rule for the page's own header, so a chosen run's date range counts only runs a row shows.
+const measured = computed(() => measurementLine(
+  measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})),
+  selectedRun.value?.subject?.os ?? facts.os(p.backendId),
+))
 function runLabel(run) {
   return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
 }
@@ -269,10 +286,16 @@ function featureTooltip(f) {
 // the app's results. Only the two apps with a page of their own are named; every other page is left as it was.
 const libraryApp = appOfLibrary(p.id)
 const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
-const analysisHtml = computed(() => linkAppWords(p.analysis ?? '', p.id))
 
 const isHistorical = p.historical === 'true'
 const isCurrentApp = !isHistorical && (p.terminalType === 'term' || p.terminalType === 'term+lib')
+// #45920 B3/B4 (@cpo/term 2026-12-25): the page top carries the title, the badge and the Feature support card; the
+// description, the links, the see-also line and the About text stand in one fold under the rows, on every page kind.
+const hasAbout = computed(() => Boolean(
+  p.terminalBody || p.terminalDescription || p.terminalUrl || p.terminalRepo
+  || relatedPages.length || comparisons.length
+  || (!isHistorical && !isCurrentApp && p.backendDescription),
+))
 
 const typeBadge = (() => {
   const t = p.terminalType
@@ -343,42 +366,13 @@ const breadcrumbParent = (() => {
 
 <p v-if="typeBadge.note" class="badge-note">{{ typeBadge.note }}</p>
 
-<p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
-
-<div v-if="relatedPages.length" class="see-also">
-  See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
-</div>
-
-<div v-if="comparisons.length" class="see-also">
-  Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
-</div>
-<p v-else><a href="/compare">Compare measured terminals</a></p>
-
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>
   <span>Historical Terminal · {{ p.year }} · {{ p.manufacturer }}</span>
 </div>
 
-<div class="terminal-links">
-  <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
-  <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
-  <span v-if="p.terminalAuthor"> · by {{ p.terminalAuthor }}</span>
-</div>
-
-<details v-if="p.terminalBody && isCurrentApp" class="terminal-about">
-  <summary>About {{ p.terminalName }}</summary>
-  <div class="terminal-body" v-html="bodyHtml"></div>
-</details>
-<div v-else-if="p.terminalBody" class="terminal-body" v-html="bodyHtml"></div>
-
 <div v-if="isHistorical && p.significance" class="historical-significance">
   <strong>Significance:</strong> {{ p.significance }}
-</div>
-
-<div v-if="!isHistorical && !isCurrentApp && p.backendDescription && p.backendDescription !== p.terminalDescription" class="backend-info">
-  <strong>Backend:</strong> {{ p.backendDescription }}
-  <span v-if="p.backendType"> ({{ p.backendType }})</span>
-  <span v-if="selectedRun || p.version"> · {{ sourceVersions || p.version }}</span>
 </div>
 
 <p v-if="p.backendCaveat" class="backend-caveat">&#x26A0; {{ p.backendCaveat }}</p>
@@ -393,6 +387,7 @@ const breadcrumbParent = (() => {
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
+  <p class="systems-line">Results: {{ measuredSystems }}.</p>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
     <p class="result-share-label">{{ column.summary.text }}</p>
@@ -403,7 +398,7 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
+  <p class="selected-run">{{ pageName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
   <p class="result-share-label">{{ summary.text }}</p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
@@ -411,7 +406,7 @@ const breadcrumbParent = (() => {
   </div>
 </section>
 
-<details v-if="selectedRun && !multipleSystems" class="run-context">
+<details v-if="selectedRun" class="run-context">
   <summary>Technical details</summary>
 
   <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
@@ -428,21 +423,18 @@ const breadcrumbParent = (() => {
   <ul>
     <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
   </ul>
+  <div v-for="column in multipleSystems ? osColumns : []" :key="'runs-' + column.name" class="run-context-system">
+    <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
+    <ul>
+      <li v-for="run in column.sources" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
+    </ul>
+  </div>
   <dl>
     <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
     <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
     <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
   </dl>
 </details>
-
-<details v-if="summary?.showBar && p.analysis && !runSha && !multipleSystems" class="analysis">
-  <summary>Analysis</summary>
-  <p>{{ p.analysisDate }}</p>
-  <div class="analysis-body" v-html="analysisHtml"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</details>
-
-<p v-if="selectedRun">Select Supported or Unsupported to see how it was tested.</p>
 
 <div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
 
@@ -471,6 +463,35 @@ const breadcrumbParent = (() => {
 </ResultList>
 
 </div>
+
+<details v-if="hasAbout" class="terminal-about">
+  <summary>About {{ pageName }}</summary>
+
+  <p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
+
+  <div v-if="p.terminalBody" class="terminal-body" v-html="bodyHtml"></div>
+
+  <div v-if="!isHistorical && !isCurrentApp && p.backendDescription && p.backendDescription !== p.terminalDescription" class="backend-info">
+    <strong>Backend:</strong> {{ p.backendDescription }}
+    <span v-if="p.backendType"> ({{ p.backendType }})</span>
+    <span v-if="selectedRun || p.version"> · {{ p.version }}</span>
+  </div>
+
+  <div class="terminal-links">
+    <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
+    <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
+    <span v-if="p.terminalAuthor && !authorInBody"> · by {{ p.terminalAuthor }}</span>
+  </div>
+
+  <div v-if="relatedPages.length" class="see-also">
+    See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
+  </div>
+
+  <div v-if="comparisons.length" class="see-also">
+    Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
+  </div>
+  <p v-else class="see-also"><a href="/compare">Compare measured terminals</a></p>
+</details>
 
 <p class="back-link">
   <a href="/">← Back to matrix</a>
@@ -616,7 +637,7 @@ const breadcrumbParent = (() => {
 /* #45920 (@cpo/term 2026-12-25): a page that measured two versions says both, and the line may wrap between them; the
    page never scrolls sideways for it. The mono span is nowrap everywhere else, so this is the one place it may break. */
 .selected-run .term-version { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
-.terminal-about summary, .analysis summary { cursor: pointer; font-weight: 600; }
+.terminal-about summary { cursor: pointer; font-weight: 600; }
 
 .score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }

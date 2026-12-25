@@ -1429,6 +1429,26 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.rc-card--inline .rc-end-links {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 12px;
+  margin-left: auto;
+}
+.rc-card--inline .rc-end-links .rc-dl {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+}
+.rc-card--inline .rc-end-links .rc-dl:hover,
+.rc-card--inline .rc-end-links .rc-dl:focus-visible {
+  color: var(--vp-c-text-1);
+}
 .rc-card--inline .rc-details-body {
   margin-top: 8px;
 }
