@@ -376,14 +376,24 @@ const card = computed(() => ({ expected: cardModel.value.expected, actual: cardM
 const withoutCode = (text: string) =>
   text.replace(/\s*\([^()]*\)$/, "").replace(/^[A-Z0-9][A-Z0-9 ]*\s—\s(\S)/, (_, first: string) => first.toUpperCase())
 const cardTitle = computed(() => withoutCode(props.featureName))
+/**
+ * E8 (@cpo/term, repairs-1225-3, 25 Dec): a library that stores styled cells records each one as an object with its
+ * own `char`, so printing only plain strings drew DECCARA's three rows as blank spaces. A cell's character is shown,
+ * and a test whose copy lands in row 5 lists the six rows it measured instead of the first three.
+ */
+function stateCellChar(cell: unknown): string {
+  if (typeof cell === "string") return cell === "" ? " " : cell
+  const char = (cell as { char?: unknown } | null)?.char
+  return typeof char === "string" && char !== "" ? char : " "
+}
+const STATE_ROWS_BY_TEST: Readonly<Record<string, number>> = { "editing.deccra": 6 }
 const stateText = computed(() => {
   const after = (cellTrace.value?.cell.parserState as { after?: unknown } | undefined)?.after
   if (!Array.isArray(after) || after.length === 0) return undefined
+  const rows = STATE_ROWS_BY_TEST[props.featureId] ?? 3
   return after
-    .slice(0, 3)
-    .map((row) =>
-      Array.isArray(row) ? row.map((cell) => (typeof cell === "string" && cell !== "" ? cell : " ")).join("") : "",
-    )
+    .slice(0, rows)
+    .map((row) => (Array.isArray(row) ? row.map(stateCellChar).join("") : ""))
     .join("\n")
 })
 const actualHasStrip = computed(() =>

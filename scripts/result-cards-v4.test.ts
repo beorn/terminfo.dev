@@ -25,6 +25,9 @@ import {
   reverseWrapNamesItsFailure,
   cursorRestoreNamesItsFailure,
   marginPrintCarriesTheMark,
+  reverseWrapNamesItsWidth,
+  modeQuestionSaysWhatItNeeded,
+  imageQueryExpectedHasNoReplyCode,
   variationSelectorNamesItsFailure,
   muxForwardingNamesItsFailure,
   muxTokenPassedOnNamesItsFailure,
@@ -1508,9 +1511,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/warp-v0.2026.10.14.08.27.stable_01-macos-e7aee4ffac1c955b40efd2dd84b34f25.json",
       "cursor.reverse-wrap",
     ).card
+    // E5 (@cpo/term, repairs-1225-3): the Expected is the width this run wrote to, not Kitty's example.
     expect(wrap.expected).toEqual({
-      code: "ESC [ 1;61 R",
-      codeNote: "For example, from Kitty",
+      code: "ESC [ 1;123 R",
       words: "The cursor is at the end of the row above",
     })
   })
@@ -1604,7 +1607,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The sentence names the place, so rule 19's gray line goes rather than say it twice.
     const noted = {
       ...fail,
-      received: { words: "The terminal doesn’t answer", code: "ESC [ 15;20 R", codeNote: "Cursor in row 15, column 20" },
+      received: {
+        words: "The terminal doesn’t answer",
+        code: "ESC [ 15;20 R",
+        codeNote: "Cursor in row 15, column 20",
+      },
     }
     expect(cursorRestoreNamesItsFailure(noted, "modes.altscreen-1048", undefined, replies).received).toEqual({
       code: "ESC [ 15;20 R",
@@ -1662,6 +1669,139 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(marginPrintCarriesTheMark(card, "modes.autowrap")).toBe(card)
     const unmarked = { ...card, steps: steps.map(({ result: _result, ...row }) => row) }
     expect(marginPrintCarriesTheMark(unmarked, "modes.left-right-margin")).toBe(unmarked)
+  })
+
+  // E5 (@cpo/term, repairs-1225-3): a reverse-wrap card whose run stored no width printed Kitty's reply and called it
+  // an example, while the run's own reason names the column it measured. The Expected is that column now.
+  it("#45920 E5: the reverse-wrap Expected is the run's own width, not an example from Kitty", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: {
+        code: "ESC [ 1;61 R",
+        codeNote: "For example, from Kitty",
+        words: "The cursor is at the end of the row above",
+      },
+      received: { code: "ESC [ 2;1 R", words: "The cursor isn’t at the end of the row above" },
+    }
+    // The probe writes "A".repeat(cols) + "B": 81 printable characters is an 80-column run.
+    const events = [
+      { kind: "write", sequence: "\u001b[?45h" },
+      { kind: "write", sequence: "\u001b[H" },
+      { kind: "write", sequence: "A".repeat(80) + "B" },
+      { kind: "query", sequence: "\u001b[6n", match: ["\u001b[2;2R", "2", "2"] },
+    ]
+    const own = reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", { events } as never)
+    expect(own.expected).toEqual({ code: "ESC [ 1;80 R", words: "The cursor is at the end of the row above" })
+    // A 133-column run names its own last column, not the 61 of the example.
+    const wide = reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", {
+      events: [{ kind: "write", sequence: "A".repeat(133) + "B" }],
+    } as never)
+    expect(wide.expected?.code).toBe("ESC [ 1;133 R")
+    // The held-control card already names the row it must stay in, so the write never replaces that sentence.
+    const held = {
+      ...fail,
+      expected: { code: "ESC [ 2;1 R", words: "With reverse wrap off, the cursor stays at the start of the row" },
+    }
+    expect(reverseWrapNamesItsWidth(held, "cursor.reverse-wrap", { events } as never)).toBe(held)
+    // No events, a short write, and another feature are all left alone.
+    expect(reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", undefined)).toBe(fail)
+    expect(
+      reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", { events: [{ kind: "write", sequence: "AB" }] } as never),
+    ).toBe(fail)
+    expect(reverseWrapNamesItsWidth(fail, "text.wrap", { events } as never)).toBe(fail)
+  })
+
+  // E6 (@cpo/term, repairs-1225-3): a mode question answered "permanently reset" (or "unknown mode") says the
+  // terminal cannot turn it on, and the card printed the passing reply beside an Expected that claimed it "is on".
+  it("#45920 E6: a mode the terminal says it cannot turn on gets an Expected that says so, and no code line", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "X10 mouse reporting (mode 9) is always off.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "X10 mouse reporting (mode 9) is always off." },
+      expected: { code: "ESC [ ?9;1 $ y", words: "X10 mouse reporting (mode 9) is on" },
+      received: {
+        code: "ESC [ ?9;4 $ y",
+        codeNote: "4 = always off",
+        words: "X10 mouse reporting (mode 9) is always off",
+        modeValue: "4",
+      },
+    }
+    const read = modeQuestionSaysWhatItNeeded(fail, "input.x10-mouse")
+    expect(read.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    // The Actual keeps its own reply and its meaning.
+    expect(read.received).toEqual(fail.received)
+    // An unknown mode answers the same way, and so does the pixel mouse, whose sentence named pixels the run never read.
+    const unknown = {
+      ...fail,
+      expected: { code: "ESC [ ?2031;1 $ y", words: "The terminal knows color scheme reporting (mode 2031)" },
+      received: {
+        code: "ESC [ ?2031;0 $ y",
+        codeNote: "0 = unknown mode",
+        words: "The terminal doesn’t know it",
+        modeValue: "0",
+      },
+    }
+    expect(modeQuestionSaysWhatItNeeded(unknown, "modes.color-scheme-reporting").expected).toEqual({
+      words: "The mode can be turned on",
+      codeNote: "Any of 1 to 3 passes",
+    })
+    // A card whose run stored no mode value, a passing card, and another feature keep the rows they have.
+    const noValue = { ...fail, received: { words: "No reply" } }
+    expect(modeQuestionSaysWhatItNeeded(noValue, "input.x10-mouse")).toBe(noValue)
+    const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
+    expect(modeQuestionSaysWhatItNeeded(pass, "input.x10-mouse")).toBe(pass)
+    expect(modeQuestionSaysWhatItNeeded(fail, "modes.autowrap")).toBe(fail)
+  })
+
+  // E4 (@cpo/term, repairs-1225-3): the transmit card showed the reply to an image the run never sent (i=1;OK) beside a
+  // question that asked whether the terminal takes images (i=31). The Expected keeps its sentence and loses that code.
+  it("#45920 E4: the kitty image query's Expected loses the reply to an image the run never sent", () => {
+    const fail = {
+      measured: true,
+      steps: [
+        {
+          num: 1,
+          code: "ESC _G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \\",
+          words: "Ask whether the terminal takes images",
+          underTest: true,
+          result: "fail" as const,
+        },
+        { num: 2, code: "ESC [ c", words: "Check that the terminal is listening" },
+      ],
+      readouts: [],
+      closing: "The terminal doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal doesn’t answer." },
+      expected: { code: "ESC _Gi=1;OK ESC \\", words: "The terminal answers that the image arrived" },
+      received: { codeMuted: "nothing" as const, words: "No reply" },
+    }
+    const read = imageQueryExpectedHasNoReplyCode(fail, "extensions.kitty-graphics.transmit")
+    expect(read.expected).toEqual({
+      words: "The terminal answers that the image arrived",
+      code: "ESC _Gi=31;OK ESC \\",
+    })
+    // A run that sent the image itself keeps the Expected that names its reply, and another feature is left alone.
+    const sent = {
+      ...fail,
+      steps: [
+        {
+          num: 1,
+          code: "ESC _G i=1,s=1,v=1,a=t,f=24;AAAA ESC \\",
+          words: "Send a small test image",
+          result: "fail" as const,
+        },
+      ],
+    }
+    expect(imageQueryExpectedHasNoReplyCode(sent, "extensions.kitty-graphics.transmit")).toBe(sent)
+    expect(imageQueryExpectedHasNoReplyCode(fail, "extensions.kitty-graphics.display")).toBe(fail)
   })
 
   // D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 card said "the emoji is three columns wide", which
@@ -2806,7 +2946,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "modes.color-scheme-reporting",
         "lib",
       ).card
-      expect(mode.expected?.words).toBe("The library knows color scheme reporting (mode 2031)")
+      // E6 (@cpo/term, repairs-1225-3): a mode question answered "cannot be turned on" gets an Expected that says
+      // what the check needed, so both sides still differ.
+      expect(mode.expected?.words).toBe("The mode can be turned on")
       expect(mode.received?.words).not.toBe(mode.expected?.words)
       const cell = cardFor(
         "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
@@ -2860,13 +3002,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",
       ).card
-      expect(unknownMode.expected?.words).toBe("The terminal knows the clipboard protocol from OSC 5522 (mode 5522)")
+      expect(unknownMode.expected?.words).toBe("The mode can be turned on")
       expect(unknownMode.topLine).toBe("The terminal doesn’t know the clipboard protocol from OSC 5522 (mode 5522)")
       const offMode = cardFor(
         "probes-apps/iterm2-3.7.9-macos-ba314701f23289dcd29363ebb71e5566.json",
         "modes.decsclm",
       ).card
-      expect(offMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
+      expect(offMode.expected?.words).toBe("The mode can be turned on")
       expect(offMode.topLine).toBe("Smooth scrolling (mode 4) is always off")
       const resetMode = cardFor(
         "probes-apps/ghostty-1.4.0-macos-de40b0b092a32f1f3e50207589d6f26a.json",
@@ -2905,7 +3047,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
           assertions: [{ kind: "negative", expected: "DECRPM mode 9 can be set" }],
         } as never,
       })
-      expect(modeNine.expected?.words).toBe("X10 mouse reporting (mode 9) is on")
+      // E6 (@cpo/term, repairs-1225-3): the Expected says what the question needed and names no single passing reply.
+      expect(modeNine.expected?.words).toBe("The mode can be turned on")
+      expect(modeNine.expected?.code).toBeUndefined()
+      expect(modeNine.expected?.codeNote).toBe("Any of 1 to 3 passes")
       expect(modeNine.topLine).toBe("X10 mouse reporting (mode 9) is always off")
       expect(modeNine.steps.map((step) => step.words)).toEqual([
         "Ask: do you know mode 9?",

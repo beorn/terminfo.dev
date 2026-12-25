@@ -6700,6 +6700,81 @@ function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
   return replied ? { ...card, closing: `${card.closing.replace(/\.+$/, "")}. ${OSC99_OTHER_FORM_SENTENCE}` } : card
 }
 
+/**
+ * E5 (@cpo/term, repairs-1225-3, 25 Dec): a reverse-wrap card whose run stored no width printed Kitty's reply,
+ * "ESC [ 1;61 R", as the Expected and called it an example. The probe writes "A".repeat(cols) + "B" to park the cursor
+ * on row 2, so the run's own write names its width, and the Expected is that run's last column, with no example note.
+ */
+export function reverseWrapNamesItsWidth(
+  model: CardModel,
+  featureId: string | undefined,
+  exchange: ExchangeInput | undefined,
+): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || !model.expected) return model
+  const example = model.expected.code === "ESC [ 1;61 R" || model.expected.codeNote?.startsWith("For example") === true
+  if (!example) return model
+  const wrote = (exchange?.events ?? [])
+    .map((event) => (event.kind === "write" && typeof event.sequence === "string" ? event.sequence : ""))
+    .filter((sequence) => /^[\x20-\x7e]+$/.test(sequence))
+    .map((sequence) => sequence.length - 1)
+  const cols = Math.max(0, ...wrote)
+  if (cols < 2) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  return { ...model, expected: { ...plain, code: "ESC [ 1;" + cols + " R" } }
+}
+
+/**
+ * E6 (@cpo/term, repairs-1225-3, 25 Dec): a mode question answered "permanently reset" (Ps 4) or "unknown mode"
+ * (Ps 0) says the terminal cannot turn that mode on, and the card still printed the passing reply beside an Expected
+ * that claimed the mode "is on" — for the pixel mouse, a sentence about pixels this run never measured. Any answer
+ * from 1 to 4 proves the mode can be turned on, so the Expected says that and carries no code line.
+ */
+const MODE_QUESTION_NEEDED: readonly string[] = [
+  "extensions.osc5522-clipboard",
+  "input.pixel-mouse",
+  "input.urxvt-mouse",
+  "input.x10-mouse",
+  "modes.color-scheme-reporting",
+  "modes.deccolm",
+  "modes.decsclm",
+  "modes.utf8-mouse-1005",
+]
+
+export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId === undefined || !MODE_QUESTION_NEEDED.includes(featureId)) return model
+  if (model.verdict?.tone !== "no" || model.received?.modeValue === undefined || !model.expected) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  // No one reply passes: 1 (on), 2 (known, off now) and 3 (always on) all prove the mode can be turned on, so the
+  // column says what was compared instead of printing one of them (rule 20).
+  return { ...model, expected: { ...plain, words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" } }
+}
+
+/**
+ * E4 (@cpo/term, repairs-1225-3, 25 Dec): the kitty-graphics transmit run asks whether the terminal takes images
+ * (i=31, a=q), and the card printed the reply to an image it never sent (i=1;OK) as the Expected. The step and its
+ * mark stand where the run asked; the Expected names the reply to that question, i=31;OK.
+ */
+export function imageQueryExpectedHasNoReplyCode(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "extensions.kitty-graphics.transmit" || !model.expected) return model
+  const asked = model.steps.some((step) => {
+    const sent = step.fullCode ?? step.code
+    return sent.includes("i=31") && sent.includes("a=q")
+  })
+  const reply = model.expected.fullCode ?? model.expected.code ?? ""
+  if (!asked || !reply.includes("i=1;OK")) return model
+  // The reply that answers this run's own question keeps the question's id: Kitty answers a=q for i=31 with i=31;OK.
+  const { code: _code, fullCode: _fullCode, ...plain } = model.expected
+  return { ...model, expected: { ...plain, code: reply.replace("i=1;OK", "i=31;OK") } }
+}
+
+/** The E items of repairs-1225-3 that read the stored run rather than the card: applied last, in one place. */
+function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): CardModel {
+  return modeQuestionSaysWhatItNeeded(
+    imageQueryExpectedHasNoReplyCode(reverseWrapNamesItsWidth(model, input.featureId, input.exchange), input.featureId),
+    input.featureId,
+  )
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -6720,49 +6795,56 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  return marginPrintCarriesTheMark(
+  const landed = marginPrintCarriesTheMark(
     saidOsc99OtherForm(
       applyTopLine(
-      showRealReply(
-        decorateStrips(
-          osc0IconTitleNamesItsFailure(
-            osc1IconNamesItsFailure(
-              altScrollNamesItsFailure(
-                decsaceNamesItsFailure(
-                  reverseWrapNamesItsFailure(
-                    variationSelectorNamesItsFailure(
-                      picturePlaceholderNamesItsFailure(
-                        osc66NamesItsAnsweredRead(
-                          columnSwitchNamesItsWidth(
-                            notificationNamesItsDelivery(
-                              muxForwardingNamesItsFailure(
-                                muxTokenPassedOnNamesItsFailure(
-                                  cursorRestoreNamesItsFailure(
-                                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+        showRealReply(
+          decorateStrips(
+            osc0IconTitleNamesItsFailure(
+              osc1IconNamesItsFailure(
+                altScrollNamesItsFailure(
+                  decsaceNamesItsFailure(
+                    reverseWrapNamesItsFailure(
+                      variationSelectorNamesItsFailure(
+                        picturePlaceholderNamesItsFailure(
+                          osc66NamesItsAnsweredRead(
+                            columnSwitchNamesItsWidth(
+                              notificationNamesItsDelivery(
+                                muxForwardingNamesItsFailure(
+                                  muxTokenPassedOnNamesItsFailure(
+                                    cursorRestoreNamesItsFailure(
+                                      showDecidingRead(
+                                        model,
+                                        input.featureId,
+                                        input.exchange?.assertions?.[0]?.expected,
+                                      ),
+                                      input.featureId,
+                                      input.exchange?.assertions?.[0]?.observed,
+                                      input.exchange?.events,
+                                    ),
                                     input.featureId,
                                     input.exchange?.assertions?.[0]?.observed,
-                                    input.exchange?.events,
+                                    input.shortSubjectName,
                                   ),
                                   input.featureId,
-                                  input.exchange?.assertions?.[0]?.observed,
-                                  input.shortSubjectName,
+                                  input.exchange?.evidence,
+                                  input.subjectKind,
                                 ),
-                                input.featureId,
+                                input.assertionType,
                                 input.exchange?.evidence,
-                                input.subjectKind,
                               ),
-                              input.assertionType,
-                              input.exchange?.evidence,
+                              input.featureId,
                             ),
                             input.featureId,
+                            input.exchange?.assertions?.[0]?.expected,
                           ),
-                          input.featureId,
-                          input.exchange?.assertions?.[0]?.expected,
+                          input.exchange,
                         ),
-                        input.exchange,
+                        input.featureId,
+                        input.exchange?.events,
                       ),
                       input.featureId,
-                      input.exchange?.events,
+                      input.exchange?.assertions?.[0]?.observed,
                     ),
                     input.featureId,
                     input.exchange?.assertions?.[0]?.observed,
@@ -6777,12 +6859,9 @@ export function buildCardModel(input: BuildCardInput): CardModel {
               input.exchange?.assertions?.[0]?.observed,
             ),
             input.featureId,
-            input.exchange?.assertions?.[0]?.observed,
           ),
-          input.featureId,
+          input,
         ),
-        input,
-      ),
         input.featureId,
         input.hasPicture === true,
       ),
@@ -6790,6 +6869,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
+  return storedRunSaysWhatItMeasured(landed, input)
 }
 
 /**
