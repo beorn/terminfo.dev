@@ -4802,10 +4802,26 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
             ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
             : step
         })
+    // E9 (@cpo/term, repairs-1225-3): the ID question the library did answer is proof it was listening, so that
+    // step says it answered and carries a ✓. Left unmarked it read as a second failure on a card whose one fault is
+    // the question above it (the Kitty keyboard flags). A run that stored no ID reply keeps its step untouched.
+    const libDa1Reply = [
+      ...(typeof parserState === "string" ? splitRawCommands(parserState, true).map((part) => part.raw) : []),
+      ...(exchange?.assertions ?? []).map((assertion) => (assertion.observed ?? "").trim()),
+    ].find((raw) => isDa1Reply(raw))
+    const withListening = markedLibSteps.map((step) =>
+      libDa1Reply !== undefined && step.code === "ESC [ c" && step.result === undefined && !isDa1Feature(featureId)
+        ? {
+            ...step,
+            result: "pass" as const,
+            note: `It answered ${trimCode(formatControlBytes(libDa1Reply)).code}, so it was listening`,
+          }
+        : step,
+    )
     return {
       measured: true,
       unknownCommand,
-      steps: markWhereSeen(markedLibSteps, featureId),
+      steps: markWhereSeen(withListening, featureId),
       ...(fedSteps && fedSteps.droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
       expected,
       received,
