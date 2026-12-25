@@ -1036,8 +1036,9 @@
 /*
  * #45920 (@cpo/term 25 Dec, bc80b478 point 1): the card's foot is two rows, not four lines — the tested line with
  * "Technical details" at its right, and below it "Wrong result?" and "Run it yourself". At 390 px it is the same two
- * rows: the tested line keeps its own line and the two links share the next one. The inline card below overrides this
- * with its own flex row.
+ * rows: the tested line keeps its own line and the two links share the next one. The card in a row's preview is the
+ * inline card, so this is the only foot there is; its block below sets the size and nothing about the shape, which is
+ * why a measured 390 px shot is what proves this rule is live rather than overridden.
  */
 .rc-end,
 .vp-doc .rc-end {
@@ -1482,15 +1483,7 @@
   color: #ffb3ae;
 }
 .rc-card--inline .rc-end {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--vp-c-divider);
   font-size: 13px;
-  color: var(--vp-c-text-2);
 }
 .rc-card--inline .rc-end > .rc-dl {
   flex: none;
@@ -1513,10 +1506,9 @@
 }
 .rc-card--inline .rc-end-links {
   display: inline-flex;
-  flex: none;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 12px;
-  margin-left: auto;
 }
 .rc-card--inline .rc-end-links .rc-dl {
   padding: 0;
