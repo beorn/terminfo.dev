@@ -2051,7 +2051,9 @@ function untestableCauseExplanation(
     case "prereq-alt-screen-absent":
       return "The second screen never appeared, so we couldn’t test leaving it."
     case "prereq-alt-screen-capture":
-      return "Our screenshots missed the second screen, so we couldn’t see whether it was cleared."
+      // #45920 (@cpo/term 09:27Z): the pictures were good — the terminal had already emptied the second screen, so the
+      // reason names the terminal's own retention (probe-defs modes.ts: DECSET47 keeps no alternate content), not ours.
+      return "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it."
     case "lib-prereq-setup-unhandled":
       return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":

@@ -1646,6 +1646,23 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(card.closing).toContain("The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.")
   })
 
+  // #45920 (@cpo/term 09:27Z): the clear-on-exit card blamed our screenshots. The pictures were good — DECSET47 kept no
+  // alternate content in the terminal, so the screen was empty when the run came back. Both stored reasons that reach
+  // this case (the declared one, and the tmux run's own wording) say exactly that, and both now read it on the card.
+  it("clear-on-exit blames the terminal's retention through mode 47, not our screenshots", () => {
+    for (const run of [
+      "probes-apps/com.microsoft.VSCode-1.147.0-macos-37ae8909e2b411e452df0d8284c7ff96.json",
+      "probes-mux/tmux-3.8-linux-aedd2f5af6e6e7be03efc355d52994de.json",
+    ]) {
+      const { card, cell } = cardFor(run, "modes.altscreen-1047")
+      expect(cell.untestableCause, run).toBe("prereq-alt-screen-capture")
+      expect(card.closing, run).toContain(
+        "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
+      )
+      expect(card.closing, run).not.toContain("Our screenshots missed")
+    }
+  })
+
   // Pattern 7 and the @dev/15 reword: evidence sentences say what was observed, in reader words.
   it("7: no internal jargon; screen method sentences say the observed outcome", () => {
     const push = cardFor(ALACRITTY, "modes.xtpushcolors").card

@@ -1431,7 +1431,7 @@ onBeforeUnmount(() => {
       @keydown="onTriggerKeydown"
       @click="onTriggerClick"
     >
-      {{ display === "label" ? "No result" : status.icon }}
+      {{ display === "label" ? "No result yet" : status.icon }}
     </button>
     <button
       v-else
