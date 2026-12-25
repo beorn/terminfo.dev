@@ -721,11 +721,12 @@ a.result-row:focus-visible {
 .backend-page .result-mark-link {
   color: var(--vp-c-text-2);
   text-decoration: none;
-  margin-inline-end: 3px;
 }
-/* "A, B, C: Supported": the comma belongs to the letter before it, so a line may still wrap between letters. */
+/* "A, B, C: Supported": the comma belongs to the letter before it and carries the gap, so the word hugs the last
+   letter ("E: Unsupported") while a line may still wrap between letters. */
 .backend-page .result-mark-group .result-mark-link:not(:last-of-type)::after {
   content: ",";
+  margin-inline-end: 3px;
 }
 .backend-page .result-mark-link:hover,
 .backend-page .result-mark-link:focus-visible {
