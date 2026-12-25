@@ -6790,7 +6790,9 @@ export function resetColorNamesItsSamePicture(
   if (featureId !== "extensions.osc104-reset-palette" && featureId !== "extensions.osc110-reset-fg") return model
   if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
   // An app card's cell carries the reason rather than the assertion: the run's own words are just as specific.
-  const reasonSaid = /the picture after it is exactly the one with the colou?r set/i.test(observed)
+  const reasonSaid =
+    /the picture after it is exactly the one with the colou?r set/i.test(observed) ||
+    /Those cells did not change\./i.test(observed)
   let seen: { control?: { response?: unknown } }
   try {
     seen = JSON.parse(observed) as typeof seen
@@ -6973,8 +6975,9 @@ export function osc1IconNamesItsFailure(
   try {
     parsed = JSON.parse(observed) as typeof parsed
   } catch {
-    // An app card's cell carries the run's reason rather than the assertion: "Seen title …, icon null".
-    if (!/icon null/i.test(observed)) return model
+    // An app card's cell carries the run's reason rather than the assertion: "Seen title …, icon null", or the
+    // trace's own read-back sentence: "icon name, not set".
+    if (!/icon null|icon name, not set/i.test(observed)) return model
     parsed = { iconBefore: null, iconAfter: null }
   }
   // F18 (@cpo/term, repairs-1225-3): app-alacritty `62324a80` reads `iconBefore` and `iconAfter` both null — the Mac
@@ -7260,7 +7263,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
   // F10, F15, F17, F18 (@cpo/term, repairs-1225-3): these sentences are decided by the run's own stored strings — the
   // cell's assertions and the result's reason — and each takes the first that carries its shape, because a cell holds
   // the assertions of its whole probe, not only this feature's.
-  const observeds = [input.reason ?? "", ...(input.exchange?.assertions ?? []).map((one) => one.observed ?? "")]
+  const observeds = [
+    input.reason ?? "",
+    ...(input.exchange?.assertions ?? []).map((one) => one.observed ?? ""),
+    ...(input.traceEvidence ?? []),
+  ]
   const joined = observeds.join("\n")
   const pick = (needle: string) => observeds.find((one) => one.includes(needle))
   const landed = resetColorNamesItsSamePicture(
@@ -7329,7 +7336,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                                   input.exchange?.assertions?.[0]?.observed,
                                 ),
                                 input.featureId,
-                                pick('"iconAfter"') ?? input.reason,
+                                pick('"iconAfter"') ?? input.traceEvidence?.join(" ") ?? input.reason,
                               ),
                               input.featureId,
                               pick('"titleAfter"'),
@@ -7371,7 +7378,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.subjectKind,
     ),
     input.featureId,
-    pick('"regionDigest"') ?? pick('"control"') ?? input.reason,
+    pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }

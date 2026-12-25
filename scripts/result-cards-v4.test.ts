@@ -441,6 +441,29 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       },
     } as never)
     expect(icon.received?.words).toBe("No icon name is set")
+    // The live trace carries no `observed`, so the card reads the trace's own read-back sentence instead.
+    const appRead = buildCardModel({
+      status: "unsupported" as const,
+      assertionType: "screen",
+      shortSubjectName: "Alacritty",
+      subjectKind: "app",
+      featureId: "extensions.osc1-icon",
+      featureName: "Icon name",
+      traceEvidence: [
+        'Read the icon name and window title back after the test: icon name, not set; window title, "icon-title-a-b7096922".',
+      ],
+      exchange: {
+        assertions: [
+          {
+            featureId: "extensions.osc1-icon",
+            assertionType: "screen",
+            kind: "negative",
+            expected: "x",
+          },
+        ],
+      },
+    } as never)
+    expect(appRead.received?.words).toBe("No icon name is set")
   })
 
   it("#45920 F17: a reset graded on a picture says the picture was the same", () => {
@@ -469,6 +492,14 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         card,
         "extensions.osc104-reset-palette",
         "OSC 104 left the set colour in place: the picture after it is exactly the one with the colour set",
+      ).received?.words,
+    ).toBe("The picture is the same as with the color set")
+    // A live terminal keeps the comparison in its control record: the trace says the cells did not change.
+    expect(
+      resetColorNamesItsSamePicture(
+        card,
+        "extensions.osc110-reset-fg",
+        "Compared row 3, columns 2–3 of the screen with the expected result. Those cells did not change.",
       ).received?.words,
     ).toBe("The picture is the same as with the color set")
   })
