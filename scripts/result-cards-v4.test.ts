@@ -1613,6 +1613,16 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ).toBe(box)
     const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
     expect(decsaceNamesItsFailure(ok, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(ok)
+    // @cpo/term c0e242df item 4: the stored "unhandled" shape — what ghostty 0.4.0 and vt100-rust-0.16.2 hold — says
+    // the command itself was unknown, not that the style went the wrong way.
+    const unhandled = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ evidence: { body: "{}" }, unhandled: { target: { kind: "csi", code: "2*x" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
     expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
     expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
   })

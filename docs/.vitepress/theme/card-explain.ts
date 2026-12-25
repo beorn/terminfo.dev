@@ -6164,11 +6164,22 @@ export function decsaceNamesItsFailure(
 ): CardModel {
   if (featureId !== "editing.decsace" || model.verdict?.tone !== "no") return model
   if (!model.expected || !model.received || typeof observed !== "string") return model
-  let parsed: { rect?: unknown; stream?: unknown }
+  let parsed: { rect?: unknown; stream?: unknown; unhandled?: unknown }
   try {
     parsed = JSON.parse(observed) as typeof parsed
   } catch {
     return model
+  }
+  // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
+  if (parsed.unhandled) {
+    const unknown = "The library doesn’t know this command"
+    return {
+      ...model,
+      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
+      verdict: { tone: "no", text: `${unknown}.` },
+      closing: `${unknown}.`,
+    }
   }
   if (parsed.rect !== parsed.stream) return model
   const words =
