@@ -270,6 +270,8 @@ export interface CardReceivedRow {
   readonly cursor?: { readonly row: number; readonly column: number }
   /** The width in columns a library stored for the emoji it was given. */
   readonly storedWidth?: number
+  /** True when the library dropped the wide sample outright, so no cell was written for it (#45920 E11). */
+  readonly droppedSample?: boolean
 }
 
 /** Style 5 bottom result line: centered, 3–6 words, green ✓ on pass or red ✕ on fail (#38269). */
@@ -3471,6 +3473,28 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
       ? (value as Record<string, unknown>)
       : undefined
 
+  // E11 (@cpo/term, repairs-1225-3): the JS libraries drop the supplementary-plane scalar before it reaches a cell,
+  // so the row holds only the marker printed after it and that marker sits in column 0. A library that stores the
+  // sample as two one-column letters keeps both cells; this one keeps none, and the card must not call that a split.
+  const controlRow = rec.control
+  if (
+    /^text\.wide\.emoji-/.test(featureId) &&
+    Array.isArray(controlRow) &&
+    rec.controlIndex === 0 &&
+    (() => {
+      const cells = controlRow.map((cell) => (typeof cell === "string" ? cell.trim() : ""))
+      const first = cells.findIndex((cell) => cell !== "")
+      return first === 0 && cells[0]!.length === 1 && cells[0]!.charCodeAt(0) < 0x80
+    })()
+  ) {
+    return {
+      expected: "The emoji is two columns wide",
+      received: "The library drops the emoji",
+      closing: "The library drops the emoji.",
+      history: ["The marker printed after the sample sits in column 0, so no cell was written for the sample"],
+    }
+  }
+
   const popCells = rec.popFixture as Record<string, unknown> | undefined
   if ((featureId === "modes.xtpushsgr" || featureId === "modes.xtpopsgr") && popCells) {
     const restored = cellIn(popCells.y) ?? cellIn(popCells.Y)
@@ -4241,8 +4265,12 @@ function applyTestSentences(
     (fact?.words === "Nothing arrived" || fact?.id === "unchanged") && !rowPrefers && expectedText
       ? negativeSentence(expectedText)
       : undefined
-  const sentence = rowPrefers
-    ? say(entry!.no!)
+  // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample has no split to name, and the test's
+  // two-letters sentence would describe one it never made.
+  const sentence = model.received?.droppedSample === true
+    ? "The library drops the emoji"
+    : rowPrefers
+      ? say(entry!.no!)
     : (negated ??
       fact?.words ??
       otherCode ??
@@ -4718,6 +4746,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           .map((part) => /^\x1b\[\?(\d+);(\d+)\$y$/.exec(part.raw))
           .find((m): m is RegExpExecArray => Boolean(m))
       : undefined
+    const droppedSample = deciding?.received === "The library drops the emoji"
     const received: CardReceivedRow = {
       ...(libReplyBytes ? { code: libReplyBytes } : {}),
       words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
@@ -4728,6 +4757,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       ...(libCursor ? { cursor: libCursor } : {}),
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
+      ...(droppedSample ? { droppedSample: true } : {}),
     }
     // Rule 19 for an emoji's width: the number the library stored, against the two columns the test asks for.
     const libWidth = /^text\.wide\.emoji-/.test(featureId) ? libState?.width : undefined
@@ -4786,7 +4816,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     // the last step under test is the sample or command the library was asked about.
     const libStepMarked = libSteps.some((step) => step.result !== undefined)
     const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
-    const markedLibSteps = libStepMarked
+    // E11: the dropped sample is named in the Actual strip, so no step carries the mark for it.
+    const markedLibSteps = libStepMarked || (deciding?.received === "The library drops the emoji")
       ? libSteps
       : libSteps.map((step, index) => {
           const last = libSteps.findLastIndex(

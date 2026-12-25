@@ -3033,6 +3033,26 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(named.expected?.words).not.toBe(named.received?.words)
     })
 
+    it("E11: a library that drops the wide sample says so, and no step carries the mark (repairs-1225-3)", () => {
+      const dropped = cardFor(
+        "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
+        "text.wide.emoji-flags",
+        "lib",
+      ).card
+      expect(dropped.expected?.words).toBe("The emoji is two columns wide")
+      expect(dropped.received).toMatchObject({ words: "The library drops the emoji", droppedSample: true })
+      expect(dropped.steps.some((one) => one.result !== undefined)).toBe(false)
+      expect(dropped.verdict?.text).toBe("The library drops the emoji.")
+      // A library that stores the sample as two cells still says it split, and its sample step carries the mark.
+      const split = cardFor(
+        "probes-libs/libvterm-0.3.3-linux-42de3ebd-afa2-4e37-b91e-7fdb481f333a.json",
+        "text.wide.emoji-flags",
+        "lib",
+      ).card
+      expect(split.received?.words).toBe("The flag splits into two one-column letters")
+      expect(split.steps.filter((one) => one.result === "fail")).toHaveLength(1)
+    })
+
     it("one stored case each: a mux no-pass, a log line, mode answers 0, 4 and 2, and an invalid token", () => {
       const nopass = cardFor(
         "probes-mux/screen-5.0.3-linux-d8d79b06152b6ae1c0f24d620d21c187.json",
@@ -3778,6 +3798,9 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
         })
         if (model.steps.length === 0) continue
         steppedCards++
+        // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample names that on the Actual strip, and
+        // the sample never reached a cell, so no step was judged and none carries the mark.
+        if (model.received?.droppedSample === true) continue
         if (!model.steps.some((step) => step.result !== undefined)) unmarked.push(`${url}#${featureId}`)
       }
     }
