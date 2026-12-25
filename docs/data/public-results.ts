@@ -246,6 +246,13 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
    * (@chief/chat 16:23). A class, never the stored reason: @cto 760e9219 keeps that out of every public card.
    */
   noResult?: Readonly<Record<string, NoResultClass>>
+  /**
+   * The stored reason behind an undecided cell and the day its run measured it, by feature id (#45920 A2, @cpo/term
+   * 25 Dec). Only the `unclear` class carries it: "Tested, but the result was unclear." leaves a reader with nothing
+   * to act on, so that card names both. The other classes keep their internal reasons unpublished (@cto 760e9219),
+   * and "one class, never the stored reason" above still holds for them.
+   */
+  noResultDetail?: Readonly<Record<string, { readonly reason: string; readonly at: string }>>
   featureResults: Record<
     string,
     PublicFeatureResult & {
@@ -632,6 +639,17 @@ export function publicResults(
           return [[id, noResultClass(status, cell.result.reason ?? "")] as const]
         }),
       )
+      // #45920 A2: an unclear cell's own reason and the day its run measured it, so that card can name both.
+      const noResultDetail = Object.fromEntries(
+        Object.entries(context.cells).flatMap(([id, cell]) => {
+          const status = cell.featureResult?.status ?? cell.result.status
+          if (isPublishedStatus(status) || status === APP_ONLY) return []
+          if (cell.reopened ?? cell.priorDecision?.reopened) return []
+          const reason = (cell.result.reason ?? "").trim()
+          if (noResultClass(status, reason) !== "unclear") return []
+          return [[id, { reason, at: cell.run.measuredAt }] as const]
+        }),
+      )
       const { cells: _cells, ...metadata } = context
       const standing = setups.standings.get(key)
       if (standing === undefined) {
@@ -645,6 +663,7 @@ export function publicResults(
           contributingRunIds: context.contributingRunIds,
           ...(Object.keys(withdrawn).length > 0 && { reopened: withdrawn }),
           ...(Object.keys(noResult).length > 0 && { noResult }),
+          ...(Object.keys(noResultDetail).length > 0 && { noResultDetail }),
           featureResults,
           sources,
           attempts: context.attempts.map((attempt) => ({

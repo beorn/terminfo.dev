@@ -169,6 +169,16 @@ export function noResultSentence(id: NoResultClass): string | undefined {
   return NO_RESULT_SENTENCES[id]
 }
 
+/** The day a run measured, in the card's own date words ("Dec 24, 2026"); UTC, as every stored day is read. */
+const cardDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+
+/** A stored reason's first sentence, so a card keeps one line rather than a paragraph of the record. */
+function firstSentence(text: string): string {
+  const end = text.search(/\.\s/)
+  const one = end === -1 ? text : text.slice(0, end)
+  return one.trim().replace(/\.+$/, "")
+}
+
 export function blankResultSentence(
   version: PublicContextSummary | PublicRunMetadata | undefined,
   featureId: string,
@@ -176,7 +186,17 @@ export function blankResultSentence(
   if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
   const withdrawn = version.reopened?.[featureId]
   if (withdrawn) return `${withdrawn}.`
-  return noResultSentence(version.noResult?.[featureId] ?? "not-run")
+  const classId = version.noResult?.[featureId] ?? "not-run"
+  // #45920 A2 (@cpo/term, 25 Dec): the unclear class is the one that tells a reader nothing they can act on, so its
+  // sentence names the stored reason and the day the run measured it. Every other class keeps the class sentence, and
+  // its internal reason stays unpublished (@cto 760e9219).
+  const detail = classId === "unclear" ? version.noResultDetail?.[featureId] : undefined
+  if (detail === undefined) return noResultSentence(classId)
+  const at = new Date(detail.at)
+  const day = Number.isNaN(at.getTime()) ? undefined : cardDay.format(at)
+  const reason = firstSentence(detail.reason)
+  if (reason === "") return noResultSentence(classId)
+  return `Tested${day === undefined ? "" : ` on ${day}`}, but the result was unclear: ${reason}.`
 }
 
 const NOT_ALLOWED =

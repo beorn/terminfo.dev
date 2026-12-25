@@ -17,7 +17,12 @@ import { describe, expect, it } from "vitest"
 import { parseRun } from "@terminfo/run-parser"
 import { ASSERTION_TYPES, PROBE_STATUSES, initializeRunDraft } from "@terminfo/probe-defs"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
-import { noResultClass, noResultSentence, RESULT_CATEGORIES } from "../docs/data/result-categories.ts"
+import {
+  blankResultSentence,
+  noResultClass,
+  noResultSentence,
+  RESULT_CATEGORIES,
+} from "../docs/data/result-categories.ts"
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
@@ -241,16 +246,22 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(JSON.stringify(published.selectedByBackend)).not.toMatch(UNDECIDED)
   })
 
-  it("never publishes an undecided test's reason, replyFailure fields, or an undecided result's reason (@cto 760e9219, #37342)", () => {
+  it("never publishes replyFailure fields or a non-unclear cell's reason (@cto 760e9219, #37342)", () => {
     const everything = [
       JSON.stringify(published.projection),
       JSON.stringify(published.selectedByBackend),
       ...[...published.documents.values()].map((document) => document.bytes),
     ].join("\n")
-    expect(everything).not.toContain(REPLY_FAILURE_REASON)
     expect(everything).not.toContain("replyFailure")
     expect(everything).not.toContain("no-match")
     expect(everything).not.toContain(TODO_REASON)
+    // #45920 A2 (@cpo/term, 25 Dec) is the one exception, and it is one cell: an unclear cell's own reason and the day
+    // its run measured it are published, on `noResultDetail` alone, so its card can name both.
+    expect(context.noResultDetail).toEqual({
+      "capability.5": { reason: REPLY_FAILURE_REASON, at: "2026-11-20T05:00:00.000Z" },
+    })
+    const decided = JSON.stringify(context.featureResults)
+    expect(decided).not.toContain(REPLY_FAILURE_REASON)
   })
 
   it("explains missing, withdrawn and undecided results on the matrix (#45920)", () => {
@@ -258,7 +269,8 @@ describe("publicResults publishes decided results only (Q4)", () => {
     for (const [featureId, reason] of [
       ["absent", "Not tested yet on this system."],
       ["old", "We asked in the wrong form."],
-      ["capability.5", "Tested, but the result was unclear."],
+      // #45920 A2: the unclear card names the stored reason and the day, so a reader has something to act on.
+      ["capability.5", "Tested on Nov 20, 2026, but the result was unclear: no parsable cursor position reply."],
     ] as const) {
       const cell = describeMatrixCell({ featureId, version, featureName: "Test", subjectName: "Kitty" })
       expect(cell.title).toBe(reason)
@@ -266,7 +278,33 @@ describe("publicResults publishes decided results only (Q4)", () => {
     }
   })
 
-  it("names a class, never the stored reason, for every blank cell, and one sentence per class (#45920)", () => {
+  // #45920 A2 (@cpo/term, 25 Dec): the unclear class names the stored reason and the day; every other class keeps its
+  // class sentence, and a payload without the detail (an older build) keeps it too.
+  it("names the stored reason and the day on an unclear cell, and nothing else on the other classes", () => {
+    const base = {
+      ...context,
+      noResult: { ...context.noResult, "capability.6": "unclear" as const },
+    }
+    const detail = { reason: "First sentence of the record. The rest of it is long.", at: "2026-12-24T17:16:38.224Z" }
+    expect(blankResultSentence({ ...base, noResultDetail: { "capability.6": detail } }, "capability.6")).toBe(
+      "Tested on Dec 24, 2026, but the result was unclear: First sentence of the record.",
+    )
+    // An older payload carries the class and no detail: the class sentence stays.
+    expect(blankResultSentence(base, "capability.6")).toBe("Tested, but the result was unclear.")
+    // The same detail on a not-run cell is never read: only the unclear class uses it.
+    expect(
+      blankResultSentence({ ...base, noResultDetail: { "capability.7": detail } }, "capability.7"),
+    ).toBe("Not tested yet on this system.")
+    // A stored day that does not parse drops the day, never the reason.
+    expect(
+      blankResultSentence(
+        { ...base, noResultDetail: { "capability.6": { reason: "No reply.", at: "not a date" } } },
+        "capability.6",
+      ),
+    ).toBe("Tested, but the result was unclear: No reply.")
+  })
+
+  it("names a class, never the stored reason, for every other blank cell, and one sentence per class (#45920)", () => {
     expect(context.noResult).toMatchObject({
       "capability.2": "fault",
       "capability.3": "fault",
