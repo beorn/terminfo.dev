@@ -847,35 +847,6 @@
     },
     {
       "kind": "lib",
-      "id": "ghostty-native",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["18d5adbaea71", "d1dfc188ec70", "f0fca74e00c1"]
-      },
-      "witnesses": [
-        {
-          "runId": "04b3e3b0-1925-4027-a2a6-c83ce5b47352",
-          "assertionIndex": 216
-        },
-        {
-          "runId": "45c0089d-e3f1-4b1b-a911-553c4a614aa1",
-          "assertionIndex": 216
-        },
-        {
-          "runId": "aa00c951-8278-44c0-b631-f3ab45a8d4ff",
-          "assertionIndex": 217
-        }
-      ]
-    },
-    {
-      "kind": "lib",
       "id": "kitty",
       "os": "linux",
       "featureId": "extensions.osc776-cell-size",
