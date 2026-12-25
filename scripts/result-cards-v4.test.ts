@@ -25,6 +25,7 @@ import {
   reverseWrapNamesItsFailure,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
+  osc0IconTitleNamesItsFailure,
   decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
@@ -1725,6 +1726,61 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(osc1IconNamesItsFailure(ok, "extensions.osc1-icon", JSON.stringify({ unhandled: {} }))).toBe(ok)
     expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", "not json")).toBe(box)
     expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
+  // text and read no icon, so "The window title isn't the test text" is false; the failure is the icon.
+  it("#45920: an OSC 0 red whose title did become the test text names the icon, not the title", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The window title isn’t the test text.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The window title isn’t the test text." },
+      expected: { code: "", words: "The window title becomes the test text" },
+      received: { code: "", words: "The window title isn’t the test text" },
+    }
+    const titled = osc0IconTitleNamesItsFailure(
+      box,
+      "extensions.osc0-icon-title",
+      JSON.stringify({
+        titleA: "icon-title-a-0b66f542",
+        iconBefore: null,
+        titleAfter: "icon-name-b-0b66f542",
+        iconAfter: null,
+        payloadB: "icon-name-b-0b66f542",
+      }),
+    )
+    expect(titled.expected).toEqual(
+      expect.objectContaining({ words: "The icon name and the window title both become the test text" }),
+    )
+    expect(titled.received).toEqual(
+      expect.objectContaining({ words: "The window title becomes the test text; the icon name is not read" }),
+    )
+    expect(titled.closing).toBe("The window title becomes the test text; the icon name is not read.")
+    // An empty title (vt100/vt220 store observedTitle "") keeps today's sentence, as does a pass, another feature,
+    // bad JSON and no bytes.
+    expect(
+      osc0IconTitleNamesItsFailure(
+        box,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "", payloadB: "x" }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      osc0IconTitleNamesItsFailure(
+        ok,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "x", payloadB: "x", iconAfter: null }),
+      ),
+    ).toBe(ok)
+    expect(
+      osc0IconTitleNamesItsFailure(box, "extensions.osc1-icon", JSON.stringify({ titleAfter: "x", payloadB: "x" })),
+    ).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", "not json")).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor
