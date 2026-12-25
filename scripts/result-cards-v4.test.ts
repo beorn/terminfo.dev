@@ -213,6 +213,43 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
   })
 
+  // E12 (@cpo/term, repairs-1225-3): vterm-js answered the capability question, and the list it stored is empty, so
+  // the Actual names that; and a card whose run got no answer shows a real list that a terminal actually sent.
+  it("#45920 E12: the empty capability list is named, and the example is a list a terminal sent", () => {
+    const lib = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc1337-capabilities",
+      featureName: "iTerm2 Capability Reporting (OSC 1337)",
+      shortSubjectName: "vterm-js",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      exchange: {
+        assertions: [
+          { kind: "negative", expected: "the capability list", observed: "\u001b]1337;Capabilities=\u001b\\" },
+        ],
+      } as never,
+    })
+    expect(lib.expected?.words).toBe("The library answers with its capabilities")
+    expect(lib.received).toMatchObject({ words: "The library answers with an empty list", emptyList: true })
+    expect(lib.verdict).toEqual({ tone: "no", text: "The library answers with an empty list." })
+    const app = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc1337-capabilities",
+      featureName: "iTerm2 Capability Reporting (OSC 1337)",
+      shortSubjectName: "Alacritty",
+      assertionType: "query_reply",
+      exchange: {
+        assertions: [{ kind: "negative", expected: "the capability list", observed: "no reply in the window" }],
+      } as never,
+    })
+    expect(app.expected).toEqual({
+      code: "ESC ]1337;Capabilities=T3LrMSc7UUw9Ts3BFGsSyHNoSxFP ESC \\",
+      words: "The terminal answers with its capabilities",
+      codeNote: "For example, from iTerm2",
+    })
+    expect(app.received?.words).toBe("The terminal doesn’t answer")
+  })
+
   it.each([
     [
       "text.tbc",

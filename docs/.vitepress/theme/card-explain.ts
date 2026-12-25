@@ -272,6 +272,8 @@ export interface CardReceivedRow {
   readonly storedWidth?: number
   /** True when the library dropped the wide sample outright, so no cell was written for it (#45920 E11). */
   readonly droppedSample?: boolean
+  /** True when the library answered a capability question with the empty list (#45920 E12). */
+  readonly emptyList?: boolean
 }
 
 /** Style 5 bottom result line: centered, 3–6 words, green ✓ on pass or red ✕ on fail (#38269). */
@@ -4269,7 +4271,9 @@ function applyTestSentences(
   // two-letters sentence would describe one it never made.
   const sentence = model.received?.droppedSample === true
     ? "The library drops the emoji"
-    : rowPrefers
+    : model.received?.emptyList === true
+      ? "The library answers with an empty list"
+      : rowPrefers
       ? say(entry!.no!)
     : (negated ??
       fact?.words ??
@@ -4747,9 +4751,19 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           .find((m): m is RegExpExecArray => Boolean(m))
       : undefined
     const droppedSample = deciding?.received === "The library drops the emoji"
+    // E12 (@cpo/term, repairs-1225-3): vterm-js answered OSC 1337 Capabilities with the list it stored, and that list
+    // is empty (`]1337;Capabilities=`), so the card says so rather than "answers with something else".
+    const emptyList =
+      featureId === "extensions.osc1337-capabilities" &&
+      (exchange?.assertions ?? []).some((assertion) => {
+        const match = /^(?:\x1b)?\]?1337;Capabilities=(.*?)(?:\x1b\\|\x07)?$/.exec((assertion.observed ?? "").trim())
+        return match !== null && match[1]!.replace(/[;\s]/g, "") === ""
+      })
     const received: CardReceivedRow = {
       ...(libReplyBytes ? { code: libReplyBytes } : {}),
-      words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
+      words: emptyList
+        ? "The library answers with an empty list"
+        : (deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, ""))),
       ...(deciding ? { ownSentence: true } : {}),
       ...(controlOnly ? { silent: true } : {}),
       ...(libReport === null ? { nothingArrived: true } : {}),
@@ -4758,6 +4772,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
       ...(droppedSample ? { droppedSample: true } : {}),
+      ...(emptyList ? { emptyList: true } : {}),
     }
     // Rule 19 for an emoji's width: the number the library stored, against the two columns the test asks for.
     const libWidth = /^text\.wide\.emoji-/.test(featureId) ? libState?.width : undefined
@@ -6002,7 +6017,7 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
   "extensions.osc113-reset-pointer-fg": ["ESC ]13;rgb:0000/0000/0000 BEL", "xterm"],
   "extensions.osc114-reset-pointer-bg": ["ESC ]14;rgb:ffff/ffff/ffff BEL", "xterm"],
   "editing.decrqcra": ["ESC P1!~0150 ESC \\", "WezTerm"],
-  "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities= ESC \\", "vterm"],
+  "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities=T3LrMSc7UUw9Ts3BFGsSyHNoSxFP ESC \\", "iTerm2"],
   "extensions.osc1337-cellsize": ["ESC ]1337;ReportCellSize=20.0;10.0 ESC \\", "WezTerm"],
   "extensions.osc22-pointer": ["ESC ]22;pointer ESC \\", "Kitty"],
   "extensions.osc10-fg-color": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
