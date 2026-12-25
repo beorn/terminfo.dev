@@ -4,7 +4,7 @@
  */
 import type { CurrentAggregate } from "./release-scope.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
-import { NO_RESULT_SENTENCE_TABLE, type NoResultSentenceGroup } from "./no-result-sentences.data.ts"
+import { NO_RESULT_SENTENCE_TABLE, type NoResultSentenceGroup } from "./no-result-sentences.ts"
 
 type SupportCounts = { supported: number; unsupported: number }
 
@@ -182,7 +182,8 @@ const cardDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric
 
 /**
  * The group of stored reasons this reason falls in, the first match in @cpo/term's table winning (#45920 A2, 25 Dec;
- * table copied to `no-result-sentences.data.ts`). A reason that fits no group answers nothing, and a card then keeps
+ * table copied to `no-result-sentences.ts`, a plain module: a `.data.ts` name is VitePress's own loader suffix and
+ * refuses a file with no default export). A reason that fits no group answers nothing, and a card then keeps
  * the dated class sentence: the stored text itself is never printed (@cto 760e9219).
  */
 export function noResultSentenceGroup(reason: string): NoResultSentenceGroup | undefined {

@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { PublicContextSummary } from "../docs/data/public-results.ts"
-import { NO_RESULT_SENTENCE_TABLE } from "../docs/data/no-result-sentences.data.ts"
+import { NO_RESULT_SENTENCE_TABLE } from "../docs/data/no-result-sentences.ts"
 import {
   blankResultSentence,
   noResultClass,
