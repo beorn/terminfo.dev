@@ -23,6 +23,8 @@ import {
 import {
   buildCardModel,
   reverseWrapNamesItsFailure,
+  cursorRestoreNamesItsFailure,
+  variationSelectorNamesItsFailure,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
@@ -1565,6 +1567,86 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(reverseWrapNamesItsFailure(pass, "cursor.reverse-wrap", neverBack)).toBe(pass)
   })
 
+  // D1 (@cpo/term, repairs-1225-2 part D, 25 Dec): altscreen-1048 asks where the cursor is three times, and the run
+  // stores all three answers — so "the terminal doesn't answer" was wrong on a card whose run answered twice more.
+  it("#45920 D1: the save/restore cursor card says where the cursor went, from the run's own reads", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal doesn’t answer." },
+      expected: { code: "ESC [ 5;10 R", words: "The terminal answers with the cursor position" },
+      received: { words: "The terminal doesn’t answer" },
+    }
+    const replies = [
+      { kind: "query", match: ["\u001b[5;10R", "5", "10"] },
+      { kind: "query", match: ["\u001b[15;20R", "15", "20"] },
+      { kind: "query", match: ["\u001b[15;20R", "15", "20"] },
+    ]
+    const read = cursorRestoreNamesItsFailure(fail, "modes.altscreen-1048", undefined, replies)
+    expect(read.expected?.words).toBe("The cursor is back at row 5, column 10")
+    expect(read.received?.words).toBe("The cursor stayed at row 15, column 20")
+    expect(read.closing).toBe("The cursor stayed at row 15, column 20.")
+    // A library run stores the same three reads as its own state object.
+    const stored = cursorRestoreNamesItsFailure(
+      fail,
+      "modes.altscreen-1048",
+      JSON.stringify({ before: { row: 4, col: 9 }, displaced: { row: 14, col: 19 }, after: { row: 14, col: 19 } }),
+    )
+    expect(stored.expected?.words).toBe("The cursor is back at row 4, column 9")
+    expect(stored.received?.words).toBe("The cursor stayed at row 14, column 19")
+    // A run where the cursor did come back is a Supported card and keeps every word it has.
+    expect(
+      cursorRestoreNamesItsFailure(
+        fail,
+        "modes.altscreen-1048",
+        JSON.stringify({ before: { row: 5, col: 10 }, after: { row: 5, col: 10 } }),
+      ),
+    ).toBe(fail)
+    // Another feature's card, and a run that stored one reply only, are left alone.
+    expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-47", undefined, replies)).toBe(fail)
+    expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-1048", undefined, replies.slice(0, 1))).toBe(fail)
+  })
+
+  // D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 card said "the emoji is three columns wide", which
+  // reads as the glyph's own width, while the run measured the character alone at two and the pair at three.
+  it("#45920 D2: the VS16 card says the selector took a column, from the run's own two samples", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The emoji is three columns wide.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The emoji is three columns wide." },
+      expected: { code: "ESC [ 1;4 R", words: "The emoji is two columns wide" },
+      received: { code: "ESC [ 1;5 R", words: "The emoji is three columns wide" },
+    }
+    const write = (payload: string) => ({ kind: "write", sequence: `\u001b[1;1H${payload}` })
+    const reply = (column: number) => ({ kind: "query", sequence: "\u001b[6n", match: [`\u001b[1;${String(column)}R`] })
+    const events = [
+      write("A"),
+      reply(2),
+      write("☺\ufe0f"),
+      reply(3),
+      write("\u4e16"),
+      reply(3),
+      write("\u4e16\ufe0f"),
+      reply(4),
+    ]
+    const read = variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events)
+    expect(read.received?.words).toBe(
+      "VS16 took a column of its own: the character alone takes two columns, the pair three",
+    )
+    expect(read.closing).toBe("VS16 took a column of its own: the character alone takes two columns, the pair three.")
+    // A run that measured only the narrow smiley pair, or no pair at all, keeps the words it has.
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events.slice(0, 4))).toBe(fail)
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
+    // Another feature's card is never touched.
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-zwj", events)).toBe(fail)
+  })
+
   // #45920: `editing.decsace`'s stored red columns name a step other than the one its card's sentence names — vterm
   // 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle extent". The two other
   // tests I first put in the repair set are pinned here the other way: their stored reds are the first step, so the
@@ -1757,7 +1839,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(model.expected).toEqual(
       expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
     )
-    expect(model.received).toEqual(expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }))
+    expect(model.received).toEqual(
+      expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }),
+    )
     expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
   })
 

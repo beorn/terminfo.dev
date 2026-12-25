@@ -64,7 +64,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc702-version": { asked: "its version" },
   "extensions.osc776-cell-size": { asked: "the cell size" },
   "extensions.osc7770-font-size": { asked: "the font size" },
-  "extensions.osc7777-font-window-size": { asked: "the window size" },
+  // D3 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 7777's query answers with the font size (content/features.json),
+  // and the card said "the window size" — the window size is what the command changes, not what it answers.
+  "extensions.osc7777-font-window-size": { asked: "the font size" },
   "extensions.osc1337-capabilities": { asked: "its capabilities" },
   "editing.deccra": {
     expected: "The area is copied to a new place",

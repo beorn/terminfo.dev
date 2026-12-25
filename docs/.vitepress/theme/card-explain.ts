@@ -6151,6 +6151,116 @@ export function reverseWrapNamesItsFailure(
 }
 
 /**
+ * D1 (@cpo/term, repairs-1225-2 part D, 25 Dec): `modes.altscreen-1048` asks the cursor's place three times and the run
+ * stores all three, so a red card that says the terminal doesn't answer is wrong — the terminal answered "15;20" and the
+ * cursor was never put back. The stored read is {before, displaced, after}; a run where the cursor came back is not a red
+ * card, so a red one is the cursor left where it was moved to. Nothing is said unless all four numbers are stored.
+ */
+export function cursorRestoreNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  events?: readonly { readonly kind?: string; readonly match?: readonly string[] }[],
+): CardModel {
+  if (featureId !== "modes.altscreen-1048" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  /** A stored cursor read, from the library's own state object or from a CSI 6 n reply's bytes. */
+  const place = (value: unknown): { row: number; col: number } | undefined => {
+    if (typeof value === "string") {
+      const reply = /\[(\d+);(\d+)R$/.exec(value)
+      return reply ? { row: Number(reply[1]), col: Number(reply[2]) } : undefined
+    }
+    const at = value as { row?: unknown; col?: unknown } | undefined
+    return typeof at?.row === "number" && typeof at?.col === "number" ? { row: at.row, col: at.col } : undefined
+  }
+  let saved: { row: number; col: number } | undefined
+  let stayed: { row: number; col: number } | undefined
+  if (typeof observed === "string") {
+    try {
+      const parsed = JSON.parse(observed) as { before?: unknown; after?: unknown }
+      saved = place(parsed?.before)
+      stayed = place(parsed?.after)
+    } catch {
+      saved = undefined
+    }
+  }
+  if (saved === undefined || stayed === undefined) {
+    // A terminal or multiplexer run stores the three answers instead of a state object: the first asks where the
+    // cursor started, the last asks after the restore.
+    const replies = (events ?? [])
+      .filter((event) => event.kind === "query" && event.match?.[0] !== undefined)
+      .map((event) => place(event.match?.[0]))
+      .filter((reply): reply is { row: number; col: number } => reply !== undefined)
+    if (replies.length >= 2) {
+      saved = replies[0]
+      stayed = replies[replies.length - 1]
+    }
+  }
+  if (saved === undefined || stayed === undefined || (saved.row === stayed.row && saved.col === stayed.col))
+    return model
+  const wanted = `The cursor is back at row ${String(saved.row)}, column ${String(saved.col)}`
+  const did = `The cursor stayed at row ${String(stayed.row)}, column ${String(stayed.col)}`
+  return {
+    ...model,
+    expected: { ...model.expected, words: wanted },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 run answered every cursor question, so the card can say
+ * what it measured instead of "the emoji is three columns wide" — a number that reads as the glyph's own width. The run
+ * prints the base character alone and then the pair, each after its own move, so the two replies give both advances:
+ * the character alone two columns, the pair three, which is the selector taking a column of its own. Nothing is said
+ * unless the run holds both samples.
+ */
+export function variationSelectorNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  events:
+    | readonly { readonly kind?: string; readonly sequence?: string; readonly match?: readonly string[] }[]
+    | undefined,
+): CardModel {
+  if (featureId !== "text.wide.emoji-vs16" || model.verdict?.tone !== "no" || !model.received) return model
+  const samples = new Map<string, number>()
+  let lastWrite: string | undefined
+  for (const event of events ?? []) {
+    if (event.kind === "write") {
+      lastWrite = event.sequence
+      continue
+    }
+    if (event.kind !== "query" || lastWrite === undefined || event.match?.[0] === undefined) continue
+    const placed = /^\x1b\[\d+;(\d+)H([\s\S]*)$/.exec(lastWrite)
+    const replied = /\x1b\[\d+;(\d+)R$/.exec(event.match[0])
+    if (!placed || !replied || placed[2] === undefined || placed[2] === "") continue
+    samples.set(placed[2], Number(replied[1]) - Number(placed[1]))
+  }
+  // The selector on its own is one of the samples too, so a pair is a sample over a base the run also printed alone.
+  // This test's failure is the WIDE base taking a column for the selector, so the pair over the widest base is the one
+  // the card says.
+  const pair = [...samples.keys()]
+    .filter((sample) => sample.length > 1 && sample.endsWith("\ufe0f") && samples.has(sample.slice(0, -1)))
+    .sort(
+      (left, right) =>
+        (samples.get(right.slice(0, -1)) ?? 0) - (samples.get(left.slice(0, -1)) ?? 0) || left.length - right.length,
+    )[0]
+  const alone = pair?.slice(0, -1)
+  const wide = alone === undefined ? undefined : samples.get(alone)
+  const both = pair === undefined ? undefined : samples.get(pair)
+  if (wide === undefined || both === undefined || wide < 1 || both <= wide) return model
+  const words = (count: number) => `${SMALL_NUMBERS[count] ?? String(count)} ${count === 1 ? "column" : "columns"}`
+  const did = `VS16 took a column of its own: the character alone takes ${words(wide)}, the pair ${SMALL_NUMBERS[both] ?? String(both)}`
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
  * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
  * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
  * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
@@ -6397,7 +6507,16 @@ export function buildCardModel(input: BuildCardInput): CardModel {
               altScrollNamesItsFailure(
                 decsaceNamesItsFailure(
                   reverseWrapNamesItsFailure(
-                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                    variationSelectorNamesItsFailure(
+                      cursorRestoreNamesItsFailure(
+                        showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                        input.featureId,
+                        input.exchange?.assertions?.[0]?.observed,
+                        input.exchange?.events,
+                      ),
+                      input.featureId,
+                      input.exchange?.events,
+                    ),
                     input.featureId,
                     input.exchange?.assertions?.[0]?.observed,
                   ),
