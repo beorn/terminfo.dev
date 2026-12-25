@@ -160,8 +160,11 @@ const READ_STEPS: readonly ReadStep[] = [
   },
   {
     feature: "modes.decsscls",
-    step: "ESC [ ?4 h",
-    why: "mode 4 is the mode the card's own words speak of, not the scroll-speed step it was marked on",
+    step: "ESC [ 0 SP p",
+    nth: 1,
+    why:
+      "the run sets the slow speed with the first ESC [ 0 SP p and prints the lines after it; ?4h is only the comparison " +
+      "and 9 SP p is the jump (@cpo/term 25 Dec 740966e6, read on Alacritty's card)",
   },
   {
     feature: "modes.left-right-margin",

@@ -79,6 +79,22 @@ describe("C1 a red mark stands only where the run proves it", () => {
     expect(report.model.steps[1]?.result).toBe("fail")
   })
 
+  test("puts decsscls's mark on the run's first slow scroll speed, not on ?4h", () => {
+    const model = card({
+      steps: [
+        step("ESC [ ?4 h", { result: "fail" }),
+        step("ESC [ 9 SP p"),
+        step("ESC [ 0 SP p"),
+        step("line 1"),
+        step("ESC [ 0 SP p"),
+      ],
+    })
+    const report = proveRedCard(model, "modes.decsscls", { assertionType: "screenshot" })
+    expect(report.applied).toContain("C1-move-mark")
+    expect(report.markFrom).toBe("row")
+    expect(report.model.steps.map((one) => one.result)).toEqual([undefined, undefined, "fail", undefined, undefined])
+  })
+
   test("keeps a person-read row's step when no reply names it", () => {
     const model = card({
       steps: [step("ESC [ ?40 h"), step("ESC [ ?3 l", { result: "fail" }), step("ESC [ ?3 h"), step("XXXX")],
@@ -110,6 +126,25 @@ describe("C1 a red mark stands only where the run proves it", () => {
     const report = proveRedCard(model, "editing.deccara", { assertionType: "buffer_state" })
     expect(report.withMarkedStep).toBe(false)
   })
+})
+
+test("takes the codes and the mark off a wheel turn the card never draws", () => {
+  const model = card({
+    steps: [step("ESC [ ?1007 l"), step("ESC [ ?1007 h"), step("", { words: "Send test key press", result: "fail" })],
+    expected: { code: "ESC [ A", words: "The wheel sends arrow keys" },
+    received: { code: "ESC [ A", words: "Mode 1007 doesn't change what the wheel sends" },
+  })
+  const report = proveRedCard(model, "modes.alt-scroll-1007", {
+    events: [query("ESC [ 6 n", "\x1b[1;1R")],
+    assertionType: "input_bytes",
+    decidingReply: "\x1b[A\x1b[A\x1b[Aa",
+  })
+  expect(report.applied).toContain("C3-same-characters")
+  expect(report.applied).toContain("C1-withhold-mark")
+  expect(report.markFrom).toBeUndefined()
+  expect(report.model.expected?.code).toBeUndefined()
+  expect(report.model.received?.code).toBeUndefined()
+  expect(report.model.received?.words).toBe("Mode 1007 doesn't change what the wheel sends")
 })
 
 describe("C2 an example stands only where the credited run proves it", () => {
