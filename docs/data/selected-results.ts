@@ -1648,7 +1648,7 @@ function composeContextSummaries(
             `Reopened cell ${cellLabel(row)} is graded ${graded}, which the row does not name; it was re-measured, ` +
             (older.length === 0
               ? "so delete the row"
-              : `but do not just delete the row: that publishes ${older.length} withdrawn answer(s) again: ${older.join(", ")}`)
+              : `but do not just delete the row: that publishes ${older.length} withdrawn answer(s) "${row.graded}" again: ${older.join(", ")}`)
           )
         })
         .join("\n"),
