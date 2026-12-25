@@ -101,6 +101,12 @@ jobs:
           mkdir -p docs/.vitepress/dist
           tar -xzf site.tar.gz -C docs/.vitepress/dist
 
+      # #45920: a page that still carries an undecided state (TODO_…) does not ship; every no-result mark it would
+      # publish is printed first, so the number is in the log of the build that published it. No skip flag, no env
+      # override. It runs on the unpacked artifact, immediately before what reaches Cloudflare.
+      - name: Refuse to publish a page that carries an undecided state
+        run: bun scripts/check-stopgaps.mjs docs/.vitepress/dist
+
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
