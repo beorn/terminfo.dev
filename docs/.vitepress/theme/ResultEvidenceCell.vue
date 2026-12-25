@@ -34,6 +34,7 @@ import {
   vendorExtensionOrigin,
   methodWord,
   oneBoxAsExpected,
+  OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
 } from "./card-explain"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
@@ -612,10 +613,22 @@ const hasDetails = computed(() =>
     longCodes.value.length > 0,
   ),
 )
+/**
+ * #48209 (@cpo/term 109b574b, yes to @dev/36): VS Code's and Cursor's OSC 99 answer carries one sentence about the other
+ * form. It stands under the result word, in the same place as the off-by-default line, and not in Technical details —
+ * said once, where a reader sees it without opening anything.
+ */
+const osc99OtherForm = computed(() =>
+  props.featureId === "extensions.osc99-kitty-notify" &&
+  Boolean(cardModel.value.closing?.includes(OSC99_OTHER_FORM_SENTENCE))
+    ? cardModel.value.closing
+    : undefined,
+)
 /** The framed card's closing sentence lives in Technical details; every other card says it inline. */
 const closingInDetails = computed(() =>
   Boolean(
     cardModel.value.closing &&
+    osc99OtherForm.value === undefined &&
     !blank.value &&
     !isUntestable.value &&
     !isDiffers.value &&
@@ -1029,10 +1042,17 @@ onBeforeUnmount(() => {
 
     <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
          documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
+    <p v-if="osc99OtherForm" class="rc-said">{{ osc99OtherForm }}</p>
+
     <p v-if="offByDefault" class="rc-off-by-default">
       Off by default. {{ offByDefault.program }}’s documentation names the setting:
-      <a :href="offByDefault.url" target="_blank" rel="noopener"
-        :title="`Documentation read on ${offByDefault.readOn}`">{{ offByDefault.setting }}</a>.
+      <a
+        :href="offByDefault.url"
+        target="_blank"
+        rel="noopener"
+        :title="`Documentation read on ${offByDefault.readOn}`"
+        >{{ offByDefault.setting }}</a
+      >.
     </p>
 
     <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
@@ -1465,6 +1485,9 @@ onBeforeUnmount(() => {
           :off-by-default="offByDefault"
           @close="closePreview"
         />
+        <!-- #45920 (@cpo/term 2026-12-25): the systems whose result the line does not show stand below the card, after
+             its title and result, never above it and never the line's own system again. -->
+        <slot name="below-card" />
       </div>
     </Teleport>
   </span>

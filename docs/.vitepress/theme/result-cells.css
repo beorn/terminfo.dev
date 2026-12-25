@@ -223,6 +223,15 @@
   line-height: 20px;
   color: var(--vp-c-text-2);
 }
+/* #48209: the one sentence a card draws itself, under the result word, in the card's own size. */
+.rc-said,
+.vp-doc .rc-said {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--vp-c-text-2);
+}
+
 /* #45920 item 5: the setting a red result's program ships off, in the same size and grey as the line above it. */
 .rc-off-by-default,
 .vp-doc .rc-off-by-default {

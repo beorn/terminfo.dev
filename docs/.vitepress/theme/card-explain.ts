@@ -6110,7 +6110,8 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
  * list of what they support before the second semicolon, so an app that reads only Kitty's form misses that answer. Only
  * a Supported card whose stored reply is that form earns the sentence; Kitty's answer and a silent app keep the plain line. */
 const OSC99_OTHER_FORM = /^\x1b\]99;i=[0-9a-f-]{1,64}:p=\?:/
-const OSC99_OTHER_FORM_SENTENCE =
+/** #48209 (@cpo/term 109b574b): the sentence the card draws itself, under the result word, not in Technical details. */
+export const OSC99_OTHER_FORM_SENTENCE =
   "It lists what it supports before the second semicolon. Kitty’s form has that list after it, so an app that reads only Kitty’s form misses the answer."
 
 function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
