@@ -607,6 +607,9 @@ const breadcrumbParent = (() => {
 .stale-line { margin: 0 0 0.5em; color: var(--vp-c-text-2); }
 .unmeasured { margin: 1em 0; }
 .selected-run { margin: 0.5em 0 1em; color: var(--vp-c-text-2); }
+/* #45920 (@cpo/term 2026-12-25): a page that measured two versions says both, and the line may wrap between them; the
+   page never scrolls sideways for it. The mono span is nowrap everywhere else, so this is the one place it may break. */
+.selected-run .term-version { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .terminal-about summary, .analysis summary { cursor: pointer; font-weight: 600; }
 
 .score-card .run-picker { margin: 1em 0; }
