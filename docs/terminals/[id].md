@@ -12,7 +12,8 @@ import { aggregateCurrentResults, publicResultFor, rollupInputs } from '../data/
 import { terminalSummary } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
 import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayShortMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
-import { categoryIds, categoryOf } from '../data/result-categories.ts'
+import { bucketWord, categoryIds, categoryOf } from '../data/result-categories.ts'
+import { NO_RESULT_STOPGAP } from '../data/stopgaps.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
@@ -54,6 +55,17 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
   }
 })
 const multipleSystems = osColumns.length > 1
+// #45920 A4 (@cpo/term 2026-12-25): the count line's "no result yet" bucket is the stopgap, so a page that carries one
+// says the mark there, in the same red the cell wears, and keeps the number. Zero keeps the plain words: a page with
+// nothing to flag must not carry a mark that refuses its own publish.
+const STOPGAP_BUCKET_WORD = bucketWord("no-result")
+function countSegments(text) {
+  return text.split(' · ').map((segment) => {
+    if (!segment.endsWith(STOPGAP_BUCKET_WORD)) return { text: segment, stopgap: false }
+    const number = Number(segment.slice(0, segment.length - STOPGAP_BUCKET_WORD.length).trim())
+    return number > 0 ? { text: `${number} ${NO_RESULT_STOPGAP}`, stopgap: true } : { text: segment, stopgap: false }
+  })
+}
 // #45920 B5 (@cpo/term 2026-12-25): a page over several systems says which systems the list carries and how many results
 // each one has. "263 on Linux and 2 on macOS" — the numbers the columns' own count lines stand on.
 const measuredSystems = computed(() => {
@@ -402,7 +414,7 @@ const breadcrumbParent = (() => {
   <p class="systems-line">{{ measuredSystems }}.</p>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
-    <p class="result-share-label">{{ column.summary.text }}</p>
+    <p class="result-share-label"><template v-for="(segment, at) in countSegments(column.summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
   </div>
@@ -411,7 +423,7 @@ const breadcrumbParent = (() => {
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
   <p class="selected-run">{{ pageName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
-  <p class="result-share-label">{{ summary.text }}</p>
+  <p class="result-share-label"><template v-for="(segment, at) in countSegments(summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
@@ -666,6 +678,9 @@ const breadcrumbParent = (() => {
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
 .result-verdict-detail { font-weight: 400; color: var(--vp-c-text-2); }
 .result-share-label { margin: 0 0 0.35em; font-weight: 400; color: var(--vp-c-text-2); }
+/* #45920 A4: the count line's stopgap bucket is the same red as the chip it counts. */
+.count-stopgap { color: #b91c1c; font-weight: 600; }
+.dark .count-stopgap { color: #f87171; }
 .term-rows-single { margin: 0.4em 0 0.8em; }
 .category-section .result-list { margin: 0.4em 0 1.2em; }
 
