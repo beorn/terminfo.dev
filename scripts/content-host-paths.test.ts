@@ -24,9 +24,10 @@ const RUNNER_ACCOUNT = "runner"
  * account but the runner's. A run file that records one publishes the host's folder layout
  * or a person's account name. A screen is 80 columns wide, so the runner's own name can be cut
  * by a line end — `run` and `ner/work` on either side of it — and that cut counts as the
- * runner's only when the rest of the name follows after the line end, so a person's name cut
- * the same way (`r` and `achel/work`) is still found. A line end is a real one, with or without
- * a carriage return, or the escape a JSON file stores it as (44970, 30568).
+ * runner's only when the rest of the name follows after the line end *and* the name ends there,
+ * so a person's name cut the same way (`r` and `achel/work`) is still found, and so is a cut that
+ * goes on (`run`, line end, `neradmin/work`). A line end is a real one, with or without a carriage
+ * return, or the escape a JSON file stores it as (44970, 30568).
  */
 const LINE_END = String.raw`(?:\r?\n|\\r\\n|\\n)`
 const CUT_RUNNER = Array.from(
@@ -35,7 +36,7 @@ const CUT_RUNNER = Array.from(
 ).join("|")
 
 const HOST_PATH = new RegExp(
-  String.raw`(?<![\w.~-])/(?:hh(?=[/"'\s\\]|$)|(?:home|Users)/(?!${RUNNER_ACCOUNT}(?=[/"'\s\\]|$)|${CUT_RUNNER}(?=[/"'\s\\]|$))[^/"'\s\\]+)`,
+  String.raw`(?<![\w.~-])/(?:hh(?=[/"'\s\\]|$)|(?:home|Users)/(?!(?:${RUNNER_ACCOUNT}|${CUT_RUNNER})(?=[/"'\s\\]|$))[^/"'\s\\]+)`,
   "g",
 )
 
@@ -164,6 +165,16 @@ describe("content host-path scan", () => {
     write("artifacts/a.txt", "prompt in /hh/var/seat $ ")
     write("artifacts/b.png", "\u0089PNG /hh/var/seat")
     expect(scanContent(content).map((x) => x.path)).toEqual(["content/artifacts/a.txt"])
+  })
+
+  it("finds a cut runner name that goes on after the account, rather than excusing it", () => {
+    write("artifacts/cut-runneradmin.txt", "helper (/Users/run\nneradmin/work) failed")
+    write("artifacts/cut-runner2.json", JSON.stringify({ reply: "helper (/Users/run\nner2/work) failed" }))
+    expect(
+      scanContent(content)
+        .map((x) => x.path)
+        .sort(),
+    ).toEqual(["content/artifacts/cut-runner2.json", "content/artifacts/cut-runneradmin.txt"])
   })
 
   // Reads every committed content file (measured 8.2 s at host load 28 on 2026-11-26), past the 5 s default.
