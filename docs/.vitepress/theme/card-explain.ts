@@ -6154,6 +6154,36 @@ export function reverseWrapNamesItsFailure(
 }
 
 /**
+ * E2 (@cpo/term, repairs-1225-3, 25 Dec): the `modes.left-right-margin` run draws the row three times — a control
+ * without margins, then the print under the margins it set — and the step the run judged is that guarded print. The
+ * mark stood on the mode step that opens the round, or on the control's own print, so a red card pointed at a command
+ * that worked. It stands on the text printed after "Set left and right margins", never on the control.
+ */
+export function marginPrintCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "modes.left-right-margin") return model
+  const steps = model.steps
+  const markedAt = steps.findIndex((step) => step.result !== undefined)
+  if (markedAt < 0) return model
+  const setAt = steps.findLastIndex((step) => /^ESC \[ \d+;\d+ s$/.test(step.code))
+  if (setAt < 0) return model
+  const printAt = steps.findIndex((step, index) => index > setAt && step.code !== "" && !step.code.startsWith("ESC"))
+  if (printAt < 0 || printAt === markedAt) return model
+  const result = steps[markedAt]!.result!
+  return {
+    ...model,
+    steps: steps.map((step, index) => {
+      if (index === markedAt) {
+        const { result: _result, ...row } = step
+        return row
+      }
+      if (index !== printAt) return step
+      const { setup: _setup, ...row } = step
+      return { ...row, underTest: true, result }
+    }),
+  }
+}
+
+/**
  * D1 (@cpo/term, repairs-1225-2 part D, 25 Dec): `modes.altscreen-1048` asks the cursor's place three times and the run
  * stores all three, so a red card that says the terminal doesn't answer is wrong — the terminal answered "15;20" and the
  * cursor was never put back. The stored read is {before, displaced, after}; a run where the cursor came back is not a red
@@ -6178,6 +6208,8 @@ export function cursorRestoreNamesItsFailure(
   }
   let saved: { row: number; col: number } | undefined
   let stayed: { row: number; col: number } | undefined
+  /** The reply bytes that placed the cursor after the restore, when the run stored a reply rather than a state object. */
+  let stayedRaw: string | undefined
   if (typeof observed === "string") {
     try {
       const parsed = JSON.parse(observed) as { before?: unknown; after?: unknown }
@@ -6192,21 +6224,27 @@ export function cursorRestoreNamesItsFailure(
     // cursor started, the last asks after the restore.
     const replies = (events ?? [])
       .filter((event) => event.kind === "query" && event.match?.[0] !== undefined)
-      .map((event) => place(event.match?.[0]))
-      .filter((reply): reply is { row: number; col: number } => reply !== undefined)
+      .map((event) => ({ placed: place(event.match?.[0]), raw: event.match![0]! }))
+      .filter((reply): reply is { placed: { row: number; col: number }; raw: string } => reply.placed !== undefined)
     if (replies.length >= 2) {
-      saved = replies[0]
-      stayed = replies[replies.length - 1]
+      saved = replies[0]!.placed
+      stayed = replies[replies.length - 1]!.placed
+      stayedRaw = replies[replies.length - 1]!.raw
     }
   }
   if (saved === undefined || stayed === undefined || (saved.row === stayed.row && saved.col === stayed.col))
     return model
   const wanted = `The cursor is back at row ${String(saved.row)}, column ${String(saved.col)}`
   const did = `The cursor stayed at row ${String(stayed.row)}, column ${String(stayed.col)}`
+  // The run answered the last question with the place it stayed at, so the Actual strip shows that reply's own bytes
+  // instead of "No answer" — the card was reading its own control-question fence over a stored answer.
+  // The sentence names the row and column itself, so rule 19's gray line would only say it twice.
+  const { silent: _silent, codeNote: _note, ...heard } = model.received
+  const answered = stayedRaw === undefined ? heard : { ...heard, code: formatControlBytes(stayedRaw) }
   return {
     ...model,
     expected: { ...model.expected, words: wanted },
-    received: { ...model.received, words: did },
+    received: { ...answered, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
   }
@@ -6678,8 +6716,9 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  return saidOsc99OtherForm(
-    applyTopLine(
+  return marginPrintCarriesTheMark(
+    saidOsc99OtherForm(
+      applyTopLine(
       showRealReply(
         decorateStrips(
           osc0IconTitleNamesItsFailure(
@@ -6740,10 +6779,12 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         ),
         input,
       ),
-      input.featureId,
-      input.hasPicture === true,
+        input.featureId,
+        input.hasPicture === true,
+      ),
+      input,
     ),
-    input,
+    input.featureId,
   )
 }
 

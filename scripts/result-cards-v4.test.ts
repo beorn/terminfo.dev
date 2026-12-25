@@ -24,6 +24,7 @@ import {
   buildCardModel,
   reverseWrapNamesItsFailure,
   cursorRestoreNamesItsFailure,
+  marginPrintCarriesTheMark,
   variationSelectorNamesItsFailure,
   muxForwardingNamesItsFailure,
   muxTokenPassedOnNamesItsFailure,
@@ -1596,6 +1597,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(read.expected?.words).toBe("The cursor is back at row 5, column 10")
     expect(read.received?.words).toBe("The cursor stayed at row 15, column 20")
     expect(read.closing).toBe("The cursor stayed at row 15, column 20.")
+    // E1 (@cpo/term, repairs-1225-3): the run answered the last question, so the Actual strip shows that reply's own
+    // bytes — the card said "No answer" over a stored answer.
+    expect(read.received?.code).toBe("ESC [ 15;20 R")
+    expect(read.received?.silent).toBeUndefined()
+    // The sentence names the place, so rule 19's gray line goes rather than say it twice.
+    const noted = {
+      ...fail,
+      received: { words: "The terminal doesn’t answer", code: "ESC [ 15;20 R", codeNote: "Cursor in row 15, column 20" },
+    }
+    expect(cursorRestoreNamesItsFailure(noted, "modes.altscreen-1048", undefined, replies).received).toEqual({
+      code: "ESC [ 15;20 R",
+      words: "The cursor stayed at row 15, column 20",
+    })
     // A library run stores the same three reads as its own state object.
     const stored = cursorRestoreNamesItsFailure(
       fail,
@@ -1615,6 +1629,39 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // Another feature's card, and a run that stored one reply only, are left alone.
     expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-47", undefined, replies)).toBe(fail)
     expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-1048", undefined, replies.slice(0, 1))).toBe(fail)
+  })
+
+  // E2 (@cpo/term, repairs-1225-3): the left/right-margin run draws the row three times and judged the guarded
+  // print, so a red card pointed at the mode step or the control print instead of the text under the margins.
+  it("#45920 E2: the left/right-margin mark stands on the text printed after the margins are set", () => {
+    const steps = [
+      { num: 1, code: "ESC [ ?69 h", words: "Turn on left/right margins", underTest: true, result: "fail" as const },
+      { num: 2, code: "ESC [ ?7 h", words: "Turn on auto-wrap" },
+      { num: 3, code: "ABCDE", words: "Print text" },
+      { num: 4, code: "ESC [ ?69 h", words: "Turn on left/right margins", underTest: true },
+      { num: 5, code: "ESC [ 3;6 s", words: "Set left and right margins: columns 3–6", underTest: true },
+      { num: 6, code: "ESC [ 1;3 H", words: "Move to 1;3" },
+      { num: 7, code: "ABCDE", words: "Print text" },
+      { num: 8, code: "ESC [ ?69 l", words: "Turn off left/right margins" },
+    ]
+    const card = {
+      measured: true,
+      steps,
+      readouts: [],
+      closing: "The text doesn’t wrap at the right margin.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The text doesn’t wrap at the right margin." },
+      expected: { words: "The text wraps at the right margin" },
+      received: { words: "The text doesn’t wrap at the right margin" },
+    }
+    const moved = marginPrintCarriesTheMark(card, "modes.left-right-margin")
+    expect(moved.steps[6]).toEqual({ num: 7, code: "ABCDE", words: "Print text", underTest: true, result: "fail" })
+    expect(moved.steps[0]!.result).toBeUndefined()
+    expect(moved.steps.filter((step) => step.result !== undefined)).toHaveLength(1)
+    // Another feature, and a card with no marked step, are left alone.
+    expect(marginPrintCarriesTheMark(card, "modes.autowrap")).toBe(card)
+    const unmarked = { ...card, steps: steps.map(({ result: _result, ...row }) => row) }
+    expect(marginPrintCarriesTheMark(unmarked, "modes.left-right-margin")).toBe(unmarked)
   })
 
   // D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 card said "the emoji is three columns wide", which
