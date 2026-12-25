@@ -6164,11 +6164,22 @@ export function decsaceNamesItsFailure(
 ): CardModel {
   if (featureId !== "editing.decsace" || model.verdict?.tone !== "no") return model
   if (!model.expected || !model.received || typeof observed !== "string") return model
-  let parsed: { rect?: unknown; stream?: unknown }
+  let parsed: { rect?: unknown; stream?: unknown; unhandled?: unknown }
   try {
     parsed = JSON.parse(observed) as typeof parsed
   } catch {
     return model
+  }
+  // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
+  if (parsed.unhandled) {
+    const unknown = "The library doesn’t know this command"
+    return {
+      ...model,
+      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
+      verdict: { tone: "no", text: `${unknown}.` },
+      closing: `${unknown}.`,
+    }
   }
   if (parsed.rect !== parsed.stream) return model
   const words =
@@ -6192,6 +6203,127 @@ export function decsaceNamesItsFailure(
     closing: `${words}.`,
   }
 }
+
+/**
+ * #45920 (@cpo/term c0e242df, item 4): `modes.alt-scroll-1007`'s one sentence, "Mode 1007 doesn't change what the
+ * wheel sends", claims a wheel comparison. Eleven of its thirteen stored red columns never turned a wheel: seven
+ * store the mode as unhandled and four store DECRPM's "not recognized" (Ps 0). There the measured outcome is that the
+ * terminal doesn't know mode 1007, so the card says that instead of naming a comparison that never ran. A run that
+ * did turn the wheel keeps its words, and when both turns carry the same bytes the sentence says that too.
+ */
+export function altScrollNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let shape: "unknown" | "same" | undefined
+  if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(observed)) {
+    // The stored reply is the bytes themselves, escape and all, not JSON.
+    shape = "unknown"
+  } else {
+    try {
+      const parsed = JSON.parse(observed) as
+        | string
+        | { unhandled?: { target?: { kind?: unknown; code?: unknown } } | null; set?: unknown; reset?: unknown }
+      if (typeof parsed === "string") {
+        if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(parsed)) shape = "unknown"
+      } else if (parsed?.unhandled?.target?.code === "?1007h") {
+        shape = "unknown"
+      } else if (typeof parsed?.set === "string" && parsed.set !== "" && parsed.set === parsed.reset) {
+        shape = "same"
+      }
+    } catch {
+      return model
+    }
+  }
+  if (!shape) return model
+  const words =
+    shape === "unknown" ? "The library doesn’t know mode 1007" : "The wheel sends the same with the mode on and off"
+  return {
+    ...model,
+    expected: {
+      ...expected,
+      words: shape === "unknown" ? "The library knows mode 1007" : "The wheel sends what the mode says",
+    },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term c0e242df item 4): `extensions.osc1-icon`'s sentence, "The icon name doesn't change on its own",
+ * describes a read of the icon name. Two of its five stored page reds (vt100 0.17.0 `e4e1897c`, vt220 0.17.0
+ * `7a00e059`) never read one: they store the OSC 1 sequence as `unhandled`. There the measured outcome is that the
+ * library doesn't know the command, so the card says that. The three reds that did read the icon and found it
+ * unchanged (alacritty `62324a80`, ghostty `3388db35`, kitty `94e94517`) keep today's sentence, which is true.
+ */
+export function osc1IconNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc1-icon" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { unhandled?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  if (!parsed?.unhandled) return model
+  const unknown = "The library doesn’t know this command"
+  return {
+    ...model,
+    expected: { ...expected, words: "The library knows this command" },
+    received: { ...received, words: unknown },
+    verdict: { tone: "no", text: `${unknown}.` },
+    closing: `${unknown}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term e2011ee3 item 2): `extensions.osc0-icon-title`'s sentence, "The window title isn't the test
+ * text", is false in two of its four stored page reds. alacritty `cf0ed306` and wezterm `d841b1c5` store
+ * `titleAfter` equal to the test text `payloadB` — the title did become the test text — with no icon read at all, so
+ * the failure is the icon, not the title. The two that store `observedTitle: ""` (vt100, vt220) keep the sentence,
+ * which is true for them.
+ */
+export function osc0IconTitleNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc0-icon-title" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { titleAfter?: unknown; payloadB?: unknown; iconAfter?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  const text = parsed?.payloadB
+  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text || parsed.iconAfter === text) return model
+  const words = "The window title becomes the test text; the icon name is not read"
+  return {
+    ...model,
+    expected: { ...expected, words: "The icon name and the window title both become the test text" },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
+const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
 
 /**
  * The two extent patterns `editing.decsace`'s own 2x8 fixture produces (`packages/probe-defs/src/editing.ts`). Copied
@@ -6255,9 +6387,21 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          decsaceNamesItsFailure(
-            reverseWrapNamesItsFailure(
-              showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          osc0IconTitleNamesItsFailure(
+            osc1IconNamesItsFailure(
+              altScrollNamesItsFailure(
+                decsaceNamesItsFailure(
+                  reverseWrapNamesItsFailure(
+                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                    input.featureId,
+                    input.exchange?.assertions?.[0]?.observed,
+                  ),
+                  input.featureId,
+                  input.exchange?.assertions?.[0]?.observed,
+                ),
+                input.featureId,
+                input.exchange?.assertions?.[0]?.observed,
+              ),
               input.featureId,
               input.exchange?.assertions?.[0]?.observed,
             ),
