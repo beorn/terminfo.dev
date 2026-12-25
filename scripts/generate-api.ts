@@ -28,7 +28,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { classifyProjectionSetups, compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
 import { parseJsonStrict } from "@terminfo/run-parser"
-import { loadFeatures } from "@terminfo/catalog"
+import { loadFeatures, loadTerminals } from "@terminfo/catalog"
 import { originalRunFor, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import { composeWorkingView, siteWorkingRun, type LoadedWorkingRun } from "../docs/data/working-runs.ts"
 import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-results.ts"
@@ -36,6 +36,7 @@ import { storedCounts } from "../docs/data/release-scope.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { buildCardModel, cardStepCode, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
+import { proveRedCard, cardProofViolations, runFacts, type RunFacts } from "../docs/.vitepress/theme/card-proof.ts"
 import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -427,6 +428,14 @@ export async function generateApi(
   let measuredNoLowLevel = 0
   let measuredApp = 0
   let steppedCards = 0
+  // Part C of @cpo/term's second repair list (25 Dec): every red card, and how many keep a marked step or an example.
+  let redCards = 0
+  let redWithMark = 0
+  let redWithExample = 0
+  let redWithNeither = 0
+  let redMarkMoved = 0
+  let redMarkWithheld = 0
+  const redProved = new Map<string, number>()
   let steppedWithoutMark = 0
   let supportedStepped = 0
   let supportedWithoutMark = 0
@@ -462,6 +471,47 @@ export async function generateApi(
         })
       }
     }
+  }
+  // Part C's C2 needs another terminal's own stored reply for the same test: one reading of the drawn documents,
+  // keyed by the name an example credits. First one wins, which is the context the pages draw first.
+  // An example credits a terminal by the name the card types ("Kitty", "vterm"), which is not always its label, so
+  // the reading accepts a label, a slug or an id, compared without case or punctuation.
+  const credited = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "")
+  const slugByName = new Map<string, string>()
+  for (const [id, entry] of Object.entries(loadTerminals(resultsDir))) {
+    const e = entry as { label?: string; slug?: string }
+    for (const name of [e.label, e.slug, id]) {
+      if (!name) continue
+      const key = credited(name)
+      if (!slugByName.has(key)) slugByName.set(key, id)
+    }
+  }
+  const storedBySubjectFeature = new Map<string, RunFacts>()
+  for (const [url, { document }] of published.documents) {
+    if (!url.startsWith("/api/v3/traces/") || !("featureResults" in document)) continue
+    const meta = runMetaByTraceUrl.get(url)
+    const slug = meta?.subjectName
+    if (!slug) continue
+    for (const [featureId, cell] of Object.entries((document as CurrentTraceDocument).featureResults)) {
+      if (!allFeatureIds.has(featureId)) continue
+      const key = `${slug}\u0000${featureId}`
+      const facts = runFacts(
+        (cell as { events?: never }).events,
+        cell.status,
+        (cell as { decidingReply?: string | null }).decidingReply,
+        (cell as { storedReport?: string | null }).storedReport,
+      )
+      const kept = storedBySubjectFeature.get(key)
+      // A subject has one run per context and only one of them is the result its page draws. Keep the reading that
+      // can prove the reply: a Supported one with an answer, else the first one seen.
+      const rank = (f: RunFacts): number => (f.status === "supported" ? 2 : 0) + (f.answered.length > 0 ? 1 : 0)
+      const better = kept === undefined || rank(facts) > rank(kept)
+      if (better) storedBySubjectFeature.set(key, facts)
+    }
+  }
+  const exampleOracle = (label: string, featureId: string): RunFacts | undefined => {
+    const slug = slugByName.get(credited(label))
+    return slug === undefined ? undefined : storedBySubjectFeature.get(`${slug}\u0000${featureId}`)
   }
   for (const [url, { document }] of published.documents) {
     if (!url.startsWith("/api/v3/traces/") || !("featureResults" in document)) continue
@@ -523,11 +573,18 @@ export async function generateApi(
       if (/…|<[a-z0-9]+>|row;col/.test(model.expected?.fullCode ?? model.expected?.code ?? "")) {
         stripsOpen.set(featureId, (stripsOpen.get(featureId) ?? 0) + 1)
       }
+      // Part C runs before the counts below, so every number the build prints is a number about the card a reader
+      // sees: the rule only ever moves a mark, puts a stored reply straight or takes a detail away.
+      const proof = proveRedCard(model, featureId, {
+        events: (cell as { events?: never }).events,
+        oracle: exampleOracle,
+        assertionType: cell.assertionType,
+      })
       // Rule 2: the build prints how many stepped cards show no ✓ or ✕.
-      if (model.steps.length > 0) {
+      if (proof.model.steps.length > 0) {
         steppedCards++
-        const stepMarked = model.steps.some((step) => step.result !== undefined)
-        const readoutMarked = (model.readouts ?? []).some((row) => row.mark !== undefined)
+        const stepMarked = proof.model.steps.some((step) => step.result !== undefined)
+        const readoutMarked = (proof.model.readouts ?? []).some((row) => row.mark !== undefined)
         if (cell.status === "supported") supportedStepped++
         else unsupportedStepped++
         if (!stepMarked) {
@@ -573,6 +630,16 @@ export async function generateApi(
       cardViolations.push(
         ...validateMeasuredCard(model, `${url}#${featureId}`, { featureId, assertionType: cell.assertionType }),
       )
+      if (cell.status === "unsupported") {
+        redCards++
+        if (proof.withMarkedStep) redWithMark++
+        if (proof.withExample) redWithExample++
+        if (!proof.withMarkedStep && !proof.withExample) redWithNeither++
+        if (proof.markMoved) redMarkMoved++
+        if (proof.markWithheld) redMarkWithheld++
+        for (const rule of proof.applied) redProved.set(rule, (redProved.get(rule) ?? 0) + 1)
+        cardViolations.push(...cardProofViolations(proof.model, `${url}#${featureId}`))
+      }
     }
   }
   // Also validate review-declared untestable context cells (which carry cell.reason directly).
@@ -597,6 +664,30 @@ export async function generateApi(
     }
   }
   const cardCounts: string[] = []
+  cardCounts.push(
+    "  Red cards (part C): " +
+      String(redCards) +
+      ", with a marked step " +
+      String(redWithMark) +
+      ", with an example " +
+      String(redWithExample) +
+      ", with neither " +
+      String(redWithNeither) +
+      "; examples removed by the proof " +
+      String(redProved.get("C2-example") ?? 0) +
+      ", same characters dropped " +
+      String(redProved.get("C3-same-characters") ?? 0) +
+      ", answers unmuted " +
+      String(redProved.get("C4-show-answer") ?? 0) +
+      ", marks moved to the deciding question " +
+      String(redMarkMoved) +
+      ", marks withheld for want of one " +
+      String(redMarkWithheld) +
+      "; examples read against the credited run " +
+      String(redProved.get("C2-example") ?? 0) +
+      " taken away, examples no run of that terminal could confirm " +
+      String(redProved.get("C2-unread") ?? 0),
+  )
   cardCounts.push(
     `  Untestable cards: ${String(validatedUntestableCards)}, with a stored reason: ${String(untestableReasoned)} of ${String(validatedUntestableCards)}` +
       (untestableHeld.length > 0

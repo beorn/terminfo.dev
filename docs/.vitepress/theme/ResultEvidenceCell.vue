@@ -38,6 +38,7 @@ import {
   OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
 } from "./card-explain"
+import { proveRedCard } from "./card-proof"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
 import { isMeasuredSoon } from "./row-facts"
 import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
@@ -180,6 +181,8 @@ const carriesStopgap = computed(() =>
 )
 const stopgapSentence = computed(() => stopgap(NO_RESULT_STOPGAP).sentence)
 const noResultSentenceOf = computed(() => blankResultSentence(props.version, props.featureId))
+/** What stands under the mark: the cell's own reason (or the error that replaced it), when the card has one. */
+const blankReason = computed(() => evidenceError.value || cardModel.value.closing)
 const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
@@ -302,7 +305,7 @@ const expectedSentence = computed(() =>
   }),
 )
 
-const cardModel = computed(() => {
+const builtCardModel = computed(() => {
   if (blank.value) {
     return buildCardModel({
       status: undefined,
@@ -337,6 +340,22 @@ const cardModel = computed(() => {
     hasPicture: showShots.value,
     joinedFrom: joined.value?.from,
   })
+})
+
+/**
+ * #45920 part C (@cpo/term 2026-12-25): a red card shows a detail only if the stored run proves it. The run arrives
+ * with the trace, so until it is read the card stands as built; once it is, the mark stands on the step that asked the
+ * deciding question, the two sides never read the same characters, and a reply that is there is shown instead of
+ * "doesn't answer". Nothing here adds a step, a sentence or an example.
+ */
+const cardModel = computed(() => {
+  const built = builtCardModel.value
+  const trace = cellTrace.value
+  if (effectiveStatus.value !== "unsupported" || !trace) return built
+  return proveRedCard(built, props.featureId, {
+    events: trace.cell.events,
+    assertionType: currentResult.value?.assertionType,
+  }).model
 })
 
 /**
@@ -1112,18 +1131,11 @@ onBeforeUnmount(() => {
       <span v-if="!blank" class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
     </p>
 
-    <!-- #45920 (@cpo/term 25 Dec): a card with no result always says the one sentence that means it, and a reason,
-         when the cell has one, stands below that sentence instead of replacing it. Both layouts read the one home
-         of the words (result-categories.ts), never a second copy. -->
+    <!-- #45920 (@cpo/term 15:54Z): a card that has a reason says the reason, and the standing sentence is NOT repeated
+         above it; a card with no reason keeps the one sentence that means it. -->
     <template v-if="blank || isUntestable || isDiffers || isAppOnly">
-      <p v-if="blank" class="rc-answer">{{ stopgapSentence }}</p>
-      <p
-        v-if="!blank || evidenceError || cardModel.closing"
-        class="rc-answer"
-        :class="{ 'rc-answer--reason': blank }"
-      >
-        {{ evidenceError || cardModel.closing }}
-      </p>
+      <p v-if="blank && !blankReason" class="rc-answer">{{ stopgapSentence }}</p>
+      <p v-if="!blank || blankReason" class="rc-answer">{{ blankReason }}</p>
     </template>
     <p v-else-if="derived" class="rc-answer">
       Unsupported because
