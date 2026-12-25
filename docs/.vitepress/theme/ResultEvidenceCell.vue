@@ -1107,12 +1107,24 @@ onBeforeUnmount(() => {
     <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
     <p v-if="carriesStopgap" class="rc-stopgap-line" :aria-label="`${NO_RESULT_STOPGAP}: ${stopgapSentence}`">
       <span class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
-      <span class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
+      <!-- #45920 (@cpo/term 25 Dec): on a card with no result the sentence stands in the body, under the mark, so it is
+           said once there and the mark stays the mark. A cell the contexts disagree on keeps its words beside the mark. -->
+      <span v-if="!blank" class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
     </p>
 
-    <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
-      {{ evidenceError || cardModel.closing }}
-    </p>
+    <!-- #45920 (@cpo/term 25 Dec): a card with no result always says the one sentence that means it, and a reason,
+         when the cell has one, stands below that sentence instead of replacing it. Both layouts read the one home
+         of the words (result-categories.ts), never a second copy. -->
+    <template v-if="blank || isUntestable || isDiffers || isAppOnly">
+      <p v-if="blank" class="rc-answer">{{ stopgapSentence }}</p>
+      <p
+        v-if="!blank || evidenceError || cardModel.closing"
+        class="rc-answer"
+        :class="{ 'rc-answer--reason': blank }"
+      >
+        {{ evidenceError || cardModel.closing }}
+      </p>
+    </template>
     <p v-else-if="derived" class="rc-answer">
       Unsupported because
       <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
@@ -1281,7 +1293,7 @@ onBeforeUnmount(() => {
         </template>
       </ol>
 
-      <div v-if="!blank" class="rc-end">
+      <div class="rc-end">
         <span>
           <template v-if="testedDate">
             <template v-if="testedMethod"
@@ -1345,6 +1357,15 @@ onBeforeUnmount(() => {
         <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
       </div>
     </template>
+
+    <!-- #45920 (@cpo/term 25 Dec): a card with no result gets a foot too, and it offers the one thing a reader can do
+         about it — run the test themselves. It never offers "Wrong result?", because there is no result to fault. It
+         stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
+    <div v-if="blank" class="rc-end rc-end--blank">
+      <span class="rc-end-links">
+        <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+      </span>
+    </div>
 
     <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
       <summary class="rc-foot rc-end">

@@ -407,7 +407,9 @@ const breadcrumbParent = (() => {
   &mdash; this terminal uses the same underlying engine and is not probed separately.
 </p>
 
-<p v-if="!defaultRun && !isHistorical">No result is selected for the main {{ p.terminalType === 'lib' ? 'library' : p.terminalType === 'mux' ? 'multiplexer' : 'application' }} table.</p>
+<!-- #45920 (@cpo/term 25 Dec): a page with no selected run has no recorded runs at all (`otherRuns` is [] in that
+     case), so the honest sentence is that this terminal has not been tested — not a word about an empty table. -->
+<p v-if="!defaultRun && !isHistorical">We haven&rsquo;t tested {{ pageName }} yet.</p>
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>

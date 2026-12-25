@@ -50,7 +50,10 @@ describe("measuredSourceRuns", () => {
     expect(displayVersions(Object.values(sources)).sort()).toEqual(["3.7.10", "3.7.9"])
     const shownRuns = measuredSourceRuns(sources, cells)
     expect(displayVersions(shownRuns)).toEqual(["3.7.10"])
-    expect(displayMeasuredRange(shownRuns.map((source) => source.measuredAt))).toBe("Dec 23 – 24, 2026")
+    // The days are what this case is about; ICU may set the space beside the dash as a thin one (Node 24 / ICU 78
+    // emits U+2009 there, Bun emits U+0020), so the two are compared as one space.
+    const range = displayMeasuredRange(shownRuns.map((source) => source.measuredAt)).replace(/\s/g, " ")
+    expect(range).toBe("Dec 23 – 24, 2026")
   })
 })
 

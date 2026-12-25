@@ -39,7 +39,7 @@ export function resultCountsLine(counts: ReadableCounts, showTotal = false): str
 
 /** Use the same tested count as the coverage sentence. Individual results remain available. */
 export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: readonly string[]) {
-  const { tested, graded } = testedOfGraded(bar.counts, catalogIds)
+  const { tested } = testedOfGraded(bar.counts, catalogIds)
   // #45920 (@cpo/term 2026-12-25): a small system's count is its own field, so the page can link "2 results" to the
   // rows that count it, and the rest of the sentence stays in one piece beside the link.
   if (tested === 0) {
@@ -50,6 +50,9 @@ export function terminalSummary(bar: { counts: ReadableCounts }, catalogIds: rea
     const rest = " so far, too few for a score"
     return { tested, results, rest, text: `${results}${rest}`, showBar: false }
   }
-  const text = resultCountsLine(bar.counts, graded !== catalogIds.length)
+  // @cpo/term 25 Dec (#45920): an app and a library print their count the same way — "190 supported", never
+  // "190 of 260". The "of N" form made a library's readout a different sentence from an app's for no reason a
+  // reader can act on.
+  const text = resultCountsLine(bar.counts)
   return { tested, results: "", rest: text, text, showBar: true }
 }

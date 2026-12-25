@@ -100,7 +100,7 @@ describe("the generated analysis covers the public catalogue only", () => {
     const analysis = await generateAnalysis()
     warning.mockRestore()
     expect(analysis["reset/backend-reset-method"]?.analysis).toContain(
-      "1 of 1 supported · 0 unsupported · 0 no result yet · 0 untestable",
+      "1 supported · 0 unsupported · 0 no result yet · 0 untestable",
     )
     expect(warnings.filter((line) => !/^Warning: Terminal .+ has no stored current runs$/.test(line))).toEqual([])
     const hiddenKeys = catalogIds
@@ -137,12 +137,12 @@ describe("the feature summary counts only the displayed apps and headless backen
       { name: "libvterm", type: "lib", result: "app-only" },
       { name: "tmux", type: "mux", result: "supported" },
     ]
-    expect(featurePageCounts(rows, "fixture")).toBe("2 of 5 supported · 1 unsupported · 1 no result yet · 1 untestable")
+    expect(featurePageCounts(rows, "fixture")).toBe("2 supported · 1 unsupported · 1 no result yet · 1 untestable")
   })
 
   it("reports no failures when every app is untestable", () => {
     const rows = Array.from({ length: 19 }, (_, i) => ({ name: String(i), type: "term", result: "untestable" }))
-    expect(featurePageCounts(rows, "fixture")).toBe("0 of 19 supported · 0 unsupported · 0 no result yet · 19 untestable")
+    expect(featurePageCounts(rows, "fixture")).toBe("0 supported · 0 unsupported · 0 no result yet · 19 untestable")
   })
 
   it("still refuses an undecided status from the page loader", () => {

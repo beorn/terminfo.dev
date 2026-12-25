@@ -112,7 +112,8 @@ export function featurePageCounts(
     else missing++
   }
   // #45920: the page prints the row words every list under it prints — "no result yet" and "untestable" apart.
-  return rowCountsLine({ supported, unsupported, noResult: missing, untestable }, true)
+  // @cpo/term 25 Dec: the library readout takes the same form as an app's — "157 supported", never "157 of 260".
+  return rowCountsLine({ supported, unsupported, noResult: missing, untestable })
 }
 
 /** What one context recorded for one probe, reduced to the facts the join compares and names. */
