@@ -3,38 +3,37 @@
  *           line leaves it out: the chip on a row and the number in the count line stop being the same set, so one of
  *           them lies about what refuses this release (#45920 A4, @cpo/term 13:23Z).
  * @level    l1
- * @consumer docs/data/stopgaps.ts, docs/.vitepress/theme/ResultEvidenceCell.vue and docs/terminals/[id].md's count line
+ * @consumer docs/data/stopgaps.ts, docs/.vitepress/theme/ResultEvidenceCell.vue and docs/terminals/[id].md's count line;
+ *           the corpus rule runs in the build (scripts/site-build.ts)
  * @testonly none
  */
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, STOPGAP_STATES, stopgap } from "../docs/data/stopgaps.ts"
-import { evidenceStatus, NO_RESULT_STATUS } from "../docs/.vitepress/theme/evidence-status.ts"
-import { siteProbesPath } from "./site-out.ts"
+import { checkStopgapMarks } from "./site-probes-check.ts"
 import type { FeatureResultStatus } from "../packages/probe-defs/src/types.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 
-/** A published cell's status as the page reads it: the joined verdict first, the stored one as the fallback. */
-const statusOf = (cell: { status?: string; joined?: { status?: string } } | undefined) =>
-  (cell?.joined?.status ?? cell?.status) as FeatureResultStatus | undefined
-
 describe("the stopgap mark", () => {
-  it("is one mark whose sentence is the data's, and a status the lists draw as no result", () => {
+  it("is one mark whose sentence is the data's", () => {
     // @cpo/term 13:23Z: one mark. A second token would be a second decision nobody has made.
     expect(STOPGAP_STATES).toHaveLength(1)
     expect(NO_RESULT_STOPGAP).toBe("TODO_NO_RESULT")
     expect(stopgap(NO_RESULT_STOPGAP).sentence).toBe("We don't have a result for this yet.")
-    // The set the mark covers is exactly the set the lists draw as "No result yet"; a decided status never wears it.
+  })
+
+  it("covers every position this release has no decided result for, and no decided one", () => {
+    // The stored statuses the lists draw as no result.
     for (const status of [undefined, "probe-todo", "probe-invalid", "probe-conflict"] as const) {
       expect(carriesNoResultStopgap(status)).toBe(true)
-      expect(evidenceStatus("fixture.feature", status)).toBe(NO_RESULT_STATUS)
     }
-    for (const status of ["supported", "unsupported", "untestable", "differs-by-context", "app-only"] as const) {
+    // @dev/luna6 2026-12-25: a cell whose contexts disagree is counted in the same bucket, so it wears the mark too.
+    expect(carriesNoResultStopgap("differs-by-context" as FeatureResultStatus)).toBe(true)
+    for (const status of ["supported", "unsupported", "untestable", "app-only"] as const) {
       expect(carriesNoResultStopgap(status as FeatureResultStatus)).toBe(false)
-      expect(evidenceStatus("fixture.feature", status as FeatureResultStatus)).not.toBe(NO_RESULT_STATUS)
     }
   })
 
@@ -51,63 +50,43 @@ describe("the stopgap mark", () => {
   })
 })
 
-interface FinishedColumn {
-  name: string
-  kind: string
-  counts: Record<string, number>
-  featureResults: Record<string, { status?: string; joined?: { status?: string } } | undefined>
-}
-interface FinishedPayload {
-  backends: { name: string }[]
-  releaseCatalogIds: string[]
-  selectedByBackend: Record<string, { selected?: { subject?: { kind?: string }; featureResults?: FinishedColumn["featureResults"] } }>
-  releaseBars: Record<string, { counts: Record<string, number> }>
-}
+/**
+ * The corpus rule itself runs in the build (scripts/site-build.ts prints "stopgap marks: N marked and N counted over N
+ * columns" and stops when they disagree), where the payload is fresh. Here it is the rule on fixtures, so the equality
+ * is pinned in the suite as well — and the file reads no data file at all (@cpo/term 2026-12-25).
+ */
+describe("a column marks exactly what its count line counts", () => {
+  const fixture = (counts: Record<string, number>) =>
+    ({
+      releaseCatalogIds: ["cursor.reverse-wrap", "cursor.vpa", "cursor.cup-boundaries", "cursor.hpl"],
+      backends: [{ name: "kitty" }],
+      selectedByBackend: {
+        kitty: {
+          selected: {
+            featureResults: {
+              "cursor.reverse-wrap": { status: "supported" },
+              // no cell at all: the position this release has no result for
+              "cursor.vpa": undefined,
+              // in the catalogue and deliberately out of the counts (#38772)
+              "cursor.cup-boundaries": { status: "app-only" },
+              // two contexts that disagree: counted in the same bucket, so marked
+              "cursor.hpl": { joined: { status: "differs-by-context" } },
+            },
+          },
+        },
+      },
+      releaseBars: { kitty: { counts } },
+    }) as unknown as Parameters<typeof checkStopgapMarks>[0]
 
-describe("the chip and the count line are the same set, over every published column", () => {
-  // Read from the build's finished payload, not rebuilt: the corpus load alone is 115.8 s (measured-sources.test.ts has
-  // the same note). A column's marked cells are the chip's own predicate over the catalogue the page counts.
-  const probesPath = siteProbesPath(root)
-  const finished = existsSync(probesPath)
+  it("counts the two positions the marks are on, and agrees with the count line", () => {
+    const found = checkStopgapMarks(fixture({ supported: 1, "app-only": 1, "probe-todo": 1, "differs-by-context": 1 }))
+    expect(found).toEqual({ columns: 1, marked: 2, counted: 2, disagreements: [] })
+  })
 
-  it.skipIf(!finished)("marks exactly what the count line counts, in every column", () => {
-    const { data } = JSON.parse(readFileSync(probesPath, "utf8")) as { data: FinishedPayload }
-    const graded = data.releaseCatalogIds
-    const columns: FinishedColumn[] = []
-    for (const backend of data.backends) {
-      const selected = data.selectedByBackend[backend.name]?.selected
-      if (!selected) throw new Error(`Missing selected context for ${backend.name}`)
-      columns.push({
-        name: backend.name,
-        kind: selected.subject?.kind ?? "term",
-        counts: data.releaseBars[backend.name]?.counts ?? {},
-        featureResults: selected.featureResults ?? {},
-      })
-    }
-    const markedIn = (column: FinishedColumn) =>
-      graded.filter((featureId) => {
-        const status = statusOf(column.featureResults[featureId])
-        // An App only position is in the catalogue and deliberately out of the counts (#38772), so it wears no mark.
-        return status !== "app-only" && carriesNoResultStopgap(status)
-      })
-    const countedIn = (column: FinishedColumn) =>
-      (column.counts["probe-todo"] ?? 0) +
-      (column.counts["probe-invalid"] ?? 0) +
-      (column.counts["probe-conflict"] ?? 0) +
-      (column.counts["differs-by-context"] ?? 0)
-
-    const disagreements = columns
-      .filter((column) => markedIn(column).length !== countedIn(column))
-      .map((column) => `${column.name}: ${markedIn(column).length} marked, ${countedIn(column)} counted`)
-    expect(disagreements).toEqual([])
-
-    // The numbers themselves are the corpus's, not the rule's, so they are reported rather than pinned: a data
-    // placement may move them (it did while this was written, 2074 -> 2098 when main 9643a2787c went in) and a rule
-    // test that failed on a placed result would be measuring the catalogue, not the page. What is pinned is the shape:
-    // every column that counts a stopgap marks it, and no column marks one it does not count.
-    const marked = columns.reduce((sum, column) => sum + markedIn(column).length, 0)
-    expect(marked).toBe(columns.reduce((sum, column) => sum + countedIn(column), 0))
-    expect(marked).toBeGreaterThan(0)
-    expect(columns.filter((column) => column.kind === "lib").reduce((sum, column) => sum + markedIn(column).length, 0)).toBeGreaterThan(0)
+  it("names a column whose number and marks disagree, in both directions", () => {
+    expect(checkStopgapMarks(fixture({ supported: 1, "probe-todo": 3 })).disagreements).toEqual([
+      "kitty: 2 marked, 3 counted",
+    ])
+    expect(checkStopgapMarks(fixture({ supported: 1 })).disagreements).toEqual(["kitty: 2 marked, 0 counted"])
   })
 })

@@ -6311,11 +6311,16 @@ export function osc0IconTitleNamesItsFailure(
     return model
   }
   const text = parsed?.payloadB
-  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text || parsed.iconAfter === text) return model
-  const words = "The window title becomes the test text; the icon name is not read"
+  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text) return model
+  // @cpo/term 14:43Z: the test reads the icon name before and after, so an empty after is a read, not a missing one.
+  const empty = (value: unknown) => value === null || value === undefined || value === ""
+  if (!empty(parsed.iconAfter)) return model
+  const words = empty(parsed.iconBefore)
+    ? "The window title changes, but the icon name stays empty"
+    : "The window title changes, but the icon name is cleared"
   return {
     ...model,
-    expected: { ...expected, words: "The icon name and the window title both become the test text" },
+    expected: { ...expected, words: "The window title and the icon name both become the test text" },
     received: { ...received, words },
     verdict: { tone: "no", text: `${words}.` },
     closing: `${words}.`,

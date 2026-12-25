@@ -1753,12 +1753,25 @@ describe("card-explain #38777 — command under test, deciding values, library s
       }),
     )
     expect(titled.expected).toEqual(
-      expect.objectContaining({ words: "The icon name and the window title both become the test text" }),
+      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
     )
     expect(titled.received).toEqual(
-      expect.objectContaining({ words: "The window title becomes the test text; the icon name is not read" }),
+      expect.objectContaining({ words: "The window title changes, but the icon name stays empty" }),
     )
-    expect(titled.closing).toBe("The window title becomes the test text; the icon name is not read.")
+    expect(titled.closing).toBe("The window title changes, but the icon name stays empty.")
+    // WezTerm d841b1c5 read an icon name before and finds it cleared after: the same rule, other words.
+    const cleared = osc0IconTitleNamesItsFailure(
+      box,
+      "extensions.osc0-icon-title",
+      JSON.stringify({
+        titleA: "control-icon-title-a-74b30b89",
+        iconBefore: "control-icon-name-b-74b30b89",
+        titleAfter: "icon-name-b-74b30b89",
+        iconAfter: null,
+        payloadB: "icon-name-b-74b30b89",
+      }),
+    )
+    expect(cleared.closing).toBe("The window title changes, but the icon name is cleared.")
     // An empty title (vt100/vt220 store observedTitle "") keeps today's sentence, as does a pass, another feature,
     // bad JSON and no bytes.
     expect(

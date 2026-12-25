@@ -5,16 +5,16 @@
  *           @cpo/term repairs-1225.md, 2026-12-25).
  * @level    l1
  * @consumer Site headers: terminal pages, the home and backend lists, and compare (measuredSourceRuns in
- *           docs/data/measured-sources.ts)
+ *           docs/data/measured-sources.ts); the corpus rule runs in the build (scripts/site-build.ts)
  * @testonly none
  */
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { measuredSourceRuns, shownResultRunIds } from "../docs/data/measured-sources.ts"
 import { displayMeasuredRange, displayVersion, displayVersions } from "../docs/.vitepress/theme/display-version.ts"
-import { siteProbesPath } from "./site-out.ts"
+import { checkHeaderVersions } from "./site-probes-check.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -39,65 +39,50 @@ describe("measuredSourceRuns", () => {
     expect(measuredSourceRuns(sources, cells).map((source) => source.runId)).toEqual(["b", "a"])
     expect([...shownResultRunIds(cells)].sort()).toEqual(["a", "b"])
   })
-})
 
-/**
- * The build's finished payload, read rather than rebuilt (@cpo/term 2026-12-25, #45920). Building the page data again
- * costs 115.8 s in `loadCurrentResults` alone — over the 30 s a single rule is allowed — while `content/probes.json` is
- * what the pages are rendered from and holds the same headers, sources and cells. Where no build has run the case says
- * so and skips; the call-site pin below runs either way, so a header reverting to every source is red without a build.
- */
-interface FinishedSource {
-  runId: string
-  subject: { version: string }
-  measuredAt: string
-}
-interface FinishedSelected {
-  sources: Record<string, FinishedSource>
-  featureResults: Record<string, { origin?: { runId?: string } } | undefined>
-}
-interface FinishedProbes {
-  backends: { name: string; versions: string[] }[]
-  selectedByBackend: Record<string, { selected?: FinishedSelected }>
-}
-
-describe("every page's header versions come from runs that supply a shown result", () => {
-  const probesPath = siteProbesPath(root)
-  const finished = existsSync(probesPath)
-
-  it.skipIf(!finished)("walks every published context in the built payload, and names iTerm2's own case", () => {
-    const { data } = JSON.parse(readFileSync(probesPath, "utf8")) as { data: FinishedProbes }
-    const offenders: string[] = []
-    let checked = 0
-    for (const backend of data.backends) {
-      const selected = data.selectedByBackend[backend.name]?.selected
-      if (!selected) throw new Error(`Missing selected context for ${backend.name}`)
-      const sources = Object.values(selected.sources)
-      const cells = Object.values(selected.featureResults)
-      const shown = shownResultRunIds(cells)
-      // A context that shows nothing has no shown run to name; its header keeps the sources it has.
-      if (shown.size === 0) continue
-      checked += 1
-      const shownVersions = new Set(
-        sources.filter((source) => shown.has(source.runId)).map((source) => displayVersion(source.subject.version)),
-      )
-      for (const version of backend.versions) {
-        if (!shownVersions.has(version)) offenders.push(`${backend.name}: names ${version} from a run with no shown result`)
-      }
-      // The header is the rule's own answer, not a set that merely contains it.
-      expect(backend.versions).toEqual(displayVersions(measuredSourceRuns(sources, cells)))
-    }
-    expect(offenders).toEqual([])
-    expect(checked).toBeGreaterThan(0)
-
-    const iterm2 = data.selectedByBackend["iterm2"]?.selected
-    if (!iterm2) throw new Error("Missing the iTerm2 context")
-    const sources = Object.values(iterm2.sources)
-    const cells = Object.values(iterm2.featureResults)
-    expect(sources.map((source) => displayVersion(source.subject.version))).toContain("3.7.9")
+  it("keeps iTerm2's own case: the version and the range are the shown runs'", () => {
+    const sources = [
+      run("old", "3.7.9", "2026-11-24T09:44:30.521Z"),
+      run("new", "3.7.10", "2026-12-23T17:35:02.089Z"),
+      run("later", "3.7.10", "2026-12-24T09:12:00.000Z"),
+    ]
+    const cells = [{ origin: { runId: "new" } }, { origin: { runId: "later" } }]
+    expect(displayVersions(Object.values(sources)).sort()).toEqual(["3.7.10", "3.7.9"])
     const shownRuns = measuredSourceRuns(sources, cells)
     expect(displayVersions(shownRuns)).toEqual(["3.7.10"])
     expect(displayMeasuredRange(shownRuns.map((source) => source.measuredAt))).toBe("Dec 23 – 24, 2026")
+  })
+})
+
+/**
+ * The corpus rule itself runs in the build (scripts/site-build.ts prints "header versions from a run with no shown
+ * result: 0 of N columns"), where the payload is fresh. Here it is the rule on a fixture, so a header built from every
+ * source is red in the suite too — and the whole file stays under a second (@cpo/term 2026-12-25: 119 s was too much).
+ */
+describe("a header names no version a shown result was not measured on", () => {
+  const fixture = (versions: string[], shown: string) =>
+    ({
+      backends: [{ name: "iterm2", versions }],
+      selectedByBackend: {
+        iterm2: {
+          selected: {
+            sources: {
+              old: { ...run("old", "3.7.9", "2026-11-24T09:44:30.521Z"), subject: { id: "iterm2", kind: "term", version: "3.7.9" } },
+              new: { ...run("new", "3.7.10", "2026-12-23T17:35:02.089Z"), subject: { id: "iterm2", kind: "term", version: "3.7.10" } },
+            },
+            featureResults: { "cursor.reverse-wrap": { origin: { runId: shown } } },
+          },
+        },
+      },
+    }) as unknown as Parameters<typeof checkHeaderVersions>[0]
+
+  it("passes a header that names the run its cells came from", () => {
+    expect(checkHeaderVersions(fixture(["3.7.10"], "new"))).toEqual({ columns: 1, offenders: [] })
+  })
+
+  it("fails a header that names a run supplying no shown result", () => {
+    const found = checkHeaderVersions(fixture(["3.7.9", "3.7.10"], "new"))
+    expect(found.offenders).toEqual(["iterm2: names 3.7.9 from a run with no shown result"])
   })
 
   it("reads measuredSourceRuns at every header, so a superseded run cannot name a version", () => {
