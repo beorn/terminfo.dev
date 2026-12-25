@@ -1033,6 +1033,61 @@
   font-size: 0.76rem;
   user-select: none;
 }
+/*
+ * #45920 (@cpo/term 25 Dec, bc80b478 point 1): the card's foot is two rows, not four lines — the tested line with
+ * "Technical details" at its right, and below it "Wrong result?" and "Run it yourself". At 390 px it is the same two
+ * rows: the tested line keeps its own line and the two links share the next one. The inline card below overrides this
+ * with its own flex row.
+ */
+.rc-end,
+.vp-doc .rc-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 0.76rem;
+  color: var(--vp-c-text-2);
+}
+.rc-end > span:first-child {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+.rc-end > .rc-dl {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+.rc-end > .rc-dl:hover,
+.rc-end > .rc-dl:focus-visible {
+  color: var(--vp-c-text-1);
+}
+.rc-end > .rc-end-links,
+.rc-end--blank > .rc-end-links {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.rc-end a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .rc-foot::-webkit-details-marker {
   display: none;
 }

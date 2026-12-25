@@ -164,6 +164,13 @@ const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> =
   unknown: undefined,
 }
 
+/**
+ * #45920 part C, C4 (@cpo/term 25 Dec): the one sentence a red card's Actual says when the run did store a reply and
+ * it is not the answer the test asked for. It is the fallback only: where the card has its own sentence for what the
+ * run showed (part D, card-explain.ts — "The cursor stayed at row 15, column 20"), that one stands.
+ */
+export const ANSWER_MISMATCH_SENTENCE = "The answer doesn't match what this test asked for"
+
 /** The one sentence a visitor reads for a blank cell of this class; none means "No result yet" stays. */
 export function noResultSentence(id: NoResultClass): string | undefined {
   return NO_RESULT_SENTENCES[id]

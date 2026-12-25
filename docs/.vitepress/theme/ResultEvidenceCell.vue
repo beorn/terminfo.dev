@@ -344,9 +344,9 @@ const builtCardModel = computed(() => {
 
 /**
  * #45920 part C (@cpo/term 2026-12-25): a red card shows a detail only if the stored run proves it. The run arrives
- * with the trace, so until it is read the card stands as built; once it is, the mark stands on the step that asked the
- * deciding question, the two sides never read the same characters, and a reply that is there is shown instead of
- * "doesn't answer". Nothing here adds a step, a sentence or an example.
+ * with the trace, so until it is read the card stands as built; once it is, the mark stands only where a stored reply,
+ * a person-read row or the test's own command proves it, the two sides never read the same characters, and a reply that
+ * is there is shown instead of "doesn't answer". Nothing here adds a step, a sentence or an example.
  */
 const cardModel = computed(() => {
   const built = builtCardModel.value
@@ -355,6 +355,8 @@ const cardModel = computed(() => {
   return proveRedCard(built, props.featureId, {
     events: trace.cell.events,
     assertionType: currentResult.value?.assertionType,
+    subject: sourceRun.value?.subject.id,
+    status: effectiveStatus.value,
   }).model
 })
 

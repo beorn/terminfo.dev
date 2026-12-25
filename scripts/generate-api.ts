@@ -435,6 +435,9 @@ export async function generateApi(
   let redWithNeither = 0
   let redMarkMoved = 0
   let redMarkWithheld = 0
+  let redMarkReply = 0
+  let redMarkRow = 0
+  let redMarkCommand = 0
   const redProved = new Map<string, number>()
   let steppedWithoutMark = 0
   let supportedStepped = 0
@@ -579,6 +582,8 @@ export async function generateApi(
         events: (cell as { events?: never }).events,
         oracle: exampleOracle,
         assertionType: cell.assertionType,
+        subject: meta?.subjectName,
+        status: cell.status,
       })
       // Rule 2: the build prints how many stepped cards show no ✓ or ✕.
       if (proof.model.steps.length > 0) {
@@ -632,11 +637,16 @@ export async function generateApi(
       )
       if (cell.status === "unsupported") {
         redCards++
-        if (proof.withMarkedStep) redWithMark++
+        if (proof.withMarkedStep) {
+          redWithMark++
+          if (proof.markFrom === "reply") redMarkReply++
+          else if (proof.markFrom === "row") redMarkRow++
+          else if (proof.markFrom === "command") redMarkCommand++
+        }
         if (proof.withExample) redWithExample++
         if (!proof.withMarkedStep && !proof.withExample) redWithNeither++
-        if (proof.markMoved) redMarkMoved++
-        if (proof.markWithheld) redMarkWithheld++
+        if (proof.applied.includes("C1-move-mark")) redMarkMoved++
+        if (proof.applied.includes("C1-withhold-mark")) redMarkWithheld++
         for (const rule of proof.applied) redProved.set(rule, (redProved.get(rule) ?? 0) + 1)
         cardViolations.push(...cardProofViolations(proof.model, `${url}#${featureId}`))
       }
@@ -679,7 +689,13 @@ export async function generateApi(
       String(redProved.get("C3-same-characters") ?? 0) +
       ", answers unmuted " +
       String(redProved.get("C4-show-answer") ?? 0) +
-      ", marks moved to the deciding question " +
+      "; proven by a reply " +
+      String(redMarkReply) +
+      ", by a person-read row " +
+      String(redMarkRow) +
+      ", by the test's own command " +
+      String(redMarkCommand) +
+      ", marks moved to the deciding step " +
       String(redMarkMoved) +
       ", marks withheld for want of one " +
       String(redMarkWithheld) +

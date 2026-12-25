@@ -7,17 +7,24 @@
  * @dev/luna6's (part D). The build calls the same functions (scripts/generate-api.ts) and prints the numbers C5 asks
  * for.
  *
- * What each rule proves, and from where:
- *  - C1 the mark stands on the step that asked the question whose stored reply the card's result is about. The run's
- *    own events carry every question and the reply it got, so the deciding question is the last one that was answered
- *    (or the last one asked, when nothing came back). A mark anywhere else moves there; with no question at all the
- *    mark comes off and Expected/Actual stand after the last step.
+ * What each rule proves, and from where (@cpo/term 25 Dec, "what counts as proof, nothing else"):
+ *  - C1 a red mark stands only where the run, or a row a person read, names the deciding step:
+ *    (a) the failed assertion is about a reply, and the mark is on the step that asked the question whose stored
+ *        reply is exactly what the card shows as its Actual — or, when the run asked and nothing came back, on the
+ *        question it asked last;
+ *    (b) a row in READ_STEPS names the step for this test and this terminal (the rows below were read by a person
+ *        against the run: repairs-1225-2.md § C, fresh-3282-1225/2-critique.md P1-9);
+ *    (c) the test is read from the screen, its own command appears exactly once among the steps, and every step after
+ *        it only reads, moves the cursor or tidies up — then that command is the one that did not do it.
+ *    Every other red card keeps no mark: Expected and Actual stand after the last step.
  *  - C2 an example stands only when the terminal it is credited to has its own result for this test, Supported, from
- *    its own current run, and that run stored the same reply this card shows.
+ *    its own run, and that run stored the reply this card shows. A run whose reply this build cannot read takes the
+ *    example away too: not proven is left out (@cpo/term 25 Dec, the 714).
  *  - C3 characters that read the same on both sides compare nothing, so both drop and the two sentences carry it.
  *  - C4 "doesn't answer" stands only if the run asked and stored nothing. A reply that is there is shown instead.
  */
 import { formatControlBytes, type TraceEvent } from "../../data/evidence-reader.ts"
+import { ANSWER_MISMATCH_SENTENCE } from "../../data/result-categories.ts"
 import type { CardModel, CardStepRow } from "./card-explain.ts"
 
 /** One question the run asked and the reply it stored, in the run's own order. */
@@ -84,10 +91,8 @@ export interface RedCardReport {
   /** C5's numbers, from the card as it now stands. */
   readonly withMarkedStep: boolean
   readonly withExample: boolean
-  /** C1: the run could name the deciding step and the mark stood elsewhere, so it moved there. */
-  readonly markMoved: boolean
-  /** C1: the run could not name the deciding step, so no step is marked. */
-  readonly markWithheld: boolean
+  /** C1: where the mark that stands was proven — a stored reply, a person-read row, or the test's own command. */
+  readonly markFrom?: "reply" | "row" | "command"
 }
 
 const NORMAL = (text: string) => text.replace(/\s+/g, "").toLowerCase()
@@ -96,51 +101,147 @@ const EXAMPLE_NOTE = /^For example, from (.+)$/
 const REPLY_FAMILIES = new Set(["query_reply", "input_bytes", "clipboard"])
 const CLAIMS_NOTHING =
   /^(?:No answer|The terminal doesn.t answer|The multiplexer doesn.t answer|The library doesn.t answer|Nothing arrived|No input sequence received|No report received|No pasted text received)\.?$/i
+/** The listening fence a question carries when the run proved the terminal was listening (DA1, with or without 0). */
+const FENCE = /(?:\x1b\[0?c|esc\[0?c)$/
 
-function exampleFrom(model: CardModel): string | undefined {
+/** Bytes compared as the card draws them: no spaces, no case, no listening fence, no elision sign at the end. */
+const bytesKey = (text: string): string =>
+  NORMAL(text)
+    .replace(FENCE, "")
+    .replace(/(?:…|\.\.\.)$/, "")
+
+/**
+ * Whether a step shows the bytes the run recorded. Exact once the fence and an elision sign are taken out — never a
+ * prefix, because a step showing "CSI 1;" is not the step that asked "CSI 1;2c" (@fixer/hightea 25 Dec).
+ */
+const sameBytes = (shown: string, recorded: string): boolean => {
+  const a = bytesKey(shown)
+  const b = bytesKey(recorded)
+  return a !== "" && b !== "" && a === b
+}
+
+/** The steps that show exactly these bytes; with `nth`, only that one (the last when fewer are drawn). */
+const stepsShowing = (model: CardModel, bytes: string, nth?: number): number[] => {
+  const hits = model.steps
+    .map((step, i) => {
+      const shown = step.fullCode ?? step.code
+      const match = sameBytes(shown, bytes) || sameBytes(shown, formatControlBytes(bytes))
+      return match ? i : -1
+    })
+    .filter((i) => i >= 0)
+  if (nth === undefined || hits.length === 0) return hits
+  return [hits[Math.min(nth, hits.length) - 1]!]
+}
+
+/** A step a person read as the deciding one for this test and this terminal, where the run alone cannot name it. */
+interface ReadStep {
+  readonly feature: string
+  /** The terminal, by the run's own subject id; absent when the row holds for every terminal. */
+  readonly subject?: string
+  /** The bytes the card shows for that step, as the card draws them. */
+  readonly step: string
+  readonly nth?: number
+  /** Where the row was read, so a later reader can check it. */
+  readonly why: string
+}
+
+/**
+ * The C1(b) rows: a person read each against its run (@cpo/term, repairs-1225-2.md section C and
+ * fresh-3282-1225/2-critique.md P1-9, 25 Dec; each row's wording given by @cpo/term 25 Dec 17:14Z).
+ * A row says where a mark belongs; it never puts one on a step the card does not draw.
+ * conhost's osc104 and osc110 are the two he read as "no mark" — the reset comes before any color is set — so they
+ * stay out of this table and keep no mark.
+ */
+const READ_STEPS: readonly ReadStep[] = [
+  {
+    feature: "modes.deccolm",
+    step: "ESC [ ?3 h",
+    why: "?3h is the line the width has to come back on; ?3l is where it was turned off",
+  },
+  {
+    feature: "modes.decsscls",
+    step: "ESC [ ?4 h",
+    why: "mode 4 is the mode the card's own words speak of, not the scroll-speed step it was marked on",
+  },
+  {
+    feature: "modes.left-right-margin",
+    step: "ABCDE",
+    why: "the mark belongs on the printed text, not on the ?69h line that stands before any text",
+  },
+]
+
+const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {
+  const row = READ_STEPS.find(
+    (one) =>
+      one.feature === featureId && (one.subject === undefined || subject === undefined || one.subject === subject),
+  )
+  return row === undefined ? [] : stepsShowing(model, row.step, row.nth)
+}
+
+/**
+ * C1(c): a step that only reads (a query), moves the cursor, saves or restores it, or tidies the screen. Anything
+ * else — text, another command, a mode switched on or off, a style set — could be what failed instead.
+ */
+const onlyReadingOrTidy = (step: CardStepRow): boolean => {
+  if (step.codeMuted || step.code === "") return true
+  const raw = bytesKey(step.fullCode ?? step.code)
+  if (raw === "") return true
+  if (/^esc\[(?:c|\?[0-9;]*\$p|[0-9]*n|\?[0-9;]*n|[0-9]*t|\?[0-9;]*t|#r)$/.test(raw)) return true
+  if (/^esc\[(?:[0-9]*;[0-9]*[hfda]|[0-9]*[hfabcdgdsu])$/.test(raw)) return true
+  if (/^esc\[(?:0m|[0-9]*j|[0-9]*k|[0-9]*x|\?25[hl]|\?1049[hl])$/.test(raw)) return true
+  return false
+}
+
+const afterIsOnlyReading = (steps: readonly CardStepRow[], at: number): boolean =>
+  steps.slice(at + 1).every(onlyReadingOrTidy)
+
+/** The tests read from the screen, which are the only ones rule (c) is about (@cpo/term 25 Dec). */
+const SCREEN_READ = new Set(["screenshot", "buffer_state"])
+
+/** Rule (c): the test's own command, drawn exactly once, with nothing after it but reading, moves and tidying. */
+const screenCommandStep = (model: CardModel): number[] => {
+  const own = model.steps.map((step, i) => (step.underTest === true ? i : -1)).filter((i) => i >= 0)
+  if (own.length !== 1) return []
+  const at = own[0]!
+  const step = model.steps[at]!
+  if (step.codeMuted || step.code === "") return []
+  return afterIsOnlyReading(model.steps, at) ? [at] : []
+}
+
+/** The question whose stored reply is exactly the card's own Actual: the last one the card draws that got it. */
+const questionStepForActual = (model: CardModel, events: readonly TraceEvent[] | undefined): number[] => {
+  const shown = model.received?.code
+  if (shown === undefined || bytesKey(shown) === "") return []
+  const seen = new Map<string, number>()
+  const hits: number[] = []
+  for (const event of subjectQuestions(events)) {
+    const question = event.sequence ?? ""
+    const nth = (seen.get(question) ?? 0) + 1
+    seen.set(question, nth)
+    const reply = event.match?.[0]
+    if (typeof reply !== "string" || reply.length === 0) continue
+    if (!sameBytes(formatControlBytes(reply), shown) && !sameBytes(reply, shown)) continue
+    // The step that asked THIS question: the nth time the card draws it, so a run that asks the same question three
+    // times marks the one whose reply the card shows.
+    const at = stepsShowing(model, question, nth)
+    if (at.length > 0) hits.push(at[0]!)
+  }
+  return hits.length > 0 ? [hits[hits.length - 1]!] : []
+}
+
+/** The question a run asked and got nothing back for, when the card says the terminal doesn't answer. */
+const silentQuestionStep = (model: CardModel, events: readonly TraceEvent[] | undefined): number[] => {
+  const asked = subjectQuestions(events)
+  if (asked.length === 0) return []
+  const answered = asked.some((event) => typeof event.match?.[0] === "string" && event.match[0].length > 0)
+  if (answered) return []
+  const last = asked.at(-1)
+  return last === undefined ? [] : stepsShowing(model, last.sequence ?? "")
+}
+
+const exampleFrom = (model: CardModel): string | undefined => {
   const note = model.expected?.codeNote
   return note ? EXAMPLE_NOTE.exec(note.trim())?.[1] : undefined
-}
-
-/** The step that asked `question`, `occurrence`-eth time; -1 when the card shows no such step. */
-function stepForQuestion(model: CardModel, question: string, occurrence: number): number {
-  const steps = model.steps
-  if (question === "") {
-    for (let i = steps.length - 1; i >= 0; i--) {
-      if ((steps[i] as CardStepRow).code === "") return i
-    }
-    return steps.length === 0 ? -1 : steps.length - 1
-  }
-  const want = NORMAL(formatControlBytes(question))
-  const matches = (code: string): boolean => {
-    const shown = NORMAL(code)
-    if (shown.length === 0) return false
-    return (
-      shown === want || (shown.length >= 4 && want.startsWith(shown)) || (want.length >= 4 && shown.startsWith(want))
-    )
-  }
-  const hits = steps.map((step, i) => (matches(step.fullCode ?? step.code) ? i : -1)).filter((i) => i >= 0)
-  return hits[occurrence - 1] ?? (hits.length > 0 ? hits[hits.length - 1]! : -1)
-}
-
-/** The question the result is about: the last one the run answered, else the last one it asked. */
-function decidingQuestion(
-  events: readonly TraceEvent[] | undefined,
-): { question: string; occurrence: number } | undefined {
-  const asked = subjectQuestions(events)
-  let at = -1
-  for (let i = 0; i < asked.length; i++) {
-    const reply = asked[i]!.match?.[0]
-    if (typeof reply === "string" && reply.length > 0) at = i
-  }
-  if (at < 0) at = asked.length - 1
-  if (at < 0) return undefined
-  const question = asked[at]!.sequence ?? ""
-  let occurrence = 0
-  for (let i = 0; i <= at; i++) {
-    if ((asked[i]!.sequence ?? "") === question) occurrence++
-  }
-  return { question, occurrence }
 }
 
 /**
@@ -150,31 +251,47 @@ function decidingQuestion(
 export function proveRedCard(
   model: CardModel,
   featureId: string,
-  options: { events?: readonly TraceEvent[]; run?: RunFacts; oracle?: RunOracle; assertionType?: string },
+  options: {
+    events?: readonly TraceEvent[]
+    run?: RunFacts
+    oracle?: RunOracle
+    assertionType?: string
+    /** The run's own subject id ("kitty", "conhost"), so a C1(b) row can name its terminal. */
+    subject?: string
+    /** The cell's own status: any card that is not a failure is returned untouched. */
+    status?: string
+  },
 ): RedCardReport {
   const applied: string[] = []
   let next = model
   const events = options.events
+  // The rules are about what a failure claims: a Supported or undecided card comes back exactly as it was built.
+  if (options.status !== undefined && options.status !== "unsupported") {
+    return {
+      model,
+      applied,
+      withMarkedStep: model.steps.some((step) => step.result !== undefined),
+      withExample: exampleFrom(model) !== undefined,
+    }
+  }
   const run = options.run ?? runFacts(events)
 
-  // C2: an example stands only where that terminal's own current run stored the reply this card shows.
+  // C2: an example stands only where that terminal's own run stored the reply this card shows.
   const example = exampleFrom(next)
   if (example !== undefined && next.expected?.code !== undefined) {
     const theirs = options.oracle?.(example, featureId)
     const lastReply = theirs?.answered.at(-1)?.reply
-    // Disproved: that terminal does not have this result, or its own run stored a different reply. A run whose stored
-    // reply this build cannot read is reported rather than used to take the example away, so a gap in the reading
-    // never passes as a finding.
-    const disproved =
+    // Not proven — that terminal has no run for this test, its run stored a different reply, or this build cannot read
+    // the reply it stored — so the example goes (@cpo/term 25 Dec: the 714 unconfirmed examples go).
+    const proven =
       theirs !== undefined &&
-      (theirs.status !== "supported" ||
-        (lastReply !== undefined && NORMAL(formatControlBytes(lastReply)) !== NORMAL(next.expected.code)))
-    if (disproved) {
+      theirs.status === "supported" &&
+      lastReply !== undefined &&
+      NORMAL(formatControlBytes(lastReply)) === NORMAL(next.expected.code)
+    if (!proven) {
       const { codeNote: _note, ...expected } = next.expected
       next = { ...next, expected }
-      applied.push("C2-example")
-    } else if (theirs === undefined || lastReply === undefined) {
-      applied.push("C2-unread")
+      applied.push(theirs === undefined || lastReply === undefined ? "C2-unread-taken" : "C2-example")
     }
   }
 
@@ -207,39 +324,56 @@ export function proveRedCard(
     }
     next = {
       ...next,
-      received: { ...kept, code, words: "The answer doesn't match what this test asked for" },
+      received: { ...kept, code, words: ANSWER_MISMATCH_SENTENCE },
     }
     applied.push("C4-show-answer")
   }
 
-  // C1: the mark stands on the step that asked the question the result is about, or nowhere.
-  let markMoved = false
-  let markWithheld = false
-  const marks = next.steps.map((step, i) => (step.result !== undefined ? i : -1)).filter((i) => i >= 0)
-  const failing = marks.filter((i) => next.steps[i]!.result === "fail")
-  const replyFamily = REPLY_FAMILIES.has(options.assertionType ?? "")
-  const decided = replyFamily ? decidingQuestion(events) : undefined
-  const at = decided ? stepForQuestion(next, decided.question, decided.occurrence) : -1
-  if (failing.length > 0 && replyFamily) {
-    if (at >= 0) {
-      const wrong = failing.filter((i) => i !== at)
-      if (wrong.length > 0) {
+  // C1: the mark stands only where (a) a stored reply, (b) a person-read row, or (c) the test's own command proves it.
+  let markFrom: RedCardReport["markFrom"] = undefined
+  const failMarks = next.steps.map((step, i) => (step.result === "fail" ? i : -1)).filter((i) => i >= 0)
+  if (failMarks.length > 0) {
+    const replyFamily = REPLY_FAMILIES.has(options.assertionType ?? "")
+    let at: number | undefined
+    let from: RedCardReport["markFrom"] = undefined
+    if (replyFamily) {
+      const byReply = questionStepForActual(next, events)
+      const bySilence = byReply.length === 0 ? silentQuestionStep(next, events) : []
+      at = (byReply.length > 0 ? byReply : bySilence)[0]
+      from = at === undefined ? undefined : "reply"
+    }
+    if (at === undefined) {
+      const row = readStepFor(featureId, options.subject, next)
+      if (row.length > 0) {
+        at = row[0]
+        from = "row"
+      }
+    }
+    if (at === undefined && SCREEN_READ.has(options.assertionType ?? "")) {
+      const own = screenCommandStep(next)
+      if (own.length > 0) {
+        at = own[0]
+        from = "command"
+      }
+    }
+    if (at === undefined) {
+      next = {
+        ...next,
+        steps: next.steps.map((step, i) => (failMarks.includes(i) ? { ...step, result: undefined } : step)),
+      }
+      applied.push("C1-withhold-mark")
+    } else {
+      markFrom = from
+      const wrong = failMarks.filter((i) => i !== at)
+      if (wrong.length > 0 || !failMarks.includes(at)) {
         next = {
           ...next,
           steps: next.steps.map((step, i) =>
             i === at ? { ...step, result: "fail" as const } : wrong.includes(i) ? { ...step, result: undefined } : step,
           ),
         }
-        markMoved = true
         applied.push("C1-move-mark")
       }
-    } else {
-      next = {
-        ...next,
-        steps: next.steps.map((step, i) => (failing.includes(i) ? { ...step, result: undefined } : step)),
-      }
-      markWithheld = true
-      applied.push("C1-withhold-mark")
     }
   }
 
@@ -250,8 +384,7 @@ export function proveRedCard(
     applied,
     withMarkedStep: marked.length > 0,
     withExample: exampleFrom(next) !== undefined,
-    markMoved,
-    markWithheld,
+    markFrom: marked.length > 0 ? markFrom : undefined,
   }
 }
 
