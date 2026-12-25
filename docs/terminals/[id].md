@@ -19,6 +19,7 @@ import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feat
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
+import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
@@ -134,8 +135,40 @@ function describeIn(selection) {
   })
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
+// #48209 A (layout B): OSC 133's A to D and OSC 633's A to E stand inside their line. A mark keeps a line of its own
+// where it contradicts its line, or where there is no line result to stand in, so nothing decided is ever hidden
+// behind another word. A split line carries no marks: its two rows would print the same mark twice, and one address
+// cannot be two elements.
+const markLetter = (markId) => (markId.split('-').pop() ?? '').toUpperCase()
+function marksFor(featureId, subject) {
+  const group = marksOfLine(featureId)
+  if (!group) return undefined
+  const lineStatus = statusOfResult(publicResultFor(subject, featureId))
+  if (lineStatus === undefined) return undefined
+  const kept = group.map(id => {
+    const status = statusOfResult(publicResultFor(subject, id))
+    const contradicts = lineStatus === 'supported' ? status === 'unsupported' : lineStatus === 'unsupported' ? status === 'supported' : false
+    if (contradicts) return undefined
+    const shown = evidenceStatus(id, status)
+    return { id, letter: markLetter(id), word: evidenceStatusWords(shown), tone: shown.tone, anchor: featureAnchorId(id), href: facts.featureHref(id) }
+  }).filter(Boolean)
+  return kept.length ? kept : undefined
+}
+// #48209: "Clipboard access" says its own contradiction on the line, and only where reading is Unsupported.
+function clipboardWords(subject) {
+  const write = statusOfResult(publicResultFor(subject, 'extensions.osc52-write'))
+  const read = statusOfResult(publicResultFor(subject, 'extensions.osc52-read'))
+  return write === 'supported' && read === 'unsupported' ? 'Write works, read doesn’t' : undefined
+}
+// The marks a category folds into its lines, read through the page's first system: one decision for the whole list, so
+// a mark is drawn once — inside its line or on a line of its own, never both.
+function foldedMarks(features) {
+  return foldMarks(features, f => statusOfResult(publicResultFor(osColumns[0]?.selected, f.id)))
+}
 function featureRows(features) {
-  return featureLines(features, osColumns, (column, f) => statusOfResult(publicResultFor(column.selected, f.id))).map(({ feature: f, system, split, anchor }) => {
+  const folding = foldedMarks(features)
+  const absorbed = new Set([...folding.inside.values()].flatMap(marks => marks.map(one => one.mark.id)))
+  return featureLines(features.filter(f => !absorbed.has(f.id)), osColumns, (column, f) => statusOfResult(publicResultFor(column.selected, f.id))).map(({ feature: f, system, split, anchor }) => {
     // A page with several systems draws the line of the system that answered it; one system reads exactly as before.
     const bySystem = multipleSystems && system !== undefined
     // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the one
@@ -157,6 +190,8 @@ function featureRows(features) {
       subjectName: bySystem ? leading.label : selectedRun.value?.terminalName ?? p.backendName,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
+      marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
+      comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject) : undefined,
     }
   })
 }
@@ -375,6 +410,10 @@ const breadcrumbParent = (() => {
         <SystemResults :rows="item.systems" />
       </template>
     </ResultEvidenceCell>
+  </template>
+  <template #marks="{ item }">
+    <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
+    <a v-for="mark in item.marks ?? []" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + mark.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span> {{ mark.word }}</a>
   </template>
 </ResultList>
 

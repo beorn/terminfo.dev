@@ -18,6 +18,10 @@ export interface ResultItem {
   readonly icon?: string
   /** The platform in words, the icon's hover. */
   readonly iconTitle?: string
+  /** True where the row carries marks or a comment inside it (#48209 A); the page fills the `marks` slot for those. */
+  readonly marks?: boolean
+  /** A short sentence the line itself says (#48209: "Write works, read doesn't"), drawn with its marks. */
+  readonly comment?: string
 }
 
 defineProps<{
@@ -65,6 +69,8 @@ const emit = defineEmits<{
           <span v-if="item.note && !technicalNotes" class="result-note">{{ item.note }}</span>
         </component>
         <span v-if="$slots.after" class="result-after"><slot name="after" :item="item" /></span>
+        <!-- #48209 A: the marks a line carries, each its own link with its own address, drawn inside the line. -->
+        <span v-if="$slots.marks && (item.marks || item.comment)" class="result-marks"><slot name="marks" :item="item" /></span>
         <details v-if="item.note && technicalNotes" class="result-note-details">
           <summary>Technical details</summary>
           <p>{{ item.note }}</p>

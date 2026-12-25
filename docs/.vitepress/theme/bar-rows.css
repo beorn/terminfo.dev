@@ -704,3 +704,35 @@ a.result-row:focus-visible {
     font-size: 18px;
   }
 }
+/* #48209 A (layout B): the marks a terminal line carries, each its own link, in small type under the name. */
+.backend-page .result-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 2px 0 2px calc(1.1em + 8px);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vp-c-text-3);
+}
+.backend-page .result-comment {
+  flex-basis: 100%;
+  color: var(--vp-c-text-2);
+}
+.backend-page .result-mark-link {
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+}
+.backend-page .result-mark-link:hover,
+.backend-page .result-mark-link:focus-visible {
+  text-decoration: underline;
+}
+.backend-page .result-mark-letter {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.backend-page .result-mark-link--yes .result-mark-letter {
+  color: var(--vp-c-green-1);
+}
+.backend-page .result-mark-link--no .result-mark-letter {
+  color: var(--vp-c-red-1);
+}
