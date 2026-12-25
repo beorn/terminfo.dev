@@ -164,11 +164,7 @@ describe("E3 (@cpo/term, repairs-1225-3): the mark stands on the question the Ex
 
   test("xtgettcap marks the capability question the expected reply names", () => {
     const model = card({
-      steps: [
-        step("ESC P+q544e ESC \\"),
-        step("ESC [ c"),
-        step("ESC P+q436f ESC \\", { result: "fail" }),
-      ],
+      steps: [step("ESC P+q544e ESC \\"), step("ESC [ c"), step("ESC P+q436f ESC \\", { result: "fail" })],
       expected: { code: "ESC P1+r544e=787465726d2d6b69747479 ESC \\", words: "The terminal answers" },
       received: { words: "The terminal doesn’t answer", codeMuted: "nothing" },
     })
@@ -279,6 +275,37 @@ describe("C3 and C4", () => {
     // The question was asked and got nothing, so the mark belongs on it rather than nowhere.
     expect(report.markFrom).toBe("reply")
     expect(report.model.steps[0]?.result).toBe("fail")
+  })
+
+  // #45920 E7 (@cpo/term, repairs-1225-3): a click the run saw no report for says exactly that. The cell also asked
+  // for the cursor and read the screen ("a"), so the run stored answers — none of them is the click's report.
+  test("a click the run saw no report for keeps its own sentence, not a cursor or screen read", () => {
+    const model = card({
+      steps: [step("Click / move mouse in terminal", { result: "fail" })],
+      received: {
+        words: "The click isn’t reported",
+        codeMuted: "nothing",
+        nothingArrived: true,
+        notReported: true,
+      },
+    })
+    const report = proveRedCard(model, "input.kitty-click-events", {
+      events: [query("\x1b[6n", "\x1b[15;46R"), query("", "a")],
+      assertionType: "input_bytes",
+    })
+    expect(report.applied).not.toContain("C4-show-answer")
+    expect(report.model.received).toEqual(model.received)
+    // The same cell's card without that proof still shows the reply the run stored.
+    const plain = card({
+      steps: [step("ESC [ 6 n")],
+      received: { words: "Nothing arrived" },
+    })
+    expect(
+      proveRedCard(plain, "input.kitty-click-events", {
+        events: [query("\x1b[6n", "\x1b[15;46R")],
+        assertionType: "input_bytes",
+      }).applied,
+    ).toContain("C4-show-answer")
   })
 })
 

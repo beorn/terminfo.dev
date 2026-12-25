@@ -1190,7 +1190,46 @@ test("the app icon/title card gets its stored read, and only that shape (#45920,
     ),
   ).toBe(false)
   expect(shape(JSON.stringify({ before: "bun", controls: ["a"], readings: ["a"], restored: "" }))).toBe(false)
-  expect(shape(JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: 1, payloadB: "a" }))).toBe(false)
+  expect(shape(JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: 1, payloadB: "a" }))).toBe(
+    false,
+  )
   expect(shape("not json")).toBe(false)
   expect(shape("{bad")).toBe(false)
+})
+
+test("a click card gets the click its own run injected, and only that record (#45920, @cpo/term repairs-1225-3 E7)", () => {
+  // alacritty 62324a80: the test pressed the OS-level click at column 45, row 15 and the prompt answered nothing. The
+  // card's Expected is that click and its Actual says no report came, so the trace must publish this record — the
+  // shape is declared per feature, and the whole record is only published when it is this one.
+  const click = card("probes-apps", "62324a801858d32e73b525cb55f0f079", "input.kitty-click-events")
+  const stored = click.cell.assertions[0]
+  expect(stored?.observed, "the trace withholds the click the card needs").toBeDefined()
+  expect(JSON.parse(stored!.observed!)).toEqual({
+    marker: "OSC 133;A;click_events=1",
+    control: "\u001b[<0;45;15M",
+    pointer: { x: 45, y: 15 },
+    unmarked: "a",
+    negativeControl: null,
+    read: "a",
+    report: null,
+  })
+  // x10-mouse stores the same click with no pointer object and the mode it was made under.
+  const x10 = card("probes-apps", "62324a801858d32e73b525cb55f0f079", "input.x10-mouse")
+  expect(JSON.parse(x10.cell.assertions[0]!.observed!)).toEqual({
+    mode: "9",
+    control: "\u001b[<0;45;15M",
+    read: "a",
+    report: null,
+  })
+  const shape = OBSERVED_SHAPES["input.kitty-click-events"]!
+  expect(shape).toBeTypeOf("function")
+  // A stored read window, a control that is not a click, a report of reply bytes we did not ask for, and a report
+  // that is not a short printable mouse report all stay unpublished.
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", rawReply: "x" }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "hello", report: null }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "x".repeat(40) }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b]52;c;c2VjcmV0\u0007" }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", pointer: { x: 4.5, y: 15 } }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b[M M/" }))).toBe(true)
+  expect(shape("not json")).toBe(false)
 })

@@ -1708,7 +1708,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
         report: null,
       }),
     )
-    expect(silent.received).toEqual({ words: "The click isn’t reported", codeMuted: "nothing" })
+    expect(silent.received).toEqual({
+      words: "The click isn’t reported",
+      codeMuted: "nothing",
+      nothingArrived: true,
+      notReported: true,
+    })
     expect(silent.expected?.code).toBe("ESC [<0;5;3M")
     // X10's form is the three bytes after CSI M, from the same click.
     const x10 = mouseClickNamesItsOwnClick(

@@ -260,6 +260,8 @@ export interface CardReceivedRow {
   readonly withheld?: boolean
   /** True when the run stored that nothing arrived (a notification test that saw no notification). */
   readonly nothingArrived?: boolean
+  /** True when the run stored that the click it injected was not reported (#45920 E7): no reply is that answer. */
+  readonly notReported?: boolean
   /** True when a multiplexer stored the outer terminal's token instead of minting its own. */
   readonly outerToken?: boolean
   /** True when the run stored that the command changed nothing. */
@@ -6819,7 +6821,16 @@ export function mouseClickNamesItsOwnClick(
   return {
     ...model,
     expected: example ? { ...plain, code: clickExpectedCode(form, x, y) } : model.expected,
-    ...(said ? { received: { words: "The click isn’t reported", codeMuted: "nothing" as const } } : {}),
+    ...(said
+      ? {
+          received: {
+            words: "The click isn’t reported",
+            codeMuted: "nothing" as const,
+            nothingArrived: true as const,
+            notReported: true as const,
+          },
+        }
+      : {}),
   }
 }
 

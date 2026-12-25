@@ -240,15 +240,15 @@ const questionStepForActual = (model: CardModel, events: readonly TraceEvent[] |
  * names the mode it answers (`?7;1$y` answers `?7$p`), a terminfo reply names the capability (`+r544e=` answers
  * `+q544e`). Without one, the card can only say the last question went unanswered.
  */
-const questionExpectedAnswers = (
-  model: CardModel,
-  asked: readonly TraceEvent[],
-): TraceEvent | undefined => {
+const questionExpectedAnswers = (model: CardModel, asked: readonly TraceEvent[]): TraceEvent | undefined => {
   const expected = model.expected?.code ?? ""
   // A question's event carries the listening fence after it (`\x1b[?7$p\x1b[c`), and a terminfo question carries the
   // string terminator, so the bytes are read back without either before the question is recognised.
   const bytes = (event: TraceEvent): string =>
-    (event.sequence ?? "").replace(/\x1b\[c/g, "").replace(/\s+/g, "").replace(/\x1b\\$/, "")
+    (event.sequence ?? "")
+      .replace(/\x1b\[c/g, "")
+      .replace(/\s+/g, "")
+      .replace(/\x1b\\$/, "")
   const mode = /\?\s*(\d+);\d+ \$ y$/.exec(expected)?.[1]
   if (mode !== undefined) {
     const match = asked.find((event) => new RegExp(`\\?${mode}\\$p$`).test(bytes(event)))
@@ -346,7 +346,10 @@ export function proveRedCard(
   const claimsNothing =
     received === undefined ||
     (received.code === undefined && (received.codeMuted === "nothing" || CLAIMS_NOTHING.test(received.words.trim())))
-  const storedReply = run.lastAnswered ? run.answered.at(-1)?.reply : undefined
+  // A card whose own store proves nothing arrived for the thing it asks — a click the run saw no report for
+  // (#45920 E7) — keeps that: a cursor report or a screen read elsewhere in the same cell is not its answer.
+  const storedReply =
+    received?.notReported === true ? undefined : run.lastAnswered ? run.answered.at(-1)?.reply : undefined
   if (claimsNothing && storedReply !== undefined) {
     const code = formatControlBytes(storedReply)
     const {

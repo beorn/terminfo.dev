@@ -615,8 +615,58 @@ export function replyPublishable(stored: StoredEvidence, reply: string): boolean
 }
 
 /**
+ * #45920 (@cpo/term, repairs-1225-3 E7): the mouse tests store the click they injected and what came back, so the
+ * three click cards can print the click their own run made and say when no report arrived. Only that record is
+ * published: `control` is the click the test itself injected, `pointer` its column and row, and `report` the
+ * terminal's answer — a short printable mouse report, or null when nothing came. Any other key, a control that is
+ * not a click, or a report that is not a short printable mouse report leaves the record unpublished.
+ */
+const CLICK_RECORD_KEYS: ReadonlySet<string> = new Set([
+  "marker",
+  "mode",
+  "control",
+  "pointer",
+  "unmarked",
+  "negativeControl",
+  "read",
+  "report",
+])
+
+function isClickRecord(observed: string): boolean {
+  if (!observed.startsWith("{")) return false
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(observed)
+  } catch {
+    return false
+  }
+  if (!isRecord(parsed)) return false
+  if (!Object.keys(parsed).every((key) => CLICK_RECORD_KEYS.has(key))) return false
+  if (typeof parsed.control !== "string" || !/^\x1b\[<\d+;\d+;\d+M$/.test(parsed.control)) return false
+  const pointer = parsed.pointer
+  if (
+    pointer !== undefined &&
+    (!isRecord(pointer) || !Number.isSafeInteger(pointer.x) || !Number.isSafeInteger(pointer.y))
+  ) {
+    return false
+  }
+  const report = parsed.report
+  if (
+    report !== undefined &&
+    report !== null &&
+    !(typeof report === "string" && report.length <= 24 && /^[\x1b\x20-\x7e]*$/.test(report))
+  ) {
+    return false
+  }
+  return ["marker", "unmarked", "read", "mode"].every(
+    (key) => parsed[key] === undefined || typeof parsed[key] === "string",
+  )
+}
+
+/**
  * Assertion `observed` values a trace may carry for a live terminal, per feature. The reverse-wrap step table
- * reads its measured cursor reports; every other live observation is worded by its template instead.
+ * reads its measured cursor reports and the click cards read the click their run injected, with whether a report
+ * came back; every other live observation is worded by its template instead.
  */
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   /**
@@ -661,6 +711,9 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
       )
     )
   },
+  "input.kitty-click-events": isClickRecord,
+  "input.urxvt-mouse": isClickRecord,
+  "input.x10-mouse": isClickRecord,
 }
 
 /**
