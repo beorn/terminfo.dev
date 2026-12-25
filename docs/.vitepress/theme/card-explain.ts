@@ -6113,6 +6113,43 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
   }
 }
 
+/**
+ * #45920 A1 (@cpo/term aff1f402): the reverse-wrap test has two failures and one sentence cannot be true for both.
+ * The probe asks twice: with mode 45 set the cursor must be at the last column of the row above, and with the mode
+ * reset it must stay at the start of its own row. A terminal whose backspace goes back either way passes the first
+ * read and fails the second, and there "The cursor isn’t at the end of the row above" is false: it is. So the stored
+ * held read names the shape, and with it both strips; a run too old to hold the control read keeps the one sentence
+ * such a run can support.
+ */
+export function reverseWrapNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "no") return model
+  const { expected, received } = model
+  if (!expected || !received || typeof observed !== "string") return model
+  let measured: ReadonlyArray<{ step?: unknown; report?: { row?: unknown; col?: unknown } | null }>
+  try {
+    const parsed = JSON.parse(observed) as { measured?: unknown }
+    if (!Array.isArray(parsed?.measured)) return model
+    measured = parsed.measured as typeof measured
+  } catch {
+    return model
+  }
+  const held = measured.find((step) => step.step === "held")?.report
+  if (!held || held.row !== 1 || typeof held.col !== "number") return model
+  const wanted = "With reverse wrap off, the cursor stays at the start of the row"
+  const went = "The cursor went back to the row above, although reverse wrap is off"
+  return {
+    ...model,
+    expected: { code: "ESC [ 2;1 R", words: wanted },
+    received: { ...received, words: went },
+    verdict: { tone: "no", text: `${went}.` },
+    closing: `${went}.`,
+  }
+}
+
 /** The cursor's place after the sample and any plain letters behind it, counted from the last move before the judged step. */
 function placeAfter(steps: readonly CardStepRow[], width: number): string | undefined {
   const judged = steps.findLastIndex((step) => step.result !== undefined)
@@ -6167,7 +6204,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          reverseWrapNamesItsFailure(
+            showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+            input.featureId,
+            input.exchange?.assertions?.[0]?.observed,
+          ),
           input.featureId,
         ),
         input,

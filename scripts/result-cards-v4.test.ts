@@ -22,6 +22,7 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
+  reverseWrapNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
   expectedVisualSpecimen,
@@ -1498,6 +1499,66 @@ describe("card-explain #38777 — command under test, deciding values, library s
       codeNote: "For example, from Kitty",
       words: "The cursor is at the end of the row above",
     })
+  })
+
+  // The two shapes, on the card model itself: a fail after the mode is reset (held read in row 1) and one with the
+  // mode set (held read at 2;1). The Dec 24 runs that store the control read are newer than this base's run parser,
+  // so the rule is pinned here and read live on the page.
+  it("#45920 A1: the held read picks the sentence, and a run without one changes nothing", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: {
+        code: "ESC [ 1;61 R",
+        codeNote: "For example, from Kitty",
+        words: "The cursor is at the end of the row above",
+      },
+      received: { code: "ESC [ 1;80 R", words: "The cursor isn’t at the end of the row above" },
+    }
+    const goesBack = reverseWrapNamesItsFailure(
+      fail,
+      "cursor.reverse-wrap",
+      JSON.stringify({
+        measured: [
+          { step: "reverted", report: { row: 1, col: 80 } },
+          { step: "held", report: { row: 1, col: 80 } },
+        ],
+      }),
+    )
+    expect(goesBack.expected).toEqual({
+      code: "ESC [ 2;1 R",
+      words: "With reverse wrap off, the cursor stays at the start of the row",
+    })
+    expect(goesBack.received).toEqual(
+      expect.objectContaining({
+        code: "ESC [ 1;80 R",
+        words: "The cursor went back to the row above, although reverse wrap is off",
+      }),
+    )
+    expect(goesBack.closing).toBe("The cursor went back to the row above, although reverse wrap is off.")
+    // A backspace that never goes back keeps today's sentence, and so does a run too old to store the control read.
+    const neverBack = JSON.stringify({
+      measured: [
+        { step: "reverted", report: { row: 2, col: 1 } },
+        { step: "held", report: { row: 2, col: 1 } },
+      ],
+    })
+    expect(reverseWrapNamesItsFailure(fail, "cursor.reverse-wrap", neverBack)).toBe(fail)
+    expect(
+      reverseWrapNamesItsFailure(
+        fail,
+        "cursor.reverse-wrap",
+        JSON.stringify({ measured: [{ step: "reverted", report: { row: 2, col: 1 } }] }),
+      ),
+    ).toBe(fail)
+    // Another feature, a pass, and no stored steps are all left alone.
+    expect(reverseWrapNamesItsFailure(fail, "text.wrap", neverBack)).toBe(fail)
+    const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
+    expect(reverseWrapNamesItsFailure(pass, "cursor.reverse-wrap", neverBack)).toBe(pass)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor
