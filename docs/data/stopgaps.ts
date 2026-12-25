@@ -14,7 +14,7 @@
  *
  * Data only: no imports beyond a type, no logic beyond the two lookups below.
  */
-import type { FeatureResultStatus } from "../../packages/probe-defs/src/types.ts"
+import { DIFFERS_BY_CONTEXT, type AppCellStatus } from "./app-cells.ts"
 
 /** The one stopgap state. A second token is a second decision nobody has made. */
 export type StopgapId = "TODO_NO_RESULT"
@@ -44,6 +44,14 @@ export const NO_RESULT_STOPGAP: StopgapId = "TODO_NO_RESULT"
  * exactly the members of the lists' "No result yet" bucket (docs/data/result-categories.ts), so a card's mark and a
  * count line's number are the same set. "Untestable" is a decided position and carries nothing (@cpo/term, 13:23Z).
  */
-export function carriesNoResultStopgap(status: FeatureResultStatus | undefined): boolean {
-  return status === undefined || status === "probe-todo" || status === "probe-invalid" || status === "probe-conflict"
+export function carriesNoResultStopgap(status: AppCellStatus | undefined): boolean {
+  return (
+    status === undefined ||
+    status === "probe-todo" ||
+    status === "probe-invalid" ||
+    status === "probe-conflict" ||
+    // @dev/luna5 14:44Z: the count line's bucket is `graded - tested + differs` (result-summary.ts:33), so a cell whose
+    // contexts disagree is counted in "No result yet" and must wear the mark too, or the number counts a mark nobody has.
+    status === DIFFERS_BY_CONTEXT
+  )
 }
