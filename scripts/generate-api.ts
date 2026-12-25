@@ -702,7 +702,8 @@ export async function generateApi(
       "; examples read against the credited run " +
       String(redProved.get("C2-example") ?? 0) +
       " taken away, examples no run of that terminal could confirm " +
-      String(redProved.get("C2-unread") ?? 0),
+      String(redProved.get("C2-unread-taken") ?? 0) +
+      " taken away too",
   )
   cardCounts.push(
     `  Untestable cards: ${String(validatedUntestableCards)}, with a stored reason: ${String(untestableReasoned)} of ${String(validatedUntestableCards)}` +
