@@ -1639,7 +1639,7 @@ export const FACT_ROWS: readonly FactRow[] = [
 export const KIND_ROWS: readonly { readonly pattern: string; readonly kind: "mode" | "arrival" | "environment" }[] = [
   {
     pattern:
-      "^(?:device\\.decrpm|modes\\.(?:decsscls|decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
+      "^(?:device\\.decrpm|modes\\.(?:decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
     kind: "mode",
   },
   { pattern: "^extensions\\.kitty-keyboard(?:$|\\.)", kind: "mode" },

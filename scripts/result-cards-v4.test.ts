@@ -1291,10 +1291,11 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     })
     expect(codes.indexOf("ESC [ 9 SP p")).toBeLessThan(codes.indexOf("ESC [ 0 SP p"))
     expect(card.replyFamily).toBeUndefined()
-    // The stored answer to the mode-4 read is the proof: the mode never came on, so the scroll was never tested.
-    expect(card.expected?.words).toBe("Smooth scrolling (mode 4) is on")
-    expect(card.received?.words).toBe("Smooth scrolling (mode 4) is off")
-    expect(card.verdict).toEqual({ tone: "no", text: "Smooth scrolling (mode 4) is off." })
+    // DECSSCLS is not a DEC mode: the ?4 read is context for the restore, and the screenshot row decides. The card
+    // therefore speaks about the scroll the frames show, never about the terminal "knowing mode 4" (#45920 D12).
+    expect(card.expected?.words).toBe("The scroll gets slower")
+    expect(card.received?.words).toBe("The scroll doesn’t get slower")
+    expect(card.verdict).toEqual({ tone: "no", text: "The scroll doesn’t get slower." })
     expect(validateMeasuredCard(card, "ghostty-decsscls", { featureId: "modes.decsscls" })).toEqual([])
   })
 })
@@ -2791,8 +2792,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/ghostty-1.4.0-macos-de40b0b092a32f1f3e50207589d6f26a.json",
         "modes.decsscls",
       ).card
-      expect(resetMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
-      expect(resetMode.topLine).toBe("Smooth scrolling (mode 4) is off")
+      // DECSSCLS is a scroll-speed write, not a mode question: the run measured that the scroll did not slow, and
+      // the card says that rather than "smooth scrolling (mode 4) is off" (#45920 D12).
+      expect(resetMode.expected?.words).toBe("The scroll gets slower")
+      expect(resetMode.topLine).toBe("The scroll doesn’t get slower")
       const invalidToken = buildCardModel({
         status: "unsupported",
         featureId: "extensions.osc7577-token",
