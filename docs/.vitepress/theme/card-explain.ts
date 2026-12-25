@@ -6288,6 +6288,45 @@ export function osc1IconNamesItsFailure(
   }
 }
 
+/**
+ * #45920 (@cpo/term e2011ee3 item 2): `extensions.osc0-icon-title`'s sentence, "The window title isn't the test
+ * text", is false in two of its four stored page reds. alacritty `cf0ed306` and wezterm `d841b1c5` store
+ * `titleAfter` equal to the test text `payloadB` — the title did become the test text — with no icon read at all, so
+ * the failure is the icon, not the title. The two that store `observedTitle: ""` (vt100, vt220) keep the sentence,
+ * which is true for them.
+ */
+export function osc0IconTitleNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc0-icon-title" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { titleAfter?: unknown; payloadB?: unknown; iconAfter?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  const text = parsed?.payloadB
+  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text) return model
+  // @cpo/term 14:43Z: the test reads the icon name before and after, so an empty after is a read, not a missing one.
+  const empty = (value: unknown) => value === null || value === undefined || value === ""
+  if (!empty(parsed.iconAfter)) return model
+  const words = empty(parsed.iconBefore)
+    ? "The window title changes, but the icon name stays empty"
+    : "The window title changes, but the icon name is cleared"
+  return {
+    ...model,
+    expected: { ...expected, words: "The window title and the icon name both become the test text" },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
 /** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
 const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
 
@@ -6353,11 +6392,15 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          osc1IconNamesItsFailure(
-            altScrollNamesItsFailure(
-              decsaceNamesItsFailure(
-                reverseWrapNamesItsFailure(
-                  showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          osc0IconTitleNamesItsFailure(
+            osc1IconNamesItsFailure(
+              altScrollNamesItsFailure(
+                decsaceNamesItsFailure(
+                  reverseWrapNamesItsFailure(
+                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                    input.featureId,
+                    input.exchange?.assertions?.[0]?.observed,
+                  ),
                   input.featureId,
                   input.exchange?.assertions?.[0]?.observed,
                 ),
