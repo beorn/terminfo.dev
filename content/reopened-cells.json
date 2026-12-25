@@ -177,6 +177,35 @@
       ]
     },
     {
+      "kind": "mux",
+      "id": "screen",
+      "os": "linux",
+      "featureId": "sgr.underline-color-reset",
+      "graded": "unsupported",
+      "reason": "The pink underline never reached the outer terminal, so the reset had nothing to clear: no result.",
+      "reopenedOn": "2026-12-25",
+      "ruling": "@cpo/term 2026-12-25, issue 45920, under @cto's ruling 4257854b",
+      "evidence": "the placed run's outer-command record shows the forwarding control arriving after the row's write and no reset line in that invocation's window (5 lines, trace sha256 743a2ae44883682e840d19c561f84bb5cc39ca51a96e50e3102f538e5e8d1876), while the setup colour never reached the outer terminal; the criterion text already says a failed setup gives no result and does not make the reset Unsupported",
+      "exit": {
+        "kind": "criterion-text",
+        "criterionSha256": "a8fdac1eecf84d5eefe9e811adba4ae30784ed5c96272fa48ca05bf0fe1361ec"
+      },
+      "witnesses": [
+        {
+          "runId": "64ab7114f68c560f9eb702cf1c4e8808",
+          "assertionIndex": 51
+        },
+        {
+          "runId": "10c96c655e6382c035c3009f12e6f363",
+          "assertionIndex": 56
+        },
+        {
+          "runId": "2501efdaa24609bc3eef3fef2a33a847",
+          "assertionIndex": 56
+        }
+      ]
+    },
+    {
       "kind": "term",
       "id": "iterm2",
       "os": "macos",
@@ -842,35 +871,6 @@
         {
           "runId": "6821b66e-8053-460a-aff9-89921a613600",
           "assertionIndex": 62
-        }
-      ]
-    },
-    {
-      "kind": "lib",
-      "id": "ghostty-native",
-      "os": "linux",
-      "featureId": "extensions.osc776-cell-size",
-      "graded": "unsupported",
-      "reason": "We asked in the wrong form; it gets measured again",
-      "reopenedOn": "2026-12-18",
-      "ruling": "@cto 2026-12-18 (4257854b-0b59-4891-aaaa-c730ce6198f5), issue 45920; requested by @cpo/term 17:56 UTC",
-      "evidence": "the row's own stored query is the bare ESC ]776 BEL, read from that run's raw replies; rxvt-unicode 9.32 command.C:3473 makes only ? a query; the probe now sends ESC ]776;? BEL",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["18d5adbaea71", "d1dfc188ec70", "f0fca74e00c1"]
-      },
-      "witnesses": [
-        {
-          "runId": "04b3e3b0-1925-4027-a2a6-c83ce5b47352",
-          "assertionIndex": 216
-        },
-        {
-          "runId": "45c0089d-e3f1-4b1b-a911-553c4a614aa1",
-          "assertionIndex": 216
-        },
-        {
-          "runId": "aa00c951-8278-44c0-b631-f3ab45a8d4ff",
-          "assertionIndex": 217
         }
       ]
     },
