@@ -136,9 +136,7 @@ if (import.meta.main === true) {
     for (const { file, reason } of unrendered) console.error(`  ${file}: ${reason}`)
   }
   if (marks > 0) {
-    console.error(
-      `check-stopgaps: ${marks} stopgap mark(s) in ${files} file(s) would be published, out of ${distDir}:`,
-    )
+    console.error(`check-stopgaps: ${marks} stopgap mark(s) in ${files} file(s) would be published, out of ${distDir}:`)
     for (const { file, token, marks: count } of rows) console.error(`  ${file}: ${token} ×${count}`)
   }
   console.error("Decide the position or keep the build off the site. There is no skip flag and no override.")

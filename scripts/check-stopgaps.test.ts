@@ -73,7 +73,9 @@ describe("the deploy refuses a page that carries a stopgap mark", () => {
   })
 
   it("counts every mark, so a page with three no-result cells reads as three", () => {
-    const root = fixture({ "terminals/iterm2.html": DOC("<p>TODO_NO_RESULT</p><p>TODO_NO_RESULT</p><p>TODO_NO_RESULT</p>") })
+    const root = fixture({
+      "terminals/iterm2.html": DOC("<p>TODO_NO_RESULT</p><p>TODO_NO_RESULT</p><p>TODO_NO_RESULT</p>"),
+    })
     expect(scanStopgaps(root).counts.TODO_NO_RESULT).toBe(3)
   })
 
