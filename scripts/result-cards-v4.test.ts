@@ -1728,6 +1728,39 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", undefined)).toBe(box)
   })
 
+  // #45920 (@cpo/term 387de2fc): the rule above was unit-tested and unreachable — the card read `observed` from the
+  // trace, and the trace withheld this feature's record, so the wezterm card kept the old sentence. This case goes
+  // through buildCardModel with the stored assertion, so the path from the card to the read is pinned, not just the rule.
+  it("#45920: the WezTerm icon/title card is reached through the exchange's stored assertion", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc0-icon-title",
+      featureName: "Icon name and window title (OSC 0)",
+      shortSubjectName: "wezterm",
+      assertionType: "buffer_state",
+      exchange: {
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 0 set the window title but cleared the icon label",
+            observed: JSON.stringify({
+              titleA: "control-icon-title-a-74b30b89",
+              iconBefore: "control-icon-name-b-74b30b89",
+              titleAfter: "icon-name-b-74b30b89",
+              iconAfter: null,
+              payloadB: "icon-name-b-74b30b89",
+            }),
+          },
+        ],
+      },
+    })
+    expect(model.expected).toEqual(
+      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+    )
+    expect(model.received).toEqual(expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }))
+    expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
+  })
+
   // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
   // text and read no icon, so "The window title isn't the test text" is false; the failure is the icon.
   it("#45920: an OSC 0 red whose title did become the test text names the icon, not the title", () => {

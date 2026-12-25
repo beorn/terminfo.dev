@@ -619,6 +619,29 @@ export function replyPublishable(stored: StoredEvidence, reply: string): boolean
  * reads its measured cursor reports; every other live observation is worded by its template instead.
  */
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
+  /**
+   * #45920 (@cpo/term 387de2fc): the app card's icon/title read. wezterm `d841b1c5` stores titleA, the icon before,
+   * the title after, the icon after and the payload it sent — all plain test text, no read window. Only this exact
+   * shape is published: the other stored forms (a controls/readings record, an unhandled pair) say nothing the card
+   * reads, and a form we do not know stays unpublished rather than half-true.
+   */
+  "extensions.osc0-icon-title": (observed) => {
+    if (!observed.startsWith("{")) return false
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(observed)
+    } catch {
+      return false
+    }
+    if (!isRecord(parsed)) return false
+    const keys = ["iconAfter", "iconBefore", "payloadB", "titleA", "titleAfter"]
+    if (Object.keys(parsed).length !== keys.length) return false
+    if (!keys.every((key) => key in parsed)) return false
+    return (
+      ["iconBefore", "payloadB", "titleA", "titleAfter"].every((key) => typeof parsed[key] === "string") &&
+      (parsed.iconAfter === null || typeof parsed.iconAfter === "string")
+    )
+  },
   "cursor.reverse-wrap": (observed) => {
     if (!observed.startsWith("{")) return false
     const parsed: unknown = JSON.parse(observed)

@@ -24,6 +24,7 @@ import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes }
 import {
   evidenceFacts,
   evidenceSentences,
+  OBSERVED_SHAPES,
   replyFailureSentence,
   replyValue,
   type StoredEvidence,
@@ -1158,4 +1159,38 @@ describe("the OSC 5 bold-colour row words its same-run frames", () => {
       "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls; the reset afterwards did not restore its default frame.",
     )
   })
+})
+
+test("the app icon/title card gets its stored read, and only that shape (#45920, @cpo/term 387de2fc)", () => {
+  // wezterm d841b1c5: the title became the payload, the icon was read before and is null after. The card's rule reads
+  // this from the trace's assertion, so the trace must publish it — a shape declared per feature, not the whole record.
+  const read = card("probes-apps", "d841b1c515c5691bdef335fbc0194a2f", "extensions.osc0-icon-title")
+  const stored = read.cell.assertions[0]
+  expect(stored?.expected).toBe("OSC 0 set the window title but cleared the icon label")
+  expect(stored?.observed, "the trace withholds the icon/title read the card needs").toBeDefined()
+  expect(JSON.parse(stored!.observed!)).toEqual({
+    titleA: "control-icon-title-a-74b30b89",
+    iconBefore: "control-icon-name-b-74b30b89",
+    titleAfter: "icon-name-b-74b30b89",
+    iconAfter: null,
+    payloadB: "icon-name-b-74b30b89",
+  })
+  // The other stored forms of this feature say nothing the card reads, so they stay unpublished.
+  const shape = OBSERVED_SHAPES["extensions.osc0-icon-title"]!
+  expect(shape).toBeTypeOf("function")
+  expect(shape(JSON.stringify({ evidence: { sequence: "x" }, unhandled: { control: "C" } }))).toBe(false)
+  expect(
+    shape(
+      JSON.stringify({
+        before: { icon: "", title: "" },
+        controls: { icon: "a", title: "b" },
+        controlled: { icon: "a", title: "b" },
+        requested: "x",
+      }),
+    ),
+  ).toBe(false)
+  expect(shape(JSON.stringify({ before: "bun", controls: ["a"], readings: ["a"], restored: "" }))).toBe(false)
+  expect(shape(JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: 1, payloadB: "a" }))).toBe(false)
+  expect(shape("not json")).toBe(false)
+  expect(shape("{bad")).toBe(false)
 })
