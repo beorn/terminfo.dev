@@ -169,7 +169,10 @@ const READ_STEPS: readonly ReadStep[] = [
   {
     feature: "modes.left-right-margin",
     step: "ABCDE",
-    why: "the mark belongs on the printed text, not on the ?69h line that stands before any text",
+    nth: 2,
+    why:
+      "the run prints ABCDE twice: the first without margins is the control and worked, the second is printed after " +
+      "ESC [ 3;6 s and is the one the result rests on (@cpo/term 25 Dec, repairs-1225-3 E2)",
   },
 ]
 
@@ -232,13 +235,43 @@ const questionStepForActual = (model: CardModel, events: readonly TraceEvent[] |
   return hits.length > 0 ? [hits[hits.length - 1]!] : []
 }
 
+/**
+ * The question the card's own Expected reply answers, when a test asks more than one of the same shape: a DECRQM reply
+ * names the mode it answers (`?7;1$y` answers `?7$p`), a terminfo reply names the capability (`+r544e=` answers
+ * `+q544e`). Without one, the card can only say the last question went unanswered.
+ */
+const questionExpectedAnswers = (
+  model: CardModel,
+  asked: readonly TraceEvent[],
+): TraceEvent | undefined => {
+  const expected = model.expected?.code ?? ""
+  // A question's event carries the listening fence after it (`\x1b[?7$p\x1b[c`), and a terminfo question carries the
+  // string terminator, so the bytes are read back without either before the question is recognised.
+  const bytes = (event: TraceEvent): string =>
+    (event.sequence ?? "").replace(/\x1b\[c/g, "").replace(/\s+/g, "").replace(/\x1b\\$/, "")
+  const mode = /\?\s*(\d+);\d+ \$ y$/.exec(expected)?.[1]
+  if (mode !== undefined) {
+    const match = asked.find((event) => new RegExp(`\\?${mode}\\$p$`).test(bytes(event)))
+    if (match !== undefined) return match
+  }
+  const name = /\+r([0-9a-f]+)=/.exec(expected.replace(/\s+/g, ""))?.[1]
+  if (name !== undefined) {
+    const match = asked.find((event) => new RegExp(`\\+q${name}$`).test(bytes(event)))
+    if (match !== undefined) return match
+  }
+  return undefined
+}
+
 /** The question a run asked and got nothing back for, when the card says the terminal doesn't answer. */
 const silentQuestionStep = (model: CardModel, events: readonly TraceEvent[] | undefined): number[] => {
   const asked = subjectQuestions(events)
   if (asked.length === 0) return []
   const answered = asked.some((event) => typeof event.match?.[0] === "string" && event.match[0].length > 0)
   if (answered) return []
-  const last = asked.at(-1)
+  // E3 (@cpo/term, repairs-1225-3): a test that asks two questions marks the one its Expected reply belongs to, not
+  // whichever it asked last — decrpm's mode 7 beside mode 2026, xtgettcap's TN beside Co.
+  const wanted = questionExpectedAnswers(model, asked)
+  const last = wanted ?? asked.at(-1)
   return last === undefined ? [] : stepsShowing(model, last.sequence ?? "")
 }
 

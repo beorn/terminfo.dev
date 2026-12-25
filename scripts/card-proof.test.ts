@@ -147,6 +147,58 @@ test("takes the codes and the mark off a wheel turn the card never draws", () =>
   expect(report.model.received?.words).toBe("Mode 1007 doesn't change what the wheel sends")
 })
 
+describe("E3 (@cpo/term, repairs-1225-3): the mark stands on the question the Expected reply belongs to", () => {
+  test("decrpm marks mode 7, not the mode 2026 it asked last", () => {
+    const model = card({
+      steps: [step("ESC [ ?7 $ p"), step("ESC [ c"), step("ESC [ ?2026 $ p", { result: "fail" })],
+      expected: { code: "ESC [ ?7;1 $ y", words: "The terminal answers that mode 7 is on" },
+      received: { words: "The terminal doesn’t answer", codeMuted: "nothing" },
+    })
+    const report = proveRedCard(model, "device.decrpm", {
+      events: [query("\x1b[?7$p", null), query("\x1b[?2026$p", null)],
+      assertionType: "query_reply",
+    })
+    expect(report.applied).toContain("C1-move-mark")
+    expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, undefined])
+  })
+
+  test("xtgettcap marks the capability question the expected reply names", () => {
+    const model = card({
+      steps: [
+        step("ESC P+q544e ESC \\"),
+        step("ESC [ c"),
+        step("ESC P+q436f ESC \\", { result: "fail" }),
+      ],
+      expected: { code: "ESC P1+r544e=787465726d2d6b69747479 ESC \\", words: "The terminal answers" },
+      received: { words: "The terminal doesn’t answer", codeMuted: "nothing" },
+    })
+    const report = proveRedCard(model, "device.xtgettcap", {
+      events: [query("\x1bP+q544e\x1b\\", null), query("\x1bP+q436f\x1b\\", null)],
+      assertionType: "query_reply",
+    })
+    expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, undefined])
+  })
+})
+
+describe("E2 (@cpo/term, repairs-1225-3): the margin mark stands on the guarded print", () => {
+  test("marks the second ABCDE, the one printed after the margins are set", () => {
+    const model = card({
+      steps: [
+        step("ESC [ ?69 h"),
+        step("ABCDE", { result: "fail" }),
+        step("ESC [ 3;6 s"),
+        step("ESC [ 1;3 H"),
+        step("ABCDE"),
+      ],
+      expected: { words: "The text wraps at the right margin" },
+      received: { words: "The text doesn’t wrap at the right margin" },
+    })
+    const report = proveRedCard(model, "modes.left-right-margin", { assertionType: "screenshot" })
+    expect(report.markFrom).toBe("row")
+    expect(report.model.steps.map((one) => one.result)).toEqual([undefined, undefined, undefined, undefined, "fail"])
+  })
+})
+
 describe("C2 an example stands only where the credited run proves it", () => {
   const withExample = card({
     steps: [step("ESC [ 6 n")],

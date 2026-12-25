@@ -4354,11 +4354,15 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
         : {}),
     }
   }
-  // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words.
+  // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words —
+  // unless the sentence already names that row and column, which the 1048 card's own does (E1, @cpo/term
+  // repairs-1225-3), and then the gray line would only say it twice.
   const cursorReply = /^ESC \[ (\d+);(\d+) R$/.exec(received?.code ?? "")
   if (cursorReply && received?.codeNote === undefined) {
     const [, row, column] = cursorReply
-    received = { ...received!, codeNote: `Cursor in row ${row}, column ${column}` }
+    if (!(received?.words.includes(`row ${row}`) && received?.words.includes(`column ${column}`))) {
+      received = { ...received!, codeNote: `Cursor in row ${row}, column ${column}` }
+    }
   }
   if (expected === model.expected && received === model.received) return model
   return { ...model, ...(expected ? { expected } : {}), ...(received ? { received } : {}) }
