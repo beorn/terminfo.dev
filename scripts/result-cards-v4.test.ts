@@ -24,6 +24,7 @@ import {
   buildCardModel,
   reverseWrapNamesItsFailure,
   altScrollNamesItsFailure,
+  osc1IconNamesItsFailure,
   decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
@@ -1685,6 +1686,45 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ).toBe(ok)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df item 4): two of osc1-icon's five stored page reds never read an icon — they store the
+  // OSC 1 sequence as unhandled — so "The icon name doesn't change on its own" describes a read that never happened.
+  it("#45920: an OSC 1 red whose library said only unhandled names the command, not the icon", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The icon name doesn’t change on its own.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The icon name doesn’t change on its own." },
+      expected: { code: "", words: "The icon name changes" },
+      received: { code: "", words: "The icon name doesn’t change on its own" },
+    }
+    const unhandled = osc1IconNamesItsFailure(
+      box,
+      "extensions.osc1-icon",
+      JSON.stringify({
+        evidence: { sequence: "\u001b]1;test-icon\u0007", body: '{"before":"","after":""}' },
+        unhandled: { control: "C", target: { kind: "osc", code: "1" } },
+      }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    // The three reds that did read the icon and found it unchanged keep today's sentence.
+    expect(
+      osc1IconNamesItsFailure(
+        box,
+        "extensions.osc1-icon",
+        JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: "a", payloadB: "b" }),
+      ),
+    ).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc0-icon-title", JSON.stringify({ unhandled: {} }))).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(osc1IconNamesItsFailure(ok, "extensions.osc1-icon", JSON.stringify({ unhandled: {} }))).toBe(ok)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", "not json")).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor

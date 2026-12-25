@@ -6255,6 +6255,39 @@ export function altScrollNamesItsFailure(
   }
 }
 
+/**
+ * #45920 (@cpo/term c0e242df item 4): `extensions.osc1-icon`'s sentence, "The icon name doesn't change on its own",
+ * describes a read of the icon name. Two of its five stored page reds (vt100 0.17.0 `e4e1897c`, vt220 0.17.0
+ * `7a00e059`) never read one: they store the OSC 1 sequence as `unhandled`. There the measured outcome is that the
+ * library doesn't know the command, so the card says that. The three reds that did read the icon and found it
+ * unchanged (alacritty `62324a80`, ghostty `3388db35`, kitty `94e94517`) keep today's sentence, which is true.
+ */
+export function osc1IconNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc1-icon" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { unhandled?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  if (!parsed?.unhandled) return model
+  const unknown = "The library doesn’t know this command"
+  return {
+    ...model,
+    expected: { ...expected, words: "The library knows this command" },
+    received: { ...received, words: unknown },
+    verdict: { tone: "no", text: `${unknown}.` },
+    closing: `${unknown}.`,
+  }
+}
+
 /** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
 const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
 
@@ -6320,10 +6353,14 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          altScrollNamesItsFailure(
-            decsaceNamesItsFailure(
-              reverseWrapNamesItsFailure(
-                showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          osc1IconNamesItsFailure(
+            altScrollNamesItsFailure(
+              decsaceNamesItsFailure(
+                reverseWrapNamesItsFailure(
+                  showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                  input.featureId,
+                  input.exchange?.assertions?.[0]?.observed,
+                ),
                 input.featureId,
                 input.exchange?.assertions?.[0]?.observed,
               ),
