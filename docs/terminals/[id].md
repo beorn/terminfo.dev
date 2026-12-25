@@ -21,6 +21,7 @@ import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } fr
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
+import { appOfLibrary, linkAppWords } from '../.vitepress/theme/app-links.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
 const p = params.value
@@ -229,6 +230,12 @@ function featureTooltip(f) {
   return parts.join('\n')
 }
 
+// #45920 item 4: a headless library's page says whose library it is, and the app's name in any page's prose opens
+// the app's results. Only the two apps with a page of their own are named; every other page is left as it was.
+const libraryApp = appOfLibrary(p.id)
+const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
+const analysisHtml = computed(() => linkAppWords(p.analysis ?? '', p.id))
+
 const isHistorical = p.historical === 'true'
 const isCurrentApp = !isHistorical && (p.terminalType === 'term' || p.terminalType === 'term+lib')
 
@@ -296,6 +303,8 @@ const breadcrumbParent = (() => {
 
 # {{ p.terminalName }}
 
+<p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
+
 <span :class="['terminal-type-badge', typeBadge.cls]">{{ typeBadge.label }}</span>
 
 <p v-if="typeBadge.note" class="badge-note">{{ typeBadge.note }}</p>
@@ -325,9 +334,9 @@ const breadcrumbParent = (() => {
 
 <details v-if="p.terminalBody && isCurrentApp" class="terminal-about">
   <summary>About {{ p.terminalName }}</summary>
-  <div class="terminal-body" v-html="p.terminalBody"></div>
+  <div class="terminal-body" v-html="bodyHtml"></div>
 </details>
-<div v-else-if="p.terminalBody" class="terminal-body" v-html="p.terminalBody"></div>
+<div v-else-if="p.terminalBody" class="terminal-body" v-html="bodyHtml"></div>
 
 <div v-if="isHistorical && p.significance" class="historical-significance">
   <strong>Significance:</strong> {{ p.significance }}
@@ -399,7 +408,7 @@ const breadcrumbParent = (() => {
 <details v-if="summary?.showBar && p.analysis && !runSha && !multipleSystems" class="analysis">
   <summary>Analysis</summary>
   <p>{{ p.analysisDate }}</p>
-  <div class="analysis-body" v-html="p.analysis"></div>
+  <div class="analysis-body" v-html="analysisHtml"></div>
   <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
 </details>
 
