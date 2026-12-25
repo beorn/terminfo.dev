@@ -1771,6 +1771,9 @@ function injectedInputWords(criterion: string | undefined): string | undefined {
 function inputProbeActionWords(featureId: string, criterion?: string): string {
   const injected = injectedInputWords(criterion)
   if (injected) return injected
+  // A wheel turn is not a key press (@cpo/term 25 Dec): the alt-scroll test turns the wheel with the mode off, on and
+  // off again, so its step says what was turned. An XTEST-injected wheel is already named by the row above.
+  if (featureId.includes("alt-scroll")) return "Turn the mouse wheel"
   if (featureId.includes("paste")) return "Paste test text"
   if (featureId.includes("focus")) return "Move focus away and back"
   if (featureId.includes("mouse") || featureId.includes("click")) return "Click / move mouse in terminal"
