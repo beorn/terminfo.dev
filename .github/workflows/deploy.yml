@@ -101,6 +101,13 @@ jobs:
           mkdir -p docs/.vitepress/dist
           tar -xzf site.tar.gz -C docs/.vitepress/dist
 
+      # #45920: a page that still carries a stopgap mark (TODO_NO_RESULT) does not ship — whether the site may go out
+      # with results open is the operator's answer (@cpo/term, 25 Dec), not the build's. The check prints how many
+      # marks it would publish and per page kind before it refuses, so this log is where the number is read. No skip
+      # flag, no env override. It runs on the unpacked artifact, immediately before what reaches Cloudflare.
+      - name: Refuse to publish a page that carries a stopgap mark
+        run: bun scripts/check-stopgaps.mjs docs/.vitepress/dist
+
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

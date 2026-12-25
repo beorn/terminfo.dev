@@ -192,6 +192,21 @@
   "quote": "Disable DECRQCRA?\\nThis control sequence allows an app running in the terminal to read its contents."
  },
  {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "extensions.osc52-write",
+  "setting": "Settings > General > Selection > \"Applications in terminal may access clipboard\" = on",
+  "url": "https://iterm2.com/documentation-preferences-general.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-25",
+  "quote": "Applications in terminal may access clipboard If enabled, clipboard access will be granted via escape code to programs running in iTerm2. They will be able to set the contents of the system pasteboard."
+ },
+ {
   "page": "warp",
   "program": "Warp",
   "feature": "extensions.osc52-write",

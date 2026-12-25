@@ -37,6 +37,7 @@ import {
 import { siteDistDir, siteProbesPath, siteTempDir } from "./site-out.ts"
 import { writeAnalysisSnapshots } from "./generate-analysis.ts"
 import { assertDeploymentLimits } from "./generate-api.ts"
+import { findUnrenderedPages } from "./rendered-pages.ts"
 import { pinSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { loadFeatures } from "@terminfo/catalog"
 import { probeStatusSummary } from "../docs/data/probe-status.ts"
@@ -196,6 +197,15 @@ try {
 }
 guard.stop()
 reportProbeStatus()
+// A page whose setup threw still exits 0 from vitepress, with an empty body (#63522aa475, #f425c97e6c): a blank page
+// carries no stopgap token, so the deploy check passed it too. Fail here, where the page was rendered.
+const unrendered = findUnrenderedPages(siteDistDir(repoRoot))
+if (unrendered.length > 0) {
+  console.error(`site-build: ${unrendered.length} page(s) rendered nothing, so this build is not publishable:`)
+  for (const { file, reason } of unrendered) console.error(`  ${file}: ${reason}`)
+  reportPeak("FAILED")
+  process.exit(1)
+}
 reportPeak("done")
 if (checkLimits) {
   const { fileCount, fileLimit, fileHeadroom, traceFiles, traceBytes, dataJsonBytes } = assertDeploymentLimits(

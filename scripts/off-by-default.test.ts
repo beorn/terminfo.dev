@@ -101,6 +101,23 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     }
   })
 
+  // #45920 A3 (@cpo/term): the iTerm2 OSC 52 write card names the setting only with a source. The quote is iTerm2's
+  // own General preferences page, read on 2026-12-25 for the measured version, and the setting's own name is the one
+  // that page prints; our run stays the evidence that the default does not let a program write.
+  it("names iTerm2's clipboard setting on a red OSC 52 write, from its documentation", () => {
+    expect(
+      offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-write", version: "3.7.10", os: "macos" }),
+    ).toEqual({
+      program: "iTerm2",
+      setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
+      url: "https://iterm2.com/documentation-preferences-general.html",
+      readOn: "2026-12-25",
+    })
+    const entry = OFF_BY_DEFAULT.find((one) => one.page === "iterm2" && one.feature === "extensions.osc52-write")!
+    expect(entry.quote).toContain("clipboard access will be granted via escape code")
+    expect(entry.quote).toContain("set the contents of the system pasteboard")
+  })
+
   it("says nothing for a feature its program's documentation does not name", () => {
     expect(
       offByDefaultFor({ page: "kitty", feature: "editing.decrqcra", version: "0.51.1", os: "linux" }),
@@ -111,7 +128,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(22)
+    expect(OFF_BY_DEFAULT.length).toBe(23)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(7)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)

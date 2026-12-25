@@ -272,6 +272,33 @@
   background: var(--vp-c-default-soft);
   border-color: var(--vp-c-divider);
 }
+/* #45920 A4 (@cpo/term 2026-12-25): the one stopgap mark, a red chip on the row and on the card, in the same red the
+   count line wears for the same bucket. It is loud on purpose: a page carrying it does not publish. */
+.rc-stopgap,
+.vp-doc .rc-stopgap {
+  display: inline-block;
+  padding: 0 0.4em;
+  border-radius: 4px;
+  font-family: var(--vp-font-family-mono, ui-monospace, monospace);
+  font-size: 0.78em;
+  line-height: 1.6;
+  font-weight: 600;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.14);
+  white-space: nowrap;
+}
+.dark .rc-stopgap,
+.dark .vp-doc .rc-stopgap {
+  color: #f87171;
+}
+.rc-stopgap-line {
+  margin: 0.5rem 0 0.25rem;
+}
+.rc-stopgap-words {
+  margin-left: 0.2rem;
+  color: var(--vp-c-text-2);
+  font-size: 0.9em;
+}
 .result-evidence__contexts,
 .vp-doc .result-evidence__contexts {
   margin: 0 0 0.25rem;

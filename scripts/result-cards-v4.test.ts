@@ -22,6 +22,11 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
+  reverseWrapNamesItsFailure,
+  altScrollNamesItsFailure,
+  osc1IconNamesItsFailure,
+  osc0IconTitleNamesItsFailure,
+  decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
   expectedVisualSpecimen,
@@ -1498,6 +1503,284 @@ describe("card-explain #38777 — command under test, deciding values, library s
       codeNote: "For example, from Kitty",
       words: "The cursor is at the end of the row above",
     })
+  })
+
+  // The two shapes, on the card model itself: a fail after the mode is reset (held read in row 1) and one with the
+  // mode set (held read at 2;1). The Dec 24 runs that store the control read are newer than this base's run parser,
+  // so the rule is pinned here and read live on the page.
+  it("#45920 A1: the held read picks the sentence, and a run without one changes nothing", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: {
+        code: "ESC [ 1;61 R",
+        codeNote: "For example, from Kitty",
+        words: "The cursor is at the end of the row above",
+      },
+      received: { code: "ESC [ 1;80 R", words: "The cursor isn’t at the end of the row above" },
+    }
+    const goesBack = reverseWrapNamesItsFailure(
+      fail,
+      "cursor.reverse-wrap",
+      JSON.stringify({
+        measured: [
+          { step: "reverted", report: { row: 1, col: 80 } },
+          { step: "held", report: { row: 1, col: 80 } },
+        ],
+      }),
+    )
+    expect(goesBack.expected).toEqual({
+      code: "ESC [ 2;1 R",
+      words: "With reverse wrap off, the cursor stays at the start of the row",
+    })
+    expect(goesBack.received).toEqual(
+      expect.objectContaining({
+        code: "ESC [ 1;80 R",
+        words: "The cursor went back to the row above, although reverse wrap is off",
+      }),
+    )
+    expect(goesBack.closing).toBe("The cursor went back to the row above, although reverse wrap is off.")
+    // A backspace that never goes back keeps today's sentence, and so does a run too old to store the control read.
+    const neverBack = JSON.stringify({
+      measured: [
+        { step: "reverted", report: { row: 2, col: 1 } },
+        { step: "held", report: { row: 2, col: 1 } },
+      ],
+    })
+    expect(reverseWrapNamesItsFailure(fail, "cursor.reverse-wrap", neverBack)).toBe(fail)
+    expect(
+      reverseWrapNamesItsFailure(
+        fail,
+        "cursor.reverse-wrap",
+        JSON.stringify({ measured: [{ step: "reverted", report: { row: 2, col: 1 } }] }),
+      ),
+    ).toBe(fail)
+    // Another feature, a pass, and no stored steps are all left alone.
+    expect(reverseWrapNamesItsFailure(fail, "text.wrap", neverBack)).toBe(fail)
+    const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
+    expect(reverseWrapNamesItsFailure(pass, "cursor.reverse-wrap", neverBack)).toBe(pass)
+  })
+
+  // #45920: `editing.decsace`'s stored red columns name a step other than the one its card's sentence names — vterm
+  // 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle extent". The two other
+  // tests I first put in the repair set are pinned here the other way: their stored reds are the first step, so the
+  // card's sentence is already right and nothing is rewritten.
+  it("#45920: the second DECSACE step names itself, and the shapes that were not in the runs change nothing", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The style also changes outside the chosen area.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The style also changes outside the chosen area." },
+      expected: { code: "", words: "The style changes only in the chosen area" },
+      received: { code: "", words: "The style also changes outside the chosen area" },
+    }
+    const streamIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".##.....|.##.....", stream: ".##.....|.##....." }),
+    )
+    expect(streamIgnored.expected).toEqual(expect.objectContaining({ words: "The style changes along the whole line" }))
+    expect(streamIgnored.received).toEqual(
+      expect.objectContaining({
+        words: "The style stayed inside the rectangle, although stream mode asked for the whole line",
+      }),
+    )
+    expect(streamIgnored.closing).toBe(
+      "The style stayed inside the rectangle, although stream mode asked for the whole line.",
+    )
+    const rectIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+    )
+    expect(rectIgnored.closing).toBe(
+      "The style reached the whole line, although rectangle mode asked for the chosen area.",
+    )
+    // Both frames differing is the passing shape; two equal frames of neither pattern are unmeasured; and another
+    // feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "a", stream: "b" }))).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(box)
+    expect(
+      decsaceNamesItsFailure(
+        box,
+        "text.wrap",
+        JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(decsaceNamesItsFailure(ok, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(ok)
+    // @cpo/term c0e242df item 4: the stored "unhandled" shape — what ghostty 0.4.0 and vt100-rust-0.16.2 hold — says
+    // the command itself was unknown, not that the style went the wrong way.
+    const unhandled = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ evidence: { body: "{}" }, unhandled: { target: { kind: "csi", code: "2*x" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df, item 4): eleven of `modes.alt-scroll-1007`'s thirteen stored red columns never turned a
+  // wheel — seven store the mode as unhandled, four store DECRPM's "not recognized" — so "Mode 1007 doesn't change what
+  // the wheel sends" names a comparison that never ran. tmux-3.8a did turn it twice, with the same bytes both ways.
+  it("#45920: an alt-scroll red that never turned the wheel says the mode is unknown, and a same-bytes pair says so", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "Mode 1007 doesn’t change what the wheel sends.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Mode 1007 doesn’t change what the wheel sends." },
+      expected: { code: "", words: "The wheel reaches the cursor under mode 1007" },
+      received: { code: "", words: "Mode 1007 doesn’t change what the wheel sends" },
+    }
+    const unhandled = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ unhandled: { control: "\u001b[?7l", target: { kind: "csi", code: "?1007h" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows mode 1007" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know mode 1007" }))
+    expect(unhandled.closing).toBe("The library doesn’t know mode 1007.")
+    const notRecognized = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify("\u001b[?1007;0$y\u001b[?62;52;c"),
+    )
+    expect(notRecognized.closing).toBe("The library doesn’t know mode 1007.")
+    // The stored reply is the bytes themselves, not JSON — this is the form four stored columns hold.
+    const rawBytes = altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "\u001b[?1007;0$y\u001b[?62;52;c")
+    expect(rawBytes.closing).toBe("The library doesn’t know mode 1007.")
+    const sameBothWays = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ control: "\u001b[<64;31;11Ma", reset: "a", set: "a", alternate: "set" }),
+    )
+    expect(sameBothWays.closing).toBe("The wheel sends the same with the mode on and off.")
+    // A wheel that was turned and answered nothing, another feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(
+      altScrollNamesItsFailure(
+        box,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ mode: "1007", control: "\u001b[<0;31;11M", report: null }),
+      ),
+    ).toBe(box)
+    expect(
+      altScrollNamesItsFailure(box, "text.wrap", JSON.stringify({ unhandled: { target: { code: "?1007h" } } })),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      altScrollNamesItsFailure(
+        ok,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ unhandled: { target: { code: "?1007h" } } }),
+      ),
+    ).toBe(ok)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df item 4): two of osc1-icon's five stored page reds never read an icon — they store the
+  // OSC 1 sequence as unhandled — so "The icon name doesn't change on its own" describes a read that never happened.
+  it("#45920: an OSC 1 red whose library said only unhandled names the command, not the icon", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The icon name doesn’t change on its own.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The icon name doesn’t change on its own." },
+      expected: { code: "", words: "The icon name changes" },
+      received: { code: "", words: "The icon name doesn’t change on its own" },
+    }
+    const unhandled = osc1IconNamesItsFailure(
+      box,
+      "extensions.osc1-icon",
+      JSON.stringify({
+        evidence: { sequence: "\u001b]1;test-icon\u0007", body: '{"before":"","after":""}' },
+        unhandled: { control: "C", target: { kind: "osc", code: "1" } },
+      }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    // The three reds that did read the icon and found it unchanged keep today's sentence.
+    expect(
+      osc1IconNamesItsFailure(
+        box,
+        "extensions.osc1-icon",
+        JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: "a", payloadB: "b" }),
+      ),
+    ).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc0-icon-title", JSON.stringify({ unhandled: {} }))).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(osc1IconNamesItsFailure(ok, "extensions.osc1-icon", JSON.stringify({ unhandled: {} }))).toBe(ok)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", "not json")).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
+  // text and read no icon, so "The window title isn't the test text" is false; the failure is the icon.
+  it("#45920: an OSC 0 red whose title did become the test text names the icon, not the title", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The window title isn’t the test text.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The window title isn’t the test text." },
+      expected: { code: "", words: "The window title becomes the test text" },
+      received: { code: "", words: "The window title isn’t the test text" },
+    }
+    const titled = osc0IconTitleNamesItsFailure(
+      box,
+      "extensions.osc0-icon-title",
+      JSON.stringify({
+        titleA: "icon-title-a-0b66f542",
+        iconBefore: null,
+        titleAfter: "icon-name-b-0b66f542",
+        iconAfter: null,
+        payloadB: "icon-name-b-0b66f542",
+      }),
+    )
+    expect(titled.expected).toEqual(
+      expect.objectContaining({ words: "The icon name and the window title both become the test text" }),
+    )
+    expect(titled.received).toEqual(
+      expect.objectContaining({ words: "The window title becomes the test text; the icon name is not read" }),
+    )
+    expect(titled.closing).toBe("The window title becomes the test text; the icon name is not read.")
+    // An empty title (vt100/vt220 store observedTitle "") keeps today's sentence, as does a pass, another feature,
+    // bad JSON and no bytes.
+    expect(
+      osc0IconTitleNamesItsFailure(
+        box,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "", payloadB: "x" }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      osc0IconTitleNamesItsFailure(
+        ok,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "x", payloadB: "x", iconAfter: null }),
+      ),
+    ).toBe(ok)
+    expect(
+      osc0IconTitleNamesItsFailure(box, "extensions.osc1-icon", JSON.stringify({ titleAfter: "x", payloadB: "x" })),
+    ).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", "not json")).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor

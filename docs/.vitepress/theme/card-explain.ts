@@ -6113,6 +6113,226 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
   }
 }
 
+/**
+ * #45920 A1 (@cpo/term aff1f402): the reverse-wrap test has two failures and one sentence cannot be true for both.
+ * The probe asks twice: with mode 45 set the cursor must be at the last column of the row above, and with the mode
+ * reset it must stay at the start of its own row. A terminal whose backspace goes back either way passes the first
+ * read and fails the second, and there "The cursor isn’t at the end of the row above" is false: it is. So the stored
+ * held read names the shape, and with it both strips; a run too old to hold the control read keeps the one sentence
+ * such a run can support.
+ */
+export function reverseWrapNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "no") return model
+  const { expected, received } = model
+  if (!expected || !received || typeof observed !== "string") return model
+  let measured: ReadonlyArray<{ step?: unknown; report?: { row?: unknown; col?: unknown } | null }>
+  try {
+    const parsed = JSON.parse(observed) as { measured?: unknown }
+    if (!Array.isArray(parsed?.measured)) return model
+    measured = parsed.measured as typeof measured
+  } catch {
+    return model
+  }
+  const held = measured.find((step) => step.step === "held")?.report
+  if (!held || held.row !== 1 || typeof held.col !== "number") return model
+  const wanted = "With reverse wrap off, the cursor stays at the start of the row"
+  const went = "The cursor went back to the row above, although reverse wrap is off"
+  return {
+    ...model,
+    expected: { code: "ESC [ 2;1 R", words: wanted },
+    received: { ...received, words: went },
+    verdict: { tone: "no", text: `${went}.` },
+    closing: `${went}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
+ * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
+ * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
+ * — the rectangle mode's words — is not what happened. A run whose patterns differ, or hold neither shape, keeps the
+ * sentence it has.
+ */
+export function decsaceNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "editing.decsace" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received || typeof observed !== "string") return model
+  let parsed: { rect?: unknown; stream?: unknown; unhandled?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
+  if (parsed.unhandled) {
+    const unknown = "The library doesn’t know this command"
+    return {
+      ...model,
+      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
+      verdict: { tone: "no", text: `${unknown}.` },
+      closing: `${unknown}.`,
+    }
+  }
+  if (parsed.rect !== parsed.stream) return model
+  const words =
+    parsed.rect === DECSACE_RECTANGLE_PATTERN
+      ? "The style stayed inside the rectangle, although stream mode asked for the whole line"
+      : parsed.rect === DECSACE_STREAM_PATTERN
+        ? "The style reached the whole line, although rectangle mode asked for the chosen area"
+        : undefined
+  if (!words) return model
+  return {
+    ...model,
+    expected: {
+      ...(model.expected as NonNullable<CardModel["expected"]>),
+      words:
+        parsed.rect === DECSACE_RECTANGLE_PATTERN
+          ? "The style changes along the whole line"
+          : "The style changes only in the chosen area",
+    },
+    received: { ...(model.received as NonNullable<CardModel["received"]>), words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term c0e242df, item 4): `modes.alt-scroll-1007`'s one sentence, "Mode 1007 doesn't change what the
+ * wheel sends", claims a wheel comparison. Eleven of its thirteen stored red columns never turned a wheel: seven
+ * store the mode as unhandled and four store DECRPM's "not recognized" (Ps 0). There the measured outcome is that the
+ * terminal doesn't know mode 1007, so the card says that instead of naming a comparison that never ran. A run that
+ * did turn the wheel keeps its words, and when both turns carry the same bytes the sentence says that too.
+ */
+export function altScrollNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let shape: "unknown" | "same" | undefined
+  if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(observed)) {
+    // The stored reply is the bytes themselves, escape and all, not JSON.
+    shape = "unknown"
+  } else {
+    try {
+      const parsed = JSON.parse(observed) as
+        | string
+        | { unhandled?: { target?: { kind?: unknown; code?: unknown } } | null; set?: unknown; reset?: unknown }
+      if (typeof parsed === "string") {
+        if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(parsed)) shape = "unknown"
+      } else if (parsed?.unhandled?.target?.code === "?1007h") {
+        shape = "unknown"
+      } else if (typeof parsed?.set === "string" && parsed.set !== "" && parsed.set === parsed.reset) {
+        shape = "same"
+      }
+    } catch {
+      return model
+    }
+  }
+  if (!shape) return model
+  const words =
+    shape === "unknown" ? "The library doesn’t know mode 1007" : "The wheel sends the same with the mode on and off"
+  return {
+    ...model,
+    expected: {
+      ...expected,
+      words: shape === "unknown" ? "The library knows mode 1007" : "The wheel sends what the mode says",
+    },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term c0e242df item 4): `extensions.osc1-icon`'s sentence, "The icon name doesn't change on its own",
+ * describes a read of the icon name. Two of its five stored page reds (vt100 0.17.0 `e4e1897c`, vt220 0.17.0
+ * `7a00e059`) never read one: they store the OSC 1 sequence as `unhandled`. There the measured outcome is that the
+ * library doesn't know the command, so the card says that. The three reds that did read the icon and found it
+ * unchanged (alacritty `62324a80`, ghostty `3388db35`, kitty `94e94517`) keep today's sentence, which is true.
+ */
+export function osc1IconNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc1-icon" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { unhandled?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  if (!parsed?.unhandled) return model
+  const unknown = "The library doesn’t know this command"
+  return {
+    ...model,
+    expected: { ...expected, words: "The library knows this command" },
+    received: { ...received, words: unknown },
+    verdict: { tone: "no", text: `${unknown}.` },
+    closing: `${unknown}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term e2011ee3 item 2): `extensions.osc0-icon-title`'s sentence, "The window title isn't the test
+ * text", is false in two of its four stored page reds. alacritty `cf0ed306` and wezterm `d841b1c5` store
+ * `titleAfter` equal to the test text `payloadB` — the title did become the test text — with no icon read at all, so
+ * the failure is the icon, not the title. The two that store `observedTitle: ""` (vt100, vt220) keep the sentence,
+ * which is true for them.
+ */
+export function osc0IconTitleNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc0-icon-title" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { titleAfter?: unknown; payloadB?: unknown; iconAfter?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  const text = parsed?.payloadB
+  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text || parsed.iconAfter === text) return model
+  const words = "The window title becomes the test text; the icon name is not read"
+  return {
+    ...model,
+    expected: { ...expected, words: "The icon name and the window title both become the test text" },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
+const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
+
+/**
+ * The two extent patterns `editing.decsace`'s own 2x8 fixture produces (`packages/probe-defs/src/editing.ts`). Copied
+ * rather than imported because the theme does not reach into probe-defs; a fixture change leaves both unmatched, which
+ * keeps today's sentence instead of naming the wrong one.
+ */
+const DECSACE_RECTANGLE_PATTERN = ".##.....|.##....."
+const DECSACE_STREAM_PATTERN = ".#######|###....."
+
 /** The cursor's place after the sample and any plain letters behind it, counted from the last move before the judged step. */
 function placeAfter(steps: readonly CardStepRow[], width: number): string | undefined {
   const judged = steps.findLastIndex((step) => step.result !== undefined)
@@ -6167,7 +6387,27 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     applyTopLine(
       showRealReply(
         decorateStrips(
-          showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+          osc0IconTitleNamesItsFailure(
+            osc1IconNamesItsFailure(
+              altScrollNamesItsFailure(
+                decsaceNamesItsFailure(
+                  reverseWrapNamesItsFailure(
+                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                    input.featureId,
+                    input.exchange?.assertions?.[0]?.observed,
+                  ),
+                  input.featureId,
+                  input.exchange?.assertions?.[0]?.observed,
+                ),
+                input.featureId,
+                input.exchange?.assertions?.[0]?.observed,
+              ),
+              input.featureId,
+              input.exchange?.assertions?.[0]?.observed,
+            ),
+            input.featureId,
+            input.exchange?.assertions?.[0]?.observed,
+          ),
           input.featureId,
         ),
         input,

@@ -22,6 +22,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
+import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
@@ -171,6 +172,13 @@ const status = computed(() =>
   evidenceStatus(props.featureId, joined.value?.status ?? currentResult.value?.status, derived.value),
 )
 const blank = computed(() => status.value === NO_RESULT_STATUS)
+// #45920 A4 (@cpo/term 2026-12-25): a cell with no result for its position wears the one stopgap mark, in the same
+// red on the row and on the card. The set is the data's own (`carriesNoResultStopgap`), which is exactly what the
+// lists draw as "No result yet"; scripts/stopgap-marks.test.ts holds that equality over every published cell.
+const carriesStopgap = computed(() =>
+  carriesNoResultStopgap(effectiveStatus.value as Parameters<typeof carriesNoResultStopgap>[0]),
+)
+const stopgapSentence = computed(() => stopgap(NO_RESULT_STOPGAP).sentence)
 const noResultSentenceOf = computed(() => blankResultSentence(props.version, props.featureId))
 const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
@@ -1096,6 +1104,12 @@ onBeforeUnmount(() => {
       >.
     </p>
 
+    <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
+    <p v-if="carriesStopgap" class="rc-stopgap-line" :aria-label="`${NO_RESULT_STOPGAP}: ${stopgapSentence}`">
+      <span class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
+      <span class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
+    </p>
+
     <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
       {{ evidenceError || cardModel.closing }}
     </p>
@@ -1460,7 +1474,8 @@ onBeforeUnmount(() => {
       @keydown="onTriggerKeydown"
       @click="onTriggerClick"
     >
-      {{ display === "label" ? "No result yet" : status.icon }}
+      <span v-if="display === 'label' && carriesStopgap" class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
+      <template v-else>{{ display === "label" ? "No result yet" : status.icon }}</template>
     </button>
     <button
       v-else
