@@ -1,0 +1,88 @@
+/**
+ * @failure A public card prints the stored reason of an undecided test — "(#30723)", "operator 2026-11-03",
+ *   "OpenConsole.exe" — or a sentence that claims something no stored run measured. #45920 A2: an unclear cell shows
+ *   one plain sentence chosen by the reason's group from @cpo/term's table, or the dated class sentence when no group
+ *   fits (cpo/term 25 Dec, `table.json` sha256 223688cf…).
+ * @level l2
+ * @consumer docs/data/result-categories.ts (`blankResultSentence`, `blankResultPlainSentence`) and the theme's red mark
+ *   chip (A4), which reads the plain sentence and never `noResultDetail.reason`
+ * @testonly none
+ */
+import { describe, expect, it } from "vitest"
+import type { PublicContextSummary } from "../docs/data/public-results.ts"
+import { NO_RESULT_SENTENCE_TABLE } from "../docs/data/no-result-sentences.data.ts"
+import { blankResultSentence, noResultPlainSentence } from "../docs/data/result-categories.ts"
+
+const AT = "2026-12-23T19:00:00.000Z"
+const FID = "extensions.osc1-icon"
+
+function summary(reason: string): PublicContextSummary {
+  return {
+    featureResults: {},
+    noResult: { [FID]: "unclear" },
+    noResultDetail: { [FID]: { reason, at: AT } },
+  } as unknown as PublicContextSummary
+}
+
+const card = (reason: string) => blankResultSentence(summary(reason), FID)
+
+/** Nothing a reader may meet, whatever the run stored (cpo/term's test, 25 Dec). */
+const FORBIDDEN = [/#\s*\d/, /operator/i, /\.exe/, /\(\s*(19|20)\d{2}/]
+
+describe("#45920 A2: a blank cell's sentence comes from its reason's group, never from the stored text", () => {
+  it("prints cpo/term's sentence for the group the stored reason falls in", () => {
+    expect(card("answered by the Windows console host conhost.exe, not measured on the terminal")).toBe(
+      "Tested on Dec 23, 2026. On Windows, the system's own console answered instead of the terminal.",
+    )
+    expect(card("no installed input route for this context (#30723)")).toBe(
+      "Tested on Dec 23, 2026. Our test can't press keys or move the mouse here yet.",
+    )
+    expect(card("graded from a status reply only; this row is decided by what is painted")).toBe(
+      "Tested on Dec 23, 2026. We only have the terminal's reply. We haven't checked what it draws.",
+    )
+  })
+
+  it("keeps the dated class sentence when the reason fits no group, and never the stored text", () => {
+    const reason = "our probe gave up on this one (#30723) before the control ran"
+    expect(noResultPlainSentence(reason)).toBeUndefined()
+    expect(card(reason)).toBe("Tested on Dec 23, 2026, but the result was unclear.")
+  })
+
+  it("lets no card text carry a number in brackets, 'operator', '.exe' or a bracketed date from a reason", () => {
+    const stored = [
+      "answered by the Windows console host OpenConsole.exe, not measured on the terminal",
+      "no reply after the console host's DA1; the host may have swallowed the query",
+      "This run doesn't show that the Windows console host conhost.exe passed the commands on unchanged",
+      "source answer no longer counts (operator 2026-11-03)",
+      "No owned clipboard fixture on this run for this probe; OSC 52 was not sent",
+      "No owned desktop notification observer for OSC 9",
+      "A line numbering beyond the TOP control shows the viewport scrolled past one screen",
+      "OSC 133;D command-finished mark registration",
+      "no installed input route for this context (#30723)",
+      "our probe gave up on this one (#30723) before the control ran",
+    ]
+    for (const reason of stored) {
+      const text = [noResultPlainSentence(reason), card(reason)].filter(Boolean).join(" ")
+      for (const pattern of FORBIDDEN) expect(text, `${reason} -> ${text}`).not.toMatch(pattern)
+    }
+  })
+
+  it("keeps the dated sentence for a reason its group's sentence would be untrue of", () => {
+    const readOnlyTheIcon =
+      "Open: the owned title read proved OSC 0 sets the window title, and the icon-label query (CSI 20 t) got no answer"
+    expect(card(readOnlyTheIcon)).toBe("Tested on Dec 23, 2026, but the result was unclear.")
+    expect(noResultPlainSentence("No icon-name readback for OSC 1")).toBe(
+      "We couldn't read the title or the icon name here.",
+    )
+  })
+
+  it("carries cpo/term's table as it stands", () => {
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(27)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(27)
+    for (const group of NO_RESULT_SENTENCE_TABLE) {
+      expect(() => new RegExp(group.pattern), group.id).not.toThrow()
+      expect(group.text.endsWith("."), group.id).toBe(true)
+      for (const pattern of FORBIDDEN) expect(group.text, group.id).not.toMatch(pattern)
+    }
+  })
+})

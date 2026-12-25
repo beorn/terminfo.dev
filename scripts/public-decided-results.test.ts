@@ -256,7 +256,8 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(everything).not.toContain("no-match")
     expect(everything).not.toContain(TODO_REASON)
     // #45920 A2 (@cpo/term, 25 Dec) is the one exception, and it is one cell: an unclear cell's own reason and the day
-    // its run measured it are published, on `noResultDetail` alone, so its card can name both.
+    // its run measured it are published, on `noResultDetail` alone, so the card can choose the plain sentence its
+    // reason's group owns. The reason itself is never printed (`noResultPlainSentence`, `blankResultSentence`).
     expect(context.noResultDetail).toEqual({
       "capability.5": { reason: REPLY_FAILURE_REASON, at: "2026-11-20T05:00:00.000Z" },
     })
@@ -269,8 +270,9 @@ describe("publicResults publishes decided results only (Q4)", () => {
     for (const [featureId, reason] of [
       ["absent", "Not tested yet on this system."],
       ["old", "We asked in the wrong form."],
-      // #45920 A2: the unclear card names the stored reason and the day, so a reader has something to act on.
-      ["capability.5", "Tested on Nov 20, 2026, but the result was unclear: no parsable cursor position reply."],
+      // #45920 A2: the unclear card names the day and a plain sentence for its reason's group; this reason ("no
+      // parsable cursor position reply") fits no group, so the dated class sentence is what a reader gets.
+      ["capability.5", "Tested on Nov 20, 2026, but the result was unclear."],
     ] as const) {
       const cell = describeMatrixCell({ featureId, version, featureName: "Test", subjectName: "Kitty" })
       expect(cell.title).toBe(reason)
@@ -278,30 +280,30 @@ describe("publicResults publishes decided results only (Q4)", () => {
     }
   })
 
-  // #45920 A2 (@cpo/term, 25 Dec): the unclear class names the stored reason and the day; every other class keeps its
-  // class sentence, and a payload without the detail (an older build) keeps it too.
-  it("names the stored reason and the day on an unclear cell, and nothing else on the other classes", () => {
+  // #45920 A2 (@cpo/term, 25 Dec): the unclear class names the day and one plain sentence for its reason's group, never
+  // the stored text; every other class keeps its class sentence, and a payload without the detail (an older build) too.
+  it("names the day and a plain sentence on an unclear cell, and nothing else on the other classes", () => {
     const base = {
       ...context,
       noResult: { ...context.noResult, "capability.6": "unclear" as const },
     }
     const detail = { reason: "First sentence of the record. The rest of it is long.", at: "2026-12-24T17:16:38.224Z" }
     expect(blankResultSentence({ ...base, noResultDetail: { "capability.6": detail } }, "capability.6")).toBe(
-      "Tested on Dec 24, 2026, but the result was unclear: First sentence of the record.",
+      "Tested on Dec 24, 2026, but the result was unclear.",
     )
     // An older payload carries the class and no detail: the class sentence stays.
     expect(blankResultSentence(base, "capability.6")).toBe("Tested, but the result was unclear.")
     // The same detail on a not-run cell is never read: only the unclear class uses it.
-    expect(
-      blankResultSentence({ ...base, noResultDetail: { "capability.7": detail } }, "capability.7"),
-    ).toBe("Not tested yet on this system.")
-    // A stored day that does not parse drops the day, never the reason.
+    expect(blankResultSentence({ ...base, noResultDetail: { "capability.7": detail } }, "capability.7")).toBe(
+      "Not tested yet on this system.",
+    )
+    // A stored day that does not parse drops the day and keeps the class sentence.
     expect(
       blankResultSentence(
         { ...base, noResultDetail: { "capability.6": { reason: "No reply.", at: "not a date" } } },
         "capability.6",
       ),
-    ).toBe("Tested, but the result was unclear: No reply.")
+    ).toBe("Tested, but the result was unclear.")
   })
 
   it("names a class, never the stored reason, for every other blank cell, and one sentence per class (#45920)", () => {
