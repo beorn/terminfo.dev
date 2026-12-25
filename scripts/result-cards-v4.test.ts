@@ -384,6 +384,65 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: {}, col: 6 }), "lib")).toBe(tab)
   })
 
+  // The wiring, not only the functions: a cell holds the assertions of its whole probe, so `assertions[0]` is not
+  // necessarily this feature's. These three cards are built from the run's other stored strings and must still change.
+  it("#45920 F10 wiring: the built cards find their own assertion among the cell's", () => {
+    const base = {
+      status: "unsupported" as const,
+      assertionType: "query_reply",
+      shortSubjectName: "libvterm",
+      subjectKind: "lib",
+    }
+    const sixel = buildCardModel({
+      ...base,
+      featureId: "extensions.sixel-da1",
+      featureName: "Sixel support in DA1",
+      reason: "Expected: Complete DA1 advertises Sixel attribute 4. Observed: ESC [ ?1;2 c",
+      exchange: {
+        assertions: [
+          { featureId: "device.da1", assertionType: "query_reply", kind: "negative", expected: "x", observed: "y" },
+          {
+            featureId: "extensions.sixel-da1",
+            assertionType: "query_reply",
+            kind: "negative",
+            expected: "x",
+            observed: "\u001b[?1;2c",
+          },
+        ],
+      },
+    } as never)
+    expect(sixel.received).toEqual({ code: "ESC [ ?1;2 c", words: "The library’s ID doesn’t list Sixel (4)" })
+    const mode = buildCardModel({
+      ...base,
+      featureId: "modes.utf8-mouse-1005",
+      featureName: "UTF-8 mouse mode",
+      reason: "DECRPM mode 1005: permanently reset (Ps 4); the terminal knows the mode and cannot set it",
+    } as never)
+    expect(mode.received).toEqual({ code: "ESC [ ?1005;4 $ y", words: "UTF-8 mouse mode (mode 1005) is always off" })
+    const icon = buildCardModel({
+      status: "unsupported" as const,
+      assertionType: "screen",
+      shortSubjectName: "Alacritty",
+      subjectKind: "app",
+      featureId: "extensions.osc1-icon",
+      featureName: "Icon name",
+      reason: "Seen title icon-title-a, icon null",
+      exchange: {
+        assertions: [
+          {
+            featureId: "extensions.osc1-icon",
+            assertionType: "screen",
+            kind: "negative",
+            expected: "x",
+            observed:
+              '{"titleA":"icon-title-a","iconBefore":null,"titleAfter":"icon-title-a","iconAfter":null,"payloadB":"icon-name-b"}',
+          },
+        ],
+      },
+    } as never)
+    expect(icon.received?.words).toBe("No icon name is set")
+  })
+
   it("#45920 F17: a reset graded on a picture says the picture was the same", () => {
     const card = {
       measured: true,

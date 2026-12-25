@@ -6693,6 +6693,29 @@ export function sixelIdNamesItsReply(
 }
 
 /**
+ * F10 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` answered the mode-1005 question `?1005;4$y` — Ps 4, permanently
+ * reset — and the card said the library didn't know a mode it had just answered for. The strip carries the reply and
+ * the sentence says the mode is always off. Any other stored answer keeps the card's own sentence.
+ */
+const MODE_ALWAYS_OFF_ANSWER = /permanently reset \(Ps 4\)/i
+
+export function alwaysOffModeNamesItsAnswer(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.utf8-mouse-1005" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string" || !MODE_ALWAYS_OFF_ANSWER.test(observed)) return model
+  const said = "UTF-8 mouse mode (mode 1005) is always off"
+  return {
+    ...model,
+    received: { ...model.received, code: "ESC [ ?1005;4 $ y", words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
  * F15 (@cpo/term, repairs-1225-3): libvterm `42de3ebd` stores modify-other-keys level 2 with Ctrl+A sending `01` both
  * with the setting off and with it on — the setting changes nothing — and the card said only that the key doesn't send
  * its own code. The sentence names both halves. A run whose on and off readings differ keeps its sentence.
@@ -7225,63 +7248,70 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  // F10, F15, F17, F18 (@cpo/term, repairs-1225-3): the run's own stored observation decides these four sentences,
-  // read from the negative assertion the card is drawn for.
-  const observed = input.exchange?.assertions?.find((one) => one.kind === "negative")?.observed
+  // F10, F15, F17, F18 (@cpo/term, repairs-1225-3): these sentences are decided by the run's own stored strings — the
+  // cell's assertions and the result's reason — and each takes the first that carries its shape, because a cell holds
+  // the assertions of its whole probe, not only this feature's.
+  const observeds = [input.reason ?? "", ...(input.exchange?.assertions ?? []).map((one) => one.observed ?? "")]
+  const joined = observeds.join("\n")
+  const pick = (needle: string) => observeds.find((one) => one.includes(needle))
   const landed = resetColorNamesItsSamePicture(
     tabNamesItsMissedStop(
       modifyOtherKeysNamesItsPlainKey(
         sixelIdNamesItsReply(
-          imageQueryNamesNoReply(
-            kittyKeyReportNamesItsDelivery(
-              clipboardReadNamesItsFixture(
-                marginPrintCarriesTheMark(
-                  saidOsc99OtherForm(
-                    applyTopLine(
-                      showRealReply(
-                        decorateStrips(
-                          osc0IconTitleNamesItsFailure(
-                            osc1IconNamesItsFailure(
-                              altScrollNamesItsFailure(
-                                decsaceNamesItsFailure(
-                                  reverseWrapNamesItsFailure(
-                                    variationSelectorNamesItsFailure(
-                                      picturePlaceholderNamesItsFailure(
-                                        osc66NamesItsAnsweredRead(
-                                          columnSwitchNamesItsWidth(
-                                            notificationNamesItsDelivery(
-                                              muxForwardingNamesItsFailure(
-                                                muxTokenPassedOnNamesItsFailure(
-                                                  cursorRestoreNamesItsFailure(
-                                                    showDecidingRead(
-                                                      model,
+          alwaysOffModeNamesItsAnswer(
+            imageQueryNamesNoReply(
+              kittyKeyReportNamesItsDelivery(
+                clipboardReadNamesItsFixture(
+                  marginPrintCarriesTheMark(
+                    saidOsc99OtherForm(
+                      applyTopLine(
+                        showRealReply(
+                          decorateStrips(
+                            osc0IconTitleNamesItsFailure(
+                              osc1IconNamesItsFailure(
+                                altScrollNamesItsFailure(
+                                  decsaceNamesItsFailure(
+                                    reverseWrapNamesItsFailure(
+                                      variationSelectorNamesItsFailure(
+                                        picturePlaceholderNamesItsFailure(
+                                          osc66NamesItsAnsweredRead(
+                                            columnSwitchNamesItsWidth(
+                                              notificationNamesItsDelivery(
+                                                muxForwardingNamesItsFailure(
+                                                  muxTokenPassedOnNamesItsFailure(
+                                                    cursorRestoreNamesItsFailure(
+                                                      showDecidingRead(
+                                                        model,
+                                                        input.featureId,
+                                                        input.exchange?.assertions?.[0]?.expected,
+                                                      ),
                                                       input.featureId,
-                                                      input.exchange?.assertions?.[0]?.expected,
+                                                      input.exchange?.assertions?.[0]?.observed,
+                                                      input.exchange?.events,
                                                     ),
                                                     input.featureId,
                                                     input.exchange?.assertions?.[0]?.observed,
-                                                    input.exchange?.events,
+                                                    input.shortSubjectName,
                                                   ),
                                                   input.featureId,
-                                                  input.exchange?.assertions?.[0]?.observed,
-                                                  input.shortSubjectName,
+                                                  input.exchange?.evidence,
+                                                  input.subjectKind,
                                                 ),
-                                                input.featureId,
+                                                input.assertionType,
                                                 input.exchange?.evidence,
-                                                input.subjectKind,
                                               ),
-                                              input.assertionType,
-                                              input.exchange?.evidence,
+                                              input.featureId,
                                             ),
                                             input.featureId,
+                                            input.exchange?.assertions?.[0]?.expected,
                                           ),
-                                          input.featureId,
-                                          input.exchange?.assertions?.[0]?.expected,
+                                          input.exchange,
                                         ),
-                                        input.exchange,
+                                        input.featureId,
+                                        input.exchange?.events,
                                       ),
                                       input.featureId,
-                                      input.exchange?.events,
+                                      input.exchange?.assertions?.[0]?.observed,
                                     ),
                                     input.featureId,
                                     input.exchange?.assertions?.[0]?.observed,
@@ -7290,48 +7320,49 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                                   input.exchange?.assertions?.[0]?.observed,
                                 ),
                                 input.featureId,
-                                input.exchange?.assertions?.[0]?.observed,
+                                pick('"iconAfter"'),
                               ),
                               input.featureId,
-                              input.exchange?.assertions?.[0]?.observed,
+                              pick('"titleAfter"'),
                             ),
                             input.featureId,
-                            input.exchange?.assertions?.[0]?.observed,
                           ),
-                          input.featureId,
+                          input,
                         ),
-                        input,
+                        input.featureId,
+                        input.hasPicture === true,
                       ),
-                      input.featureId,
-                      input.hasPicture === true,
+                      input,
                     ),
-                    input,
+                    input.featureId,
                   ),
                   input.featureId,
+                  input.subjectKind,
+                  input.exchange,
                 ),
                 input.featureId,
-                input.subjectKind,
-                input.exchange,
+                pick('"flags"'),
               ),
               input.featureId,
-              input.exchange?.assertions?.[0]?.observed,
+              joined,
+              input.subjectKind,
             ),
             input.featureId,
-            input.exchange?.assertions?.[0]?.observed,
-            input.subjectKind,
+            joined,
           ),
           input.featureId,
-          observed,
+          joined,
+          input.subjectKind,
         ),
         input.featureId,
-        observed,
+        pick('"ctrlA"'),
       ),
       input.featureId,
-      observed,
+      pick('"cell"'),
       input.subjectKind,
     ),
     input.featureId,
-    observed,
+    pick('"control"'),
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }
