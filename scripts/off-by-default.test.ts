@@ -24,7 +24,15 @@ const probes = (
           string,
           {
             selected: {
-              sources?: Readonly<Record<string, { nonDefaultSetting?: { features?: readonly string[] } }>>
+              sources?: Readonly<
+                Record<
+                  string,
+                  {
+                    nonDefaultSetting?: { features?: readonly string[] }
+                    subject?: { version?: string; os?: string }
+                  }
+                >
+              >
               featureResults?: Readonly<
                 Record<string, { supplement?: unknown; origin?: { runId: string; resultId?: string } }>
               >
@@ -88,17 +96,44 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(offByDefaultFor({ ...ask, alreadyShownWithSetting: true })).toBeUndefined()
   })
 
-  it("leaves the list where a run with the setting on already shows the result", () => {
-    for (const [page, feature] of [
-      ["app-alacritty", "extensions.osc52-clipboard"],
-      ["app-alacritty", "extensions.osc52-read"],
-      ["xterm", "extensions.osc52-write"],
+  it("leaves the system out where a run with the setting on already shows the result", () => {
+    for (const [page, feature, os] of [
+      ["app-alacritty", "extensions.osc52-clipboard", "linux"],
+      ["app-alacritty", "extensions.osc52-read", "linux"],
+      ["xterm", "extensions.osc52-write", "linux"],
     ] as const) {
       expect(
-        OFF_BY_DEFAULT.some((one) => one.page === page && one.feature === feature),
-        `${page} ${feature}: the run that switched it on speaks, so the row is not the list's`,
+        OFF_BY_DEFAULT.some(
+          (one) => one.page === page && one.feature === feature && one.versions.some((v) => v.os === os),
+        ),
+        `${page} ${feature} on ${os}: the run that switched it on speaks, so the row is not the list's there`,
       ).toBe(false)
     }
+  })
+
+  // #45920 E10 (@cpo/term, 2026-12-25): Alacritty's read card on the Mac is red and the documentation names the setting;
+  // the Linux card's own run switched the setting on and says so, so that card owes no second sentence.
+  it("names Alacritty's osc52 setting on the Mac card, not on the Linux one whose own run switched it on", () => {
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "macos" }),
+    ).toEqual({
+      program: "Alacritty",
+      setting: 'terminal.osc52 = "CopyPaste"',
+      url: "https://alacritty.org/config-alacritty.html",
+      readOn: "2026-12-25",
+    })
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-clipboard", version: "0.17.0", os: "macos" }),
+      "the group card is red for the same read, and D10 lets it read its member's entry",
+    ).toMatchObject({ program: "Alacritty" })
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "linux" }),
+      "the Linux card's run switched it on, so the card says nothing there",
+    ).toBeUndefined()
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-write", version: "0.17.0", os: "macos" }),
+      "the write card's own result is Supported, so it never asks",
+    ).toBeUndefined()
   })
 
   // #45920 A3 (@cpo/term): the iTerm2 OSC 52 write card names the setting only with a source. The quote is iTerm2's
@@ -148,8 +183,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(23)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(7)
+    expect(OFF_BY_DEFAULT.length).toBe(24)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(8)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -202,10 +237,22 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         const result = backend.selected.featureResults?.[entry.feature]
         if (result === undefined) continue
         const run = result.origin === undefined ? undefined : backend.selected.sources?.[result.origin.runId]
+        // #45920 E10 (@cpo/term, 2026-12-25): the row is weighed against the card it stands on — the same system and
+        // build — not against another system's run. Alacritty's Linux run switched OSC 52 reading on; the Mac card,
+        // whose own run did not, still owes the setting's name.
+        const onThisCard = entry.versions.some(
+          (one) =>
+            one.os !== null &&
+            one.os.toLowerCase() === (run?.subject?.os ?? "").toLowerCase() &&
+            (one.version === run?.subject?.version ||
+              (/(\d{4}-\d{2}-\d{2})/u.exec(one.version)?.[1] ?? "-") ===
+                (/(\d{4}-\d{2}-\d{2})/u.exec(run?.subject?.version ?? "")?.[1] ?? "+")),
+        )
+        if (!onThisCard) continue
         const named = run?.nonDefaultSetting?.features?.includes(result.origin?.resultId ?? entry.feature) === true
         expect(
           Boolean(result.supplement) || named,
-          `${page} ${entry.feature}: a run already shows this with the setting on, so the row belongs out of the list`,
+          `${page} ${entry.feature}: this card's own run already shows it with the setting on, so the row belongs out of the list`,
         ).toBe(false)
       }
     }

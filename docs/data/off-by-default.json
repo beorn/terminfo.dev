@@ -355,5 +355,20 @@
   ],
   "readOn": "2026-12-23",
   "quote": "When set to on, the program inside the pane can request one of two modes: mode 1 which changes the sequence for only keys which lack an existing well-known representation; or mode 2 which changes the sequence for all keys."
+ },
+ {
+  "page": "app-alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.osc52-read",
+  "setting": "terminal.osc52 = \"CopyPaste\"",
+  "url": "https://alacritty.org/config-alacritty.html",
+  "versions": [
+   {
+    "version": "0.17.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-25",
+  "quote": "osc52 = \"Disabled\" | \"OnlyCopy\" | \"OnlyPaste\" | \"CopyPaste\"\nControls the ability to write to the system clipboard with the OSC 52 escape sequence. While this escape sequence is useful to copy contents from the remote server, allowing any application to read from the clipboard can be easily abused while not providing significant benefits over explicitly pasting text.\nDefault: \"OnlyCopy\""
  }
 ]
