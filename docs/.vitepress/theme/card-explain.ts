@@ -7270,116 +7270,58 @@ export function buildCardModel(input: BuildCardInput): CardModel {
   ]
   const joined = observeds.join("\n")
   const pick = (needle: string) => observeds.find((one) => one.includes(needle))
-  const landed = resetColorNamesItsSamePicture(
-    tabNamesItsMissedStop(
-      modifyOtherKeysNamesItsPlainKey(
-        sixelIdNamesItsReply(
-          alwaysOffModeNamesItsAnswer(
-            imageQueryNamesNoReply(
-              kittyKeyReportNamesItsDelivery(
-                clipboardReadNamesItsFixture(
-                  marginPrintCarriesTheMark(
-                    saidOsc99OtherForm(
-                      applyTopLine(
-                        showRealReply(
-                          decorateStrips(
-                            osc0IconTitleNamesItsFailure(
-                              osc1IconNamesItsFailure(
-                                altScrollNamesItsFailure(
-                                  decsaceNamesItsFailure(
-                                    reverseWrapNamesItsFailure(
-                                      variationSelectorNamesItsFailure(
-                                        picturePlaceholderNamesItsFailure(
-                                          osc66NamesItsAnsweredRead(
-                                            columnSwitchNamesItsWidth(
-                                              notificationNamesItsDelivery(
-                                                muxForwardingNamesItsFailure(
-                                                  muxTokenPassedOnNamesItsFailure(
-                                                    cursorRestoreNamesItsFailure(
-                                                      showDecidingRead(
-                                                        model,
-                                                        input.featureId,
-                                                        input.exchange?.assertions?.[0]?.expected,
-                                                      ),
-                                                      input.featureId,
-                                                      input.exchange?.assertions?.[0]?.observed,
-                                                      input.exchange?.events,
-                                                    ),
-                                                    input.featureId,
-                                                    input.exchange?.assertions?.[0]?.observed,
-                                                    input.shortSubjectName,
-                                                  ),
-                                                  input.featureId,
-                                                  input.exchange?.evidence,
-                                                  input.subjectKind,
-                                                ),
-                                                input.assertionType,
-                                                input.exchange?.evidence,
-                                              ),
-                                              input.featureId,
-                                            ),
-                                            input.featureId,
-                                            input.exchange?.assertions?.[0]?.expected,
-                                          ),
-                                          input.exchange,
-                                        ),
-                                        input.featureId,
-                                        input.exchange?.events,
-                                      ),
-                                      input.featureId,
-                                      input.exchange?.assertions?.[0]?.observed,
-                                    ),
-                                    input.featureId,
-                                    input.exchange?.assertions?.[0]?.observed,
-                                  ),
-                                  input.featureId,
-                                  input.exchange?.assertions?.[0]?.observed,
-                                ),
-                                input.featureId,
-                                pick('"iconAfter"') ?? input.traceEvidence?.join(" ") ?? input.reason,
-                              ),
-                              input.featureId,
-                              pick('"titleAfter"'),
-                            ),
-                            input.featureId,
-                          ),
-                          input,
-                        ),
-                        input.featureId,
-                        input.hasPicture === true,
-                      ),
-                      input,
-                    ),
-                    input.featureId,
-                  ),
-                  input.featureId,
-                  input.subjectKind,
-                  input.exchange,
-                ),
-                input.featureId,
-                pick('"flags"'),
-              ),
-              input.featureId,
-              joined,
-              input.subjectKind,
-            ),
-            input.featureId,
-            joined,
-          ),
-          input.featureId,
-          joined,
-          input.subjectKind,
-        ),
+  const steps: readonly ((m: CardModel) => CardModel)[] = [
+    (m) => showDecidingRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
+    (m) =>
+      cursorRestoreNamesItsFailure(
+        m,
         input.featureId,
-        pick('"ctrlA"'),
+        input.exchange?.assertions?.[0]?.observed,
+        input.exchange?.events,
       ),
-      input.featureId,
-      pick('"cell"'),
-      input.subjectKind,
-    ),
-    input.featureId,
-    pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
-  )
+    (m) =>
+      muxTokenPassedOnNamesItsFailure(
+        m,
+        input.featureId,
+        input.exchange?.assertions?.[0]?.observed,
+        input.shortSubjectName,
+      ),
+    (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
+    (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
+    (m) => columnSwitchNamesItsWidth(m, input.featureId),
+    (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
+    (m) => picturePlaceholderNamesItsFailure(m, input.exchange),
+    (m) => variationSelectorNamesItsFailure(m, input.featureId, input.exchange?.events),
+    (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) =>
+      osc1IconNamesItsFailure(
+        m,
+        input.featureId,
+        pick('"iconAfter"') ?? input.traceEvidence?.join(" ") ?? input.reason,
+      ),
+    (m) => osc0IconTitleNamesItsFailure(m, input.featureId, pick('"titleAfter"')),
+    (m) => decorateStrips(m, input.featureId),
+    (m) => showRealReply(m, input),
+    (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
+    (m) => saidOsc99OtherForm(m, input),
+    (m) => marginPrintCarriesTheMark(m, input.featureId),
+    (m) => clipboardReadNamesItsFixture(m, input.featureId, input.subjectKind, input.exchange),
+    (m) => kittyKeyReportNamesItsDelivery(m, input.featureId, pick('"flags"')),
+    (m) => imageQueryNamesNoReply(m, input.featureId, joined, input.subjectKind),
+    (m) => alwaysOffModeNamesItsAnswer(m, input.featureId, joined),
+    (m) => sixelIdNamesItsReply(m, input.featureId, joined, input.subjectKind),
+    (m) => modifyOtherKeysNamesItsPlainKey(m, input.featureId, pick('"ctrlA"')),
+    (m) => tabNamesItsMissedStop(m, input.featureId, pick('"cell"'), input.subjectKind),
+    (m) =>
+      resetColorNamesItsSamePicture(
+        m,
+        input.featureId,
+        pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
+      ),
+  ]
+  const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)
 }
 
