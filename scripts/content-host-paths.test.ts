@@ -22,10 +22,21 @@ const RUNNER_ACCOUNT = "runner"
 /**
  * An absolute path on a collecting host: the estate root /hh, or the home folder of any
  * account but the runner's. A run file that records one publishes the host's folder layout
- * or a person's account name.
+ * or a person's account name. A screen is 80 columns wide, so the runner's own name can be cut
+ * by a line end — `run` and `ner/work` on either side of it — and that cut counts as the
+ * runner's only when the rest of the name follows after the line end *and* the name ends there,
+ * so a person's name cut the same way (`r` and `achel/work`) is still found, and so is a cut that
+ * goes on (`run`, line end, `neradmin/work`). A line end is a real one, with or without a carriage
+ * return, or the escape a JSON file stores it as (44970, 30568).
  */
+const LINE_END = String.raw`(?:\r?\n|\\r\\n|\\n)`
+const CUT_RUNNER = Array.from(
+  { length: RUNNER_ACCOUNT.length - 1 },
+  (_, at) => `${RUNNER_ACCOUNT.slice(0, at + 1)}${LINE_END}${RUNNER_ACCOUNT.slice(at + 1)}`,
+).join("|")
+
 const HOST_PATH = new RegExp(
-  String.raw`(?<![\w.~-])/(?:hh(?=[/"'\s\\]|$)|(?:home|Users)/(?!${RUNNER_ACCOUNT}(?=[/"'\s\\]|$))[^/"'\s\\]+)`,
+  String.raw`(?<![\w.~-])/(?:hh(?=[/"'\s\\]|$)|(?:home|Users)/(?!(?:${RUNNER_ACCOUNT}|${CUT_RUNNER})(?=[/"'\s\\]|$))[^/"'\s\\]+)`,
   "g",
 )
 
@@ -114,6 +125,28 @@ describe("content host-path scan", () => {
     expect(v.some((x) => x.reason.includes("alice") || x.reason.includes("runneradmin"))).toBe(false)
   })
 
+  it("allows the runner's name cut at a line end only when the rest of it follows, and finds a person's cut name", () => {
+    write("artifacts/cut-runner.txt", "helper (/Users/run\nner/work/_temp/x) failed")
+    write("artifacts/cut-runner.json", JSON.stringify({ reply: "helper (/Users/run\nner/work/_temp/x) failed" }))
+    expect(scanContent(content)).toEqual([])
+    write("artifacts/cut-person.txt", "helper (/Users/r\nachel/work) failed")
+    write("artifacts/cut-person.json", JSON.stringify({ reply: "helper (/Users/r\nachel/work) failed" }))
+    write("artifacts/cut-alice.txt", "helper (/Users/alice\n--flag) failed")
+    write("artifacts/end-r.txt", "config /home/r")
+    write("artifacts/run-goes-on.txt", "helper (/Users/run/x) failed")
+    expect(
+      scanContent(content)
+        .map((x) => x.path)
+        .sort(),
+    ).toEqual([
+      "content/artifacts/cut-alice.txt",
+      "content/artifacts/cut-person.json",
+      "content/artifacts/cut-person.txt",
+      "content/artifacts/end-r.txt",
+      "content/artifacts/run-goes-on.txt",
+    ])
+  })
+
   it("allows the runner account, Nix store paths and workspace-relative paths", () => {
     write(
       "probes-apps/run.json",
@@ -132,6 +165,16 @@ describe("content host-path scan", () => {
     write("artifacts/a.txt", "prompt in /hh/var/seat $ ")
     write("artifacts/b.png", "\u0089PNG /hh/var/seat")
     expect(scanContent(content).map((x) => x.path)).toEqual(["content/artifacts/a.txt"])
+  })
+
+  it("finds a cut runner name that goes on after the account, rather than excusing it", () => {
+    write("artifacts/cut-runneradmin.txt", "helper (/Users/run\nneradmin/work) failed")
+    write("artifacts/cut-runner2.json", JSON.stringify({ reply: "helper (/Users/run\nner2/work) failed" }))
+    expect(
+      scanContent(content)
+        .map((x) => x.path)
+        .sort(),
+    ).toEqual(["content/artifacts/cut-runner2.json", "content/artifacts/cut-runneradmin.txt"])
   })
 
   // Reads every committed content file (measured 8.2 s at host load 28 on 2026-11-26), past the 5 s default.
