@@ -559,6 +559,10 @@ a.result-row:focus-visible {
   flex-wrap: wrap;
   row-gap: 1px;
 }
+/* The split line's mark stays beside its name: the name shrinks to fit rather than wrap under the mark (#45920). */
+.result-row:has(.result-under) > .result-name {
+  flex: 1 1 0;
+}
 .result-under {
   flex: 0 0 auto;
   width: calc(100% - 1.1em - 8px);

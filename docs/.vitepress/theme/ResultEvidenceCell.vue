@@ -69,8 +69,13 @@ const props = withDefaults(
     closable?: boolean
     /** An inline card's title links where the list item it opened from links, and emits `title` on click. */
     titleHref?: string
+    /**
+     * #45920: the pill says the result alone, and a setting the run turned on stands in small type under the row's name
+     * instead. Set only by a terminal page; every other surface keeps the qualifier in the pill as #44175 left it.
+     */
+    plainPill?: boolean
   }>(),
-  { display: "compact", inline: false, closable: false },
+  { display: "compact", inline: false, closable: false, plainPill: false },
 )
 
 const emit = defineEmits<{
@@ -191,10 +196,12 @@ const settingQualifier = computed(
     rowSettingQualifier(currentResult.value),
 )
 const shortLabel = computed(() =>
-  qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
+  props.plainPill ? status.value.text : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
 )
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
+/** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
+const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 const testedWith = computed(() => testedWithSentence(effectiveStatus.value, currentResult.value?.supplement))
 
@@ -1375,7 +1382,7 @@ onBeforeUnmount(() => {
         `result-evidence__trigger--${status.tone}`,
         {
           'result-evidence__trigger--active': previewVisible,
-          'result-evidence__trigger--profile': profileNote && display !== 'compact',
+          'result-evidence__trigger--profile': shownProfileNote && display !== 'compact',
         },
       ]"
       :aria-label="accessibleName"
@@ -1393,11 +1400,11 @@ onBeforeUnmount(() => {
       <span v-if="display !== 'label'" aria-hidden="true">{{ status.icon }}</span>
       <!-- #44175 row 8: the space between the two halves is an interpolation, because the template compiler drops a
            line break between two elements. -->
-      <span v-if="display !== 'compact' && !profileNote" class="result-evidence__label">{{ shortLabel }}</span>
+      <span v-if="display !== 'compact' && !shownProfileNote" class="result-evidence__label">{{ shortLabel }}</span>
       <span v-else-if="display !== 'compact'" class="result-evidence__label result-evidence__label--profile"
         ><span class="result-evidence__default">{{ shortLabel }}</span>{{ " "
         }}<span class="result-evidence__profile"
-          ><span class="result-evidence__dot">· </span>{{ profileNote }}</span
+          ><span class="result-evidence__dot">· </span>{{ shownProfileNote }}</span
         ></span
       >
     </button>
@@ -1420,6 +1427,8 @@ onBeforeUnmount(() => {
         @keydown="onPreviewKeydown"
         @toggle.capture="repositionPreview"
       >
+        <!-- #45920: a several-system page hands its list of systems in here; every other page leaves it empty. -->
+        <slot name="above-card" />
         <ResultEvidenceCell
           inline
           closable

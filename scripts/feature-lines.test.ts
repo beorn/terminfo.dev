@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { featureLines } from "../docs/.vitepress/theme/feature-lines.ts"
+import { cardOrder, featureLines, leadingSystem } from "../docs/.vitepress/theme/feature-lines.ts"
 
 const systems = ["Linux", "macOS", "Windows"] as const
 type System = (typeof systems)[number]
@@ -51,5 +51,39 @@ describe("the lines a several-system page draws", () => {
     const lines = page({ "editing.decrqcra": { Linux: "unsupported", macOS: "supported", Windows: "supported" } })
     expect(lines.filter((one) => one.anchor).length).toBe(1)
     expect(lines.length, "one line per system that said yes or no").toBe(3)
+  })
+})
+
+describe("the system the opened card puts in front (#45920)", () => {
+  const reading = (system: string, status: string | undefined, measuredAt?: string) => ({ system, status, measuredAt })
+
+  it("follows the line: a split line's own system leads, not the other one", () => {
+    const rows = [reading("Linux", "unsupported", "2026-12-20T00:00:00Z"), reading("macOS", "supported", "2026-12-23T00:00:00Z")]
+    expect(leadingSystem(rows, "unsupported")).toBe("Linux")
+    expect(leadingSystem(rows, "supported")).toBe("macOS")
+  })
+
+  it("where they agree, the one tested last leads", () => {
+    const rows = [reading("Linux", "supported", "2026-12-10T00:00:00Z"), reading("macOS", "supported", "2026-12-20T00:00:00Z")]
+    expect(leadingSystem(rows, "supported")).toBe("macOS")
+    expect(leadingSystem([...rows].reverse(), "supported")).toBe("macOS")
+  })
+
+  it("never puts a system with no date ahead of one with a date, and falls back to the page's order", () => {
+    expect(leadingSystem([reading("Linux", "supported", "2026-12-10T00:00:00Z"), reading("macOS", "supported")], "supported")).toBe(
+      "Linux",
+    )
+    expect(leadingSystem([reading("Linux", "supported"), reading("macOS", "supported")], "supported")).toBe("Linux")
+  })
+
+  it("with nothing decided, a yes or no leads over Untestable, which leads over no result", () => {
+    expect(leadingSystem([reading("Linux", "untestable"), reading("macOS", "unsupported")], undefined)).toBe("macOS")
+    expect(leadingSystem([reading("Linux", undefined), reading("macOS", "untestable")], undefined)).toBe("macOS")
+  })
+
+  it("draws the leading system first and the rest in the page's own order", () => {
+    const rows = [reading("Linux", "supported"), reading("macOS", "unsupported"), reading("Windows", "untestable")]
+    expect(cardOrder(rows, "macOS").map((one) => one.system)).toEqual(["macOS", "Linux", "Windows"])
+    expect(cardOrder(rows, undefined).map((one) => one.system)).toEqual(["Linux", "macOS", "Windows"])
   })
 })

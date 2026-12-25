@@ -56,3 +56,47 @@ export function featureLines<F extends { readonly id: string }, C>(
   }
   return lines
 }
+
+/** What one system says about one feature, with the run behind it: one row of the opened card (#45920). */
+export interface SystemReading<C> {
+  readonly system: C
+  readonly status: LineStatus
+  /** When the run that says this was measured, ISO 8601; absent when the page records no date. */
+  readonly measuredAt?: string
+}
+
+const decided = (status: LineStatus): boolean => status === YES || status === NO
+
+/** The later of two readings; a reading with no date never displaces one with a date. */
+function latest<C>(left: SystemReading<C>, right: SystemReading<C>): SystemReading<C> {
+  if (!right.measuredAt) return left
+  if (!left.measuredAt) return right
+  return Date.parse(right.measuredAt) > Date.parse(left.measuredAt) ? right : left
+}
+
+/**
+ * The system whose card stands in front in the opened card: the one the line draws, and where the systems agree, the
+ * one tested last (@dev/36's point 3, answered yes by @cpo/term). The line's own status is preferred, so a card never
+ * puts a system in front whose result the line does not show; with nothing decided the order falls back to yes or no,
+ * then Untestable, then the page's own order.
+ */
+export function leadingSystem<C>(readings: readonly SystemReading<C>[], lineStatus: LineStatus): C | undefined {
+  const withStatus = (status: LineStatus) => readings.filter((one) => one.status === status)
+  const candidate =
+    lineStatus !== undefined && withStatus(lineStatus).length
+      ? withStatus(lineStatus)
+      : readings.filter((one) => decided(one.status)).length
+        ? readings.filter((one) => decided(one.status))
+        : withStatus("untestable").length
+          ? withStatus("untestable")
+          : readings
+  if (candidate.length === 0) return undefined
+  return candidate.reduce(latest).system
+}
+
+/** The card's rows in the order it draws them: the system in front first, then the rest as the page lists them. */
+export function cardOrder<C>(readings: readonly SystemReading<C>[], front: C | undefined): Array<SystemReading<C>> {
+  if (front === undefined) return [...readings]
+  const first = readings.filter((one) => one.system === front)
+  return [...first, ...readings.filter((one) => one.system !== front)]
+}

@@ -15,7 +15,10 @@ import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDa
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
-import { featureLines } from '../.vitepress/theme/feature-lines.ts'
+import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
+import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
+import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
+import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
@@ -34,6 +37,61 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
   }
 })
 const multipleSystems = osColumns.length > 1
+// @cpo/term 00:39Z: where the systems disagree, the small type names the version too, because the version is what
+// differs (WezTerm's DECRQCRA: macOS Feb 2024 says Supported, the Linux Dec 2026 build says Unsupported). The version
+// is the one the result's own run measured; `selected.subject` carries the system, not a version.
+function versionOf(column, featureId) {
+  const result = publicResultFor(column.selected, featureId)
+  const runId = result?.origin?.runId
+  const run = runId ? column.selected?.sources?.[runId] : undefined
+  if (run) return displayVersion(run.subject.version)
+  return displayVersions(Object.values(column.selected?.sources ?? {})).join(', ') || undefined
+}
+const oneVersion = (featureId) =>
+  new Set(osColumns.map(column => versionOf(column, featureId)).filter(version => version !== undefined)).size <= 1
+const underOf = (system, featureId) => system === undefined ? undefined
+  : oneVersion(featureId) || versionOf(system, featureId) === undefined ? system.label
+  : system.label + ' · ' + versionOf(system, featureId)
+// #45920 item 1: a setting the run turned on stands in small type under the row's name, not in the pill. The words and
+// their inputs are the ones ResultEvidenceCell's pill uses (#44175), so the two can never disagree about a run.
+function smallTypeUnder(featureId, subject) {
+  const result = publicResultFor(subject, featureId)
+  if (!result) return undefined
+  const origin = result.origin
+  const setting = origin
+    ? nonDefaultSettingQualifier(subject?.sources?.[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
+    : undefined
+  return setting ?? rowSettingQualifier(result) ?? secondProfileNote(result.status, result.supplement)
+}
+// A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
+// bare `status` alone is why a split line drew nothing the first time.
+function statusOfResult(result) {
+  return result?.joined?.status ?? result?.status
+}
+// #45920 item 1: the opened card lists each system with its result, version and date (@dev/36 point 3).
+function readingsOf(featureId) {
+  return osColumns.map(column => {
+    const result = publicResultFor(column.selected, featureId)
+    return { system: column, status: statusOfResult(result), measuredAt: result?.measuredAt }
+  })
+}
+function cardRows(featureId, front) {
+  const ordered = cardOrder(readingsOf(featureId), front)
+  return ordered.map(({ system, status }, at) => {
+    const result = publicResultFor(system.selected, featureId)
+    const shown = evidenceStatus(featureId, status)
+    return {
+      label: system.label,
+      word: evidenceStatusWords(shown),
+      tone: shown.tone,
+      version: result ? versionOf(system, featureId) : undefined,
+      measured: result?.measuredAt ? plainMeasuredDate(result.measuredAt) : undefined,
+      // The system in front is the one whose card stands below, reason and all; every other system says why here
+      // (@cpo/term's item 1: "the opened card says what the other system has and why").
+      note: at === 0 ? undefined : result?.reason || undefined,
+    }
+  })
+}
 
 const categories = p.categories ? JSON.parse(p.categories) : []
 const defaultRun = data.selectedByBackend[p.backendId]?.selected
@@ -77,24 +135,28 @@ function describeIn(selection) {
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
 function featureRows(features) {
-  return featureLines(features, osColumns, (column, f) => publicResultFor(column.selected, f.id)?.status).map(({ feature: f, system, split, anchor }) => {
+  return featureLines(features, osColumns, (column, f) => statusOfResult(publicResultFor(column.selected, f.id))).map(({ feature: f, system, split, anchor }) => {
     // A page with several systems draws the line of the system that answered it; one system reads exactly as before.
     const bySystem = multipleSystems && system !== undefined
-    const subject = bySystem ? system.selected : selectedRun.value
-    const category = categoryOf(bySystem ? system.bar : measuredBar.value, f.id)
+    // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the one
+    // tested last; the outer cell is that system's, so pill and card always describe the same run.
+    const leading = bySystem && !split ? leadingSystem(readingsOf(f.id), statusOfResult(publicResultFor(system.selected, f.id))) ?? system : system
+    const subject = bySystem ? leading.selected : selectedRun.value
+    const category = categoryOf(bySystem ? leading.bar : measuredBar.value, f.id)
     return {
       id: split && system !== undefined ? f.id + '@' + system.name : f.id,
       featureId: f.id,
       anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
-      under: split && system !== undefined ? system.label : undefined,
+      under: split && system !== undefined ? underOf(system, f.id) : smallTypeUnder(f.id, subject),
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,
       tone: category.style,
       note: featureNote(f.id, subject) || undefined,
       subject,
-      subjectName: bySystem ? system.label : selectedRun.value?.terminalName ?? p.backendName,
+      subjectName: bySystem ? leading.label : selectedRun.value?.terminalName ?? p.backendName,
       cell: publicResultFor(subject, f.id),
+      systems: bySystem ? cardRows(f.id, leading) : undefined,
     }
   })
 }
@@ -308,7 +370,11 @@ const breadcrumbParent = (() => {
 <ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" display="label" />
+      :version="item.subject" :cell="item.cell" display="label" plain-pill>
+      <template v-if="item.systems" #above-card>
+        <SystemResults :rows="item.systems" />
+      </template>
+    </ResultEvidenceCell>
   </template>
 </ResultList>
 
