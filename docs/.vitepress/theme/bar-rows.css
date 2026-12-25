@@ -721,10 +721,20 @@ a.result-row:focus-visible {
 .backend-page .result-mark-link {
   color: var(--vp-c-text-2);
   text-decoration: none;
+  margin-inline-end: 3px;
+}
+/* "A, B, C: Supported": the comma belongs to the letter before it, so a line may still wrap between letters. */
+.backend-page .result-mark-group .result-mark-link:not(:last-of-type)::after {
+  content: ",";
 }
 .backend-page .result-mark-link:hover,
 .backend-page .result-mark-link:focus-visible {
   text-decoration: underline;
+}
+.backend-page .result-mark-group {
+  display: inline-flex;
+  gap: 0;
+  align-items: baseline;
 }
 .backend-page .result-mark-letter {
   font-weight: 600;

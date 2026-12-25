@@ -152,7 +152,14 @@ function marksFor(featureId, subject) {
     const shown = evidenceStatus(id, status)
     return { id, letter: markLetter(id), word: evidenceStatusWords(shown), tone: shown.tone, anchor: featureAnchorId(id), href: facts.featureHref(id) }
   }).filter(Boolean)
-  return kept.length ? kept : undefined
+  // "A, B, C: Supported": what agrees is said once; each letter stays its own link with its own address.
+  const groups = []
+  for (const mark of kept) {
+    const last = groups[groups.length - 1]
+    if (last && last.word === mark.word) last.marks.push(mark)
+    else groups.push({ word: mark.word, tone: mark.tone, marks: [mark] })
+  }
+  return groups.length ? groups : undefined
 }
 // #48209: "Clipboard access" says its own contradiction on the line, and only where reading is Unsupported.
 function clipboardWords(subject) {
@@ -413,7 +420,10 @@ const breadcrumbParent = (() => {
   </template>
   <template #marks="{ item }">
     <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
-    <a v-for="mark in item.marks ?? []" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + mark.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span> {{ mark.word }}</a>
+    <span v-for="group in item.marks ?? []" :key="group.word" class="result-mark-group">
+      <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
+      <span class="result-mark-word">: {{ group.word }}</span>
+    </span>
   </template>
 </ResultList>
 
