@@ -41,6 +41,7 @@ import {
   modifyOtherKeysNamesItsPlainKey,
   tabNamesItsMissedStop,
   resetColorNamesItsSamePicture,
+  runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
@@ -2226,9 +2227,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ]
     const read = variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events)
     expect(read.received?.words).toBe(
-      "VS16 took a column of its own: the character alone takes two columns, the pair three",
+      "The emoji selector takes a column of its own: the pair is three wide, the character alone two",
     )
-    expect(read.closing).toBe("VS16 took a column of its own: the character alone takes two columns, the pair three.")
+    expect(read.closing).toBe(
+      "The emoji selector takes a column of its own: the pair is three wide, the character alone two.",
+    )
     // A run that measured only the narrow smiley pair, or no pair at all, keeps the words it has.
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events.slice(0, 4))).toBe(fail)
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
@@ -2290,8 +2293,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const read = notificationNamesItsDelivery(fail, "notification", proof)
     expect(read.received?.words).toBe("No notification arrives")
     expect(read.closing).toBe("No notification arrives.")
-    // The expected row still carries the question the test asked, and nothing else on the card moves.
-    expect(read.expected).toEqual(fail.expected)
+    // Both sides speak of the notification: "answers with its support" is another question than the one that failed.
+    expect(read.expected).toEqual({ words: "A notification arrives" })
     // A run that stored a reply, a card of another assertion family, and a reason about something else are left alone.
     expect(notificationNamesItsDelivery(fail, "query_reply", proof)).toBe(fail)
     expect(notificationNamesItsDelivery(fail, "notification", [])).toBe(fail)
@@ -2300,6 +2303,80 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "Sent a desktop notification. It reached the desktop in 40 ms.",
       ]),
     ).toBe(fail)
+  })
+
+  // G1-G6, G8 (repairs-1225-3): these sentences stood in the shared table and so reached runs that show the opposite.
+  it.each([
+    [
+      "erase.selective",
+      "mux",
+      "The protected text is erased too",
+      "Those cells are all empty, so the protected text was erased too.",
+      "Those cells did not change.",
+    ],
+    [
+      "erase.selective",
+      "lib",
+      "The protected text is erased too",
+      '{"after":[["","","","","",""]]}',
+      '{"after":[["P","A","B","C","D","E"]]}',
+    ],
+    [
+      "extensions.osc720-scroll-up",
+      "lib",
+      "The library keeps no scroll history",
+      '{"hostHistory":{"available":false,"reason":"r"}}',
+      '{"before":{"screenLines":24,"totalLines":31}}',
+    ],
+    [
+      "scrollback.viewport-hold-output",
+      "lib",
+      "The library keeps no scroll history",
+      '{"hostHistory":{"available":false,"reason":"r"}}',
+      '{"hostHistory":{"available":true}}',
+    ],
+    [
+      "input.urxvt-mouse",
+      "lib",
+      "The library doesn’t know mode 1015",
+      '{"targetAfter":"\\u001b[?1015;0$y"}',
+      '{"report":"\\u001b[M %#"}',
+    ],
+    [
+      "input.pixel-mouse",
+      "lib",
+      "The library doesn’t know mode 1016",
+      '{"targetAfter":"\\u001b[?1016;0$y"}',
+      '{"targetAfter":"\\u001b[?1016;1$y"}',
+    ],
+    [
+      "modes.alt-screen.enter",
+      "mux",
+      "The original screen isn’t back",
+      "failed: modes.alt-screen.enter (primary-marker-restored, expected change)",
+      "failed: modes.alt-screen.enter: actual alternate marker ALTONLY differs",
+    ],
+    [
+      "device.decrpm",
+      "lib",
+      "The library doesn’t answer",
+      "mode 7: DA1 answered at +0ms; no reply through the 250 ms window",
+      "mode 7: not recognized (Ps 0)",
+    ],
+  ])("%s (%s) says “%s” only when the run stored it", (test, kind, said, own, other) => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The test’s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test’s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test’s own words" },
+    }
+    expect(runSentence(card, test, kind, own).received?.words).toBe(said)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+    expect(runSentence(card, "text.wide.cjk", kind, own)).toBe(card)
   })
 
   // D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card said the width goes "from 80 to 132 and back"

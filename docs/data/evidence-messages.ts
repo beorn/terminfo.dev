@@ -66,6 +66,7 @@ export type ScreenOutcome =
   | "expected"
   | "plain"
   | "ignored"
+  | "all-erased"
   | "walked"
   | "single-underline"
   | "plain-underline"
@@ -697,6 +698,7 @@ const kittyKeyDeliveryShape = (observed: string): boolean => {
 
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
+  "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
   "extensions.kitty-keyboard.disambiguate": kittyKeyDeliveryShape,
   "extensions.kitty-keyboard.report-all-keys": kittyKeyDeliveryShape,
   "extensions.kitty-keyboard.report-alternate": kittyKeyDeliveryShape,
@@ -1018,7 +1020,9 @@ function screenTripleOutcome(
     else if (isDigest(walked) && after === walked) outcome = "walked"
     else if (after === expected) outcome = "expected"
     else if (after === seed) outcome = "unchanged"
-    else if (isDigest(ignored) && after === ignored) outcome = "ignored"
+    // The selective erase paints this frame with the protection ignored, so a match means the command erased all of it.
+    else if (isDigest(ignored) && after === ignored)
+      outcome = stored.featureId === "erase.selective" ? "all-erased" : "ignored"
     else outcome = "changed"
     const region = readRegion(obj.region) ?? regionOf(stored)
     if (stored.status === "unsupported" && outcome !== "expected") return { region, outcome }
@@ -1693,6 +1697,7 @@ const SCREEN_OUTCOME: Readonly<Record<ScreenOutcome, string>> = {
   changed: "changed, but not to the expected result.",
   plain: "looked the same as plain text with no attribute set.",
   ignored: "looked the same as when the command is ignored, not like the expected result.",
+  "all-erased": "are all empty, so the protected text was erased too.",
   walked: "looked the same as when the color parameters are misread, with no underline color set.",
   "single-underline": "rendered the same as a single underline.",
   "plain-underline": "kept the plain underline with no color change.",
