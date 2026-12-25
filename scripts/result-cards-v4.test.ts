@@ -463,6 +463,14 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       control: { response: JSON.stringify({ stability: { regionDigest: ["sha256:aa", "sha256:bb"] } }) },
     })
     expect(resetColorNamesItsSamePicture(card, "extensions.osc104-reset-palette", differ)).toBe(card)
+    // App cards carry the run's reason rather than the assertion, and that sentence names the comparison itself.
+    expect(
+      resetColorNamesItsSamePicture(
+        card,
+        "extensions.osc104-reset-palette",
+        "OSC 104 left the set colour in place: the picture after it is exactly the one with the colour set",
+      ).received?.words,
+    ).toBe("The picture is the same as with the color set")
   })
 
   // E12 (@cpo/term, repairs-1225-3): vterm-js answered the capability question, and the list it stored is empty, so

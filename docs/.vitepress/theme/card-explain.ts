@@ -6789,22 +6789,29 @@ export function resetColorNamesItsSamePicture(
 ): CardModel {
   if (featureId !== "extensions.osc104-reset-palette" && featureId !== "extensions.osc110-reset-fg") return model
   if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
+  // An app card's cell carries the reason rather than the assertion: the run's own words are just as specific.
+  const reasonSaid = /the picture after it is exactly the one with the colou?r set/i.test(observed)
   let seen: { control?: { response?: unknown } }
   try {
     seen = JSON.parse(observed) as typeof seen
   } catch {
-    return model
+    if (!reasonSaid) return model
+    seen = {}
   }
   const response = typeof seen?.control?.response === "string" ? seen.control.response : undefined
-  if (response === undefined) return model
-  let read: { stability?: { regionDigest?: unknown } }
-  try {
-    read = JSON.parse(response) as typeof read
-  } catch {
-    return model
+  if (response === undefined && !reasonSaid) return model
+  let read: { stability?: { regionDigest?: unknown } } = {}
+  if (response !== undefined) {
+    try {
+      read = JSON.parse(response) as typeof read
+    } catch {
+      return model
+    }
   }
   const digests = read?.stability?.regionDigest
-  if (!Array.isArray(digests) || digests.length !== 2 || digests[0] !== digests[1]) return model
+  if (response !== undefined && (!Array.isArray(digests) || digests.length !== 2 || digests[0] !== digests[1])) {
+    return model
+  }
   const said = "The picture is the same as with the color set"
   return {
     ...model,
@@ -6966,7 +6973,9 @@ export function osc1IconNamesItsFailure(
   try {
     parsed = JSON.parse(observed) as typeof parsed
   } catch {
-    return model
+    // An app card's cell carries the run's reason rather than the assertion: "Seen title …, icon null".
+    if (!/icon null/i.test(observed)) return model
+    parsed = { iconBefore: null, iconAfter: null }
   }
   // F18 (@cpo/term, repairs-1225-3): app-alacritty `62324a80` reads `iconBefore` and `iconAfter` both null — the Mac
   // app sets no icon name at all, so the card must not say the name "doesn't change", which implies one was set.
@@ -7320,7 +7329,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                                   input.exchange?.assertions?.[0]?.observed,
                                 ),
                                 input.featureId,
-                                pick('"iconAfter"'),
+                                pick('"iconAfter"') ?? input.reason,
                               ),
                               input.featureId,
                               pick('"titleAfter"'),
@@ -7362,7 +7371,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       input.subjectKind,
     ),
     input.featureId,
-    pick('"control"'),
+    pick('"regionDigest"') ?? pick('"control"') ?? input.reason,
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }
