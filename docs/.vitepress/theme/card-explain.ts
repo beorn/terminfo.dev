@@ -1193,6 +1193,9 @@ export function explainSentCommand(
     }
     const mark = /^([A-Z])/.exec(arg)?.[1]
     if ((code === "133" || code === "633") && mark) {
+      // F18 (@cpo/term, repairs-1225-3): OSC 133;P marks the start of a secondary prompt (features.json), so its step
+      // is named for the mark it sets; OSC 633;P stays the property write it is.
+      if (code === "133" && mark === "P") return { words: "Mark the start of the prompt", fallback: false }
       const known = SHELL_MARKS[mark]
       return { words: known ?? "Send an unknown mark, to compare", fallback: false }
     }
@@ -6639,11 +6642,154 @@ export function muxForwardingNamesItsFailure(
   if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
   if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
   const did = "The multiplexer doesn’t pass this on"
+  // F12 (@cpo/term, repairs-1225-3): for a query the multiplexer could only ever forward, the Expected names the
+  // forwarding this run measured, not the answer the outer terminal would have given.
+  const expects =
+    featureId !== undefined && MUX_QUERY_FORWARDED.has(featureId) && model.expected !== undefined
+      ? { expected: { ...model.expected, words: "The multiplexer passes this on" } }
+      : {}
   return {
     ...model,
+    ...expects,
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
+  }
+}
+
+const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
+  "extensions.osc701-locale",
+  "extensions.osc702-version",
+  "extensions.osc776-cell-size",
+  "extensions.osc7770-font-size",
+])
+
+/**
+ * F10 (@cpo/term, repairs-1225-3): the sixel-da1 card on a library said "The library doesn't answer" over a run that
+ * stored its DA1 reply (`ESC [ ?6 c` on alacritty, `ESC [ ?62;22 c` on headless-ghostty and the rest). The library did
+ * answer; the answer simply lists no Sixel (4). The strip carries the stored reply and the sentence says what the ID
+ * lacks. A library that reported the sequence unhandled (vt100-rust) stores no reply and keeps its own sentence.
+ */
+const DA1_REPLY_IN_OBSERVED = /\x1b\[\?[0-9;]*c/
+
+export function sixelIdNamesItsReply(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.sixel-da1" || subjectKind !== "lib") return model
+  if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
+  const reply = DA1_REPLY_IN_OBSERVED.exec(observed)?.[0]
+  const code = reply === undefined ? undefined : formatControlBytes(reply)
+  if (code === undefined) return model
+  const said = "The library’s ID doesn’t list Sixel (4)"
+  return {
+    ...model,
+    received: { ...model.received, code, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F15 (@cpo/term, repairs-1225-3): libvterm `42de3ebd` stores modify-other-keys level 2 with Ctrl+A sending `01` both
+ * with the setting off and with it on — the setting changes nothing — and the card said only that the key doesn't send
+ * its own code. The sentence names both halves. A run whose on and off readings differ keeps its sentence.
+ */
+export function modifyOtherKeysNamesItsPlainKey(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "input.modify-other-keys" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string") return model
+  let seen: { off?: { ctrlA?: { bytes?: unknown } }; on?: { ctrlA?: { bytes?: unknown } } }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  const off = seen?.off?.ctrlA?.bytes
+  const on = seen?.on?.ctrlA?.bytes
+  if (!Array.isArray(off) || !Array.isArray(on) || JSON.stringify(off) !== JSON.stringify(on)) return model
+  const said = "Ctrl+A doesn’t send its own code; the setting changes nothing"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F15 (@cpo/term, repairs-1225-3): vt100-rust `91fb28f6` answered text.tab with one cell read and no landing column,
+ * and the card printed that cell's style ("Cell “” has plain style") as the Actual. The run shows the tab never
+ * reached the stop the test set, and the sentence says that. A stored landing column keeps the card's own words.
+ */
+export function tabNamesItsMissedStop(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId !== "text.tab" || subjectKind !== "lib" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string") return model
+  let seen: { cell?: unknown; col?: unknown; after?: unknown; reached?: unknown }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  if (seen?.cell === undefined || seen.col !== undefined || seen.after !== undefined || seen.reached !== undefined) {
+    return model
+  }
+  const said = "The tab doesn’t reach the stop we set"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F17 (@cpo/term, repairs-1225-3): the osc104 and osc110 reset cards on conhost were graded on a picture comparison —
+ * the run's stored region digests after the reset are the same two it took with the colour set — and the card said
+ * only that the original colour wasn't back. The sentence names what the run compared. Two different digests keep the
+ * card's own words.
+ */
+export function resetColorNamesItsSamePicture(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc104-reset-palette" && featureId !== "extensions.osc110-reset-fg") return model
+  if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
+  let seen: { control?: { response?: unknown } }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  const response = typeof seen?.control?.response === "string" ? seen.control.response : undefined
+  if (response === undefined) return model
+  let read: { stability?: { regionDigest?: unknown } }
+  try {
+    read = JSON.parse(response) as typeof read
+  } catch {
+    return model
+  }
+  const digests = read?.stability?.regionDigest
+  if (!Array.isArray(digests) || digests.length !== 2 || digests[0] !== digests[1]) return model
+  const said = "The picture is the same as with the color set"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    // The card family repeats its Actual under "Technical details"; the stored "individual cell contents were not
+    // recorded" line is the wrong one here, because the run did record the picture it compared.
+    closing: `${said}.`,
   }
 }
 
@@ -6793,13 +6939,25 @@ export function osc1IconNamesItsFailure(
   const expected = model.expected
   const received = model.received
   if (!expected || !received || typeof observed !== "string") return model
-  let parsed: { unhandled?: unknown }
+  let parsed: { unhandled?: unknown; iconBefore?: unknown; iconAfter?: unknown }
   try {
     parsed = JSON.parse(observed) as typeof parsed
   } catch {
     return model
   }
-  if (!parsed?.unhandled) return model
+  // F18 (@cpo/term, repairs-1225-3): app-alacritty `62324a80` reads `iconBefore` and `iconAfter` both null — the Mac
+  // app sets no icon name at all, so the card must not say the name "doesn't change", which implies one was set.
+  if (!parsed?.unhandled) {
+    const empty = (value: unknown) => value === null || value === undefined || value === ""
+    if (!empty(parsed?.iconBefore) || !empty(parsed?.iconAfter)) return model
+    const none = "No icon name is set"
+    return {
+      ...model,
+      received: { ...received, words: none },
+      verdict: { tone: "no", text: `${none}.` },
+      closing: `${none}.`,
+    }
+  }
   const unknown = "The library doesn’t know this command"
   return {
     ...model,
@@ -6936,7 +7094,28 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
   const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
   // No one reply passes: 1 (on), 2 (known, off now) and 3 (always on) all prove the mode can be turned on, so the
   // column says what was compared instead of printing one of them (rule 20).
-  return { ...model, expected: { ...plain, words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" } }
+  const expected = { ...plain, words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" }
+  // F10 (@cpo/term, repairs-1225-3): Ps 4 is "permanently reset" — xterm-js `0cf2ede2` answered `?1005;4$y`, the mode
+  // cannot be turned on at all, and the card said the library "doesn't know" a mode it had just answered for. The strip
+  // carries the reply and the sentence says the mode is always off.
+  if (String(model.received.modeValue) === "4") {
+    const named = MODE_QUESTION_ALWAYS_OFF[featureId]
+    if (named !== undefined) {
+      const said = `${named.name} is always off`
+      return {
+        ...model,
+        expected,
+        received: { ...model.received, code: `ESC [ ?${named.mode};4 $ y`, words: said },
+        verdict: { tone: "no", text: `${said}.` },
+        closing: `${said}.`,
+      }
+    }
+  }
+  return { ...model, expected }
+}
+
+const MODE_QUESTION_ALWAYS_OFF: Readonly<Record<string, { name: string; mode: number }>> = {
+  "modes.utf8-mouse-1005": { name: "UTF-8 mouse mode (mode 1005)", mode: 1005 },
 }
 
 /**
@@ -7046,93 +7225,113 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  const landed = imageQueryNamesNoReply(
-    kittyKeyReportNamesItsDelivery(
-      clipboardReadNamesItsFixture(
-        marginPrintCarriesTheMark(
-          saidOsc99OtherForm(
-            applyTopLine(
-              showRealReply(
-                decorateStrips(
-                  osc0IconTitleNamesItsFailure(
-                    osc1IconNamesItsFailure(
-                      altScrollNamesItsFailure(
-                        decsaceNamesItsFailure(
-                          reverseWrapNamesItsFailure(
-                            variationSelectorNamesItsFailure(
-                              picturePlaceholderNamesItsFailure(
-                                osc66NamesItsAnsweredRead(
-                                  columnSwitchNamesItsWidth(
-                                    notificationNamesItsDelivery(
-                                      muxForwardingNamesItsFailure(
-                                        muxTokenPassedOnNamesItsFailure(
-                                          cursorRestoreNamesItsFailure(
-                                            showDecidingRead(
-                                              model,
-                                              input.featureId,
-                                              input.exchange?.assertions?.[0]?.expected,
+  // F10, F15, F17, F18 (@cpo/term, repairs-1225-3): the run's own stored observation decides these four sentences,
+  // read from the negative assertion the card is drawn for.
+  const observed = input.exchange?.assertions?.find((one) => one.kind === "negative")?.observed
+  const landed = resetColorNamesItsSamePicture(
+    tabNamesItsMissedStop(
+      modifyOtherKeysNamesItsPlainKey(
+        sixelIdNamesItsReply(
+          imageQueryNamesNoReply(
+            kittyKeyReportNamesItsDelivery(
+              clipboardReadNamesItsFixture(
+                marginPrintCarriesTheMark(
+                  saidOsc99OtherForm(
+                    applyTopLine(
+                      showRealReply(
+                        decorateStrips(
+                          osc0IconTitleNamesItsFailure(
+                            osc1IconNamesItsFailure(
+                              altScrollNamesItsFailure(
+                                decsaceNamesItsFailure(
+                                  reverseWrapNamesItsFailure(
+                                    variationSelectorNamesItsFailure(
+                                      picturePlaceholderNamesItsFailure(
+                                        osc66NamesItsAnsweredRead(
+                                          columnSwitchNamesItsWidth(
+                                            notificationNamesItsDelivery(
+                                              muxForwardingNamesItsFailure(
+                                                muxTokenPassedOnNamesItsFailure(
+                                                  cursorRestoreNamesItsFailure(
+                                                    showDecidingRead(
+                                                      model,
+                                                      input.featureId,
+                                                      input.exchange?.assertions?.[0]?.expected,
+                                                    ),
+                                                    input.featureId,
+                                                    input.exchange?.assertions?.[0]?.observed,
+                                                    input.exchange?.events,
+                                                  ),
+                                                  input.featureId,
+                                                  input.exchange?.assertions?.[0]?.observed,
+                                                  input.shortSubjectName,
+                                                ),
+                                                input.featureId,
+                                                input.exchange?.evidence,
+                                                input.subjectKind,
+                                              ),
+                                              input.assertionType,
+                                              input.exchange?.evidence,
                                             ),
                                             input.featureId,
-                                            input.exchange?.assertions?.[0]?.observed,
-                                            input.exchange?.events,
                                           ),
                                           input.featureId,
-                                          input.exchange?.assertions?.[0]?.observed,
-                                          input.shortSubjectName,
+                                          input.exchange?.assertions?.[0]?.expected,
                                         ),
-                                        input.featureId,
-                                        input.exchange?.evidence,
-                                        input.subjectKind,
+                                        input.exchange,
                                       ),
-                                      input.assertionType,
-                                      input.exchange?.evidence,
+                                      input.featureId,
+                                      input.exchange?.events,
                                     ),
                                     input.featureId,
+                                    input.exchange?.assertions?.[0]?.observed,
                                   ),
                                   input.featureId,
-                                  input.exchange?.assertions?.[0]?.expected,
+                                  input.exchange?.assertions?.[0]?.observed,
                                 ),
-                                input.exchange,
+                                input.featureId,
+                                input.exchange?.assertions?.[0]?.observed,
                               ),
                               input.featureId,
-                              input.exchange?.events,
+                              input.exchange?.assertions?.[0]?.observed,
                             ),
                             input.featureId,
                             input.exchange?.assertions?.[0]?.observed,
                           ),
                           input.featureId,
-                          input.exchange?.assertions?.[0]?.observed,
                         ),
-                        input.featureId,
-                        input.exchange?.assertions?.[0]?.observed,
+                        input,
                       ),
                       input.featureId,
-                      input.exchange?.assertions?.[0]?.observed,
+                      input.hasPicture === true,
                     ),
-                    input.featureId,
-                    input.exchange?.assertions?.[0]?.observed,
+                    input,
                   ),
                   input.featureId,
                 ),
-                input,
+                input.featureId,
+                input.subjectKind,
+                input.exchange,
               ),
               input.featureId,
-              input.hasPicture === true,
+              input.exchange?.assertions?.[0]?.observed,
             ),
-            input,
+            input.featureId,
+            input.exchange?.assertions?.[0]?.observed,
+            input.subjectKind,
           ),
           input.featureId,
+          observed,
         ),
         input.featureId,
-        input.subjectKind,
-        input.exchange,
+        observed,
       ),
       input.featureId,
-      input.exchange?.assertions?.[0]?.observed,
+      observed,
+      input.subjectKind,
     ),
     input.featureId,
-    input.exchange?.assertions?.[0]?.observed,
-    input.subjectKind,
+    observed,
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }

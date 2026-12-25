@@ -37,6 +37,10 @@ import {
   columnSwitchNamesItsWidth,
   kittyKeyReportNamesItsDelivery,
   imageQueryNamesNoReply,
+  sixelIdNamesItsReply,
+  modifyOtherKeysNamesItsPlainKey,
+  tabNamesItsMissedStop,
+  resetColorNamesItsSamePicture,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
   osc1IconNamesItsFailure,
@@ -289,6 +293,117 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(imageQueryNamesNoReply(fail, "extensions.kitty-keyboard.report-all-keys", silent, "lib")).toBe(fail)
     const pass = { ...fail, verdict: { tone: "yes" as const, text: "ok" } }
     expect(imageQueryNamesNoReply(pass, "extensions.kitty-graphics.transmit", silent, "lib")).toBe(pass)
+  })
+
+  // F10, F12, F15, F17, F18 (@cpo/term, repairs-1225-3): each of these cards said something its own run contradicts.
+  it("#45920 F10: a library that answered the DA1 keeps the reply, and a mode that is always off says so", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The library doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The library doesn’t answer." },
+      received: { words: "The library doesn’t answer" },
+    }
+    const lib = sixelIdNamesItsReply(card, "extensions.sixel-da1", "\u001b[?6c", "lib")
+    expect(lib.received).toEqual({ code: "ESC [ ?6 c", words: "The library’s ID doesn’t list Sixel (4)" })
+    expect(lib.closing).toBe("The library’s ID doesn’t list Sixel (4).")
+    expect(
+      sixelIdNamesItsReply(card, "extensions.sixel-da1", "library reported this sequence as unhandled", "lib"),
+    ).toBe(card)
+    expect(sixelIdNamesItsReply(card, "extensions.sixel-da1", "\u001b[?6c", "app")).toBe(card)
+    const mode = {
+      ...card,
+      expected: { words: "The library knows UTF-8 mouse mode (mode 1005)", code: "ESC [ ?1005;1 $ y" },
+      received: { words: "The library doesn’t know UTF-8 mouse mode (mode 1005)", modeValue: 4 },
+    }
+    const answered = modeQuestionSaysWhatItNeeded(mode, "modes.utf8-mouse-1005")
+    expect(answered.received).toEqual({
+      words: "UTF-8 mouse mode (mode 1005) is always off",
+      modeValue: 4,
+      code: "ESC [ ?1005;4 $ y",
+    })
+    expect(answered.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    const other = modeQuestionSaysWhatItNeeded(
+      { ...mode, received: { words: "x", modeValue: 2 } },
+      "modes.utf8-mouse-1005",
+    )
+    expect(other.received).toEqual({ words: "x", modeValue: 2 })
+  })
+
+  it("#45920 F12: a query the multiplexer only forwards has Expected 'passes this on'", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t pass this on.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t pass this on." },
+      expected: { words: "The multiplexer answers with the locale" },
+      received: { words: "The multiplexer doesn’t pass this on" },
+    }
+    const said = muxForwardingNamesItsFailure(
+      card,
+      "extensions.osc701-locale",
+      ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
+      "mux",
+    )
+    expect(said.expected).toEqual({ words: "The multiplexer passes this on" })
+    expect(said.received?.words).toBe("The multiplexer doesn’t pass this on")
+    expect(
+      muxForwardingNamesItsFailure(
+        card,
+        "extensions.osc52-write",
+        ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
+        "mux",
+      ).expected,
+    ).toEqual({ words: "The multiplexer answers with the locale" })
+  })
+
+  it("#45920 F15: the Ctrl+A that never changes and the tab that never reached its stop", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The key doesn’t send its own code.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The key doesn’t send its own code." },
+      received: { words: "The key doesn’t send its own code" },
+    }
+    const same = JSON.stringify({ level: 2, off: { ctrlA: { bytes: [1] } }, on: { ctrlA: { bytes: [1] } } })
+    expect(modifyOtherKeysNamesItsPlainKey(card, "input.modify-other-keys", same).received?.words).toBe(
+      "Ctrl+A doesn’t send its own code; the setting changes nothing",
+    )
+    const differs = JSON.stringify({ level: 2, off: { ctrlA: { bytes: [1] } }, on: { ctrlA: { bytes: [27, 91, 49] } } })
+    expect(modifyOtherKeysNamesItsPlainKey(card, "input.modify-other-keys", differs)).toBe(card)
+    const tab = { ...card, received: { words: "Cell “” has plain style" } }
+    expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: { char: "" } }), "lib").received?.words).toBe(
+      "The tab doesn’t reach the stop we set",
+    )
+    expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: {}, col: 6 }), "lib")).toBe(tab)
+  })
+
+  it("#45920 F17: a reset graded on a picture says the picture was the same", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The original color isn’t back.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The original color isn’t back." },
+      received: { words: "The original color isn’t back" },
+    }
+    const same = JSON.stringify({
+      control: { response: JSON.stringify({ stability: { regionDigest: ["sha256:aa", "sha256:aa"] } }) },
+    })
+    expect(resetColorNamesItsSamePicture(card, "extensions.osc104-reset-palette", same).received?.words).toBe(
+      "The picture is the same as with the color set",
+    )
+    const differ = JSON.stringify({
+      control: { response: JSON.stringify({ stability: { regionDigest: ["sha256:aa", "sha256:bb"] } }) },
+    })
+    expect(resetColorNamesItsSamePicture(card, "extensions.osc104-reset-palette", differ)).toBe(card)
   })
 
   // E12 (@cpo/term, repairs-1225-3): vterm-js answered the capability question, and the list it stored is empty, so

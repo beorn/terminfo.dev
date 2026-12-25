@@ -697,7 +697,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc1-icon": {
     expected: "Only the icon name changes",
     yes: "The icon name was changed.",
-    no: "The icon name doesn’t change on its own",
+    no: "The icon name doesn’t change",
   },
   "extensions.osc111-reset-bg": {
     expected: "The original color is back",
@@ -914,9 +914,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The middle q doesn’t become a horizontal line",
   },
   "charsets.g0-g1-switching": {
-    expected: "The letters become line characters",
+    expected: "Only the middle l becomes a line character",
     yes: "The glyphs switched.",
-    no: "The letters don’t become line characters",
+    no: "The middle l doesn’t become a line character",
   },
   "cursor.hpa": { expected: "The cursor is in row 3, column 15", yes: "The cursor moved to the column." },
   "device.secondary-da": { asked: "the terminal’s type and version" },
@@ -1702,7 +1702,9 @@ export const FACT_ROWS: readonly FactRow[] = [
     id: "sized-space-no-room",
     facts: [{ path: "cursorColumn", equals: "1" }],
     only: ["extensions.osc66-text-sizing"],
-    onlyKind: ["app"],
+    // F12 (@cpo/term, repairs-1225-3): the mux cards store the same cursor column 1 after the double-size print, and
+    // said "The cursor is in row 1, column 1" instead of the sentence the app cards already use.
+    onlyKind: ["app", "mux"],
     sentence: "A double-size space takes no columns",
   },
   {
