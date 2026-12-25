@@ -303,10 +303,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
+  // F8 (@cpo/term, repairs-1225-3): the library that keeps no lines once they scroll off cannot move a view into them,
+  // and its card says that instead of a view that did not move.
   "extensions.osc720-scroll-up": {
-    expected: "The view moves up into the history",
-    yes: "The view moved up.",
-    no: "The view doesn’t move up",
+    sides: {
+      app: {
+        expected: "The view moves up into the history",
+        yes: "The view moved up.",
+        no: "The view doesn’t move up",
+      },
+      lib: {
+        expected: "The library keeps a scroll history",
+        yes: "The view moved up.",
+        no: "The library keeps no scroll history",
+      },
+    },
   },
   "extensions.sixel": {
     expected: "The image is on screen",
@@ -632,10 +643,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The dotted underline was drawn.",
     no: "No dotted line under the text",
   },
+  // F14 (@cpo/term, repairs-1225-3): the run stored each scalar in its own cell, so the card names the split.
   "text.wide.emoji-flags": {
     expected: "The emoji is two columns wide",
     yes: "The flag took two columns.",
-    no: "The emoji isn’t two columns wide",
+    no: "The flag splits into two one-column letters",
   },
   "cursor.shape": {
     expected: "The cursor has the chosen shape",
@@ -673,7 +685,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.underline-color-reset": {
     expected: "The line has its default color again",
     yes: "The underline color went back to default.",
-    no: "The line doesn’t have its default color",
+    // F16 (@cpo/term, repairs-1225-3): the pink is gone and the band reads #ffffff, while the expected frame draws the
+    // theme foreground, so the card says what it measured.
+    no: "After the reset the line is white, not the color of the text",
   },
   "sgr.underline.curly": {
     expected: "A curly line under the text",
@@ -943,7 +957,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.alt-screen.enter": {
     expected: "The second screen is empty",
     yes: "The alternate screen was shown.",
-    no: "The second screen isn’t empty",
+    // F9 (@cpo/term, repairs-1225-3): gnu-screen's ?1049 round trip leaves the primary screen gone, as the exit card
+    // already says; the sentence names that rather than the emptiness of a screen it never showed.
+    no: "The original screen isn’t back",
   },
   "modes.focus-tracking": {
     sides: {
@@ -979,9 +995,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The second screen’s lines end up in the history",
   },
   "scrollback.viewport-hold-output": {
-    expected: "The view stays in place",
-    yes: "The view stayed.",
-    no: "The view doesn’t stay in place",
+    sides: {
+      app: {
+        expected: "The view stays in place",
+        yes: "The view stayed.",
+        no: "The view doesn’t stay in place",
+      },
+      lib: {
+        expected: "The library keeps a scroll history",
+        yes: "The view stayed.",
+        no: "The library keeps no scroll history",
+      },
+    },
   },
   "sgr.bg.truecolor": {
     sides: {
@@ -1463,10 +1488,26 @@ export const OLDER_SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = 
     yes: "The wheel sent an arrow key.",
     no: "The mouse wheel doesn’t send an arrow key",
   },
+  // F9 (@cpo/term, repairs-1225-3): the two sentences a failing library run can prove — its alt screen's text stayed on
+  // the main grid, or the original screen never came back.
   "scrollback.alt-screen": {
-    expected: "The old screen comes back",
-    yes: "Both screens kept their own text.",
-    no: "The old screen doesn’t come back",
+    sides: {
+      app: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The old screen doesn’t come back",
+      },
+      mux: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The old screen doesn’t come back",
+      },
+      lib: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The second screen’s text stays on the main screen",
+      },
+    },
   },
 }
 
