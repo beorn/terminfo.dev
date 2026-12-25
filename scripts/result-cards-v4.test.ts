@@ -27,6 +27,7 @@ import {
   variationSelectorNamesItsFailure,
   muxForwardingNamesItsFailure,
   muxTokenPassedOnNamesItsFailure,
+  notificationNamesItsDelivery,
   picturePlaceholderNamesItsFailure,
   columnSwitchNamesItsWidth,
   osc66NamesItsAnsweredRead,
@@ -1684,6 +1685,38 @@ describe("card-explain #38777 — command under test, deciding values, library s
         ["Read the outer terminal's own log of the commands it got.", "The title change arrived."],
         "mux",
       ),
+    ).toBe(fail)
+  })
+
+  // D12 (@cpo/term, repairs-1225-2 part D, 25 Dec): six terminals' OSC 99 cards said "doesn't answer with its
+  // notification support" — the negation of the test's own question — while the run had sent a notification and
+  // measured that none reached the desktop. The card now says what the run measured, as the other notification rows do.
+  it("#45920 D12: a notification the run watched for and never saw says so, not that the terminal can't answer", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t answer with its notification support.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t answer with its notification support." },
+      expected: { words: "The multiplexer answers with its notification support", code: "ESC ]99;" },
+      received: { words: "The multiplexer doesn’t answer with its notification support" },
+    }
+    const proof = [
+      'Sent a desktop notification with the text "terminfo-notify-f35d03dd-00ce-48f9-bbec-2d1a5ca66d94". No notification with that text reached the desktop within 1000 ms.',
+    ]
+    const read = notificationNamesItsDelivery(fail, "notification", proof)
+    expect(read.received?.words).toBe("No notification arrives")
+    expect(read.closing).toBe("No notification arrives.")
+    // The expected row still carries the question the test asked, and nothing else on the card moves.
+    expect(read.expected).toEqual(fail.expected)
+    // A run that stored a reply, a card of another assertion family, and a reason about something else are left alone.
+    expect(notificationNamesItsDelivery(fail, "query_reply", proof)).toBe(fail)
+    expect(notificationNamesItsDelivery(fail, "notification", [])).toBe(fail)
+    expect(
+      notificationNamesItsDelivery(fail, "notification", [
+        "Sent a desktop notification. It reached the desktop in 40 ms.",
+      ]),
     ).toBe(fail)
   })
 
