@@ -599,14 +599,14 @@ a.result-row:focus-visible {
   display: inline-flex;
   align-items: center;
 }
-/* #45920 item 2: at a phone's width the pill and the marks cannot stand beside a long name — the marks take their own
-   line, under the name like a split line's system, so the name keeps its room and never breaks inside a word. */
-@media (max-width: 600px) {
-  .backend-page .result-with-after > .result-marks {
-    flex: 0 0 auto;
-    width: calc(100% - 1.1em - 16px);
-    margin-inline-start: calc(1.1em + 16px);
-  }
+/* #45920 item 2 (@cpo/term 2026-12-25): the marks take their own line at every width — under the name, in small type,
+   as a split line's system and a run's setting stand — and never beside the pill. The indent is the name's own left
+   edge: the row's 8px padding, the 1.1em mark column, and the 8px gap. It is written in rem because this element's own
+   font is the small type, whose 1.1em is not the row's. */
+.backend-page .result-with-after > .result-marks {
+  flex: 0 0 auto;
+  width: calc(100% - 1.1rem - 16px);
+  margin-inline-start: calc(1.1rem + 16px);
 }
 .result-note-details {
   flex-basis: 100%;
@@ -726,6 +726,15 @@ a.result-row:focus-visible {
 .backend-page .result-comment {
   flex-basis: 100%;
   color: var(--vp-c-text-2);
+}
+/* #45920 (@cpo/term 2026-12-25): one word for the letters, then each group's letters; a group keeps its own word only
+   where it differs from the line's result. */
+.backend-page .result-marks-lead,
+.backend-page .result-marks-dot {
+  color: var(--vp-c-text-3);
+}
+.backend-page .result-marks-dot {
+  margin-inline: 0.35rem;
 }
 .backend-page .result-mark-link {
   color: var(--vp-c-text-2);

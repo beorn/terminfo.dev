@@ -11,7 +11,7 @@ import { data } from '../data/probes.data'
 import { aggregateCurrentResults, hasCurrentSource, staleCaption, publicResultFor, rollupInputs } from '../data/release-scope.ts'
 import { MIN_SUMMARY_RESULTS, terminalSummary, unclearResults } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
-import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
+import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayShortMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
 import { categoryIds, categoryOf } from '../data/result-categories.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
@@ -19,6 +19,7 @@ import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feat
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
 import { offByDefaultFor } from '../data/off-by-default.ts'
+import { markWordGroups, shortBuildVersion } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
@@ -98,20 +99,24 @@ function readingsOf(featureId) {
     return { system: column, status: statusOfResult(result), measuredAt: result?.measuredAt }
   })
 }
+// #45920 (@cpo/term 2026-12-25): the card names only the systems it does NOT draw — "On other systems:" — so the line's
+// own system is never said twice. A build's version shortens to the day it carries ("20240203…"), the same shape
+// @cpo/term asked for; anything else stays as stored.
 function cardRows(featureId, front) {
   const ordered = cardOrder(readingsOf(featureId), front)
-  return ordered.map(({ system, status }, at) => {
+  return ordered.slice(1).map(({ system, status }) => {
     const result = publicResultFor(system.selected, featureId)
     const shown = evidenceStatus(featureId, status)
+    const version = result ? versionOf(system, featureId) : undefined
     return {
-      label: system.label,
+      // The card is about this terminal, so the system is enough: "macOS", not "WezTerm (macOS)".
+      label: system.selected?.subject?.os ? displayOs(system.selected.subject.os) : system.label,
       word: evidenceStatusWords(shown),
       tone: shown.tone,
-      version: result ? versionOf(system, featureId) : undefined,
-      measured: result?.measuredAt ? plainMeasuredDate(result.measuredAt) : undefined,
-      // The system in front is the one whose card stands below, reason and all; every other system says why here
-      // (@cpo/term's item 1: "the opened card says what the other system has and why").
-      note: at === 0 ? undefined : result?.reason || undefined,
+      version: version === undefined ? undefined : shortBuildVersion(version),
+      measured: result?.measuredAt ? displayShortMeasuredDate(result.measuredAt) : undefined,
+      // A system that says no keeps its one-sentence reason here; where it says yes there is nothing to explain.
+      note: shown.tone === 'fail' ? result?.reason || undefined : undefined,
     }
   })
 }
@@ -174,13 +179,9 @@ function marksFor(featureId, subject) {
     const shown = evidenceStatus(id, status)
     return { id, letter: markLetter(id), word: evidenceStatusWords(shown), tone: shown.tone, anchor: featureAnchorId(id), href: facts.featureHref(id) }
   }).filter(Boolean)
-  // "A, B, C: Supported": what agrees is said once; each letter stays its own link with its own address.
-  const groups = []
-  for (const mark of kept) {
-    const last = groups[groups.length - 1]
-    if (last && last.word === mark.word) last.marks.push(mark)
-    else groups.push({ word: mark.word, tone: mark.tone, marks: [mark] })
-  }
+  // #45920 (@cpo/term 2026-12-25): "Marks: A, B, C, D": what agrees with the line is said once, in the pill, so a mark
+  // whose word matches its line's carries letters alone. The word stays where it differs — Untestable, No result yet.
+  const groups = markWordGroups(kept, evidenceStatusWords(evidenceStatus(featureId, lineStatus)))
   return groups.length ? groups : undefined
 }
 // #48209: "Clipboard access" says its own contradiction on the line, and only where reading is Unsupported.
@@ -444,17 +445,21 @@ const breadcrumbParent = (() => {
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
       :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" display="label" plain-pill>
-      <template v-if="item.systems" #above-card>
+      <template v-if="item.systems?.length" #below-card>
         <SystemResults :rows="item.systems" />
       </template>
     </ResultEvidenceCell>
   </template>
   <template #marks="{ item }">
     <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
-    <span v-for="group in item.marks ?? []" :key="group.word" class="result-mark-group">
-      <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
-      <span class="result-mark-word">: {{ group.word }}</span>
-    </span>
+    <template v-if="item.marks?.length">
+      <span class="result-marks-lead">Marks:</span>
+      <span v-for="(group, at) in item.marks" :key="at" class="result-mark-group">
+        <span v-if="at > 0" class="result-marks-dot" aria-hidden="true">·</span>
+        <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
+        <span v-if="group.word" class="result-mark-word">: {{ group.word }}</span>
+      </span>
+    </template>
   </template>
 </ResultList>
 

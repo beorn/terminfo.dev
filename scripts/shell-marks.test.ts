@@ -67,11 +67,14 @@ describe("the shell marks inside their line (#48209 A)", () => {
     ).toBeUndefined()
   })
 
-  it("gives the row a real basis on a phone, so its name wraps on its own line instead of breaking inside a word", () => {
+  it("gives the row a real basis at every width, so its name wraps on its own line instead of breaking inside a word", () => {
     const css = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/bar-rows.css"), "utf8")
     expect(
       css,
       "with the marks still beside it, the name comes out 1px wide at 390 and breaks inside a word",
-    ).toContain(".backend-page .result-with-after > .result-marks {\n    flex: 0 0 auto;")
+    ).toContain(".backend-page .result-with-after > .result-marks {\n  flex: 0 0 auto;")
+    // #45920 (@cpo/term 2026-12-25): not only on a phone — the marks sit under the name at every width, beside the
+    // pill never, so the rule must not be inside a max-width query.
+    expect(css).not.toContain("@media (max-width: 600px) {\n  .backend-page .result-with-after > .result-marks")
   })
 })

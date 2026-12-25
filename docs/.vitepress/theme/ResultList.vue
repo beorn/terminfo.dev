@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nameParts } from "./card-systems"
 // #37761: the one list of features or results. The mark is the row's only bullet, the name is ordinary text
 // (no link blue, no underline), and the whole row is one link with a hover and focus background.
 export interface ResultItem {
@@ -63,14 +64,20 @@ const emit = defineEmits<{
           @click="emit('select-item', item, $event)"
         >
           <span class="result-mark" aria-hidden="true">{{ item.mark ?? mark }}</span>
-          <span class="result-name">{{ item.name }}</span>
+          <span class="result-name"
+            ><template v-for="(part, at) in nameParts(item.name)" :key="at"
+              ><wbr v-if="at > 0" />{{ part }}</template
+            ></span
+          >
           <span v-if="item.under" class="result-under">{{ item.under }}</span>
           <span v-if="item.icon" class="result-icon" :title="item.iconTitle" v-html="item.icon" />
           <span v-if="item.note && !technicalNotes" class="result-note">{{ item.note }}</span>
         </component>
         <span v-if="$slots.after" class="result-after"><slot name="after" :item="item" /></span>
         <!-- #48209 A: the marks a line carries, each its own link with its own address, drawn inside the line. -->
-        <span v-if="$slots.marks && (item.marks || item.comment)" class="result-marks"><slot name="marks" :item="item" /></span>
+        <span v-if="$slots.marks && (item.marks || item.comment)" class="result-marks"
+          ><slot name="marks" :item="item"
+        /></span>
         <details v-if="item.note && technicalNotes" class="result-note-details">
           <summary>Technical details</summary>
           <p>{{ item.note }}</p>
