@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * #45920, layout B: the opened card on a several-system page ends with one line naming the systems whose result the
- * line above does not show (@cpo/term's 2026-12-25 look: "On other systems: macOS: Supported, 20240203…, Dec 23 ·
- * Windows: No result yet"). The line's own system is not repeated — its card stands above with its reason. Display
- * only: every system's result keeps its own test, page and count, so this line never adds or takes one away.
+ * line above does not show (@cpo/term's 2026-12-25 look: "On other systems: macOS: Supported, 20240203…, Dec 23"). Only
+ * systems that have a result are named — "No result yet" said nothing the score cards do not — and with none the line
+ * goes. The line's own system is not repeated — its card stands above with its reason. Display only: every system's
+ * result keeps its own test, page and count, so this line never adds or takes one away.
  */
 export interface SystemResultRow {
   readonly label: string
@@ -28,8 +29,12 @@ defineProps<{ rows: readonly SystemResultRow[] }>()
       <span class="rc-systems-row" :class="row.tone && `rc-systems-row--${row.tone}`">
         <span class="rc-systems-name">{{ row.label }}:</span>{{ " " }}
         <span class="rc-systems-word">{{ row.word }}</span>
-        <span v-if="row.version" class="rc-systems-meta">, {{ row.version }}</span>
-        <span v-if="row.measured" class="rc-systems-meta">, {{ row.measured }}</span>
+        <!-- #45920 (@cpo/term 2026-12-25): the version and the day travel together, so "Dec 23" never breaks between
+             Dec and 23 and a build's day never stands away from its version. -->
+        <span v-if="row.version || row.measured" class="rc-systems-when"
+          ><template v-if="row.version">, {{ row.version }}</template
+          ><template v-if="row.measured">, {{ row.measured }}</template></span
+        >
         <span v-if="row.note" class="rc-systems-note"> — {{ row.note }}</span>
       </span>
     </template>
@@ -50,6 +55,9 @@ defineProps<{ rows: readonly SystemResultRow[] }>()
 }
 .rc-systems-dot {
   margin-inline: 0.35rem;
+}
+.rc-systems-when {
+  white-space: nowrap;
 }
 .rc-systems-name {
   font-weight: 600;

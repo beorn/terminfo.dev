@@ -46,3 +46,16 @@ export function markWordGroups<M extends MarkLike>(kept: readonly M[], lineWord:
   }
   return groups
 }
+
+/** A candidate row for the card's line, before the rule below decides whether the line names it at all. */
+export interface SystemCandidate {
+  /** Whether this system measured the feature at all — `false` is the row that would read "No result yet". */
+  readonly hasResult: boolean
+}
+
+/**
+ * The systems the card's line names: only those that have a result. A system with no result at all said "No result yet"
+ * on nearly every card — 2 results on macOS of Kitty's hundreds — and told a reader nothing the score cards at the top of
+ * the page do not; when none is left the line is not drawn at all (@cpo/term 2026-12-25).
+ */
+export const withResults = <R extends SystemCandidate>(rows: readonly R[]): R[] => rows.filter((row) => row.hasResult)

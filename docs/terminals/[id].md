@@ -19,7 +19,7 @@ import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feat
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
 import { offByDefaultFor } from '../data/off-by-default.ts'
-import { markWordGroups, shortBuildVersion } from '../.vitepress/theme/card-systems.ts'
+import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
@@ -104,11 +104,14 @@ function readingsOf(featureId) {
 // @cpo/term asked for; anything else stays as stored.
 function cardRows(featureId, front) {
   const ordered = cardOrder(readingsOf(featureId), front)
-  return ordered.slice(1).map(({ system, status }) => {
+  // #45920 (@cpo/term 2026-12-25): the line names only the systems that have a result. "No result yet" would stand
+  // on nearly every other system's card and says no more than the score cards already do; when none is left, no line.
+  const rows = ordered.slice(1).map(({ system, status }) => {
     const result = publicResultFor(system.selected, featureId)
     const shown = evidenceStatus(featureId, status)
     const version = result ? versionOf(system, featureId) : undefined
     return {
+      hasResult: result !== undefined,
       // The card is about this terminal, so the system is enough: "macOS", not "WezTerm (macOS)".
       label: system.selected?.subject?.os ? displayOs(system.selected.subject.os) : system.label,
       word: evidenceStatusWords(shown),
@@ -119,6 +122,7 @@ function cardRows(featureId, front) {
       note: shown.tone === 'fail' ? result?.reason || undefined : undefined,
     }
   })
+  return withResults(rows).map(({ hasResult, ...row }) => row)
 }
 
 const categories = p.categories ? JSON.parse(p.categories) : []

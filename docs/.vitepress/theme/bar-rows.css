@@ -565,8 +565,10 @@ a.result-row:focus-visible {
 }
 .result-under {
   flex: 0 0 auto;
-  width: calc(100% - 1.1em - 8px);
-  margin-inline-start: calc(1.1em + 8px);
+  /* #45920 (@cpo/term 2026-12-25): the split line's small type starts at the name's left edge, as the marks do. Written
+     in rem because this element's own font is the small type, whose 1.1em is not the row's mark column. */
+  width: calc(100% - 1.1rem - 8px);
+  margin-inline-start: calc(1.1rem + 8px);
   font-size: 11px;
   line-height: 1.35;
   color: var(--vp-c-text-3);

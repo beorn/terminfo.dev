@@ -1,13 +1,13 @@
 /**
  * @failure A feature name is cut inside a word instead of breaking after an underscore, the "On other systems" line
- *   says a build's version in full where a day is enough, or the marks repeat the pill's own word beside their letters
- *   (#45920, @cpo/term's look at the first full build, 2026-12-25).
+ *   says a build's version in full where a day is enough or names a system that has no result, or the marks repeat the
+ *   pill's own word beside their letters (#45920, @cpo/term's look at the first full build, 2026-12-25).
  * @level l1
  * @consumer the terminal page's row (ResultList, [id].md) and the marks inside a feature line
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
-import { markWordGroups, nameParts, shortBuildVersion } from "../docs/.vitepress/theme/card-systems.ts"
+import { markWordGroups, nameParts, shortBuildVersion, withResults } from "../docs/.vitepress/theme/card-systems.ts"
 
 describe("a name breaks after an underscore and is never cut (#45920)", () => {
   it("keeps a name with no underscore whole, so a name that fits is unchanged", () => {
@@ -61,5 +61,30 @@ describe("the marks say what the line does not (#45920)", () => {
 
   it("keeps the tone with the group, so a differing word is coloured by what it says", () => {
     expect(markWordGroups(marks, "Supported")[1]?.tone).toBe("partial")
+  })
+})
+
+describe("the line names only the systems that have a result (#45920)", () => {
+  it("keeps a system that answered and drops one that only had 'No result yet'", () => {
+    const rows = [
+      { label: "macOS", hasResult: true },
+      { label: "Windows", hasResult: false },
+    ]
+    expect(withResults(rows).map((row) => row.label)).toEqual(["macOS"])
+  })
+
+  it("answers nothing where no other system answered, so the line is not drawn", () => {
+    expect(withResults([{ label: "Windows", hasResult: false }])).toEqual([])
+    expect(withResults([])).toEqual([])
+  })
+
+  it("keeps the order the systems stand in, whatever falls out", () => {
+    const rows = [
+      { label: "Linux", hasResult: false },
+      { label: "macOS", hasResult: true },
+      { label: "Windows", hasResult: false },
+      { label: "BSD", hasResult: true },
+    ]
+    expect(withResults(rows).map((row) => row.label)).toEqual(["macOS", "BSD"])
   })
 })
