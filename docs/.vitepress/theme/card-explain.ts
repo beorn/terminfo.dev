@@ -6416,6 +6416,31 @@ export function muxForwardingNamesItsFailure(
 }
 
 /**
+ * #45920 (@cpo/term, D12, 25 Dec): `extensions.osc99-kitty-notify`'s red cards on six terminals said "doesn't answer
+ * with its notification support", negating the test's own question — while the run sent a notification and measured
+ * that none reached the desktop ("No notification with that text reached the desktop within 1000 ms"). The card says
+ * what the run measured, in the words the other notification rows already carry. A run whose stored reason holds no
+ * such line keeps the sentence it has.
+ */
+const NOTIFICATION_NEVER_REACHED = /No notification with that text reached the desktop/
+
+export function notificationNamesItsDelivery(
+  model: CardModel,
+  assertionType: string | undefined,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (assertionType !== "notification" || model.verdict?.tone !== "no" || !model.received) return model
+  if (!(evidence ?? []).some((line) => NOTIFICATION_NEVER_REACHED.test(line))) return model
+  const did = "No notification arrives"
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
  * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
  * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
  * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
@@ -6666,21 +6691,25 @@ export function buildCardModel(input: BuildCardInput): CardModel {
                       picturePlaceholderNamesItsFailure(
                         osc66NamesItsAnsweredRead(
                           columnSwitchNamesItsWidth(
-                            muxForwardingNamesItsFailure(
-                              muxTokenPassedOnNamesItsFailure(
-                                cursorRestoreNamesItsFailure(
-                                  showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                            notificationNamesItsDelivery(
+                              muxForwardingNamesItsFailure(
+                                muxTokenPassedOnNamesItsFailure(
+                                  cursorRestoreNamesItsFailure(
+                                    showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
+                                    input.featureId,
+                                    input.exchange?.assertions?.[0]?.observed,
+                                    input.exchange?.events,
+                                  ),
                                   input.featureId,
                                   input.exchange?.assertions?.[0]?.observed,
-                                  input.exchange?.events,
+                                  input.shortSubjectName,
                                 ),
                                 input.featureId,
-                                input.exchange?.assertions?.[0]?.observed,
-                                input.shortSubjectName,
+                                input.exchange?.evidence,
+                                input.subjectKind,
                               ),
-                              input.featureId,
+                              input.assertionType,
                               input.exchange?.evidence,
-                              input.subjectKind,
                             ),
                             input.featureId,
                           ),
