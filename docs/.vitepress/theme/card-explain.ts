@@ -4463,6 +4463,32 @@ interface BuildCardInput {
   readonly joinedFrom?: ReadonlyArray<{ readonly context: string; readonly status: string }>
 }
 
+/**
+ * E10 (@cpo/term, repairs-1225-3): the read card's Expected says "the text that was written", but the run sends no
+ * write at all — the text stands on a clipboard the test owns, put there before the terminal was asked. The card
+ * names that first step in words, because the run stored no bytes for it, so the sentence above it has a referent and
+ * the card never shows bytes the terminal did not send.
+ */
+function clipboardReadNamesItsFixture(
+  model: CardModel,
+  featureId: string,
+  subjectKind: string | undefined,
+  exchange: { readonly events?: readonly { readonly kind: string }[] } | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc52-read" || subjectKind === "lib" || !model.measured) return model
+  if ((exchange?.events ?? []).some((event) => event.kind === "write")) return model
+  if (model.steps.length === 0) return model
+  const fixture: CardStepRow = {
+    num: 1,
+    code: "",
+    codeMuted: "by our fixture",
+    words: "Put our test text on the clipboard",
+    note: "The clipboard is the test’s own, so the text is there before the terminal is asked",
+    setup: true,
+  }
+  return { ...model, steps: [fixture, ...model.steps.map((row, index) => ({ ...row, num: index + 2 }))] }
+}
+
 function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof alternateScreenWords>): CardModel {
   const {
     status,
@@ -6931,8 +6957,9 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  const landed = marginPrintCarriesTheMark(
-    saidOsc99OtherForm(
+  const landed = clipboardReadNamesItsFixture(
+    marginPrintCarriesTheMark(
+      saidOsc99OtherForm(
       applyTopLine(
         showRealReply(
           decorateStrips(
@@ -7003,7 +7030,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
       input,
     ),
+      input.featureId,
+    ),
     input.featureId,
+    input.subjectKind,
+    input.exchange,
   )
   return storedRunSaysWhatItMeasured(landed, input)
 }
