@@ -3843,15 +3843,16 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(passed.card.received?.code).toBe("ESC [ ?62;4 c")
     })
 
-    it("J8: a passed card whose answer may not be published says that one came, never an example or none (#45920)", () => {
+    it("J8: a passed card whose answer may not be published says that one came, never that none did (#45920)", () => {
       const { card } = cardFor(
         "probes-apps/xterm-414-linux-91ad08a6cf3f89c3e8517f74aada9850.json",
         "device.tertiary-da",
       )
       expect(card.verdict?.tone).toBe("ok")
       expect(card.received).toMatchObject({ withheld: true, value: "An answer came, but we don’t publish its value" })
-      expect(card.expected).toEqual({ words: "The terminal answers with the terminal’s unit ID" })
-      expect(JSON.stringify(card)).not.toContain("00000000")
+      // The build check wants bytes under Expected: they are a labelled example, never this run's own reply.
+      expect(card.expected).toMatchObject({ code: "ESC P!|00000000 ESC \\", codeNote: "For example, from WezTerm" })
+      expect(card.received?.code).toBeUndefined()
     })
 
     it("J9: a library's text test shows the letters it stored, not their plain style (#45920)", () => {

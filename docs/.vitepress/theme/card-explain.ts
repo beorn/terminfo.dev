@@ -4407,8 +4407,6 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   }
   // The run got its answer, but its bytes may not be published (a unit ID can name a device): never "No answer".
   if (received?.withheld === true && !received.code && model.verdict?.tone === "ok") {
-    const { code: _example, codeNote: _exampleNote, ...plain } = expected ?? { words: received.words }
-    expected = plain
     received = { ...received, value: "An answer came, but we don’t publish its value" }
   }
   // On a passed card the reply to our control question is the answer (the ID itself, or the cursor after a reset).
