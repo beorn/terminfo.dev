@@ -2143,7 +2143,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: { receiptPath: hostedReceipt },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
-        if (ownedTerminal.hostedAppId === "alacritty" || ownedTerminal.hostedAppId === "conhost") {
+        if (["alacritty", "conhost", "windows-terminal"].includes(ownedTerminal.hostedAppId ?? "")) {
           // #39551 (@cto bc2cf99e): Alacritty on Windows exposes no UIA TextPattern or IPC cell reader;
           // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam. The
           // classic conhost window is bound to this run the same way (#41648): Windows names the first
