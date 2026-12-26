@@ -44,6 +44,7 @@ import {
   kittyKeyArrived,
   x10MouseShowsItsCommand,
   modeStateNamesItsMode,
+  RUN_SENTENCES,
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
@@ -2551,6 +2552,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(read.expected?.words).toBe("What the test expects")
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
+  })
+
+  it("a sentence that takes the Expected code away says in the gray line what was compared", () => {
+    const bare = RUN_SENTENCES.filter((row) => row.expectedCode === null && !row.expectedNote)
+    expect(bare.map((row) => row.test)).toEqual([])
+    expect(RUN_SENTENCES.filter((row) => row.expectedCode === null).length).toBeGreaterThan(0)
   })
 
   it("H7: an X10 card shows the click that proved the way and the command under test", () => {

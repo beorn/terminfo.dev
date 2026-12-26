@@ -7287,7 +7287,7 @@ interface RunSentence {
   readonly kind?: string
   readonly when: RegExp
   readonly expected?: string
-  /** The reply Expected shows; null when no one reply is the right one. */
+  /** The reply Expected shows; null when no one reply is the right one, and then expectedNote says what was compared. */
   readonly expectedCode?: string | null
   readonly expectedNote?: string
   readonly no?: string
@@ -7295,7 +7295,7 @@ interface RunSentence {
   readonly step?: RegExp
 }
 
-const RUN_SENTENCES: readonly RunSentence[] = [
+export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
     kind: "lib",
@@ -7399,6 +7399,7 @@ const RUN_SENTENCES: readonly RunSentence[] = [
     when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
     expected: "The checksum changes by one when one letter changes",
     expectedCode: null,
+    expectedNote: "ABCDE first, then ABCDF",
     no: "The checksum stays the same",
     step: /\* y$/,
   },
