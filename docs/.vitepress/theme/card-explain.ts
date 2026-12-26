@@ -7748,7 +7748,13 @@ const history = (before: Stored, after: Stored): string =>
   `Lines in the history: ${before.totalLines - before.screenLines} before, ${after.totalLines - after.screenLines} after`
 const colorReset = (s: Stored): string => `Before ${s.original}, changed to ${s.changed}, after the reset ${s.restored}`
 const stackColor = (s: Stored): string => `Changed to ${s.changed}, then back to ${s.restored}`
-const columns = (s: Stored): string => `Width: ${s.width} column${s.width === 1 ? "" : "s"}`
+const wide = (n: number): string => `${n} column${n === 1 ? "" : "s"}`
+const columns = (s: Stored): string => `Width: ${wide(s.width)}`
+/** Some libraries make an emoji two columns wide only after a setting; the run stores both reads. */
+const emojiColumns = (s: Stored): string =>
+  s.withMode
+    ? `Width: ${wide(s.default.width)} at first, ${wide(s.withMode.width)} with the setting`
+    : columns(s.default ?? s)
 const unsaid = (): null => null
 
 /**
@@ -7777,7 +7783,10 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "extensions.osc52-write": unsaid,
   "extensions.osc633-p": (s) => `Folder: “${s.targets[0].value}”`,
   "extensions.osc7-cwd": (s) => `Folder: “${s.first}”`,
-  "extensions.osc720-scroll-up": (s) => `The view moved up ${s.before.viewportTop - s.after.viewportTop} lines`,
+  "extensions.osc720-scroll-up": (s) => {
+    const moved = s.before.viewportTop - s.after.viewportTop
+    return `The view moved up ${moved} line${moved === 1 ? "" : "s"}`
+  },
   "extensions.osc777-notify": unsaid,
   "extensions.osc8": (s) => {
     const link = s.links.find((one: Stored) => one.uri)?.uri
@@ -7820,9 +7829,9 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "text.tab": (s) => `Column 6 shows “${s.cell.char}”`,
   "text.tbc": (s) =>
     `The tab goes to column ${s.after.col}, past the old stops ${s.oldFirst.col}, ${s.oldSecond.col} and ${s.oldThird.col}`,
-  "text.wide.emoji-flags": (s) => columns(s.default),
-  "text.wide.emoji-vs16": (s) => columns(s.default),
-  "text.wide.emoji-zwj": (s) => columns(s.default),
+  "text.wide.emoji-flags": emojiColumns,
+  "text.wide.emoji-vs16": emojiColumns,
+  "text.wide.emoji-zwj": emojiColumns,
   "text.wrap": rows,
   "unicode.east-asian-ambiguous": columns,
   "unicode.grapheme-cursor": unsaid,

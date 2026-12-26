@@ -8,7 +8,7 @@
  * @testonly none
  */
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
@@ -3883,6 +3883,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const received = (test: string) => cardFor(run, test, "lib").card.received
       expect(received("modes.mouse-sgr")?.value).toBe("Mode 1006 is on after setting it")
       expect(received("text.wide.emoji-zwj")?.value).toBe("Width: 2 columns")
+      // Two columns only after the setting: the first read alone would contradict the sentence.
+      const ghostty = readdirSync("content/probes-libs").find((name) => name.startsWith("ghostty-native-1.1.0-"))!
+      expect(cardFor(`probes-libs/${ghostty}`, "text.wide.emoji-vs16", "lib").card.received?.value).toBe(
+        "Width: 1 column at first, 2 columns with the setting",
+      )
       expect(received("scrollback.accumulate")?.value).toBe("Lines in the history: 0 before, 11 after")
       expect(received("extensions.osc8")?.value).toBe("“LINK” links to https://example.com/osc8-proof")
       expect(received("scrollback.alt-screen")).toBeDefined()
