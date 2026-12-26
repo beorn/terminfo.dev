@@ -7634,7 +7634,11 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
   "input.x10-mouse": [{ path: [/^Mouse click/] }],
   "modes.altscreen-1047": [{ fromTop: true, path: [/^Turn off alternate screen/, /^Turn on legacy alternate screen/] }],
-  "modes.deccolm": [{ path: [/^Ask for the size/] }, ...PRINTED],
+  "modes.deccolm": [
+    { path: [/^Ask for the size/] },
+    { fromTop: true, path: [/^Turn on 132-column mode/, /^Print text/] },
+    ...PRINTED,
+  ],
   "modes.insert-replace": PRINTED,
   "modes.origin": PRINTED,
   "modes.xtpopcolors": PRINTED,
@@ -8018,7 +8022,7 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
   },
   "modes.deccolm": {
     sent: /\x1b\[\?3h\x1b\[2J\x1b\[HX{132}A/,
-    says: "With 132 columns, 132 “X” fill row 1 and “A” starts row 2",
+    says: "With 132 columns, 132 “X” fill row 1. The picture is row 2: “A” starts it",
   },
   "modes.left-right-margin": {
     sent: /\x1b\[3;6s\x1b\[1;3HABCDE/,
@@ -8047,7 +8051,7 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
   },
   "scrollback.decstbm-reset": {
     sent: /\x1b\[4;6r\x1b\[4;1H\x1bM\x1b\[r\x1b\[1;1H\x1bM/,
-    says: "The whole screen moved down: “A” went from row 1 to row 2",
+    says: "Row 1 is blank now, “A” moved from there to row 2",
   },
   "scrollback.scroll-down": {
     sent: /\x1b\[1;1HLINE1.*\x1b\[3;1HLINE3.*\x1b\[H\x1b\[T/s,
@@ -8135,6 +8139,21 @@ function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardMo
   return { ...model, steps }
 }
 
+/** With a picture, the 132-column test turns the mode off first and on second: the picture shows the second. */
+function switchingOnCarriesTheMark(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
+  if (featureId !== "modes.deccolm" || !hasPicture) return model
+  const off = model.steps.findIndex((step) => step.result && step.words === "Turn off 132-column mode")
+  const on = model.steps.findIndex((step, i) => i > off && step.words === "Turn on 132-column mode")
+  if (off < 0 || on < 0) return model
+  const { result, ...plain } = model.steps[off]!
+  return {
+    ...model,
+    steps: model.steps.map((step, i) =>
+      i === on ? { ...step, underTest: true, result } : i === off ? { ...plain, underTest: undefined } : step,
+    ),
+  }
+}
+
 /**
  * A pass without a printed answer. WezTerm shows the image and stays silent, so the card says what the run saw; a
  * library that stored its palette answers beside its commands prints the one with the color.
@@ -8168,7 +8187,7 @@ function passWithoutAnAnswer(model: CardModel, featureId: string, kind: string |
 /** The title after the pop decides; the title after the cleanup is no part of the test. */
 function poppedTitleAlone(model: CardModel, featureId: string): CardModel {
   const value = model.received?.value
-  if (featureId !== "device.xtwinops-23" || model.verdict?.tone !== "ok" || !value) return model
+  if (!/^device\.xtwinops-2[23]$/.test(featureId) || model.verdict?.tone !== "ok" || !value) return model
   const title = /^After the push and pop, "([^"]*)"; at the end, "[^"]*"$/.exec(value)?.[1]
   return title === undefined
     ? model
@@ -8231,7 +8250,13 @@ function longLineSaysItsMode(model: CardModel, featureId: string, evidence: read
       : model.verdict?.tone === "no"
         ? "Auto-wrap stays on: “!” went to row 2"
         : undefined
-  return value ? { ...model, received: { ...model.received, value } } : model
+  if (!value) return model
+  // Row 2 stays empty when the test passes: beside a failed run the empty Expected picture says so in words.
+  const expected =
+    model.verdict?.tone === "no" && model.expected
+      ? { ...model.expected, words: `${model.expected.words}: no “!” in row 2` }
+      : model.expected
+  return { ...model, expected, received: { ...model.received, value } }
 }
 
 type Stored = any
@@ -8613,6 +8638,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => storedProgressInOneLine(m, input.featureId),
     (m) => theQuestionCarriesTheCross(m, input.featureId),
     (m) => theAnsweredQuestionIsMarked(m, input.featureId),
+    (m) => switchingOnCarriesTheMark(m, input.featureId, input.hasPicture === true),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),

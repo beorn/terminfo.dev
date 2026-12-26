@@ -309,14 +309,59 @@ describe("a passed card says what its picture can't show", () => {
     expect(storedScreenText("editing.decrara", [[cell("a", { inverse: false }), cell("Z")]])).toBe("aZ")
   })
 
-  it("gives the title after the pop, without the one the cleanup leaves", () => {
-    const model = card({
-      featureId: "device.xtwinops-23",
-      subjectKind: "mux",
-      assertionType: "terminal_state",
-      traceEvidence: ['After the push and pop, "pushed-title"; at the end, "test-title"'],
-    })
-    expect(model.received?.value).toBe("After the pop, “pushed-title” again")
+  it.each(["device.xtwinops-22", "device.xtwinops-23"])(
+    "%s gives the title after the pop, not the cleanup's",
+    (featureId) => {
+      const model = card({
+        featureId,
+        subjectKind: "mux",
+        assertionType: "terminal_state",
+        traceEvidence: ['After the push and pop, "pushed-title"; at the end, "test-title"'],
+      })
+      expect(model.received?.value).toBe("After the pop, “pushed-title” again")
+    },
+  )
+
+  it("marks the switch to 132 columns that the picture shows, not the reset before it (#45888)", () => {
+    const line = `${"X".repeat(132)}A`
+    const switched = (status: string) =>
+      card({
+        featureId: "modes.deccolm",
+        subjectKind: "mux",
+        assertionType: "screenshot",
+        declaredSequence: "CSI ? 3 h/l",
+        status,
+        hasPicture: true,
+        exchange: {
+          events: [
+            { kind: "write", sequence: `\x1b[?40h\x1b[?3l\x1b[?7h\x1b[2J\x1b[H${line}\x1b[?3h\x1b[2J\x1b[H${line}` },
+          ],
+        },
+      })
+    for (const [status, result] of [
+      ["supported", "pass"],
+      ["unsupported", "fail"],
+    ] as const) {
+      const marked = switched(status).steps.filter((step) => step.result === result)
+      expect(marked.map((step) => step.words)).toEqual(["Turn on 132-column mode"])
+    }
+    const { steps } = switched("supported")
+    const at = effectStepIndex("modes.deccolm", steps, judgedStepIndex(steps))
+    expect(steps.slice(0, at).some((step) => step.words === "Turn on 132-column mode")).toBe(true)
+  })
+
+  it("says beside an empty Expected picture what row 2 would show (#45888)", () => {
+    const saved = (status: string) =>
+      card({
+        featureId: "modes.xtsave",
+        subjectKind: "term",
+        assertionType: "screenshot",
+        status,
+        traceEvidence: ["compared the region at row 2, column 1"],
+      })
+    expect(saved("unsupported").expected?.words).toBe("The saved mode is back: no “!” in row 2")
+    expect(saved("unsupported").received?.value).toBe("Auto-wrap stays on: “!” went to row 2")
+    expect(saved("supported").expected?.words).toBe("The saved mode is back")
   })
 })
 
