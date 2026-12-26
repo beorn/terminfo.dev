@@ -7927,6 +7927,20 @@ function marksTheRoundItShows(
   }
 }
 
+/**
+ * Mode 1049 is entered and left before the run looks: a pass rests on the first screen coming back without the second
+ * one's text, so that is what the card says. A pass by a mode reply alone keeps its own sentence.
+ */
+function enterPassesByTheWayBack(model: CardModel, featureId: string, looked: boolean): CardModel {
+  if (featureId !== "modes.alt-screen.enter" || model.verdict?.tone !== "ok" || !looked) return model
+  const words = "The first screen is back, without the second screen’s text"
+  return {
+    ...model,
+    expected: { ...model.expected, words },
+    received: { ...model.received, words },
+  }
+}
+
 /** One of the two mode questions got no answer: the mark and the answer belong to the one that did. */
 function decrpmMarksTheAnsweredQuestion(model: CardModel, featureId: string): CardModel {
   const mode = /^ESC \[ \?(\d+);[1-4] \$ y$/.exec(model.received?.code ?? "")?.[1]
@@ -8305,6 +8319,12 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
     (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
     (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
+    (m) =>
+      enterPassesByTheWayBack(
+        m,
+        input.featureId,
+        input.hasPicture === true || m.received?.value?.startsWith("Back on") === true,
+      ),
     (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
     (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),

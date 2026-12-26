@@ -95,6 +95,26 @@ describe("a passed library card names the tested cells", () => {
   })
 })
 
+describe("entering the second screen passes by the way back", () => {
+  const words = "The first screen is back, without the second screen’s text"
+  const input = { featureId: "modes.alt-screen.enter", featureName: "Enter alt screen (DECSET 1049)" }
+
+  it("says so where the run looked at the screen", () => {
+    const captures = { observed: { url: "actual.png", sha256: "a".repeat(64), width: 90, height: 24 } }
+    const model = card({ ...input, assertionType: "screenshot", captures, hasPicture: true })
+    expect([model.expected?.words, model.received?.words]).toEqual([words, words])
+  })
+
+  it("claims no such look for a pass by the mode reply alone", () => {
+    const model = card({
+      ...input,
+      assertionType: "query_reply",
+      exchange: { events: [{ kind: "query", sequence: "\x1b[?1049$p\x1b[c", match: ["\x1b[?1049;2$y", "2"] }] },
+    })
+    expect(model.received?.words).not.toBe(words)
+  })
+})
+
 describe("mode 47 passes by the screen it brings back (#45557)", () => {
   it("says so and marks the way back, not the text kept on the second screen", () => {
     const observed = { url: "actual.png", sha256: "a".repeat(64), width: 90, height: 24 }
