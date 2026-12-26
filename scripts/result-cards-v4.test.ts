@@ -2324,6 +2324,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
   // G1-G6, G8 (repairs-1225-3): these sentences stood in the shared table and so reached runs that show the opposite.
   it.each([
     [
+      "sgr.underline-color-reset",
+      "term",
+      "The line loses the set color, but doesn’t get the text’s color",
+      "Those cells changed, but not to the expected result.",
+      "Those cells did not change.",
+    ],
+    [
       "erase.selective",
       "mux",
       "The protected text is erased too",

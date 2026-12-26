@@ -7399,6 +7399,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library doesn’t answer",
     step: /^ESC \[ \?7 \$ p$/,
   },
+  // VS Code and Cursor: the set color goes, but the line turns white, not the text's color. Both pictures look alike.
+  {
+    test: "sgr.underline-color-reset",
+    when: /Those cells changed, but not to the expected result\./,
+    expected: "The line has the text’s color again",
+    no: "The line loses the set color, but doesn’t get the text’s color",
+  },
   {
     test: "erase.selective",
     when: /are all empty, so the protected text was erased too|"after":\[\["","","","","",""\]\]/,
