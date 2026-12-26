@@ -445,11 +445,23 @@ describe("a passed card says what its picture can't show", () => {
 
   it("says what the picture of an erased line still shows (#45888)", () => {
     const says = (featureId: string, sequence: string) => shown(featureId, sequence).received?.value
-    expect(says("erase.line.all", "\x1b[1;1HABCDE\x1b[2;1HKEEP!\x1b[3;1H\x1b[1;3H\x1b[2K\x1b[3;1H")).toBe(
-      "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
-    )
+    const ERASED = "\x1b[1;1HABCDE\x1b[2;1HKEEP!\x1b[3;1H\x1b[1;3H\x1b[2K\x1b[3;1H"
+    expect(says("erase.line.all", ERASED)).toBe("“ABCDE” in row 1 is gone, “KEEP!” below it stays")
     const above = "\x1b[1;1HAAAAA\x1b[2;1HBBBBB\x1b[3;1HCCCCC\x1b[4;1H\x1b[2;3H\x1b[1J\x1b[4;1H"
     expect(says("erase.screen.above", above)).toBe("“AAAAA” is gone, and “BBBBB” up to the cursor")
+    // Terminal.app is read as text cells, without a photo: the same line stands there instead of the list of rows.
+    const cells = {
+      captures: { textCells: "     \nKEEP!", regionText: "rows 1–2, columns 1–5" },
+      hasPicture: false,
+      assertionType: "buffer_state",
+      traceEvidence: [
+        "Read rows 1–2, columns 1–5 as text from the terminal's own text snapshot, not from its pixels.",
+        "Those cells matched the expected result.",
+      ],
+    }
+    expect(shown("erase.line.all", ERASED, cells).received?.value).toBe(
+      "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
+    )
     // What stood there before the command: the bytes every terminal got.
     const row = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1HABCDEZQH\x1b[2;1H\x1b[1;3H"
     expect(says("editing.insert-chars", row + "\x1b[1@\x1b[2;1H")).toBe("The row was \u201CABCDEZQH\u201D before")

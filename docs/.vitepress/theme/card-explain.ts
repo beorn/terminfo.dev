@@ -8759,6 +8759,14 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
     (m) =>
+      // Neither line says anything the sentence or the rows under it don't.
+      m.verdict?.tone === "ok" &&
+      /^(?:It showed the expected result$|Working folder updated to test text$|Rows \d+–\d+ show .*…$)/.test(
+        m.received?.value ?? "",
+      )
+        ? { ...m, received: { ...m.received, value: undefined } }
+        : m,
+    (m) =>
       passedPictureSaysWhatChanged(
         m,
         input.featureId,
@@ -8767,14 +8775,6 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.exchange?.events,
       ),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
-    (m) =>
-      // Neither line says anything the sentence or the rows under it don't.
-      m.verdict?.tone === "ok" &&
-      /^(?:It showed the expected result$|Working folder updated to test text$|Rows \d+–\d+ show .*…$)/.test(
-        m.received?.value ?? "",
-      )
-        ? { ...m, received: { ...m.received, value: undefined } }
-        : m,
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

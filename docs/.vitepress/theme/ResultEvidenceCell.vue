@@ -687,8 +687,10 @@ const sentFromTrace = computed(
   () => sentBytes.value?.full ?? tracePaneCopy.value?.tested.items.find((item) => item.label === "Sent")?.code,
 )
 
-/** A screenshot test reads nothing back: the line beside its picture is ours, and the card already shows it. */
-const readBack = computed(() => (captures.value?.observed ? undefined : cardModel.value.received?.value))
+/** The line beside a picture of the screen is our own sentence, nothing read back, and the card already shows it. */
+const readBack = computed(() =>
+  captures.value?.observed || captures.value?.textCells ? undefined : cardModel.value.received?.value,
+)
 const hasDetails = computed(() =>
   Boolean(
     captures.value?.full ||
