@@ -3610,7 +3610,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "extensions.osc9-progress",
         "mux",
       ).card
-      expect(mux.received?.value).toMatch(/^Read the multiplexer's stored OSC 9;4 progress/)
+      expect(mux.received?.value).toBe("Stored 37%, then 73%, then no progress")
       expect(mux.received?.code).toBeUndefined()
       expect(mux.received?.words).toBe("The progress is recorded")
     })

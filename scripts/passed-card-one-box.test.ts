@@ -64,6 +64,11 @@ describe("the card draws the folded box (#45920 item 3)", () => {
     expect(vue).toContain('{{ oneBox ? "As expected" : "Actual" }}')
   })
 
+  it("prints a bare answer only for a question that is itself under test", () => {
+    // After "Tab" the cursor question shows where the B landed: the box says so, "It answered ESC [ 1;10 R" doesn't.
+    expect(vue).toContain('if (!judgedStep.value?.underTest) return ""')
+  })
+
   it("does not draw a second comparison box beside it", () => {
     expect(vue.match(/class="rc-cmp"/g)?.length).toBe(1)
   })

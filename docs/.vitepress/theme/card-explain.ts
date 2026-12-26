@@ -7927,6 +7927,15 @@ function marksTheRoundItShows(
   }
 }
 
+/** The multiplexer's progress is read after each of six writes: the card names the two numbers and the end. */
+function storedProgressInOneLine(model: CardModel, featureId: string): CardModel {
+  const value = model.received?.value
+  if (featureId !== "extensions.osc9-progress" || model.verdict?.tone !== "ok" || !value) return model
+  const [, first, second] = /: state 1 at (\d+)%.*?: state 1 at (\d+)%.*the clear: state 0\b/.exec(value) ?? []
+  if (first === undefined) return model
+  return { ...model, received: { ...model.received, value: `Stored ${first}%, then ${second}%, then no progress` } }
+}
+
 /**
  * Mode 1049 is entered and left before the run looks: a pass rests on the first screen coming back without the second
  * one's text, so that is what the card says. A pass by a mode reply alone keeps its own sentence.
@@ -7967,9 +7976,9 @@ function longLineSaysItsMode(model: CardModel, featureId: string, evidence: read
   if (!model.received || model.received.value || !evidence.some((one) => /row 2, column 1\b/.test(one))) return model
   const value =
     model.verdict?.tone === "ok"
-      ? "Auto-wrap is off again: the long line puts no “!” in row 2"
+      ? "Auto-wrap is off again: no “!” in row 2"
       : model.verdict?.tone === "no"
-        ? "Auto-wrap stays on: the long line puts its “!” in row 2"
+        ? "Auto-wrap stays on: “!” went to row 2"
         : undefined
   return value ? { ...model, received: { ...model.received, value } } : model
 }
@@ -8327,6 +8336,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
     (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
+    (m) => storedProgressInOneLine(m, input.featureId),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) =>
       // Neither line says anything the sentence or the rows under it don't.

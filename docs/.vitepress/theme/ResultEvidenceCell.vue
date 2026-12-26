@@ -573,6 +573,8 @@ const answered = computed(() => {
   const { actual } = card.value
   if (cardModel.value.verdict?.tone !== "ok" || captures.value?.observed || actual?.value) return ""
   if (!actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
+  // Only where the question itself is under test: elsewhere it shows what a command did, and the box says what.
+  if (!judgedStep.value?.underTest) return ""
   return `It answered ${actual.code}`
 })
 const expectedShown = computed(() =>
