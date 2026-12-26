@@ -554,13 +554,16 @@ const hasFrame = computed(() => {
   // only crop is of the restored primary screen — the picture the exit card already carries. The full shot
   // stays in Technical details; there is no frame to put beside the entering step.
   if (props.featureId === "modes.alt-screen.enter" && currentResult.value?.status === "supported") return false
-  return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
+  if (verdict.tone === "no" || captures.value?.observed || card.value.actual.value) return true
+  // Without a picture a passed card still says what came back: on the question's own line, or else in the box.
+  return verdict.tone === "ok" && Boolean(cellTrace.value) && !answered.value
 })
 const judgedStep = computed(() => cardModel.value.steps[judgedStepIndex(cardModel.value.steps)])
-/** A passed question without a frame shows its answer, as the listening check does. */
+/** A passed question without a picture shows its answer, as the listening check does. */
 const answered = computed(() => {
   const { actual } = card.value
-  if (hasFrame.value || !actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
+  if (cardModel.value.verdict?.tone !== "ok" || captures.value?.observed || actual?.value) return ""
+  if (!actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
   return `It answered ${actual.code}`
 })
 const expectedShown = computed(() =>
@@ -582,7 +585,9 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
   if (steps.length === 0) return cmp
   const judged = steps.indexOf(judgedStep.value!)
   // The comparison stands where the effect shows: under the printed letter, not under the command before it.
-  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged) : judged
+  const byReply =
+    cardModel.value.verdict?.tone === "ok" && !captures.value?.observed && Boolean(card.value.actual?.code)
+  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged, byReply) : judged
   // Where it moved up, past a later repeat of the command, the command before it stays in sight too.
   const lead = steps.findLastIndex((step, i) => i <= shows && step.underTest === true)
   const at = shows >= judged ? judged : lead >= 0 ? lead : shows

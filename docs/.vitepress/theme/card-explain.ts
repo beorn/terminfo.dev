@@ -4405,7 +4405,8 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
         : { codeNote: compared[featureId] }),
     }
   }
-  if (received?.silent === true && received.code) {
+  // On a passed card the reply to our control question is the answer (the ID itself, or the cursor after a reset).
+  if (received?.silent === true && received.code && model.verdict?.tone !== "ok") {
     const { code: _silentCode, ...rest } = received
     received = rest
   }
@@ -7654,9 +7655,17 @@ export function judgedStepIndex(steps: readonly CardStepRow[]): number {
 }
 
 /** The step Expected and Actual stand under: where the effect shows, else the judged step. */
-export function effectStepIndex(featureId: string, steps: readonly CardStepRow[], judged: number): number {
+export function effectStepIndex(
+  featureId: string,
+  steps: readonly CardStepRow[],
+  judged: number,
+  byReply = false,
+): number {
   // A question that carries the verdict shows its answer itself.
   if (steps[judged]?.result && steps[judged].words.startsWith("Ask")) return judged
+  // A passed card whose only proof is a reply shows it under the question that got it, never above.
+  const asked = byReply ? steps.findLastIndex((step) => step.result === "pass" && step.words.startsWith("Ask")) : -1
+  if (asked > judged) return asked
   // A long scroll test prints under the tested speed until it sets the speed back.
   if (featureId === "modes.decsscls" && judged >= 0) {
     const back = steps.findIndex((step, i) => i > judged && step.words.startsWith("Set scroll speed"))

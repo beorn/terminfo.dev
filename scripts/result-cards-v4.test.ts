@@ -3821,6 +3821,28 @@ describe("card-explain #38777 — command under test, deciding values, library s
       }
     })
 
+    it("J6: a passed card proved by a reply shows it under the question that got it (#45920)", () => {
+      const step = (words: string, code: string, more = {}) => ({ num: 1, words, code, ...more })
+      const steps = [
+        step("Move to column 15", "ESC [ 15 `", { underTest: true }),
+        step("Ask where the cursor is", "ESC [ 6 n", { result: "pass" as const }),
+        step("Check that the terminal is listening", "ESC [ c", { result: "pass" as const }),
+      ]
+      expect(judgedStepIndex(steps)).toBe(0)
+      expect(effectStepIndex("cursor.hpa", steps, 0, true)).toBe(1)
+      expect(effectStepIndex("cursor.hpa", steps, 0)).toBe(0)
+    })
+
+    it("J7: a library that passes the ID question shows the ID it sent back (#45920)", () => {
+      const passed = cardFor(
+        "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json",
+        "device.primary-da",
+        "lib",
+      )
+      expect(passed.card.verdict?.tone).toBe("ok")
+      expect(passed.card.received?.code).toBe("ESC [ ?62;4 c")
+    })
+
     it("J4: every row of the table names a real test (#45920)", () => {
       const known = JSON.parse(readFileSync(join(contentDir, "features.json"), "utf8")) as Record<string, unknown>
       expect(Object.keys(EFFECT_SHOWS_AT).filter((id) => !(id in known))).toEqual([])
