@@ -299,7 +299,7 @@ watch(
   },
   { immediate: true },
 )
-const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId))
+const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId, cardModel.value.steps))
 const expectedIllustration = computed(() =>
   props.featureId === "charsets.utf8" ? withBase("/illustrations/utf8-cells.svg") : undefined,
 )

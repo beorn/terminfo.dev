@@ -694,6 +694,15 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(overline.verdict).toEqual({ tone: "no", text: "No line above the text." })
     expect(validateMeasuredCard(overline, "overline")).toEqual([])
     expect(expectedVisualSpecimen("sgr.overline")?.style.textDecoration).toBe("overline")
+    expect(expectedVisualSpecimen("sgr.overline")?.style.textDecorationColor).toBeUndefined()
+    // Each run asks for its own indexed color: 2 is green, 5 is magenta.
+    const drawn = (code: string) =>
+      expectedVisualSpecimen("sgr.underline-color-indexed", [
+        { num: 1, code: "ESC [ 4 m", words: "Turn on underline" },
+        { num: 2, code, words: "Set underline color" },
+      ])?.style.textDecorationColor
+    expect(drawn("ESC [ 58:5:2 m")).toBe("#0dbc79")
+    expect(drawn("ESC [ 58;5;5 m")).toBe("#bc3fbc")
     expect(expectedVisualSpecimen("sgr.overline")?.text).toBe("AaBb 0123456789 - terminal text")
 
     const iterm2 = buildCardModel({

@@ -8588,13 +8588,19 @@ export function buildCardModel(input: BuildCardInput): CardModel {
  * Item 5: visual CSS specimen for the "Expected" panel next to a screen-captured crop
  * for the 23 SGR/color features (Cut (a): non-SGR features show the single screen crop + closing sentence).
  */
-export function expectedVisualSpecimen(featureId: string): ExpectedVisual | undefined {
+export function expectedVisualSpecimen(
+  featureId: string,
+  steps: readonly CardStepRow[] = [],
+): ExpectedVisual | undefined {
   const sample = "AaBb 0123456789 - terminal text"
+  // The drawing has the color the run asked for: the test's indexed colors are among the first eight.
+  const index = steps.map((step) => /ESC \[ 58[:;]5[:;]([1-6])\b/.exec(step.fullCode ?? step.code)?.[1]).find(Boolean)
+  const indexed = ["", "#cd3131", "#0dbc79", "#e5e510", "#3b8eea", "#bc3fbc", "#11a8cd"][Number(index ?? 2)]
   switch (featureId) {
     case "sgr.overline":
       return {
         text: sample,
-        style: { textDecoration: "overline", textDecorationColor: "#f59e0b", textDecorationThickness: "2px" },
+        style: { textDecoration: "overline", textDecorationThickness: "2px" },
       }
     case "sgr.bold":
       return { text: sample, style: { fontWeight: "700", color: "#ffffff" } }
@@ -8619,17 +8625,21 @@ export function expectedVisualSpecimen(featureId: string): ExpectedVisual | unde
     case "sgr.underline.double":
       return { text: sample, style: { textDecoration: "underline double", textDecorationThickness: "1.5px" } }
     case "sgr.underline.curly":
-      return { text: sample, style: { textDecoration: "underline wavy", textDecorationColor: "#38bdf8" } }
+      return { text: sample, style: { textDecoration: "underline wavy" } }
     case "sgr.underline.dotted":
       return { text: sample, style: { textDecoration: "underline dotted", textDecorationThickness: "2px" } }
     case "sgr.underline.dashed":
       return { text: sample, style: { textDecoration: "underline dashed", textDecorationThickness: "2px" } }
     case "sgr.underline.color":
     case "sgr.underline-color-rgb":
-    case "sgr.underline-color-indexed":
       return {
         text: sample,
         style: { textDecoration: "underline", textDecorationColor: "#ff0080", textDecorationThickness: "2px" },
+      }
+    case "sgr.underline-color-indexed":
+      return {
+        text: sample,
+        style: { textDecoration: "underline", textDecorationColor: indexed, textDecorationThickness: "2px" },
       }
     case "sgr.fg.truecolor":
     case "sgr.fg.256":
@@ -8639,10 +8649,14 @@ export function expectedVisualSpecimen(featureId: string): ExpectedVisual | unde
     case "sgr.bg.truecolor":
     case "sgr.bg.256":
     case "sgr.bg.standard":
-    case "sgr.bg.bright":
       return {
         text: sample,
         style: { background: "#2563eb", color: "#ffffff", padding: "1px 4px", borderRadius: "2px" },
+      }
+    case "sgr.bg.bright":
+      return {
+        text: sample,
+        style: { background: "#f14c4c", color: "#ffffff", padding: "1px 4px", borderRadius: "2px" },
       }
     case "charsets.dec-special":
       return { text: "q─q", style: { letterSpacing: "0.02em" }, caption: "The two outer letters stay q" }

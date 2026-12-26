@@ -1384,7 +1384,8 @@
   color: #8b919c;
 }
 .rc-card--inline .rc-strip > .rc-textcells {
-  max-height: 104px;
+  /* Seven rows of 15.6 px: a lower box cuts the last letter in half, and a "Z" reads as "7". */
+  max-height: 112px;
   overflow: hidden;
   font-size: 12px;
   line-height: 1.3;
