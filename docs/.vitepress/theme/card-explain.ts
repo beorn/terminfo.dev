@@ -6050,7 +6050,6 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
   "extensions.osc112-reset-cursor": ["ESC ]12;rgb:cccc/cccc/cccc ESC \\", "Kitty"],
   "extensions.osc113-reset-pointer-fg": ["ESC ]13;rgb:0000/0000/0000 BEL", "xterm"],
   "extensions.osc114-reset-pointer-bg": ["ESC ]14;rgb:ffff/ffff/ffff BEL", "xterm"],
-  "editing.decrqcra": ["ESC P1!~0150 ESC \\", "WezTerm"],
   "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities=T3LrMSc7UUw9Ts3BFGsSyHNoSxFP ESC \\", "iTerm2"],
   "extensions.osc1337-cellsize": ["ESC ]1337;ReportCellSize=20.0;10.0 ESC \\", "WezTerm"],
   "extensions.osc22-pointer": ["ESC ]22;pointer ESC \\", "Kitty"],
@@ -6084,6 +6083,7 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
 const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: string]>> = {
   "cursor.shape": ["ESC P 1 $ r 6   q ESC \\"],
   "device.decrpm": ["ESC [ ?7;1 $ y"],
+  "editing.decrqcra": ["ESC P1!~", "then four digits, the checksum"],
   "extensions.clipboard-paste": ["ESC [ 200~", "then the pasted text and ESC [ 201~"],
   "extensions.kitty-graphics": ["ESC _Gi=31;OK ESC \\"],
   "extensions.kitty-graphics.display": ["ESC _Gi=1;OK ESC \\"],
@@ -6257,12 +6257,25 @@ export function reverseWrapNamesItsFailure(
   }
   const firstRow = held?.row === 1 || held?.row === 0
   if (!held || !firstRow || typeof held.col !== "number") return model
+  if (library) {
+    // A library sends no answer: its cursor was read from its own state, so the strips carry words and no bytes.
+    const back = `The cursor went back to row 1, column ${held.col + 1}, although reverse wrap is off`
+    const { code: _code, codeNote: _note, ...read } = received
+    return {
+      ...model,
+      steps: markLastStep(model.steps, /^BS/),
+      expected: { words: "With reverse wrap off, the cursor stays in row 2, column 1" },
+      received: { ...read, words: back },
+      verdict: { tone: "no", text: `${back}.` },
+      closing: `${back}.`,
+    }
+  }
   const wanted = "With reverse wrap off, the cursor stays at the start of the row"
   const went = "The cursor went back to the row above, although reverse wrap is off"
   return {
     ...model,
     expected: { code: "ESC [ 2;1 R", words: wanted },
-    received: { ...received, code: `ESC [ 1;${library ? held.col + 1 : held.col} R`, words: went },
+    received: { ...received, code: `ESC [ 1;${held.col} R`, words: went },
     verdict: { tone: "no", text: `${went}.` },
     closing: `${went}.`,
   }
@@ -7249,12 +7262,29 @@ function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): C
  * Sentences that are true for some runs of a test only. The test's own words in card-sentences.ts hold for every other
  * run, so a row here needs the run's own stored words, never just the test's name or the kind of subject.
  */
-const RUN_SENTENCES: readonly { test: string; kind?: string; when: RegExp; expected?: string; no: string }[] = [
+interface RunSentence {
+  readonly test: string
+  readonly kind?: string
+  readonly when: RegExp
+  readonly expected?: string
+  /** The reply Expected shows; null when no one reply is the right one. */
+  readonly expectedCode?: string | null
+  readonly expectedNote?: string
+  readonly no?: string
+  /** The command the run judged, when the mark stood on another step; the last step that matches carries it. */
+  readonly step?: RegExp
+}
+
+const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "device.decrpm",
     kind: "lib",
     when: /mode 7: DA1 answered[^;]*; no reply/,
+    expected: "{who} answers with the state of mode 7",
+    expectedCode: null,
+    expectedNote: "Any of 1 to 4 passes",
     no: "The library doesn’t answer",
+    step: /^ESC \[ \?7 \$ p$/,
   },
   {
     test: "erase.selective",
@@ -7291,7 +7321,108 @@ const RUN_SENTENCES: readonly { test: string; kind?: string; when: RegExp; expec
     expected: "The original screen is back",
     no: "The original screen isn’t back",
   },
+  {
+    test: "device.decrpm",
+    when: /None of the 2 queries got a reply/,
+    expected: "{who} answers with the state of mode 7",
+    expectedCode: null,
+    expectedNote: "Any of 1 to 4 passes",
+    step: /^ESC \[ \?7 \$ p$/,
+  },
+  {
+    test: "extensions.kitty-keyboard.report-events",
+    when: /"flags":3,"key":"ctrl\+i",.*"report":"\\u001b\[105;5u"/,
+    expected: "The key press and its release both arrive",
+    expectedCode: "ESC [ 105;5 u ESC [ 105;5:3 u",
+    expectedNote: "The press, then the release",
+  },
+  {
+    test: "extensions.kitty-keyboard.report-text",
+    when: /"flags":25,"key":"a",.*"report":"a"/,
+    expected: "a arrives together with its text",
+    expectedCode: "ESC [ 97;;97 u",
+  },
+  {
+    test: "editing.decrqcra",
+    when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
+    expected: "The checksum changes by one when one letter changes",
+    expectedCode: null,
+    no: "The checksum stays the same",
+    step: /\* y$/,
+  },
+  {
+    test: "extensions.osc5522-clipboard",
+    when: /"target":\{"kind":"osc","code":"5522"\}/,
+    expected: "The library handles OSC 5522",
+    no: "The library doesn’t handle OSC 5522",
+    step: /^ESC \]5522;type=write/,
+  },
+  {
+    test: "extensions.osc133-b",
+    kind: "lib",
+    when: /"before":(\[[^\]]*\]),"first":\1,/,
+    no: "The library doesn’t store the mark",
+  },
+  {
+    test: "extensions.osc133-p",
+    kind: "lib",
+    when: /"before":(\[[^\]]*\]),"first":\1,/,
+    no: "The library doesn’t store the mark",
+  },
+  {
+    test: "extensions.osc133-p",
+    when: /"target":\{"kind":"osc","code":"133"\}/,
+    expected: "The library handles OSC 133;P",
+    no: "The library doesn’t handle OSC 133;P",
+  },
 ]
+
+/** What a passed Kitty-keyboard test saw when the card shows the key that arrived, not the terminal's flags answer. */
+const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
+  "extensions.kitty-keyboard.disambiguate": "Ctrl+I arrives as its own code, not as a tab",
+  "extensions.kitty-keyboard.report-events": "The key press and its release both arrive",
+  "extensions.kitty-keyboard.report-alternate": "The key arrives together with its shifted form",
+  "extensions.kitty-keyboard.report-all-keys": "a arrives as its own code",
+  "extensions.kitty-keyboard.report-text": "a arrives together with its text",
+}
+
+export function kittyKeyArrived(model: CardModel, featureId: string): CardModel {
+  const said = KITTY_KEY_ARRIVED[featureId]
+  if (!said || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
+  if (!/^ESC \[ \d[\d:;]* u/.test(model.received.code ?? "")) return model
+  return {
+    ...model,
+    expected: { ...model.expected, words: said },
+    received: { ...model.received, words: said },
+    verdict: { ...model.verdict, text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** The mode-state test passes on mode 7 or, when that stays silent, on mode 2026: a passed card names the one it got. */
+export function modeStateNamesItsMode(model: CardModel, featureId: string): CardModel {
+  if (featureId !== "device.decrpm" || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
+  if (!/^ESC \[ \?2026;[1-4] \$ y$/.test(model.received.code ?? "")) return model
+  const said = model.received.words.replace(/that mode 7 is on/, "with the state of mode 2026")
+  return {
+    ...model,
+    expected: { ...model.expected, words: said },
+    received: { ...model.received, words: said },
+    verdict: { ...model.verdict, text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** Moves the failed mark to the last step whose code matches; without such a step the marks stay. */
+function markLastStep(steps: readonly CardStepRow[], command: RegExp): readonly CardStepRow[] {
+  const to = steps.findLastIndex((step) => step.note === undefined && command.test(step.code))
+  if (to < 0) return steps
+  return steps.map((step, index) => {
+    const { result, setup, ...row } = step
+    if (index === to) return { ...row, underTest: true, result: "fail" }
+    return result === "fail" ? { ...row, ...(setup ? { setup } : {}) } : step
+  })
+}
 
 /** All the page holds of a run for one card: its words, a library's stored state, and which checks failed. */
 function storedWords(input: BuildCardInput, joined: string): string {
@@ -7307,12 +7438,27 @@ export function runSentence(model: CardModel, featureId: string, kind: string | 
     (one) => one.test === featureId && (!one.kind || one.kind === kind) && one.when.test(stored),
   )
   if (!row) return model
+  const who = kind === "lib" ? "The library" : kind === "mux" ? "The multiplexer" : "The terminal"
+  const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
+  const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
+  const said = row.no ?? model.received.words
   return {
     ...model,
-    ...(row.expected ? { expected: { ...model.expected, words: row.expected } } : {}),
-    received: { ...model.received, words: row.no },
-    verdict: { tone: "no", text: `${row.no}.` },
-    closing: `${row.no}.`,
+    ...(row.step ? { steps: markLastStep(model.steps, row.step) } : {}),
+    ...(row.expected
+      ? {
+          expected: {
+            ...plain,
+            ...(row.expectedCode === undefined ? { ...kept, ...(differs ? { differs } : {}) } : {}),
+            ...(row.expectedCode ? { code: row.expectedCode } : {}),
+            ...(row.expectedNote ? { codeNote: row.expectedNote } : {}),
+            words: row.expected.replace("{who}", who),
+          },
+        }
+      : {}),
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
   }
 }
 
@@ -7397,6 +7543,8 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
     (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
+    (m) => modeStateNamesItsMode(m, input.featureId),
+    (m) => kittyKeyArrived(m, input.featureId),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

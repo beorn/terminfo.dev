@@ -52,7 +52,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.xtreportcolors": { asked: "the color stack" },
   "editing.decrqcra": {
     asked: "the checksum",
-    expected: "The terminal answers with the right checksum",
+    expected: "The terminal answers with a checksum",
     no: "The terminal answers with another checksum",
   },
   "extensions.osc5-special-color": {
@@ -1196,7 +1196,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       app: {
         expected: "The X is in the last row and column",
         yes: "The cursor stopped at the edges.",
-        no: "The X is drawn one column past the last",
+        no: "The X isn’t in the last row and column",
       },
       lib: {
         expected: "The cursor is in the last row and column",

@@ -41,6 +41,8 @@ import {
   modifyOtherKeysNamesItsPlainKey,
   tabNamesItsMissedStop,
   resetColorNamesItsSamePicture,
+  kittyKeyArrived,
+  modeStateNamesItsMode,
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
@@ -2377,6 +2379,138 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(runSentence(card, test, kind, own).received?.words).toBe(said)
     expect(runSentence(card, test, kind, other)).toBe(card)
     expect(runSentence(card, "text.wide.cjk", kind, own)).toBe(card)
+  })
+
+  // H12-H20 (repairs-1225-4): an Expected or a mark that only some runs of a test support, on the words those runs stored.
+  it.each([
+    [
+      "device.decrpm",
+      "mux",
+      "None of the 2 queries got a reply.",
+      "The terminal sent back ESC [ ?7;0 $ y.",
+      { expected: "The multiplexer answers with the state of mode 7", step: 0 },
+    ],
+    [
+      "extensions.kitty-keyboard.report-events",
+      "term",
+      '{"flags":3,"key":"ctrl+i","control":"a","report":"\\u001b[105;5u"}',
+      '{"flags":0,"key":"ctrl+i","control":"a","report":"\\u001b[105;5u"}',
+      { expected: "The key press and its release both arrive" },
+    ],
+    [
+      "extensions.kitty-keyboard.report-text",
+      "term",
+      '{"flags":25,"key":"a","control":"a","report":"a"}',
+      '{"flags":9,"key":"a","control":"a","report":"a"}',
+      { expected: "a arrives together with its text" },
+    ],
+    [
+      "editing.decrqcra",
+      "term",
+      "4 replies: ESC P1!~0000 ESC \\, ESC [ ?61 c, ESC P1!~0000 ESC \\.",
+      "4 replies: ESC P1!~014F ESC \\, ESC [ ?61 c, ESC P1!~0152 ESC \\.",
+      { received: "The checksum stays the same", step: 1 },
+    ],
+    [
+      "extensions.osc5522-clipboard",
+      "lib",
+      '{"target":{"kind":"osc","code":"5522"}}',
+      '{"target":{"kind":"csi","code":"?$5522p"}}',
+      { received: "The library doesn’t handle OSC 5522", step: 2 },
+    ],
+    [
+      "extensions.osc133-b",
+      "lib",
+      '{"before":[{"startCol":0}],"first":[{"startCol":0}],"second":[]}',
+      '{"before":[{"startCol":0}],"first":[{"startCol":0},{"startCol":2}],"second":[]}',
+      { received: "The library doesn’t store the mark" },
+    ],
+    [
+      "extensions.osc133-p",
+      "lib",
+      '{"target":{"kind":"osc","code":"133"}}',
+      '{"target":{"kind":"osc","code":"9"}}',
+      { received: "The library doesn’t handle OSC 133;P" },
+    ],
+  ] as const)("%s (%s) reads its own run for Expected, Actual and the mark", (test, kind, own, other, want) => {
+    const steps = [
+      { num: 1, code: "ESC [ ?7 $ p", words: "Ask: do you know mode 7?" },
+      { num: 2, code: "ESC [ 1;1;1;1;1;5 * y", words: "Ask for the rectangle’s checksum" },
+      { num: 3, code: "ESC ]5522;type=write;dGVy BEL", words: "Write to the clipboard" },
+      {
+        num: 4,
+        code: "ESC [ ?2026 $ p",
+        words: "Ask: do you know mode 2026?",
+        underTest: true,
+        result: "fail" as const,
+      },
+    ]
+    const card = {
+      measured: true,
+      steps,
+      readouts: [],
+      closing: "The test’s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test’s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test’s own words" },
+    }
+    const said = runSentence(card, test, kind, own)
+    if ("expected" in want) expect(said.expected?.words).toBe(want.expected)
+    if ("received" in want) expect(said.received?.words).toBe(want.received)
+    const marked = said.steps.findIndex((step) => step.result === "fail")
+    expect(marked).toBe("step" in want ? want.step : 3)
+    expect(said.steps.filter((step) => step.result === "fail")).toHaveLength(1)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+  })
+
+  it("a passed card names what its own code shows: the key that arrived, or the mode that answered", () => {
+    const passed = (code: string) => {
+      const words = "The terminal answers that mode 7 is on"
+      return {
+        measured: true,
+        steps: [],
+        readouts: [],
+        closing: `${words}.`,
+        truncated: false,
+        verdict: { tone: "ok" as const, text: `${words}.` },
+        expected: { words, code },
+        received: { words, code },
+      }
+    }
+    const text = "extensions.kitty-keyboard.report-text"
+    const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
+    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("a arrives together with its text"))
+    const flags = passed("ESC [ ?25 u")
+    expect(kittyKeyArrived(flags, text)).toBe(flags)
+    const other = modeStateNamesItsMode(passed("ESC [ ?2026;2 $ y"), "device.decrpm")
+    expect([other.expected?.words, other.received?.words]).toEqual(
+      Array(2).fill("The terminal answers with the state of mode 2026"),
+    )
+    const seven = passed("ESC [ ?7;1 $ y")
+    expect(modeStateNamesItsMode(seven, "device.decrpm")).toBe(seven)
+  })
+
+  it("H13: a library’s reverse wrap shows the place its state holds and no reply bytes", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?45 h", words: "Turn on reverse wrap", underTest: true, result: "fail" as const },
+        { num: 2, code: "BS BS", words: "2 backspaces" },
+        { num: 3, code: "ESC [ ?45 l", words: "Turn off reverse wrap" },
+        { num: 4, code: "BS BS", words: "2 backspaces" },
+      ],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: { words: "The cursor is at the end of the row above", code: "ESC [ 1;80 R" },
+      received: { words: "The cursor isn’t at the end of the row above" },
+    }
+    const said = reverseWrapNamesItsFailure(card, "cursor.reverse-wrap", '{"cols":80,"held":{"col":79,"row":0}}')
+    expect(said.expected).toEqual({ words: "With reverse wrap off, the cursor stays in row 2, column 1" })
+    expect(said.received).toEqual({ words: "The cursor went back to row 1, column 80, although reverse wrap is off" })
+    expect(said.steps.map((step) => step.result)).toEqual([undefined, undefined, undefined, "fail"])
   })
 
   // D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card said the width goes "from 80 to 132 and back"
