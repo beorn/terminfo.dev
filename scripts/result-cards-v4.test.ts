@@ -3163,13 +3163,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(tab.steps.map((s) => s.code).join(" ")).toBe(
       "ESC [ 3 g ESC [ 1;9 H ESC H ESC [ 1;1 H HT X ESC [ 3 g ESC [ 1;9 H ESC H ×9 ESC [ 1;1 H",
     )
-    expect(tab.steps[8]).toEqual({
-      num: 9,
-      code: "ESC H ×9",
+    // The stop the X lands on, not the nine that put the usual stops back.
+    expect(tab.steps[2]).toEqual({
+      num: 3,
+      code: "ESC H",
       result: "pass",
       underTest: true,
       words: "Set a tab stop here",
     })
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop here" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
