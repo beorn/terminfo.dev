@@ -3805,6 +3805,22 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(effectStepIndex("modes.decsscls", scroll, 0)).toBe(2)
     })
 
+    it("J5: the 132-column place is the size read while the mode is on, not the one after it is off (#45920)", () => {
+      for (const run of [
+        "probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json",
+        "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json",
+      ]) {
+        const { steps } = proveRedCard(cardFor(run, "modes.deccolm", "lib").card, "modes.deccolm", {
+          assertionType: "buffer_state",
+        }).model
+        const judged = judgedStepIndex(steps)
+        const at = effectStepIndex("modes.deccolm", steps, judged)
+        expect(steps[judged]!.code).toBe("ESC [ ?3 h")
+        expect(steps[at]!.code).toBe("ESC [ 18 t")
+        expect(steps[at + 1]!.code).toBe("ESC [ ?3 l")
+      }
+    })
+
     it("J4: every row of the table names a real test (#45920)", () => {
       const known = JSON.parse(readFileSync(join(contentDir, "features.json"), "utf8")) as Record<string, unknown>
       expect(Object.keys(EFFECT_SHOWS_AT).filter((id) => !(id in known))).toEqual([])

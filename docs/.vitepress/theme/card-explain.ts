@@ -7612,7 +7612,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
   "input.x10-mouse": [{ path: [/^Mouse click/] }],
   "modes.altscreen-1047": [{ fromTop: true, path: [/^Turn off alternate screen/, /^Turn on legacy alternate screen/] }],
-  "modes.deccolm": [{ path: [/^Ask for the size/, /^Ask for the size/] }, ...PRINTED],
+  "modes.deccolm": [{ path: [/^Ask for the size/] }, ...PRINTED],
   "modes.insert-replace": PRINTED,
   "modes.origin": PRINTED,
   "modes.xtpopcolors": PRINTED,
