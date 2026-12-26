@@ -80,12 +80,12 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "editing.decfra": { expected: "The area is filled", yes: "The area was filled with X.", no: "The area isn’t filled" },
   "editing.decrara": {
-    expected: "The style changes in the area",
+    expected: "The reverse video in the area turns off",
     yes: "The reverse video was cleared in the area.",
-    no: "The style doesn’t change in the area",
+    no: "The reverse video in the area doesn’t turn off",
   },
   "editing.decsera": {
-    expected: "Only the protected text stays",
+    expected: "In the area, only the protected “P” stays",
     yes: "Only the unprotected letters were erased.",
     no: "All the text stays",
   },
@@ -95,14 +95,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "A double-size space takes no columns",
   },
   "modes.xtpopsgr": {
-    expected: "The saved style is back",
+    expected: "The saved bold style is back",
     yes: "The saved style came back.",
-    no: "The saved style isn’t back",
+    no: "The saved bold style isn’t back",
   },
   "modes.xtpushsgr": {
-    expected: "The saved style is back",
+    expected: "The saved bold style is back",
     yes: "The saved style came back.",
-    no: "The saved style isn’t back",
+    no: "The saved bold style isn’t back",
   },
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {
@@ -204,7 +204,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The saved mode isn’t back",
   },
   "erase.selective": {
-    expected: "Only the protected text stays",
+    expected: "Only the protected “P” stays",
     yes: "Only the unprotected cells were erased.",
     no: "All the text stays",
   },
@@ -1329,7 +1329,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.reset": { expected: "The text looks plain again", yes: "The styles were reset." },
   "text.overwrite": { expected: "The new letter replaces the one under the cursor", yes: "The letter was replaced." },
   "text.reverse-index-scroll": {
-    expected: "The region moves down; a blank line appears at the top",
+    expected: "The region moves down; its top row is blank",
     yes: "The region moved down.",
   },
   "cursor.cud-past-bottom": {
@@ -1441,7 +1441,13 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       lib: { expected: "C replaces A", yes: "C replaced A." },
     },
   },
-  "text.newline": { expected: "B is on the next row", yes: "B went to the next row." },
+  "text.newline": {
+    sides: {
+      app: { expected: "The cursor goes to the start of the next row", yes: "The cursor went to the next row." },
+      mux: { expected: "The cursor goes to the start of the next row", yes: "The cursor went to the next row." },
+      lib: { expected: "B is on the next row", yes: "B went to the next row." },
+    },
+  },
   "text.tab": { expected: "The tab reaches the stop we set", yes: "The tab reached the stop we set." },
   "text.wrap": {
     expected: "The character past the edge starts the next row",

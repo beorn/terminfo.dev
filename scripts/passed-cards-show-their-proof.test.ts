@@ -6,7 +6,7 @@
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
-import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { buildCardModel, storedScreenText } from "../docs/.vitepress/theme/card-explain.ts"
 import { isLight, mostCommonColor } from "../docs/.vitepress/theme/screen-background.ts"
 
 const card = (input: Record<string, unknown>) =>
@@ -127,6 +127,169 @@ describe("mode 47 passes by the screen it brings back (#45557)", () => {
     })
     expect(model.received?.words).toBe("The original screen is back")
     expect(passes(model)).toEqual([4])
+  })
+})
+
+describe("a passed library card reads its stored answer aloud", () => {
+  const says = (featureId: string, parserState: unknown) =>
+    card({ featureId, subjectKind: "lib", assertionType: "buffer_state", parserState }).received?.value
+
+  it("decodes the name and value that come in hex, in both shapes the runs store", () => {
+    const answer = "\x1bP1+R7465726d4e616d65=767465726d\x1b\\\x1b[?62;4c"
+    expect(says("device.xtgetxres", answer)).toBe("The answer in words: termName = vterm")
+    expect(says("device.xtgetxres", ['{"query":"","raw":""}', answer])).toBe("The answer in words: termName = vterm")
+  })
+
+  it("doesn't claim an answer the run never got", () => {
+    // WezTerm's library: no reply, one image more on its screen.
+    const silent = { imageId: 1, before: 0, after: 1, readback: { match: null, reason: "sentinel" } }
+    const image = card({
+      featureId: "extensions.kitty-graphics.display",
+      subjectKind: "lib",
+      assertionType: "buffer_state",
+      parserState: silent,
+    })
+    expect(image.expected?.words).toBe("The image is on the screen")
+    expect(image.received).toMatchObject({
+      words: "The image is on the screen",
+      value: "Images on the screen: 0 before, 1 after",
+    })
+  })
+
+  it("prints the palette answer a library stored beside its commands", () => {
+    const color = "\x1b]4;0;rgb:aaaa/bbbb/cccc\x07"
+    const controls = [
+      { write: "\x1b]4;0;rgb:aa/bb/cc\x07", response: "" },
+      { write: "\x1b]4;0;?\x07", response: color },
+    ]
+    const model = card({
+      featureId: "extensions.osc4-palette",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      parserState: { query: "\x1b]4;0;?\x07", controls },
+    })
+    expect(model.received?.code).toBe("ESC ]4;0;rgb:aaaa/bbbb/cccc BEL")
+  })
+
+  it("says why the wide character is in row 2, and what the double-size space did", () => {
+    expect(says("unicode.wrap-boundary", { before: ["A"], setup: [{ x: 79, y: 0 }], after: ["A", "中"] })).toBe(
+      "No room for “中” in column 80, so it starts row 2",
+    )
+    const stored = { before: { row: 0, col: 0 }, width: { row: 0, col: 2 }, scale: { row: 0, col: 4 } }
+    expect(says("extensions.osc66-text-sizing", stored)).toBe("The cursor went from column 3 to column 5")
+  })
+})
+
+describe("a library card's strip shows the cells the run stored", () => {
+  it("draws a row stored as a plain list of letters as one row, not as blank lines", () => {
+    expect(storedScreenText("modes.insert-replace", ["X", "A", "B", "C"])).toBe("XABC")
+    expect(storedScreenText("unicode.wrap-boundary", ["A", "中"])).toBeUndefined()
+  })
+
+  it("shows every measured row, styled cells and blanks included", () => {
+    const scrolled = [
+      ["K", "!"],
+      ["", ""],
+      ["", ""],
+      [cell("M"), cell("R")],
+    ]
+    expect(storedScreenText("text.reverse-index-scroll", scrolled)).toBe("K!\n  \n  \nMR")
+    expect(storedScreenText("erase.screen.all", [["", ""]])).toBe("  ")
+    expect(storedScreenText("editing.decic", undefined)).toBeUndefined()
+  })
+})
+
+describe("a passed card says what its picture can't show", () => {
+  const observed = { url: "actual.png", sha256: "a".repeat(64), width: 26, height: 29 }
+  const shown = (featureId: string, sequence: string, more: Record<string, unknown> = {}) =>
+    card({
+      featureId,
+      assertionType: "screenshot",
+      hasPicture: true,
+      captures: { observed },
+      traceEvidence: [
+        "Compared row 3, columns 5–6 of the screen with the expected result.",
+        "Those cells matched the expected result.",
+      ],
+      exchange: { events: [{ kind: "write", sequence }] },
+      ...more,
+    })
+
+  it("names the letter that moved out of the scroll region", () => {
+    // Zellij's own bytes.
+    const sent =
+      "\x1b[0m\x1b[2J\x1b[H\x1b[r\x1b[1;1HFIXED\x1b[2;1HS\x1b[3;1HA\x1b[4;1HB\x1b[5;1HC\x1b[7;1H\x1b[3;6r\x1b[6;1H\n\x1b[r\x1b[7;1H"
+    expect(shown("scrollback.decstbm", sent).received?.value).toBe(
+      "“A” scrolled out of the region, “S” above it stayed",
+    )
+  })
+
+  it("stays silent when the run sent other letters, and when it failed", () => {
+    const sent = "\x1b[0m\x1b[2J\x1b[3;3H\x1b[1;4mXX\x1b[24mYY\x1b[4;1H"
+    const says = "“YY” was printed after it: bold, but not underlined"
+    const at = "sgr.selective-reset.underline"
+    expect(shown(at, sent).received?.value).toBe(says)
+    expect(shown(at, sent.replace("YY", "ZZ")).received?.value).toBeUndefined()
+    expect(shown(at, sent, { status: "unsupported" }).received?.value).not.toBe(says)
+  })
+
+  it("says where the cursor was before the move, from the answer read there", () => {
+    const events = [
+      { kind: "write", sequence: "ABC" },
+      { kind: "query", sequence: "\x1b[6n\x1b[c", reason: "reply", match: ["\x1b[1;4R", "1", "4"] },
+      { kind: "write", sequence: "\x1b[2D" },
+      { kind: "query", sequence: "\x1b[6n\x1b[c", reason: "reply", match: ["\x1b[1;2R", "1", "2"] },
+    ]
+    const note = (kept: typeof events) =>
+      card({
+        featureId: "cursor.move.back",
+        assertionType: "query_reply",
+        declaredSequence: "ESC [ 2 D",
+        exchange: { decidingReply: "\x1b[1;2R", events: kept },
+      }).received?.codeNote
+    expect(note(events)).toBe("Cursor in row 1, column 2, before in column 4")
+    expect(note(events.slice(2))).toBe("Cursor in row 1, column 2")
+  })
+
+  it("gives the width before and after beside the one the terminal reported in between", () => {
+    const size = (width: number) => ({
+      kind: "query",
+      sequence: "\x1b[18t\x1b[c",
+      reason: "reply",
+      match: [`\x1b[8;30;${width}t`],
+    })
+    const note = (...widths: number[]) =>
+      card({
+        featureId: "modes.deccolm",
+        assertionType: "query_reply",
+        declaredSequence: "ESC [ ? 3 h",
+        exchange: { decidingReply: "\x1b[8;30;132t", events: widths.map(size) },
+      }).received?.codeNote
+    expect(note(100, 80, 132, 80, 100)).toBe("80 columns before, 132 now, 80 after the switch back")
+    expect(note(100, 132, 100)).toBeUndefined()
+  })
+
+  it("says that Windows Console's two lines touch, and says it of no other terminal", () => {
+    const at = (shortSubjectName: string) =>
+      shown("sgr.underline.double", "\x1b[21mAaBb\x1b[0m", { shortSubjectName }).received?.value
+    expect(at("Windows Console Host")).toBe("At this type size the two lines touch and look like one thick line")
+    expect(at("Kitty")).toBeUndefined()
+  })
+
+  it("keeps a styled cell out of the plain strip", () => {
+    const styled = [[cell("a", { inverse: true }), cell("Z")]]
+    expect(storedScreenText("editing.deccara", styled)).toBeUndefined()
+    expect(storedScreenText("editing.decrara", [[cell("a", { inverse: false }), cell("Z")]])).toBe("aZ")
+  })
+
+  it("gives the title after the pop, without the one the cleanup leaves", () => {
+    const model = card({
+      featureId: "device.xtwinops-23",
+      subjectKind: "mux",
+      assertionType: "terminal_state",
+      traceEvidence: ['After the push and pop, "pushed-title"; at the end, "test-title"'],
+    })
+    expect(model.received?.value).toBe("After the pop, “pushed-title” again")
   })
 })
 

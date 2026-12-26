@@ -1022,14 +1022,28 @@ export function explainSentCommand(
     }
   }
   const cursorShape = /^\x1b\[(\d*) q$/.exec(raw)
-  if (cursorShape) return { words: `Set cursor shape (${cursorShape[1] || "default"})`, fallback: false }
+  if (cursorShape) {
+    const shape = [
+      "",
+      "blinking block",
+      "steady block",
+      "blinking underline",
+      "steady underline",
+      "blinking bar",
+      "steady bar",
+    ]
+    const name = shape[Number(cursorShape[1] || "0")] || cursorShape[1] || "default"
+    return { words: `Set cursor shape: ${name === "0" ? "default" : name}`, fallback: false }
+  }
   if (/^\x1b\[=0?c$/.test(raw)) return { words: "Ask for the tertiary terminal ID (DA3)", fallback: false }
   const decsca = /^\x1b\[(\d*)"q$/.exec(raw)
   if (decsca) {
     return { words: decsca[1] === "1" ? "Protect cells from selective erase" : "Unprotect cells", fallback: false }
   }
   const decsace = /^\x1b\[(\d*)\*x$/.exec(raw)
-  if (decsace) return { words: "Set rectangular edit mode (DECSACE)", fallback: false }
+  // Ps 2 is the rectangle; 0 and 1 change every cell from the first position through to the last.
+  if (decsace)
+    return { words: `Set ${decsace[1] === "2" ? "rectangular" : "line-by-line"} edit mode (DECSACE)`, fallback: false }
   const rectOp = /^\x1b\[([0-9;]*)\$([rzvtx\{])$/.exec(raw)
   if (rectOp) {
     const params = (rectOp[1] ?? "").split(";")
@@ -7791,6 +7805,16 @@ function placeIsRight(
     const moved = read.findIndex((one) => !same(one))
     return read.slice(0, Math.max(0, moved)).some(same) ? "where it was saved" : undefined
   }
+  if (/^cursor\.move\.(?:back|down|forward|up)$/.test(featureId)) {
+    const before = read.at(-2)
+    const last = read.at(-1)
+    if (!before || last?.row !== at.row || last.column !== at.column) return undefined
+    return before.row === at.row ? `before in column ${before.column}` : `before in row ${before.row}`
+  }
+  if (featureId === "extensions.osc66-text-sizing") {
+    const before = read.at(-2)
+    return before?.row === at.row && before.column === at.column - 2 ? `before in column ${before.column}` : undefined
+  }
   if (featureId === "cursor.reverse-wrap")
     return events.some((event) => event.sequence === `${"A".repeat(at.column)}B`)
       ? "the last one of the row"
@@ -7851,6 +7875,13 @@ function passedReplySaysWhy(model: CardModel, featureId: string, events: readonl
       ...(model.expected?.code && { expected: { ...model.expected, code } }),
       received: { ...received, code, codeNote: "The press, then the release" },
     }
+  }
+  if (featureId === "modes.deccolm") {
+    const widths = events.flatMap((event) => /^\x1b\[8;\d+;(\d+)t$/.exec(event.match?.[0] ?? "")?.[1] ?? [])
+    const at = widths.findIndex((width, i) => width === "132" && widths[i - 1] === "80" && widths[i + 1] === "80")
+    return at < 0 || !received.code.endsWith(";132 t")
+      ? model
+      : { ...model, received: { ...received, codeNote: "80 columns before, 132 now, 80 after the switch back" } }
   }
   if (!received.cursor || !received.codeNote) return model
   const why = placeIsRight(events, featureId, received.cursor)
@@ -7927,6 +7958,183 @@ function marksTheRoundItShows(
   }
 }
 
+const STYLE_FIELDS: ReadonlySet<string> = new Set(
+  "bg blink bold dim fg inverse italic overline strikethrough underline".split(" "),
+)
+
+/**
+ * The strip of a library card, from the cells the run stored. A library that stores styled cells records each one as
+ * an object with its own `char` (E8, @cpo/term repairs-1225-3), and a test that measures one row may store it as a
+ * plain list of letters, which would otherwise be drawn as blank lines.
+ */
+export function storedScreenText(featureId: string, after: unknown): string | undefined {
+  // This one stores the end of row 1 and the start of row 2: side by side they would read as one row.
+  if (!Array.isArray(after) || after.length === 0 || featureId === "unicode.wrap-boundary") return undefined
+  const letter = (cell: unknown): string => {
+    const char = typeof cell === "string" ? cell : (cell as { char?: unknown } | null)?.char
+    return typeof char === "string" && char !== "" ? char : " "
+  }
+  // Plain letters can't show a style: beside "cell “a” has inverse" they would look like a contradiction.
+  const styled = (cell: unknown): boolean =>
+    typeof cell === "object" &&
+    cell !== null &&
+    Object.entries(cell).some(([key, value]) => STYLE_FIELDS.has(key) && Boolean(value) && value !== "none")
+  if (after.flat().some(styled)) return undefined
+  if (!after.some(Array.isArray)) return after.map(letter).join("").trimEnd()
+  // Seven rows is the most a test measures (the scroll region ones); DECCRA stores more than the six it compares.
+  return after
+    .slice(0, featureId === "editing.deccra" ? 6 : 7)
+    .map((row) => (Array.isArray(row) ? row.map(letter).join("") : ""))
+    .join("\n")
+}
+
+/**
+ * What a passed picture can't say by itself: which letter moved, or what the cells were before. Each line holds only
+ * for a run that sent exactly these letters.
+ */
+const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; readonly says: string }>> = {
+  "charsets.dec-line-drawing": {
+    sent: /\x1b\(0jklmqx\x1b\(B/,
+    says: "The “j” at the end was there before, in normal letters",
+  },
+  "cursor.cup-scroll-region": {
+    sent: /\x1b\[5;15r\x1b\[\?6h\x1b\[1;1H</,
+    says: "“<” was sent to 1;1 and stands in row 5, where the region starts",
+  },
+  "editing.decrara": {
+    sent: /\x1b\[7maaaaa.*\x1b\[7mbbbbb.*\x1b\[7mccccc.*\x1b\[1;1;3;5;7\$t/s,
+    says: "“aaaaa”, “bbbbb” and “ccccc” were in reverse video before",
+  },
+  "modes.altscreen-47": {
+    sent: /MAIN47\x1b\[\?47h/,
+    says: "“MAIN47” was printed there before the switch",
+  },
+  "modes.deccolm": {
+    sent: /\x1b\[\?3h\x1b\[2J\x1b\[HX{132}A/,
+    says: "With 132 columns, 132 “X” fill row 1 and “A” starts row 2",
+  },
+  "modes.left-right-margin": {
+    sent: /\x1b\[3;6s\x1b\[1;3HABCDE/,
+    says: "“ABCD” fills columns 3–6, “E” goes to the next row",
+  },
+  "modes.origin": {
+    sent: /\x1b\[3;6r.*\x1b\[\?6h\x1b\[1;1HX/s,
+    says: "“X” was sent to 1;1 and stands in row 3, where the area starts",
+  },
+  "modes.reverse-video": {
+    sent: /\x1b\[2J\x1b\[H {8}\x1b\[\?5h/,
+    says: "The cells are empty: they now have the text color",
+  },
+  "modes.xtpopsgr": {
+    sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
+    says: "Bold was saved, then italic was on: “Y” is bold again",
+  },
+  "modes.xtpushsgr": {
+    sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
+    says: "Bold was saved, then italic was on: “Y” is bold again",
+  },
+  "reset.decaln": { sent: /\x1b#8/, says: "The picture shows a part of the screen" },
+  "scrollback.decstbm": {
+    sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
+    says: "“A” scrolled out of the region, “S” above it stayed",
+  },
+  "scrollback.scroll-down": {
+    sent: /\x1b\[1;1HLINE1.*\x1b\[3;1HLINE3.*\x1b\[H\x1b\[T/s,
+    says: "Row 1 is blank now, “LINE1” moved from there to row 2",
+  },
+  "scrollback.set-region": {
+    sent: /\x1b\[4;1HS\x1b\[5;1HA\x1b\[6;1HB.*\x1b\[5;10r\x1b\[10;1H\n/s,
+    says: "“A” scrolled out of the region, “S” above it stayed",
+  },
+  "sgr.selective-reset.bold": {
+    sent: /\x1b\[22m\x1b\[3;5HYY/,
+    says: "“YY” was printed after it and isn’t bold",
+  },
+  "sgr.selective-reset.inverse": {
+    sent: /\x1b\[1;7mXX\x1b\[27mYY/,
+    says: "“YY” was printed after it: bold, but not reversed",
+  },
+  "sgr.selective-reset.italic": {
+    sent: /\x1b\[1;3mXX\x1b\[23mYY/,
+    says: "The “XX” before it was bold and italic",
+  },
+  "sgr.selective-reset.underline": {
+    sent: /\x1b\[1;4mXX\x1b\[24mYY/,
+    says: "“YY” was printed after it: bold, but not underlined",
+  },
+  "text.overwrite": { sent: /HAB\x1b\[2;1H\x1b\[1;2HX/, says: "It was “AB”, then “X” was printed on the “B”" },
+  "text.reverse-index-scroll": {
+    sent: /\x1b\[3;10r\x1b\[1;1HKEEPS!\x1b\[3;1HMARKER.*\x1bM/s,
+    says: "“MARKER” moved down one row, “KEEPS!” is above the region",
+  },
+}
+
+function passedPictureSaysWhatChanged(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  looked: boolean,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  const { received } = model
+  const line = PASSED_PICTURE_SAYS[featureId]
+  if (!line || kind === "lib" || !looked || model.verdict?.tone !== "ok" || !received) return model
+  if (received.value || received.code || !line.sent.test(events.map((event) => event.sequence ?? "").join("")))
+    return model
+  if (featureId === "modes.altscreen-47" && received.words !== "The original screen is back") return model
+  return { ...model, received: { ...received, value: line.says } }
+}
+
+/** Windows Console's double underline has no gap at the tested type size; the test compares its thickness (#45557). */
+function touchingLinesAreNamed(model: CardModel, featureId: string, subject: string): CardModel {
+  if (featureId !== "sgr.underline.double" || model.verdict?.tone !== "ok" || !model.received) return model
+  if (model.received.value || !/^(?:conhost\b|Windows Console)/i.test(subject)) return model
+  return {
+    ...model,
+    received: { ...model.received, value: "At this type size the two lines touch and look like one thick line" },
+  }
+}
+
+/**
+ * A pass without a printed answer. WezTerm shows the image and stays silent, so the card says what the run saw; a
+ * library that stored its palette answers beside its commands prints the one with the color.
+ */
+function passWithoutAnAnswer(model: CardModel, featureId: string, kind: string | undefined, state: unknown): CardModel {
+  const { received } = model
+  if (model.verdict?.tone !== "ok" || !received || received.code) return model
+  if (featureId === "extensions.kitty-graphics.display") {
+    const { before, after } = (state ?? {}) as { before?: unknown; after?: unknown }
+    const { value: _value, ...rest } = received
+    const words = "The image is on the screen"
+    const counted = typeof before === "number" && typeof after === "number"
+    return {
+      ...model,
+      expected: { ...model.expected, words, code: undefined },
+      received: { ...rest, words, ...(counted && { value: `Images on the screen: ${before} before, ${after} after` }) },
+    }
+  }
+  if (featureId === "extensions.osc4-palette" && kind === "lib") {
+    const { controls } = (state ?? {}) as { controls?: { response?: unknown }[] }
+    const answer = controls?.find((one) => /^\x1b\]4;\d+;rgb:/.test(String(one.response)))?.response
+    if (typeof answer !== "string") return model
+    return {
+      ...model,
+      received: { ...received, code: formatControlBytes(answer), codeNote: "The color set just before" },
+    }
+  }
+  return model
+}
+
+/** The title after the pop decides; the title after the cleanup is no part of the test. */
+function poppedTitleAlone(model: CardModel, featureId: string): CardModel {
+  const value = model.received?.value
+  if (featureId !== "device.xtwinops-23" || model.verdict?.tone !== "ok" || !value) return model
+  const title = /^After the push and pop, "([^"]*)"; at the end, "[^"]*"$/.exec(value)?.[1]
+  return title === undefined
+    ? model
+    : { ...model, received: { ...model.received, value: `After the pop, “${title}” again` } }
+}
+
 /** The multiplexer's progress is read after each of six writes: the card names the two numbers and the end. */
 function storedProgressInOneLine(model: CardModel, featureId: string): CardModel {
   const value = model.received?.value
@@ -7937,11 +8145,14 @@ function storedProgressInOneLine(model: CardModel, featureId: string): CardModel
 }
 
 /**
- * Mode 1049 is entered and left before the run looks: a pass rests on the first screen coming back without the second
+ * Mode 1049 (and mode 47 in a library) is entered and left before the run looks: a pass rests on the first screen coming back without the second
  * one's text, so that is what the card says. A pass by a mode reply alone keeps its own sentence.
  */
-function enterPassesByTheWayBack(model: CardModel, featureId: string, looked: boolean): CardModel {
-  if (featureId !== "modes.alt-screen.enter" || model.verdict?.tone !== "ok" || !looked) return model
+function enterPassesByTheWayBack(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
+  const stored = model.received?.value?.startsWith("Back on") === true
+  const looked = stored || (hasPicture && featureId === "modes.alt-screen.enter")
+  if (!["modes.alt-screen.enter", "modes.altscreen-47"].includes(featureId)) return model
+  if (model.verdict?.tone !== "ok" || !looked) return model
   const words = "The first screen is back, without the second screen’s text"
   return {
     ...model,
@@ -8007,6 +8218,13 @@ const emojiColumns = (s: Stored): string =>
 const unsaid = (): null => null
 const place = (s: Stored): string => `row ${s.y + 1}, column ${s.x + 1}`
 const rgb = (c: Stored): string | undefined => c && `rgb(${c.r}, ${c.g}, ${c.b})`
+const fromHex = (hex: string): string =>
+  (hex.match(/../g) ?? []).map((pair) => String.fromCharCode(Number.parseInt(pair, 16))).join("")
+/** "termName = vterm" from ESC P 1 + R 7465726d4e616d65=767465726d ESC \, whose name and value come in hex. */
+const decoded = (s: Stored): string | undefined => {
+  const hex = /\x1bP1\+[rR]([0-9a-f]+)=([0-9a-f]+)/i.exec(Array.isArray(s) ? s.at(-1) : s)
+  return hex ? `The answer in words: ${fromHex(hex[1]!)} = ${fromHex(hex[2]!)}` : undefined
+}
 const line = (s: Stored): string | undefined =>
   typeof s.underline === "string" ? `“${s.char}” has a ${s.underline} underline` : undefined
 const both = (s: Stored, field: "fg" | "bg", what: string): string | undefined =>
@@ -8055,6 +8273,8 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "cursor.save-restore": (s) =>
     `Saved in ${place(s.setup)}, moved to ${place(s.displaced)}, then back in ${place(s.final)}`,
   "cursor.shape": (s) => `Cursor shape: ${s.style}`,
+  "device.xtgettcap": (s) => (Array.isArray(s) ? decoded(s) : undefined),
+  "device.xtgetxres": decoded,
   "device.xtwinops-22": (s) => titles(s.pushFixture),
   "device.xtwinops-23": (s) => titles(s.popFixture),
   "erase.screen.scrollback": (s) => history(s.before, s.after),
@@ -8113,6 +8333,13 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "modes.bracketed-paste": modeOn,
   "modes.deccolm": (s) => `${s.initial.width} columns, then ${s.enabled.width}, then ${s.restored.width}`,
   "modes.focus-tracking": modeOn,
+  "editing.decic": (s) =>
+    s.after?.[0]?.join?.("|") === "A|B|||C|D|E|F" ? "Two blank columns after “AB”; columns 1–8 are shown" : undefined,
+  "editing.decsace": (s) =>
+    `Changed cells (#): rectangle “${s.rect.replace("|", " / ")}”, line by line “${s.stream.replace("|", " / ")}”`,
+  "unicode.wrap-boundary": (s) =>
+    s.after[1] ? `No room for “${s.after[1]}” in column ${s.setup[0].x + 1}, so it starts row 2` : undefined,
+  "extensions.osc66-text-sizing": (s) => `The cursor went from column ${s.width.col + 1} to column ${s.scale.col + 1}`,
   "modes.insert-replace": (s) => `Before “${s.seed.join("")}”, after “${s.after.join("").trim()}”`,
   "modes.left-right-margin": (s) =>
     s.target?.wrapped === "E" && s.control?.unbounded === "E"
@@ -8328,15 +8555,21 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
     (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
     (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
-    (m) =>
-      enterPassesByTheWayBack(
-        m,
-        input.featureId,
-        input.hasPicture === true || m.received?.value?.startsWith("Back on") === true,
-      ),
+    (m) => enterPassesByTheWayBack(m, input.featureId, input.hasPicture === true),
     (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
     (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
     (m) => storedProgressInOneLine(m, input.featureId),
+    (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
+    (m) => poppedTitleAlone(m, input.featureId),
+    (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
+    (m) =>
+      passedPictureSaysWhatChanged(
+        m,
+        input.featureId,
+        input.subjectKind,
+        input.hasPicture === true || Boolean(input.captures?.textCells),
+        input.exchange?.events,
+      ),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) =>
       // Neither line says anything the sentence or the rows under it don't.
