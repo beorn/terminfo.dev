@@ -151,6 +151,44 @@ it("publishes API documents without the site's derived differs bucket", () => {
   expect(JSON.stringify(published)).not.toContain("differs-by-context")
 })
 
+const heldForPointer = /^held (\S+) (\S+) \S+ \(pointer-not-qualified: .*#30723.*\)$/
+
+/** The selection log without the older verdicts that stand while a host's pointer route is not qualified (#30723). */
+function withoutPointerHolds(lines: readonly string[]): string[] {
+  const heldRows = new Set<string>()
+  const heldTerminals = new Set<string>()
+  return lines.filter((line) => {
+    const held = heldForPointer.exec(line)
+    if (held) {
+      heldRows.add(`${held[1]} ${held[2]}`)
+      heldTerminals.add(held[1]!)
+      return false
+    }
+    const helper = /^held across helper change (\S+ \S+) closure \S+ at \S+ -> \S+ at \S+$/.exec(line)
+    if (helper) return !heldRows.has(helper[1]!)
+    const kept = /^kept \d+ row\(s\) for [a-z]+:([^\s@]+)(?:@.*)?$/.exec(line)
+    return kept === null || !heldTerminals.has(kept[1]!)
+  })
+}
+
+it("the selection log admits only verdicts held for the unqualified pointer (#30723)", () => {
+  const held =
+    "held iterm2 modes.x10-mouse unsupported (pointer-not-qualified: pointer posts wait for this context's hosted qualification (#30723))"
+  const helper = "held across helper change iterm2 modes.x10-mouse closure 4af0a7 at 9643a2787c -> 67053e at 6cf2b63374"
+  const kept = 'kept 2 row(s) for term:iterm2@["term","iterm2","macos"]'
+  expect(withoutPointerHolds([held, helper, kept, "kept 1 row(s) for term:iterm2"])).toEqual([])
+  const refused = [
+    "held iterm2 modes.x10-mouse unsupported (made-up-reason: waits for #30723)",
+    "held iterm2 modes.x10-mouse unsupported (pointer-not-qualified: no issue named)",
+    helper,
+    "held with unknown helper comparison iterm2 modes.x10-mouse closure not recorded",
+    kept,
+  ]
+  expect(withoutPointerHolds(refused)).toEqual(refused)
+  const others = [helper.replace("modes.x10-mouse", "modes.sgr-mouse"), "kept 1 row(s) for term:kitty"]
+  expect(withoutPointerHolds([held, ...others])).toEqual(others)
+})
+
 describe("consumer selection", () => {
   /**
    * The freshness cases' content: an unverified current kitty capture and a nonempty selected lib run beside a copy
@@ -512,7 +550,7 @@ describe("consumer selection", () => {
       assertGroup(v3.history, expected.history)
       expect(v3.exclusions).toEqual(expected.exclusions)
       expect(Object.keys(v3.contexts).length).toBeGreaterThan(0)
-      const unexpectedStderr = stderr.filter(
+      const unexpectedStderr = withoutPointerHolds(stderr).filter(
         (line) =>
           !placedForProbeChange.test(line) &&
           !/^kept \S+ \S+ \S+ refused \S+ from \S+ streak \d+( needs its own issue)?$/.test(line) &&
