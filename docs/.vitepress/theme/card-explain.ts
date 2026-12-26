@@ -8114,8 +8114,10 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
   if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
   if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
   const { result: _result, ...cleanUp } = model.steps[last]
+  // The question only shows what the set command did, so it isn't itself under test: that keeps the box under it.
+  const { underTest: _underTest, ...question } = model.steps[asked]
   const steps = model.steps.map((step, i) =>
-    i === last ? cleanUp : i === asked ? { ...step, result: "pass" as const } : step,
+    i === last ? cleanUp : i === asked ? { ...question, result: "pass" as const } : step,
   )
   return { ...model, steps }
 }

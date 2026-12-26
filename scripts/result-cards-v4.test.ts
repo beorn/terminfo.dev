@@ -3908,6 +3908,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
         const marked = card.steps.filter((step) => step.result === "pass").map((step) => step.words)
         expect(marked).toEqual(["Ask for the text color (OSC 21)"])
         expect(card.steps.at(-1)?.words).toBe("Set the text color (OSC 21)")
+        // The page draws no box for a question that is itself under test, only "It answered …" (ResultEvidenceCell.vue).
+        const at = judgedStepIndex(card.steps)
+        expect(card.steps[at]).toMatchObject({ words: "Ask for the text color (OSC 21)", result: "pass" })
+        expect(card.steps[at]?.underTest).toBeUndefined()
       }
     })
 
