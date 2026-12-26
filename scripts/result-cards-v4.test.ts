@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { describe, expect, it } from "vitest"
 import {
   cropDecodedPng,
@@ -1677,7 +1678,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const known = traces.get(runRel)
     if (known) return known
     const runPath = join(contentDir, runRel)
-    const runRaw = readFileSync(runPath, "utf8")
+    // The newest runs keep their replies in files of their own; this reads both kinds.
+    const runRaw = readStoredRunText(runPath, contentDir)
     const probeHash = (JSON.parse(runRaw) as { probeHash: string }).probeHash
     const suitePath = join(contentDir, "suites", `${probeHash}.json`)
     const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
@@ -3685,6 +3687,55 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(named.expected?.words).not.toBe(named.received?.words)
     })
 
+    it("I1: a card stops at the command that decided it, not at the clean-up after it (#45920)", () => {
+      const last = (run: string, feature: string, kind: "term" | "lib" = "lib") =>
+        cardFor(run, feature, kind).card.steps.at(-1)
+      // Switched on, and the first screen's text was still there: "Turn off" came later and has no part in it.
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.altscreen-47")?.code,
+      ).toBe("ESC [ ?47 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.altscreen-1047")?.code,
+      ).toBe("ESC [ ?1047 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.alt-screen.enter")
+          ?.code,
+      ).toBe("ESC [ ?1049 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "extensions.clipboard-paste")
+          ?.code,
+      ).toBe("ESC [ ?2004 h")
+      // One tab stop set and one tab; the nine stops set afterwards only restore the usual ones.
+      const tab = cardFor(
+        "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json",
+        "text.hts",
+        "lib",
+      ).card.steps
+      expect(tab.map((one) => one.code)).toEqual(["ESC [ 3 g", "ESC [ 1;6 H", "ESC H", "ESC [ 1;1 H", "HT"])
+      // Kitty's library did empty the second screen and failed at a later switch, so every step stays.
+      const kitty = cardFor(
+        "probes-libs/kitty-0.51.1-linux-11e9a46d-55f8-4b27-bebd-101e48cc258a.json",
+        "modes.altscreen-1047",
+        "lib",
+      ).card.steps
+      expect(kitty.filter((one) => one.code === "ESC [ ?47 h").length).toBeGreaterThan(0)
+    })
+
+    it("I2: the key press stands after the command that switched the flags on again (#45920)", () => {
+      const codes = cardFor(
+        "probes-apps/wezterm-0-unstable-2026-12-10-linux-d841b1c515c5691bdef335fbc0194a2f.json",
+        "extensions.kitty-keyboard.report-all-keys",
+      ).card.steps.map((one) => one.code)
+      expect(codes).toEqual(["ESC [ ? u", "ESC [ >9 u", "ESC [<u", "ESC [ 6 n", "ESC [ >9 u", ""])
+    })
+
+    it("I3: the spaces a test prints stay visible in its step (#45920)", () => {
+      const css = readFileSync(join(process.cwd(), "docs/.vitepress/theme/result-cells.css"), "utf8")
+      const rule = (selector: string) => css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)))
+      expect(rule(".rc-card--inline .rc-run-w {")).toContain("white-space: pre-wrap")
+      expect(rule(".rc-card--inline .rc-run-st > code,")).toContain("white-space: pre;")
+    })
+
     it("E11: a library that drops the wide sample says so, and no step carries the mark (repairs-1225-3)", () => {
       const dropped = cardFor(
         "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
@@ -3692,9 +3743,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(dropped.expected?.words).toBe("The emoji is two columns wide")
-      expect(dropped.received).toMatchObject({ words: "The library drops the emoji", droppedSample: true })
+      expect(dropped.received).toMatchObject({ words: "The library drops even a plain emoji", droppedSample: true })
       expect(dropped.steps.some((one) => one.result !== undefined)).toBe(false)
-      expect(dropped.verdict?.text).toBe("The library drops the emoji.")
+      expect(dropped.verdict?.text).toBe("The library drops even a plain emoji.")
       // A library that stores the sample as two cells still says it split, and its sample step carries the mark.
       const split = cardFor(
         "probes-libs/libvterm-0.3.3-linux-42de3ebd-afa2-4e37-b91e-7fdb481f333a.json",

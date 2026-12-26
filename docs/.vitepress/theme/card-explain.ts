@@ -1135,7 +1135,7 @@ export function explainSentCommand(
 
   if (raw === "\x1b[?u") return { words: "Ask for the Kitty keyboard flags", fallback: false }
   if (/^\x1b\[>[0-9;]*u$/.test(raw)) return { words: "Turn on Kitty keyboard flags", fallback: false }
-  if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: "Pop Kitty keyboard flags", fallback: false }
+  if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: POP_KITTY_FLAGS, fallback: false }
   if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the current text style", fallback: false }
   if (/^\x1bP\$q/.test(raw)) return { words: "Ask for a current setting (DECRQSS)", fallback: false }
   if (/^\x1bP\+q/.test(raw)) return { words: "Ask for a terminfo value", fallback: false }
@@ -1667,6 +1667,39 @@ function libraryFedBytes(assertions: readonly TraceAssertion[] | undefined, pars
 }
 
 /**
+ * The command after which a failed library test has read its answer. Everything it feeds later only puts things back,
+ * and a card that shows that part last reads as if we expected the feature right after switching it off (#45920).
+ */
+const LIBRARY_READ_AFTER: Readonly<Record<string, RegExp>> = {
+  "modes.altscreen-47": /^\x1b\[\?47h$/,
+  "modes.altscreen-1047": /^\x1b\[\?1047h$/,
+  "modes.alt-screen.enter": /^\x1b\[\?1049h$/,
+  "extensions.clipboard-paste": /^\x1b\[\?2004h$/,
+}
+
+/** The commands a failed library test fed up to the read that decided it; every command when nothing follows it. */
+function fedUntilRead<T extends { readonly raw: string }>(
+  commands: readonly T[],
+  featureId: string,
+  observed: string,
+): readonly T[] {
+  const read = LIBRARY_READ_AFTER[featureId]
+  // A screen test decides at the switch only when the first screen's text was still there. Kitty's library cleared it
+  // and failed at a later switch, so its card keeps every step.
+  if (read && featureId.startsWith("modes.") && !/"blank[AB]":false/.test(observed)) return commands
+  if (read) {
+    const at = commands.findLastIndex((c) => read.test(c.raw))
+    return at >= 0 ? commands.slice(0, at + 1) : commands
+  }
+  // The tab tests clear every stop, set one and tab to it; the second "clear" starts putting the usual stops back.
+  if (featureId === "text.hts" || featureId === "text.tab") {
+    const clears = commands.flatMap((c, at) => (c.raw === "\x1b[3g" ? [at] : []))
+    if (clears.length > 1) return commands.slice(0, clears[1])
+  }
+  return commands
+}
+
+/**
  * A library card's steps from the bytes its probe fed, read from the run's call log (#38788): one row per command
  * in feed order. The declared command, or a no-command text feature's sample ("Text written: e + U+0301"), is the
  * step under test; what comes before it is setup. A run of the same command reads once with its count.
@@ -1676,9 +1709,12 @@ function libraryFedSteps(
   featureId: string,
   declaredSequence: string | undefined,
   trimCode: (code: string) => { code: string; fullCode?: string },
+  /** What a failed test stored of its deciding read; undefined for a passed one, whose steps stay as they ran. */
+  failedOn: string | undefined,
 ): { steps: CardStepRow[]; droppedPlumbing: number } {
   const pattern = declaredCommandPattern(declaredSequence)
-  const commands = fed.flatMap((write) => splitRawCommands(write)).filter((c) => !c.isText || c.raw.trim() !== "")
+  const all = fed.flatMap((write) => splitRawCommands(write)).filter((c) => !c.isText || c.raw.trim() !== "")
+  const commands = failedOn === undefined ? all : fedUntilRead(all, featureId, failedOn)
   const testsText = !declaredSequence && /^(?:text\.|unicode\.|charsets\.utf8$)/.test(featureId)
   const nonAscii = (c: { raw: string; isText: boolean }) => c.isText && /[^\x00-\x7f]/.test(c.raw)
   const sampleIsNonAscii = testsText && commands.some(nonAscii)
@@ -2821,6 +2857,9 @@ function isLinePlumbing(raw: string): boolean {
   return /^(?:[\r\n]+|\t+|\x08+)$/.test(raw)
 }
 
+/** The step that takes the Kitty keyboard flags back off. */
+const POP_KITTY_FLAGS = "Pop Kitty keyboard flags"
+
 interface NoiseRow {
   readonly code: string
   readonly words: string
@@ -3002,7 +3041,10 @@ function buildInputBytesModel(opts: {
       if (!rawCode) continue
       const trimmed = trimCode(rawCode)
       const words = explainSentCommand(cmd.raw, cmd.isText, false).words
-      if (builtSteps.some((s) => s.code === trimmed.code && s.words === words)) continue
+      // A command sent once more is listed once, unless the run switched it off in between: without the second
+      // "Turn on" the key press would stand after the "Pop", where nothing special is expected of it (#45920).
+      const before = builtSteps.findLastIndex((s) => s.code === trimmed.code && s.words === words)
+      if (before >= 0 && !builtSteps.slice(before + 1).some((s) => s.words === POP_KITTY_FLAGS)) continue
       builtSteps.push({
         num: builtSteps.length + 1,
         code: trimmed.code,
@@ -3472,6 +3514,9 @@ function libraryStateRecord(state: unknown): Record<string, unknown> | undefined
  * (rules 1, 3–6, 8, 9 of the card-text rules). Undefined means no value can be named — the card then says only that
  * the library stored what the test expected.
  */
+/** The emoji tests try one plain emoji first and stop when even that is gone, so the card speaks of that one. */
+const DROPPED_EMOJI = "The library drops even a plain emoji"
+
 function libraryDecidingText(state: unknown, ok: boolean, featureId: string): LibraryCardText | undefined {
   const rec = libraryStateRecord(state)
   if (!rec) return undefined
@@ -3497,8 +3542,8 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
   ) {
     return {
       expected: "The emoji is two columns wide",
-      received: "The library drops the emoji",
-      closing: "The library drops the emoji.",
+      received: DROPPED_EMOJI,
+      closing: `${DROPPED_EMOJI}.`,
       history: ["The marker printed after the sample sits in column 0, so no cell was written for the sample"],
     }
   }
@@ -4277,7 +4322,7 @@ function applyTestSentences(
   // two-letters sentence would describe one it never made.
   const sentence =
     model.received?.droppedSample === true
-      ? "The library drops the emoji"
+      ? DROPPED_EMOJI
       : model.received?.emptyList === true
         ? "The library answers with an empty list"
         : rowPrefers
@@ -4686,7 +4731,15 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     const encodedKey = /\blibrary key-event encoder (\S+) report\b/.exec(
       exchange?.assertions?.find((a) => a.expected)?.expected ?? "",
     )?.[1]
-    const fedSteps = fedWrites ? libraryFedSteps(fedWrites, featureId, declaredSequence, trimCode) : undefined
+    const fedSteps = fedWrites
+      ? libraryFedSteps(
+          fedWrites,
+          featureId,
+          declaredSequence,
+          trimCode,
+          status === "unsupported" ? (exchange?.assertions ?? []).map((a) => a.observed ?? "").join("\n") : undefined,
+        )
+      : undefined
     const libSteps: CardStepRow[] = fedSteps
       ? fedSteps.steps
       : encodedKey && !fed
@@ -4783,7 +4836,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           .map((part) => /^\x1b\[\?(\d+);(\d+)\$y$/.exec(part.raw))
           .find((m): m is RegExpExecArray => Boolean(m))
       : undefined
-    const droppedSample = deciding?.received === "The library drops the emoji"
+    const droppedSample = deciding?.received === DROPPED_EMOJI
     // E12 (@cpo/term, repairs-1225-3): vterm-js answered OSC 1337 Capabilities with the list it stored, and that list
     // is empty (`]1337;Capabilities=`), so the card says so rather than "answers with something else".
     const emptyList =
@@ -4866,7 +4919,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
     // E11: the dropped sample is named in the Actual strip, so no step carries the mark for it.
     const markedLibSteps =
-      libStepMarked || deciding?.received === "The library drops the emoji"
+      libStepMarked || deciding?.received === DROPPED_EMOJI
         ? libSteps
         : libSteps.map((step, index) => {
             const last = libSteps.findLastIndex(

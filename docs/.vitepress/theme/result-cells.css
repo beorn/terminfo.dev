@@ -1418,6 +1418,7 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--vp-c-text-2);
+  white-space: pre-wrap;
   text-wrap: pretty;
 }
 .rc-card--inline .rc-run-st > code,
@@ -1426,7 +1427,8 @@
   background: none;
   font: 400 12px/20px var(--vp-font-family-mono);
   color: var(--vp-c-text-2);
-  white-space: nowrap;
+  /* The spaces a test prints are part of its text: "AX   Z" must not read "AX Z". */
+  white-space: pre;
 }
 .rc-card--inline .rc-run-st > code.rc-run-long,
 .vp-doc .rc-card--inline .rc-run-st > code.rc-run-long {
