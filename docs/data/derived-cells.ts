@@ -371,8 +371,15 @@ function applyParts(cells: Record<string, SelectedContextCell>, row: DerivedPart
       }
   const first = grade.decidedBy[0]
   const cited = first === undefined ? undefined : row.parts[first]
+  // A second launch may have filled the child's own open cell, but the grade comes from the parts. Where a part read
+  // at defaults decided a No, that launch's marker goes: its card would say "Tested with clipboard access allowed"
+  // about a copy that was refused without it (#45920, xterm).
+  const { supplement, ...own } = child
+  const decider = first === undefined ? undefined : present[first]
+  const foreign = supplement?.filled && grade.status === "unsupported" && !decider?.supplement?.filled
   cells[row.child] = {
-    ...child,
+    ...own,
+    ...(supplement && !foreign && { supplement }),
     featureResult: { ...child.featureResult, status: grade.status, strength: null },
     derived: {
       parts: readings,
