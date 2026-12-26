@@ -134,6 +134,7 @@ function buildSidebar() {
   // Load historical terminals from content/terminals.json
   const historicalTerminals: Array<{ text: string; link: string; year: number }> = []
   for (const entry of Object.values(terminalsData)) {
+    if (entry.unlisted) continue
     if (entry.historical) {
       historicalTerminals.push({
         text: `${entry.label} (${entry.year})`,
@@ -151,7 +152,7 @@ function buildSidebar() {
 
   const seenSlugs = new Set<string>()
   for (const entry of Object.values(terminalsData)) {
-    if (entry.historical) continue
+    if (entry.historical || entry.unlisted) continue
     if (seenSlugs.has(entry.slug)) continue
     seenSlugs.add(entry.slug)
     const item = { text: entry.label, link: `/terminals/${entry.slug}` }

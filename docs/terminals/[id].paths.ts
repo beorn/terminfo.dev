@@ -262,7 +262,7 @@ export default {
     // Add pages for ALL terminals in terminals.json that don't have probe results
     // This covers: historical terminals, unprobed terminals (like cmux), and metadata-only entries
     for (const [termId, term] of Object.entries(terminalsData)) {
-      if (existingSlugs.has(term.slug)) continue
+      if (term.unlisted || existingSlugs.has(term.slug)) continue
 
       const a = allAnalysis["terminals/" + term.slug]
 

@@ -94,6 +94,8 @@ export interface TerminalRecord {
   headlessBackends?: string[]
   /** Label of the headless backend that shares this entry's id: the app's own core, measured without the app. */
   headlessLabel?: string
+  /** A declared target kept off the public site until it has results (F20). */
+  unlisted?: boolean
   manifestBackend?: string
   platforms?: string[]
   repo?: string
@@ -274,6 +276,7 @@ function parseTerminal(path: string, id: string, raw: Record<string, unknown>): 
     kind: optionalString(path, id, "kind", raw.kind),
     headlessBackends,
     headlessLabel: optionalHeadlessLabel(path, id, raw.headlessLabel, headlessBackends),
+    unlisted: optionalBoolean(path, id, "unlisted", raw.unlisted),
     manifestBackend: optionalString(path, id, "manifestBackend", raw.manifestBackend),
     platforms: optionalStringArray(path, id, "platforms", raw.platforms),
     repo: optionalString(path, id, "repo", raw.repo),

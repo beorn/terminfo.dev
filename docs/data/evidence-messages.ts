@@ -1871,10 +1871,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
   screen: ({ region, outcome, detail }) => {
     if (detail) return screenDetailSentences(detail, region)
     if (outcome === "unrecorded") {
-      return [
-        region ? `Checked ${rows(region)} of the screen after the test.` : "Checked the screen after the test.",
-        "Individual cell contents were not recorded in this run's trace.",
-      ]
+      // #45920 G13 (@cpo/term, repairs-1225-3): a run that recorded no cell contents states no observed result —
+      // leave the trace placeholder out and keep only what the test did.
+      return [region ? `Checked ${rows(region)} of the screen after the test.` : "Checked the screen after the test."]
     }
     return [
       region

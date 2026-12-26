@@ -6440,9 +6440,11 @@ const SCREEN_PICTURE_FAILURES: readonly (readonly [RegExp, string])[] = [
   ],
 ]
 
+const SCREEN_GENERIC_FAILURE = /^Screen did not match expected output\.?$/
+
 export function picturePlaceholderNamesItsFailure(model: CardModel, exchange: BuildCardInput["exchange"]): CardModel {
   if (model.verdict?.tone !== "no" || !model.received) return model
-  if (!SCREEN_PLACEHOLDER.test(model.received.words)) return model
+  if (!SCREEN_PLACEHOLDER.test(model.received.words) && !SCREEN_GENERIC_FAILURE.test(model.received.words)) return model
   const expected = exchange?.assertions?.find((assertion) => assertion.expected)?.expected ?? ""
   const row = SCREEN_PICTURE_FAILURES.find(([pattern]) => pattern.test(expected))
   if (!row) return model

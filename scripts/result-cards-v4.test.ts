@@ -2485,6 +2485,18 @@ describe("card-explain #38777 — command under test, deciding values, library s
       ],
     })
     expect(flash.received?.words).toBe("The screen didn’t flash")
+    // G13 (@cpo/term, repairs-1225-3): the evidence no longer carries the placeholder sentence, so the screen card
+    // falls back to the generic sentence and this rule still answers the OSC 555 picture from its own assertion.
+    const generic = { ...placeholder, received: { words: "Screen did not match expected output" } }
+    expect(
+      picturePlaceholderNamesItsFailure(generic, {
+        assertions: [
+          {
+            expected: "OSC 555 changes more than half the window pixels and restores the baseline within two seconds",
+          },
+        ],
+      }).received?.words,
+    ).toBe("The screen didn’t flash")
     // A picture test whose assertion is not one of these, a pass, and a card that already says something else keep
     // their words.
     expect(picturePlaceholderNamesItsFailure(placeholder, { assertions: [{ expected: "The window is red" }] })).toBe(

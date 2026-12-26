@@ -250,6 +250,17 @@ describe("one real record per evidence kind (#37341)", () => {
     for (const placeholder of PLACEHOLDERS) expect(panes.tested.text).not.toContain(placeholder)
   })
 
+  test("#45920 G13: a screen read that recorded no cell contents leaves the trace placeholder out", () => {
+    for (const [runId, featureId] of [
+      ["16e0d84f25857f4c1a50d32bd9aed29d", "extensions.truecolor"],
+      ["7c44eb0cdfdfa7841b3990d972e91a7e", "modes.reverse-video"],
+    ] as const) {
+      const { observed, panes } = card("probes-mux", runId, featureId)
+      expect(observed).toBe("Checked the screen after the test.")
+      expect(panes.tested.text).not.toContain("Individual cell contents were not recorded")
+    }
+  })
+
   test("a history count is left out only when the erase left lines; missing after an empty history it throws", () => {
     const SCREEN = "7c44eb0cdfdfa7841b3990d972e91a7e"
     const withAfter = (after: number) => () =>
