@@ -120,6 +120,7 @@ export function loadTerminfoEntities(options: TerminfoEntitiesOptions = {}): Glo
 
   const terminals = loadTerminals(contentDir)
   for (const entry of Object.values(terminals)) {
+    if (entry.unlisted) continue
     pushEntity(
       entities,
       entry.label,

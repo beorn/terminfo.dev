@@ -223,6 +223,30 @@
   line-height: 20px;
   color: var(--vp-c-text-2);
 }
+/* #48209: the one sentence a card draws itself, under the result word, in the card's own size. */
+.rc-said,
+.vp-doc .rc-said {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--vp-c-text-2);
+}
+
+/* #45920 item 5: the setting a red result's program ships off, in the same size and grey as the line above it. */
+.rc-off-by-default,
+.vp-doc .rc-off-by-default {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--vp-c-text-2);
+}
+/* The setting is the way to the documentation, so it reads as a link: same grey, underlined as the card's other links. */
+.rc-off-by-default a,
+.vp-doc .rc-off-by-default a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* Unified verdict pill palette (#37631): green Supported, red Unsupported, amber Untestable, neutral gray No result yet. */
 .result-evidence__trigger--yes {
@@ -247,6 +271,33 @@
   color: var(--vp-c-text-2);
   background: var(--vp-c-default-soft);
   border-color: var(--vp-c-divider);
+}
+/* #45920 A4 (@cpo/term 2026-12-25): the one stopgap mark, a red chip on the row and on the card, in the same red the
+   count line wears for the same bucket. It is loud on purpose: a page carrying it does not publish. */
+.rc-stopgap,
+.vp-doc .rc-stopgap {
+  display: inline-block;
+  padding: 0 0.4em;
+  border-radius: 4px;
+  font-family: var(--vp-font-family-mono, ui-monospace, monospace);
+  font-size: 0.78em;
+  line-height: 1.6;
+  font-weight: 600;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.14);
+  white-space: nowrap;
+}
+.dark .rc-stopgap,
+.dark .vp-doc .rc-stopgap {
+  color: #f87171;
+}
+.rc-stopgap-line {
+  margin: 0.5rem 0 0.25rem;
+}
+.rc-stopgap-words {
+  margin-left: 0.2rem;
+  color: var(--vp-c-text-2);
+  font-size: 0.9em;
 }
 .result-evidence__contexts,
 .vp-doc .result-evidence__contexts {
@@ -982,6 +1033,62 @@
   font-size: 0.76rem;
   user-select: none;
 }
+/*
+ * #45920 (@cpo/term 25 Dec, bc80b478 point 1): the card's foot is two rows, not four lines — the tested line with
+ * "Technical details" at its right, and below it "Wrong result?" and "Run it yourself". At 390 px it is the same two
+ * rows: the tested line keeps its own line and the two links share the next one. The card in a row's preview is the
+ * inline card, so this is the only foot there is; its block below sets the size and nothing about the shape, which is
+ * why a measured 390 px shot is what proves this rule is live rather than overridden.
+ */
+.rc-end,
+.vp-doc .rc-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 0.76rem;
+  color: var(--vp-c-text-2);
+}
+.rc-end > span:first-child {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+.rc-end > .rc-dl {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+.rc-end > .rc-dl:hover,
+.rc-end > .rc-dl:focus-visible {
+  color: var(--vp-c-text-1);
+}
+.rc-end > .rc-end-links,
+.rc-end--blank > .rc-end-links {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.rc-end a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .rc-foot::-webkit-details-marker {
   display: none;
 }
@@ -1173,6 +1280,13 @@
 .rc-card--inline .rc-half + .rc-half {
   border-left: 1px solid var(--vp-c-divider);
 }
+/* #45920 item 3: a passed card whose two sides read the same stands in one box, titled "As expected". */
+.rc-card--inline .rc-cmp--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rc-card--inline .rc-cmp--one .rc-half--actual {
+  border-left: 0;
+}
 .rc-card--inline .rc-half > .rc-strip {
   grid-row: 4;
 }
@@ -1229,6 +1343,13 @@
   object-fit: contain;
   object-position: left center;
 }
+/* A light terminal's strip is as light as the card: a line keeps it apart, and its own words turn dark. */
+.rc-card--inline .rc-strip--light {
+  box-shadow: inset 0 1px 0 var(--vp-c-divider);
+}
+.rc-card--inline .rc-strip--light > .rc-none {
+  color: #595959;
+}
 .rc-card--inline .rc-strip--zoom {
   cursor: zoom-in;
 }
@@ -1263,7 +1384,8 @@
   color: #8b919c;
 }
 .rc-card--inline .rc-strip > .rc-textcells {
-  max-height: 104px;
+  /* Seven rows of 15.6 px: a lower box cuts the last letter in half, and a "Z" reads as "7". */
+  max-height: 112px;
   overflow: hidden;
   font-size: 12px;
   line-height: 1.3;
@@ -1287,7 +1409,9 @@
 }
 .rc-card--inline .rc-run-mark {
   grid-column: 1;
-  text-align: center;
+  /* A long scroll test numbers its steps past 100: three digits stay on one line, centered over the column. */
+  justify-self: center;
+  white-space: nowrap;
   font-size: 13px;
   line-height: 20px;
   color: var(--vp-c-text-2);
@@ -1304,6 +1428,7 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--vp-c-text-2);
+  white-space: pre-wrap;
   text-wrap: pretty;
 }
 .rc-card--inline .rc-run-st > code,
@@ -1312,7 +1437,8 @@
   background: none;
   font: 400 12px/20px var(--vp-font-family-mono);
   color: var(--vp-c-text-2);
-  white-space: nowrap;
+  /* The spaces a test prints are part of its text: "AX   Z" must not read "AX Z". */
+  white-space: pre;
 }
 .rc-card--inline .rc-run-st > code.rc-run-long,
 .vp-doc .rc-card--inline .rc-run-st > code.rc-run-long {
@@ -1369,15 +1495,7 @@
   color: #ffb3ae;
 }
 .rc-card--inline .rc-end {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--vp-c-divider);
   font-size: 13px;
-  color: var(--vp-c-text-2);
 }
 .rc-card--inline .rc-end > .rc-dl {
   flex: none;
@@ -1397,6 +1515,25 @@
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.rc-card--inline .rc-end-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.rc-card--inline .rc-end-links .rc-dl {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+}
+.rc-card--inline .rc-end-links .rc-dl:hover,
+.rc-card--inline .rc-end-links .rc-dl:focus-visible {
+  color: var(--vp-c-text-1);
 }
 .rc-card--inline .rc-details-body {
   margin-top: 8px;

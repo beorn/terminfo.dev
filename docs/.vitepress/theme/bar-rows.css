@@ -547,6 +547,32 @@ a.result-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Layout B (#45920): on a terminal page a feature's name wraps between words and is never cut. */
+.backend-page .result-name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.result-row:has(.result-under) {
+  flex-wrap: wrap;
+  row-gap: 1px;
+}
+/* The split line's mark stays beside its name: the name shrinks to fit rather than wrap under the mark (#45920). */
+.result-row:has(.result-under) > .result-name {
+  flex: 1 1 0;
+}
+.result-under {
+  flex: 0 0 auto;
+  /* #45920 (@cpo/term 2026-12-25): the split line's small type starts at the name's left edge, as the marks do. Written
+     in rem because this element's own font is the small type, whose 1.1em is not the row's mark column. */
+  width: calc(100% - 1.1rem - 8px);
+  margin-inline-start: calc(1.1rem + 8px);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vp-c-text-3);
+}
 .result-icon {
   display: inline-flex;
   flex: none;
@@ -574,6 +600,15 @@ a.result-row:focus-visible {
   flex: none;
   display: inline-flex;
   align-items: center;
+}
+/* #45920 item 2 (@cpo/term 2026-12-25): the marks take their own line at every width — under the name, in small type,
+   as a split line's system and a run's setting stand — and never beside the pill. The indent is the name's own left
+   edge: the row's 8px padding, the 1.1em mark column, and the 8px gap. It is written in rem because this element's own
+   font is the small type, whose 1.1em is not the row's. */
+.backend-page .result-with-after > .result-marks {
+  flex: 0 0 auto;
+  width: calc(100% - 1.1rem - 16px);
+  margin-inline-start: calc(1.1rem + 16px);
 }
 .result-note-details {
   flex-basis: 100%;
@@ -679,4 +714,56 @@ a.result-row:focus-visible {
     background: none;
     font-size: 18px;
   }
+}
+/* #48209 A (layout B): the marks a terminal line carries, each its own link, in small type under the name. */
+.backend-page .result-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 2px 0 2px calc(1.1em + 8px);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vp-c-text-3);
+}
+.backend-page .result-comment {
+  flex-basis: 100%;
+  color: var(--vp-c-text-2);
+}
+/* #45920 (@cpo/term 2026-12-25): one word for the letters, then each group's letters; a group keeps its own word only
+   where it differs from the line's result. */
+.backend-page .result-marks-lead,
+.backend-page .result-marks-dot {
+  color: var(--vp-c-text-3);
+}
+.backend-page .result-marks-dot {
+  margin-inline: 0.35rem;
+}
+.backend-page .result-mark-link {
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+}
+/* "A, B, C: Supported": the comma belongs to the letter before it and carries the gap, so the word hugs the last
+   letter ("E: Unsupported") while a line may still wrap between letters. */
+.backend-page .result-mark-group .result-mark-link:not(:last-of-type)::after {
+  content: ",";
+  margin-inline-end: 3px;
+}
+.backend-page .result-mark-link:hover,
+.backend-page .result-mark-link:focus-visible {
+  text-decoration: underline;
+}
+.backend-page .result-mark-group {
+  display: inline-flex;
+  gap: 0;
+  align-items: baseline;
+}
+.backend-page .result-mark-letter {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.backend-page .result-mark-link--yes .result-mark-letter {
+  color: var(--vp-c-green-1);
+}
+.backend-page .result-mark-link--no .result-mark-letter {
+  color: var(--vp-c-red-1);
 }

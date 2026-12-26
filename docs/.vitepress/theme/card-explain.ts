@@ -260,6 +260,8 @@ export interface CardReceivedRow {
   readonly withheld?: boolean
   /** True when the run stored that nothing arrived (a notification test that saw no notification). */
   readonly nothingArrived?: boolean
+  /** True when the run stored that the click it injected was not reported (#45920 E7): no reply is that answer. */
+  readonly notReported?: boolean
   /** True when a multiplexer stored the outer terminal's token instead of minting its own. */
   readonly outerToken?: boolean
   /** True when the run stored that the command changed nothing. */
@@ -268,6 +270,10 @@ export interface CardReceivedRow {
   readonly cursor?: { readonly row: number; readonly column: number }
   /** The width in columns a library stored for the emoji it was given. */
   readonly storedWidth?: number
+  /** True when the library dropped the wide sample outright, so no cell was written for it (#45920 E11). */
+  readonly droppedSample?: boolean
+  /** True when the library answered a capability question with the empty list (#45920 E12). */
+  readonly emptyList?: boolean
 }
 
 /** Style 5 bottom result line: centered, 3–6 words, green ✓ on pass or red ✕ on fail (#38269). */
@@ -311,6 +317,24 @@ export interface ExpectedVisual {
   readonly text: string
   readonly style: Record<string, string>
   readonly caption?: string
+}
+
+/**
+ * #45920 item 3 (@cpo/term's sheet): a passed card whose Expected and Actual read the same says it once, in one box
+ * titled "As expected", showing the terminal's own reply once — every passed card today repeats the sentence under both
+ * labels (427 of 427 across kitty, iTerm2 and WezTerm Linux). A failed card keeps both sides. So does a card whose
+ * Expected side carries a note of its own: the folded box draws the received side, so a note only Expected holds would
+ * otherwise be lost. A note on the received side survives the fold and stays.
+ */
+export function oneBoxAsExpected(model: Pick<CardModel, "verdict" | "expected" | "received">): boolean {
+  const { verdict, expected, received } = model
+  return (
+    verdict?.tone === "ok" &&
+    expected !== undefined &&
+    received !== undefined &&
+    expected.codeNote === undefined &&
+    expected.words.trim() === received.words.trim()
+  )
 }
 
 export interface ExchangeInput {
@@ -586,12 +610,14 @@ export function methodWord(type: string | undefined): string | undefined {
 
 function isCollectorScaffoldingWrite(raw: string): boolean {
   if (
-    /^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8|\x1b\[\d+;\d+H)$/u.test(
+    /^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8(?:(?:\x1b\[[\d;]*m)*\x1b\[\d+;\d+H)?|\x1b\[\d+;\d+H)$/u.test(
       raw,
     )
   ) {
     return true
   }
+  // The cursor goes back to its parking place between two frames, with the text style of the round.
+  if (/^\x1b8(?:\x1b\[[\d;]*m)*\x1b\[\d+;\d+H$/u.test(raw)) return true
   if (/^\x1b\[1;1H(?:\d+-[0-9a-f]{16,}|\s+)$/u.test(raw)) return true
   if (raw === "\x1b[?25l" || raw === "\x1b[?25h" || raw === "\x1b[2J\x1b[H") return true
   return false
@@ -855,6 +881,9 @@ function featureTestsCursorPosition(featureId?: string): boolean {
   )
 }
 
+/** Tests a reader can't follow without the cursor moves: which letter is replaced, which place is saved (#45920). */
+const CURSOR_PLACE_MATTERS: ReadonlySet<string> = new Set(["editing.decrqcra", "modes.altscreen-1048"])
+
 function isSaveRestoreFeature(featureId?: string): boolean {
   return featureId === "cursor.save-restore" || featureId === "cursor.ansi-save" || featureId === "cursor.ansi-restore"
 }
@@ -995,14 +1024,28 @@ export function explainSentCommand(
     }
   }
   const cursorShape = /^\x1b\[(\d*) q$/.exec(raw)
-  if (cursorShape) return { words: `Set cursor shape (${cursorShape[1] || "default"})`, fallback: false }
+  if (cursorShape) {
+    const shape = [
+      "",
+      "blinking block",
+      "steady block",
+      "blinking underline",
+      "steady underline",
+      "blinking bar",
+      "steady bar",
+    ]
+    const name = shape[Number(cursorShape[1] || "0")] || cursorShape[1] || "default"
+    return { words: `Set cursor shape: ${name === "0" ? "default" : name}`, fallback: false }
+  }
   if (/^\x1b\[=0?c$/.test(raw)) return { words: "Ask for the tertiary terminal ID (DA3)", fallback: false }
   const decsca = /^\x1b\[(\d*)"q$/.exec(raw)
   if (decsca) {
     return { words: decsca[1] === "1" ? "Protect cells from selective erase" : "Unprotect cells", fallback: false }
   }
   const decsace = /^\x1b\[(\d*)\*x$/.exec(raw)
-  if (decsace) return { words: "Set rectangular edit mode (DECSACE)", fallback: false }
+  // Ps 2 is the rectangle; 0 and 1 change every cell from the first position through to the last.
+  if (decsace)
+    return { words: `Set ${decsace[1] === "2" ? "rectangular" : "line-by-line"} edit mode (DECSACE)`, fallback: false }
   const rectOp = /^\x1b\[([0-9;]*)\$([rzvtx\{])$/.exec(raw)
   if (rectOp) {
     const params = (rectOp[1] ?? "").split(";")
@@ -1097,7 +1140,7 @@ export function explainSentCommand(
   const winops = /^\x1b\[(\d+(?:;\d+)*)t$/.exec(raw)
   if (winops) {
     const code = winops[1]!.split(";")[0]
-    if (code === "14") return { words: "Ask for the window size in pixels", fallback: false }
+    if (code === "14") return { words: "Ask for the text area’s size in pixels", fallback: false }
     if (code === "16") return { words: "Ask for the cell size in pixels", fallback: false }
     if (code === "18") return { words: "Ask for the size in rows and columns", fallback: false }
     if (code === "20") return { words: "Ask for the icon label", fallback: false }
@@ -1111,7 +1154,7 @@ export function explainSentCommand(
 
   if (raw === "\x1b[?u") return { words: "Ask for the Kitty keyboard flags", fallback: false }
   if (/^\x1b\[>[0-9;]*u$/.test(raw)) return { words: "Turn on Kitty keyboard flags", fallback: false }
-  if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: "Pop Kitty keyboard flags", fallback: false }
+  if (/^\x1b\[<[0-9]*u$/.test(raw)) return { words: POP_KITTY_FLAGS, fallback: false }
   if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the current text style", fallback: false }
   if (/^\x1bP\$q/.test(raw)) return { words: "Ask for a current setting (DECRQSS)", fallback: false }
   if (/^\x1bP\+q/.test(raw)) return { words: "Ask for a terminfo value", fallback: false }
@@ -1149,12 +1192,16 @@ export function explainSentCommand(
         words: arg.endsWith("?") ? "Ask for the text color (OSC 21)" : "Set the text color (OSC 21)",
         fallback: false,
       }
-    if (code === "22") return { words: arg === "?" ? "Ask pointer shape" : "Set pointer shape", fallback: false }
+    if (code === "22")
+      return { words: arg.startsWith("?") ? "Ask for the pointer shape" : "Set pointer shape", fallback: false }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
     }
-    if (code === "99") return { words: "Send Kitty notification", fallback: false }
+    if (code === "99") {
+      const asks = /(?:^|[;:])p=\?(?:[;:]|$)/.test(arg)
+      return { words: asks ? "Ask what notifications it can show" : "Send Kitty notification", fallback: false }
+    }
     if (code === "176") return { words: "Set app ID (OSC 176)", fallback: false }
     if (code === "440") return { words: "Play audio bell (OSC 440)", fallback: false }
     if (code === "555") return { words: "Flash screen (OSC 555)", fallback: false }
@@ -1169,6 +1216,9 @@ export function explainSentCommand(
     }
     const mark = /^([A-Z])/.exec(arg)?.[1]
     if ((code === "133" || code === "633") && mark) {
+      // F18 (@cpo/term, repairs-1225-3): OSC 133;P marks the start of a secondary prompt (features.json), so its step
+      // is named for the mark it sets; OSC 633;P stays the property write it is.
+      if (code === "133" && mark === "P") return { words: "Mark the start of the prompt", fallback: false }
       const known = SHELL_MARKS[mark]
       return { words: known ?? "Send an unknown mark, to compare", fallback: false }
     }
@@ -1180,6 +1230,7 @@ export function explainSentCommand(
     const named = OSC_NAMES[code]
     if (named)
       return { words: typeof named === "string" ? named : arg.startsWith("?") ? named[0] : named[1], fallback: false }
+    if (code === "105") return { words: "Reset the special color", fallback: false }
     if (code === "7654") return { words: "Send unknown OSC control (negative check)", fallback: false }
     if (code === "30001") return { words: "Push color stack (OSC 30001)", fallback: false }
     if (code === "30101") return { words: "Pop color stack (OSC 30101)", fallback: false }
@@ -1637,6 +1688,39 @@ function libraryFedBytes(assertions: readonly TraceAssertion[] | undefined, pars
 }
 
 /**
+ * The command after which a failed library test has read its answer. Everything it feeds later only puts things back,
+ * and a card that shows that part last reads as if we expected the feature right after switching it off (#45920).
+ */
+const LIBRARY_READ_AFTER: Readonly<Record<string, RegExp>> = {
+  "modes.altscreen-47": /^\x1b\[\?47h$/,
+  "modes.altscreen-1047": /^\x1b\[\?1047h$/,
+  "modes.alt-screen.enter": /^\x1b\[\?1049h$/,
+  "extensions.clipboard-paste": /^\x1b\[\?2004h$/,
+}
+
+/** The commands a failed library test fed up to the read that decided it; every command when nothing follows it. */
+function fedUntilRead<T extends { readonly raw: string }>(
+  commands: readonly T[],
+  featureId: string,
+  observed: string,
+): readonly T[] {
+  const read = LIBRARY_READ_AFTER[featureId]
+  // A screen test decides at the switch only when the first screen's text was still there. Kitty's library cleared it
+  // and failed at a later switch, so its card keeps every step.
+  if (read && featureId.startsWith("modes.") && !/"blank[AB]":false/.test(observed)) return commands
+  if (read) {
+    const at = commands.findLastIndex((c) => read.test(c.raw))
+    return at >= 0 ? commands.slice(0, at + 1) : commands
+  }
+  // The tab tests clear every stop, set one and tab to it; the second "clear" starts putting the usual stops back.
+  if (featureId === "text.hts" || featureId === "text.tab") {
+    const clears = commands.flatMap((c, at) => (c.raw === "\x1b[3g" ? [at] : []))
+    if (clears.length > 1) return commands.slice(0, clears[1])
+  }
+  return commands
+}
+
+/**
  * A library card's steps from the bytes its probe fed, read from the run's call log (#38788): one row per command
  * in feed order. The declared command, or a no-command text feature's sample ("Text written: e + U+0301"), is the
  * step under test; what comes before it is setup. A run of the same command reads once with its count.
@@ -1646,9 +1730,12 @@ function libraryFedSteps(
   featureId: string,
   declaredSequence: string | undefined,
   trimCode: (code: string) => { code: string; fullCode?: string },
+  /** What a failed test stored of its deciding read; undefined for a passed one, whose steps stay as they ran. */
+  failedOn: string | undefined,
 ): { steps: CardStepRow[]; droppedPlumbing: number } {
   const pattern = declaredCommandPattern(declaredSequence)
-  const commands = fed.flatMap((write) => splitRawCommands(write)).filter((c) => !c.isText || c.raw.trim() !== "")
+  const all = fed.flatMap((write) => splitRawCommands(write)).filter((c) => !c.isText || c.raw.trim() !== "")
+  const commands = failedOn === undefined ? all : fedUntilRead(all, featureId, failedOn)
   const testsText = !declaredSequence && /^(?:text\.|unicode\.|charsets\.utf8$)/.test(featureId)
   const nonAscii = (c: { raw: string; isText: boolean }) => c.isText && /[^\x00-\x7f]/.test(c.raw)
   const sampleIsNonAscii = testsText && commands.some(nonAscii)
@@ -1753,6 +1840,9 @@ function injectedInputWords(criterion: string | undefined): string | undefined {
 function inputProbeActionWords(featureId: string, criterion?: string): string {
   const injected = injectedInputWords(criterion)
   if (injected) return injected
+  // A wheel turn is not a key press (@cpo/term 25 Dec): the alt-scroll test turns the wheel with the mode off, on and
+  // off again, so its step says what was turned. An XTEST-injected wheel is already named by the row above.
+  if (featureId.includes("alt-scroll")) return "Turn the mouse wheel"
   if (featureId.includes("paste")) return "Paste test text"
   if (featureId.includes("focus")) return "Move focus away and back"
   if (featureId.includes("mouse") || featureId.includes("click")) return "Click / move mouse in terminal"
@@ -1763,7 +1853,9 @@ const RAW_JSON_OR_STORE_PATH = /^\s*\{[\s\S]*"[\w-]+":|\/nix\/store\/[a-z0-9]{10
 
 function sanitizeCardText(text: string | undefined): string | undefined {
   if (!text) return undefined
-  const trimmed = text.replace(/\s+/g, " ").trim().replace(/\.$/, "")
+  // Inside “…” the blanks are the screen's own: "AX   Z" before the letter is repeated.
+  const flat = text.replace(/“[^”\n]*”|\s+/g, (run) => (run.startsWith("“") ? run : " "))
+  const trimmed = flat.trim().replace(/\.$/, "")
   if (!trimmed) return undefined
   if (RAW_JSON_OR_STORE_PATH.test(trimmed)) return undefined
   return trimmed
@@ -2033,7 +2125,9 @@ function untestableCauseExplanation(
     case "prereq-alt-screen-absent":
       return "The second screen never appeared, so we couldn’t test leaving it."
     case "prereq-alt-screen-capture":
-      return "Our screenshots missed the second screen, so we couldn’t see whether it was cleared."
+      // #45920 (@cpo/term 09:27Z): the pictures were good — the terminal had already emptied the second screen, so the
+      // reason names the terminal's own retention (probe-defs modes.ts: DECSET47 keeps no alternate content), not ours.
+      return "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it."
     case "lib-prereq-setup-unhandled":
       return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":
@@ -2263,8 +2357,9 @@ function expectedReplyForProbe(opts: {
     return apply("ESC [ ?… c", "Primary terminal ID")
   }
   if (queryCommands.some((q) => q === "\x1b[?u") || featureId.includes("kitty-keyboard")) {
-    const flags = /^ESC \[ > (\d+) u$/.exec(opts.declaredSequence ?? "")?.[1]
-    return apply(`ESC [ ?${flags ?? "…"} u`, "Active keyboard flags")
+    // D4 (@cpo/term, repairs-1225-2 part D, 25 Dec): the reply's flags value is the terminal's own answer, so the
+    // Expected row shows the shape it must take, never a number taken from the question we asked.
+    return apply("ESC [ ?… u", "The terminal’s own flags")
   }
   if (queryCommands.some((q) => /^\x1b_G/.test(q)) || featureId === "extensions.kitty-graphics") {
     return apply("ESC _ G … ;OK ESC \\", "“OK” acknowledgement")
@@ -2298,7 +2393,7 @@ function expectedReplyForProbe(opts: {
   const winopQ = queryCommands.find((q) => /^\x1b\[(14|16|18)(?:;\d+)*t$/.exec(q))
   if (winopQ) {
     const m = /^\x1b\[(14|16|18)/.exec(winopQ)!
-    if (m[1] === "14") return apply("ESC [ 4;<h>;<w> t", "Window size in pixels")
+    if (m[1] === "14") return apply("ESC [ 4;<h>;<w> t", "Text area’s size in pixels")
     if (m[1] === "16") return apply("ESC [ 6;<h>;<w> t", "Cell size in pixels")
     return apply("ESC [ 8;<rows>;<cols> t", "Terminal grid size")
   }
@@ -2785,6 +2880,9 @@ function isLinePlumbing(raw: string): boolean {
   return /^(?:[\r\n]+|\t+|\x08+)$/.test(raw)
 }
 
+/** The step that takes the Kitty keyboard flags back off. */
+const POP_KITTY_FLAGS = "Pop Kitty keyboard flags"
+
 interface NoiseRow {
   readonly code: string
   readonly words: string
@@ -2966,7 +3064,14 @@ function buildInputBytesModel(opts: {
       if (!rawCode) continue
       const trimmed = trimCode(rawCode)
       const words = explainSentCommand(cmd.raw, cmd.isText, false).words
-      if (builtSteps.some((s) => s.code === trimmed.code && s.words === words)) continue
+      // A command sent once more is listed once, unless the run took the Kitty flags off in between. Then the first
+      // round only checked that the terminal takes a key at all, and the card shows the round that decides: without
+      // the second "Turn on" the key press would stand after the "Pop", where nothing is expected of it (#45920).
+      const before = builtSteps.findLastIndex((s) => s.code === trimmed.code && s.words === words)
+      if (before >= 0) {
+        if (!builtSteps.slice(before + 1).some((s) => s.words === POP_KITTY_FLAGS)) continue
+        builtSteps.length = 0
+      }
       builtSteps.push({
         num: builtSteps.length + 1,
         code: trimmed.code,
@@ -3436,6 +3541,9 @@ function libraryStateRecord(state: unknown): Record<string, unknown> | undefined
  * (rules 1, 3–6, 8, 9 of the card-text rules). Undefined means no value can be named — the card then says only that
  * the library stored what the test expected.
  */
+/** The emoji tests try one plain emoji first and stop when even that is gone, so the card speaks of that one. */
+const DROPPED_EMOJI = "The library drops even a plain emoji"
+
 function libraryDecidingText(state: unknown, ok: boolean, featureId: string): LibraryCardText | undefined {
   const rec = libraryStateRecord(state)
   if (!rec) return undefined
@@ -3444,6 +3552,28 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
     value && typeof value === "object" && typeof (value as { char?: unknown }).char === "string"
       ? (value as Record<string, unknown>)
       : undefined
+
+  // E11 (@cpo/term, repairs-1225-3): the JS libraries drop the supplementary-plane scalar before it reaches a cell,
+  // so the row holds only the marker printed after it and that marker sits in column 0. A library that stores the
+  // sample as two one-column letters keeps both cells; this one keeps none, and the card must not call that a split.
+  const controlRow = rec.control
+  if (
+    /^text\.wide\.emoji-/.test(featureId) &&
+    Array.isArray(controlRow) &&
+    rec.controlIndex === 0 &&
+    (() => {
+      const cells = controlRow.map((cell) => (typeof cell === "string" ? cell.trim() : ""))
+      const first = cells.findIndex((cell) => cell !== "")
+      return first === 0 && cells[0]!.length === 1 && cells[0]!.charCodeAt(0) < 0x80
+    })()
+  ) {
+    return {
+      expected: "The emoji is two columns wide",
+      received: DROPPED_EMOJI,
+      closing: `${DROPPED_EMOJI}.`,
+      history: ["The marker printed after the sample sits in column 0, so no cell was written for the sample"],
+    }
+  }
 
   const popCells = rec.popFixture as Record<string, unknown> | undefined
   if ((featureId === "modes.xtpushsgr" || featureId === "modes.xtpopsgr") && popCells) {
@@ -3821,6 +3951,7 @@ const MODE_KNOWLEDGE: Readonly<Record<string, { readonly name: string; readonly 
   "modes.mouse-all": { name: "all-motion mouse", mode: "1003" },
   "modes.mouse-sgr": { name: "SGR mouse mode", mode: "1006" },
   "modes.mouse-tracking": { name: "mouse tracking", mode: "1000" },
+  "input.x10-mouse": { name: "X10 mouse reporting", mode: "9" },
   "modes.alt-screen.enter": { name: "the alternate screen", mode: "1049" },
   "modes.deccolm": { name: "the 80/132 column switch", mode: "3" },
   "modes.focus-tracking": { name: "focus tracking", mode: "1004" },
@@ -3884,6 +4015,18 @@ function logStrip(line: string, command: string | undefined, name: string): Part
     ...(digits && at >= 0 ? { differs: [at, at + digits.length] as const } : {}),
     codeNote: `From ${name}’s own log`,
   }
+}
+
+/**
+ * Whether the run stored an answer at all (#45920, @cpo/term): a card may say the terminal "answers with something
+ * else" only when the trace holds a reply — its bytes, or the value read back from the terminal's own state. A screen
+ * or outer-log result whose trace holds neither records no answer, so the card says the terminal doesn't answer.
+ */
+function storedAnswer(model: CardModel): boolean {
+  const received = model.received
+  return Boolean(
+    received && (received.code !== undefined || received.fullCode !== undefined || received.value !== undefined),
+  )
 }
 
 function failingFact(
@@ -4202,13 +4345,26 @@ function applyTestSentences(
     (fact?.words === "Nothing arrived" || fact?.id === "unchanged") && !rowPrefers && expectedText
       ? negativeSentence(expectedText)
       : undefined
-  const sentence = rowPrefers
-    ? say(entry!.no!)
-    : (negated ??
-      fact?.words ??
-      otherCode ??
-      (entry?.no === undefined ? undefined : say(entry.no)) ??
-      (asked ? `${who} answers with something else` : entry ? model.received?.words : undefined))
+  // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample has no split to name, and the test's
+  // two-letters sentence would describe one it never made.
+  const sentence =
+    model.received?.droppedSample === true
+      ? DROPPED_EMOJI
+      : model.received?.emptyList === true
+        ? "The library answers with an empty list"
+        : rowPrefers
+          ? say(entry!.no!)
+          : (negated ??
+            fact?.words ??
+            otherCode ??
+            (entry?.no === undefined ? undefined : say(entry.no)) ??
+            (asked
+              ? storedAnswer(model)
+                ? `${who} answers with something else`
+                : `${who} doesn’t answer`
+              : entry
+                ? model.received?.words
+                : undefined))
   if (!sentence) return withExpected
   const plain = sentence.replace(/\.+$/, "")
   // When the run stored only the terminal's own log line, the Actual row says what that line proves and the strip
@@ -4268,7 +4424,14 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
         : { codeNote: compared[featureId] }),
     }
   }
-  if (received?.silent === true && received.code) {
+  // The run got its answer, but its bytes may not be published (a unit ID can name a device): never "No answer".
+  if (received?.withheld === true && !received.code && model.verdict?.tone === "ok") {
+    // Beside a labelled example the strip is drawn anyway: the note stands in it, where the bytes would.
+    const said = "An answer came, but we don’t publish its value"
+    received = { ...received, ...(expected?.code ? { codeNote: said } : { value: said }) }
+  }
+  // On a passed card the reply to our control question is the answer (the ID itself, or the cursor after a reset).
+  if (received?.silent === true && received.code && model.verdict?.tone !== "ok") {
     const { code: _silentCode, ...rest } = received
     received = rest
   }
@@ -4311,11 +4474,15 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
         : {}),
     }
   }
-  // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words.
+  // Rule 19 for the cursor replies: the stored position is the low-level value, so the gray line says it in words —
+  // unless the sentence already names that row and column, which the 1048 card's own does (E1, @cpo/term
+  // repairs-1225-3), and then the gray line would only say it twice.
   const cursorReply = /^ESC \[ (\d+);(\d+) R$/.exec(received?.code ?? "")
   if (cursorReply && received?.codeNote === undefined) {
     const [, row, column] = cursorReply
-    received = { ...received!, codeNote: `Cursor in row ${row}, column ${column}` }
+    if (!(received?.words.includes(`row ${row}`) && received?.words.includes(`column ${column}`))) {
+      received = { ...received!, codeNote: `Cursor in row ${row}, column ${column}` }
+    }
   }
   if (expected === model.expected && received === model.received) return model
   return { ...model, ...(expected ? { expected } : {}), ...(received ? { received } : {}) }
@@ -4380,6 +4547,32 @@ interface BuildCardInput {
   readonly hasPicture?: boolean
   /** Per-context statuses when `status === "differs-by-context"`. */
   readonly joinedFrom?: ReadonlyArray<{ readonly context: string; readonly status: string }>
+}
+
+/**
+ * E10 (@cpo/term, repairs-1225-3): the read card's Expected says "the text that was written", but the run sends no
+ * write at all — the text stands on a clipboard the test owns, put there before the terminal was asked. The card
+ * names that first step in words, because the run stored no bytes for it, so the sentence above it has a referent and
+ * the card never shows bytes the terminal did not send.
+ */
+function clipboardReadNamesItsFixture(
+  model: CardModel,
+  featureId: string,
+  subjectKind: string | undefined,
+  exchange: { readonly events?: readonly { readonly kind: string }[] } | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc52-read" || subjectKind === "lib" || !model.measured) return model
+  if ((exchange?.events ?? []).some((event) => event.kind === "write")) return model
+  if (model.steps.length === 0) return model
+  const fixture: CardStepRow = {
+    num: 1,
+    code: "",
+    codeMuted: "by our fixture",
+    words: "Put our test text on the clipboard",
+    note: "The clipboard is the test’s own, so the text is there before the terminal is asked",
+    setup: true,
+  }
+  return { ...model, steps: [fixture, ...model.steps.map((row, index) => ({ ...row, num: index + 2 }))] }
 }
 
 function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof alternateScreenWords>): CardModel {
@@ -4572,7 +4765,15 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     const encodedKey = /\blibrary key-event encoder (\S+) report\b/.exec(
       exchange?.assertions?.find((a) => a.expected)?.expected ?? "",
     )?.[1]
-    const fedSteps = fedWrites ? libraryFedSteps(fedWrites, featureId, declaredSequence, trimCode) : undefined
+    const fedSteps = fedWrites
+      ? libraryFedSteps(
+          fedWrites,
+          featureId,
+          declaredSequence,
+          trimCode,
+          status === "unsupported" ? (exchange?.assertions ?? []).map((a) => a.observed ?? "").join("\n") : undefined,
+        )
+      : undefined
     const libSteps: CardStepRow[] = fedSteps
       ? fedSteps.steps
       : encodedKey && !fed
@@ -4669,9 +4870,20 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           .map((part) => /^\x1b\[\?(\d+);(\d+)\$y$/.exec(part.raw))
           .find((m): m is RegExpExecArray => Boolean(m))
       : undefined
+    const droppedSample = deciding?.received === DROPPED_EMOJI
+    // E12 (@cpo/term, repairs-1225-3): vterm-js answered OSC 1337 Capabilities with the list it stored, and that list
+    // is empty (`]1337;Capabilities=`), so the card says so rather than "answers with something else".
+    const emptyList =
+      featureId === "extensions.osc1337-capabilities" &&
+      (exchange?.assertions ?? []).some((assertion) => {
+        const match = /^(?:\x1b)?\]?1337;Capabilities=(.*?)(?:\x1b\\|\x07)?$/.exec((assertion.observed ?? "").trim())
+        return match !== null && match[1]!.replace(/[;\s]/g, "") === ""
+      })
     const received: CardReceivedRow = {
       ...(libReplyBytes ? { code: libReplyBytes } : {}),
-      words: deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, "")),
+      words: emptyList
+        ? "The library answers with an empty list"
+        : (deciding?.received ?? capitalizeFirst(libSummary.replace(/^Library state:\s*/i, ""))),
       ...(deciding ? { ownSentence: true } : {}),
       ...(controlOnly ? { silent: true } : {}),
       ...(libReport === null ? { nothingArrived: true } : {}),
@@ -4679,6 +4891,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       ...(libCursor ? { cursor: libCursor } : {}),
       ...(exchange?.unchanged === true || libUnchanged ? { unchanged: true } : {}),
       ...(exchange?.withheldReply === true ? { withheld: true } : {}),
+      ...(droppedSample ? { droppedSample: true } : {}),
+      ...(emptyList ? { emptyList: true } : {}),
     }
     // Rule 19 for an emoji's width: the number the library stored, against the two columns the test asks for.
     const libWidth = /^text\.wide\.emoji-/.test(featureId) ? libState?.width : undefined
@@ -4737,26 +4951,47 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     // the last step under test is the sample or command the library was asked about.
     const libStepMarked = libSteps.some((step) => step.result !== undefined)
     const libQuestionIdx = libModeReply ? libSteps.findIndex((step) => /\$ p$/.test(step.code)) : -1
-    const markedLibSteps = libStepMarked
-      ? libSteps
-      : libSteps.map((step, index) => {
-          const last = libSteps.findLastIndex(
-            (row) =>
-              !(row.code === "ESC [ c" && !isDa1Feature(featureId)) &&
-              !/^ESC \[ \?[\d;]+ l$|^ESC _Ga=d,/.test(row.fullCode ?? row.code),
-          )
-          const at =
-            libQuestionIdx >= 0
-              ? libQuestionIdx
-              : libSteps.reduce((found, row, i) => (row.underTest ? i : found), last >= 0 ? last : libSteps.length - 1)
-          return index === at
-            ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
-            : step
-        })
+    // E11: the dropped sample is named in the Actual strip, so no step carries the mark for it.
+    const markedLibSteps =
+      libStepMarked || deciding?.received === DROPPED_EMOJI
+        ? libSteps
+        : libSteps.map((step, index) => {
+            const last = libSteps.findLastIndex(
+              (row) =>
+                !(row.code === "ESC [ c" && !isDa1Feature(featureId)) &&
+                !/^ESC \[ \?[\d;]+ l$|^ESC _Ga=d,/.test(row.fullCode ?? row.code),
+            )
+            const at =
+              libQuestionIdx >= 0
+                ? libQuestionIdx
+                : libSteps.reduce(
+                    (found, row, i) => (row.underTest ? i : found),
+                    last >= 0 ? last : libSteps.length - 1,
+                  )
+            return index === at
+              ? { ...step, result: status === "supported" ? ("pass" as const) : ("fail" as const) }
+              : step
+          })
+    // E9 (@cpo/term, repairs-1225-3): the ID question the library did answer is proof it was listening, so that
+    // step says it answered and carries a ✓. Left unmarked it read as a second failure on a card whose one fault is
+    // the question above it (the Kitty keyboard flags). A run that stored no ID reply keeps its step untouched.
+    const libDa1Reply = [
+      ...(typeof parserState === "string" ? splitRawCommands(parserState, true).map((part) => part.raw) : []),
+      ...(exchange?.assertions ?? []).map((assertion) => (assertion.observed ?? "").trim()),
+    ].find((raw) => isDa1Reply(raw))
+    const withListening = markedLibSteps.map((step) =>
+      libDa1Reply !== undefined && step.code === "ESC [ c" && step.result === undefined && !isDa1Feature(featureId)
+        ? {
+            ...step,
+            result: "pass" as const,
+            note: `It answered ${trimCode(formatControlBytes(libDa1Reply)).code}, so it was listening`,
+          }
+        : step,
+    )
     return {
       measured: true,
       unknownCommand,
-      steps: markWhereSeen(markedLibSteps, featureId),
+      steps: markWhereSeen(withListening, featureId),
       ...(fedSteps && fedSteps.droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
       expected,
       received,
@@ -5156,7 +5391,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
         if (!keepResets && cmd.raw === "\x1b[2K") continue
         const cupMatch = /^\x1b\[(\d+);(\d+)H$/.exec(cmd.raw)
         if (cupMatch) {
-          if (!keepCursorMoves) continue
+          if (!keepCursorMoves && !CURSOR_PLACE_MATTERS.has(featureId)) continue
           if (saveRestore && orderedSteps.length === 0 && !pendingSaveCup) {
             pendingSaveCup = `${cupMatch[1]};${cupMatch[2]}`
             savedCupPos = pendingSaveCup
@@ -5905,8 +6140,7 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
   "extensions.osc112-reset-cursor": ["ESC ]12;rgb:cccc/cccc/cccc ESC \\", "Kitty"],
   "extensions.osc113-reset-pointer-fg": ["ESC ]13;rgb:0000/0000/0000 BEL", "xterm"],
   "extensions.osc114-reset-pointer-bg": ["ESC ]14;rgb:ffff/ffff/ffff BEL", "xterm"],
-  "editing.decrqcra": ["ESC P1!~0150 ESC \\", "WezTerm"],
-  "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities= ESC \\", "vterm"],
+  "extensions.osc1337-capabilities": ["ESC ]1337;Capabilities=T3LrMSc7UUw9Ts3BFGsSyHNoSxFP ESC \\", "iTerm2"],
   "extensions.osc1337-cellsize": ["ESC ]1337;ReportCellSize=20.0;10.0 ESC \\", "WezTerm"],
   "extensions.osc22-pointer": ["ESC ]22;pointer ESC \\", "Kitty"],
   "extensions.osc10-fg-color": ["ESC ]10;rgb:dddd/dddd/dddd ESC \\", "Kitty"],
@@ -5939,11 +6173,11 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
 const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: string]>> = {
   "cursor.shape": ["ESC P 1 $ r 6   q ESC \\"],
   "device.decrpm": ["ESC [ ?7;1 $ y"],
+  "editing.decrqcra": ["ESC P1!~", "then four digits, the checksum"],
   "extensions.clipboard-paste": ["ESC [ 200~", "then the pasted text and ESC [ 201~"],
   "extensions.kitty-graphics": ["ESC _Gi=31;OK ESC \\"],
   "extensions.kitty-graphics.display": ["ESC _Gi=1;OK ESC \\"],
   "extensions.kitty-graphics.transmit": ["ESC _Gi=1;OK ESC \\"],
-  "extensions.kitty-keyboard": ["ESC [ ?1 u"],
   "extensions.osc52-clipboard": ["ESC ]52;c;", "then our test text in base64"],
   "extensions.osc52-read": ["ESC ]52;c;", "then our test text in base64"],
   "extensions.osc7501-query": ["ESC ]7501;?", "then the states it knows"],
@@ -6074,6 +6308,874 @@ function showDecidingRead(model: CardModel, featureId: string, criterion = ""): 
   }
 }
 
+/**
+ * #45920 A1 (@cpo/term aff1f402): the reverse-wrap test has two failures and one sentence cannot be true for both.
+ * The probe asks twice: with mode 45 set the cursor must be at the last column of the row above, and with the mode
+ * reset it must stay at the start of its own row. A terminal whose backspace goes back either way passes the first
+ * read and fails the second, and there "The cursor isn’t at the end of the row above" is false: it is. So the stored
+ * held read names the shape, and with it both strips; a run too old to hold the control read keeps the one sentence
+ * such a run can support.
+ */
+export function reverseWrapNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "no") return model
+  const { expected, received } = model
+  if (!expected || !received || typeof observed !== "string") return model
+  let held: { row?: unknown; col?: unknown } | null | undefined
+  let library = false
+  try {
+    const parsed = JSON.parse(observed) as { measured?: unknown; held?: unknown }
+    if (Array.isArray(parsed?.measured)) {
+      const measured = parsed.measured as ReadonlyArray<{
+        step?: unknown
+        report?: { row?: unknown; col?: unknown } | null
+      }>
+      held = measured.find((step) => step.step === "held")?.report
+    } else if (parsed?.held && typeof parsed.held === "object") {
+      // F5 (@cpo/term, repairs-1225-3): a library stores the same reads as one state object, numbered from 0, so the
+      // held read in row 0 is row 1 and the sentence is the one the app cards already print.
+      held = parsed.held as { row?: unknown; col?: unknown }
+      library = true
+    } else {
+      return model
+    }
+  } catch {
+    return model
+  }
+  const firstRow = held?.row === 1 || held?.row === 0
+  if (!held || !firstRow || typeof held.col !== "number") return model
+  if (library) {
+    // A library sends no answer: its cursor was read from its own state, so the strips carry words and no bytes.
+    const back = `The cursor went back to row 1, column ${held.col + 1}, although reverse wrap is off`
+    const { code: _code, codeNote: _note, ...read } = received
+    return {
+      ...model,
+      steps: markLastStep(model.steps, /^BS/),
+      expected: { words: "With reverse wrap off, the cursor stays in row 2, column 1" },
+      received: { ...read, words: back },
+      verdict: { tone: "no", text: `${back}.` },
+      closing: `${back}.`,
+    }
+  }
+  const wanted = "With reverse wrap off, the cursor stays at the start of the row"
+  const went = "The cursor went back to the row above, although reverse wrap is off"
+  return {
+    ...model,
+    expected: { code: "ESC [ 2;1 R", words: wanted },
+    received: { ...received, code: `ESC [ 1;${held.col} R`, words: went },
+    verdict: { tone: "no", text: `${went}.` },
+    closing: `${went}.`,
+  }
+}
+
+/**
+ * E2 (@cpo/term, repairs-1225-3, 25 Dec): the `modes.left-right-margin` run draws the row three times — a control
+ * without margins, then the print under the margins it set — and the step the run judged is that guarded print. The
+ * mark stood on the mode step that opens the round, or on the control's own print, so a red card pointed at a command
+ * that worked. It stands on the text printed after "Set left and right margins", never on the control.
+ */
+export function marginPrintCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "modes.left-right-margin") return model
+  const steps = model.steps
+  const markedAt = steps.findIndex((step) => step.result !== undefined)
+  if (markedAt < 0) return model
+  const setAt = steps.findLastIndex((step) => /^ESC \[ \d+;\d+ s$/.test(step.code))
+  if (setAt < 0) return model
+  const printAt = steps.findIndex((step, index) => index > setAt && step.code !== "" && !step.code.startsWith("ESC"))
+  if (printAt < 0 || printAt === markedAt) return model
+  const result = steps[markedAt]!.result!
+  return {
+    ...model,
+    steps: steps.map((step, index) => {
+      if (index === markedAt) {
+        const { result: _result, ...row } = step
+        return row
+      }
+      if (index !== printAt) return step
+      const { setup: _setup, ...row } = step
+      return { ...row, underTest: true, result }
+    }),
+  }
+}
+
+/**
+ * D1 (@cpo/term, repairs-1225-2 part D, 25 Dec): `modes.altscreen-1048` asks the cursor's place three times and the run
+ * stores all three, so a red card that says the terminal doesn't answer is wrong — the terminal answered "15;20" and the
+ * cursor was never put back. The stored read is {before, displaced, after}; a run where the cursor came back is not a red
+ * card, so a red one is the cursor left where it was moved to. Nothing is said unless all four numbers are stored.
+ */
+export function cursorRestoreNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  events?: readonly { readonly kind?: string; readonly match?: readonly string[] }[],
+  subjectKind?: string,
+): CardModel {
+  if (featureId !== "modes.altscreen-1048" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  /** A stored cursor read, from the library's own state object or from a CSI 6 n reply's bytes. */
+  const place = (value: unknown): { row: number; col: number } | undefined => {
+    if (typeof value === "string") {
+      const reply = /\[(\d+);(\d+)R$/.exec(value)
+      return reply ? { row: Number(reply[1]), col: Number(reply[2]) } : undefined
+    }
+    const at = value as { row?: unknown; col?: unknown } | undefined
+    return typeof at?.row === "number" && typeof at?.col === "number" ? { row: at.row, col: at.col } : undefined
+  }
+  let saved: { row: number; col: number } | undefined
+  let stayed: { row: number; col: number } | undefined
+  /** The reply bytes that placed the cursor after the restore, when the run stored a reply rather than a state object. */
+  let stayedRaw: string | undefined
+  if (typeof observed === "string") {
+    try {
+      const parsed = JSON.parse(observed) as { before?: unknown; after?: unknown }
+      saved = place(parsed?.before)
+      stayed = place(parsed?.after)
+      // H1 (repairs-1225-4): a library's state counts rows and columns from 0, the commands on the card from 1.
+      if (subjectKind === "lib" && saved && stayed) {
+        saved = { row: saved.row + 1, col: saved.col + 1 }
+        stayed = { row: stayed.row + 1, col: stayed.col + 1 }
+      }
+    } catch {
+      saved = undefined
+    }
+  }
+  if (saved === undefined || stayed === undefined) {
+    // A terminal or multiplexer run stores the three answers instead of a state object: the first asks where the
+    // cursor started, the last asks after the restore.
+    const replies = (events ?? [])
+      .filter((event) => event.kind === "query" && event.match?.[0] !== undefined)
+      .map((event) => ({ placed: place(event.match?.[0]), raw: event.match![0]! }))
+      .filter((reply): reply is { placed: { row: number; col: number }; raw: string } => reply.placed !== undefined)
+    if (replies.length >= 2) {
+      saved = replies[0]!.placed
+      stayed = replies[replies.length - 1]!.placed
+      stayedRaw = replies[replies.length - 1]!.raw
+    }
+  }
+  if (saved === undefined || stayed === undefined || (saved.row === stayed.row && saved.col === stayed.col))
+    return model
+  const wanted = `The cursor is back at row ${String(saved.row)}, column ${String(saved.col)}`
+  const did = `The cursor stayed at row ${String(stayed.row)}, column ${String(stayed.col)}`
+  // The run answered the last question with the place it stayed at, so the Actual strip shows that reply's own bytes
+  // instead of "No answer" — the card was reading its own control-question fence over a stored answer.
+  // The sentence names the row and column itself, so rule 19's gray line would only say it twice.
+  const { silent: _silent, codeNote: _note, ...heard } = model.received
+  const answered = stayedRaw === undefined ? heard : { ...heard, code: formatControlBytes(stayedRaw) }
+  return {
+    ...model,
+    expected: { ...model.expected, words: wanted },
+    received: { ...answered, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 run answered every cursor question, so the card can say
+ * what it measured instead of "the emoji is three columns wide" — a number that reads as the glyph's own width. The run
+ * prints the base character alone and then the pair, each after its own move, so the two replies give both advances:
+ * the character alone two columns, the pair three, which is the selector taking a column of its own. Nothing is said
+ * unless the run holds both samples.
+ */
+export function variationSelectorNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  events:
+    | readonly { readonly kind?: string; readonly sequence?: string; readonly match?: readonly string[] }[]
+    | undefined,
+): CardModel {
+  if (featureId !== "text.wide.emoji-vs16" || model.verdict?.tone !== "no" || !model.received) return model
+  const samples = new Map<string, number>()
+  let lastWrite: string | undefined
+  for (const event of events ?? []) {
+    if (event.kind === "write") {
+      lastWrite = event.sequence
+      continue
+    }
+    if (event.kind !== "query" || lastWrite === undefined || event.match?.[0] === undefined) continue
+    const placed = /^\x1b\[\d+;(\d+)H([\s\S]*)$/.exec(lastWrite)
+    const replied = /\x1b\[\d+;(\d+)R$/.exec(event.match[0])
+    if (!placed || !replied || placed[2] === undefined || placed[2] === "") continue
+    samples.set(placed[2], Number(replied[1]) - Number(placed[1]))
+  }
+  // The selector on its own is one of the samples too, so a pair is a sample over a base the run also printed alone.
+  // This test's failure is the WIDE base taking a column for the selector, so the pair over the widest base is the one
+  // the card says.
+  const pair = [...samples.keys()]
+    .filter((sample) => sample.length > 1 && sample.endsWith("\ufe0f") && samples.has(sample.slice(0, -1)))
+    .sort(
+      (left, right) =>
+        (samples.get(right.slice(0, -1)) ?? 0) - (samples.get(left.slice(0, -1)) ?? 0) || left.length - right.length,
+    )[0]
+  const alone = pair?.slice(0, -1)
+  const wide = alone === undefined ? undefined : samples.get(alone)
+  const both = pair === undefined ? undefined : samples.get(pair)
+  if (wide === undefined || both === undefined || wide < 1 || both <= wide) return model
+  // H3 (repairs-1225-4): the emoji itself came out two wide; what failed is the selector after a wide character.
+  const did = `The emoji selector after ${alone} takes a column of its own`
+  return {
+    ...model,
+    ...(model.expected
+      ? { expected: { ...model.expected, words: `The emoji selector adds no column after ${alone}` } }
+      : {}),
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D6 (@cpo/term, repairs-1225-2 part D, 25 Dec): where the multiplexer never sent the query on, "the multiplexer doesn't
+ * answer" is the wrong sentence — it did not pass the command on at all. The run proves which of the two it is with its
+ * own control: the outer terminal's log shows the query absent while the title change sent after it arrived. Only that
+ * pairing earns the sentence; anything else keeps the words it has.
+ */
+const MUX_NOT_FORWARDED = /The OSC \d+ \S+ query did not reach it, but the title change sent after it did\./
+
+/**
+ * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
+ * "Individual cell contents were not recorded in this run's trace" — true about the trace, useless about the test, and
+ * the same words for every picture test. The run's own assertion says what the picture had to show, so a failed one
+ * says what it showed instead, in that row's own words. A run whose assertion is not one of these keeps its sentence.
+ */
+const SCREEN_PLACEHOLDER = /^Individual cell contents were not recorded in this run's trace\.?$/
+const SCREEN_PICTURE_FAILURES: readonly (readonly [RegExp, string])[] = [
+  // OSC 110/111/112 and their relatives: the reset is judged by the after-picture matching the before-picture.
+  [/^The picture after OSC \d+ matches the one from before the colour was provably set$/, "The color stayed changed"],
+  // OSC 555: a flash is judged by more than half the window changing and the baseline coming back in two seconds.
+  [
+    /^OSC \d+ changes more than half the window pixels and restores the baseline within two seconds$/,
+    "The screen didn’t flash",
+  ],
+]
+
+const SCREEN_GENERIC_FAILURE = /^Screen did not match expected output\.?$/
+
+export function picturePlaceholderNamesItsFailure(model: CardModel, exchange: BuildCardInput["exchange"]): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  if (!SCREEN_PLACEHOLDER.test(model.received.words) && !SCREEN_GENERIC_FAILURE.test(model.received.words)) return model
+  const expected = exchange?.assertions?.find((assertion) => assertion.expected)?.expected ?? ""
+  const row = SCREEN_PICTURE_FAILURES.find(([pattern]) => pattern.test(expected))
+  if (!row) return model
+  const did = row[1]
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card says the width goes "from 80 to 132 columns and
+ * back", but some runs stored a window that was never 80 wide — 61 columns inside a multiplexer, 88 or 133 in an editor —
+ * and the width stayed there. The card names the width those runs stored and says it stayed there. A run that stored 80
+ * among its own size reads (a real 80/132 switch), or stored no width at all, keeps today's words.
+ */
+export function columnSwitchNamesItsWidth(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "modes.deccolm" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  const widths = [
+    ...new Set(
+      model.steps
+        .map((step) => /→ grid \d+×(\d+)$/.exec(step.words)?.[1])
+        .filter((width): width is string => width !== undefined),
+    ),
+  ]
+  if (widths.length !== 1) return model
+  const [width] = widths
+  if (width === undefined || width === "80" || width === "132") return model
+  const wanted = `The width goes from ${width} to 132 columns and back`
+  const did = `The width stayed at ${width} columns`
+  return {
+    ...model,
+    expected: { ...model.expected, words: wanted },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * D9 (@cpo/term, repairs-1225-2 part D, 25 Dec): the OSC 66 card answered with `ESC [ 1;5 R` as its target, but its own
+ * Expected sentence names one double-size space and the steps show one answered read after the first print — two spaces,
+ * four columns, is arithmetic a reader cannot do from the card. The strip names the read that answered instead (one
+ * double-size space after 1;1 is 1;3), and the failing mark stands on that read rather than on the ask whose reply the
+ * card already keeps for the strip. A card with no answered read after the print keeps the words it has.
+ */
+export function osc66NamesItsAnsweredRead(
+  model: CardModel,
+  featureId: string | undefined,
+  criterion: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc66-text-sizing" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received) return model
+  const advance = /row;col\+(\d+)/.exec(relativeCursorExpectation(criterion ?? "")?.code ?? "")?.[1]
+  if (advance === undefined) return model
+  const steps = model.steps
+  const from = steps.findLastIndex((step) => /^Move to \d+;\d+$/.test(step.words))
+  const at = /(\d+);(\d+)/.exec(steps[from]?.words ?? "")
+  if (!at) return model
+  const printed = steps.findIndex((step) => step.words.startsWith("Print "))
+  const judged = steps.findLastIndex((step) => step.result !== undefined)
+  const read = steps.findIndex(
+    (step, i) => i > from && i > printed && i !== judged && /^Ask .* → “At \d+;\d+”$/.test(step.words),
+  )
+  if (printed < 0 || read < 0) return model
+  const code = `ESC [ ${at[1]};${Number(at[2]) + Number(advance)} R`
+  return {
+    ...model,
+    expected: { ...model.expected, code },
+    steps: steps.map((step, i) => {
+      if (i === read) return { ...step, result: "fail" as const }
+      if (i !== judged || step.result === undefined) return step
+      const { result: _result, ...plain } = step
+      return plain
+    }),
+  }
+}
+
+/**
+ * D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux's OSC7577_TOKEN card said "The token isn't valid" for a run that
+ * stored the token present, 22 characters, equal to the outer sentinel it was planted with — so the multiplexer passed
+ * the outer one on instead of minting its own. The card then says exactly that, in the subject's own name and with no
+ * outer terminal's. A run whose stored token differs, or that stores no comparison, keeps the words it has.
+ */
+const MUX_TOKEN_IS_THE_OUTER_ONE = /equal to (?:the )?planted outer sentinel/
+
+export function muxTokenPassedOnNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  shortSubjectName: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc7577-token" || model.verdict?.tone !== "no" || !model.received) return model
+  if (typeof observed !== "string" || !MUX_TOKEN_IS_THE_OUTER_ONE.test(observed)) return model
+  const who = shortSubjectName ?? "The multiplexer"
+  const did = `${who} passes on a token instead of making its own`
+  return {
+    ...model,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * F3 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` sent the image and got nothing back — the stored observation is
+ * "DA1 answered at +0ms; no reply through the 250 ms window", and the query's capture is empty. The card said "answers
+ * with an error", which is a reply the run never saw. A run that stored a reply keeps its own sentence.
+ */
+const NO_REPLY_IN_WINDOW = /no reply through the \d+ ms window/i
+
+export function imageQueryNamesNoReply(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId === undefined || !/^extensions\.kitty-graphics(?:\..+)?$/.test(featureId)) return model
+  if (model.verdict?.tone !== "no" || !model.received || observed === undefined) return model
+  if (!NO_REPLY_IN_WINDOW.test(observed)) return model
+  const who = subjectKind === "lib" ? "The library" : subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const said = `${who} doesn’t answer`
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** Which flag each Kitty-keyboard report test turns on, so the card can ask whether the run's own flags carry it. */
+const KITTY_REPORT_FLAG: Readonly<Record<string, number>> = {
+  "extensions.kitty-keyboard.report-all-keys": 8,
+  "extensions.kitty-keyboard.report-events": 2,
+  "extensions.kitty-keyboard.report-text": 16,
+}
+
+/**
+ * F4 (@cpo/term, repairs-1225-3): on app-wezterm `d841b1c5` / `bc904930` and warp `0fdf985c` the flag the test turned
+ * on IS on — the run stored `flags` 9, 25 and 3 — and what failed is the delivery of the key. The cards said "the
+ * terminal answers that flag 8 is off", negating a flag their own run proved, so the Actual names what arrived
+ * instead. A run whose stored flags lack the bit keeps the flag sentence, which is then the true fault.
+ */
+export function kittyKeyReportNamesItsDelivery(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  const flag = featureId === undefined ? undefined : KITTY_REPORT_FLAG[featureId]
+  if (flag === undefined || model.verdict?.tone !== "no" || !model.received || observed === undefined) return model
+  let seen: { flags?: unknown; key?: unknown; report?: unknown; control?: unknown }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  const flags = typeof seen.flags === "number" ? seen.flags : undefined
+  if (flags === undefined || (flags & flag) === 0) return model
+  const key = typeof seen.key === "string" ? seen.key : ""
+  const report = typeof seen.report === "string" ? seen.report : ""
+  const control = typeof seen.control === "string" ? seen.control : ""
+  const said =
+    featureId === "extensions.kitty-keyboard.report-all-keys"
+      ? `${key} arrives as plain ${control}`
+      : featureId === "extensions.kitty-keyboard.report-text"
+        ? `${key} arrives without its text`
+        : `The key press arrives, its release doesn’t`
+  const ownCode =
+    featureId === "extensions.kitty-keyboard.report-all-keys" && [...key].length === 1
+      ? `ESC [ ${key.codePointAt(0)} u`
+      : undefined
+  const expected =
+    ownCode === undefined
+      ? model.expected
+      : model.expected === undefined
+        ? undefined
+        : { ...model.expected, code: ownCode, words: `${key} arrives as its own code` }
+  const expectedWords = ownCode === undefined ? undefined : { words: `${key} arrives as its own code` }
+  return {
+    ...model,
+    ...(expected !== undefined ? { expected } : {}),
+    ...(expectedWords !== undefined && model.expected === undefined ? { expected: expectedWords } : {}),
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+export function muxForwardingNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  evidence: readonly string[] | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
+  if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
+  const did = "The multiplexer doesn’t pass this on"
+  // F12 (@cpo/term, repairs-1225-3): for a query the multiplexer could only ever forward, the Expected names the
+  // forwarding this run measured, not the answer the outer terminal would have given.
+  const expects =
+    featureId !== undefined && MUX_QUERY_FORWARDED.has(featureId) && model.expected !== undefined
+      ? { expected: { ...model.expected, words: "The multiplexer passes this on" } }
+      : {}
+  return {
+    ...model,
+    ...expects,
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
+  "extensions.osc701-locale",
+  "extensions.osc702-version",
+  "extensions.osc776-cell-size",
+  "extensions.osc7770-font-size",
+])
+
+/**
+ * F10 (@cpo/term, repairs-1225-3): the sixel-da1 card on a library said "The library doesn't answer" over a run that
+ * stored its DA1 reply (`ESC [ ?6 c` on alacritty, `ESC [ ?62;22 c` on headless-ghostty and the rest). The library did
+ * answer; the answer simply lists no Sixel (4). The strip carries the stored reply and the sentence says what the ID
+ * lacks. A library that reported the sequence unhandled (vt100-rust) stores no reply and keeps its own sentence.
+ */
+const DA1_REPLY_IN_OBSERVED = /\x1b\[\?[0-9;]*c/
+
+export function sixelIdNamesItsReply(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.sixel-da1" || subjectKind !== "lib") return model
+  if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
+  const reply = DA1_REPLY_IN_OBSERVED.exec(observed)?.[0]
+  const code = reply === undefined ? undefined : formatControlBytes(reply)
+  if (code === undefined) return model
+  const said = "The library’s ID doesn’t list Sixel (4)"
+  return {
+    ...model,
+    expected: { ...model.expected, words: "The library’s ID lists Sixel (4)" },
+    received: { ...model.received, code, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F10 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` answered the mode-1005 question `?1005;4$y` — Ps 4, permanently
+ * reset — and the card said the library didn't know a mode it had just answered for. The strip carries the reply and
+ * the sentence says the mode is always off. Any other stored answer keeps the card's own sentence.
+ */
+const MODE_ALWAYS_OFF_ANSWER = /permanently reset \(Ps 4\)/i
+
+export function alwaysOffModeNamesItsAnswer(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.utf8-mouse-1005" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string" || !MODE_ALWAYS_OFF_ANSWER.test(observed)) return model
+  const said = "UTF-8 mouse mode (mode 1005) is always off"
+  return {
+    ...model,
+    // H4 (repairs-1225-4): the library does know the mode; what it can't do is turn it on.
+    steps: markLastStep(model.steps, /^ESC \[ \?1005 \$ p$/),
+    expected: { words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" },
+    received: { ...model.received, code: "ESC [ ?1005;4 $ y", words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F15 (@cpo/term, repairs-1225-3): libvterm `42de3ebd` stores modify-other-keys level 2 with Ctrl+A sending `01` both
+ * with the setting off and with it on — the setting changes nothing — and the card said only that the key doesn't send
+ * its own code. The sentence names both halves. A run whose on and off readings differ keeps its sentence.
+ */
+export function modifyOtherKeysNamesItsPlainKey(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "input.modify-other-keys" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string") return model
+  let seen: { off?: { ctrlA?: { bytes?: unknown } }; on?: { ctrlA?: { bytes?: unknown } } }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  const off = seen?.off?.ctrlA?.bytes
+  const on = seen?.on?.ctrlA?.bytes
+  if (!Array.isArray(off) || !Array.isArray(on) || JSON.stringify(off) !== JSON.stringify(on)) return model
+  const said = "Ctrl+A doesn’t send its own code; the setting changes nothing"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F15 (@cpo/term, repairs-1225-3): vt100-rust `91fb28f6` answered text.tab with one cell read and no landing column,
+ * and the card printed that cell's style ("Cell “” has plain style") as the Actual. The run shows the tab never
+ * reached the stop the test set, and the sentence says that. A stored landing column keeps the card's own words.
+ */
+export function tabNamesItsMissedStop(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+  subjectKind: string | undefined,
+): CardModel {
+  if (featureId !== "text.tab" || subjectKind !== "lib" || model.verdict?.tone !== "no") return model
+  if (typeof observed !== "string") return model
+  let seen: { cell?: unknown; col?: unknown; after?: unknown; reached?: unknown }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  if (seen?.cell === undefined || seen.col !== undefined || seen.after !== undefined || seen.reached !== undefined) {
+    return model
+  }
+  const said = "The tab doesn’t reach the stop we set"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * F17 (@cpo/term, repairs-1225-3): the osc104 and osc110 reset cards on conhost were graded on a picture comparison —
+ * the run's stored region digests after the reset are the same two it took with the colour set — and the card said
+ * only that the original colour wasn't back. The sentence names what the run compared. Two different digests keep the
+ * card's own words.
+ */
+export function resetColorNamesItsSamePicture(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc104-reset-palette" && featureId !== "extensions.osc110-reset-fg") return model
+  if (model.verdict?.tone !== "no" || typeof observed !== "string") return model
+  // An app card's cell carries the reason rather than the assertion: the run's own words are just as specific.
+  const reasonSaid =
+    /the picture after it is exactly the one with the colou?r set/i.test(observed) ||
+    /Those cells did not change\./i.test(observed)
+  let seen: { control?: { response?: unknown } }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    if (!reasonSaid) return model
+    seen = {}
+  }
+  const response = typeof seen?.control?.response === "string" ? seen.control.response : undefined
+  if (response === undefined && !reasonSaid) return model
+  let read: { stability?: { regionDigest?: unknown } } = {}
+  if (response !== undefined) {
+    try {
+      read = JSON.parse(response) as typeof read
+    } catch {
+      return model
+    }
+  }
+  const digests = read?.stability?.regionDigest
+  if (response !== undefined && (!Array.isArray(digests) || digests.length !== 2 || digests[0] !== digests[1])) {
+    return model
+  }
+  const said = "The picture is the same as with the color set"
+  return {
+    ...model,
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    // The card family repeats its Actual under "Technical details"; the stored "individual cell contents were not
+    // recorded" line is the wrong one here, because the run did record the picture it compared.
+    closing: `${said}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term, D12, 25 Dec): `extensions.osc99-kitty-notify`'s red cards on six terminals said "doesn't answer
+ * with its notification support", negating the test's own question — while the run sent a notification and measured
+ * that none reached the desktop ("No notification with that text reached the desktop within 1000 ms"). The card says
+ * what the run measured, in the words the other notification rows already carry. A run whose stored reason holds no
+ * such line keeps the sentence it has.
+ */
+const NOTIFICATION_NEVER_REACHED = /No notification with that text reached the desktop/
+
+export function notificationNamesItsDelivery(
+  model: CardModel,
+  assertionType: string | undefined,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (assertionType !== "notification" || model.verdict?.tone !== "no" || !model.received) return model
+  if (!(evidence ?? []).some((line) => NOTIFICATION_NEVER_REACHED.test(line))) return model
+  const did = "No notification arrives"
+  return {
+    ...model,
+    // The Kitty test asks what is supported first; the notification that never arrived is the one it sends after that.
+    steps: markLastStep(model.steps, /^ESC \]99;;/),
+    expected: { words: "A notification arrives" },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term 7712dfbb): `editing.decsace` can fail at either of two steps of its own sequence, and its stored
+ * red columns say which. vterm 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle
+ * extent", so both extent patterns hold the rectangle and the card's "The style also changes outside the chosen area"
+ * — the rectangle mode's words — is not what happened. A run whose patterns differ, or hold neither shape, keeps the
+ * sentence it has.
+ */
+export function decsaceNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "editing.decsace" || model.verdict?.tone !== "no") return model
+  if (!model.expected || !model.received || typeof observed !== "string") return model
+  let parsed: { rect?: unknown; stream?: unknown; unhandled?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
+  if (parsed.unhandled) {
+    const unknown = "The library doesn’t know this command"
+    return {
+      ...model,
+      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
+      verdict: { tone: "no", text: `${unknown}.` },
+      closing: `${unknown}.`,
+    }
+  }
+  if (parsed.rect !== parsed.stream) return model
+  const words =
+    parsed.rect === DECSACE_RECTANGLE_PATTERN
+      ? "The style stayed inside the rectangle, although stream mode asked for the whole line"
+      : parsed.rect === DECSACE_STREAM_PATTERN
+        ? "The style reached the whole line, although rectangle mode asked for the chosen area"
+        : undefined
+  if (!words) return model
+  return {
+    ...model,
+    expected: {
+      ...(model.expected as NonNullable<CardModel["expected"]>),
+      words:
+        parsed.rect === DECSACE_RECTANGLE_PATTERN
+          ? "The style changes along the whole line"
+          : "The style changes only in the chosen area",
+    },
+    received: { ...(model.received as NonNullable<CardModel["received"]>), words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term c0e242df, item 4): `modes.alt-scroll-1007`'s one sentence, "Mode 1007 doesn't change what the
+ * wheel sends", claims a wheel comparison. Eleven of its thirteen stored red columns never turned a wheel: seven
+ * store the mode as unhandled and four store DECRPM's "not recognized" (Ps 0). There the measured outcome is that the
+ * terminal doesn't know mode 1007, so the card says that instead of naming a comparison that never ran. A run that
+ * did turn the wheel keeps its words, and when both turns carry the same bytes the sentence says that too.
+ */
+export function altScrollNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let shape: "unknown" | "same" | undefined
+  if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(observed)) {
+    // The stored reply is the bytes themselves, escape and all, not JSON.
+    shape = "unknown"
+  } else {
+    try {
+      const parsed = JSON.parse(observed) as
+        | string
+        | { unhandled?: { target?: { kind?: unknown; code?: unknown } } | null; set?: unknown; reset?: unknown }
+      if (typeof parsed === "string") {
+        if (ALT_SCROLL_DECRPM_NOT_RECOGNIZED.test(parsed)) shape = "unknown"
+      } else if (parsed?.unhandled?.target?.code === "?1007h") {
+        shape = "unknown"
+      } else if (typeof parsed?.set === "string" && parsed.set !== "" && parsed.set === parsed.reset) {
+        shape = "same"
+      }
+    } catch {
+      return model
+    }
+  }
+  if (!shape) return model
+  const words =
+    shape === "unknown" ? "The library doesn’t know mode 1007" : "The wheel sends the same with the mode on and off"
+  return {
+    ...model,
+    expected: {
+      ...expected,
+      words: shape === "unknown" ? "The library knows mode 1007" : "The wheel sends what the mode says",
+    },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term c0e242df item 4): `extensions.osc1-icon`'s sentence, "The icon name doesn't change on its own",
+ * describes a read of the icon name. Two of its five stored page reds (vt100 0.17.0 `e4e1897c`, vt220 0.17.0
+ * `7a00e059`) never read one: they store the OSC 1 sequence as `unhandled`. There the measured outcome is that the
+ * library doesn't know the command, so the card says that. The three reds that did read the icon and found it
+ * unchanged (alacritty `62324a80`, ghostty `3388db35`, kitty `94e94517`) keep today's sentence, which is true.
+ */
+export function osc1IconNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc1-icon" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { unhandled?: unknown; iconBefore?: unknown; iconAfter?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    // An app card's cell carries the run's reason rather than the assertion: "Seen title …, icon null", or the
+    // trace's own read-back sentence: "icon name, not set".
+    if (!/icon null|icon name, not set/i.test(observed)) return model
+    parsed = { iconBefore: null, iconAfter: null }
+  }
+  // F18 (@cpo/term, repairs-1225-3): app-alacritty `62324a80` reads `iconBefore` and `iconAfter` both null — the Mac
+  // app sets no icon name at all, so the card must not say the name "doesn't change", which implies one was set.
+  if (!parsed?.unhandled) {
+    const empty = (value: unknown) => value === null || value === undefined || value === ""
+    if (!empty(parsed?.iconBefore) || !empty(parsed?.iconAfter)) return model
+    const none = "No icon name is set"
+    return {
+      ...model,
+      received: { ...received, words: none },
+      verdict: { tone: "no", text: `${none}.` },
+      closing: `${none}.`,
+    }
+  }
+  const unknown = "The library doesn’t know this command"
+  return {
+    ...model,
+    expected: { ...expected, words: "The library knows this command" },
+    received: { ...received, words: unknown },
+    verdict: { tone: "no", text: `${unknown}.` },
+    closing: `${unknown}.`,
+  }
+}
+
+/**
+ * #45920 (@cpo/term e2011ee3 item 2): `extensions.osc0-icon-title`'s sentence, "The window title isn't the test
+ * text", is false in two of its four stored page reds. alacritty `cf0ed306` and wezterm `d841b1c5` store
+ * `titleAfter` equal to the test text `payloadB` — the title did become the test text — with no icon read at all, so
+ * the failure is the icon, not the title. The two that store `observedTitle: ""` (vt100, vt220) keep the sentence,
+ * which is true for them.
+ */
+export function osc0IconTitleNamesItsFailure(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc0-icon-title" || model.verdict?.tone !== "no") return model
+  const expected = model.expected
+  const received = model.received
+  if (!expected || !received || typeof observed !== "string") return model
+  let parsed: { titleAfter?: unknown; payloadB?: unknown; iconAfter?: unknown }
+  try {
+    parsed = JSON.parse(observed) as typeof parsed
+  } catch {
+    return model
+  }
+  const text = parsed?.payloadB
+  if (typeof text !== "string" || text === "" || parsed.titleAfter !== text) return model
+  // @cpo/term 14:43Z: the test reads the icon name before and after, so an empty after is a read, not a missing one.
+  const empty = (value: unknown) => value === null || value === undefined || value === ""
+  if (!empty(parsed.iconAfter)) return model
+  const words = empty(parsed.iconBefore)
+    ? "The window title changes, but the icon name stays empty"
+    : "The window title changes, but the icon name is cleared"
+  return {
+    ...model,
+    expected: { ...expected, words: "The window title and the icon name both become the test text" },
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
+const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
+
+/**
+ * The two extent patterns `editing.decsace`'s own 2x8 fixture produces (`packages/probe-defs/src/editing.ts`). Copied
+ * rather than imported because the theme does not reach into probe-defs; a fixture change leaves both unmatched, which
+ * keeps today's sentence instead of naming the wrong one.
+ */
+const DECSACE_RECTANGLE_PATTERN = ".##.....|.##....."
+const DECSACE_STREAM_PATTERN = ".#######|###....."
+
 /** The cursor's place after the sample and any plain letters behind it, counted from the last move before the judged step. */
 function placeAfter(steps: readonly CardStepRow[], width: number): string | undefined {
   const judged = steps.findLastIndex((step) => step.result !== undefined)
@@ -6092,7 +7194,8 @@ function placeAfter(steps: readonly CardStepRow[], width: number): string | unde
  * list of what they support before the second semicolon, so an app that reads only Kitty's form misses that answer. Only
  * a Supported card whose stored reply is that form earns the sentence; Kitty's answer and a silent app keep the plain line. */
 const OSC99_OTHER_FORM = /^\x1b\]99;i=[0-9a-f-]{1,64}:p=\?:/
-const OSC99_OTHER_FORM_SENTENCE =
+/** #48209 (@cpo/term 109b574b): the sentence the card draws itself, under the result word, not in Technical details. */
+export const OSC99_OTHER_FORM_SENTENCE =
   "It lists what it supports before the second semicolon. Kitty’s form has that list after it, so an app that reads only Kitty’s form misses the answer."
 
 function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
@@ -6101,6 +7204,1660 @@ function saidOsc99OtherForm(card: CardModel, input: BuildCardInput): CardModel {
     (query) => query.match?.[0] !== undefined && OSC99_OTHER_FORM.test(query.match[0]),
   )
   return replied ? { ...card, closing: `${card.closing.replace(/\.+$/, "")}. ${OSC99_OTHER_FORM_SENTENCE}` } : card
+}
+
+/**
+ * E5 (@cpo/term, repairs-1225-3, 25 Dec): a reverse-wrap card whose run stored no width printed Kitty's reply,
+ * "ESC [ 1;61 R", as the Expected and called it an example. The probe writes "A".repeat(cols) + "B" to park the cursor
+ * on row 2, so the run's own write names its width, and the Expected is that run's last column, with no example note.
+ */
+export function reverseWrapNamesItsWidth(
+  model: CardModel,
+  featureId: string | undefined,
+  exchange: ExchangeInput | undefined,
+): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || !model.expected) return model
+  const example = model.expected.code === "ESC [ 1;61 R" || model.expected.codeNote?.startsWith("For example") === true
+  if (!example) return model
+  const wrote = (exchange?.events ?? [])
+    .map((event) => (event.kind === "write" && typeof event.sequence === "string" ? event.sequence : ""))
+    .filter((sequence) => /^[\x20-\x7e]+$/.test(sequence))
+    .map((sequence) => sequence.length - 1)
+  const cols = Math.max(0, ...wrote)
+  if (cols < 2) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  return { ...model, expected: { ...plain, code: "ESC [ 1;" + cols + " R" } }
+}
+
+/**
+ * E6 (@cpo/term, repairs-1225-3, 25 Dec): a mode question answered "permanently reset" (Ps 4) or "unknown mode"
+ * (Ps 0) says the terminal cannot turn that mode on, and the card still printed the passing reply beside an Expected
+ * that claimed the mode "is on" — for the pixel mouse, a sentence about pixels this run never measured. Any answer
+ * from 1 to 4 proves the mode can be turned on, so the Expected says that and carries no code line.
+ */
+const MODE_QUESTION_NEEDED: readonly string[] = [
+  "extensions.osc5522-clipboard",
+  "input.pixel-mouse",
+  "input.urxvt-mouse",
+  "input.x10-mouse",
+  "modes.color-scheme-reporting",
+  "modes.deccolm",
+  "modes.decsclm",
+  "modes.utf8-mouse-1005",
+]
+
+export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId === undefined || !MODE_QUESTION_NEEDED.includes(featureId)) return model
+  if (model.verdict?.tone !== "no" || model.received?.modeValue === undefined || !model.expected) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  // No one reply passes: 1 (on), 2 (known, off now) and 3 (always on) all prove the mode can be turned on, so the
+  // column says what was compared instead of printing one of them (rule 20).
+  const expected = { ...plain, words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" }
+  // F10 (@cpo/term, repairs-1225-3): Ps 4 is "permanently reset" — xterm-js `0cf2ede2` answered `?1005;4$y`, the mode
+  // cannot be turned on at all, and the card said the library "doesn't know" a mode it had just answered for. The strip
+  // carries the reply and the sentence says the mode is always off.
+  if (String(model.received.modeValue) === "4") {
+    const named = MODE_QUESTION_ALWAYS_OFF[featureId]
+    if (named !== undefined) {
+      const said = `${named.name} is always off`
+      const { codeNote: _note, ...answer } = model.received
+      return {
+        ...model,
+        expected,
+        received: { ...answer, code: `ESC [ ?${named.mode};4 $ y`, words: said },
+        verdict: { tone: "no", text: `${said}.` },
+        closing: `${said}.`,
+      }
+    }
+  }
+  return { ...model, expected }
+}
+
+const MODE_QUESTION_ALWAYS_OFF: Readonly<Record<string, { name: string; mode: number }>> = {
+  "input.pixel-mouse": { name: "Pixel mouse mode (mode 1016)", mode: 1016 },
+  "modes.utf8-mouse-1005": { name: "UTF-8 mouse mode (mode 1005)", mode: 1005 },
+}
+
+/**
+ * E4 (@cpo/term, repairs-1225-3, 25 Dec): the kitty-graphics transmit run asks whether the terminal takes images
+ * (i=31, a=q), and the card printed the reply to an image it never sent (i=1;OK) as the Expected. The step and its
+ * mark stand where the run asked; the Expected names the reply to that question, i=31;OK.
+ */
+export function imageQueryExpectedHasNoReplyCode(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "extensions.kitty-graphics.transmit" || !model.expected) return model
+  const asked = model.steps.some((step) => {
+    const sent = step.fullCode ?? step.code
+    return sent.includes("i=31") && sent.includes("a=q")
+  })
+  const reply = model.expected.fullCode ?? model.expected.code ?? ""
+  if (!asked || !reply.includes("i=1;OK")) return model
+  // The reply that answers this run's own question keeps the question's id: Kitty answers a=q for i=31 with i=31;OK.
+  const { code: _code, fullCode: _fullCode, ...plain } = model.expected
+  return { ...model, expected: { ...plain, code: reply.replace("i=1;OK", "i=31;OK") } }
+}
+
+/**
+ * E7 (@cpo/term, repairs-1225-3, 25 Dec): the mouse cards printed Kitty's or Ghostty's example coordinates, and a run
+ * whose click was never reported drew our own test key back as the Actual. The Expected is the click this run made in
+ * its own control read, in the format that test asks for, and a click the run saw no report for says exactly that.
+ */
+const CLICK_FORMAT: Readonly<Record<string, "sgr" | "urxvt" | "x10">> = {
+  "input.kitty-click-events": "sgr",
+  "input.urxvt-mouse": "urxvt",
+  "input.x10-mouse": "x10",
+}
+
+function clickExpectedCode(form: "sgr" | "urxvt" | "x10", x: number, y: number): string {
+  if (form === "sgr") return "ESC [<0;" + x + ";" + y + "M"
+  if (form === "urxvt") return "ESC [ 32;" + x + ";" + y + " M"
+  return formatControlBytes("\x1b[M" + String.fromCharCode(32, 32 + x, 32 + y)) || "ESC [ M"
+}
+
+export function mouseClickNamesItsOwnClick(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  const form = featureId === undefined ? undefined : CLICK_FORMAT[featureId]
+  if (!form || typeof observed !== "string" || !model.expected) return model
+  let record: { control?: unknown; report?: unknown; pointer?: { x?: unknown; y?: unknown } }
+  try {
+    record = JSON.parse(observed) as typeof record
+  } catch {
+    return model
+  }
+  const control = typeof record.control === "string" ? /<(\d+);(\d+);(\d+)M/.exec(record.control) : null
+  const x = Number(control?.[2] ?? record.pointer?.x)
+  const y = Number(control?.[3] ?? record.pointer?.y)
+  const example = model.expected.codeNote?.startsWith("For example") === true
+  const said = "report" in record && record.report === null
+  if (!example && !said) return model
+  if (example && (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 1 || y < 1)) return model
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
+  return {
+    ...model,
+    expected: example ? { ...plain, code: clickExpectedCode(form, x, y) } : model.expected,
+    ...(said
+      ? {
+          received: {
+            words: "The click isn’t reported",
+            codeMuted: "nothing" as const,
+            nothingArrived: true as const,
+            notReported: true as const,
+          },
+        }
+      : {}),
+  }
+}
+
+/** The E items of repairs-1225-3 that read the stored run rather than the card: applied last, in one place. */
+function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): CardModel {
+  return modeQuestionSaysWhatItNeeded(
+    mouseClickNamesItsOwnClick(
+      imageQueryExpectedHasNoReplyCode(
+        reverseWrapNamesItsWidth(model, input.featureId, input.exchange),
+        input.featureId,
+      ),
+      input.featureId,
+      input.exchange?.assertions?.[0]?.observed,
+    ),
+    input.featureId,
+  )
+}
+
+/**
+ * Sentences that are true for some runs of a test only. The test's own words in card-sentences.ts hold for every other
+ * run, so a row here needs the run's own stored words, never just the test's name or the kind of subject.
+ */
+interface RunSentence {
+  readonly test: string
+  readonly kind?: string
+  readonly when: RegExp
+  readonly expected?: string
+  /** The reply Expected shows; null when no one reply is the right one, and then expectedNote says what was compared. */
+  readonly expectedCode?: string | null
+  readonly expectedNote?: string
+  readonly no?: string
+  /** The command the run judged, when the mark stood on another step; the last step that matches carries it. */
+  readonly step?: RegExp
+}
+
+export const RUN_SENTENCES: readonly RunSentence[] = [
+  {
+    test: "modes.altscreen-1047",
+    kind: "lib",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1047 h/,
+  },
+  {
+    test: "modes.alt-screen.enter",
+    kind: "lib",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1049 h/,
+  },
+  {
+    test: "unicode.east-asian-ambiguous",
+    kind: "lib",
+    when: /"width":0[,}]/,
+    no: "The ● takes no column: the X stands in its place",
+  },
+  {
+    test: "modes.origin",
+    kind: "lib",
+    when: /"after":\[\["X"/,
+    no: "The X is in row 1, but the area starts in row 3",
+  },
+  {
+    test: "input.urxvt-mouse",
+    kind: "lib",
+    when: /"report":"\\u001b\[0;\d+;\d+M"/,
+    no: "The click comes in urxvt’s format, but with the wrong button",
+  },
+  {
+    test: "extensions.osc7501-silent",
+    kind: "lib",
+    when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "A long report appears on the screen",
+  },
+  {
+    test: "extensions.osc7577-silent",
+    kind: "lib",
+    when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "A long report appears on the screen",
+  },
+  {
+    test: "device.decrpm",
+    kind: "lib",
+    when: /mode 7: DA1 answered[^;]*; no reply/,
+    expected: "{who} answers with the state of mode 7 or mode 2026",
+    expectedCode: null,
+    expectedNote: "Any of 1 to 4 passes",
+    no: "The library doesn’t answer",
+    step: /^ESC \[ \?7 \$ p$/,
+  },
+  // VS Code and Cursor: the set color goes, but the line turns white, not the text's color. Both pictures look alike.
+  {
+    test: "sgr.underline-color-reset",
+    when: /Those cells changed, but not to the expected result\./,
+    expected: "The line has the text’s color again",
+    no: "The line loses the set color, but doesn’t get the text’s color",
+  },
+  {
+    test: "erase.selective",
+    when: /are all empty, so the protected text was erased too|"after":\[\["","","","","",""\]\]/,
+    no: "The protected text is erased too",
+  },
+  {
+    test: "extensions.osc720-scroll-up",
+    when: /"hostHistory":\{"available":false/,
+    expected: "The library keeps a scroll history",
+    no: "The library keeps no scroll history",
+  },
+  {
+    test: "scrollback.viewport-hold-output",
+    when: /"hostHistory":\{"available":false/,
+    expected: "The library keeps a scroll history",
+    no: "The library keeps no scroll history",
+  },
+  {
+    test: "input.urxvt-mouse",
+    when: /"targetAfter":"\\u001b\[\?1015;0\$y"/,
+    expected: "The library knows mode 1015",
+    no: "The library doesn’t know mode 1015",
+  },
+  {
+    test: "input.pixel-mouse",
+    when: /"targetAfter":"\\u001b\[\?1016;0\$y"/,
+    expected: "The library knows mode 1016",
+    no: "The library doesn’t know mode 1016",
+  },
+  {
+    test: "modes.alt-screen.enter",
+    when: /failed: modes\.alt-screen\.enter \(primary-marker-restored/,
+    expected: "The original screen is back",
+    no: "The original screen isn’t back",
+  },
+  {
+    test: "device.decrpm",
+    when: /None of the 2 queries got a reply/,
+    expected: "{who} answers with the state of mode 7 or mode 2026",
+    expectedCode: null,
+    expectedNote: "Any of 1 to 4 passes",
+    step: /^ESC \[ \?7 \$ p$/,
+  },
+  {
+    test: "extensions.kitty-keyboard.report-events",
+    when: /"flags":3,"key":"ctrl\+i",.*"report":"\\u001b\[105;5u"/,
+    expected: "The key press and its release both arrive",
+    expectedCode: "ESC [ 105;5 u ESC [ 105;5:3 u",
+    expectedNote: "The press, then the release",
+  },
+  {
+    test: "extensions.kitty-keyboard.report-text",
+    when: /"flags":25,"key":"a",.*"report":"a"/,
+    expected: "a arrives together with its text",
+    expectedCode: "ESC [ 97;;97 u",
+  },
+  {
+    test: "editing.decrqcra",
+    when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
+    expected: "The checksum changes by one when one letter changes",
+    expectedCode: null,
+    expectedNote: "ABCDE first, then ABCDF",
+    no: "The checksum stays the same",
+    step: /\* y$/,
+  },
+  {
+    test: "extensions.osc5522-clipboard",
+    when: /"target":\{"kind":"osc","code":"5522"\}/,
+    expected: "The library handles OSC 5522",
+    no: "The library doesn’t handle OSC 5522",
+    step: /^ESC \]5522;type=write/,
+  },
+  {
+    test: "extensions.osc133-b",
+    kind: "lib",
+    when: /"before":(\[[^\]]*\]),"first":\1,/,
+    no: "The library doesn’t store the mark",
+  },
+  {
+    test: "extensions.osc133-p",
+    kind: "lib",
+    when: /"before":(\[[^\]]*\]),"first":\1,/,
+    no: "The library doesn’t store the mark",
+  },
+  {
+    test: "extensions.osc133-p",
+    when: /"target":\{"kind":"osc","code":"133"\}/,
+    expected: "The library handles OSC 133;P",
+    no: "The library doesn’t handle OSC 133;P",
+  },
+]
+
+/**
+ * H7 (repairs-1225-4): the X10 run first proves that a click arrives, turns that off, sends the tested ESC [ ?9 h and
+ * clicks again. The card listed the first half only, so the command under test was nowhere on it.
+ */
+export function x10MouseShowsItsCommand(
+  model: CardModel,
+  featureId: string,
+  events: readonly { readonly kind?: string; readonly sequence?: string; readonly match?: readonly string[] }[] = [],
+): CardModel {
+  if (featureId !== "input.x10-mouse" || model.verdict?.tone !== "no") return model
+  if (model.steps.some((step) => /\?9 h/.test(step.code))) return model
+  const off = events.findIndex((event) => event.kind === "write" && event.sequence === "\x1b[?1000l\x1b[?1006l")
+  const on = events.findIndex((event) => event.kind === "write" && event.sequence === "\x1b[?9h")
+  const proved = events.slice(0, off).some((event) => /^\x1b\[<\d+;\d+;\d+M$/.test(event.match?.[0] ?? ""))
+  const click = model.steps.findLastIndex((step) => step.result === "fail")
+  if (off < 0 || on < off || !proved || click < 0) return model
+  const added: Omit<CardStepRow, "num">[] = [
+    { code: "", words: "Mouse click, injected by the OS", note: "It was reported, so clicks arrive", result: "pass" },
+    { code: "ESC [ ?1000 l ESC [ ?1006 l", words: "Turn both off again" },
+    { code: "ESC [ ?9 h", words: "Turn on X10 mouse mode", underTest: true },
+  ]
+  const steps = [...model.steps.slice(0, click), ...added, ...model.steps.slice(click)]
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/** What a passed Kitty-keyboard test saw when the card shows the key that arrived, not the terminal's flags answer. */
+const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
+  "extensions.kitty-keyboard": "Ctrl+I arrives as its own code, not as a tab",
+  "extensions.kitty-keyboard.disambiguate": "Ctrl+I arrives as its own code, not as a tab",
+  "extensions.kitty-keyboard.report-events": "The key press and its release both arrive",
+  "extensions.kitty-keyboard.report-alternate": "The key arrives together with its shifted form",
+  "extensions.kitty-keyboard.report-all-keys": "a arrives as its own code",
+  "extensions.kitty-keyboard.report-text": "a arrives together with its text",
+}
+
+export function kittyKeyArrived(model: CardModel, featureId: string): CardModel {
+  const said = KITTY_KEY_ARRIVED[featureId]
+  if (!said || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
+  if (!/^ESC \[ \d[\d:;]* u/.test(model.received.code ?? "")) return model
+  return {
+    ...model,
+    expected: { ...model.expected, words: said },
+    received: { ...model.received, words: said },
+    verdict: { ...model.verdict, text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** The mode-state test passes on mode 7 or, when that stays silent, on mode 2026: a passed card names the one it got. */
+export function modeStateNamesItsMode(model: CardModel, featureId: string): CardModel {
+  if (featureId !== "device.decrpm" || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
+  if (!/^ESC \[ \?2026;[1-4] \$ y$/.test(model.received.code ?? "")) return model
+  const said = model.received.words.replace(/that mode 7 is on/, "with the state of mode 2026")
+  return {
+    ...model,
+    expected: { ...model.expected, words: said },
+    received: { ...model.received, words: said },
+    verdict: { ...model.verdict, text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
+/** Moves the failed mark to the last step whose code matches; without such a step the marks stay. */
+function markLastStep(steps: readonly CardStepRow[], command: RegExp): readonly CardStepRow[] {
+  const to = steps.findLastIndex((step) => step.note === undefined && command.test(step.code))
+  if (to < 0) return steps
+  return steps.map((step, index) => {
+    const { result, setup, ...row } = step
+    if (index === to) return { ...row, underTest: true, result: "fail" }
+    return result === "fail" ? { ...row, ...(setup ? { setup } : {}) } : step
+  })
+}
+
+/**
+ * Where a test's effect shows, when that isn't the command under test itself: "The middle q becomes a line" can only be
+ * seen once the q is printed (#45920). Expected and Actual stand under that step; the ✕ stays on the command.
+ * `path` lists the steps to pass, one after another, and its last match is the place. It starts after the judged step,
+ * or at the top with `fromTop`, for a test that sends its command once more after the check. The first path that matches
+ * whole counts; when none does, Expected and Actual stay under the judged step.
+ */
+interface EffectPath {
+  readonly fromTop?: true
+  readonly path: readonly RegExp[]
+}
+
+const PRINTED: readonly EffectPath[] = [{ path: [/^Print text/] }]
+const SECOND_LETTER: readonly EffectPath[] = [{ fromTop: true, path: [/^Print text Y$/] }]
+
+export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = {
+  "charsets.dec-line-drawing": PRINTED,
+  "charsets.dec-special": PRINTED,
+  "charsets.g0-g1-switching": [{ path: [/^Switch to G1 charset/, /^Print text/] }],
+  "cursor.cup-scroll-region": [{ path: [/^Move to 1;1$/] }],
+  "cursor.reverse-wrap": [{ path: [/backspaces?$/i] }],
+  "device.xtwinops-22": [{ path: [/^Restore window title/] }],
+  "extensions.kitty-graphics.animation": [
+    { fromTop: true, path: [/^Control the animation/, /^Control the animation/] },
+  ],
+  "extensions.kitty-graphics.unicode-placeholders": [
+    { fromTop: true, path: [/^Send and show/, /^Send the rest of the image/] },
+  ],
+  "extensions.kitty-graphics": [{ fromTop: true, path: [/^Ask whether the terminal takes images/] }],
+  "extensions.osc104-reset-palette": [
+    { fromTop: true, path: [/^Set palette color/, /^Reset the palette color/, /^Print text XX$/] },
+    { path: [/^Print text F$/] },
+  ],
+  "extensions.osc110-reset-fg": [
+    { fromTop: true, path: [/^Set text color/, /^Reset the text color/, /^Print text XX$/] },
+  ],
+  "extensions.osc30001-color-stack-push": [{ path: [/^Pop color stack/, /^Ask for the text color/] }],
+  "extensions.osc30101-color-stack-pop": [{ path: [/^Ask for the text color/] }],
+  "extensions.osc5-special-color": PRINTED,
+  "extensions.osc52-write": [{ path: [/^Read the clipboard/] }],
+  "extensions.truecolor": [...SECOND_LETTER, ...PRINTED],
+  "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],
+  "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
+  "input.x10-mouse": [{ path: [/^Mouse click/] }],
+  "modes.auto-wrap": [{ path: [/^Print text X/] }],
+  "modes.altscreen-1047": [{ fromTop: true, path: [/^Turn off alternate screen/, /^Turn on legacy alternate screen/] }],
+  "modes.deccolm": [
+    { path: [/^Ask for the size/] },
+    { fromTop: true, path: [/^Turn on 132-column mode/, /^Print text/] },
+    ...PRINTED,
+  ],
+  "modes.insert-replace": PRINTED,
+  "modes.origin": PRINTED,
+  "modes.xtpopcolors": PRINTED,
+  "modes.xtpopsgr": PRINTED,
+  "modes.xtpushcolors": PRINTED,
+  "modes.xtpushsgr": PRINTED,
+  "modes.xtrestore": PRINTED,
+  "modes.xtsave": PRINTED,
+  "scrollback.decstbm-reset": [{ path: [/^Move up \(reverse index\)|^Scroll up/] }],
+  "scrollback.viewport-hold-output": [{ path: [/^Print the line/] }],
+  "sgr.bg.256": SECOND_LETTER,
+  "sgr.bg.truecolor": SECOND_LETTER,
+  "sgr.faint": [{ path: [/^Ask for the current text style/] }],
+  "sgr.fg.256": SECOND_LETTER,
+  "sgr.fg.truecolor": SECOND_LETTER,
+  "sgr.hidden": PRINTED,
+  "sgr.selective-reset.bold": PRINTED,
+  "sgr.selective-reset.inverse": PRINTED,
+  "sgr.selective-reset.underline": PRINTED,
+  "sgr.underline.color": [{ fromTop: true, path: [/^Print text X$/] }],
+  "sgr.underline-color-indexed": SECOND_LETTER,
+  "sgr.underline-color-rgb": [{ fromTop: true, path: [/^Print text X$/] }],
+  "sgr.underline.curly": PRINTED,
+  "sgr.underline.dashed": PRINTED,
+  "sgr.underline.dotted": PRINTED,
+  "sgr.underline.double": PRINTED,
+  "text.hts": [{ path: [/^Tab$/] }],
+  "text.tab": [{ path: [/^Tab$/] }],
+  "text.tbc": [{ fromTop: true, path: [/^Clear all tab stops/, /^Clear all tab stops/, /^Tab$/] }],
+}
+
+/** The step the card judges: the ✕, else the command under test with its ✓, else the last command under test. */
+export function judgedStepIndex(steps: readonly CardStepRow[]): number {
+  const failed = steps.findIndex((step) => step.result === "fail")
+  if (failed >= 0) return failed
+  const passed = steps.findIndex((step) => step.underTest && step.result)
+  if (passed >= 0) return passed
+  const sent = steps.findLastIndex((step) => step.underTest)
+  // An answer can't prove a command sent after it: then the answered question carries the card.
+  const answered = steps.findIndex((step) => step.result === "pass" && /^Ask\b/.test(step.words))
+  if (answered >= 0 && (sent < 0 || sent > answered)) return answered
+  return sent >= 0 ? sent : steps.length - 1
+}
+
+/**
+ * The step Expected and Actual stand under: where the effect shows, else the judged step. `said` is what they say: a
+ * sentence about a letter ("Cell “X” has bold") can't stand above the step that prints it, right after the command.
+ */
+export function effectStepIndex(
+  featureId: string,
+  steps: readonly CardStepRow[],
+  judged: number,
+  byReply = false,
+  said = "",
+  reply = "",
+): number {
+  const shows = stepOfTheEffect(featureId, steps, judged, byReply)
+  const next = steps[shows + 1]
+  if (!steps[shows] || steps[shows].words.startsWith("Ask")) return shows
+  const read = questionThatSaysIt(steps, shows, said, reply)
+  if (read !== undefined) return read
+  if (!next) return shows
+  const printed = next.words === "Print text" ? next.code : /^Print “([^”]+)”/.exec(next.words)?.[1]
+  if (!printed) return shows
+  const named = said.includes(`“${printed}”`) || (/^[A-Z]$/.test(printed) && said.split(/[^A-Za-z]+/).includes(printed))
+  return named ? shows + 1 : shows
+}
+
+/**
+ * The first step that stays in sight: the judged one, or further up when the card names two cells ("Cell X: #00ff80;
+ * cell Y: #1161c9"). With the color of X folded away, that cell reads as if it had the wrong color.
+ */
+export function firstStepInSight(steps: readonly CardStepRow[], judged: number, said: string): number {
+  const first = /\bcell X: .*; cell Y: /i.test(said)
+    ? steps.findLastIndex((step, i) => i < judged && step.words === "Print text" && step.code === "X")
+    : -1
+  return first > 0 ? first - 1 : judged
+}
+
+/**
+ * What a question brought back can't stand above that question: "Mode 1004 is on after setting it", the color after the
+ * reset, a cursor report. The question is the step beside the effect; undefined when the card says nothing it read there.
+ */
+function questionThatSaysIt(
+  steps: readonly CardStepRow[],
+  at: number,
+  said: string,
+  reply: string,
+): number | undefined {
+  const asks = (i: number, words: string) => steps[i]?.words.startsWith(words) === true
+  const mode = /\bmode (\d+)\b/i.exec(said)?.[1]
+  if (mode !== undefined) {
+    const question = `Ask: do you know mode ${mode}?`
+    // Asked again after it was switched off, and the card names both answers.
+    if (asks(at + 1, question)) return said.includes("after resetting it") && asks(at + 3, question) ? at + 3 : at + 1
+    if (steps[at]!.words.startsWith("Turn off") && asks(at - 1, question)) return at - 1
+  }
+  // The answer after the reset; a library that answers nothing before a color is set answers nothing again.
+  if (/after the reset rgb:|restored “rgb:|The original color is back/.test(said) && asks(at + 1, "Ask for the")) {
+    return at + 1
+  }
+  if (/after the reset rgb:/.test(said) && asks(at + 1, "Ask for a palette color")) return at + 1
+  // "Stored 37%, then 73%, then no progress": below the command that ended it.
+  if (said.includes("then no progress")) {
+    const ended = steps.findIndex((step, i) => i > at && step.code?.startsWith("ESC ]9;4;0 ") === true)
+    if (ended >= 0) return ended
+  }
+  if (/^ESC \[ \d+;\d+ R$/.test(reply) && asks(at + 1, "Ask where the cursor is")) return at + 1
+  return undefined
+}
+
+function stepOfTheEffect(featureId: string, steps: readonly CardStepRow[], judged: number, byReply: boolean): number {
+  // A question that carries the verdict shows its answer itself.
+  if (steps[judged]?.result && steps[judged].words.startsWith("Ask")) return judged
+  // A passed card whose only proof is a reply shows it under the question that got it, never above.
+  const asked = byReply ? steps.findLastIndex((step) => step.result === "pass" && step.words.startsWith("Ask")) : -1
+  if (asked > judged) return asked
+  // The wrap tests end with a round while auto-wrap is off, as a comparison: the proof is the read of the round before.
+  if (byReply && (featureId === "text.wrap" || featureId === "modes.auto-wrap")) {
+    const on = steps.findIndex(
+      (step, i) => step.words === "Turn on auto-wrap" && steps[i + 1]?.words.startsWith("Print"),
+    )
+    if (on >= 0 && steps[on + 2]?.words.startsWith("Ask where the cursor is")) return on + 2
+  }
+  // A long scroll test prints under the tested speed until it sets the speed back.
+  if (featureId === "modes.decsscls" && judged >= 0) {
+    const back = steps.findIndex((step, i) => i > judged && step.words.startsWith("Set scroll speed"))
+    return back > judged ? back - 1 : judged
+  }
+  for (const { fromTop, path } of EFFECT_SHOWS_AT[featureId] ?? []) {
+    let at = fromTop ? -1 : judged
+    for (const step of path) {
+      const next = steps.findIndex((row, i) => i > at && step.test(printedStep(row)))
+      at = next
+      if (next < 0) break
+    }
+    // Never above a step that carries the ✓ or ✕: the comparison explains that mark.
+    if (at >= 0 && !(at < judged && steps[judged]?.result)) return at
+  }
+  // No step is marked as the one under test, so `judged` is only the last one, often a clean-up such as "Delete the
+  // image": the step with the ✓ shows the effect.
+  if (judged === steps.length - 1 && !steps[judged]?.underTest && !steps[judged]?.result) {
+    const proved = steps.findLastIndex((step) => step.result === "pass" && !step.words.startsWith("Check that"))
+    if (proved >= 0) return proved
+  }
+  return judged
+}
+
+/** The page writes "Print text" and puts the letter beside it, as the step's code. */
+function printedStep(step: CardStepRow): string {
+  return step.words === "Print text" && step.code ? `${step.words} ${step.code}` : step.words
+}
+
+/** All the page holds of a run for one card: its words, a library's stored state, and which checks failed. */
+function storedWords(input: BuildCardInput, joined: string): string {
+  const failed = (input.exchange?.assertions ?? []).filter((one) => one.kind === "negative")
+  return [joined, JSON.stringify(input.parserState ?? null), ...failed.map((one) => `failed: ${one.expected}`)].join(
+    "\n",
+  )
+}
+
+/**
+ * The reverse-wrap test ends with the same backspaces while the mode is off, as a comparison. A passed card is proved
+ * by the read before that, where the cursor went up to the end of the first row.
+ */
+function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "ok" || !model.received) return model
+  const last = model.steps.findLastIndex((step) => step.result === "pass" && step.words.startsWith("Ask"))
+  const off = model.steps.findIndex((step) => step.words === "Turn off reverse wrap")
+  const wrapped = model.steps.findLastIndex((step, i) => i < off && / → “At 1;\d+”$/.test(step.words))
+  if (last < off || wrapped < 0 || model.received.cursor === undefined) return model
+  const at = Number(/ → “At 1;(\d+)”$/.exec(model.steps[wrapped]!.words)![1])
+  const compared = `${model.steps[last]!.words} → “At ${model.received.cursor.row};${model.received.cursor.column}”`
+  const code = `ESC [ 1;${at} R`
+  return {
+    ...model,
+    ...(model.expected && { expected: { ...model.expected, ...(model.expected.code && { code }) } }),
+    received: { ...model.received, code, codeNote: `Cursor in row 1, column ${at}`, cursor: { row: 1, column: at } },
+    steps: model.steps.map((step, i) => {
+      if (i === wrapped) return { ...step, words: step.words.split(" → ")[0]!, result: "pass" as const }
+      if (i !== last) return step
+      const { result: _result, ...plain } = step
+      return { ...plain, words: compared }
+    }),
+  }
+}
+
+/** `rgb:12/34/56` and `rgb:1212/3434/5656` name the same color. */
+const longColor = (color: string): string =>
+  color.replace(/[0-9a-f]+(?=\/|$)/gi, (part) => (part.length === 2 ? part + part : part)).toLowerCase()
+
+/** What makes a passed color reply the right one: the same color was there before the change, or was set to be saved. */
+function colorCameBack(events: readonly TraceEvent[], reply: string): string | undefined {
+  const color = /rgb:[0-9a-f/]+/i.exec(reply)?.[0]
+  if (color === undefined) return undefined
+  let now: string | undefined
+  let saved: string | undefined
+  const read: string[] = []
+  for (const event of events) {
+    for (const [, set, push] of (event.sequence ?? "").matchAll(/\]10;(rgb:[0-9a-f/]+)|\](30001)/gi)) {
+      if (set) now = longColor(set)
+      if (push) saved = now
+    }
+    const answer = event.kind === "query" ? /rgb:[0-9a-f/]+/i.exec(event.match?.[0] ?? "")?.[0] : undefined
+    if (answer === undefined) continue
+    read.push(longColor(answer))
+    if (saved !== undefined && longColor(answer) === longColor(color) && saved === longColor(color))
+      return "The color that was set before the push"
+  }
+  const first = read.indexOf(longColor(color))
+  const changed = read.findIndex((one, i) => i > first && one !== longColor(color))
+  return first >= 0 && changed > first && read.lastIndexOf(longColor(color)) > changed
+    ? "The same color as before the change"
+    : undefined
+}
+
+/** What makes a passed cursor place the right one, from what the test sent and read before it. */
+function placeIsRight(
+  events: readonly TraceEvent[],
+  featureId: string,
+  at: { readonly row: number; readonly column: number },
+): string | undefined {
+  const sent = events.map((event) => event.sequence ?? "").join("")
+  const read = events.flatMap((event) => {
+    const place = /^\x1b\[(\d+);(\d+)R$/.exec(event.match?.[0] ?? "")
+    return place ? [{ row: Number(place[1]), column: Number(place[2]) }] : []
+  })
+  if (featureId === "text.hts" || featureId === "text.tab")
+    return sent.includes(`\x1b[1;${at.column}H\x1bH`) ? "where the stop was set" : undefined
+  if (featureId === "text.tbc") {
+    const stops = [...new Set(read.map((one) => one.column))].filter((column) => column > 1 && column < at.column)
+    return stops.length === 3 ? `past the old stops ${stops[0]}, ${stops[1]} and ${stops[2]}` : undefined
+  }
+  if (featureId === "unicode.tab-stops")
+    return sent.includes(`\x1b[1;${at.column - 1}H\x1bH`) ? "right after the B on the stop" : undefined
+  if (featureId === "cursor.save-restore" || featureId === "modes.altscreen-1048") {
+    const same = (one: { row: number; column: number }): boolean => one.row === at.row && one.column === at.column
+    const moved = read.findIndex((one) => !same(one))
+    return read.slice(0, Math.max(0, moved)).some(same) ? "where it was saved" : undefined
+  }
+  if (/^cursor\.move\.(?:back|down|forward|up)$/.test(featureId)) {
+    const before = read.at(-2)
+    const last = read.at(-1)
+    if (!before || last?.row !== at.row || last.column !== at.column) return undefined
+    return before.row === at.row ? `before in column ${before.column}` : `before in row ${before.row}`
+  }
+  if (featureId === "extensions.osc66-text-sizing") {
+    const before = read.at(-2)
+    return before?.row === at.row && before.column === at.column - 2 ? `before in column ${before.column}` : undefined
+  }
+  if (featureId === "cursor.reverse-wrap")
+    return events.some((event) => event.sequence === `${"A".repeat(at.column)}B`)
+      ? "the last one of the row"
+      : undefined
+  return undefined
+}
+
+/** One old mouse report's bytes. The page holds a byte that isn't UTF-8 as U+FFFD. */
+const mouseBytes = (report: string): string =>
+  `ESC [ M ${[...report]
+    .map((char) =>
+      char === " "
+        ? "SP"
+        : char.charCodeAt(0) >= 0x80 && char !== "\ufffd"
+          ? [...new TextEncoder().encode(char)].map((byte) => `0x${byte.toString(16).toUpperCase()}`).join(" ")
+          : char,
+    )
+    .join(" ")}`
+
+/** The click read while mode 1005 is on: the test's last click comes with the mode off, as a comparison. */
+function utf8ClickShowsItsBytes(model: CardModel, featureId: string, events: readonly TraceEvent[]): CardModel {
+  if (featureId !== "modes.utf8-mouse-1005" || !model.received?.code?.startsWith("ESC [ M")) return model
+  const on = events.findIndex((event) => event.sequence?.includes("\x1b[?1005h"))
+  const click = events.find((event, i) => i > on && on >= 0 && event.match?.[0]?.startsWith("\x1b[M"))?.match?.[0]
+  const report = click === undefined ? undefined : /^\x1b\[M([^\x1b]{3})/u.exec(click)?.[1]
+  if (report === undefined) return model
+  const code = mouseBytes(report)
+  const column = report.charCodeAt(1) - 32
+  const codeNote = report.includes("\ufffd")
+    ? "The column came as one byte that isn’t UTF-8"
+    : report.charCodeAt(1) >= 0x80
+      ? `Column ${column} came as two bytes`
+      : undefined
+  const passed = model.verdict?.tone === "ok"
+  return {
+    ...model,
+    ...(passed && model.expected?.code && { expected: { ...model.expected, code } }),
+    received: { ...model.received, code, ...(codeNote && { codeNote }) },
+  }
+}
+
+/** A passed reply can look like any other reply: say what makes it the right one. */
+function passedReplySaysWhy(model: CardModel, featureId: string, events: readonly TraceEvent[] = []): CardModel {
+  const { received } = model
+  if (model.verdict?.tone !== "ok" || !received?.code) return model
+  if (/^extensions\.osc(?:104|11\d)-reset|-color-stack-/.test(featureId)) {
+    const codeNote = colorCameBack(events, received.code)
+    return codeNote ? { ...model, received: { ...received, codeNote } } : model
+  }
+  if (featureId === "extensions.kitty-keyboard.report-events") {
+    const both = events
+      .map((event) => /\x1b\[\d+(?:;\d+)?u\x1b\[\d+;\d+:3u/.exec(event.match?.[0] ?? "")?.[0])
+      .find((one) => one !== undefined)
+    if (both === undefined) return model
+    const code = formatControlBytes(both)
+    return {
+      ...model,
+      ...(model.expected?.code && { expected: { ...model.expected, code } }),
+      received: { ...received, code, codeNote: "The press, then the release" },
+    }
+  }
+  if (featureId === "modes.deccolm") {
+    const widths = events.flatMap((event) => /^\x1b\[8;\d+;(\d+)t$/.exec(event.match?.[0] ?? "")?.[1] ?? [])
+    const at = widths.findIndex((width, i) => width === "132" && widths[i - 1] === "80" && widths[i + 1] === "80")
+    return at < 0 || !received.code.endsWith(";132 t")
+      ? model
+      : { ...model, received: { ...received, codeNote: "80 columns before, 132 now, 80 after the switch back" } }
+  }
+  if (!received.cursor || !received.codeNote) return model
+  const why = placeIsRight(events, featureId, received.cursor)
+  return why ? { ...model, received: { ...received, codeNote: `${received.codeNote}, ${why}` } } : model
+}
+
+/** A test may ask the same thing twice: the step whose question got the printed answer. */
+function askedForThisAnswer(steps: readonly CardStepRow[], code: string, events: readonly TraceEvent[]): number {
+  const flat = (text: string) => text.replace(/\s+/g, "").replace(/ESC\\$|BEL$/, "")
+  const printed = flat(code).replace(/…$/, "")
+  const queries = events.filter((event) => event.kind === "query")
+  const seen = new Map<string, number>()
+  const answers = steps.map((step) => {
+    if (!step.code || !/^Ask\b/.test(step.words)) return undefined
+    const question = flat(step.code)
+    const nth = seen.get(question) ?? 0
+    seen.set(question, nth + 1)
+    const asked = queries.filter((event) => flat(formatControlBytes(event.sequence ?? "")).startsWith(question))
+    return asked[nth]?.match?.[0]
+  })
+  const got = (i: number) => answers[i] !== undefined && flat(formatControlBytes(answers[i]!)).includes(printed)
+  const marked = steps.findIndex((step) => step.underTest && step.result === "pass")
+  if (marked < 0 || got(marked)) return -1
+  return steps.findIndex((step, i) => step.underTest && got(i))
+}
+
+const markOnly = (steps: readonly CardStepRow[], at: number): CardStepRow[] =>
+  steps.map((step, i) => {
+    if (i === at) return { ...step, underTest: true, result: "pass" as const }
+    const { result: _result, ...plain } = step
+    return plain
+  })
+
+/** These tests run two rounds. The ✓ belongs to the round whose reading the card shows. */
+function marksTheRoundItShows(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  if (model.verdict?.tone !== "ok" || !model.received) return model
+  const { steps, received } = model
+  const column = received.cursor?.column ?? Number(/column (\d+)/.exec(received.value ?? "")?.[1])
+  const shown =
+    featureId === "text.hts"
+      ? steps.findIndex(
+          (step, i) => /^Set a tab stop here\b/.test(step.words) && steps[i - 1]?.words === `Move to 1;${column}`,
+        )
+      : kind === "lib" && featureId === "extensions.osc30101-color-stack-pop"
+        ? steps.findIndex((step) => step.words.startsWith("Pop color stack"))
+        : kind === "lib" && featureId === "device.xtwinops-23"
+          ? steps.findIndex((step) => step.words.startsWith("Restore window title"))
+          : kind === "lib" && featureId === "modes.altscreen-1047"
+            ? steps.findIndex((step) => step.words === "Turn off alternate screen")
+            : kind === "lib" && (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")
+              ? steps.findLastIndex((step) => step.underTest && !/^ESC \]7; (?:BEL|ESC \\)$/.test(step.code ?? ""))
+              : kind !== "lib" && received.code && !received.codeMuted
+                ? askedForThisAnswer(steps, received.code, events)
+                : -1
+  const marked = steps.findIndex((step) => step.underTest && step.result === "pass")
+  if (kind === "lib" && featureId === "unicode.tab-stops") {
+    const tab = steps.findIndex((step) => step.words === "Tab")
+    return tab < 0 ? model : { ...model, steps: markOnly(steps, tab) }
+  }
+  if (shown < 0 || marked < 0 || shown === marked) return model
+  return {
+    ...model,
+    steps: steps.map((step, i) => {
+      if (i === shown) return { ...step, underTest: true, result: "pass" as const }
+      if (i !== marked) return step
+      const { result: _result, ...plain } = step
+      return plain
+    }),
+  }
+}
+
+const STYLE_FIELDS: ReadonlySet<string> = new Set(
+  "bg blink bold dim fg inverse italic overline strikethrough underline".split(" "),
+)
+
+/**
+ * The strip of a library card, from the cells the run stored. A library that stores styled cells records each one as
+ * an object with its own `char` (E8, @cpo/term repairs-1225-3), and a test that measures one row may store it as a
+ * plain list of letters, which would otherwise be drawn as blank lines.
+ */
+export function storedScreenText(featureId: string, after: unknown): string | undefined {
+  // This one stores the end of row 1 and the start of row 2: side by side they would read as one row.
+  if (!Array.isArray(after) || after.length === 0 || featureId === "unicode.wrap-boundary") return undefined
+  const letter = (cell: unknown): string => {
+    const char = typeof cell === "string" ? cell : (cell as { char?: unknown } | null)?.char
+    return typeof char === "string" && char !== "" ? char : " "
+  }
+  // Plain letters can't show a style: beside "cell “a” has inverse" they would look like a contradiction.
+  const styled = (cell: unknown): boolean =>
+    typeof cell === "object" &&
+    cell !== null &&
+    Object.entries(cell).some(([key, value]) => STYLE_FIELDS.has(key) && Boolean(value) && value !== "none")
+  if (after.flat().some(styled)) return undefined
+  if (!after.some(Array.isArray)) return after.map(letter).join("").trimEnd()
+  // Seven rows is the most a test measures (the scroll region ones); DECCRA stores more than the six it compares.
+  return after
+    .slice(0, featureId === "editing.deccra" ? 6 : 7)
+    .map((row) => (Array.isArray(row) ? row.map(letter).join("") : ""))
+    .join("\n")
+}
+
+/**
+ * What a passed picture can't say by itself: which letter moved, or what the cells were before. Each line holds only
+ * for a run that sent exactly these letters. `wanted` says the same for the Expected picture of a failed card.
+ */
+const PASSED_PICTURE_SAYS: Readonly<
+  Record<string, { readonly sent: RegExp; readonly says: string; readonly wanted?: string }>
+> = {
+  "charsets.dec-line-drawing": {
+    sent: /\x1b\(0jklmqx\x1b\(B/,
+    says: "The “j” at the end was there before, in normal letters",
+  },
+  "charsets.dec-special": { sent: /\x1b\[2Kqqq\x1b\[2;1H\x1b\[1;2H\x1b\(0q/, says: "The row was “qqq” before" },
+  "charsets.g0-g1-switching": {
+    sent: /\x1b\[2KAlllZ\x1b\[2;1H\x1b\[1;2H\x1b\(B\x1b\)0l\x0el\x0fl/,
+    says: "The row was “AlllZ” before",
+  },
+  "cursor.cup-scroll-region": {
+    sent: /\x1b\[5;15r\x1b\[\?6h\x1b\[1;1H</,
+    says: "“<” was sent to 1;1 and stands in row 5, where the region starts",
+  },
+  "editing.decdc": {
+    sent: /ABCDEFGHIJ\x1b\[2;1HIJKLMNOPQR\x1b\[3;1HQRSTUVWXab\x1b\[4;1H\x1b\[2;3H\x1b\[2'~/,
+    says: "The rows were “ABCDEFGHIJ”, “IJKLMNOPQR” and “QRSTUVWXab” before",
+  },
+  "editing.decic": {
+    sent: /ABCDEFGH\x1b\[2;1HIJKLMNOP\x1b\[3;1HQRSTUVWX\x1b\[4;1H\x1b\[2;3H\x1b\[2'\}/,
+    says: "The rows were “ABCDEFGH”, “IJKLMNOP” and “QRSTUVWX” before",
+  },
+  "editing.decrara": {
+    sent: /\x1b\[7maaaaa.*\x1b\[7mbbbbb.*\x1b\[7mccccc.*\x1b\[1;1;3;5;7\$t/s,
+    says: "“aaaaa”, “bbbbb” and “ccccc” were in reverse video before",
+  },
+  "editing.delete-chars": { sent: /ABCDEZQH\x1b\[2;1H\x1b\[1;3H\x1b\[1P/, says: "The row was “ABCDEZQH” before" },
+  "editing.delete-lines": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1HDDDDD\x1b\[5;1H\x1b\[2;1H\x1b\[1M/,
+    says: "“BBBBB” was in row 2 before",
+  },
+  "editing.insert-chars": { sent: /ABCDEZQH\x1b\[2;1H\x1b\[1;3H\x1b\[1@/, says: "The row was “ABCDEZQH” before" },
+  "editing.insert-lines": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1HDDDDD\x1b\[5;1H\x1b\[2;1H\x1b\[1L/,
+    says: "“BBBBB” was in row 2 before",
+  },
+  "editing.repeat-char": {
+    sent: /AX   Z\x1b\[2;1H\x1b\[1;2HX\x1b\[3b/,
+    says: "“X” was printed once and repeated 3 times",
+  },
+  "editing.sl": {
+    sent: /ABCDEFGHI\x1b\[2;1HJKLMNOPQR\x1b\[3;1H\x1b\[1;1H\x1b\[2 @/,
+    says: "The rows were “ABCDEFGHI” and “JKLMNOPQR” before",
+  },
+  "editing.sr": {
+    sent: /ABCDEFGHI\x1b\[2;1HJKLMNOPQR\x1b\[3;1H\x1b\[1;1H\x1b\[2 A/,
+    says: "The rows were “ABCDEFGHI” and “JKLMNOPQR” before",
+  },
+  "erase.character": { sent: /ABCDE\x1b\[2;1H\x1b\[1;2H\x1b\[2X/, says: "The row was “ABCDE” before" },
+  "erase.ed-scroll-region": {
+    sent: /KEEP!\x1b\[3;1HERASE\x1b\[4;1H\x1b\[3;10r\x1b\[3;1H\x1b\[J/,
+    says: "“ERASE” in the region is gone, “KEEP!” above it stays",
+  },
+  "erase.line.all": {
+    sent: /ABCDE\x1b\[2;1HKEEP!.*\x1b\[1;3H\x1b\[2K/s,
+    says: "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
+  },
+  "erase.line.left": {
+    sent: /ABCDE\x1b\[2;1HKEEP!\x1b\[3;1H\x1b\[1;3H\x1b\[1K/,
+    says: "Row 1 was “ABCDE” before, “KEEP!” below it stays",
+  },
+  "erase.line.right": {
+    sent: /ABCDE\x1b\[2;1HKEEP!\x1b\[3;1H\x1b\[1;3H\x1b\[K/,
+    says: "Row 1 was “ABCDE” before, “KEEP!” below it stays",
+  },
+  "erase.screen.above": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC.*\x1b\[2;3H\x1b\[1J/s,
+    says: "“AAAAA” is gone, and “BBBBB” up to the cursor",
+  },
+  "erase.screen.below": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1H\x1b\[2;3H\x1b\[J/,
+    says: "“CCCCC” is gone, and “BBBBB” from the cursor on",
+  },
+  "modes.alt-screen.exit": {
+    sent: /PRIMARY\x1b\[\?1049h.*ALTONLY\x1b\[\?1049l/,
+    says: "“PRIMARY” was printed there before the switch",
+  },
+  "modes.altscreen-47": {
+    sent: /MAIN47\x1b\[\?47h/,
+    says: "“MAIN47” was printed there before the switch",
+  },
+  "modes.deccolm": {
+    sent: /\x1b\[\?3h\x1b\[2J\x1b\[HX{132}A/,
+    says: "With 132 columns, 132 “X” fill row 1. The picture is row 2: “A” starts it",
+    wanted: "With 132 columns, 132 “X” fill row 1 and “A” starts row 2, the row shown here",
+  },
+  "modes.insert-replace": { sent: /ABCD\x1b\[1;1H\x1b\[4hX/, says: "The row was “ABCD” before" },
+  "modes.left-right-margin": {
+    sent: /\x1b\[3;6s\x1b\[1;3HABCDE/,
+    says: "“ABCD” fills columns 3–6, “E” goes to the next row",
+  },
+  "modes.origin": {
+    sent: /\x1b\[3;6r.*\x1b\[\?6h\x1b\[1;1HX/s,
+    says: "“X” was sent to 1;1 and stands in row 3, where the area starts",
+  },
+  "modes.reverse-video": {
+    sent: /\x1b\[2J\x1b\[H {8}\x1b\[\?5h/,
+    says: "The cells are empty: they now have the text color",
+  },
+  "modes.xtpopsgr": {
+    sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
+    says: "Bold was saved, then italic was on: “Y” is bold again",
+  },
+  "modes.xtpushsgr": {
+    sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
+    says: "Bold was saved, then italic was on: “Y” is bold again",
+  },
+  "reset.sgr": {
+    sent: /\x1b\[1;3;4;7;31m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
+    says: "\u201CYY\u201D was bold, italic, underlined, reversed and red before",
+  },
+  "sgr.reset": {
+    sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
+    says: "\u201CYY\u201D was bold, italic and reversed before",
+  },
+  "reset.decaln": { sent: /\x1b#8/, says: "The picture shows only the first 8 cells of rows 2 and 3" },
+  "scrollback.decstbm": {
+    sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
+    says: "“A” scrolled out of the region, “S” above it stayed",
+  },
+  "scrollback.decstbm-reset": {
+    sent: /\x1b\[4;6r\x1b\[4;1H\x1bM\x1b\[r\x1b\[1;1H\x1bM/,
+    says: "Row 1 is blank now, “A” moved from there to row 2",
+  },
+  "scrollback.reverse-index": {
+    sent: /\x1b\[1;1HA\x1b\[2;1HB\x1b\[3;1HC\x1b\[6;1H\x1b\[H\x1bM/,
+    says: "“A”, “B” and “C” were in rows 1–3 before",
+  },
+  "scrollback.scroll-down": {
+    sent: /\x1b\[1;1HLINE1.*\x1b\[3;1HLINE3.*\x1b\[H\x1b\[T/s,
+    says: "Row 1 is blank now, “LINE1” moved from there to row 2",
+  },
+  "scrollback.scroll-up": {
+    sent: /A\x1b\[2;1HB\x1b\[3;1HC\x1b\[4;1HD\x1b\[5;1HE\x1b\[2;4r\x1b\[6;1H\x1b\[2;1H\x1b\[S/,
+    says: "Only rows 2–4 scroll: “B” went out, “A” and “E” stay",
+  },
+  "scrollback.set-region": {
+    sent: /\x1b\[4;1HS\x1b\[5;1HA\x1b\[6;1HB.*\x1b\[5;10r\x1b\[10;1H\n/s,
+    says: "“A” scrolled out of the region, “S” above it stayed",
+  },
+  "sgr.selective-reset.bold": {
+    sent: /\x1b\[22m\x1b\[3;5HYY/,
+    says: "“YY” was printed after it: italic, but not bold",
+  },
+  "sgr.selective-reset.inverse": {
+    sent: /\x1b\[1;7mXX\x1b\[27mYY/,
+    says: "“YY” was printed after it: bold, but not reversed",
+  },
+  "sgr.selective-reset.italic": {
+    sent: /\x1b\[1;3mXX\x1b\[23mYY/,
+    says: "The “XX” before it was bold and italic",
+  },
+  "sgr.selective-reset.underline": {
+    sent: /\x1b\[1;4mXX\x1b\[24mYY/,
+    says: "“YY” was printed after it: bold, but not underlined",
+  },
+  "text.overwrite": { sent: /HAB\x1b\[2;1H\x1b\[1;2HX/, says: "It was “AB”, then “X” was printed on the “B”" },
+  "text.reverse-index-scroll": {
+    sent: /\x1b\[3;10r\x1b\[1;1HKEEPS!\x1b\[3;1HMARKER.*\x1bM/s,
+    says: "“MARKER” moved down one row, “KEEPS!” is above the region",
+  },
+}
+
+function passedPictureSaysWhatChanged(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  looked: boolean,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  const { received } = model
+  const line = PASSED_PICTURE_SAYS[featureId]
+  if (!line || kind === "lib" || !looked || !received) return model
+  if (received.code || !line.sent.test(events.map((event) => event.sequence ?? "").join(""))) return model
+  // A failed card has two pictures: what the expected one shows stands with it.
+  if (model.verdict?.tone === "no" && line.wanted && model.expected)
+    return { ...model, expected: { ...model.expected, words: line.wanted } }
+  if (model.verdict?.tone !== "ok" || received.value) return model
+  if (featureId === "modes.altscreen-47" && received.words !== "The original screen is back") return model
+  return { ...model, received: { ...received, value: line.says } }
+}
+
+/** Windows Console's double underline has no gap at the tested type size; the test compares its thickness (#45557). */
+function touchingLinesAreNamed(model: CardModel, featureId: string, subject: string): CardModel {
+  if (featureId !== "sgr.underline.double" || model.verdict?.tone !== "ok" || !model.received) return model
+  if (model.received.value || !/^(?:conhost\b|Windows Console)/i.test(subject)) return model
+  return {
+    ...model,
+    received: { ...model.received, value: "At this type size the two lines touch and look like one thick line" },
+  }
+}
+
+/** The run counted the terminal's lines: the ✓ belongs to the lines it printed, not to the cursor question after them. */
+function theLinesCarryTheMark(model: CardModel): CardModel {
+  const asked = model.steps.findIndex((step) => step.result && step.words.startsWith("Ask where the cursor is"))
+  const printed = model.steps.findIndex((step) => step.underTest && /^Print \d+ lines/.test(step.words))
+  if (asked < 0 || printed < 0 || !model.received?.value?.startsWith("Counted the terminal")) return model
+  const { result, ...question } = model.steps[asked]!
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => (i === printed ? { ...step, result } : i === asked ? question : step)),
+  }
+}
+
+/** Kitty's color test ends by setting the old color again; the ✓ belongs to the question before it, which got the answer. */
+function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardModel {
+  const last = model.steps.length - 1
+  const asked = last - 1
+  if (model.verdict?.tone !== "ok") return model
+  if (featureId === "extensions.osc22-pointer") {
+    // The same for the pointer: a command sets the shape the card names, and the next question, if any, reads it back.
+    const shape =
+      /^“(.+)”$/.exec(model.received?.value ?? "")?.[1] ?? /\]22;([\w-]+)/.exec(model.received?.code ?? "")?.[1]
+    const set = model.steps.findIndex((step) => step.code?.startsWith(`ESC ]22;${shape} `))
+    if (set < 0) return model
+    const at = model.steps[set + 1]?.words.startsWith("Ask for the pointer shape") ? set + 1 : set
+    const steps = model.steps.map((step, i) => {
+      const { result: _result, underTest: _underTest, ...plain } = step
+      return i === at ? { ...plain, result: "pass" as const } : plain
+    })
+    return { ...model, steps }
+  }
+  if (/^scrollback\.(accumulate|total-lines)$/.test(featureId)) return theLinesCarryTheMark(model)
+  if (featureId !== "extensions.osc21-kitty-color") return model
+  if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
+  if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
+  const { result: _result, ...cleanUp } = model.steps[last]
+  // The question only shows what the set command did, so it isn't itself under test: that keeps the box under it.
+  const { underTest: _underTest, ...question } = model.steps[asked]
+  const steps = model.steps.map((step, i) =>
+    i === last ? cleanUp : i === asked ? { ...question, result: "pass" as const } : step,
+  )
+  return { ...model, steps }
+}
+
+/** The window title only shows that a multiplexer was listening; the ✕ belongs to the question it didn't pass on. */
+function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardModel {
+  const title = model.steps.findIndex((step) => step.result === "fail" && step.words === "Set window title")
+  const asked = model.steps.findIndex((step) => step.words.startsWith("Ask whether"))
+  if (featureId !== "extensions.kitty-graphics" || title < 0 || asked < 0) return model
+  const steps = model.steps.map((step, i) => {
+    const { result: _result, ...rest } = step
+    if (i === asked) return { ...rest, result: "fail" as const }
+    return i === title ? rest : step
+  })
+  return { ...model, steps }
+}
+
+/**
+ * Tests whose proof shows only at a later command of their own: the mark moves there, and the box with it. The first
+ * letters of "Overwrite" prove nothing before the "X" stands on them. With a picture, the 132-column test turns the
+ * mode off first and on second: the picture shows the second.
+ */
+const LATER_COMMAND_PROVES: Readonly<Record<string, { from: string; to: string; needsPicture?: true }>> = {
+  "charsets.utf8": { from: "Print é", to: "Print 世" },
+  "modes.deccolm": { from: "Turn off 132-column mode", to: "Turn on 132-column mode", needsPicture: true },
+  "text.overwrite": { from: "Print “AB”", to: "Print “X”" },
+}
+
+function theProvingCommandCarriesTheMark(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
+  const rule = LATER_COMMAND_PROVES[featureId]
+  if (!rule || (rule.needsPicture && !hasPicture)) return model
+  const from = model.steps.findIndex((step) => step.result && step.words === rule.from)
+  const to = model.steps.findIndex((step, i) => i > from && step.words === rule.to)
+  if (from < 0 || to < 0) return model
+  const { result, ...plain } = model.steps[from]!
+  const before = rule.needsPicture ? { ...plain, underTest: undefined } : plain
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => (i === to ? { ...step, underTest: true, result } : i === from ? before : step)),
+  }
+}
+
+/**
+ * A test often sends its own command while it prepares the screen or cleans up, and tests it in between: "Clear screen"
+ * before the letters are printed proves nothing (#45888). Each test here names how its tested command is found.
+ */
+type TestedStep = (steps: readonly CardStepRow[], same: (step: CardStepRow) => boolean, from: number) => number
+
+const isPrint = (step: CardStepRow): boolean => /\bprint\b/i.test(step.words)
+/** Only for a mark that stands above the first text; a library's test that prints first already has the right one. */
+const lastAfterText: TestedStep = (steps, same, from) => {
+  const text = steps.findIndex(isPrint)
+  return text > from ? steps.findLastIndex((step, i) => i > text && same(step)) : -1
+}
+const firstAfterText: TestedStep = (steps, same, from) => {
+  const text = steps.findIndex(isPrint)
+  return text > from ? steps.findIndex((step, i) => i > text && same(step)) : -1
+}
+const firstAfterComparison: TestedStep = (steps, same, from) => {
+  const compared = steps.findIndex((step) => step.words === "Send an unknown mark, to compare")
+  const mark = (step?: CardStepRow) => step?.code?.slice(0, "ESC ]133;A".length)
+  return compared > from
+    ? steps.findIndex((step, i) => i > compared && same(step) && mark(step) === mark(steps[from]))
+    : -1
+}
+const firstAfterStyle: TestedStep = (steps, same) => {
+  const style = steps.findLastIndex((step) => step.words.startsWith("Set style"))
+  return style < 0 ? -1 : steps.findIndex((step, i) => i > style && same(step))
+}
+
+/**
+ * Two rounds with a stop at another column: the answer on the card is the second one's. Stops set several times at once
+ * put the usual ones back.
+ */
+const lastSingleStop: TestedStep = (steps, same) =>
+  steps.findLastIndex((step) => same(step) && !step.code.includes("×"))
+
+const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
+  "cursor.shape": firstAfterText,
+  "erase.screen.all": lastAfterText,
+  "erase.screen.scrollback": lastAfterText,
+  "extensions.osc-633-vscode": lastAfterText,
+  "extensions.osc133-a": firstAfterComparison,
+  "extensions.osc133-b": firstAfterComparison,
+  "extensions.osc133-c": firstAfterComparison,
+  "extensions.osc133-d": firstAfterComparison,
+  "extensions.osc8": (steps) => steps.findLastIndex((step) => step.words === "Start hyperlink"),
+  // An app's test ends by clearing the bar; the last one with a number is the tested one.
+  "extensions.osc9-progress": (steps) =>
+    steps.some(isPrint) ? steps.findLastIndex((step) => /^ESC \]9;4;1;/.test(step.code ?? "")) : -1,
+  "extensions.semantic-prompts": firstAfterComparison,
+  "modes.altscreen-1047": lastAfterText,
+  "modes.altscreen-47": lastAfterText,
+  // Some libraries' tests turn it on once more after the text that shows it.
+  "modes.auto-wrap": (steps, same) =>
+    steps.findLastIndex((step, i) => same(step) && steps[i + 1]?.words.startsWith("Print")),
+  "reset.sgr": firstAfterStyle,
+  "scrollback.alt-screen": lastAfterText,
+  // The one before the scroll that shows it; a library's test resets the region once more at the end.
+  "scrollback.decstbm-reset": (steps) =>
+    steps.findIndex(
+      (step, i) =>
+        step.words === "Reset scroll region" &&
+        (steps[i + 1]?.words.startsWith("Scroll up") || steps[i + 2]?.words.startsWith("Move up (reverse index)")),
+    ),
+  "sgr.reset": firstAfterStyle,
+  // A library's test ends by switching the mode off again.
+  "modes.utf8-mouse-1005": (steps) => steps.findLastIndex((step) => step.words === "Turn on UTF-8 mouse mode"),
+  "text.tab": lastSingleStop,
+  "text.hts": lastSingleStop,
+  // Cleared once to prepare, once as the test, right before the tab that shows it, and once to clean up.
+  "text.tbc": (steps, same) =>
+    steps.findIndex((step, i) => same(step) && steps[i + 1]?.words === "Move to 1;1" && steps[i + 2]?.words === "Tab"),
+}
+
+function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
+  const { steps } = model
+  const from = steps.findIndex((step) => step.result && step.underTest)
+  if (from < 0 || !(featureId in TESTED_STEP) || steps[from]!.words.startsWith("Ask")) return model
+  const to = TESTED_STEP[featureId]!(steps, (step) => step.words === steps[from]!.words, from)
+  if (to < 0 || to === from) return model
+  const { result, underTest: _underTest, ...plain } = steps[from]!
+  return {
+    ...model,
+    steps: steps.map((step, i) => (i === to ? { ...step, underTest: true, result } : i === from ? plain : step)),
+  }
+}
+
+/**
+ * A failed edit leaves the letters where they were, and one picture can't show that: "12345" at the place to copy to
+ * looks like a copy. The library stored its rows before and after the command, so the card says they are the same.
+ */
+function unchangedRowsAreSaid(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  state: unknown,
+): CardModel {
+  const { received } = model
+  if (kind !== "lib" || model.verdict?.tone !== "no" || !received || received.value) return model
+  if (!/^(?:editing|erase)\.|^scrollback\.scroll-/.test(featureId) || / stays?$/.test(received.words ?? ""))
+    return model
+  const { before, after } = (state ?? {}) as { before?: unknown; after?: unknown }
+  if (!Array.isArray(before) || !Array.isArray(before[0])) return model
+  if (JSON.stringify(before) !== JSON.stringify(after)) return model
+  return { ...model, received: { ...received, value: "It looked the same before the command" } }
+}
+
+/**
+ * A pass without a printed answer. WezTerm shows the image and stays silent, so the card says what the run saw; a
+ * library that stored its palette answers beside its commands prints the one with the color.
+ */
+function passWithoutAnAnswer(model: CardModel, featureId: string, kind: string | undefined, state: unknown): CardModel {
+  const { received } = model
+  if (model.verdict?.tone !== "ok" || !received || received.code) return model
+  if (featureId === "extensions.kitty-graphics.display") {
+    const { before, after } = (state ?? {}) as { before?: unknown; after?: unknown }
+    const { value: _value, ...rest } = received
+    const words = "The image is on the screen"
+    const counted = typeof before === "number" && typeof after === "number"
+    return {
+      ...model,
+      expected: { ...model.expected, words, code: undefined },
+      received: { ...rest, words, ...(counted && { value: `Images on the screen: ${before} before, ${after} after` }) },
+    }
+  }
+  if (featureId === "extensions.osc4-palette" && kind === "lib") {
+    const { controls } = (state ?? {}) as { controls?: { response?: unknown }[] }
+    const answer = controls?.find((one) => /^\x1b\]4;\d+;rgb:/.test(String(one.response)))?.response
+    if (typeof answer !== "string") return model
+    return {
+      ...model,
+      received: { ...received, code: formatControlBytes(answer), codeNote: "The color set just before" },
+    }
+  }
+  return model
+}
+
+/** The title after the pop decides; the title after the cleanup is no part of the test. */
+function poppedTitleAlone(model: CardModel, featureId: string): CardModel {
+  const value = model.received?.value
+  if (!/^device\.xtwinops-2[23]$/.test(featureId) || model.verdict?.tone !== "ok" || !value) return model
+  const title = /^After the push and pop, "([^"]*)"; at the end, "[^"]*"$/.exec(value)?.[1]
+  return title === undefined
+    ? model
+    : { ...model, received: { ...model.received, value: `After the pop, “${title}” again` } }
+}
+
+/** The multiplexer's progress is read after each of six writes: the card names the two numbers and the end. */
+function storedProgressInOneLine(model: CardModel, featureId: string): CardModel {
+  const value = model.received?.value
+  if (featureId !== "extensions.osc9-progress" || model.verdict?.tone !== "ok" || !value) return model
+  const [, first, second] = /: state 1 at (\d+)%.*?: state 1 at (\d+)%.*the clear: state 0\b/.exec(value) ?? []
+  if (first === undefined) return model
+  return { ...model, received: { ...model.received, value: `Stored ${first}%, then ${second}%, then no progress` } }
+}
+
+/**
+ * Mode 1049 (and mode 47 in a library) is entered and left before the run looks: a pass rests on the first screen coming back without the second
+ * one's text, so that is what the card says. A pass by a mode reply alone keeps its own sentence.
+ */
+function enterPassesByTheWayBack(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
+  const stored = model.received?.value?.startsWith("Back on") === true
+  const looked = stored || (hasPicture && featureId === "modes.alt-screen.enter")
+  if (!["modes.alt-screen.enter", "modes.altscreen-47"].includes(featureId)) return model
+  if (model.verdict?.tone !== "ok" || !looked) return model
+  const words = "The first screen is back, without the second screen’s text"
+  return {
+    ...model,
+    expected: { ...model.expected, words },
+    received: { ...model.received, words },
+  }
+}
+
+/** One of the two mode questions got no answer: the mark and the answer belong to the one that did. */
+function decrpmMarksTheAnsweredQuestion(model: CardModel, featureId: string): CardModel {
+  const mode = /^ESC \[ \?(\d+);[1-4] \$ y$/.exec(model.received?.code ?? "")?.[1]
+  if (featureId !== "device.decrpm" || model.verdict?.tone !== "ok" || mode === undefined) return model
+  const asked = model.steps.findIndex((step) => step.words === `Ask: do you know mode ${mode}?`)
+  const other = model.steps.findIndex(
+    (step, i) => i !== asked && step.underTest && step.words.startsWith("Ask: do you"),
+  )
+  if (asked < 0 || other < 0 || other > asked) return model
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => {
+      if (i === asked) return { ...step, underTest: true, result: "pass" as const }
+      if (i !== other) return step
+      const { result: _result, underTest: _underTest, ...plain } = step
+      return { ...plain, words: `${step.words} → no answer` }
+    }),
+  }
+}
+
+/** The save and restore tests print a line one letter too long: whether it wraps shows if auto-wrap is on. */
+function longLineSaysItsMode(model: CardModel, featureId: string, evidence: readonly string[] = []): CardModel {
+  if (featureId !== "modes.xtsave" && featureId !== "modes.xtrestore") return model
+  if (!model.received || model.received.value || !evidence.some((one) => /row 2, column 1\b/.test(one))) return model
+  const value =
+    model.verdict?.tone === "ok"
+      ? "Auto-wrap is off again: no “!” in row 2"
+      : model.verdict?.tone === "no"
+        ? "Auto-wrap stays on: “!” went to row 2"
+        : undefined
+  if (!value) return model
+  // Row 2 stays empty when the test passes: beside a failed run the empty Expected picture says so in words.
+  const expected =
+    model.verdict?.tone === "no" && model.expected
+      ? { ...model.expected, words: `${model.expected.words}: no “!” in row 2` }
+      : model.expected
+  return { ...model, expected, received: { ...model.received, value } }
+}
+
+type Stored = any
+const letters = (s: Stored): string =>
+  `Before “${s.before[0].char}${s.before[1].char}”, after “${s.first.char}${s.second.char}”`
+const rows = (s: Stored): string => `Row 1 ends with “${s.last.char}”, row 2 starts with “${s.next.char}”`
+const report = (s: Stored): string => formatControlBytes(s.report)
+const onOff = (): string => "On after setting it, off after resetting it"
+const modeOn = (s: Stored): string | undefined => {
+  const mode = /^\x1b\[\?(\d+);1\$y/.exec(s.reply)?.[1]
+  return mode && `Mode ${mode} is on after setting it`
+}
+const history = (before: Stored, after: Stored): string =>
+  `Lines in the history: ${before.totalLines - before.screenLines} before, ${after.totalLines - after.screenLines} after`
+const colorReset = (s: Stored): string => `Before ${s.original}, changed to ${s.changed}, after the reset ${s.restored}`
+const stackColor = (s: Stored): string => `Changed to ${s.changed}, then back to ${s.restored}`
+const wide = (n: number): string => `${n} column${n === 1 ? "" : "s"}`
+const columns = (s: Stored): string => `Width: ${wide(s.width)}`
+const WITH_THE_SETTING = "with the setting"
+/** Which setting made an emoji two columns wide: the one this run turned on. WezTerm has its own. */
+function namedSetting(steps: readonly CardStepRow[]): string {
+  const sent = steps.map((step) => step.fullCode ?? step.code)
+  if (sent.some((code) => code.includes("1337;UnicodeVersion=14"))) return "with UnicodeVersion=14"
+  return sent.some((code) => code === "ESC [ ?2027 h") ? "with mode 2027 on" : WITH_THE_SETTING
+}
+/** Some libraries make an emoji two columns wide only after a setting; the run stores both reads. */
+const emojiColumns = (s: Stored): string =>
+  s.withMode
+    ? `Width: ${wide(s.default.width)} at first, ${wide(s.withMode.width)} ${WITH_THE_SETTING}`
+    : columns(s.default ?? s)
+const unsaid = (): null => null
+const place = (s: Stored): string => `row ${s.y + 1}, column ${s.x + 1}`
+const rgb = (c: Stored): string | undefined => c && `rgb(${c.r}, ${c.g}, ${c.b})`
+const fromHex = (hex: string): string =>
+  (hex.match(/../g) ?? []).map((pair) => String.fromCharCode(Number.parseInt(pair, 16))).join("")
+/** "termName = vterm" from ESC P 1 + R 7465726d4e616d65=767465726d ESC \, whose name and value come in hex. */
+const decoded = (s: Stored): string | undefined => {
+  const hex = /\x1bP1\+[rR]([0-9a-f]+)=([0-9a-f]+)/i.exec(Array.isArray(s) ? s.at(-1) : s)
+  return hex ? `The answer in words: ${fromHex(hex[1]!)} = ${fromHex(hex[2]!)}` : undefined
+}
+const line = (s: Stored): string | undefined =>
+  typeof s.underline === "string" ? `“${s.char}” has a ${s.underline} underline` : undefined
+const both = (s: Stored, field: "fg" | "bg", what: string): string | undefined =>
+  typeof s.first?.[field]?.r === "number" && typeof s.second?.[field]?.r === "number"
+    ? `“${s.first.char}” has ${what} ${rgb(s.first[field])}, “${s.second.char}” has ${rgb(s.second[field])}`
+    : undefined
+const styles = (c: Stored): string =>
+  ["bold", "dim", "italic", "underline", "strikethrough", "inverse"]
+    .filter((one) => c[one])
+    .map((one) => (one === "dim" ? "faint" : one))
+    .join(", ")
+const plainAgain = (s: Stored): string | undefined =>
+  styles(s.before) && !styles(s.after)
+    ? `“${s.before.char}” before the reset: ${styles(s.before)}; “${s.after.char}” after it: plain`
+    : undefined
+const defaultAgain = (s: Stored, field: "fg" | "bg"): string | undefined =>
+  typeof s.before?.[field]?.r === "number" && !s.after[field]
+    ? `“${s.before.char}” before the reset: ${rgb(s.before[field])}; “${s.after.char}” after it: the default`
+    : undefined
+const screenIsBack = (s: Stored): string | undefined =>
+  s.leaked === false && s.restoredA === s.seedA && s.restoredB === s.seedB
+    ? `Back on the first screen: “${s.seedA}” and “${s.seedB}” are there, “${s.mark}” isn’t`
+    : undefined
+const beforeAfter = (s: Stored): string | undefined =>
+  s.before?.char && styles(s.before) && s.after?.char && styles(s.after)
+    ? `“${s.before.char}” before it: ${styles(s.before)}; “${s.after.char}” after it: ${styles(s.after)}`
+    : undefined
+const textGone = (s: Stored): string | undefined =>
+  s.after.text.trim() === ""
+    ? `Before “${firstRow(s.before.text)}”, after an empty screen with the cursor in ${place(s.after)}`
+    : undefined
+const titles = (s: Stored): string => `Saved “${s.original}”, changed to “${s.changed}”, then back to “${s.restored}”`
+const firstRow = (text: string): string => text.split("\n")[0]!.trim()
+const lineColor = (s: Stored): string => `The line under “${s.target.char}” is ${rgb(s.target.underlineColor)}`
+
+/**
+ * What a passed library card says of the run's stored state, where the shared reading would print the name of a stored
+ * field ("Place: “fg”") or the plain style of a cell whose letter is the result. `null`: the state has no short
+ * reading, the sentence stands alone and the state stays in Technical details.
+ */
+const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | undefined>> = {
+  "cursor.cup-scroll-region": (s) => `The cursor is in row ${s.y + 1}, column ${s.x + 1}`,
+  "cursor.position-report": report,
+  "cursor.reverse-wrap": (s) =>
+    s.cursor.x === s.cols - 1 && s.cursor.y === 0 ? `Cursor in ${place(s.cursor)}, the last one of the row` : undefined,
+  "cursor.save-restore": (s) =>
+    `Saved in ${place(s.setup)}, moved to ${place(s.displaced)}, then back in ${place(s.final)}`,
+  "cursor.shape": (s) => `Cursor shape: ${s.style === "beam" ? "bar" : s.style}`,
+  "device.xtgettcap": (s) => (Array.isArray(s) ? decoded(s) : undefined),
+  "device.xtgetxres": decoded,
+  "device.xtwinops-22": (s) => titles(s.pushFixture),
+  "device.xtwinops-23": (s) => titles(s.popFixture),
+  "erase.screen.scrollback": (s) => history(s.before, s.after),
+  "extensions.clipboard-paste": unsaid,
+  "extensions.notifications": (s) => {
+    const texts: string[] =
+      s.second ?? s.first ?? [s.cross, s.graded].flatMap((one) => one.added).map((one) => one.title || one.body)
+    return `Received: ${texts.map((text) => `“${text}”`).join(", ")}`
+  },
+  "extensions.osc1-icon": (s) =>
+    s.after.title === s.control && s.after.icon === s.requested
+      ? `Icon name: “${s.after.icon}”; the title stays “${s.after.title}”`
+      : undefined,
+  "extensions.osc104-reset-palette": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc110-reset-fg": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc111-reset-bg": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc112-reset-cursor": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc133-a": unsaid,
+  "extensions.osc133-b": unsaid,
+  "extensions.osc133-c": unsaid,
+  "extensions.osc133-p": unsaid,
+  "extensions.osc2-title": (s) => `Title: “${s.title}”`,
+  "extensions.osc30001-color-stack-push": (s) => stackColor(s.pushFixture),
+  "extensions.osc30101-color-stack-pop": (s) => stackColor(s.popFixture),
+  "extensions.osc4-palette": (s) => (typeof s === "string" ? undefined : null),
+  "extensions.osc52-write": unsaid,
+  "extensions.osc633-p": (s) => `Folder: “${s.targets.at(-1).value}”`,
+  "extensions.osc7-cwd": (s) => `Folder: “${s.second ?? s.first}”`,
+  "extensions.osc720-scroll-up": (s) => {
+    const moved = s.before.viewportTop - s.after.viewportTop
+    return `The view moved up ${moved} line${moved === 1 ? "" : "s"}`
+  },
+  "extensions.osc777-notify": unsaid,
+  "extensions.osc8": (s) => {
+    const link = s.links.find((one: Stored) => one.uri)?.uri
+    return `“${s.chars.filter((_: string, i: number) => s.links[i]?.uri === link).join("")}” links to ${link}`
+  },
+  "extensions.osc9-progress": (s) => `Progress: ${s.control.value} %, then ${s.secondControl.value} %`,
+  "extensions.reflow": unsaid,
+  "extensions.semantic-prompts": unsaid,
+  "input.button-event-mouse": report,
+  "input.modify-other-keys": unsaid,
+  "input.pixel-mouse": report,
+  "input.urxvt-mouse": report,
+  "input.x10-mouse": report,
+  "modes.alt-screen.enter": screenIsBack,
+  "modes.alt-screen.exit": screenIsBack,
+  "modes.altscreen-1047": (s) =>
+    (s.alternateAfterExit ?? s.reentered)?.trim?.() === ""
+      ? `After leaving it, “${s.mark}” is gone from the second screen`
+      : undefined,
+  "modes.altscreen-47": screenIsBack,
+  "modes.application-cursor": modeOn,
+  "modes.application-keypad": (s) => (s.setMode === true && s.resetMode === false ? null : undefined),
+  "modes.auto-wrap": rows,
+  "modes.bracketed-paste": modeOn,
+  "modes.deccolm": (s) => `${s.initial.width} columns, then ${s.enabled.width}, then ${s.restored.width}`,
+  "modes.focus-tracking": modeOn,
+  "editing.decic": (s) =>
+    s.after?.[0]?.join?.("|") === "A|B|||C|D|E|F" ? "Two blank columns after “AB”; columns 1–8 are shown" : undefined,
+  "editing.sr": (s) =>
+    s.after?.[0]?.join?.("|") === "||A|B|C|D|E|F|G"
+      ? "Two blank columns, then “ABCDEFG”; nine columns are shown"
+      : undefined,
+  "editing.decsace": (s) =>
+    `Changed cells (#): rectangle “${s.rect.replace("|", " / ")}”, line by line “${s.stream.replace("|", " / ")}”`,
+  "unicode.wrap-boundary": (s) =>
+    s.after[1] ? `No room for “${s.after[1]}” in column ${s.setup[0].x + 1}, so it starts row 2` : undefined,
+  "extensions.osc66-text-sizing": (s) => `The cursor went from column ${s.width.col + 1} to column ${s.scale.col + 1}`,
+  "modes.insert-replace": (s) => `Before “${s.seed.join("")}”, after “${s.after.join("").trim()}”`,
+  "modes.left-right-margin": (s) =>
+    s.target?.wrapped === "E" && s.control?.unbounded === "E"
+      ? `Margins at columns ${s.margins.replace("-", "–")}: “E” goes to the next row; without them it stays in its row`
+      : `Margins: columns ${s.margins.replace("-", "–")}`,
+  "modes.mouse-all": modeOn,
+  "modes.mouse-sgr": modeOn,
+  "modes.mouse-tracking": modeOn,
+  "modes.utf8-mouse-1005": modeOn,
+  "modes.xtpopcolors": unsaid,
+  "modes.xtpushcolors": unsaid,
+  "modes.xtrestore": unsaid,
+  "modes.xtsave": unsaid,
+  "reset.decaln": (s) => `The cell shows “${s.cell.char}”`,
+  "reset.sgr": plainAgain,
+  "reset.method": textGone,
+  "reset.ris": textGone,
+  "reset.soft": (s) => (s.before === true && s.after === false ? "On before the reset, off after it" : undefined),
+  "scrollback.accumulate": (s) => history(s.baseline, s.scroll),
+  "scrollback.alt-screen": unsaid,
+  "scrollback.decstbm": (s) =>
+    s.before[0][0] === s.after[0][0] && s.before[1][0] === s.after[1][0]
+      ? `Rows 1 and 2 still start with “${s.after[0][0]}” and “${s.after[1][0]}”, row 3 goes from “${s.before[2][0]}” to “${s.after[2][0]}”`
+      : undefined,
+  "scrollback.total-lines": (s) => history(s.baseline, s.scroll),
+  "scrollback.viewport-hold-output": unsaid,
+  "sgr.bg.bright": (s) => both(s, "bg", "background"),
+  "sgr.bg.default": (s) => defaultAgain(s, "bg"),
+  "sgr.bg.standard": (s) => both(s, "bg", "background"),
+  "sgr.fg.default": (s) => defaultAgain(s, "fg"),
+  "sgr.fg.standard": (s) => both(s, "fg", "text color"),
+  "sgr.reset": plainAgain,
+  "sgr.underline-color-reset": (s) =>
+    // xterm.js gives the default a color of its own: the one measured before any color was set.
+    s.before.underlineColor &&
+    (!s.after.underlineColor ||
+      rgb(s.after.underlineColor) === (s.baseline?.underlineColor && rgb(s.baseline.underlineColor)))
+      ? `The line under “${s.before.char}” is ${rgb(s.before.underlineColor)}, under “${s.after.char}” the default`
+      : undefined,
+  "sgr.bg.256": (s) => `“${s.indexedSecond.char}” has background ${rgb(s.indexedSecond.bg)}`,
+  "sgr.fg.256": (s) => `“${s.indexedSecond.char}” has text color ${rgb(s.indexedSecond.fg)}`,
+  "sgr.fg.bright": (s) =>
+    `Bright red “${s.first.char}” is ${rgb(s.first.fg)}, bright blue “${s.second.char}” is ${rgb(s.second.fg)}`,
+  "sgr.underline.color": lineColor,
+  "sgr.underline-color-indexed": (s) =>
+    `The line under “${s.target2.char}” is ${rgb(s.target2.underlineColor)}, under “${s.target6.char}” ${rgb(s.target6.underlineColor)}`,
+  "sgr.underline-color-rgb": lineColor,
+  "sgr.underline.curly": line,
+  "sgr.underline.dashed": line,
+  "sgr.underline.dotted": line,
+  "sgr.underline.double": line,
+  "sgr.selective-reset.bold": beforeAfter,
+  "sgr.selective-reset.inverse": beforeAfter,
+  "sgr.selective-reset.italic": beforeAfter,
+  "sgr.selective-reset.underline": beforeAfter,
+  "text.backspace": letters,
+  "text.basic": (s) => (typeof s.after === "string" ? `The screen shows “${s.after.trim()}”` : undefined),
+  "text.combining": (s) => (typeof s.row === "string" ? `The row shows “${s.row.replace(/…$/, "").trim()}”` : null),
+  "text.cr": letters,
+  "text.hts": (s) => (s.cursor.x === 5 ? `Cursor in ${place(s.cursor)}, where the stop was set` : undefined),
+  "text.newline": (s) => `Row 1 starts with “${s.first.char}”, row 2 with “${s.second.char}”`,
+  "text.tab": (s) => `Column 6 shows “${s.cell.char}”`,
+  "text.tbc": (s) =>
+    `The tab goes to column ${s.after.col}, past the old stops ${s.oldFirst.col}, ${s.oldSecond.col} and ${s.oldThird.col}`,
+  "text.wide.emoji-flags": emojiColumns,
+  "text.wide.emoji-vs16": emojiColumns,
+  "text.wide.emoji-zwj": emojiColumns,
+  "text.wrap": rows,
+  "unicode.east-asian-ambiguous": columns,
+  "unicode.grapheme-cursor": unsaid,
+  "unicode.tab-stops": (s) => {
+    const at = s.after.map((one: Stored) => one.char ?? one).lastIndexOf("B")
+    return at === 8 ? "After the tab, “B” is in column 9, where the stop was set" : undefined
+  },
+}
+
+function librarySaysItInWords(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  state: unknown,
+): CardModel {
+  const { received } = model
+  if (kind !== "lib" || model.verdict?.tone !== "ok" || received?.value === undefined) return model
+  if (state === null || state === undefined) return model
+  let said: string | null | undefined
+  try {
+    said = LIBRARY_SAYS[featureId]?.(state)
+  } catch (error) {
+    // An older run stored another shape: the shared reading stays.
+    if (!(error instanceof TypeError)) throw error
+  }
+  // A bare field name says nothing: "Other key: “applicationCursor”", "Prior set reply empty / …".
+  if (said === undefined && /^(?:Other key: |Prior set reply )/.test(received.value)) said = null
+  if (said === undefined || /undefined|NaN|“”/.test(said ?? "")) return model
+  const { value: _value, ...rest } = received
+  if (said === null) return { ...model, received: rest }
+  return { ...model, received: { ...rest, value: said.replace(WITH_THE_SETTING, namedSetting(model.steps)) } }
+}
+
+export function runSentence(model: CardModel, featureId: string, kind: string | undefined, stored: string): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const row = RUN_SENTENCES.find(
+    (one) => one.test === featureId && (!one.kind || one.kind === kind) && one.when.test(stored),
+  )
+  if (!row) return model
+  const who = kind === "lib" ? "The library" : kind === "mux" ? "The multiplexer" : "The terminal"
+  const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
+  const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
+  const said = row.no ?? model.received.words
+  return {
+    ...model,
+    ...(row.step ? { steps: markLastStep(model.steps, row.step) } : {}),
+    ...(row.expected
+      ? {
+          expected: {
+            ...plain,
+            ...(row.expectedCode === undefined ? { ...kept, ...(differs ? { differs } : {}) } : {}),
+            ...(row.expectedCode ? { code: row.expectedCode } : {}),
+            ...(row.expectedNote ? { codeNote: row.expectedNote } : {}),
+            words: row.expected.replace("{who}", who),
+          },
+        }
+      : {}),
+    received: { ...model.received, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
 }
 
 export function buildCardModel(input: BuildCardInput): CardModel {
@@ -6123,33 +8880,128 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     ),
     input.featureId,
   )
-  return saidOsc99OtherForm(
-    applyTopLine(
-      showRealReply(
-        decorateStrips(
-          showDecidingRead(model, input.featureId, input.exchange?.assertions?.[0]?.expected),
-          input.featureId,
-        ),
-        input,
+  // F10, F15, F17, F18 (@cpo/term, repairs-1225-3): these sentences are decided by the run's own stored strings — the
+  // cell's assertions and the result's reason — and each takes the first that carries its shape, because a cell holds
+  // the assertions of its whole probe, not only this feature's.
+  const observeds = [
+    input.reason ?? "",
+    ...(input.exchange?.assertions ?? []).map((one) => one.observed ?? ""),
+    ...(input.traceEvidence ?? []),
+  ]
+  const joined = observeds.join("\n")
+  const pick = (needle: string) => observeds.find((one) => one.includes(needle))
+  const steps: readonly ((m: CardModel) => CardModel)[] = [
+    (m) => showDecidingRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
+    (m) =>
+      cursorRestoreNamesItsFailure(
+        m,
+        input.featureId,
+        input.exchange?.assertions?.[0]?.observed,
+        input.exchange?.events,
+        input.subjectKind,
       ),
-      input.featureId,
-      input.hasPicture === true,
-    ),
-    input,
-  )
+    (m) =>
+      muxTokenPassedOnNamesItsFailure(
+        m,
+        input.featureId,
+        input.exchange?.assertions?.[0]?.observed,
+        input.shortSubjectName,
+      ),
+    (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
+    (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
+    (m) => columnSwitchNamesItsWidth(m, input.featureId),
+    (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
+    (m) => picturePlaceholderNamesItsFailure(m, input.exchange),
+    (m) => variationSelectorNamesItsFailure(m, input.featureId, input.exchange?.events),
+    (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) =>
+      osc1IconNamesItsFailure(
+        m,
+        input.featureId,
+        pick('"iconAfter"') ?? input.traceEvidence?.join(" ") ?? input.reason,
+      ),
+    (m) => osc0IconTitleNamesItsFailure(m, input.featureId, pick('"titleAfter"')),
+    (m) => decorateStrips(m, input.featureId),
+    (m) => showRealReply(m, input),
+    (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
+    (m) => saidOsc99OtherForm(m, input),
+    (m) => marginPrintCarriesTheMark(m, input.featureId),
+    (m) => clipboardReadNamesItsFixture(m, input.featureId, input.subjectKind, input.exchange),
+    (m) => kittyKeyReportNamesItsDelivery(m, input.featureId, pick('"flags"')),
+    (m) => imageQueryNamesNoReply(m, input.featureId, joined, input.subjectKind),
+    (m) => alwaysOffModeNamesItsAnswer(m, input.featureId, joined),
+    (m) => sixelIdNamesItsReply(m, input.featureId, joined, input.subjectKind),
+    (m) => modifyOtherKeysNamesItsPlainKey(m, input.featureId, pick('"ctrlA"')),
+    (m) => tabNamesItsMissedStop(m, input.featureId, pick('"cell"'), input.subjectKind),
+    (m) =>
+      resetColorNamesItsSamePicture(
+        m,
+        input.featureId,
+        pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
+      ),
+    (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
+    (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
+    (m) => modeStateNamesItsMode(m, input.featureId),
+    (m) => kittyKeyArrived(m, input.featureId),
+    (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
+    (m) => reverseWrapShowsTheWrap(m, input.featureId),
+    (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
+    (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
+    (m) => enterPassesByTheWayBack(m, input.featureId, input.hasPicture === true),
+    (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
+    (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
+    (m) => storedProgressInOneLine(m, input.featureId),
+    (m) => theQuestionCarriesTheCross(m, input.featureId),
+    (m) => theAnsweredQuestionIsMarked(m, input.featureId),
+    (m) => theProvingCommandCarriesTheMark(m, input.featureId, input.hasPicture === true),
+    (m) => theTestedCommandCarriesTheMark(m, input.featureId),
+    (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
+    (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
+    (m) => poppedTitleAlone(m, input.featureId),
+    (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
+    (m) =>
+      // Neither line says anything the sentence or the rows under it don't.
+      m.verdict?.tone === "ok" &&
+      /^(?:It showed the expected result$|Working folder updated to test text$|Rows \d+–\d+ show .*…$)/.test(
+        m.received?.value ?? "",
+      )
+        ? { ...m, received: { ...m.received, value: undefined } }
+        : m,
+    (m) =>
+      passedPictureSaysWhatChanged(
+        m,
+        input.featureId,
+        input.subjectKind,
+        input.hasPicture === true || Boolean(input.captures?.textCells),
+        input.exchange?.events,
+      ),
+    (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
+  ]
+  const landed = steps.reduce((m, step) => step(m), model)
+  return storedRunSaysWhatItMeasured(landed, input)
 }
 
 /**
  * Item 5: visual CSS specimen for the "Expected" panel next to a screen-captured crop
  * for the 23 SGR/color features (Cut (a): non-SGR features show the single screen crop + closing sentence).
  */
-export function expectedVisualSpecimen(featureId: string): ExpectedVisual | undefined {
+export function expectedVisualSpecimen(
+  featureId: string,
+  steps: readonly CardStepRow[] = [],
+): ExpectedVisual | undefined {
   const sample = "AaBb 0123456789 - terminal text"
+  // The drawing has the color the run asked for: the test's indexed colors are among the first eight. Any other index
+  // gets the text's color, never a made-up one.
+  const index = steps.map((step) => /ESC \[ 58[:;]5[:;]([1-6])\b/.exec(step.fullCode ?? step.code)?.[1]).find(Boolean)
+  const indexed =
+    ["", "#cd3131", "#0dbc79", "#e5e510", "#3b8eea", "#bc3fbc", "#11a8cd"][Number(index ?? 0)] || undefined
   switch (featureId) {
     case "sgr.overline":
       return {
         text: sample,
-        style: { textDecoration: "overline", textDecorationColor: "#f59e0b", textDecorationThickness: "2px" },
+        style: { textDecoration: "overline", textDecorationThickness: "2px" },
       }
     case "sgr.bold":
       return { text: sample, style: { fontWeight: "700", color: "#ffffff" } }
@@ -6174,17 +9026,21 @@ export function expectedVisualSpecimen(featureId: string): ExpectedVisual | unde
     case "sgr.underline.double":
       return { text: sample, style: { textDecoration: "underline double", textDecorationThickness: "1.5px" } }
     case "sgr.underline.curly":
-      return { text: sample, style: { textDecoration: "underline wavy", textDecorationColor: "#38bdf8" } }
+      return { text: sample, style: { textDecoration: "underline wavy" } }
     case "sgr.underline.dotted":
       return { text: sample, style: { textDecoration: "underline dotted", textDecorationThickness: "2px" } }
     case "sgr.underline.dashed":
       return { text: sample, style: { textDecoration: "underline dashed", textDecorationThickness: "2px" } }
     case "sgr.underline.color":
     case "sgr.underline-color-rgb":
-    case "sgr.underline-color-indexed":
       return {
         text: sample,
         style: { textDecoration: "underline", textDecorationColor: "#ff0080", textDecorationThickness: "2px" },
+      }
+    case "sgr.underline-color-indexed":
+      return {
+        text: sample,
+        style: { textDecoration: "underline", textDecorationColor: indexed, textDecorationThickness: "2px" },
       }
     case "sgr.fg.truecolor":
     case "sgr.fg.256":
@@ -6194,10 +9050,14 @@ export function expectedVisualSpecimen(featureId: string): ExpectedVisual | unde
     case "sgr.bg.truecolor":
     case "sgr.bg.256":
     case "sgr.bg.standard":
-    case "sgr.bg.bright":
       return {
         text: sample,
         style: { background: "#2563eb", color: "#ffffff", padding: "1px 4px", borderRadius: "2px" },
+      }
+    case "sgr.bg.bright":
+      return {
+        text: sample,
+        style: { background: "#f14c4c", color: "#ffffff", padding: "1px 4px", borderRadius: "2px" },
       }
     case "charsets.dec-special":
       return { text: "q─q", style: { letterSpacing: "0.02em" }, caption: "The two outer letters stay q" }

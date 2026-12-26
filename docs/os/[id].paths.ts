@@ -15,20 +15,22 @@ export default {
     const entries = data.backends.map(({ name }) => ({ name, subject: data.selectedByBackend[name]?.selected.subject }))
 
     function rowsFor(ids: string[], platformId: string, kind: "term" | "lib" | "mux") {
-      return ids.map((id) => {
-        const term = terminals[id]
-        if (!term) throw new Error(`Unknown terminal ${id} on ${platformId}`)
-        const { source, page } = platformSources(entries, kind, id, platformId)
-        const summary = source ? terminalSummary(data.releaseBars[source]!, data.releaseCatalogIds) : undefined
-        return {
-          id,
-          label: term.label,
-          slug: page ? terminalSlug(page, data.meta) : term.slug,
-          url: term.url,
-          measured: Boolean(summary?.tested),
-          score: summary?.tested ? summary.text : `Not measured on ${platforms[platformId]!.label} yet`,
-        }
-      })
+      return ids
+        .filter((id) => !terminals[id]?.unlisted)
+        .map((id) => {
+          const term = terminals[id]
+          if (!term) throw new Error(`Unknown terminal ${id} on ${platformId}`)
+          const { source, page } = platformSources(entries, kind, id, platformId)
+          const summary = source ? terminalSummary(data.releaseBars[source]!, data.releaseCatalogIds) : undefined
+          return {
+            id,
+            label: term.label,
+            slug: page ? terminalSlug(page, data.meta) : term.slug,
+            url: term.url,
+            measured: Boolean(summary?.tested),
+            score: summary?.tested ? summary.text : `Not measured on ${platforms[platformId]!.label} yet`,
+          }
+        })
     }
 
     return Object.entries(platforms).map(([id, platform]) => {

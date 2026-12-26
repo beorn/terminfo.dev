@@ -66,6 +66,7 @@ export type ScreenOutcome =
   | "expected"
   | "plain"
   | "ignored"
+  | "all-erased"
   | "walked"
   | "single-underline"
   | "plain-underline"
@@ -615,10 +616,117 @@ export function replyPublishable(stored: StoredEvidence, reply: string): boolean
 }
 
 /**
- * Assertion `observed` values a trace may carry for a live terminal, per feature. The reverse-wrap step table
- * reads its measured cursor reports; every other live observation is worded by its template instead.
+ * #45920 (@cpo/term, repairs-1225-3 E7): the mouse tests store the click they injected and what came back, so the
+ * three click cards can print the click their own run made and say when no report arrived. Only that record is
+ * published: `control` is the click the test itself injected, `pointer` its column and row, and `report` the
+ * terminal's answer — a short printable mouse report, or null when nothing came. Any other key, a control that is
+ * not a click, or a report that is not a short printable mouse report leaves the record unpublished.
  */
+const CLICK_RECORD_KEYS: ReadonlySet<string> = new Set([
+  "marker",
+  "mode",
+  "control",
+  "pointer",
+  "unmarked",
+  "negativeControl",
+  "read",
+  "report",
+])
+
+function isClickRecord(observed: string): boolean {
+  if (!observed.startsWith("{")) return false
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(observed)
+  } catch {
+    return false
+  }
+  if (!isRecord(parsed)) return false
+  if (!Object.keys(parsed).every((key) => CLICK_RECORD_KEYS.has(key))) return false
+  if (typeof parsed.control !== "string" || !/^\x1b\[<\d+;\d+;\d+M$/.test(parsed.control)) return false
+  const pointer = parsed.pointer
+  if (
+    pointer !== undefined &&
+    (!isRecord(pointer) || !Number.isSafeInteger(pointer.x) || !Number.isSafeInteger(pointer.y))
+  ) {
+    return false
+  }
+  const report = parsed.report
+  if (
+    report !== undefined &&
+    report !== null &&
+    !(typeof report === "string" && report.length <= 24 && /^[\x1b\x20-\x7e]*$/.test(report))
+  ) {
+    return false
+  }
+  return ["marker", "unmarked", "read", "mode"].every(
+    (key) => parsed[key] === undefined || typeof parsed[key] === "string",
+  )
+}
+
+/**
+ * Assertion `observed` values a trace may carry for a live terminal, per feature. The reverse-wrap step table
+ * reads its measured cursor reports and the click cards read the click their run injected, with whether a report
+ * came back; every other live observation is worded by its template instead.
+ */
+/**
+ * #45920 F4 (@cpo/term, repairs-1225-3): a live terminal's answer to one Kitty keyboard key test — the flags the run
+ * turned on, the key it sent, the plain-a delivery control and what came back. WezTerm `d841b1c5`/`bc904930` and warp
+ * `0fdf985c` store exactly these four plain values, so the card can name the delivery the run measured instead of a
+ * flag sentence its own flags contradict. Any other shape stays unpublished.
+ */
+const kittyKeyDeliveryShape = (observed: string): boolean => {
+  if (!observed.startsWith("{")) return false
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(observed)
+  } catch {
+    return false
+  }
+  if (!isRecord(parsed)) return false
+  const keys = ["control", "flags", "key", "report"]
+  if (Object.keys(parsed).length !== keys.length) return false
+  return (
+    keys.every((key) => key in parsed) &&
+    typeof parsed.flags === "number" &&
+    Number.isInteger(parsed.flags) &&
+    typeof parsed.key === "string" &&
+    typeof parsed.control === "string" &&
+    typeof parsed.report === "string"
+  )
+}
+
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
+  "extensions.kitty-keyboard": kittyKeyDeliveryShape,
+  "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
+  "extensions.kitty-keyboard.disambiguate": kittyKeyDeliveryShape,
+  "extensions.kitty-keyboard.report-all-keys": kittyKeyDeliveryShape,
+  "extensions.kitty-keyboard.report-alternate": kittyKeyDeliveryShape,
+  "extensions.kitty-keyboard.report-events": kittyKeyDeliveryShape,
+  "extensions.kitty-keyboard.report-text": kittyKeyDeliveryShape,
+  /**
+   * #45920 (@cpo/term 387de2fc): the app card's icon/title read. wezterm `d841b1c5` stores titleA, the icon before,
+   * the title after, the icon after and the payload it sent — all plain test text, no read window. Only this exact
+   * shape is published: the other stored forms (a controls/readings record, an unhandled pair) say nothing the card
+   * reads, and a form we do not know stays unpublished rather than half-true.
+   */
+  "extensions.osc0-icon-title": (observed) => {
+    if (!observed.startsWith("{")) return false
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(observed)
+    } catch {
+      return false
+    }
+    if (!isRecord(parsed)) return false
+    const keys = ["iconAfter", "iconBefore", "payloadB", "titleA", "titleAfter"]
+    if (Object.keys(parsed).length !== keys.length) return false
+    if (!keys.every((key) => key in parsed)) return false
+    return (
+      ["iconBefore", "payloadB", "titleA", "titleAfter"].every((key) => typeof parsed[key] === "string") &&
+      (parsed.iconAfter === null || typeof parsed.iconAfter === "string")
+    )
+  },
   "cursor.reverse-wrap": (observed) => {
     if (!observed.startsWith("{")) return false
     const parsed: unknown = JSON.parse(observed)
@@ -638,6 +746,9 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
       )
     )
   },
+  "input.kitty-click-events": isClickRecord,
+  "input.urxvt-mouse": isClickRecord,
+  "input.x10-mouse": isClickRecord,
 }
 
 /**
@@ -909,7 +1020,9 @@ function screenTripleOutcome(
     else if (isDigest(walked) && after === walked) outcome = "walked"
     else if (after === expected) outcome = "expected"
     else if (after === seed) outcome = "unchanged"
-    else if (isDigest(ignored) && after === ignored) outcome = "ignored"
+    // The selective erase paints this frame with the protection ignored, so a match means the command erased all of it.
+    else if (isDigest(ignored) && after === ignored)
+      outcome = stored.featureId === "erase.selective" ? "all-erased" : "ignored"
     else outcome = "changed"
     const region = readRegion(obj.region) ?? regionOf(stored)
     if (stored.status === "unsupported" && outcome !== "expected") return { region, outcome }
@@ -1011,6 +1124,19 @@ function screenSpecializedDetail(
   cb: Record<string, unknown> | undefined,
 ): ScreenResult | undefined {
   if (stored.status !== "unsupported") return undefined
+  // F17 (@cpo/term, repairs-1225-3): OSC 104 and OSC 110 on a live terminal compare the picture after the reset with
+  // the one taken with the colour set. The comparison is the assertion's own saved control record: `after` equals
+  // `seed` when the reset left the colour in place. Word it as that outcome rather than "cell contents not recorded".
+  if (stored.featureId === "extensions.osc104-reset-palette" || stored.featureId === "extensions.osc110-reset-fg") {
+    const control = isRecord(stored.callback) ? stored.callback.control : undefined
+    const read = isRecord(control) ? parseEmbeddedJson(control.response) : undefined
+    if (isRecord(read) && isDigest(read.seed) && isDigest(read.after) && isDigest(read.expected)) {
+      const region = readRegion(read.region) ?? regionOf(stored)
+      const outcome: ScreenOutcome =
+        read.after === read.seed ? "unchanged" : read.after === read.expected ? "expected" : "changed"
+      return { region, outcome }
+    }
+  }
   // Kitty Unicode placeholders: the criterion is a pixel comparison, and a pixel-only arm keeps no cell text, so the
   // card reads what the probe itself compared — the placeholder rectangle with the image, the same cells without it,
   // the blank rectangle before the ordinary placement, and that placement against its SGR reference.
@@ -1571,6 +1697,7 @@ const SCREEN_OUTCOME: Readonly<Record<ScreenOutcome, string>> = {
   changed: "changed, but not to the expected result.",
   plain: "looked the same as plain text with no attribute set.",
   ignored: "looked the same as when the command is ignored, not like the expected result.",
+  "all-erased": "are all empty, so the protected text was erased too.",
   walked: "looked the same as when the color parameters are misread, with no underline color set.",
   "single-underline": "rendered the same as a single underline.",
   "plain-underline": "kept the plain underline with no color change.",
@@ -1744,10 +1871,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
   screen: ({ region, outcome, detail }) => {
     if (detail) return screenDetailSentences(detail, region)
     if (outcome === "unrecorded") {
-      return [
-        region ? `Checked ${rows(region)} of the screen after the test.` : "Checked the screen after the test.",
-        "Individual cell contents were not recorded in this run's trace.",
-      ]
+      // #45920 G13 (@cpo/term, repairs-1225-3): a run that recorded no cell contents states no observed result —
+      // leave the trace placeholder out and keep only what the test did.
+      return [region ? `Checked ${rows(region)} of the screen after the test.` : "Checked the screen after the test."]
     }
     return [
       region

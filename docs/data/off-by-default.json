@@ -1,0 +1,374 @@
+[
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "device.xtwinops-20",
+  "setting": "XTerm*allowWindowOps: true",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "GetChecksum,GetIconTitle,GetSelection,GetWinTitle,SetSelection,SetXprop\n                   (i.e., all except a few \"dangerous\" operations are allowed)."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "device.xtwinops-21",
+  "setting": "XTerm*allowWindowOps: true",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "GetChecksum,GetIconTitle,GetSelection,GetWinTitle,SetSelection,SetXprop\n                   (i.e., all except a few \"dangerous\" operations are allowed)."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "editing.decrqcra",
+  "setting": "XTerm*allowWindowOps: true",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "GetChecksum,GetIconTitle,GetSelection,GetWinTitle,SetSelection,SetXprop\n                   (i.e., all except a few \"dangerous\" operations are allowed)."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "scrollback.viewport-hold-output",
+  "setting": "XTerm*scrollTtyOutput: false",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Specifies  whether  or  not  output  to  the  terminal   should automatically  cause  the  scrollbar to go to the bottom of the scrolling region.  The default is \"true\"."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "text.wide.emoji-vs16",
+  "setting": "XTerm*emojiWidth: true",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Specifies whether to interpret Unicode variation selectors VS15 and  VS16.   Those  override  the  character   width   of   the immediately  preceding  character, if it is an Emoji, to one or two cells, respectively.  The default is \"false\"."
+ },
+ {
+  "page": "app-wezterm",
+  "program": "WezTerm",
+  "feature": "device.xtwinops-21",
+  "setting": "enable_title_reporting = true",
+  "url": "https://raw.githubusercontent.com/wezterm/wezterm/main/config/src/config.rs",
+  "versions": [
+   {
+    "version": "20240203-110809-5046fc22",
+    "os": "macos"
+   },
+   {
+    "version": "0-unstable-2026-12-10",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Whether the terminal should respond to requests to read the\n    /// title string.\n    /// Disabled by default for security concerns"
+ },
+ {
+  "page": "app-wezterm",
+  "program": "WezTerm",
+  "feature": "editing.decrqcra",
+  "setting": "enable_checksum_rectangular_area = true",
+  "url": "https://raw.githubusercontent.com/wezterm/wezterm/main/docs/changelog.md",
+  "versions": [
+   {
+    "version": "0-unstable-2026-12-10",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "DECRQCRA is now disabled by default to prevent silent screen scraping.\n  Set `enable_checksum_rectangular_area = true` to re-enable it."
+ },
+ {
+  "page": "ghostty",
+  "program": "Ghostty",
+  "feature": "device.xtwinops-21",
+  "setting": "title-report = true",
+  "url": "https://ghostty.org/docs/config/reference",
+  "versions": [
+   {
+    "version": "1.4.0",
+    "os": "macos"
+   },
+   {
+    "version": "1.4.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables or disabled title reporting (CSI 21 t). This escape sequence\nallows the running program to query the terminal title. This is a common\nsecurity issue and is disabled by default."
+ },
+ {
+  "page": "ghostty",
+  "program": "Ghostty",
+  "feature": "editing.decrqcra",
+  "setting": "vt-xt-checksum-report = true",
+  "url": "https://ghostty.org/docs/config/reference",
+  "versions": [
+   {
+    "version": "1.4.0",
+    "os": "macos"
+   },
+   {
+    "version": "1.4.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables or disables checksum reporting (DECRQCRA, CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y). This escape sequence allows the running program to\nask for a checksum of an area of the screen."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "device.xtwinops-20",
+  "setting": "Settings > Profiles > Terminal > \"Terminal may report window title\" = on",
+  "url": "https://raw.githubusercontent.com/gnachman/iTerm2/v3.7.10/sources/VT100Screen/VT100ScreenMutableState+TerminalDelegate.m",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "- (void)terminalReportIconTitle {\n    DLog(@\"begin\");\n    if (!self.config.allowTitleReporting) {\n        return;\n    }"
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "device.xtwinops-21",
+  "setting": "Settings > Profiles > Terminal > \"Terminal may report window title\" = on",
+  "url": "https://iterm2.com/documentation-preferences-profiles-terminal.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Programs running in a terminal may send an escape code to request the current window title. When this option is enabled, iTerm2 answers such requests; when it is disabled, it doesn’t."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "editing.decrqcra",
+  "setting": "Settings > Advanced > \"Disable DECRQCRA?\" = No",
+  "url": "https://raw.githubusercontent.com/gnachman/iTerm2/v3.7.10/sources/Settings/iTermAdvancedSettingsModel.m",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Disable DECRQCRA?\\nThis control sequence allows an app running in the terminal to read its contents."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "extensions.osc52-write",
+  "setting": "Settings > General > Selection > \"Applications in terminal may access clipboard\" = on",
+  "url": "https://iterm2.com/documentation-preferences-general.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-25",
+  "quote": "Applications in terminal may access clipboard If enabled, clipboard access will be granted via escape code to programs running in iTerm2. They will be able to set the contents of the system pasteboard."
+ },
+ {
+  "page": "warp",
+  "program": "Warp",
+  "feature": "extensions.osc52-write",
+  "setting": "osc52_clipboard_access = \"write_only\" (settings.toml, [terminal] section)",
+  "url": "https://docs.warp.dev/terminal/settings/all-settings/",
+  "versions": [
+   {
+    "version": "v0.2026.12.09.08.19.stable_01",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Whether terminal programs can access the system clipboard via OSC 52 escape sequences. Type: string. Default: \"deny\". Options: \"deny\", \"write_only\", \"read_write\"."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.iterm2-images",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.kitty-graphics",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.sixel",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.sixel-da1",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+ },
+ {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "extensions.osc52-clipboard",
+  "setting": "set -s set-clipboard on, and set -s get-clipboard request for reading",
+  "url": "https://man.openbsd.org/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "If set to on, tmux will both accept the escape sequence to create a buffer and attempt to set the terminal clipboard. If set to external, tmux will attempt to set the terminal clipboard but ignore attempts by applications"
+ },
+ {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "extensions.osc52-read",
+  "setting": "set -s get-clipboard request",
+  "url": "https://man.openbsd.org/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "request causes tmux to request the clipboard from the most recently used client (if possible) and send the reply (if any) back to the application;"
+ },
+ {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "extensions.osc52-write",
+  "setting": "set -s set-clipboard on",
+  "url": "https://man.openbsd.org/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "If set to on, tmux will both accept the escape sequence to create a buffer and attempt to set the terminal clipboard. If set to external, tmux will attempt to set the terminal clipboard but ignore attempts by applications"
+ },
+ {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "input.modify-other-keys",
+  "setting": "set -s extended-keys on",
+  "url": "https://man.openbsd.org/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-23",
+  "quote": "When set to on, the program inside the pane can request one of two modes: mode 1 which changes the sequence for only keys which lack an existing well-known representation; or mode 2 which changes the sequence for all keys."
+ },
+ {
+  "page": "app-alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.osc52-read",
+  "setting": "terminal.osc52 = \"CopyPaste\"",
+  "url": "https://alacritty.org/config-alacritty.html",
+  "versions": [
+   {
+    "version": "0.17.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-25",
+  "quote": "osc52 = \"Disabled\" | \"OnlyCopy\" | \"OnlyPaste\" | \"CopyPaste\"\nControls the ability to write to the system clipboard with the OSC 52 escape sequence. While this escape sequence is useful to copy contents from the remote server, allowing any application to read from the clipboard can be easily abused while not providing significant benefits over explicitly pasting text.\nDefault: \"OnlyCopy\""
+ }
+]

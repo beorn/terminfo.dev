@@ -134,6 +134,7 @@ function buildSidebar() {
   // Load historical terminals from content/terminals.json
   const historicalTerminals: Array<{ text: string; link: string; year: number }> = []
   for (const entry of Object.values(terminalsData)) {
+    if (entry.unlisted) continue
     if (entry.historical) {
       historicalTerminals.push({
         text: `${entry.label} (${entry.year})`,
@@ -151,7 +152,7 @@ function buildSidebar() {
 
   const seenSlugs = new Set<string>()
   for (const entry of Object.values(terminalsData)) {
-    if (entry.historical) continue
+    if (entry.historical || entry.unlisted) continue
     if (seenSlugs.has(entry.slug)) continue
     seenSlugs.add(entry.slug)
     const item = { text: entry.label, link: `/terminals/${entry.slug}` }
@@ -534,14 +535,14 @@ export default async () => {
             pageData.title = `${params.backendName} (${params.year}) \u2014 Historical Terminal`
             pageData.description = `${params.backendName}: ${params.significance ?? params.backendDescription ?? "Historical terminal"}`
           } else if ((JSON.parse(params.osBackends ?? "[]") as string[]).length > 1) {
-            pageData.title = `${params.terminalName} \u2014 Terminal Feature Support`
-            pageData.description = `${params.terminalName} terminal emulator feature support for each operating system. ${params.backendDescription}`
+            pageData.title = `${params.pageName ?? params.terminalName} \u2014 Terminal Feature Support`
+            pageData.description = `${params.pageName ?? params.terminalName} terminal emulator feature support for each operating system. ${params.backendDescription}`
           } else {
-            pageData.title = `${params.backendName} \u2014 Terminal Feature Support`
+            pageData.title = `${params.pageName ?? params.backendName} \u2014 Terminal Feature Support`
             // #37341 D2: the page's own readout, "S supported · T of N tested", never a percentage. A page with no
             // selected run has no readout, and its description prints none (no placeholder; @cto f6a09e55).
             const readout = params.readout ? `: ${params.readout}` : ""
-            pageData.description = `${params.backendName} terminal emulator feature support${readout}. ${params.backendDescription}`
+            pageData.description = `${params.pageName ?? params.backendName} terminal emulator feature support${readout}. ${params.backendDescription}`
           }
         } else if (rel.startsWith("os/")) {
           pageData.title = `${params.label} Terminal Support \u2014 OS Compatibility Matrix`

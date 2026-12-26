@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ProbeResult } from "@terminfo/probe-defs"
 import { defaultAppComparison } from "../docs/data/app-comparison.ts"
-import { platformSources, terminalSummary, unclearResults } from "../docs/data/result-summary.ts"
+import { platformSources, resultCountsLine, terminalSummary } from "../docs/data/result-summary.ts"
 import { baselineReadout } from "../docs/data/baseline-readouts.ts"
 import { compareSupport } from "../docs/data/result-categories.ts"
 import {
@@ -44,16 +44,24 @@ it("ranks by more support, then fewer unsupported results, then name", () => {
 describe("public summaries for sparse measurements", () => {
   it("counts only explicit failures and leaves app-only positions out of the baseline", () => {
     const counts = { supported: 72, unsupported: 0, untestable: 1, "probe-todo": 6, "probe-invalid": 0, "app-only": 2 }
-    expect(baselineReadout({ counts }).text).toBe("72 of 79 supported · 0 not supported · 7 without a clear result")
+    expect(baselineReadout({ counts }).text).toBe("72 of 79 supported · 0 unsupported · 6 no result yet · 1 untestable")
   })
 
-  it("groups untestable and unmeasured features in the public result without changing the tested count", () => {
+  it("prints one line in the row words, with untestable kept apart from no result (@cpo/term 24 Dec, #45920)", () => {
     const counts = { supported: 169, unsupported: 24, untestable: 3, "probe-todo": 71, "probe-invalid": 2 }
     const ids = Array.from({ length: 269 }, (_, i) => "fixture." + i)
-    expect(unclearResults(counts)).toBe("73 not tested yet, 3 where the test can't tell")
+    expect(resultCountsLine(counts)).toBe("169 supported · 24 unsupported · 73 no result yet · 3 untestable")
+    // A disagreement between contexts is drawn as "No result yet" in the same lists, so it counts there.
+    expect(resultCountsLine({ ...counts, "differs-by-context": 1 })).toBe(
+      "169 supported · 24 unsupported · 74 no result yet · 3 untestable",
+    )
     expect(terminalSummary({ counts }, ids)).toEqual({
       tested: 196,
-      text: "169 supported · 24 not supported · 76 without a clear result",
+      // #45920 (@cpo/term 2026-12-25): a bar's line has no count to link, so the count field is empty and the whole
+      // sentence stands in `text` and in `rest`.
+      results: "",
+      rest: "169 supported · 24 unsupported · 73 no result yet · 3 untestable",
+      text: "169 supported · 24 unsupported · 73 no result yet · 3 untestable",
       showBar: true,
     })
     expect(() => terminalSummary({ counts }, ids.slice(1))).toThrow(/269 graded.*268 graded/)
@@ -71,17 +79,18 @@ describe("public summaries for sparse measurements", () => {
   })
 
   it.each([
-    [0, "Not measured here yet", false],
-    [1, "1 result so far, too few for a score", false],
-    [9, "9 results so far, too few for a score", false],
-    [10, "0 supported · 10 not supported · 0 without a clear result", true],
-  ] as const)("shows the right label and bar for %i results", (tested, text, showBar) => {
+    [0, "", "Not measured here yet", false],
+    [1, "1 result", "1 result so far, too few for a score", false],
+    [9, "9 results", "9 results so far, too few for a score", false],
+    [10, "", "0 supported · 10 unsupported · 0 no result yet · 0 untestable", true],
+  ] as const)("shows the right label and bar for %i results", (tested, results, text, showBar) => {
     const ids = Array.from({ length: 10 }, (_, i) => `test.${i}`)
     const rows = ids.map((featureId, i) => ({
       featureId,
       status: i < tested ? ("unsupported" as const) : ("probe-todo" as const),
     }))
-    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toEqual({ tested, text, showBar })
+    // #45920 (@cpo/term 2026-12-25): a small system's count is its own field, so the page links it to its rows.
+    expect(terminalSummary(aggregateCurrentResults(rows, ids), ids)).toEqual({ tested, results, rest: text.slice(results.length), text, showBar })
   })
 
   it("requires ten comparable results on one OS before choosing the preferred OS", () => {

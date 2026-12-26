@@ -4,6 +4,7 @@
  */
 import type { CurrentAggregate } from "./release-scope.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "./public-results.ts"
+import { NO_RESULT_SENTENCE_TABLE, type NoResultSentenceGroup } from "./no-result-sentences.ts"
 
 type SupportCounts = { supported: number; unsupported: number }
 
@@ -11,10 +12,36 @@ export function compareSupport(a: SupportCounts, b: SupportCounts, nameA: string
   return b.supported - a.supported || a.unsupported - b.unsupported || nameA.localeCompare(nameB)
 }
 
-/** A missing answer includes an inconclusive test. App-only exclusions are already outside the total. */
-export function supportCounts(supported: number, unsupported: number, total: number, showTotal = false): string {
+/** One bucket's name in the row's own words: the label every result list prints, never a second word for it. */
+export function bucketWord(id: CategoryId): string {
+  return RESULT_CATEGORIES.find((category) => category.id === id)?.label.toLowerCase() ?? id
+}
+
+/** The four bucket sizes a count line prints, in the row words. */
+export interface RowBucketSizes {
+  readonly supported: number
+  readonly unsupported: number
+  /** Every graded position the run did not decide, drawn as "No result yet" in the lists under it. */
+  readonly noResult: number
+  /** A position the run proved it could not measure, kept apart from "No result yet" (#45920). */
+  readonly untestable: number
+}
+
+/**
+ * One count line in the row words (@cpo/term 24 Dec, #45920): the four buckets the lists under it show, each in the
+ * label its list prints. Every surface that prints a count uses this one function — a page, a row, a baseline card and
+ * a comparison — so the site has one set of words, never a second.
+ */
+export function rowCountsLine(sizes: RowBucketSizes, showTotal = false): string {
+  const { supported, unsupported, noResult, untestable } = sizes
+  const total = supported + unsupported + noResult + untestable
   const yes = showTotal ? `${supported} of ${total}` : String(supported)
-  return `${yes} supported · ${unsupported} not supported · ${total - supported - unsupported} without a clear result`
+  return [
+    `${yes} ${bucketWord("supported")}`,
+    `${unsupported} ${bucketWord("unsupported")}`,
+    `${noResult} ${bucketWord("no-result")}`,
+    `${untestable} ${bucketWord("untestable")}`,
+  ].join(" · ")
 }
 
 export type CategoryId = "supported" | "unsupported" | "untestable" | "app-only" | "no-result"
@@ -138,11 +165,57 @@ const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> =
   unknown: undefined,
 }
 
+/**
+ * #45920 part C, C4 (@cpo/term 25 Dec): the one sentence a red card's Actual says when the run did store a reply and
+ * it is not the answer the test asked for. It is the fallback only: where the card has its own sentence for what the
+ * run showed (part D, card-explain.ts — "The cursor stayed at row 15, column 20"), that one stands.
+ */
+export const ANSWER_MISMATCH_SENTENCE = "The answer doesn't match what this test asked for"
+
 /** The one sentence a visitor reads for a blank cell of this class; none means "No result yet" stays. */
 export function noResultSentence(id: NoResultClass): string | undefined {
   return NO_RESULT_SENTENCES[id]
 }
 
+/** The day a run measured, in the card's own date words ("Dec 24, 2026"); UTC, as every stored day is read. */
+const cardDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+
+/**
+ * The group of stored reasons this reason falls in, the first match in @cpo/term's table winning (#45920 A2, 25 Dec;
+ * table copied to `no-result-sentences.ts`, a plain module: a `.data.ts` name is VitePress's own loader suffix and
+ * refuses a file with no default export). A reason that fits no group answers nothing, and a card then keeps
+ * the dated class sentence: the stored text itself is never printed (@cto 760e9219).
+ */
+export function noResultSentenceGroup(reason: string): NoResultSentenceGroup | undefined {
+  const text = reason.trim()
+  if (text === "") return undefined
+  return NO_RESULT_SENTENCE_TABLE.find((group) => new RegExp(group.pattern).test(text))
+}
+
+/**
+ * Reasons whose card may name the day outside the unclear class too (#45920 D13, @cpo/term 25 Dec): a stored
+ * "Recognized; effect not tested" row records that the terminal answered the question and only our own test did not
+ * check the effect, which a reader should be told; the card shows the day and the table's sentence, never the text.
+ */
+const NAMES_THE_DAY_OUTSIDE_UNCLEAR = /^Recognized; effect not tested/
+
+/** Whether a blank cell's own reason and day may be published for its class (#45920 A2, D13). */
+export function noResultDetailEligible(classId: NoResultClass, reason: string): boolean {
+  return classId === "unclear" || NAMES_THE_DAY_OUTSIDE_UNCLEAR.test(reason.trim())
+}
+
+/** The one plain sentence a card shows for a stored reason's group, or nothing when no group fits (#45920 A2). */
+export function noResultPlainSentence(reason: string): string | undefined {
+  return noResultSentenceGroup(reason)?.text
+}
+
+/**
+ * The sentence a blank card shows, and never the stored text (#45920 A2, @cpo/term 25 Dec).
+ *
+ * The unclear class is the one that tells a reader nothing they can act on, so its card says the day the run measured
+ * and one plain sentence for the group the stored reason falls in; a reason that fits no group keeps the dated class
+ * sentence. Every other class keeps its class sentence, and a stored reason never reaches a page (@cto 760e9219).
+ */
 export function blankResultSentence(
   version: PublicContextSummary | PublicRunMetadata | undefined,
   featureId: string,
@@ -150,7 +223,34 @@ export function blankResultSentence(
   if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
   const withdrawn = version.reopened?.[featureId]
   if (withdrawn) return `${withdrawn}.`
-  return noResultSentence(version.noResult?.[featureId] ?? "not-run")
+  const classId = version.noResult?.[featureId] ?? "not-run"
+  const detail = version.noResultDetail?.[featureId]
+  if (detail === undefined) return noResultSentence(classId)
+  const at = new Date(detail.at)
+  const day = Number.isNaN(at.getTime()) ? undefined : cardDay.format(at)
+  const plain = noResultPlainSentence(detail.reason)
+  if (plain === undefined) {
+    // The dated fallback is the unclear class's own words; every other class keeps its class sentence (#45920 D13).
+    if (classId !== "unclear") return noResultSentence(classId)
+    return day === undefined ? noResultSentence(classId) : `Tested on ${day}, but the result was unclear.`
+  }
+  return day === undefined ? `Tested. ${plain}` : `Tested on ${day}. ${plain}`
+}
+
+/**
+ * The same blank cell's sentence with no day, for a mark that has one line of room (#45920 A4). It reads the stored
+ * reason only to choose the group and prints only the group's plain sentence, or the class sentence when no group
+ * fits; the stored text is never in it (@cto 760e9219).
+ */
+export function blankResultPlainSentence(
+  version: PublicContextSummary | PublicRunMetadata | undefined,
+  featureId: string,
+): string | undefined {
+  if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
+  const classId = version.noResult?.[featureId] ?? "not-run"
+  const detail = version.noResultDetail?.[featureId]
+  if (detail === undefined) return noResultSentence(classId)
+  return noResultPlainSentence(detail.reason) ?? noResultSentence(classId)
 }
 
 const NOT_ALLOWED =

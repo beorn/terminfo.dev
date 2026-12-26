@@ -589,9 +589,10 @@ function sliceTextCells(
   return { textCells, regionText: `${rowPart}, ${colPart}` }
 }
 
+/** Mode 47 passes by the screen it brings back; whether the second screen keeps its text doesn't count (#45557). */
 const NAMED_PART: Readonly<Record<string, string>> = {
   "modes.altscreen-1047": "clear-on-exit",
-  "modes.altscreen-47": "retention",
+  "modes.altscreen-47": "",
 }
 
 /**
@@ -613,8 +614,8 @@ export function decidingPart(
     result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
   const prefix =
     prefixes.filter((p) => result.reason?.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0] ??
-    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`)
-      ? `${result.featureId} ${named}`
+    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`.trim())
+      ? `${result.featureId} ${named}`.trim()
       : undefined)
   if (prefix === undefined) return undefined
   const name = prefix.slice(prefix.indexOf(" ") + 1)
@@ -634,6 +635,25 @@ export function textTurnedInvisible(result: Pick<ProbeResult, "featureId" | "sta
   const after = witness("post-sequence target")
   if (!before || !after || before.contrast < 40 || before.inkCount < 16) return false
   return after.background === before.background && after.contrast < 40
+}
+
+const COLOR_RESET_ROWS: ReadonlySet<string> = new Set(["extensions.osc104-reset-palette", "extensions.osc110-reset-fg"])
+
+/**
+ * A color reset decided by pictures (#44175) paints the same cells three times under the same frame names: a made-up
+ * command, the set color, and the sample behind the reset. The first target is therefore the made-up command's, in the
+ * original color, and "expected frame" is a blue contrast sample, never what the test waits for (#45920). Actual is the
+ * picture the result names; Expected is the sample from before the color was set.
+ */
+export function colorResetPictures(
+  result: Pick<ProbeResult, "featureId" | "frames"> & { readonly screenshotRef?: string | undefined },
+): { target: PixelObservationFrame; expected: PixelObservationFrame } | undefined {
+  if (result.featureId === undefined || !COLOR_RESET_ROWS.has(result.featureId)) return undefined
+  const pixels = (result.frames ?? []).filter(isPixelFrame).filter((f) => f.regionRectangle !== undefined)
+  const targets = pixels.filter((f) => f.role === "target")
+  const target = targets.find((f) => f.ref === result.screenshotRef)
+  const expected = pixels.find((f) => /: pre-edit seed$/.test(f.label))
+  return targets.length === 3 && target && expected ? { target, expected } : undefined
 }
 
 /**
@@ -657,7 +677,9 @@ function extractCellCaptures(
     ? result.frames.filter((f) => isPixelFrame(f) && (!part || f.label.startsWith(`${part.prefix}: `)))
     : []
   const nonWitnessPixels = pixelFrames.filter((f) => !/paint witness|—\s*baseline/i.test(f.label))
+  const reset = colorResetPictures(result)
   const target =
+    reset?.target ??
     nonWitnessPixels.find((f) => f.role === "target" && f.regionRectangle !== undefined) ??
     nonWitnessPixels.find((f) => f.regionRectangle !== undefined)
   if (target && target.regionRectangle && version.readArtifact) {
@@ -696,9 +718,11 @@ function extractCellCaptures(
       return undefined
     }
 
-    const expectedFrame = nonWitnessPixels.find(
-      (f) => f.role === "control" && /expected frame$/i.test(f.label.trim()) && f.regionRectangle !== undefined,
-    )
+    const expectedFrame =
+      reset?.expected ??
+      nonWitnessPixels.find(
+        (f) => f.role === "control" && /expected frame$/i.test(f.label.trim()) && f.regionRectangle !== undefined,
+      )
     const expected = expectedFrame ? cropFrame(expectedFrame) : undefined
 
     if (target.cellCrop?.grid) {

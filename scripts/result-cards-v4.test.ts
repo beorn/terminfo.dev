@@ -8,9 +8,11 @@
  * @testonly none
  */
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { describe, expect, it } from "vitest"
 import {
   cropDecodedPng,
@@ -22,6 +24,39 @@ import {
 } from "../docs/data/crop-png.ts"
 import {
   buildCardModel,
+  reverseWrapNamesItsFailure,
+  cursorRestoreNamesItsFailure,
+  marginPrintCarriesTheMark,
+  reverseWrapNamesItsWidth,
+  modeQuestionSaysWhatItNeeded,
+  imageQueryExpectedHasNoReplyCode,
+  mouseClickNamesItsOwnClick,
+  variationSelectorNamesItsFailure,
+  muxForwardingNamesItsFailure,
+  muxTokenPassedOnNamesItsFailure,
+  notificationNamesItsDelivery,
+  picturePlaceholderNamesItsFailure,
+  columnSwitchNamesItsWidth,
+  kittyKeyReportNamesItsDelivery,
+  imageQueryNamesNoReply,
+  sixelIdNamesItsReply,
+  modifyOtherKeysNamesItsPlainKey,
+  tabNamesItsMissedStop,
+  resetColorNamesItsSamePicture,
+  kittyKeyArrived,
+  x10MouseShowsItsCommand,
+  modeStateNamesItsMode,
+  EFFECT_SHOWS_AT,
+  RUN_SENTENCES,
+  effectStepIndex,
+  judgedStepIndex,
+  type CardStepRow,
+  runSentence,
+  osc66NamesItsAnsweredRead,
+  altScrollNamesItsFailure,
+  osc1IconNamesItsFailure,
+  osc0IconTitleNamesItsFailure,
+  decsaceNamesItsFailure,
   codeNoteSaidElsewhere,
   expectedCaptureFor,
   expectedVisualSpecimen,
@@ -195,6 +230,328 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(validateMeasuredCard(model, "osc776")).toEqual([])
   })
 
+  // F4 (@cpo/term, repairs-1225-3): wezterm's and warp's runs stored the flag ON and the key wrong, so the card must
+  // name the delivery, not negate a flag its own run proved. The control is a run whose flags lack the bit.
+  it("#45920 F4: a kitty-keyboard card names the key's delivery when the flag is on", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal answers that flag 8 is off.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal answers that flag 8 is off." },
+      expected: { words: "The terminal answers that flag 8 is on (reports every key as a code)" },
+      received: { code: "a", words: "The terminal answers that flag 8 is off" },
+    }
+    const allKeys = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-all-keys",
+      JSON.stringify({ flags: 9, key: "a", control: "a", report: "a" }),
+    )
+    expect(allKeys.expected).toEqual({ code: "ESC [ 97 u", words: "a arrives as its own code" })
+    expect(allKeys.received).toEqual(expect.objectContaining({ code: "a", words: "a arrives as plain a" }))
+    expect(allKeys.verdict).toEqual({ tone: "no", text: "a arrives as plain a." })
+    const text = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-text",
+      JSON.stringify({ flags: 25, key: "a", control: "a", report: "a" }),
+    )
+    expect(text.received?.words).toBe("a arrives without its text")
+    expect(text.expected).toBe(fail.expected)
+    const events = kittyKeyReportNamesItsDelivery(
+      fail,
+      "extensions.kitty-keyboard.report-events",
+      JSON.stringify({ flags: 3, key: "ctrl+i", control: "a", report: "\u001b[105;5u" }),
+    )
+    expect(events.received?.words).toBe("The key press arrives, its release doesn’t")
+    expect(events.expected).toBe(fail.expected)
+    expect(
+      kittyKeyReportNamesItsDelivery(
+        fail,
+        "extensions.kitty-keyboard.report-all-keys",
+        JSON.stringify({ flags: 1, key: "a", control: "a", report: "a" }),
+      ),
+    ).toBe(fail)
+    expect(kittyKeyReportNamesItsDelivery(fail, "extensions.kitty-keyboard.report-all-keys", "not json")).toBe(fail)
+  })
+
+  // F3 (@cpo/term, repairs-1225-3): xterm-js `0cf2ede2` sent the image and stored no reply in the window, so "answers
+  // with an error" named a reply the run never saw. A run that stored a reply keeps its own sentence.
+  it("#45920 F3: an image query that got no reply says so, and a stored reply keeps its sentence", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal answers with an error.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal answers with an error." },
+      received: { code: "ESC _ G i=31;OK ESC \\", words: "The terminal answers with an error" },
+    }
+    const silent = "DA1 answered at +0ms; no reply through the 250 ms window"
+    const lib = imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", silent, "lib")
+    expect(lib.received?.words).toBe("The library doesn’t answer")
+    expect(lib.verdict).toEqual({ tone: "no", text: "The library doesn’t answer." })
+    expect(lib.closing).toBe("The library doesn’t answer.")
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", silent, "app").received?.words).toBe(
+      "The terminal doesn’t answer",
+    )
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics", silent, "mux").received?.words).toBe(
+      "The multiplexer doesn’t answer",
+    )
+    const answered = "DA1 answered at +0ms; reply ESC _ G i=31;OK ESC \\ at +42ms"
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", answered, "lib")).toBe(fail)
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-graphics.transmit", undefined, "lib")).toBe(fail)
+    expect(imageQueryNamesNoReply(fail, "extensions.kitty-keyboard.report-all-keys", silent, "lib")).toBe(fail)
+    const pass = { ...fail, verdict: { tone: "yes" as const, text: "ok" } }
+    expect(imageQueryNamesNoReply(pass, "extensions.kitty-graphics.transmit", silent, "lib")).toBe(pass)
+  })
+
+  // F10, F12, F15, F17, F18 (@cpo/term, repairs-1225-3): each of these cards said something its own run contradicts.
+  it("#45920 F10: a library that answered the DA1 keeps the reply, and a mode that is always off says so", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The library doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The library doesn’t answer." },
+      received: { words: "The library doesn’t answer" },
+    }
+    const lib = sixelIdNamesItsReply(card, "extensions.sixel-da1", "\u001b[?6c", "lib")
+    expect(lib.received).toEqual({ code: "ESC [ ?6 c", words: "The library’s ID doesn’t list Sixel (4)" })
+    expect(lib.closing).toBe("The library’s ID doesn’t list Sixel (4).")
+    expect(
+      sixelIdNamesItsReply(card, "extensions.sixel-da1", "library reported this sequence as unhandled", "lib"),
+    ).toBe(card)
+    expect(sixelIdNamesItsReply(card, "extensions.sixel-da1", "\u001b[?6c", "app")).toBe(card)
+    const mode = {
+      ...card,
+      expected: { words: "The library knows UTF-8 mouse mode (mode 1005)", code: "ESC [ ?1005;1 $ y" },
+      received: { words: "The library doesn’t know UTF-8 mouse mode (mode 1005)", modeValue: 4 },
+    }
+    const answered = modeQuestionSaysWhatItNeeded(mode, "modes.utf8-mouse-1005")
+    expect(answered.received).toEqual({
+      words: "UTF-8 mouse mode (mode 1005) is always off",
+      modeValue: 4,
+      code: "ESC [ ?1005;4 $ y",
+    })
+    expect(answered.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    const other = modeQuestionSaysWhatItNeeded(
+      { ...mode, received: { words: "x", modeValue: 2 } },
+      "modes.utf8-mouse-1005",
+    )
+    expect(other.received).toEqual({ words: "x", modeValue: 2 })
+  })
+
+  it("#45920 F12: a query the multiplexer only forwards has Expected 'passes this on'", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t pass this on.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t pass this on." },
+      expected: { words: "The multiplexer answers with the locale" },
+      received: { words: "The multiplexer doesn’t pass this on" },
+    }
+    const said = muxForwardingNamesItsFailure(
+      card,
+      "extensions.osc701-locale",
+      ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
+      "mux",
+    )
+    expect(said.expected).toEqual({ words: "The multiplexer passes this on" })
+    expect(said.received?.words).toBe("The multiplexer doesn’t pass this on")
+    expect(
+      muxForwardingNamesItsFailure(
+        card,
+        "extensions.osc52-write",
+        ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
+        "mux",
+      ).expected,
+    ).toEqual({ words: "The multiplexer answers with the locale" })
+  })
+
+  it("#45920 F15: the Ctrl+A that never changes and the tab that never reached its stop", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The key doesn’t send its own code.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The key doesn’t send its own code." },
+      received: { words: "The key doesn’t send its own code" },
+    }
+    const same = JSON.stringify({ level: 2, off: { ctrlA: { bytes: [1] } }, on: { ctrlA: { bytes: [1] } } })
+    expect(modifyOtherKeysNamesItsPlainKey(card, "input.modify-other-keys", same).received?.words).toBe(
+      "Ctrl+A doesn’t send its own code; the setting changes nothing",
+    )
+    const differs = JSON.stringify({ level: 2, off: { ctrlA: { bytes: [1] } }, on: { ctrlA: { bytes: [27, 91, 49] } } })
+    expect(modifyOtherKeysNamesItsPlainKey(card, "input.modify-other-keys", differs)).toBe(card)
+    const tab = { ...card, received: { words: "Cell “” has plain style" } }
+    expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: { char: "" } }), "lib").received?.words).toBe(
+      "The tab doesn’t reach the stop we set",
+    )
+    expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: {}, col: 6 }), "lib")).toBe(tab)
+  })
+
+  // The wiring, not only the functions: a cell holds the assertions of its whole probe, so `assertions[0]` is not
+  // necessarily this feature's. These three cards are built from the run's other stored strings and must still change.
+  it("#45920 F10 wiring: the built cards find their own assertion among the cell's", () => {
+    const base = {
+      status: "unsupported" as const,
+      assertionType: "query_reply",
+      shortSubjectName: "libvterm",
+      subjectKind: "lib",
+    }
+    const sixel = buildCardModel({
+      ...base,
+      featureId: "extensions.sixel-da1",
+      featureName: "Sixel support in DA1",
+      reason: "Expected: Complete DA1 advertises Sixel attribute 4. Observed: ESC [ ?1;2 c",
+      exchange: {
+        assertions: [
+          { featureId: "device.da1", assertionType: "query_reply", kind: "negative", expected: "x", observed: "y" },
+          {
+            featureId: "extensions.sixel-da1",
+            assertionType: "query_reply",
+            kind: "negative",
+            expected: "x",
+            observed: "\u001b[?1;2c",
+          },
+        ],
+      },
+    } as never)
+    expect(sixel.received).toEqual({ code: "ESC [ ?1;2 c", words: "The library’s ID doesn’t list Sixel (4)" })
+    const mode = buildCardModel({
+      ...base,
+      featureId: "modes.utf8-mouse-1005",
+      featureName: "UTF-8 mouse mode",
+      reason: "DECRPM mode 1005: permanently reset (Ps 4); the terminal knows the mode and cannot set it",
+    } as never)
+    expect(mode.received).toEqual({ code: "ESC [ ?1005;4 $ y", words: "UTF-8 mouse mode (mode 1005) is always off" })
+    const icon = buildCardModel({
+      status: "unsupported" as const,
+      assertionType: "screen",
+      shortSubjectName: "Alacritty",
+      subjectKind: "app",
+      featureId: "extensions.osc1-icon",
+      featureName: "Icon name",
+      reason: "Seen title icon-title-a, icon null",
+      exchange: {
+        assertions: [
+          {
+            featureId: "extensions.osc1-icon",
+            assertionType: "screen",
+            kind: "negative",
+            expected: "x",
+            observed:
+              '{"titleA":"icon-title-a","iconBefore":null,"titleAfter":"icon-title-a","iconAfter":null,"payloadB":"icon-name-b"}',
+          },
+        ],
+      },
+    } as never)
+    expect(icon.received?.words).toBe("No icon name is set")
+    // The live trace carries no `observed`, so the card reads the trace's own read-back sentence instead.
+    const appRead = buildCardModel({
+      status: "unsupported" as const,
+      assertionType: "screen",
+      shortSubjectName: "Alacritty",
+      subjectKind: "app",
+      featureId: "extensions.osc1-icon",
+      featureName: "Icon name",
+      traceEvidence: [
+        'Read the icon name and window title back after the test: icon name, not set; window title, "icon-title-a-b7096922".',
+      ],
+      exchange: {
+        assertions: [
+          {
+            featureId: "extensions.osc1-icon",
+            assertionType: "screen",
+            kind: "negative",
+            expected: "x",
+          },
+        ],
+      },
+    } as never)
+    expect(appRead.received?.words).toBe("No icon name is set")
+  })
+
+  it("#45920 F17: a reset graded on a picture says the picture was the same", () => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The original color isn’t back.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The original color isn’t back." },
+      received: { words: "The original color isn’t back" },
+    }
+    const same = JSON.stringify({
+      control: { response: JSON.stringify({ stability: { regionDigest: ["sha256:aa", "sha256:aa"] } }) },
+    })
+    expect(resetColorNamesItsSamePicture(card, "extensions.osc104-reset-palette", same).received?.words).toBe(
+      "The picture is the same as with the color set",
+    )
+    const differ = JSON.stringify({
+      control: { response: JSON.stringify({ stability: { regionDigest: ["sha256:aa", "sha256:bb"] } }) },
+    })
+    expect(resetColorNamesItsSamePicture(card, "extensions.osc104-reset-palette", differ)).toBe(card)
+    // App cards carry the run's reason rather than the assertion, and that sentence names the comparison itself.
+    expect(
+      resetColorNamesItsSamePicture(
+        card,
+        "extensions.osc104-reset-palette",
+        "OSC 104 left the set colour in place: the picture after it is exactly the one with the colour set",
+      ).received?.words,
+    ).toBe("The picture is the same as with the color set")
+    // A live terminal keeps the comparison in its control record: the trace says the cells did not change.
+    expect(
+      resetColorNamesItsSamePicture(
+        card,
+        "extensions.osc110-reset-fg",
+        "Compared row 3, columns 2–3 of the screen with the expected result. Those cells did not change.",
+      ).received?.words,
+    ).toBe("The picture is the same as with the color set")
+  })
+
+  // E12 (@cpo/term, repairs-1225-3): vterm-js answered the capability question, and the list it stored is empty, so
+  // the Actual names that; and a card whose run got no answer shows a real list that a terminal actually sent.
+  it("#45920 E12: the empty capability list is named, and the example is a list a terminal sent", () => {
+    const lib = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc1337-capabilities",
+      featureName: "iTerm2 Capability Reporting (OSC 1337)",
+      shortSubjectName: "vterm-js",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      exchange: {
+        assertions: [
+          { kind: "negative", expected: "the capability list", observed: "\u001b]1337;Capabilities=\u001b\\" },
+        ],
+      } as never,
+    })
+    expect(lib.expected?.words).toBe("The library answers with its capabilities")
+    expect(lib.received).toMatchObject({ words: "The library answers with an empty list", emptyList: true })
+    expect(lib.verdict).toEqual({ tone: "no", text: "The library answers with an empty list." })
+    const app = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc1337-capabilities",
+      featureName: "iTerm2 Capability Reporting (OSC 1337)",
+      shortSubjectName: "Alacritty",
+      assertionType: "query_reply",
+      exchange: {
+        assertions: [{ kind: "negative", expected: "the capability list", observed: "no reply in the window" }],
+      } as never,
+    })
+    expect(app.expected).toEqual({
+      code: "ESC ]1337;Capabilities=T3LrMSc7UUw9Ts3BFGsSyHNoSxFP ESC \\",
+      words: "The terminal answers with its capabilities",
+      codeNote: "For example, from iTerm2",
+    })
+    expect(app.received?.words).toBe("The terminal doesn’t answer")
+  })
+
   it.each([
     [
       "text.tbc",
@@ -337,6 +694,19 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(overline.verdict).toEqual({ tone: "no", text: "No line above the text." })
     expect(validateMeasuredCard(overline, "overline")).toEqual([])
     expect(expectedVisualSpecimen("sgr.overline")?.style.textDecoration).toBe("overline")
+    expect(expectedVisualSpecimen("sgr.overline")?.style.textDecorationColor).toBeUndefined()
+    // Each run asks for its own indexed color: 2 is green, 5 is magenta.
+    const drawn = (code: string) =>
+      expectedVisualSpecimen("sgr.underline-color-indexed", [
+        { num: 1, code: "ESC [ 4 m", words: "Turn on underline" },
+        { num: 2, code, words: "Set underline color" },
+      ])?.style.textDecorationColor
+    expect(drawn("ESC [ 58:5:2 m")).toBe("#0dbc79")
+    expect(drawn("ESC [ 58;5;5 m")).toBe("#bc3fbc")
+    expect(drawn("ESC [ 58;5;200 m")).toBeUndefined()
+    expect(expectedVisualSpecimen("sgr.underline.curly")?.style.textDecorationColor).toBeUndefined()
+    // ESC [ 101 m is bright red.
+    expect(expectedVisualSpecimen("sgr.bg.bright")?.style.background).toBe("#f14c4c")
     expect(expectedVisualSpecimen("sgr.overline")?.text).toBe("AaBb 0123456789 - terminal text")
 
     const iterm2 = buildCardModel({
@@ -579,7 +949,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Full.received?.words).toBe("The terminal answers with the program status")
+    expect(osc7501Full.received?.words).toBe("The terminal answers with the states it knows")
     expect(osc7501Full.received?.code).toContain("ESC ]7501;?")
     expect(
       validateMeasuredCard(osc7501Full, "osc7501-full", {
@@ -604,8 +974,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Subset.received?.words).toBe("The terminal answers with the program status")
-    expect(osc7501Subset.expected?.words).toBe("The terminal answers with the program status")
+    expect(osc7501Subset.received?.words).toBe("The terminal answers with the states it knows")
+    expect(osc7501Subset.expected?.words).toBe("The terminal answers with the states it knows")
     expect(
       validateMeasuredCard(osc7501Subset, "osc7501-subset", {
         featureId: "extensions.osc7501-query",
@@ -1279,10 +1649,11 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     })
     expect(codes.indexOf("ESC [ 9 SP p")).toBeLessThan(codes.indexOf("ESC [ 0 SP p"))
     expect(card.replyFamily).toBeUndefined()
-    // The stored answer to the mode-4 read is the proof: the mode never came on, so the scroll was never tested.
-    expect(card.expected?.words).toBe("Smooth scrolling (mode 4) is on")
-    expect(card.received?.words).toBe("Smooth scrolling (mode 4) is off")
-    expect(card.verdict).toEqual({ tone: "no", text: "Smooth scrolling (mode 4) is off." })
+    // DECSSCLS is not a DEC mode: the ?4 read is context for the restore, and the screenshot row decides. The card
+    // therefore speaks about the scroll the frames show, never about the terminal "knowing mode 4" (#45920 D12).
+    expect(card.expected?.words).toBe("The scroll gets slower")
+    expect(card.received?.words).toBe("The scroll doesn’t get slower")
+    expect(card.verdict).toEqual({ tone: "no", text: "The scroll doesn’t get slower." })
     expect(validateMeasuredCard(card, "ghostty-decsscls", { featureId: "modes.decsscls" })).toEqual([])
   })
 })
@@ -1325,7 +1696,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const known = traces.get(runRel)
     if (known) return known
     const runPath = join(contentDir, runRel)
-    const runRaw = readFileSync(runPath, "utf8")
+    // The newest runs keep their replies in files of their own; this reads both kinds.
+    const runRaw = readStoredRunText(runPath, contentDir)
     const probeHash = (JSON.parse(runRaw) as { probeHash: string }).probeHash
     const suitePath = join(contentDir, "suites", `${probeHash}.json`)
     const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
@@ -1493,11 +1865,1221 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "probes-apps/warp-v0.2026.10.14.08.27.stable_01-macos-e7aee4ffac1c955b40efd2dd84b34f25.json",
       "cursor.reverse-wrap",
     ).card
+    // E5 (@cpo/term, repairs-1225-3): the Expected is the width this run wrote to, not Kitty's example.
     expect(wrap.expected).toEqual({
-      code: "ESC [ 1;61 R",
-      codeNote: "For example, from Kitty",
+      code: "ESC [ 1;123 R",
       words: "The cursor is at the end of the row above",
     })
+  })
+
+  // The two shapes, on the card model itself: a fail after the mode is reset (held read in row 1) and one with the
+  // mode set (held read at 2;1). The Dec 24 runs that store the control read are newer than this base's run parser,
+  // so the rule is pinned here and read live on the page.
+  it("#45920 A1: the held read picks the sentence, and a run without one changes nothing", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: {
+        code: "ESC [ 1;61 R",
+        codeNote: "For example, from Kitty",
+        words: "The cursor is at the end of the row above",
+      },
+      received: { code: "ESC [ 1;80 R", words: "The cursor isn’t at the end of the row above" },
+    }
+    const goesBack = reverseWrapNamesItsFailure(
+      fail,
+      "cursor.reverse-wrap",
+      JSON.stringify({
+        measured: [
+          { step: "reverted", report: { row: 1, col: 80 } },
+          { step: "held", report: { row: 1, col: 80 } },
+        ],
+      }),
+    )
+    expect(goesBack.expected).toEqual({
+      code: "ESC [ 2;1 R",
+      words: "With reverse wrap off, the cursor stays at the start of the row",
+    })
+    expect(goesBack.received).toEqual(
+      expect.objectContaining({
+        code: "ESC [ 1;80 R",
+        words: "The cursor went back to the row above, although reverse wrap is off",
+      }),
+    )
+    expect(goesBack.closing).toBe("The cursor went back to the row above, although reverse wrap is off.")
+    // A backspace that never goes back keeps today's sentence, and so does a run too old to store the control read.
+    const neverBack = JSON.stringify({
+      measured: [
+        { step: "reverted", report: { row: 2, col: 1 } },
+        { step: "held", report: { row: 2, col: 1 } },
+      ],
+    })
+    expect(reverseWrapNamesItsFailure(fail, "cursor.reverse-wrap", neverBack)).toBe(fail)
+    expect(
+      reverseWrapNamesItsFailure(
+        fail,
+        "cursor.reverse-wrap",
+        JSON.stringify({ measured: [{ step: "reverted", report: { row: 2, col: 1 } }] }),
+      ),
+    ).toBe(fail)
+    // Another feature, a pass, and no stored steps are all left alone.
+    expect(reverseWrapNamesItsFailure(fail, "text.wrap", neverBack)).toBe(fail)
+    const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
+    expect(reverseWrapNamesItsFailure(pass, "cursor.reverse-wrap", neverBack)).toBe(pass)
+  })
+
+  // D1 (@cpo/term, repairs-1225-2 part D, 25 Dec): altscreen-1048 asks where the cursor is three times, and the run
+  // stores all three answers — so "the terminal doesn't answer" was wrong on a card whose run answered twice more.
+  it("#45920 D1: the save/restore cursor card says where the cursor went, from the run's own reads", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The terminal doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal doesn’t answer." },
+      expected: { code: "ESC [ 5;10 R", words: "The terminal answers with the cursor position" },
+      received: { words: "The terminal doesn’t answer" },
+    }
+    const replies = [
+      { kind: "query", match: ["\u001b[5;10R", "5", "10"] },
+      { kind: "query", match: ["\u001b[15;20R", "15", "20"] },
+      { kind: "query", match: ["\u001b[15;20R", "15", "20"] },
+    ]
+    const read = cursorRestoreNamesItsFailure(fail, "modes.altscreen-1048", undefined, replies)
+    expect(read.expected?.words).toBe("The cursor is back at row 5, column 10")
+    expect(read.received?.words).toBe("The cursor stayed at row 15, column 20")
+    expect(read.closing).toBe("The cursor stayed at row 15, column 20.")
+    // E1 (@cpo/term, repairs-1225-3): the run answered the last question, so the Actual strip shows that reply's own
+    // bytes — the card said "No answer" over a stored answer.
+    expect(read.received?.code).toBe("ESC [ 15;20 R")
+    expect(read.received?.silent).toBeUndefined()
+    // The sentence names the place, so rule 19's gray line goes rather than say it twice.
+    const noted = {
+      ...fail,
+      received: {
+        words: "The terminal doesn’t answer",
+        code: "ESC [ 15;20 R",
+        codeNote: "Cursor in row 15, column 20",
+      },
+    }
+    expect(cursorRestoreNamesItsFailure(noted, "modes.altscreen-1048", undefined, replies).received).toEqual({
+      code: "ESC [ 15;20 R",
+      words: "The cursor stayed at row 15, column 20",
+    })
+    // A library run stores the same three reads as its own state object.
+    const stored = cursorRestoreNamesItsFailure(
+      fail,
+      "modes.altscreen-1048",
+      JSON.stringify({ before: { row: 4, col: 9 }, displaced: { row: 14, col: 19 }, after: { row: 14, col: 19 } }),
+      undefined,
+      "lib",
+    )
+    // H1 (repairs-1225-4): the state counts from 0, the card's own commands (5;10 and 15;20) from 1.
+    expect(stored.expected?.words).toBe("The cursor is back at row 5, column 10")
+    expect(stored.received?.words).toBe("The cursor stayed at row 15, column 20")
+    // A run where the cursor did come back is a Supported card and keeps every word it has.
+    expect(
+      cursorRestoreNamesItsFailure(
+        fail,
+        "modes.altscreen-1048",
+        JSON.stringify({ before: { row: 5, col: 10 }, after: { row: 5, col: 10 } }),
+      ),
+    ).toBe(fail)
+    // Another feature's card, and a run that stored one reply only, are left alone.
+    expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-47", undefined, replies)).toBe(fail)
+    expect(cursorRestoreNamesItsFailure(fail, "modes.altscreen-1048", undefined, replies.slice(0, 1))).toBe(fail)
+  })
+
+  // E2 (@cpo/term, repairs-1225-3): the left/right-margin run draws the row three times and judged the guarded
+  // print, so a red card pointed at the mode step or the control print instead of the text under the margins.
+  it("#45920 E2: the left/right-margin mark stands on the text printed after the margins are set", () => {
+    const steps = [
+      { num: 1, code: "ESC [ ?69 h", words: "Turn on left/right margins", underTest: true, result: "fail" as const },
+      { num: 2, code: "ESC [ ?7 h", words: "Turn on auto-wrap" },
+      { num: 3, code: "ABCDE", words: "Print text" },
+      { num: 4, code: "ESC [ ?69 h", words: "Turn on left/right margins", underTest: true },
+      { num: 5, code: "ESC [ 3;6 s", words: "Set left and right margins: columns 3–6", underTest: true },
+      { num: 6, code: "ESC [ 1;3 H", words: "Move to 1;3" },
+      { num: 7, code: "ABCDE", words: "Print text" },
+      { num: 8, code: "ESC [ ?69 l", words: "Turn off left/right margins" },
+    ]
+    const card = {
+      measured: true,
+      steps,
+      readouts: [],
+      closing: "The text doesn’t wrap at the right margin.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The text doesn’t wrap at the right margin." },
+      expected: { words: "The text wraps at the right margin" },
+      received: { words: "The text doesn’t wrap at the right margin" },
+    }
+    const moved = marginPrintCarriesTheMark(card, "modes.left-right-margin")
+    expect(moved.steps[6]).toEqual({ num: 7, code: "ABCDE", words: "Print text", underTest: true, result: "fail" })
+    expect(moved.steps[0]!.result).toBeUndefined()
+    expect(moved.steps.filter((step) => step.result !== undefined)).toHaveLength(1)
+    // Another feature, and a card with no marked step, are left alone.
+    expect(marginPrintCarriesTheMark(card, "modes.autowrap")).toBe(card)
+    const unmarked = { ...card, steps: steps.map(({ result: _result, ...row }) => row) }
+    expect(marginPrintCarriesTheMark(unmarked, "modes.left-right-margin")).toBe(unmarked)
+  })
+
+  // E7 (@cpo/term, repairs-1225-3): the mouse cards printed an example's coordinates, and a run whose click was never
+  // reported drew our own test key back instead of saying so.
+  it("#45920 E7: a mouse card names the click its own run made, and says when none was reported", () => {
+    const urxvt = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The click comes in another format.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The click comes in another format." },
+      expected: {
+        code: "ESC [ 32;31;13 M",
+        codeNote: "For example, from Kitty",
+        words: "The click comes in urxvt’s format",
+      },
+      received: { code: "ESC [ M M/", words: "The click comes in another format" },
+    }
+    const own = mouseClickNamesItsOwnClick(
+      urxvt,
+      "input.urxvt-mouse",
+      JSON.stringify({ mode: "1015", control: "\u001b[<0;45;15M", report: "\u001b[M M/" }),
+    )
+    expect(own.expected).toEqual({ code: "ESC [ 32;45;15 M", words: "The click comes in urxvt’s format" })
+    // The run proved a report came, so the Actual keeps its own bytes and its own sentence.
+    expect(own.received).toEqual(urxvt.received)
+    // A click the run saw no report for says so, and shows no bytes at all.
+    const silent = mouseClickNamesItsOwnClick(
+      { ...urxvt, expected: { ...urxvt.expected, code: "ESC [<0;31;11M" }, received: { code: "a", words: "x" } },
+      "input.kitty-click-events",
+      JSON.stringify({
+        marker: "OSC 133;A;click_events=1",
+        control: "\u001b[<0;5;3M",
+        pointer: { x: 5, y: 3 },
+        report: null,
+      }),
+    )
+    expect(silent.received).toEqual({
+      words: "The click isn’t reported",
+      codeMuted: "nothing",
+      nothingArrived: true,
+      notReported: true,
+    })
+    expect(silent.expected?.code).toBe("ESC [<0;5;3M")
+    // X10's form is the three bytes after CSI M, from the same click.
+    const x10 = mouseClickNamesItsOwnClick(
+      {
+        ...urxvt,
+        expected: {
+          code: "ESC [ M ?+",
+          codeNote: "For example, from Ghostty",
+          words: "The click comes in the old X10 format",
+        },
+      },
+      "input.x10-mouse",
+      JSON.stringify({ mode: "9", control: "\u001b[<0;45;15M", report: null }),
+    )
+    expect(x10.expected?.code).toBe("ESC [ M M/")
+    // No stored assertion, another feature, and a card whose Expected is not an example are left alone.
+    expect(mouseClickNamesItsOwnClick(urxvt, "input.urxvt-mouse", undefined)).toBe(urxvt)
+    expect(mouseClickNamesItsOwnClick(urxvt, "input.pixel-mouse", "{}")).toBe(urxvt)
+    const settled = { ...urxvt, expected: { code: "ESC [ 32;45;15 M", words: "The click comes in urxvt’s format" } }
+    expect(
+      mouseClickNamesItsOwnClick(settled, "input.urxvt-mouse", JSON.stringify({ control: "\u001b[<0;45;15M" })),
+    ).toBe(settled)
+  })
+
+  // E5 (@cpo/term, repairs-1225-3): a reverse-wrap card whose run stored no width printed Kitty's reply and called it
+  // an example, while the run's own reason names the column it measured. The Expected is that column now.
+  it("#45920 E5: the reverse-wrap Expected is the run's own width, not an example from Kitty", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: {
+        code: "ESC [ 1;61 R",
+        codeNote: "For example, from Kitty",
+        words: "The cursor is at the end of the row above",
+      },
+      received: { code: "ESC [ 2;1 R", words: "The cursor isn’t at the end of the row above" },
+    }
+    // The probe writes "A".repeat(cols) + "B": 81 printable characters is an 80-column run.
+    const events = [
+      { kind: "write", sequence: "\u001b[?45h" },
+      { kind: "write", sequence: "\u001b[H" },
+      { kind: "write", sequence: "A".repeat(80) + "B" },
+      { kind: "query", sequence: "\u001b[6n", match: ["\u001b[2;2R", "2", "2"] },
+    ]
+    const own = reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", { events } as never)
+    expect(own.expected).toEqual({ code: "ESC [ 1;80 R", words: "The cursor is at the end of the row above" })
+    // A 133-column run names its own last column, not the 61 of the example.
+    const wide = reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", {
+      events: [{ kind: "write", sequence: "A".repeat(133) + "B" }],
+    } as never)
+    expect(wide.expected?.code).toBe("ESC [ 1;133 R")
+    // The held-control card already names the row it must stay in, so the write never replaces that sentence.
+    const held = {
+      ...fail,
+      expected: { code: "ESC [ 2;1 R", words: "With reverse wrap off, the cursor stays at the start of the row" },
+    }
+    expect(reverseWrapNamesItsWidth(held, "cursor.reverse-wrap", { events } as never)).toBe(held)
+    // No events, a short write, and another feature are all left alone.
+    expect(reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", undefined)).toBe(fail)
+    expect(
+      reverseWrapNamesItsWidth(fail, "cursor.reverse-wrap", { events: [{ kind: "write", sequence: "AB" }] } as never),
+    ).toBe(fail)
+    expect(reverseWrapNamesItsWidth(fail, "text.wrap", { events } as never)).toBe(fail)
+  })
+
+  // E6 (@cpo/term, repairs-1225-3): a mode question answered "permanently reset" (or "unknown mode") says the
+  // terminal cannot turn it on, and the card printed the passing reply beside an Expected that claimed it "is on".
+  it("#45920 E6: a mode the terminal says it cannot turn on gets an Expected that says so, and no code line", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "X10 mouse reporting (mode 9) is always off.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "X10 mouse reporting (mode 9) is always off." },
+      expected: { code: "ESC [ ?9;1 $ y", words: "X10 mouse reporting (mode 9) is on" },
+      received: {
+        code: "ESC [ ?9;4 $ y",
+        codeNote: "4 = always off",
+        words: "X10 mouse reporting (mode 9) is always off",
+        modeValue: "4",
+      },
+    }
+    const read = modeQuestionSaysWhatItNeeded(fail, "input.x10-mouse")
+    expect(read.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    // The Actual keeps its own reply and its meaning.
+    expect(read.received).toEqual(fail.received)
+    // An unknown mode answers the same way, and so does the pixel mouse, whose sentence named pixels the run never read.
+    const unknown = {
+      ...fail,
+      expected: { code: "ESC [ ?2031;1 $ y", words: "The terminal knows color scheme reporting (mode 2031)" },
+      received: {
+        code: "ESC [ ?2031;0 $ y",
+        codeNote: "0 = unknown mode",
+        words: "The terminal doesn’t know it",
+        modeValue: "0",
+      },
+    }
+    expect(modeQuestionSaysWhatItNeeded(unknown, "modes.color-scheme-reporting").expected).toEqual({
+      words: "The mode can be turned on",
+      codeNote: "Any of 1 to 3 passes",
+    })
+    // A card whose run stored no mode value, a passing card, and another feature keep the rows they have.
+    const noValue = { ...fail, received: { words: "No reply" } }
+    expect(modeQuestionSaysWhatItNeeded(noValue, "input.x10-mouse")).toBe(noValue)
+    const pass = { ...fail, verdict: { tone: "ok" as const, text: "x" } }
+    expect(modeQuestionSaysWhatItNeeded(pass, "input.x10-mouse")).toBe(pass)
+    expect(modeQuestionSaysWhatItNeeded(fail, "modes.autowrap")).toBe(fail)
+  })
+
+  // E4 (@cpo/term, repairs-1225-3): the transmit card showed the reply to an image the run never sent (i=1;OK) beside a
+  // question that asked whether the terminal takes images (i=31). The Expected keeps its sentence and loses that code.
+  it("#45920 E4: the kitty image query's Expected loses the reply to an image the run never sent", () => {
+    const fail = {
+      measured: true,
+      steps: [
+        {
+          num: 1,
+          code: "ESC _G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \\",
+          words: "Ask whether the terminal takes images",
+          underTest: true,
+          result: "fail" as const,
+        },
+        { num: 2, code: "ESC [ c", words: "Check that the terminal is listening" },
+      ],
+      readouts: [],
+      closing: "The terminal doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The terminal doesn’t answer." },
+      expected: { code: "ESC _Gi=1;OK ESC \\", words: "The terminal answers that the image arrived" },
+      received: { codeMuted: "nothing" as const, words: "No reply" },
+    }
+    const read = imageQueryExpectedHasNoReplyCode(fail, "extensions.kitty-graphics.transmit")
+    expect(read.expected).toEqual({
+      words: "The terminal answers that the image arrived",
+      code: "ESC _Gi=31;OK ESC \\",
+    })
+    // A run that sent the image itself keeps the Expected that names its reply, and another feature is left alone.
+    const sent = {
+      ...fail,
+      steps: [
+        {
+          num: 1,
+          code: "ESC _G i=1,s=1,v=1,a=t,f=24;AAAA ESC \\",
+          words: "Send a small test image",
+          result: "fail" as const,
+        },
+      ],
+    }
+    expect(imageQueryExpectedHasNoReplyCode(sent, "extensions.kitty-graphics.transmit")).toBe(sent)
+    expect(imageQueryExpectedHasNoReplyCode(fail, "extensions.kitty-graphics.display")).toBe(fail)
+  })
+
+  // D2 (@cpo/term, repairs-1225-2 part D, 25 Dec): conhost's VS16 card said "the emoji is three columns wide", which
+  // reads as the glyph's own width, while the run measured the character alone at two and the pair at three.
+  it("#45920 D2: the VS16 card says the selector took a column, from the run's own two samples", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The emoji is three columns wide.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The emoji is three columns wide." },
+      expected: { code: "ESC [ 1;4 R", words: "The emoji is two columns wide" },
+      received: { code: "ESC [ 1;5 R", words: "The emoji is three columns wide" },
+    }
+    const write = (payload: string) => ({ kind: "write", sequence: `\u001b[1;1H${payload}` })
+    const reply = (column: number) => ({ kind: "query", sequence: "\u001b[6n", match: [`\u001b[1;${String(column)}R`] })
+    const events = [
+      write("A"),
+      reply(2),
+      write("☺\ufe0f"),
+      reply(3),
+      write("\u4e16"),
+      reply(3),
+      write("\u4e16\ufe0f"),
+      reply(4),
+    ]
+    const read = variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events)
+    expect(read.expected?.words).toBe("The emoji selector adds no column after \u4e16")
+    expect(read.received?.words).toBe("The emoji selector after \u4e16 takes a column of its own")
+    expect(read.closing).toBe("The emoji selector after \u4e16 takes a column of its own.")
+    // A run that measured only the narrow smiley pair, or no pair at all, keeps the words it has.
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events.slice(0, 4))).toBe(fail)
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
+    // Another feature's card is never touched.
+    expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-zwj", events)).toBe(fail)
+  })
+
+  // D6 (@cpo/term, repairs-1225-2 part D, 25 Dec): the four tmux and screen rows that said "doesn't answer" where the
+  // outer terminal's own log shows the query never arrived — with the title change sent after it as the same-run control.
+  it("#45920 D6: a multiplexer that never passed the query on says so, and only on the run's own proof", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t answer.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t answer." },
+      expected: { words: "The multiplexer answers with the locale" },
+      received: { words: "The multiplexer doesn’t answer" },
+    }
+    const proof = [
+      "Read the outer terminal's own log of the commands it got.",
+      "The OSC 701 locale query did not reach it, but the title change sent after it did.",
+    ]
+    const read = muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "mux")
+    expect(read.received?.words).toBe("The multiplexer doesn’t pass this on")
+    expect(read.closing).toBe("The multiplexer doesn’t pass this on.")
+    // An app's card, a log with no control, and a log about something else are all left alone. The sentence follows the
+    // proof, not a list of feature ids, so any multiplexer row that stored this pairing gets it.
+    expect(muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "app")).toBe(fail)
+    expect(muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof.slice(0, 1), "mux")).toBe(fail)
+    expect(
+      muxForwardingNamesItsFailure(
+        fail,
+        "extensions.osc701-locale",
+        ["Read the outer terminal's own log of the commands it got.", "The title change arrived."],
+        "mux",
+      ),
+    ).toBe(fail)
+  })
+
+  // D12 (@cpo/term, repairs-1225-2 part D, 25 Dec): six terminals' OSC 99 cards said "doesn't answer with its
+  // notification support" — the negation of the test's own question — while the run had sent a notification and
+  // measured that none reached the desktop. The card now says what the run measured, as the other notification rows do.
+  it("#45920 D12: a notification the run watched for and never saw says so, not that the terminal can't answer", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The multiplexer doesn’t answer with its notification support.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t answer with its notification support." },
+      expected: { words: "The multiplexer answers with its notification support", code: "ESC ]99;" },
+      received: { words: "The multiplexer doesn’t answer with its notification support" },
+    }
+    const proof = [
+      'Sent a desktop notification with the text "terminfo-notify-f35d03dd-00ce-48f9-bbec-2d1a5ca66d94". No notification with that text reached the desktop within 1000 ms.',
+    ]
+    const read = notificationNamesItsDelivery(fail, "notification", proof)
+    expect(read.received?.words).toBe("No notification arrives")
+    expect(read.closing).toBe("No notification arrives.")
+    // Both sides speak of the notification: "answers with its support" is another question than the one that failed.
+    expect(read.expected).toEqual({ words: "A notification arrives" })
+    // The mark stands on the notification that was sent, not on the question before it.
+    const asked = { num: 1, code: "ESC ]99;i=a:p=?; ESC \\", words: "Ask", underTest: true, result: "fail" as const }
+    const sent = { num: 2, code: "ESC ]99;;text ESC \\", words: "Send" }
+    const both = notificationNamesItsDelivery({ ...fail, steps: [asked, sent] }, "notification", proof)
+    expect(both.steps.map((step) => step.result)).toEqual([undefined, "fail"])
+    // A run that stored a reply, a card of another assertion family, and a reason about something else are left alone.
+    expect(notificationNamesItsDelivery(fail, "query_reply", proof)).toBe(fail)
+    expect(notificationNamesItsDelivery(fail, "notification", [])).toBe(fail)
+    expect(
+      notificationNamesItsDelivery(fail, "notification", [
+        "Sent a desktop notification. It reached the desktop in 40 ms.",
+      ]),
+    ).toBe(fail)
+  })
+
+  // G1-G6, G8 (repairs-1225-3): these sentences stood in the shared table and so reached runs that show the opposite.
+  it.each([
+    [
+      "sgr.underline-color-reset",
+      "term",
+      "The line loses the set color, but doesn’t get the text’s color",
+      "Those cells changed, but not to the expected result.",
+      "Those cells did not change.",
+    ],
+    [
+      "erase.selective",
+      "mux",
+      "The protected text is erased too",
+      "Those cells are all empty, so the protected text was erased too.",
+      "Those cells did not change.",
+    ],
+    [
+      "erase.selective",
+      "lib",
+      "The protected text is erased too",
+      '{"after":[["","","","","",""]]}',
+      '{"after":[["P","A","B","C","D","E"]]}',
+    ],
+    [
+      "extensions.osc720-scroll-up",
+      "lib",
+      "The library keeps no scroll history",
+      '{"hostHistory":{"available":false,"reason":"r"}}',
+      '{"before":{"screenLines":24,"totalLines":31}}',
+    ],
+    [
+      "scrollback.viewport-hold-output",
+      "lib",
+      "The library keeps no scroll history",
+      '{"hostHistory":{"available":false,"reason":"r"}}',
+      '{"hostHistory":{"available":true}}',
+    ],
+    [
+      "input.urxvt-mouse",
+      "lib",
+      "The library doesn’t know mode 1015",
+      '{"targetAfter":"\\u001b[?1015;0$y"}',
+      '{"report":"\\u001b[M %#"}',
+    ],
+    [
+      "input.pixel-mouse",
+      "lib",
+      "The library doesn’t know mode 1016",
+      '{"targetAfter":"\\u001b[?1016;0$y"}',
+      '{"targetAfter":"\\u001b[?1016;1$y"}',
+    ],
+    [
+      "modes.alt-screen.enter",
+      "mux",
+      "The original screen isn’t back",
+      "failed: modes.alt-screen.enter (primary-marker-restored, expected change)",
+      "failed: modes.alt-screen.enter: actual alternate marker ALTONLY differs",
+    ],
+    [
+      "device.decrpm",
+      "lib",
+      "The library doesn’t answer",
+      "mode 7: DA1 answered at +0ms; no reply through the 250 ms window",
+      "mode 7: not recognized (Ps 0)",
+    ],
+  ])("%s (%s) says “%s” only when the run stored it", (test, kind, said, own, other) => {
+    const card = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The test’s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test’s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test’s own words" },
+    }
+    expect(runSentence(card, test, kind, own).received?.words).toBe(said)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+    expect(runSentence(card, "text.wide.cjk", kind, own)).toBe(card)
+  })
+
+  // H12-H20 (repairs-1225-4): an Expected or a mark that only some runs of a test support, on the words those runs stored.
+  it.each([
+    [
+      "device.decrpm",
+      "mux",
+      "None of the 2 queries got a reply.",
+      "The terminal sent back ESC [ ?7;0 $ y.",
+      { expected: "The multiplexer answers with the state of mode 7 or mode 2026", step: 0 },
+    ],
+    [
+      "extensions.kitty-keyboard.report-events",
+      "term",
+      '{"flags":3,"key":"ctrl+i","control":"a","report":"\\u001b[105;5u"}',
+      '{"flags":0,"key":"ctrl+i","control":"a","report":"\\u001b[105;5u"}',
+      { expected: "The key press and its release both arrive" },
+    ],
+    [
+      "extensions.kitty-keyboard.report-text",
+      "term",
+      '{"flags":25,"key":"a","control":"a","report":"a"}',
+      '{"flags":9,"key":"a","control":"a","report":"a"}',
+      { expected: "a arrives together with its text" },
+    ],
+    [
+      "editing.decrqcra",
+      "term",
+      "4 replies: ESC P1!~0000 ESC \\, ESC [ ?61 c, ESC P1!~0000 ESC \\.",
+      "4 replies: ESC P1!~014F ESC \\, ESC [ ?61 c, ESC P1!~0152 ESC \\.",
+      { received: "The checksum stays the same", step: 1 },
+    ],
+    [
+      "extensions.osc5522-clipboard",
+      "lib",
+      '{"target":{"kind":"osc","code":"5522"}}',
+      '{"target":{"kind":"csi","code":"?$5522p"}}',
+      { received: "The library doesn’t handle OSC 5522", step: 2 },
+    ],
+    [
+      "extensions.osc133-b",
+      "lib",
+      '{"before":[{"startCol":0}],"first":[{"startCol":0}],"second":[]}',
+      '{"before":[{"startCol":0}],"first":[{"startCol":0},{"startCol":2}],"second":[]}',
+      { received: "The library doesn’t store the mark" },
+    ],
+    [
+      "extensions.osc133-p",
+      "lib",
+      '{"target":{"kind":"osc","code":"133"}}',
+      '{"target":{"kind":"osc","code":"9"}}',
+      { received: "The library doesn’t handle OSC 133;P" },
+    ],
+  ] as const)("%s (%s) reads its own run for Expected, Actual and the mark", (test, kind, own, other, want) => {
+    const steps = [
+      { num: 1, code: "ESC [ ?7 $ p", words: "Ask: do you know mode 7?" },
+      { num: 2, code: "ESC [ 1;1;1;1;1;5 * y", words: "Ask for the rectangle’s checksum" },
+      { num: 3, code: "ESC ]5522;type=write;dGVy BEL", words: "Write to the clipboard" },
+      {
+        num: 4,
+        code: "ESC [ ?2026 $ p",
+        words: "Ask: do you know mode 2026?",
+        underTest: true,
+        result: "fail" as const,
+      },
+    ]
+    const card = {
+      measured: true,
+      steps,
+      readouts: [],
+      closing: "The test’s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test’s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test’s own words" },
+    }
+    const said = runSentence(card, test, kind, own)
+    if ("expected" in want) expect(said.expected?.words).toBe(want.expected)
+    if ("received" in want) expect(said.received?.words).toBe(want.received)
+    const marked = said.steps.findIndex((step) => step.result === "fail")
+    expect(marked).toBe("step" in want ? want.step : 3)
+    expect(said.steps.filter((step) => step.result === "fail")).toHaveLength(1)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+  })
+
+  it("a passed card names what its own code shows: the key that arrived, or the mode that answered", () => {
+    const passed = (code: string) => {
+      const words = "The terminal answers that mode 7 is on"
+      return {
+        measured: true,
+        steps: [],
+        readouts: [],
+        closing: `${words}.`,
+        truncated: false,
+        verdict: { tone: "ok" as const, text: `${words}.` },
+        expected: { words, code },
+        received: { words, code },
+      }
+    }
+    const text = "extensions.kitty-keyboard.report-text"
+    const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
+    expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("a arrives together with its text"))
+    // The main test too: 16 cards said "The terminal answers …" above a key press.
+    const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
+    expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
+    const flags = passed("ESC [ ?25 u")
+    expect(kittyKeyArrived(flags, "extensions.kitty-keyboard")).toBe(flags)
+    expect(kittyKeyArrived(flags, text)).toBe(flags)
+    const other = modeStateNamesItsMode(passed("ESC [ ?2026;2 $ y"), "device.decrpm")
+    expect([other.expected?.words, other.received?.words]).toEqual(
+      Array(2).fill("The terminal answers with the state of mode 2026"),
+    )
+    const seven = passed("ESC [ ?7;1 $ y")
+    expect(modeStateNamesItsMode(seven, "device.decrpm")).toBe(seven)
+  })
+
+  // H1-H11 (repairs-1225-4): what the first screen, the click and the reports did in the run that is on the card.
+  it.each([
+    [
+      "modes.altscreen-1047",
+      "lib",
+      '{"blankA":false,"blankB":false,"seedShown":true}',
+      '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
+      "The first screen\u2019s text is still there",
+      0,
+    ],
+    [
+      "modes.alt-screen.enter",
+      "lib",
+      '{"blankA":false,"blankB":false}',
+      '{"blankA":true,"blankB":true}',
+      "The first screen\u2019s text is still there",
+      1,
+    ],
+    [
+      "input.urxvt-mouse",
+      "lib",
+      '{"report":"\\u001b[0;5;3M"}',
+      '{"report":"\\u001b[M %#"}',
+      "The click comes in urxvt\u2019s format, but with the wrong button",
+      2,
+    ],
+    [
+      "extensions.osc7501-silent",
+      "lib",
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
+      '{"label":"working report (ST)","shown":"text \\"7501;X\\", cursor row 0 col 6"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"}',
+      "A long report appears on the screen",
+      2,
+    ],
+  ] as const)("%s (%s) says what that run saw on the screen", (test, kind, own, other, said, step) => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?1047 h", words: "Turn on alternate screen" },
+        { num: 2, code: "ESC [ ?1049 h", words: "Turn on alternate screen with saved cursor" },
+        { num: 3, code: "ESC [ ?1047 l", words: "Turn off alternate screen", underTest: true, result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "The test\u2019s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test\u2019s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test\u2019s own words" },
+    }
+    const read = runSentence(card, test, kind, own)
+    expect(read.received?.words).toBe(said)
+    expect(read.expected?.words).toBe("What the test expects")
+    expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+  })
+
+  it("a sentence that takes the Expected code away says in the gray line what was compared", () => {
+    const bare = RUN_SENTENCES.filter((row) => row.expectedCode === null && !row.expectedNote)
+    expect(bare.map((row) => row.test)).toEqual([])
+    expect(RUN_SENTENCES.filter((row) => row.expectedCode === null).length).toBeGreaterThan(0)
+  })
+
+  it("H7: an X10 card shows the click that proved the way and the command under test", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?1000 h", words: "Turn on mouse click tracking" },
+        { num: 2, code: "", words: "Mouse click, injected by the OS", result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "The click isn\u2019t reported.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The click isn\u2019t reported." },
+    }
+    const events = [
+      { kind: "write", sequence: "\u001b[?1000h\u001b[?1006h" },
+      { kind: "query", sequence: "", match: ["\u001b[<0;45;15M"] },
+      { kind: "write", sequence: "\u001b[?1000l\u001b[?1006l" },
+      { kind: "write", sequence: "\u001b[?9h" },
+      { kind: "query", sequence: "", match: ["a"] },
+    ]
+    const read = x10MouseShowsItsCommand(card, "input.x10-mouse", events)
+    expect(read.steps.map((step) => [step.num, step.code, step.result])).toEqual([
+      [1, "ESC [ ?1000 h", undefined],
+      [2, "", "pass"],
+      [3, "ESC [ ?1000 l ESC [ ?1006 l", undefined],
+      [4, "ESC [ ?9 h", undefined],
+      [5, "", "fail"],
+    ])
+    // Without the click that proved the way, or on a card that already lists the command, nothing is added.
+    expect(x10MouseShowsItsCommand(card, "input.x10-mouse", [events[0]!, ...events.slice(2)])).toBe(card)
+    expect(x10MouseShowsItsCommand(read, "input.x10-mouse", events)).toBe(read)
+  })
+
+  it("H13: a library’s reverse wrap shows the place its state holds and no reply bytes", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?45 h", words: "Turn on reverse wrap", underTest: true, result: "fail" as const },
+        { num: 2, code: "BS BS", words: "2 backspaces" },
+        { num: 3, code: "ESC [ ?45 l", words: "Turn off reverse wrap" },
+        { num: 4, code: "BS BS", words: "2 backspaces" },
+      ],
+      readouts: [],
+      closing: "The cursor isn’t at the end of the row above.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The cursor isn’t at the end of the row above." },
+      expected: { words: "The cursor is at the end of the row above", code: "ESC [ 1;80 R" },
+      received: { words: "The cursor isn’t at the end of the row above" },
+    }
+    const said = reverseWrapNamesItsFailure(card, "cursor.reverse-wrap", '{"cols":80,"held":{"col":79,"row":0}}')
+    expect(said.expected).toEqual({ words: "With reverse wrap off, the cursor stays in row 2, column 1" })
+    expect(said.received).toEqual({ words: "The cursor went back to row 1, column 80, although reverse wrap is off" })
+    expect(said.steps.map((step) => step.result)).toEqual([undefined, undefined, undefined, "fail"])
+  })
+
+  // D8 (@cpo/term, repairs-1225-2 part D, 25 Dec): the column-switch card said the width goes "from 80 to 132 and back"
+  // for runs whose window was 61 or 133 columns and never moved. The card names the width the run stored, and says it
+  // stayed there; a run that stored 80 among its reads (a real switch) keeps the words it has.
+  it("#45920 D8: a column-switch card names the width its run stored", () => {
+    const card = (reads: readonly string[]) => ({
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ 18 t", words: "Ask for the size in rows and columns" },
+        ...reads.map((read, i) => ({
+          num: i + 2,
+          code: "ESC [ 18 t",
+          words: `Ask for the size in rows and columns → grid ${read}`,
+        })),
+      ],
+      readouts: [],
+      closing: "The width doesn’t go to 132 columns and back.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The width doesn’t go to 132 columns and back." },
+      expected: { code: "ESC [ 8;20;132 t", words: "The width goes from 80 to 132 columns and back" },
+      received: { code: "ESC [ 8;20;61 t", words: "The width doesn’t go to 132 columns and back" },
+    })
+    const held = columnSwitchNamesItsWidth(card(["20×61", "20×61"]), "modes.deccolm")
+    expect(held.expected?.words).toBe("The width goes from 61 to 132 columns and back")
+    expect(held.received?.words).toBe("The width stayed at 61 columns")
+    expect(held.closing).toBe("The width stayed at 61 columns.")
+    // A run that stored a real 80/132 switch keeps today's words, and so does a run that stored no width at all.
+    const switched = card(["30×100", "30×80"])
+    expect(columnSwitchNamesItsWidth(switched, "modes.deccolm")).toBe(switched)
+    const unread = card([])
+    expect(columnSwitchNamesItsWidth(unread, "modes.deccolm")).toBe(unread)
+    expect(columnSwitchNamesItsWidth(held, "modes.altscreen-1048")).toBe(held)
+  })
+
+  // D9 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 66's card showed `ESC [ 1;5 R` after two sized spaces while its
+  // sentence names one space and its steps show one answered read after the print. The strip names that read's target and
+  // the failing mark stands on it.
+  it("#45920 D9: the OSC 66 card names the read that answered", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ 1;1 H", words: "Move to 1;1" },
+        { num: 2, code: "CR", words: "Carriage return" },
+        { num: 3, code: "ESC [ 6 n", words: "Ask where the cursor is → “At 1;1”" },
+        { num: 4, code: "ESC ]66;w=2; BEL", words: "Print text at another size" },
+        { num: 5, code: "ESC [ 6 n", words: "Ask where the cursor is → “At 1;1”" },
+        { num: 6, code: "ESC ]66;s=2; BEL", words: "Print text at another size" },
+        { num: 7, code: "ESC [ 6 n", words: "Ask where the cursor is", result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "A double-size space takes no columns.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "A double-size space takes no columns." },
+      expected: { code: "ESC [ 1;5 R", words: "A double-size space takes two columns" },
+      received: { code: "ESC [ 1;1 R", words: "A double-size space takes no columns" },
+    }
+    const read = osc66NamesItsAnsweredRead(
+      card,
+      "extensions.osc66-text-sizing",
+      "Each OSC 66 width/scale sequence advances two columns without changing row",
+    )
+    expect(read.expected?.code).toBe("ESC [ 1;3 R")
+    expect(read.expected?.words).toBe("A double-size space takes two columns")
+    expect(read.steps[4]?.result).toBe("fail")
+    expect(read.steps[6]?.result).toBeUndefined()
+    // Another test, and a criterion that names no advance, keep today's card.
+    expect(
+      osc66NamesItsAnsweredRead(card, "modes.deccolm", "Each OSC 66 width/scale sequence advances two columns"),
+    ).toBe(card)
+    expect(
+      osc66NamesItsAnsweredRead(
+        { ...card, verdict: { tone: "ok", text: "Supported." } },
+        "extensions.osc66-text-sizing",
+        "x",
+      ),
+    ).toEqual({
+      ...card,
+      verdict: { tone: "ok", text: "Supported." },
+    })
+  })
+
+  // D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card answered with a note about the trace that says
+  // nothing about the test. The run's assertion says what the picture had to show, so a failed one says what it showed.
+  it("#45920 D7: a picture card answers with what the picture showed", () => {
+    const placeholder = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "Individual cell contents were not recorded in this run's trace.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Individual cell contents were not recorded in this run's trace." },
+      expected: { words: "The original color is back" },
+      received: { words: "Individual cell contents were not recorded in this run's trace" },
+    }
+    const reset = picturePlaceholderNamesItsFailure(placeholder, {
+      assertions: [{ expected: "The picture after OSC 110 matches the one from before the colour was provably set" }],
+    })
+    expect(reset.received?.words).toBe("The color stayed changed")
+    expect(reset.closing).toBe("The color stayed changed.")
+    const flash = picturePlaceholderNamesItsFailure(placeholder, {
+      assertions: [
+        {
+          expected: "OSC 555 changes more than half the window pixels and restores the baseline within two seconds",
+        },
+      ],
+    })
+    expect(flash.received?.words).toBe("The screen didn’t flash")
+    // G13 (@cpo/term, repairs-1225-3): the evidence no longer carries the placeholder sentence, so the screen card
+    // falls back to the generic sentence and this rule still answers the OSC 555 picture from its own assertion.
+    const generic = { ...placeholder, received: { words: "Screen did not match expected output" } }
+    expect(
+      picturePlaceholderNamesItsFailure(generic, {
+        assertions: [
+          {
+            expected: "OSC 555 changes more than half the window pixels and restores the baseline within two seconds",
+          },
+        ],
+      }).received?.words,
+    ).toBe("The screen didn’t flash")
+    // A picture test whose assertion is not one of these, a pass, and a card that already says something else keep
+    // their words.
+    expect(picturePlaceholderNamesItsFailure(placeholder, { assertions: [{ expected: "The window is red" }] })).toBe(
+      placeholder,
+    )
+    expect(
+      picturePlaceholderNamesItsFailure(
+        { ...placeholder, verdict: { tone: "ok", text: "Supported." } },
+        {
+          assertions: [
+            { expected: "The picture after OSC 110 matches the one from before the colour was provably set" },
+          ],
+        },
+      ),
+    ).toEqual({ ...placeholder, verdict: { tone: "ok", text: "Supported." } })
+  })
+
+  // D5 (@cpo/term, repairs-1225-2 part D, 25 Dec): tmux stored the token present, 22 characters, equal to the outer
+  // sentinel it was planted with — the multiplexer passed the outer one on, which is not "the token isn't valid".
+  it("#45920 D5: a multiplexer that passes the outer token on says so, in its own name", () => {
+    const fail = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The token isn’t valid.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The token isn’t valid." },
+      expected: { words: "The token is set" },
+      received: { words: "The token isn’t valid" },
+    }
+    const read = muxTokenPassedOnNamesItsFailure(
+      fail,
+      "extensions.osc7577-token",
+      "present, 22 characters, equal to planted outer sentinel",
+      "tmux",
+    )
+    expect(read.received?.words).toBe("tmux passes on a token instead of making its own")
+    expect(read.closing).toBe("tmux passes on a token instead of making its own.")
+    // A token that differs, a run that stores no comparison, and another feature are left alone.
+    expect(muxTokenPassedOnNamesItsFailure(fail, "extensions.osc7577-token", "present, 22 characters", "tmux")).toBe(
+      fail,
+    )
+    expect(muxTokenPassedOnNamesItsFailure(fail, "extensions.osc7577-token", undefined, "tmux")).toBe(fail)
+    expect(
+      muxTokenPassedOnNamesItsFailure(
+        fail,
+        "extensions.osc7577-silent",
+        "present, 22 characters, equal to planted outer sentinel",
+        "tmux",
+      ),
+    ).toBe(fail)
+  })
+
+  // #45920: `editing.decsace`'s stored red columns name a step other than the one its card's sentence names — vterm
+  // 0.9.0 and 0.10.1 both read "DECSACE 0 was ignored: the stream frame shows the rectangle extent". The two other
+  // tests I first put in the repair set are pinned here the other way: their stored reds are the first step, so the
+  // card's sentence is already right and nothing is rewritten.
+  it("#45920: the second DECSACE step names itself, and the shapes that were not in the runs change nothing", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The style also changes outside the chosen area.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The style also changes outside the chosen area." },
+      expected: { code: "", words: "The style changes only in the chosen area" },
+      received: { code: "", words: "The style also changes outside the chosen area" },
+    }
+    const streamIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".##.....|.##.....", stream: ".##.....|.##....." }),
+    )
+    expect(streamIgnored.expected).toEqual(expect.objectContaining({ words: "The style changes along the whole line" }))
+    expect(streamIgnored.received).toEqual(
+      expect.objectContaining({
+        words: "The style stayed inside the rectangle, although stream mode asked for the whole line",
+      }),
+    )
+    expect(streamIgnored.closing).toBe(
+      "The style stayed inside the rectangle, although stream mode asked for the whole line.",
+    )
+    const rectIgnored = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+    )
+    expect(rectIgnored.closing).toBe(
+      "The style reached the whole line, although rectangle mode asked for the chosen area.",
+    )
+    // Both frames differing is the passing shape; two equal frames of neither pattern are unmeasured; and another
+    // feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "a", stream: "b" }))).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(box)
+    expect(
+      decsaceNamesItsFailure(
+        box,
+        "text.wrap",
+        JSON.stringify({ rect: ".#######|###.....", stream: ".#######|###....." }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(decsaceNamesItsFailure(ok, "editing.decsace", JSON.stringify({ rect: "x", stream: "x" }))).toBe(ok)
+    // @cpo/term c0e242df item 4: the stored "unhandled" shape — what ghostty 0.4.0 and vt100-rust-0.16.2 hold — says
+    // the command itself was unknown, not that the style went the wrong way.
+    const unhandled = decsaceNamesItsFailure(
+      box,
+      "editing.decsace",
+      JSON.stringify({ evidence: { body: "{}" }, unhandled: { target: { kind: "csi", code: "2*x" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
+    expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df, item 4): eleven of `modes.alt-scroll-1007`'s thirteen stored red columns never turned a
+  // wheel — seven store the mode as unhandled, four store DECRPM's "not recognized" — so "Mode 1007 doesn't change what
+  // the wheel sends" names a comparison that never ran. tmux-3.8a did turn it twice, with the same bytes both ways.
+  it("#45920: an alt-scroll red that never turned the wheel says the mode is unknown, and a same-bytes pair says so", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "Mode 1007 doesn’t change what the wheel sends.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Mode 1007 doesn’t change what the wheel sends." },
+      expected: { code: "", words: "The wheel reaches the cursor under mode 1007" },
+      received: { code: "", words: "Mode 1007 doesn’t change what the wheel sends" },
+    }
+    const unhandled = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ unhandled: { control: "\u001b[?7l", target: { kind: "csi", code: "?1007h" } } }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows mode 1007" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know mode 1007" }))
+    expect(unhandled.closing).toBe("The library doesn’t know mode 1007.")
+    const notRecognized = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify("\u001b[?1007;0$y\u001b[?62;52;c"),
+    )
+    expect(notRecognized.closing).toBe("The library doesn’t know mode 1007.")
+    // The stored reply is the bytes themselves, not JSON — this is the form four stored columns hold.
+    const rawBytes = altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "\u001b[?1007;0$y\u001b[?62;52;c")
+    expect(rawBytes.closing).toBe("The library doesn’t know mode 1007.")
+    const sameBothWays = altScrollNamesItsFailure(
+      box,
+      "modes.alt-scroll-1007",
+      JSON.stringify({ control: "\u001b[<64;31;11Ma", reset: "a", set: "a", alternate: "set" }),
+    )
+    expect(sameBothWays.closing).toBe("The wheel sends the same with the mode on and off.")
+    // A wheel that was turned and answered nothing, another feature, a pass, bad JSON and no bytes all keep today's card.
+    expect(
+      altScrollNamesItsFailure(
+        box,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ mode: "1007", control: "\u001b[<0;31;11M", report: null }),
+      ),
+    ).toBe(box)
+    expect(
+      altScrollNamesItsFailure(box, "text.wrap", JSON.stringify({ unhandled: { target: { code: "?1007h" } } })),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      altScrollNamesItsFailure(
+        ok,
+        "modes.alt-scroll-1007",
+        JSON.stringify({ unhandled: { target: { code: "?1007h" } } }),
+      ),
+    ).toBe(ok)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
+    expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term c0e242df item 4): two of osc1-icon's five stored page reds never read an icon — they store the
+  // OSC 1 sequence as unhandled — so "The icon name doesn't change on its own" describes a read that never happened.
+  it("#45920: an OSC 1 red whose library said only unhandled names the command, not the icon", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The icon name doesn’t change on its own.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The icon name doesn’t change on its own." },
+      expected: { code: "", words: "The icon name changes" },
+      received: { code: "", words: "The icon name doesn’t change on its own" },
+    }
+    const unhandled = osc1IconNamesItsFailure(
+      box,
+      "extensions.osc1-icon",
+      JSON.stringify({
+        evidence: { sequence: "\u001b]1;test-icon\u0007", body: '{"before":"","after":""}' },
+        unhandled: { control: "C", target: { kind: "osc", code: "1" } },
+      }),
+    )
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    // The three reds that did read the icon and found it unchanged keep today's sentence.
+    expect(
+      osc1IconNamesItsFailure(
+        box,
+        "extensions.osc1-icon",
+        JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: "a", payloadB: "b" }),
+      ),
+    ).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc0-icon-title", JSON.stringify({ unhandled: {} }))).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(osc1IconNamesItsFailure(ok, "extensions.osc1-icon", JSON.stringify({ unhandled: {} }))).toBe(ok)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", "not json")).toBe(box)
+    expect(osc1IconNamesItsFailure(box, "extensions.osc1-icon", undefined)).toBe(box)
+  })
+
+  // #45920 (@cpo/term 387de2fc): the rule above was unit-tested and unreachable — the card read `observed` from the
+  // trace, and the trace withheld this feature's record, so the wezterm card kept the old sentence. This case goes
+  // through buildCardModel with the stored assertion, so the path from the card to the read is pinned, not just the rule.
+  it("#45920: the WezTerm icon/title card is reached through the exchange's stored assertion", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc0-icon-title",
+      featureName: "Icon name and window title (OSC 0)",
+      shortSubjectName: "wezterm",
+      assertionType: "buffer_state",
+      exchange: {
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 0 set the window title but cleared the icon label",
+            observed: JSON.stringify({
+              titleA: "control-icon-title-a-74b30b89",
+              iconBefore: "control-icon-name-b-74b30b89",
+              titleAfter: "icon-name-b-74b30b89",
+              iconAfter: null,
+              payloadB: "icon-name-b-74b30b89",
+            }),
+          },
+        ],
+      },
+    })
+    expect(model.expected).toEqual(
+      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+    )
+    expect(model.received).toEqual(
+      expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }),
+    )
+    expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
+  })
+
+  // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
+  // text and read no icon, so "The window title isn't the test text" is false; the failure is the icon.
+  it("#45920: an OSC 0 red whose title did become the test text names the icon, not the title", () => {
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [],
+      closing: "The window title isn’t the test text.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The window title isn’t the test text." },
+      expected: { code: "", words: "The window title becomes the test text" },
+      received: { code: "", words: "The window title isn’t the test text" },
+    }
+    const titled = osc0IconTitleNamesItsFailure(
+      box,
+      "extensions.osc0-icon-title",
+      JSON.stringify({
+        titleA: "icon-title-a-0b66f542",
+        iconBefore: null,
+        titleAfter: "icon-name-b-0b66f542",
+        iconAfter: null,
+        payloadB: "icon-name-b-0b66f542",
+      }),
+    )
+    expect(titled.expected).toEqual(
+      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+    )
+    expect(titled.received).toEqual(
+      expect.objectContaining({ words: "The window title changes, but the icon name stays empty" }),
+    )
+    expect(titled.closing).toBe("The window title changes, but the icon name stays empty.")
+    // WezTerm d841b1c5 read an icon name before and finds it cleared after: the same rule, other words.
+    const cleared = osc0IconTitleNamesItsFailure(
+      box,
+      "extensions.osc0-icon-title",
+      JSON.stringify({
+        titleA: "control-icon-title-a-74b30b89",
+        iconBefore: "control-icon-name-b-74b30b89",
+        titleAfter: "icon-name-b-74b30b89",
+        iconAfter: null,
+        payloadB: "icon-name-b-74b30b89",
+      }),
+    )
+    expect(cleared.closing).toBe("The window title changes, but the icon name is cleared.")
+    // An empty title (vt100/vt220 store observedTitle "") keeps today's sentence, as does a pass, another feature,
+    // bad JSON and no bytes.
+    expect(
+      osc0IconTitleNamesItsFailure(
+        box,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "", payloadB: "x" }),
+      ),
+    ).toBe(box)
+    const ok = { ...box, verdict: { tone: "ok" as const, text: "x" } }
+    expect(
+      osc0IconTitleNamesItsFailure(
+        ok,
+        "extensions.osc0-icon-title",
+        JSON.stringify({ titleAfter: "x", payloadB: "x", iconAfter: null }),
+      ),
+    ).toBe(ok)
+    expect(
+      osc0IconTitleNamesItsFailure(box, "extensions.osc1-icon", JSON.stringify({ titleAfter: "x", payloadB: "x" })),
+    ).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", "not json")).toBe(box)
+    expect(osc0IconTitleNamesItsFailure(box, "extensions.osc0-icon-title", undefined)).toBe(box)
   })
 
   // #38818 (@cpo/term de466ce4). VS Code 1.142's text.tab cleanup restores the default stops as sixteen cursor
@@ -1581,13 +3163,15 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(tab.steps.map((s) => s.code).join(" ")).toBe(
       "ESC [ 3 g ESC [ 1;9 H ESC H ESC [ 1;1 H HT X ESC [ 3 g ESC [ 1;9 H ESC H ×9 ESC [ 1;1 H",
     )
-    expect(tab.steps[8]).toEqual({
-      num: 9,
-      code: "ESC H ×9",
+    // The stop the X lands on, not the nine that put the usual stops back.
+    expect(tab.steps[2]).toEqual({
+      num: 3,
+      code: "ESC H",
       result: "pass",
       underTest: true,
       words: "Set a tab stop here",
     })
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop here" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
@@ -1644,6 +3228,23 @@ describe("card-explain #38777 — command under test, deciding values, library s
     )
     expect(cell.status).toBe("untestable")
     expect(card.closing).toContain("The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.")
+  })
+
+  // #45920 (@cpo/term 09:27Z): the clear-on-exit card blamed our screenshots. The pictures were good — DECSET47 kept no
+  // alternate content in the terminal, so the screen was empty when the run came back. Both stored reasons that reach
+  // this case (the declared one, and the tmux run's own wording) say exactly that, and both now read it on the card.
+  it("clear-on-exit blames the terminal's retention through mode 47, not our screenshots", () => {
+    for (const run of [
+      "probes-apps/com.microsoft.VSCode-1.147.0-macos-37ae8909e2b411e452df0d8284c7ff96.json",
+      "probes-mux/tmux-3.8-linux-aedd2f5af6e6e7be03efc355d52994de.json",
+    ]) {
+      const { card, cell } = cardFor(run, "modes.altscreen-1047")
+      expect(cell.untestableCause, run).toBe("prereq-alt-screen-capture")
+      expect(card.closing, run).toContain(
+        "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
+      )
+      expect(card.closing, run).not.toContain("Our screenshots missed")
+    }
   })
 
   // Pattern 7 and the @dev/15 reword: evidence sentences say what was observed, in reader words.
@@ -1833,7 +3434,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const { card } = cardFor(LIB, "device.xtwinops-22", "lib")
       expect(card.expected?.words).toBe("The saved title is back")
       expect(card.received?.words).toBe("The saved title is back")
-      expect(card.received?.value).toBe("Title after the pop: “pushed-title”")
+      expect(card.received?.value).toBe("Saved “new-title”, changed to “next-title”, then back to “new-title”")
       expect(card.closing).toBe("The saved title came back.")
     })
 
@@ -1993,7 +3594,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         exchange: { assertions: result.assertions as never },
         parserState: JSON.parse(result.response!),
       })
-      expect(card.closing).toBe("The library keeps no history.")
+      // F8 (@cpo/term, repairs-1225-3): the sentence names the scroll history, which is the thing the test reads.
+      expect(card.closing).toBe("The library keeps no scroll history.")
     })
 
     it("a library’s cards for mode 1007 and for clearing the history say what the test saw (#44175)", () => {
@@ -2004,9 +3606,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
         "probes-libs/vt220-0.17.0-linux-7a00e059-b40f-465d-a116-45604c619961.json",
       ])
-        expect(cardFor(run, "erase.screen.scrollback", "lib").card.closing).toBe("The library keeps no history.")
+        expect(cardFor(run, "erase.screen.scrollback", "lib").card.closing).toBe("The library keeps no scroll history.")
       // A library that has a history keeps the ordinary words.
-      expect(cardFor(LIB, "erase.screen.scrollback", "lib").card.closing).not.toContain("keeps no history")
+      expect(cardFor(LIB, "erase.screen.scrollback", "lib").card.closing).not.toContain("keeps no scroll history")
     })
 
     it("a Supported card says the Expected sentence on both sides, and the stored read sits on the strip", () => {
@@ -2027,7 +3629,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "extensions.osc9-progress",
         "mux",
       ).card
-      expect(mux.received?.value).toMatch(/^Read the multiplexer's stored OSC 9;4 progress/)
+      expect(mux.received?.value).toBe("Stored 37%, then 73%, then no progress")
       expect(mux.received?.code).toBeUndefined()
       expect(mux.received?.words).toBe("The progress is recorded")
     })
@@ -2039,7 +3641,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(lib.received?.words).toBe("A notification arrives")
-      expect(lib.received?.value).toMatch(/^Before none/)
+      expect(lib.received?.value).toBe("Received: “terminfo-notification-A”, “terminfo-notification-B”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
       expect(bare.received).toEqual({ ownSentence: true, words: "The progress is recorded" })
@@ -2097,7 +3699,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "modes.color-scheme-reporting",
         "lib",
       ).card
-      expect(mode.expected?.words).toBe("The library knows color scheme reporting (mode 2031)")
+      // E6 (@cpo/term, repairs-1225-3): a mode question answered "cannot be turned on" gets an Expected that says
+      // what the check needed, so both sides still differ.
+      expect(mode.expected?.words).toBe("The mode can be turned on")
       expect(mode.received?.words).not.toBe(mode.expected?.words)
       const cell = cardFor(
         "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
@@ -2112,6 +3716,270 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(named.expected?.words).not.toBe(named.received?.words)
+    })
+
+    it("I1: a card stops at the command that decided it, not at the clean-up after it (#45920)", () => {
+      const last = (run: string, feature: string, kind: "term" | "lib" = "lib") =>
+        cardFor(run, feature, kind).card.steps.at(-1)
+      // Switched on, and the first screen's text was still there: "Turn off" came later and has no part in it.
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.altscreen-47")?.code,
+      ).toBe("ESC [ ?47 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.altscreen-1047")?.code,
+      ).toBe("ESC [ ?1047 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "modes.alt-screen.enter")
+          ?.code,
+      ).toBe("ESC [ ?1049 h")
+      expect(
+        last("probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json", "extensions.clipboard-paste")
+          ?.code,
+      ).toBe("ESC [ ?2004 h")
+      // One tab stop set and one tab; the nine stops set afterwards only restore the usual ones.
+      const tab = cardFor(
+        "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json",
+        "text.hts",
+        "lib",
+      ).card.steps
+      expect(tab.map((one) => one.code)).toEqual(["ESC [ 3 g", "ESC [ 1;6 H", "ESC H", "ESC [ 1;1 H", "HT"])
+      // Kitty's library did empty the second screen and failed at a later switch, so every step stays.
+      const kitty = cardFor(
+        "probes-libs/kitty-0.51.1-linux-11e9a46d-55f8-4b27-bebd-101e48cc258a.json",
+        "modes.altscreen-1047",
+        "lib",
+      ).card.steps
+      expect(kitty.filter((one) => one.code === "ESC [ ?47 h").length).toBeGreaterThan(0)
+    })
+
+    it("I2: the key press stands right after the command that switched the flags on again (#45920)", () => {
+      const codes = cardFor(
+        "probes-apps/wezterm-0-unstable-2026-12-10-linux-d841b1c515c5691bdef335fbc0194a2f.json",
+        "extensions.kitty-keyboard.report-all-keys",
+      ).card.steps.map((one) => one.code)
+      expect(codes).toEqual(["ESC [ >9 u", ""])
+    })
+
+    it("I3: the spaces a test prints stay visible in its step (#45920)", () => {
+      const css = readFileSync(join(process.cwd(), "docs/.vitepress/theme/result-cells.css"), "utf8")
+      const rule = (selector: string) => css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)))
+      expect(rule(".rc-card--inline .rc-run-w {")).toContain("white-space: pre-wrap")
+      expect(rule(".rc-card--inline .rc-run-st > code,")).toContain("white-space: pre;")
+    })
+
+    it("J1: Expected and Actual stand under the step that shows the effect, not under the command before it (#45920)", () => {
+      const vt100 = "probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json"
+      const rust = "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json"
+      const shown = (run: string, feature: string) => {
+        // As the page does it: a mark the run doesn't prove is taken off first.
+        const { steps } = proveRedCard(cardFor(run, feature, "lib").card, feature, {
+          assertionType: "buffer_state",
+        }).model
+        const judged = judgedStepIndex(steps)
+        const at = effectStepIndex(feature, steps, judged)
+        return [steps[judged]!.words, `${steps[at]!.words} ${steps[at]!.code}`.trim()]
+      }
+      expect(shown(vt100, "charsets.dec-special")).toEqual(["Select line-drawing charset (G0)", "Print text q"])
+      expect(shown(vt100, "charsets.g0-g1-switching")).toEqual(["Select line-drawing charset (G1)", "Print text l"])
+      expect(shown(rust, "modes.insert-replace")).toEqual(["Turn on insert mode", "Print text X"])
+      expect(shown(rust, "text.hts")).toEqual(["Set a tab stop here", "Tab HT"])
+      expect(shown(rust, "cursor.reverse-wrap")[1]).toBe("2 backspaces BS BS")
+      // The command is sent once more after the check: the place is above it, at the letter that was checked.
+      expect(shown(vt100, "sgr.bg.256")[1]).toBe("Print text Y")
+      expect(shown(rust, "text.tbc")).toEqual(["Clear all tab stops", "Tab HT"])
+    })
+
+    it("J2: the place never moves above a marked step, nor away from a question that carries the verdict (#45920)", () => {
+      const step = (words: string, more: Partial<CardStepRow> = {}): CardStepRow => ({
+        num: 1,
+        code: "",
+        words,
+        ...more,
+      })
+      const tabs = (result?: "pass" | "fail") => [
+        step("Clear all tab stops", { underTest: true }),
+        step("Clear all tab stops", { underTest: true }),
+        step("Tab"),
+        step("Clear all tab stops", { underTest: true, ...(result ? { result } : {}) }),
+      ]
+      expect(effectStepIndex("text.tbc", tabs(), 3)).toBe(2)
+      expect(effectStepIndex("text.tbc", tabs("pass"), 3)).toBe(3)
+      expect(effectStepIndex("text.tbc", tabs("fail"), 3)).toBe(3)
+      const asked = [
+        step("Ask for the text color", { result: "fail" }),
+        step("Pop color stack"),
+        step("Ask for the text color"),
+      ]
+      expect(effectStepIndex("extensions.osc30101-color-stack-pop", asked, 0)).toBe(0)
+      // A test without a row, or one whose steps aren't all there, keeps the judged step.
+      expect(effectStepIndex("modes.wrap", tabs(), 1)).toBe(1)
+      expect(effectStepIndex("text.hts", [step("Set a tab stop here", { underTest: true })], 0)).toBe(0)
+      // The scroll test prints until the speed is set back.
+      const scroll = [
+        step("Set scroll speed: 9"),
+        step("Print text line 1"),
+        step("Print text line 2"),
+        step("Set scroll speed: 9"),
+      ]
+      expect(effectStepIndex("modes.decsscls", scroll, 0)).toBe(2)
+    })
+
+    it("J5: the 132-column place is the size read while the mode is on, not the one after it is off (#45920)", () => {
+      for (const run of [
+        "probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json",
+        "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json",
+      ]) {
+        const { steps } = proveRedCard(cardFor(run, "modes.deccolm", "lib").card, "modes.deccolm", {
+          assertionType: "buffer_state",
+        }).model
+        const judged = judgedStepIndex(steps)
+        const at = effectStepIndex("modes.deccolm", steps, judged)
+        expect(steps[judged]!.code).toBe("ESC [ ?3 h")
+        expect(steps[at]!.code).toBe("ESC [ 18 t")
+        expect(steps[at + 1]!.code).toBe("ESC [ ?3 l")
+      }
+    })
+
+    it("J6: a passed card proved by a reply shows it under the question that got it (#45920)", () => {
+      const step = (words: string, code: string, more = {}) => ({ num: 1, words, code, ...more })
+      const steps = [
+        step("Move to column 15", "ESC [ 15 `", { underTest: true }),
+        step("Ask where the cursor is", "ESC [ 6 n", { result: "pass" as const }),
+        step("Check that the terminal is listening", "ESC [ c", { result: "pass" as const }),
+      ]
+      expect(judgedStepIndex(steps)).toBe(0)
+      expect(effectStepIndex("cursor.hpa", steps, 0, true)).toBe(1)
+      expect(effectStepIndex("cursor.hpa", steps, 0)).toBe(0)
+    })
+
+    it("J7: a library that passes the ID question shows the ID it sent back (#45920)", () => {
+      const passed = cardFor(
+        "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json",
+        "device.primary-da",
+        "lib",
+      )
+      expect(passed.card.verdict?.tone).toBe("ok")
+      expect(passed.card.received?.code).toBe("ESC [ ?62;4 c")
+    })
+
+    it("J8: a passed card whose answer may not be published says that one came, never that none did (#45920)", () => {
+      const { card } = cardFor(
+        "probes-apps/xterm-414-linux-91ad08a6cf3f89c3e8517f74aada9850.json",
+        "device.tertiary-da",
+      )
+      expect(card.verdict?.tone).toBe("ok")
+      expect(card.received).toMatchObject({
+        withheld: true,
+        codeNote: "An answer came, but we don’t publish its value",
+      })
+      // The build check wants bytes under Expected: they are a labelled example, never this run's own reply.
+      expect(card.expected).toMatchObject({ code: "ESC P!|00000000 ESC \\", codeNote: "For example, from WezTerm" })
+      expect(card.received?.code).toBeUndefined()
+    })
+
+    it("J9: a library's text test shows the letters it stored, not their plain style (#45920)", () => {
+      const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
+      const value = (test: string) => cardFor(run, test, "lib").card.received?.value
+      expect(value("text.backspace")).toBe("Before “AB”, after “AC”")
+      expect(value("text.cr")).toBe("Before “AB”, after “CB”")
+      expect(value("text.newline")).toBe("Row 1 starts with “A”, row 2 with “B”")
+      expect(value("text.wrap")).toBe("Row 1 ends with “X”, row 2 starts with “X”")
+      expect(value("modes.auto-wrap")).toBe("Row 1 ends with “X”, row 2 starts with “Y”")
+    })
+
+    it("J10: a passed reverse wrap shows the read with the mode on, not the comparison with it off (#45920)", () => {
+      const { card } = cardFor(
+        "probes-apps/ghostty-1.4.0-linux-3388db352a3e460aede2e35f758e33ce.json",
+        "cursor.reverse-wrap",
+      )
+      expect(card.received?.code).toMatch(/^ESC \[ 1;\d+ R$/)
+      const judged = judgedStepIndex(card.steps)
+      const at = effectStepIndex("cursor.reverse-wrap", card.steps, judged, true)
+      expect(card.steps[at]).toMatchObject({ words: "Ask where the cursor is", result: "pass" })
+      expect(card.steps.findIndex((one) => one.words === "Turn off reverse wrap")).toBeGreaterThan(at)
+      expect(card.steps.filter((one) => one.words.endsWith("“At 2;1”"))).toHaveLength(1)
+    })
+
+    it("Kitty's color test marks the answered question, not the clean-up after it (#45888)", () => {
+      const cards = readdirSync("content/probes-libs")
+        .filter((name) => name.startsWith("kitty-0.51.1-"))
+        .map((name) => cardFor(`probes-libs/${name}`, "extensions.osc21-kitty-color", "lib").card)
+        .filter((card) => card.steps.some((step) => step.words.startsWith("Set the text color")))
+      expect(cards.length).toBeGreaterThan(0)
+      for (const card of cards) {
+        const marked = card.steps.filter((step) => step.result === "pass").map((step) => step.words)
+        expect(marked).toEqual(["Ask for the text color (OSC 21)"])
+        expect(card.steps.at(-1)?.words).toBe("Set the text color (OSC 21)")
+        // The page draws no box for a question that is itself under test, only "It answered …" (ResultEvidenceCell.vue).
+        const at = judgedStepIndex(card.steps)
+        expect(card.steps[at]).toMatchObject({ words: "Ask for the text color (OSC 21)", result: "pass" })
+        expect(card.steps[at]?.underTest).toBeUndefined()
+      }
+    })
+
+    it("J11: a passed library card never prints the name of a stored field (#45920)", () => {
+      const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
+      const received = (test: string) => cardFor(run, test, "lib").card.received
+      expect(received("modes.mouse-sgr")?.value).toBe("Mode 1006 is on after setting it")
+      expect(received("text.wide.emoji-zwj")?.value).toBe("Width: 2 columns")
+      // Two columns only after the setting: the first read alone would contradict the sentence.
+      const ghostty = readdirSync("content/probes-libs").find((name) => name.startsWith("ghostty-native-1.1.0-"))!
+      expect(cardFor(`probes-libs/${ghostty}`, "text.wide.emoji-vs16", "lib").card.received?.value).toBe(
+        "Width: 1 column at first, 2 columns with mode 2027 on",
+      )
+      // WezTerm's library never got mode 2027: its own switch made the emoji wide.
+      const wezterm = readdirSync("content/probes-libs")
+        .filter((name) => name.startsWith("wezterm-"))
+        .map((name) => cardFor(`probes-libs/${name}`, "text.wide.emoji-vs16", "lib").card.received?.value)
+      expect(wezterm).toContain("Width: 1 column at first, 2 columns with UnicodeVersion=14")
+      expect(wezterm.join()).not.toContain("2027")
+      expect(received("scrollback.accumulate")?.value).toBe("Lines in the history: 0 before, 11 after")
+      expect(received("extensions.osc8")?.value).toBe("“LINK” links to https://example.com/osc8-proof")
+      expect(received("scrollback.alt-screen")).toBeDefined()
+      expect(received("scrollback.alt-screen")?.value).toBeUndefined()
+    })
+
+    it("J12: a passed wrap without a marked read stands under the read of the round with auto-wrap on (#45920)", () => {
+      const run = "probes-apps/terminal-app-2.15-macos-ff59a3b27ddab3d5b17d823e9108b38a.json"
+      for (const test of ["text.wrap", "modes.auto-wrap"]) {
+        const { card } = cardFor(run, test)
+        const at = effectStepIndex(test, card.steps, judgedStepIndex(card.steps), true)
+        expect(card.steps[at]?.words, test).toMatch(/^Ask where the cursor is/)
+        expect(card.steps[at - 2]?.words, test).toBe("Turn on auto-wrap")
+      }
+    })
+
+    it("J4: every row of the table names a real test (#45920)", () => {
+      const known = JSON.parse(readFileSync(join(contentDir, "features.json"), "utf8")) as Record<string, unknown>
+      expect(Object.keys(EFFECT_SHOWS_AT).filter((id) => !(id in known))).toEqual([])
+    })
+
+    it("J3: the cursor moves a reader needs are listed (#45920)", () => {
+      const checksum = cardFor(
+        "probes-apps/conhost-10.0.26100.34029-windows-713f41901c50bccf6d87fd715fc80545.json",
+        "editing.decrqcra",
+      ).card.steps.map((one) => one.words)
+      expect(checksum).toContain("Print “F” at 1;5")
+    })
+
+    it("E11: a library that drops the wide sample says so, and no step carries the mark (repairs-1225-3)", () => {
+      const dropped = cardFor(
+        "probes-libs/vt100-0.17.0-linux-e4e1897c-655f-440a-86e9-2cdedb817847.json",
+        "text.wide.emoji-flags",
+        "lib",
+      ).card
+      expect(dropped.expected?.words).toBe("The emoji is two columns wide")
+      expect(dropped.received).toMatchObject({ words: "The library drops even a plain emoji", droppedSample: true })
+      expect(dropped.steps.some((one) => one.result !== undefined)).toBe(false)
+      expect(dropped.verdict?.text).toBe("The library drops even a plain emoji.")
+      // A library that stores the sample as two cells still says it split, and its sample step carries the mark.
+      const split = cardFor(
+        "probes-libs/libvterm-0.3.3-linux-42de3ebd-afa2-4e37-b91e-7fdb481f333a.json",
+        "text.wide.emoji-flags",
+        "lib",
+      ).card
+      expect(split.received?.words).toBe("The flag splits into two one-column letters")
+      expect(split.steps.filter((one) => one.result === "fail")).toHaveLength(1)
     })
 
     it("one stored case each: a mux no-pass, a log line, mode answers 0, 4 and 2, and an invalid token", () => {
@@ -2151,20 +4019,22 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",
       ).card
-      expect(unknownMode.expected?.words).toBe("The terminal knows the clipboard protocol from OSC 5522 (mode 5522)")
+      expect(unknownMode.expected?.words).toBe("The mode can be turned on")
       expect(unknownMode.topLine).toBe("The terminal doesn’t know the clipboard protocol from OSC 5522 (mode 5522)")
       const offMode = cardFor(
         "probes-apps/iterm2-3.7.9-macos-ba314701f23289dcd29363ebb71e5566.json",
         "modes.decsclm",
       ).card
-      expect(offMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
+      expect(offMode.expected?.words).toBe("The mode can be turned on")
       expect(offMode.topLine).toBe("Smooth scrolling (mode 4) is always off")
       const resetMode = cardFor(
         "probes-apps/ghostty-1.4.0-macos-de40b0b092a32f1f3e50207589d6f26a.json",
         "modes.decsscls",
       ).card
-      expect(resetMode.expected?.words).toBe("Smooth scrolling (mode 4) is on")
-      expect(resetMode.topLine).toBe("Smooth scrolling (mode 4) is off")
+      // DECSSCLS is a scroll-speed write, not a mode question: the run measured that the scroll did not slow, and
+      // the card says that rather than "smooth scrolling (mode 4) is off" (#45920 D12).
+      expect(resetMode.expected?.words).toBe("The scroll gets slower")
+      expect(resetMode.topLine).toBe("The scroll doesn’t get slower")
       const invalidToken = buildCardModel({
         status: "unsupported",
         featureId: "extensions.osc7577-token",
@@ -2175,6 +4045,34 @@ describe("card-explain #38777 — command under test, deciding values, library s
       })
       expect(invalidToken.expected?.words).toBe("The token is set")
       expect(invalidToken.topLine).toBe("The token isn’t valid")
+    })
+
+    it("a mode-9 question is answered in mode words, never as a click (@cpo/term 24 Dec, #45920 point 3)", () => {
+      // iTerm2 3.7.10's own stored cell: the whole test is the question "do you know mode 9?" and its DECRPM answer,
+      // "4 = always off". No click was made, so no sentence on the card may claim one.
+      const modeNine = buildCardModel({
+        status: "unsupported",
+        featureId: "input.x10-mouse",
+        featureName: "X10 Mouse Tracking (9)",
+        shortSubjectName: "iTerm2",
+        subjectKind: "term",
+        assertionType: "query_reply",
+        traceEvidence: ["The terminal sent back ESC [ ?9;4 $ y."],
+        exchange: {
+          events: [{ kind: "query", sequence: "\u001b[?9$p\u001b[c", reason: "reply", match: ["\u001b[?9;4$y", "4"] }],
+          withheldReply: false,
+          assertions: [{ kind: "negative", expected: "DECRPM mode 9 can be set" }],
+        } as never,
+      })
+      // E6 (@cpo/term, repairs-1225-3): the Expected says what the question needed and names no single passing reply.
+      expect(modeNine.expected?.words).toBe("The mode can be turned on")
+      expect(modeNine.expected?.code).toBeUndefined()
+      expect(modeNine.expected?.codeNote).toBe("Any of 1 to 3 passes")
+      expect(modeNine.topLine).toBe("X10 mouse reporting (mode 9) is always off")
+      expect(modeNine.steps.map((step) => step.words)).toEqual([
+        "Ask: do you know mode 9?",
+        "Check that the terminal is listening",
+      ])
     })
 
     it("app unsupported cards say what came, never that the key or the wheel worked", () => {
@@ -2655,6 +4553,35 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(
       ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
     ).toBe("The terminal answers with something else.")
+    // #45920 (@cpo/term): the tmux row is graded by the outer terminal's own log, and that log holds no reply at all,
+    // so the card says the multiplexer doesn't answer rather than inventing a different one.
+    const outerLog = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc776-cell-size",
+      featureName: "Cell size report (OSC 776)",
+      subjectKind: "mux",
+      shortSubjectName: "tmux",
+      assertionType: "buffer_state",
+      traceEvidence: [
+        "Read the outer terminal's own log of the commands it got.",
+        "The OSC 776 cell-size query did not reach it, but the title change sent after it did.",
+      ],
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b]776;?\x07" },
+          { kind: "write", sequence: "\x1b]2;tdv-title\x1b\\" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected:
+              "the outer terminal's command record shows the forwarding control arriving after the row's write and no OSC 776 line",
+          },
+        ],
+      } as never,
+    })
+    expect(outerLog.expected?.words).toBe("The multiplexer answers with the cell size")
+    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t answer.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",
@@ -2800,6 +4727,9 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
         })
         if (model.steps.length === 0) continue
         steppedCards++
+        // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample names that on the Actual strip, and
+        // the sample never reached a cell, so no step was judged and none carries the mark.
+        if (model.received?.droppedSample === true) continue
         if (!model.steps.some((step) => step.result !== undefined)) unmarked.push(`${url}#${featureId}`)
       }
     }

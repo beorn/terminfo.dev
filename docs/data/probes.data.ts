@@ -28,6 +28,7 @@ import { siteProbesPath } from "../../scripts/site-out.ts"
 import { publicFeatures } from "./public-features.ts"
 import { loadRunObservers, type RunObservers } from "./run-observers.ts"
 import { displayVersions } from "../.vitepress/theme/display-version.ts"
+import { measuredSourceRuns } from "./measured-sources.ts"
 import { contextLabel } from "../.vitepress/theme/context-label.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
@@ -44,6 +45,20 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
+
+/** The tmux settings a run turns on that are off in tmux's own defaults, so the header can say "off by default". */
+const TMUX_OFF_BY_DEFAULT = ["focus-events", "set-titles"]
+
+/**
+ * #45920 B4 (@cpo/term 2026-12-25): the header's words for the tmux settings a shown result was measured under —
+ * "focus-events and set-titles on (off by default)". The default is named only where it is true of every setting
+ * named, so a setting the program ships on cannot be called off by default.
+ */
+export function tmuxVariant(named: readonly string[]): string {
+  const names = named.length > 0 ? named : [TMUX_OFF_BY_DEFAULT[0]]
+  const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+  return `${listed} on${names.every((name) => TMUX_OFF_BY_DEFAULT.includes(name)) ? " (off by default)" : ""}`
+}
 
 export interface BackendInfo {
   name: string
@@ -80,6 +95,11 @@ export interface BackendMeta {
   upstream?: string
   type?: string
   caveat?: string
+  /**
+   * @cpo/term 24 Dec (point 9): the run's own configuration, when it is not the program's default. It stays in the
+   * label for the lists, and the terminal's own page says it once, in the header, instead of on every row.
+   */
+  variant?: string
   slug?: string
   repo?: string
   terminal?: TerminalMeta
@@ -382,9 +402,25 @@ export async function loadFullProbes(
       shortLabel: original.label ?? id,
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
-    if (kind === "mux" && id === "tmux" && selected.subject.config === "tmux: focus-events on") {
-      contextMeta.label = `${contextMeta.label ?? id} (focus-events on; default off)`
-      contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (focus-events on; default off)`
+    // #45920 B4 (@cpo/term 2026-12-25): every setting a shown tmux result was measured under stands in the header,
+    // so "set-titles" is said beside "focus-events" when a result the page shows was measured with it on. The words are
+    // the ones cpo/term asked for — "focus-events and set-titles on (off by default)" — and the program's default is
+    // named only where it is true of every setting named.
+    if (kind === "mux" && id === "tmux" && selected.subject.config?.startsWith("tmux: focus-events on")) {
+      const shown = new Set(Object.values(selected.featureResults).map((cell) => cell.origin?.runId))
+      const names = [
+        ...new Set(
+          Object.values(selected.sources)
+            .filter((source) => shown.has(source.runId))
+            .flatMap((source) => (source.subject.config ?? "").replace(/^tmux:\s*/u, "").split(";"))
+            .map((setting) => setting.trim())
+            .filter((setting) => TMUX_OFF_BY_DEFAULT.some((name) => setting === `${name} on`))
+            .map((setting) => setting.replace(/ on$/u, "")),
+        ),
+      ]
+      contextMeta.variant = tmuxVariant(names)
+      contextMeta.label = `${contextMeta.label ?? id} (${contextMeta.variant})`
+      contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (${contextMeta.variant})`
     }
     meta[key] = contextMeta
   }
@@ -412,7 +448,8 @@ export async function loadFullProbes(
     if (results[key]) throw new Error(`Ambiguous published terminal ${key}: multiple selected targets`)
     backends.push({
       name: key,
-      versions: displayVersions(Object.values(selected.sources)),
+      // #45920 B1: a header names only the runs that supply a shown result, never one whose cells were superseded.
+      versions: displayVersions(measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))),
       engine: "",
       type: kind,
       ...(os && { platforms: [os] }),

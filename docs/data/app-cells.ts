@@ -38,7 +38,7 @@
  *
  * Counts stay per app and probe: a context that joins adds evidence, never a cell.
  */
-import { supportCounts } from "./result-categories.ts"
+import { rowCountsLine } from "./result-categories.ts"
 import type { FeatureResultStatus } from "@terminfo/probe-defs"
 
 /**
@@ -99,6 +99,7 @@ export function featurePageCounts(
 ) {
   let supported = 0
   let unsupported = 0
+  let untestable = 0
   let missing = 0
   for (const { name, type, result } of results) {
     if (result !== "unknown" && result !== APP_ONLY && !isPublishedStatus(result)) {
@@ -107,9 +108,12 @@ export function featurePageCounts(
     if (type === "mux" || result === APP_ONLY) continue
     if (result === "supported") supported++
     else if (result === "unsupported") unsupported++
+    else if (result === "untestable") untestable++
     else missing++
   }
-  return supportCounts(supported, unsupported, supported + unsupported + missing, true)
+  // #45920: the page prints the row words every list under it prints — "no result yet" and "untestable" apart.
+  // @cpo/term 25 Dec: the library readout takes the same form as an app's — "157 supported", never "157 of 260".
+  return rowCountsLine({ supported, unsupported, noResult: missing, untestable })
 }
 
 /** What one context recorded for one probe, reduced to the facts the join compares and names. */

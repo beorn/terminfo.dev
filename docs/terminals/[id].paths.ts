@@ -5,6 +5,7 @@ import { loadProbes, featureSlug, catLabel, terminalSlug, loadAnalysis } from ".
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { terminalSummary } from "../data/result-summary"
 import { displayVersion } from "../.vitepress/theme/display-version"
+import { barNames } from "../.vitepress/theme/bar-names"
 import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
 import { comparisons as comparisonPages } from "../compare/[id].paths"
 import { versionCompare } from "../data/selected-results.ts"
@@ -37,6 +38,18 @@ export function versionsForBackend(data: Awaited<ReturnType<typeof loadProbes>>,
   return versions
     .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))
     .map((row) => ({ ...row, version: displayVersion(row.version) }))
+}
+
+/**
+ * #45920 (@cpo/term 09:11Z, P1): the page's own name is the terminal, not the system it was measured on. Where one
+ * terminal has several systems its label carries the platform ("Ghostty (Linux)"), and the title, the breadcrumb, the
+ * browser title and every system line then said it twice — once in the name, again in the icon beside it. The run's
+ * setting ("focus-events on; default off") is said once in the header for the same reason; a bracket that is part of
+ * the name ("libghostty-vt (native)") stays.
+ */
+export function pageOwnName(label: string, variant: string): string {
+  const withoutSetting = variant && label.endsWith(` (${variant})`) ? label.slice(0, -(variant.length + 3)) : label
+  return barNames(withoutSetting).name
 }
 
 export default {
@@ -180,6 +193,10 @@ export default {
             backendUpstream: meta.upstream ?? "",
             backendType: meta.type ?? "",
             backendCaveat: meta.caveat ?? "",
+            // @cpo/term 24 Dec (point 9): the run's configuration, so the page can say it once in the header, and the
+            // terminal's own name without it for the title, the breadcrumb and every card.
+            terminalVariant: meta.variant ?? "",
+            pageName: pageOwnName(meta.label ?? terminal.name ?? b.name, meta.variant ?? ""),
             // Terminal app info (separate from backend)
             terminalName:
               columns.length > 1 && selected?.subject
@@ -245,7 +262,7 @@ export default {
     // Add pages for ALL terminals in terminals.json that don't have probe results
     // This covers: historical terminals, unprobed terminals (like cmux), and metadata-only entries
     for (const [termId, term] of Object.entries(terminalsData)) {
-      if (existingSlugs.has(term.slug)) continue
+      if (term.unlisted || existingSlugs.has(term.slug)) continue
 
       const a = allAnalysis["terminals/" + term.slug]
 
@@ -276,6 +293,8 @@ export default {
           backendType: "",
           backendCaveat: "",
           terminalName: term.label,
+          terminalVariant: "",
+          pageName: pageOwnName(term.label, ""),
           terminalDescription: term.description ?? "",
           terminalBody: linkifyContentExcluding(term.body ?? "", new Set([`/terminals/${term.slug}`])),
           terminalUrl: term.url ?? "",

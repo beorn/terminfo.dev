@@ -698,6 +698,26 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(decided[C]!.featureResult!.status).toBe("unsupported")
     expect(decided[C]!.derived).toMatchObject({ cites: W, words: "copy does not work (OSC 52 write)" })
     expect(secondProfileNote(decided[C]!.featureResult!.status, decided[C]!.supplement)).toBeUndefined()
+    // #45920: the allow launch filled the sum's own open cell, but the default's refused write decided it. The card
+    // must not say "Tested with clipboard access allowed" about that write.
+    expect(decided[C]!.supplement).toBeUndefined()
+    // Where the allow launch's own read decided the No, its marker stays and the card names the setting.
+    const kitty: Measured = { id: "kitty", version: "0.51.1", os: "linux" }
+    const refusedRead = projectResults(
+      [
+        run("default", { [W]: { status: "supported" } }, OSC52_IDS, kitty),
+        run("allowed", { ...yes, [R]: { status: "unsupported", note: "no reply" } }, OSC52_IDS, {
+          ...kitty,
+          permissions: READ_ALLOWED.permissions!.kitty!,
+        }),
+      ],
+      OSC52_IDS,
+      { currentProbeHash: "suite", reopened: [] },
+      [],
+    ).contexts["term:kitty"]!.cells
+    expect(refusedRead[C]!.featureResult!.status).toBe("unsupported")
+    expect(refusedRead[C]!.derived).toMatchObject({ cites: R })
+    expect(refusedRead[C]!.supplement).toMatchObject({ runId: "allowed", filled: true })
     // An open default write stays open: the allow launch's yes is no answer to "does copy work as shipped".
     const open = cells(XTERM_LINUX, { [W]: { status: "probe-invalid", reason: "the clipboard holder was not ready" } })
     expect(open[W]!.origin).toEqual({ runId: "default", resultId: W })

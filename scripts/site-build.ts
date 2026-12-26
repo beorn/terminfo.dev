@@ -35,8 +35,11 @@ import {
   startPeakGuard,
 } from "./build-peak-guard.ts"
 import { siteDistDir, siteProbesPath, siteTempDir } from "./site-out.ts"
+import { checkHeaderVersions, checkStopgapMarks } from "./site-probes-check.ts"
+import type { ProbeData } from "../docs/data/probes.data.ts"
 import { writeAnalysisSnapshots } from "./generate-analysis.ts"
 import { assertDeploymentLimits } from "./generate-api.ts"
+import { findUnrenderedPages } from "./rendered-pages.ts"
 import { pinSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { loadFeatures } from "@terminfo/catalog"
 import { probeStatusSummary } from "../docs/data/probe-status.ts"
@@ -164,6 +167,34 @@ function reportProbeStatus(): void {
   )
 }
 
+/**
+ * The two rules the payload itself must hold, read back from the file this build wrote so they are checked against
+ * what the pages were rendered from and not against a copy in memory (@cpo/term 2026-12-25, #45920). Both print
+ * their count on every build, like the card counts, and stop the build when a page would publish the wrong words.
+ */
+function reportPayloadRules(): void {
+  const path = siteProbesPath(repoRoot)
+  const finished = parseJsonStrict(path, readFileSync(path, "utf8")) as { data: ProbeData } | null
+  if (finished?.data === undefined) {
+    console.error(`site-build: ${path} carries no probe payload, so the page rules were not checked`)
+    reportPeak("FAILED")
+    process.exit(1)
+  }
+  const headers = checkHeaderVersions(finished.data)
+  const marks = checkStopgapMarks(finished.data)
+  console.log(
+    `site-build: header versions from a run with no shown result: ${String(headers.offenders.length)} of ${String(headers.columns)} columns`,
+  )
+  console.log(
+    `site-build: stopgap marks: ${String(marks.marked)} marked and ${String(marks.counted)} counted over ${String(marks.columns)} columns`,
+  )
+  if (headers.offenders.length > 0 || marks.disagreements.length > 0) {
+    for (const line of [...headers.offenders, ...marks.disagreements].slice(0, 20)) console.error(`  ${line}`)
+    reportPeak("FAILED")
+    process.exit(1)
+  }
+}
+
 try {
   // #38649: when invoked with --with-analysis (the default `bun run build`), run analysis in the same process so
   // globalThis[RESULTS_CACHE] carries the verified corpus projection directly into VitePress without a second full pass.
@@ -196,6 +227,16 @@ try {
 }
 guard.stop()
 reportProbeStatus()
+reportPayloadRules()
+// A page whose setup threw still exits 0 from vitepress, with an empty body (#63522aa475, #f425c97e6c): a blank page
+// carries no stopgap token, so the deploy check passed it too. Fail here, where the page was rendered.
+const unrendered = findUnrenderedPages(siteDistDir(repoRoot))
+if (unrendered.length > 0) {
+  console.error(`site-build: ${unrendered.length} page(s) rendered nothing, so this build is not publishable:`)
+  for (const { file, reason } of unrendered) console.error(`  ${file}: ${reason}`)
+  reportPeak("FAILED")
+  process.exit(1)
+}
 reportPeak("done")
 if (checkLimits) {
   const { fileCount, fileLimit, fileHeadroom, traceFiles, traceBytes, dataJsonBytes } = assertDeploymentLimits(

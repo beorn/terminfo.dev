@@ -505,8 +505,15 @@ export function scanRendered(distDir: string): Violation[] {
 // Layer 5: CATALOGUE
 // ---------------------------------------------------------------------------
 
-/** Whole-catalogue lines omit the total. A subset names its own denominator. */
-const READOUT = /(\d+)(?: of (\d+))? supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result/g
+/**
+ * Whole-catalogue lines omit the total; a subset names its own denominator. The row words of #45920 (@cpo/term 24 Dec)
+ * are the site's one set now, so they are read here; the older three-bucket wording is still read while any page that
+ * prints it is caught rather than silently skipped.
+ */
+const READOUTS: readonly RegExp[] = [
+  /(\d+)(?: of (\d+))? supported \u00B7 (\d+) unsupported \u00B7 (\d+) no result yet \u00B7 (\d+) untestable/g,
+  /(\d+)(?: of (\d+))? supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result/g,
+]
 
 const API_DATA = join("api", "v3", "data.json")
 
@@ -575,11 +582,18 @@ export function scanPublicCatalogue(distDir: string, publicIds: readonly string[
     if (!full.endsWith(".html")) return
     const rel = relative(distDir, full)
     const wrong: string[] = []
-    for (const match of visibleText(readFileSync(full, "utf-8")).matchAll(READOUT)) {
-      const positions = match[2] === undefined ? want.length : Number(match[2])
-      const sum = Number(match[1]) + Number(match[3]) + Number(match[4])
-      if (positions > want.length || sum !== positions) wrong.push(`"${match[0]}"`)
-      else if (rel === "index.html" && match[2] === undefined) homeReadouts++
+    const text = visibleText(readFileSync(full, "utf-8"))
+    for (const readout of READOUTS) {
+      for (const match of text.matchAll(readout)) {
+        const positions = match[2] === undefined ? want.length : Number(match[2])
+        // Every number the line prints except the subset's own denominator: the buckets must add up to it.
+        const sum = match
+          .slice(1)
+          .filter((_, index) => index !== 1)
+          .reduce((total, part) => total + Number(part ?? 0), 0)
+        if (positions > want.length || sum !== positions) wrong.push(`"${match[0]}"`)
+        else if (rel === "index.html" && match[2] === undefined) homeReadouts++
+      }
     }
     if (wrong.length > 0) {
       violations.push({
