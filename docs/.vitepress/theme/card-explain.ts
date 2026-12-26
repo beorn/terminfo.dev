@@ -7648,6 +7648,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],
   "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
   "input.x10-mouse": [{ path: [/^Mouse click/] }],
+  "modes.auto-wrap": [{ path: [/^Print text X/] }],
   "modes.altscreen-1047": [{ fromTop: true, path: [/^Turn off alternate screen/, /^Turn on legacy alternate screen/] }],
   "modes.deccolm": [
     { path: [/^Ask for the size/] },
@@ -7698,13 +7699,27 @@ export function judgedStepIndex(steps: readonly CardStepRow[]): number {
   return sent >= 0 ? sent : steps.length - 1
 }
 
-/** The step Expected and Actual stand under: where the effect shows, else the judged step. */
+/**
+ * The step Expected and Actual stand under: where the effect shows, else the judged step. `said` is what they say: a
+ * sentence about a letter ("Cell “X” has bold") can't stand above the step that prints it, right after the command.
+ */
 export function effectStepIndex(
   featureId: string,
   steps: readonly CardStepRow[],
   judged: number,
   byReply = false,
+  said = "",
 ): number {
+  const shows = stepOfTheEffect(featureId, steps, judged, byReply)
+  const next = steps[shows + 1]
+  if (!next || steps[shows]!.words.startsWith("Ask")) return shows
+  const printed = next.words === "Print text" ? next.code : /^Print “([^”]+)”/.exec(next.words)?.[1]
+  if (!printed) return shows
+  const named = said.includes(`“${printed}”`) || (/^[A-Z]$/.test(printed) && said.split(/[^A-Za-z]+/).includes(printed))
+  return named ? shows + 1 : shows
+}
+
+function stepOfTheEffect(featureId: string, steps: readonly CardStepRow[], judged: number, byReply: boolean): number {
   // A question that carries the verdict shows its answer itself.
   if (steps[judged]?.result && steps[judged].words.startsWith("Ask")) return judged
   // A passed card whose only proof is a reply shows it under the question that got it, never above.

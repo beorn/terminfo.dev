@@ -582,7 +582,9 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
   // The comparison stands where the effect shows: under the printed letter, not under the command before it.
   const byReply =
     cardModel.value.verdict?.tone === "ok" && !captures.value?.observed && Boolean(card.value.actual?.code)
-  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged, byReply) : judged
+  const { expected, received } = cardModel.value
+  const said = [expected?.words, received?.words, received?.value].join(" ")
+  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged, byReply, said) : judged
   // Where it moved up, past a later repeat of the command, the command before it stays in sight too.
   const lead = steps.findLastIndex((step, i) => i <= shows && step.underTest === true)
   const at = shows >= judged ? judged : lead >= 0 ? lead : shows

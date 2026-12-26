@@ -565,6 +565,30 @@ describe("a passed card says what its picture can't show", () => {
     expect(red("unicode.east-asian-ambiguous", { ...width, width: 2 })).toBe("The ● isn’t one column wide")
   })
 
+  it("shows a sentence about a letter under the step that prints it, never above (#45888)", () => {
+    const under = (featureId: string, said: string, ...sent: string[]) => {
+      const events = sent.map((sequence) => ({ kind: "write", sequence }))
+      const declaredSequence = featureId === "sgr.bold" ? "ESC [ 1 m" : "ESC [ 999 ; 999 H"
+      const { steps } = card({
+        featureId,
+        declaredSequence,
+        assertionType: "screenshot",
+        hasPicture: true,
+        exchange: { events },
+      })
+      const at = steps[effectStepIndex(featureId, steps, judgedStepIndex(steps), false, said)]!
+      return [at.words, at.code].join(" ")
+    }
+    const corner = "The X isn’t in the last row and column"
+    // WezTerm's own bytes: the X lands beside the screen, and only printing it shows that.
+    expect(under("cursor.cup-boundaries", corner, "\x1b[0m\x1b[2J\x1b[2;1H\x1b[999;999HX")).toBe("Print text X")
+    expect(under("sgr.bold", "The library marks the text as bold Cell “X” has bold", "\x1b[1mX")).toBe("Print text X")
+    // Without a word about the letter the place stays.
+    expect(under("cursor.cup-boundaries", "The cursor moved", "\x1b[0m\x1b[2J\x1b[2;1H\x1b[999;999HX")).toBe(
+      "Move to 999;999 ESC [ 999;999 H",
+    )
+  })
+
   it("calls the line's color the default where it equals the one measured before any was set (#45888)", () => {
     const cell = (char: string, underlineColor: unknown) => ({ char, underline: "single", underlineColor })
     const white = { r: 255, g: 255, b: 255 }
