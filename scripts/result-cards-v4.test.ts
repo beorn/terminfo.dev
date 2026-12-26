@@ -3920,7 +3920,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     it("J11: a passed library card never prints the name of a stored field (#45920)", () => {
       const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
       const received = (test: string) => cardFor(run, test, "lib").card.received
-      expect(received("modes.mouse-sgr")?.value).toBe("Mode 1006 is on after setting it")
+      expect(received("modes.mouse-sgr")?.value).toBe("It knows mode 1006: on after setting it")
       expect(received("text.wide.emoji-zwj")?.value).toBe("Width: 2 columns")
       // Two columns only after the setting: the first read alone would contradict the sentence.
       const ghostty = readdirSync("content/probes-libs").find((name) => name.startsWith("ghostty-native-1.1.0-"))!
