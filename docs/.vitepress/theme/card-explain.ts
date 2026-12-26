@@ -1138,7 +1138,7 @@ export function explainSentCommand(
   const winops = /^\x1b\[(\d+(?:;\d+)*)t$/.exec(raw)
   if (winops) {
     const code = winops[1]!.split(";")[0]
-    if (code === "14") return { words: "Ask for the window size in pixels", fallback: false }
+    if (code === "14") return { words: "Ask for the text area’s size in pixels", fallback: false }
     if (code === "16") return { words: "Ask for the cell size in pixels", fallback: false }
     if (code === "18") return { words: "Ask for the size in rows and columns", fallback: false }
     if (code === "20") return { words: "Ask for the icon label", fallback: false }
@@ -2389,7 +2389,7 @@ function expectedReplyForProbe(opts: {
   const winopQ = queryCommands.find((q) => /^\x1b\[(14|16|18)(?:;\d+)*t$/.exec(q))
   if (winopQ) {
     const m = /^\x1b\[(14|16|18)/.exec(winopQ)!
-    if (m[1] === "14") return apply("ESC [ 4;<h>;<w> t", "Window size in pixels")
+    if (m[1] === "14") return apply("ESC [ 4;<h>;<w> t", "Text area’s size in pixels")
     if (m[1] === "16") return apply("ESC [ 6;<h>;<w> t", "Cell size in pixels")
     return apply("ESC [ 8;<rows>;<cols> t", "Terminal grid size")
   }
@@ -7394,6 +7394,18 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: /^ESC \[ \?1049 h/,
   },
   {
+    test: "unicode.east-asian-ambiguous",
+    kind: "lib",
+    when: /"width":0[,}]/,
+    no: "The ● takes no column: the X stands in its place",
+  },
+  {
+    test: "modes.origin",
+    kind: "lib",
+    when: /"after":\[\["X"/,
+    no: "The X is in row 1, but the area starts in row 3",
+  },
+  {
     test: "input.urxvt-mouse",
     kind: "lib",
     when: /"report":"\\u001b\[0;\d+;\d+M"/,
@@ -8041,6 +8053,14 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
     sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
     says: "Bold was saved, then italic was on: “Y” is bold again",
   },
+  "erase.line.all": {
+    sent: /ABCDE\x1b\[2;1HKEEP!.*\x1b\[1;3H\x1b\[2K/s,
+    says: "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
+  },
+  "erase.screen.above": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC.*\x1b\[2;3H\x1b\[1J/s,
+    says: "“AAAAA” is gone, and “BBBBB” up to the cursor",
+  },
   "modes.xtpushsgr": {
     sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
     says: "Bold was saved, then italic was on: “Y” is bold again",
@@ -8064,7 +8084,7 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
   },
   "sgr.selective-reset.bold": {
     sent: /\x1b\[22m\x1b\[3;5HYY/,
-    says: "“YY” was printed after it and isn’t bold",
+    says: "“YY” was printed after it: italic, but not bold",
   },
   "sgr.selective-reset.inverse": {
     sent: /\x1b\[1;7mXX\x1b\[27mYY/,
@@ -8154,18 +8174,28 @@ function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardMo
   return { ...model, steps }
 }
 
-/** With a picture, the 132-column test turns the mode off first and on second: the picture shows the second. */
-function switchingOnCarriesTheMark(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
-  if (featureId !== "modes.deccolm" || !hasPicture) return model
-  const off = model.steps.findIndex((step) => step.result && step.words === "Turn off 132-column mode")
-  const on = model.steps.findIndex((step, i) => i > off && step.words === "Turn on 132-column mode")
-  if (off < 0 || on < 0) return model
-  const { result, ...plain } = model.steps[off]!
+/**
+ * Tests whose proof shows only at a later command of their own: the mark moves there, and the box with it. The first
+ * letters of "Overwrite" prove nothing before the "X" stands on them. With a picture, the 132-column test turns the
+ * mode off first and on second: the picture shows the second.
+ */
+const LATER_COMMAND_PROVES: Readonly<Record<string, { from: string; to: string; needsPicture?: true }>> = {
+  "charsets.utf8": { from: "Print é", to: "Print 世" },
+  "modes.deccolm": { from: "Turn off 132-column mode", to: "Turn on 132-column mode", needsPicture: true },
+  "text.overwrite": { from: "Print “AB”", to: "Print “X”" },
+}
+
+function theProvingCommandCarriesTheMark(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
+  const rule = LATER_COMMAND_PROVES[featureId]
+  if (!rule || (rule.needsPicture && !hasPicture)) return model
+  const from = model.steps.findIndex((step) => step.result && step.words === rule.from)
+  const to = model.steps.findIndex((step, i) => i > from && step.words === rule.to)
+  if (from < 0 || to < 0) return model
+  const { result, ...plain } = model.steps[from]!
+  const before = rule.needsPicture ? { ...plain, underTest: undefined } : plain
   return {
     ...model,
-    steps: model.steps.map((step, i) =>
-      i === on ? { ...step, underTest: true, result } : i === off ? { ...plain, underTest: undefined } : step,
-    ),
+    steps: model.steps.map((step, i) => (i === to ? { ...step, underTest: true, result } : i === from ? before : step)),
   }
 }
 
@@ -8368,7 +8398,7 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "extensions.clipboard-paste": unsaid,
   "extensions.notifications": (s) => {
     const texts: string[] =
-      s.first ?? [s.cross, s.graded].flatMap((one) => one.added).map((one) => one.title || one.body)
+      s.second ?? s.first ?? [s.cross, s.graded].flatMap((one) => one.added).map((one) => one.title || one.body)
     return `Received: ${texts.map((text) => `“${text}”`).join(", ")}`
   },
   "extensions.osc1-icon": (s) =>
@@ -8653,7 +8683,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => storedProgressInOneLine(m, input.featureId),
     (m) => theQuestionCarriesTheCross(m, input.featureId),
     (m) => theAnsweredQuestionIsMarked(m, input.featureId),
-    (m) => switchingOnCarriesTheMark(m, input.featureId, input.hasPicture === true),
+    (m) => theProvingCommandCarriesTheMark(m, input.featureId, input.hasPicture === true),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),

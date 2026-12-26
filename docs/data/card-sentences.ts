@@ -1276,7 +1276,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "sgr.selective-reset.bold": {
     sides: {
-      app: { expected: "Only bold is removed", yes: "Bold was turned off.", no: "Bold is still on" },
+      app: { expected: "Bold is removed, italic stays", yes: "Bold was turned off.", no: "Bold is still on" },
       lib: {
         expected: "Bold and faint are removed, the other styles stay",
         yes: "Bold and faint were turned off.",

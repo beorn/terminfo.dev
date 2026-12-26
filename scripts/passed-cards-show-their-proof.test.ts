@@ -418,6 +418,72 @@ describe("a passed card says what its picture can't show", () => {
     expect(steps.slice(0, at).some((step) => step.words === "Turn on 132-column mode")).toBe(true)
   })
 
+  it("marks the letter that proves an overwrite and the second of two characters (#45888)", () => {
+    const drawn = (featureId: string, sequence: string) => {
+      const { steps } = card({
+        featureId,
+        assertionType: "screenshot",
+        hasPicture: true,
+        exchange: { events: [{ kind: "write", sequence }] },
+      })
+      const marked = steps.filter((step) => step.result === "pass").map((step) => step.words)
+      return [marked, steps[effectStepIndex(featureId, steps, judgedStepIndex(steps))]?.words]
+    }
+    // Ghostty's own bytes.
+    expect(drawn("text.overwrite", "\x1b[0m\x1b[2J\x1b[H\x1b[1;1HAB\x1b[2;1H\x1b[1;2HX\x1b[2;1H")).toEqual([
+      ["Print “X”"],
+      "Print “X”",
+    ])
+    expect(drawn("charsets.utf8", "\x1b[1;1H\x1b[2KAxy Z\x1b[2;1H\x1b[1;2Hé\x1b[1;3H世\x1b[2;1H")).toEqual([
+      ["Print 世"],
+      "Print 世",
+    ])
+  })
+
+  it("says what the picture of an erased line still shows (#45888)", () => {
+    const says = (featureId: string, sequence: string) => shown(featureId, sequence).received?.value
+    expect(says("erase.line.all", "\x1b[1;1HABCDE\x1b[2;1HKEEP!\x1b[3;1H\x1b[1;3H\x1b[2K\x1b[3;1H")).toBe(
+      "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
+    )
+    const above = "\x1b[1;1HAAAAA\x1b[2;1HBBBBB\x1b[3;1HCCCCC\x1b[4;1H\x1b[2;3H\x1b[1J\x1b[4;1H"
+    expect(says("erase.screen.above", above)).toBe("“AAAAA” is gone, and “BBBBB” up to the cursor")
+  })
+
+  it("asks for the text area’s size, not the window’s, with CSI 14 t (#45888)", () => {
+    const { steps } = card({
+      featureId: "device.xtwinops-14",
+      assertionType: "query_reply",
+      exchange: { events: [{ kind: "query", sequence: "\x1b[14t\x1b[c", match: ["\x1b[4;810;1300t"] }] },
+    })
+    expect(steps[0]?.words).toBe("Ask for the text area’s size in pixels")
+  })
+
+  it("says in words what a red library card's picture shows (#45888)", () => {
+    // vt100.js 0.17.0, both as stored.
+    const red = (featureId: string, parserState: unknown) =>
+      card({
+        featureId,
+        subjectKind: "lib",
+        status: "unsupported",
+        assertionType: "buffer_state",
+        parserState,
+        exchange: { parserState },
+      }).received?.words
+    const rows = (first: string) => [first, "U", "C", "D", "E", "", "Z"].map((char) => [char, "", ""])
+    expect(red("modes.origin", { before: rows("A"), setup: [], after: rows("X") })).toBe(
+      "The X is in row 1, but the area starts in row 3",
+    )
+    const width = {
+      before: ["A", "Q"],
+      setup: [{ x: 0, y: 0 }],
+      after: ["X", "Q", "", ""],
+      locale: "C.UTF-8",
+      width: 0,
+    }
+    expect(red("unicode.east-asian-ambiguous", width)).toBe("The ● takes no column: the X stands in its place")
+    expect(red("unicode.east-asian-ambiguous", { ...width, width: 2 })).toBe("The ● isn’t one column wide")
+  })
+
   it("says beside an empty Expected picture what row 2 would show (#45888)", () => {
     const saved = (status: string) =>
       card({

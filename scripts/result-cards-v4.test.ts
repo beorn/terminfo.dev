@@ -3639,7 +3639,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(lib.received?.words).toBe("A notification arrives")
-      expect(lib.received?.value).toBe("Received: “terminfo-notification-A”")
+      expect(lib.received?.value).toBe("Received: “terminfo-notification-A”, “terminfo-notification-B”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
       expect(bare.received).toEqual({ ownSentence: true, words: "The progress is recorded" })
