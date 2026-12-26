@@ -3721,12 +3721,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(kitty.filter((one) => one.code === "ESC [ ?47 h").length).toBeGreaterThan(0)
     })
 
-    it("I2: the key press stands after the command that switched the flags on again (#45920)", () => {
+    it("I2: the key press stands right after the command that switched the flags on again (#45920)", () => {
       const codes = cardFor(
         "probes-apps/wezterm-0-unstable-2026-12-10-linux-d841b1c515c5691bdef335fbc0194a2f.json",
         "extensions.kitty-keyboard.report-all-keys",
       ).card.steps.map((one) => one.code)
-      expect(codes).toEqual(["ESC [ ? u", "ESC [ >9 u", "ESC [<u", "ESC [ 6 n", "ESC [ >9 u", ""])
+      expect(codes).toEqual(["ESC [ >9 u", ""])
     })
 
     it("I3: the spaces a test prints stay visible in its step (#45920)", () => {

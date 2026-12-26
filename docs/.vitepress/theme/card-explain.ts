@@ -3041,10 +3041,14 @@ function buildInputBytesModel(opts: {
       if (!rawCode) continue
       const trimmed = trimCode(rawCode)
       const words = explainSentCommand(cmd.raw, cmd.isText, false).words
-      // A command sent once more is listed once, unless the run switched it off in between: without the second
-      // "Turn on" the key press would stand after the "Pop", where nothing special is expected of it (#45920).
+      // A command sent once more is listed once, unless the run took the Kitty flags off in between. Then the first
+      // round only checked that the terminal takes a key at all, and the card shows the round that decides: without
+      // the second "Turn on" the key press would stand after the "Pop", where nothing is expected of it (#45920).
       const before = builtSteps.findLastIndex((s) => s.code === trimmed.code && s.words === words)
-      if (before >= 0 && !builtSteps.slice(before + 1).some((s) => s.words === POP_KITTY_FLAGS)) continue
+      if (before >= 0) {
+        if (!builtSteps.slice(before + 1).some((s) => s.words === POP_KITTY_FLAGS)) continue
+        builtSteps.length = 0
+      }
       builtSteps.push({
         num: builtSteps.length + 1,
         code: trimmed.code,
