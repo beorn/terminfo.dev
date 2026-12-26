@@ -6,10 +6,10 @@
  */
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { expect, test } from "vitest"
+import { describe, expect, it, test } from "vitest"
 import { loadFeatures } from "@terminfo/catalog"
 import config from "../docs/.vitepress/config"
-import { publicFeatures } from "../docs/data/public-features"
+import { NAMES_OF_QUERY_TESTS, publicFeatures } from "../docs/data/public-features"
 import { featurePageParams } from "../docs/[category]/[id].paths"
 
 test("feature names and common control spellings lead to their own pages", async () => {
@@ -47,4 +47,22 @@ test("feature names and common control spellings lead to their own pages", async
     for (const prefix of ["", "ESC[", "CSI ", "\\e[", "\\x1b["]) queries.set(prefix + code, route)
   }
   for (const [query, route] of queries) expect(index.search(query)[0]?.id, query).toBe(route)
+})
+
+// @failure Windows Console read "Color palette (OSC 4): Unsupported" for a test that only asks for a color, while
+// setting it works there (page review of Dec 26, #45888).
+describe("a test that only asks says so in its name", () => {
+  const catalog = loadFeatures(resolve("content"))
+
+  it("reads as a query to the public, and keeps its own name in the catalogue until the next test version", () => {
+    const shown = publicFeatures(catalog)
+    for (const [id, name] of Object.entries(NAMES_OF_QUERY_TESTS)) {
+      expect(shown[id]?.name, id).toBe(name)
+      expect(shown[id]?.slug, id).toBe(catalog[id]?.slug)
+      expect(catalog[id]?.name, `${id}: the catalogue has its new name, so this list can go`).toBe(
+        name.replace(" query", ""),
+      )
+    }
+    expect(shown["sgr.bold"]).toEqual(catalog["sgr.bold"])
+  })
 })

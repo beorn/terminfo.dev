@@ -8328,7 +8328,7 @@ function passedRunSaysWhatItCompared(
   }
   const other = model.steps.map((step) => /^Send an (unknown (?:command|mark)),/.exec(step.words)?.[1]).find(Boolean)
   if (!other || !evidence.includes("It changed to what the command sets.")) return model
-  return { ...model, received: { ...received, value: `It was stored; the ${other} stored nothing` } }
+  return { ...model, received: { ...received, value: `It was stored; an ${other}, sent for comparison, wasn’t` } }
 }
 
 /** "On after setting it" only when the run did set it: some runs just ask, and then the library's answer is the whole proof. */

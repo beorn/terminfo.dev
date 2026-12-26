@@ -9,7 +9,8 @@ import { decidedShare } from "../../data/measured-soon.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results.ts"
 import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
-import { nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
+import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
+import { OFF_BY_DEFAULT_NOTE, offByDefaultOf } from "../../data/off-by-default.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -103,7 +104,11 @@ export function rowFacts(data: RowData) {
                 origin.resultId ?? featureId,
               )
             : undefined
-          return setting ?? rowSettingQualifier(results[featureId])
+          return (
+            setting ??
+            rowSettingQualifier(results[featureId]) ??
+            filledSupportNote(results[featureId]?.status, results[featureId]?.supplement)
+          )
         }
         describe = (featureId, category) => ({
           id: featureId,
@@ -114,7 +119,9 @@ export function rowFacts(data: RowData) {
               ? undefined
               : category === "supported"
                 ? qualifier(featureId)
-                : (data.notes[key]?.[featureId] ?? results[featureId]?.reason),
+                : offByDefaultOf(key, featureId, selected, results[featureId])
+                  ? OFF_BY_DEFAULT_NOTE
+                  : (data.notes[key]?.[featureId] ?? results[featureId]?.reason),
         })
         describers.set(key, describe)
       }

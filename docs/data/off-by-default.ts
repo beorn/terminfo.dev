@@ -7,6 +7,7 @@
  * the card that says it is built from it. Only an entry whose quote was read on the measured version's own page is on
  * the page — Screen's three were not, so Screen's card says nothing yet.
  */
+import { nonDefaultSettingQualifier } from "./non-default-setting.ts"
 import entries from "./off-by-default.json"
 
 export interface OffByDefaultVersion {
@@ -46,13 +47,18 @@ export const OFF_BY_DEFAULT: readonly OffByDefaultEntry[] = entries as readonly 
  */
 const dateOf = (version: string) => /(\d{4}-\d{2}-\d{2})/u.exec(version)?.[1]
 
+/** Whether `whole` is `start` with a suffix. "3.7.1" starts "3.7.10" and "3.8" starts "3.8a"; neither is that build. */
+function carriesOn(start: string, whole: string): boolean {
+  return whole.startsWith(start) && /^[-+ (]/u.test(whole.slice(start.length))
+}
+
 /**
  * The pages print a run's version as the run itself wrote it ("dev snapshot 2026-12-10"), while the checked list keeps
  * the upstream name for the same build ("0-unstable-2026-12-10"). Two names are the same build when one starts the
  * other or both carry the same date; nothing else is treated as a match.
  */
 function sameBuild(checked: string, measured: string): boolean {
-  if (checked === measured || measured.startsWith(checked) || checked.startsWith(measured)) return true
+  if (checked === measured || carriesOn(checked, measured) || carriesOn(measured, checked)) return true
   const date = dateOf(checked)
   return date !== undefined && date === dateOf(measured)
 }
@@ -89,4 +95,49 @@ export function offByDefaultFor(ask: {
   return entry === undefined
     ? undefined
     : { program: entry.program, setting: entry.setting, url: entry.url, readOn: entry.readOn }
+}
+
+/** The words a red row carries beside its status, on every page (#45888). */
+export const OFF_BY_DEFAULT_NOTE = "off by default"
+
+interface SettingSubject {
+  readonly sources?: Readonly<
+    Record<
+      string,
+      {
+        readonly subject?: { readonly version?: string; readonly os?: string | null }
+        readonly nonDefaultSetting?: Parameters<typeof nonDefaultSettingQualifier>[0]
+      }
+    >
+  >
+}
+interface SettingResult {
+  readonly status?: string
+  readonly joined?: { readonly status?: string }
+  readonly origin?: { readonly runId: string; readonly resultId?: string }
+  readonly supplement?: unknown
+}
+
+/**
+ * #45920 item 5, #45888: the setting one red result owes its reader, asked of the run that result came from, so a card
+ * cannot name another version. `key` is a page's slug or a system's column ("app-wezterm@macos"). A setting this run
+ * already switched on for this feature, or the result's own supplement, says it on the card itself.
+ */
+export function offByDefaultOf(
+  key: string,
+  featureId: string,
+  subject: SettingSubject | undefined,
+  result: SettingResult | undefined,
+): OffByDefault | undefined {
+  if (!result || (result.joined?.status ?? result.status) !== "unsupported") return undefined
+  const run = result.origin ? subject?.sources?.[result.origin.runId] : undefined
+  return offByDefaultFor({
+    page: key.split("@")[0]!,
+    feature: featureId,
+    version: run?.subject?.version,
+    os: run?.subject?.os ?? undefined,
+    alreadyShownWithSetting: Boolean(
+      nonDefaultSettingQualifier(run?.nonDefaultSetting, result.origin?.resultId ?? featureId) || result.supplement,
+    ),
+  })
 }

@@ -13,6 +13,7 @@ import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
 import {
+  filledSupportNote,
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
   rowSettingQualifier,
@@ -22,6 +23,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
+import { OFF_BY_DEFAULT_NOTE } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -218,12 +220,15 @@ const showJoinedGrades = computed(
 const settingQualifier = computed(
   () =>
     nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
-    rowSettingQualifier(currentResult.value),
+    rowSettingQualifier(currentResult.value) ??
+    filledSupportNote(effectiveStatus.value, currentResult.value?.supplement),
 )
 const shortLabel = computed(() => {
   const label = props.plainPill
     ? status.value.text
-    : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
+    : props.offByDefault
+      ? `${status.value.text} · ${OFF_BY_DEFAULT_NOTE}`
+      : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
   const tests = props.testsInLine ?? 0
   return tests > 1 ? `${label} · ${tests} tests` : label
 })
@@ -232,7 +237,12 @@ const profileNote = computed(() => secondProfileNote(effectiveStatus.value, curr
 /** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
 const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
-const testedWith = computed(() => testedWithSentence(effectiveStatus.value, currentResult.value?.supplement))
+// A card graded from its parts already says in its own words what asks first.
+const testedWith = computed(() =>
+  derivedPartsInfo.value && effectiveStatus.value === "supported"
+    ? undefined
+    : testedWithSentence(effectiveStatus.value, currentResult.value?.supplement),
+)
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
 const carriedAttempt = computed(() =>
