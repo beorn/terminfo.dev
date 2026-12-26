@@ -8023,13 +8023,77 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\(0jklmqx\x1b\(B/,
     says: "The “j” at the end was there before, in normal letters",
   },
+  "charsets.dec-special": { sent: /\x1b\[2Kqqq\x1b\[2;1H\x1b\[1;2H\x1b\(0q/, says: "The row was “qqq” before" },
+  "charsets.g0-g1-switching": {
+    sent: /\x1b\[2KAlllZ\x1b\[2;1H\x1b\[1;2H\x1b\(B\x1b\)0l\x0el\x0fl/,
+    says: "The row was “AlllZ” before",
+  },
   "cursor.cup-scroll-region": {
     sent: /\x1b\[5;15r\x1b\[\?6h\x1b\[1;1H</,
     says: "“<” was sent to 1;1 and stands in row 5, where the region starts",
   },
+  "editing.decdc": {
+    sent: /ABCDEFGHIJ\x1b\[2;1HIJKLMNOPQR\x1b\[3;1HQRSTUVWXab\x1b\[4;1H\x1b\[2;3H\x1b\[2'~/,
+    says: "The rows were “ABCDEFGHIJ”, “IJKLMNOPQR” and “QRSTUVWXab” before",
+  },
+  "editing.decic": {
+    sent: /ABCDEFGH\x1b\[2;1HIJKLMNOP\x1b\[3;1HQRSTUVWX\x1b\[4;1H\x1b\[2;3H\x1b\[2'\}/,
+    says: "The rows were “ABCDEFGH”, “IJKLMNOP” and “QRSTUVWX” before",
+  },
   "editing.decrara": {
     sent: /\x1b\[7maaaaa.*\x1b\[7mbbbbb.*\x1b\[7mccccc.*\x1b\[1;1;3;5;7\$t/s,
     says: "“aaaaa”, “bbbbb” and “ccccc” were in reverse video before",
+  },
+  "editing.delete-chars": { sent: /ABCDEZQH\x1b\[2;1H\x1b\[1;3H\x1b\[1P/, says: "The row was “ABCDEZQH” before" },
+  "editing.delete-lines": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1HDDDDD\x1b\[5;1H\x1b\[2;1H\x1b\[1M/,
+    says: "“BBBBB” was in row 2 before",
+  },
+  "editing.insert-chars": { sent: /ABCDEZQH\x1b\[2;1H\x1b\[1;3H\x1b\[1@/, says: "The row was “ABCDEZQH” before" },
+  "editing.insert-lines": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1HDDDDD\x1b\[5;1H\x1b\[2;1H\x1b\[1L/,
+    says: "“BBBBB” was in row 2 before",
+  },
+  "editing.repeat-char": {
+    sent: /AX   Z\x1b\[2;1H\x1b\[1;2HX\x1b\[3b/,
+    says: "“X” was printed once and repeated 3 times",
+  },
+  "editing.sl": {
+    sent: /ABCDEFGHI\x1b\[2;1HJKLMNOPQR\x1b\[3;1H\x1b\[1;1H\x1b\[2 @/,
+    says: "The rows were “ABCDEFGHI” and “JKLMNOPQR” before",
+  },
+  "editing.sr": {
+    sent: /ABCDEFGHI\x1b\[2;1HJKLMNOPQR\x1b\[3;1H\x1b\[1;1H\x1b\[2 A/,
+    says: "The rows were “ABCDEFGHI” and “JKLMNOPQR” before",
+  },
+  "erase.character": { sent: /ABCDE\x1b\[2;1H\x1b\[1;2H\x1b\[2X/, says: "The row was “ABCDE” before" },
+  "erase.ed-scroll-region": {
+    sent: /KEEP!\x1b\[3;1HERASE\x1b\[4;1H\x1b\[3;10r\x1b\[3;1H\x1b\[J/,
+    says: "“ERASE” in the region is gone, “KEEP!” above it stays",
+  },
+  "erase.line.all": {
+    sent: /ABCDE\x1b\[2;1HKEEP!.*\x1b\[1;3H\x1b\[2K/s,
+    says: "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
+  },
+  "erase.line.left": {
+    sent: /ABCDE\x1b\[2;1HKEEP!\x1b\[3;1H\x1b\[1;3H\x1b\[1K/,
+    says: "Row 1 was “ABCDE” before, “KEEP!” below it stays",
+  },
+  "erase.line.right": {
+    sent: /ABCDE\x1b\[2;1HKEEP!\x1b\[3;1H\x1b\[1;3H\x1b\[K/,
+    says: "Row 1 was “ABCDE” before, “KEEP!” below it stays",
+  },
+  "erase.screen.above": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC.*\x1b\[2;3H\x1b\[1J/s,
+    says: "“AAAAA” is gone, and “BBBBB” up to the cursor",
+  },
+  "erase.screen.below": {
+    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC\x1b\[4;1H\x1b\[2;3H\x1b\[J/,
+    says: "“CCCCC” is gone, and “BBBBB” from the cursor on",
+  },
+  "modes.alt-screen.exit": {
+    sent: /PRIMARY\x1b\[\?1049h.*ALTONLY\x1b\[\?1049l/,
+    says: "“PRIMARY” was printed there before the switch",
   },
   "modes.altscreen-47": {
     sent: /MAIN47\x1b\[\?47h/,
@@ -8040,6 +8104,7 @@ const PASSED_PICTURE_SAYS: Readonly<
     says: "With 132 columns, 132 “X” fill row 1. The picture is row 2: “A” starts it",
     wanted: "With 132 columns, 132 “X” fill row 1 and “A” starts row 2, the row shown here",
   },
+  "modes.insert-replace": { sent: /ABCD\x1b\[1;1H\x1b\[4hX/, says: "The row was “ABCD” before" },
   "modes.left-right-margin": {
     sent: /\x1b\[3;6s\x1b\[1;3HABCDE/,
     says: "“ABCD” fills columns 3–6, “E” goes to the next row",
@@ -8056,14 +8121,6 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
     says: "Bold was saved, then italic was on: “Y” is bold again",
   },
-  "erase.line.all": {
-    sent: /ABCDE\x1b\[2;1HKEEP!.*\x1b\[1;3H\x1b\[2K/s,
-    says: "“ABCDE” in row 1 is gone, “KEEP!” below it stays",
-  },
-  "erase.screen.above": {
-    sent: /AAAAA\x1b\[2;1HBBBBB\x1b\[3;1HCCCCC.*\x1b\[2;3H\x1b\[1J/s,
-    says: "“AAAAA” is gone, and “BBBBB” up to the cursor",
-  },
   "modes.xtpushsgr": {
     sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
     says: "Bold was saved, then italic was on: “Y” is bold again",
@@ -8077,9 +8134,17 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[4;6r\x1b\[4;1H\x1bM\x1b\[r\x1b\[1;1H\x1bM/,
     says: "Row 1 is blank now, “A” moved from there to row 2",
   },
+  "scrollback.reverse-index": {
+    sent: /\x1b\[1;1HA\x1b\[2;1HB\x1b\[3;1HC\x1b\[6;1H\x1b\[H\x1bM/,
+    says: "“A”, “B” and “C” were in rows 1–3 before",
+  },
   "scrollback.scroll-down": {
     sent: /\x1b\[1;1HLINE1.*\x1b\[3;1HLINE3.*\x1b\[H\x1b\[T/s,
     says: "Row 1 is blank now, “LINE1” moved from there to row 2",
+  },
+  "scrollback.scroll-up": {
+    sent: /A\x1b\[2;1HB\x1b\[3;1HC\x1b\[4;1HD\x1b\[5;1HE\x1b\[2;4r\x1b\[6;1H\x1b\[2;1H\x1b\[S/,
+    says: "Only rows 2–4 scroll: “B” went out, “A” and “E” stay",
   },
   "scrollback.set-region": {
     sent: /\x1b\[4;1HS\x1b\[5;1HA\x1b\[6;1HB.*\x1b\[5;10r\x1b\[10;1H\n/s,

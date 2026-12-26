@@ -450,6 +450,15 @@ describe("a passed card says what its picture can't show", () => {
     )
     const above = "\x1b[1;1HAAAAA\x1b[2;1HBBBBB\x1b[3;1HCCCCC\x1b[4;1H\x1b[2;3H\x1b[1J\x1b[4;1H"
     expect(says("erase.screen.above", above)).toBe("“AAAAA” is gone, and “BBBBB” up to the cursor")
+    // What stood there before the command: the bytes every terminal got.
+    const row = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1HABCDEZQH\x1b[2;1H\x1b[1;3H"
+    expect(says("editing.insert-chars", row + "\x1b[1@\x1b[2;1H")).toBe("The row was \u201CABCDEZQH\u201D before")
+    expect(says("editing.delete-chars", row + "\x1b[1P\x1b[2;1H")).toBe("The row was \u201CABCDEZQH\u201D before")
+    expect(says("editing.delete-chars", row + "\x1b[1@\x1b[2;1H")).toBeUndefined()
+    const five = "\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC\x1b[4;1HD\x1b[5;1HE\x1b[2;4r\x1b[6;1H\x1b[2;1H\x1b[S\x1b[r\x1b[6;1H"
+    expect(says("scrollback.scroll-up", five)).toBe(
+      "Only rows 2\u20134 scroll: \u201CB\u201D went out, \u201CA\u201D and \u201CE\u201D stay",
+    )
   })
 
   it("asks for the text area’s size, not the window’s, with CSI 14 t (#45888)", () => {
