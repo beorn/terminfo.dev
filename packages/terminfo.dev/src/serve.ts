@@ -111,6 +111,7 @@ import {
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
+  resolveOwnedAppId,
   type OwnedTerminal,
   type ProcessOwnerAssertion,
   type TerminalAppOwnerAssertion,
@@ -1798,7 +1799,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const installDarwinInput = async (
       terminal: OwnedTerminal,
       owned: { windowId?: number; windowTty?: string },
-      route: "ownedHost" | "keysOnly" = "ownedHost",
+      route: "ownedHost" | "keysOnly" | { refused: string } = "ownedHost",
     ): Promise<{ input: InputFixture } | { refusal: string }> => {
       const refuse = (reason: string) => {
         inputInstallFact = `refused: ${reason}`
@@ -1808,6 +1809,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         process.stderr.write(`collector.inputInstall refused: ${reason}\n`)
         return { refusal: reason }
       }
+      // #48439: a route its caller already refused never reaches the helper, the signing lease or the adapter, so
+      // the key cells read one named refusal instead of a fixture that would have proved less than it claimed.
+      if (typeof route !== "string") return refuse(route.refused)
       const appPid = terminal.appPid
       if (!appPid) return refuse(`the verified ${kind} terminal has no measured app PID`)
       let helper: ReturnType<typeof buildDarwinInputHelper> | undefined
@@ -2070,22 +2074,43 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         await installDarwinCapture(ownedTerminal)
         // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
         // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
-        // just bound, and the run's tab tty so every key can prove the selected tab is the run's (@cto 75732b9d).
-        // A run whose capture bound no window refuses by name, so a press reads as a named apparatus failure,
-        // never as a terminal negative.
+        // just bound, and records the run's tab tty. A run whose capture bound no window refuses by name, so a
+        // press reads as a named apparatus failure, never as a terminal negative.
+        // What that tty proves depends on the route, and the difference is not cosmetic (@cto 2b373a97): on the
+        // keys-only route it goes on the install record only, and each key is proven against the window the capture
+        // selected, once per post, which holds for a machine with one window and one tab and would not hold where a
+        // second tab can open; on the owned route it is sent as tabTty and the helper proves the selected tab
+        // through Terminal.app only.
         // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
         // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
         // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
         // set, the owned route runs the full fixture with its lease. Choosing by the identity means codimac's
-        // later (a), behind D349, needs no change here: setting the variable is the whole switch.
+        // later (a), behind D349, needs no code change here — for Terminal.app: setting the variable is the whole
+        // switch.
         const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]?.trim() ?? ""
+        // #48439 (@cto 7ebb72d0, 24 Dec): (a) has no per-program way to ask for the selected tab short of one
+        // adapter each for iTerm2, Kitty and cmux, for a route that waits behind D349 — so with an identity set, a
+        // program that is not Terminal.app refuses the key cells BY NAME here, before the install. Never quietly
+        // keys-only: on a machine we keep a second tab may be open, and that is the one case keys-only's
+        // window-per-post proof cannot see. The program is resolved where the repo resolves it, not read again.
+        const ownedProgram = resolveOwnedAppId({
+          platform: process.platform,
+          hostedAppId: ownedTerminal.hostedAppId,
+          launcherAppId: process.env.TERMINFO_TARGET_ID,
+        })
         const installedInput = await installDarwinInput(
           ownedTerminal,
           {
             ...(darwinCaptureWindowId === undefined ? {} : { windowId: darwinCaptureWindowId }),
             windowTty: options.processOwner.tty,
           },
-          signingIdentity === "" ? "keysOnly" : "ownedHost",
+          signingIdentity === ""
+            ? "keysOnly"
+            : ownedProgram === "terminal-app"
+              ? "ownedHost"
+              : {
+                  refused: `the owned route can prove the tab only in Terminal.app, and this run's program is ${ownedProgram ?? "not recorded"} (#48439)`,
+                },
         )
         if ("input" in installedInput) input = installedInput.input
       } else if (kind === "darwinHosted") {
