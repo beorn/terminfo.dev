@@ -636,6 +636,25 @@ export function textTurnedInvisible(result: Pick<ProbeResult, "featureId" | "sta
   return after.background === before.background && after.contrast < 40
 }
 
+const COLOR_RESET_ROWS: ReadonlySet<string> = new Set(["extensions.osc104-reset-palette", "extensions.osc110-reset-fg"])
+
+/**
+ * A color reset decided by pictures (#44175) paints the same cells three times under the same frame names: a made-up
+ * command, the set color, and the sample behind the reset. The first target is therefore the made-up command's, in the
+ * original color, and "expected frame" is a blue contrast sample, never what the test waits for (#45920). Actual is the
+ * picture the result names; Expected is the sample from before the color was set.
+ */
+export function colorResetPictures(
+  result: Pick<ProbeResult, "featureId" | "frames"> & { readonly screenshotRef?: string | undefined },
+): { target: PixelObservationFrame; expected: PixelObservationFrame } | undefined {
+  if (result.featureId === undefined || !COLOR_RESET_ROWS.has(result.featureId)) return undefined
+  const pixels = (result.frames ?? []).filter(isPixelFrame).filter((f) => f.regionRectangle !== undefined)
+  const targets = pixels.filter((f) => f.role === "target")
+  const target = targets.find((f) => f.ref === result.screenshotRef)
+  const expected = pixels.find((f) => /: pre-edit seed$/.test(f.label))
+  return targets.length === 3 && target && expected ? { target, expected } : undefined
+}
+
 /**
  * Item 5 (#38269): crop read-cell and terminal-grid-only PNGs from a decided screen-capture cell,
  * or extract the captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS).
@@ -657,7 +676,9 @@ function extractCellCaptures(
     ? result.frames.filter((f) => isPixelFrame(f) && (!part || f.label.startsWith(`${part.prefix}: `)))
     : []
   const nonWitnessPixels = pixelFrames.filter((f) => !/paint witness|—\s*baseline/i.test(f.label))
+  const reset = colorResetPictures(result)
   const target =
+    reset?.target ??
     nonWitnessPixels.find((f) => f.role === "target" && f.regionRectangle !== undefined) ??
     nonWitnessPixels.find((f) => f.regionRectangle !== undefined)
   if (target && target.regionRectangle && version.readArtifact) {
@@ -696,9 +717,11 @@ function extractCellCaptures(
       return undefined
     }
 
-    const expectedFrame = nonWitnessPixels.find(
-      (f) => f.role === "control" && /expected frame$/i.test(f.label.trim()) && f.regionRectangle !== undefined,
-    )
+    const expectedFrame =
+      reset?.expected ??
+      nonWitnessPixels.find(
+        (f) => f.role === "control" && /expected frame$/i.test(f.label.trim()) && f.regionRectangle !== undefined,
+      )
     const expected = expectedFrame ? cropFrame(expectedFrame) : undefined
 
     if (target.cellCrop?.grid) {
