@@ -2077,14 +2077,30 @@ describe("ghostty rendering is pinned AND RECORDED: antialias off, padding expli
  * @level l1 — reads the launcher's declared probe-batch timeout.
  * @consumer scripts/linux-container-run.sh PROBE_BATCH_TIMEOUT_SECONDS (@dev/3 51326e54)
  */
-describe("declared probe-batch timeout is one value for curl and host attach", () => {
-  it("uses PROBE_BATCH_TIMEOUT_SECONDS=2400 for both curl --max-time and docker start --attach", () => {
+describe("declared probe-batch timeout is the one value both curl and host attach follow", () => {
+  it("gives curl PROBE_BATCH_TIMEOUT_SECONDS=2400 and docker start --attach ten minutes more", () => {
     const source = readFileSync(launcher, "utf8")
     expect(source).toMatch(/^PROBE_BATCH_TIMEOUT_SECONDS=2400$/m)
     expect(source).toMatch(/curl [^\n]*--max-time "\$PROBE_BATCH_TIMEOUT_SECONDS"/)
-    expect(source).toMatch(/timeout "\$PROBE_BATCH_TIMEOUT_SECONDS" docker start --attach/)
+    expect(source).toMatch(/timeout "\$CONTAINER_ATTACH_TIMEOUT_SECONDS" docker start --attach/)
+    expect(source).toMatch(/\{ probe_batch_failure "\$batch_status" >&2; exit "\$batch_status"; \}/)
+    expect(source).toMatch(/echo "\$\(container_failure "\$attach_status" "\$exit_code"\); raw artifacts/)
     expect(source).not.toMatch(/--max-time 120\b/)
     expect(source).not.toMatch(/timeout 180 docker start --attach/)
+  })
+
+  // #47994: xterm at load 140 to 175 died outside, with an empty capture and no named error.
+  it("names the limit that ran out, and only then", () => {
+    const say = (call: string) =>
+      spawnSync("bash", ["-c", `source "$1"; ${call}`, "_", launcher], { encoding: "utf8" }).stdout.trim()
+    const real = spawnSync("bash", ["-c", "timeout 0.1 sleep 5"]).status
+    expect(say("echo $((CONTAINER_ATTACH_TIMEOUT_SECONDS - PROBE_BATCH_TIMEOUT_SECONDS))")).toBe("600")
+    expect(say("probe_batch_failure 28")).toBe("Probe batch ran out of time: no complete answer within 2400 s")
+    expect(say("probe_batch_failure 22")).toBe("Probe batch HTTP request failed: 22")
+    expect(say(`container_failure ${real} 137`)).toBe(
+      "Container ran out of time: still running after 3000 s, stopped by the host (exit 137)",
+    )
+    expect(say("container_failure 28 28")).toBe("Container failed (exit 28)")
   })
 })
 
