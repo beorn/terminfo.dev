@@ -634,9 +634,9 @@ const expectedZoom = computed(() =>
 )
 const actualZoom = computed(() => Boolean(captures.value?.observed || captures.value?.full))
 
-/** "?47" and "#2" stay on one line: a line may otherwise break after the question mark. */
+/** "?47" and "#2" stay on one line, and several blanks stay several: a page draws them as one. */
 function keepCodes(words: string): string {
-  return words.replace(/([?#])(?=\d)/g, "$1\u2060")
+  return words.replace(/([?#])(?=\d)/g, "$1\u2060").replace(/ {2,}/g, (run) => "\u00a0".repeat(run.length))
 }
 
 function pictureStyle(shot: { width: number; height: number }): Record<string, string> {

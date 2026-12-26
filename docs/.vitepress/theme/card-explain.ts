@@ -1853,7 +1853,9 @@ const RAW_JSON_OR_STORE_PATH = /^\s*\{[\s\S]*"[\w-]+":|\/nix\/store\/[a-z0-9]{10
 
 function sanitizeCardText(text: string | undefined): string | undefined {
   if (!text) return undefined
-  const trimmed = text.replace(/\s+/g, " ").trim().replace(/\.$/, "")
+  // Inside “…” the blanks are the screen's own: "AX   Z" before the letter is repeated.
+  const flat = text.replace(/“[^”\n]*”|\s+/g, (run) => (run.startsWith("“") ? run : " "))
+  const trimmed = flat.trim().replace(/\.$/, "")
   if (!trimmed) return undefined
   if (RAW_JSON_OR_STORE_PATH.test(trimmed)) return undefined
   return trimmed

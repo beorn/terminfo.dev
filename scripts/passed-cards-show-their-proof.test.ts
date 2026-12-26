@@ -618,6 +618,28 @@ describe("a passed card says what its picture can't show", () => {
     expect(vue).toContain("const start = entry < 0 ? firstStepInSight(steps, at, said) : entry")
   })
 
+  it("keeps every blank inside the quoted screen text (#45888)", () => {
+    // Real library records: with two cells erased the row is "A  DE"; one blank read as one cell erased.
+    const row = (text: string) => [...text].map((char) => (char === " " ? "" : char))
+    const said = (featureId: string, declaredSequence: string, writes: string[], before: string, after: string) =>
+      card({
+        featureId,
+        declaredSequence,
+        subjectKind: "lib",
+        assertionType: "buffer_state",
+        exchange: { writes },
+        parserState: { before: [row(before)], setup: [], after: [row(after)] },
+      }).received?.value
+    expect(said("erase.character", "ESC [ n X", ["\x1b[1;1HABCDE", "\x1b[1;2H\x1b[2X"], "ABCDE ", "A  DE ")).toBe(
+      "Before “ABCDE”, after “A  DE”",
+    )
+    expect(said("editing.repeat-char", "ESC [ n b", ["\x1b[1;1HAX   Z", "\x1b[1;2HX\x1b[3b"], "AX   Z", "AXXXXZ")).toBe(
+      "Before “AX   Z”, after “AXXXXZ”",
+    )
+    const vue = readFileSync(join(import.meta.dirname, "../docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain('.replace(/ {2,}/g, (run) => "\\u00a0".repeat(run.length))')
+  })
+
   describe("shows what a question brought back under that question, never above (#45888)", () => {
     // Real records: a library stores its writes and its state, an app its events. The place is asked for as the page does.
     const shown = (featureId: string, declaredSequence: string, record: Record<string, unknown>) => {
