@@ -169,7 +169,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.tertiary-da": { asked: "the terminal’s unit ID" },
   "extensions.osc17-highlight-bg": { asked: "the highlight background color" },
   "extensions.osc19-highlight-fg": { asked: "the highlight text color" },
-  "extensions.osc7501-query": { asked: "the program status" },
+  "extensions.osc7501-query": { asked: "the states it knows" },
   "modes.decsscls": {
     expected: "The scroll gets slower",
     yes: "The scroll slowed down.",

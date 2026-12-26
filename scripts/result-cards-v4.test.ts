@@ -42,6 +42,7 @@ import {
   tabNamesItsMissedStop,
   resetColorNamesItsSamePicture,
   kittyKeyArrived,
+  x10MouseShowsItsCommand,
   modeStateNamesItsMode,
   runSentence,
   osc66NamesItsAnsweredRead,
@@ -928,7 +929,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Full.received?.words).toBe("The terminal answers with the program status")
+    expect(osc7501Full.received?.words).toBe("The terminal answers with the states it knows")
     expect(osc7501Full.received?.code).toContain("ESC ]7501;?")
     expect(
       validateMeasuredCard(osc7501Full, "osc7501-full", {
@@ -953,8 +954,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         ],
       },
     })
-    expect(osc7501Subset.received?.words).toBe("The terminal answers with the program status")
-    expect(osc7501Subset.expected?.words).toBe("The terminal answers with the program status")
+    expect(osc7501Subset.received?.words).toBe("The terminal answers with the states it knows")
+    expect(osc7501Subset.expected?.words).toBe("The terminal answers with the states it knows")
     expect(
       validateMeasuredCard(osc7501Subset, "osc7501-subset", {
         featureId: "extensions.osc7501-query",
@@ -1954,9 +1955,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       fail,
       "modes.altscreen-1048",
       JSON.stringify({ before: { row: 4, col: 9 }, displaced: { row: 14, col: 19 }, after: { row: 14, col: 19 } }),
+      undefined,
+      "lib",
     )
-    expect(stored.expected?.words).toBe("The cursor is back at row 4, column 9")
-    expect(stored.received?.words).toBe("The cursor stayed at row 14, column 19")
+    // H1 (repairs-1225-4): the state counts from 0, the card's own commands (5;10 and 15;20) from 1.
+    expect(stored.expected?.words).toBe("The cursor is back at row 5, column 10")
+    expect(stored.received?.words).toBe("The cursor stayed at row 15, column 20")
     // A run where the cursor did come back is a Supported card and keeps every word it has.
     expect(
       cursorRestoreNamesItsFailure(
@@ -2228,12 +2232,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       reply(4),
     ]
     const read = variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events)
-    expect(read.received?.words).toBe(
-      "The emoji selector takes a column of its own: the pair is three wide, the character alone two",
-    )
-    expect(read.closing).toBe(
-      "The emoji selector takes a column of its own: the pair is three wide, the character alone two.",
-    )
+    expect(read.expected?.words).toBe("The emoji selector adds no column after \u4e16")
+    expect(read.received?.words).toBe("The emoji selector after \u4e16 takes a column of its own")
+    expect(read.closing).toBe("The emoji selector after \u4e16 takes a column of its own.")
     // A run that measured only the narrow smiley pair, or no pair at all, keeps the words it has.
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events.slice(0, 4))).toBe(fail)
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
@@ -2297,6 +2298,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(read.closing).toBe("No notification arrives.")
     // Both sides speak of the notification: "answers with its support" is another question than the one that failed.
     expect(read.expected).toEqual({ words: "A notification arrives" })
+    // The mark stands on the notification that was sent, not on the question before it.
+    const asked = { num: 1, code: "ESC ]99;i=a:p=?; ESC \\", words: "Ask", underTest: true, result: "fail" as const }
+    const sent = { num: 2, code: "ESC ]99;;text ESC \\", words: "Send" }
+    const both = notificationNamesItsDelivery({ ...fail, steps: [asked, sent] }, "notification", proof)
+    expect(both.steps.map((step) => step.result)).toEqual([undefined, "fail"])
     // A run that stored a reply, a card of another assertion family, and a reason about something else are left alone.
     expect(notificationNamesItsDelivery(fail, "query_reply", proof)).toBe(fail)
     expect(notificationNamesItsDelivery(fail, "notification", [])).toBe(fail)
@@ -2489,6 +2495,94 @@ describe("card-explain #38777 — command under test, deciding values, library s
     )
     const seven = passed("ESC [ ?7;1 $ y")
     expect(modeStateNamesItsMode(seven, "device.decrpm")).toBe(seven)
+  })
+
+  // H1-H11 (repairs-1225-4): what the first screen, the click and the reports did in the run that is on the card.
+  it.each([
+    [
+      "modes.altscreen-1047",
+      "lib",
+      '{"blankA":false,"blankB":false,"seedShown":true}',
+      '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
+      "The first screen\u2019s text is still there",
+      0,
+    ],
+    [
+      "modes.alt-screen.enter",
+      "lib",
+      '{"blankA":false,"blankB":false}',
+      '{"blankA":true,"blankB":true}',
+      "The first screen\u2019s text is still there",
+      1,
+    ],
+    [
+      "input.urxvt-mouse",
+      "lib",
+      '{"report":"\\u001b[0;5;3M"}',
+      '{"report":"\\u001b[M %#"}',
+      "The click comes in urxvt\u2019s format, but with the wrong button",
+      2,
+    ],
+    [
+      "extensions.osc7501-silent",
+      "lib",
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
+      '{"label":"working report (ST)","shown":"text \\"7501;X\\", cursor row 0 col 6"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"}',
+      "A long report appears on the screen",
+      2,
+    ],
+  ] as const)("%s (%s) says what that run saw on the screen", (test, kind, own, other, said, step) => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?1047 h", words: "Turn on alternate screen" },
+        { num: 2, code: "ESC [ ?1049 h", words: "Turn on alternate screen with saved cursor" },
+        { num: 3, code: "ESC [ ?1047 l", words: "Turn off alternate screen", underTest: true, result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "The test\u2019s own words.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The test\u2019s own words." },
+      expected: { words: "What the test expects" },
+      received: { words: "The test\u2019s own words" },
+    }
+    const read = runSentence(card, test, kind, own)
+    expect(read.received?.words).toBe(said)
+    expect(read.expected?.words).toBe("What the test expects")
+    expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
+    expect(runSentence(card, test, kind, other)).toBe(card)
+  })
+
+  it("H7: an X10 card shows the click that proved the way and the command under test", () => {
+    const card = {
+      measured: true,
+      steps: [
+        { num: 1, code: "ESC [ ?1000 h", words: "Turn on mouse click tracking" },
+        { num: 2, code: "", words: "Mouse click, injected by the OS", result: "fail" as const },
+      ],
+      readouts: [],
+      closing: "The click isn\u2019t reported.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "The click isn\u2019t reported." },
+    }
+    const events = [
+      { kind: "write", sequence: "\u001b[?1000h\u001b[?1006h" },
+      { kind: "query", sequence: "", match: ["\u001b[<0;45;15M"] },
+      { kind: "write", sequence: "\u001b[?1000l\u001b[?1006l" },
+      { kind: "write", sequence: "\u001b[?9h" },
+      { kind: "query", sequence: "", match: ["a"] },
+    ]
+    const read = x10MouseShowsItsCommand(card, "input.x10-mouse", events)
+    expect(read.steps.map((step) => [step.num, step.code, step.result])).toEqual([
+      [1, "ESC [ ?1000 h", undefined],
+      [2, "", "pass"],
+      [3, "ESC [ ?1000 l ESC [ ?1006 l", undefined],
+      [4, "ESC [ ?9 h", undefined],
+      [5, "", "fail"],
+    ])
+    // Without the click that proved the way, or on a card that already lists the command, nothing is added.
+    expect(x10MouseShowsItsCommand(card, "input.x10-mouse", [events[0]!, ...events.slice(2)])).toBe(card)
+    expect(x10MouseShowsItsCommand(read, "input.x10-mouse", events)).toBe(read)
   })
 
   it("H13: a library’s reverse wrap shows the place its state holds and no reply bytes", () => {

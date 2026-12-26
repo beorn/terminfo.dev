@@ -1178,7 +1178,10 @@ export function explainSentCommand(
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
     }
-    if (code === "99") return { words: "Send Kitty notification", fallback: false }
+    if (code === "99") {
+      const asks = /(?:^|[;:])p=\?(?:[;:]|$)/.test(arg)
+      return { words: asks ? "Ask what notifications it can show" : "Send Kitty notification", fallback: false }
+    }
     if (code === "176") return { words: "Set app ID (OSC 176)", fallback: false }
     if (code === "440") return { words: "Play audio bell (OSC 440)", fallback: false }
     if (code === "555") return { words: "Flash screen (OSC 555)", fallback: false }
@@ -6322,6 +6325,7 @@ export function cursorRestoreNamesItsFailure(
   featureId: string | undefined,
   observed: string | undefined,
   events?: readonly { readonly kind?: string; readonly match?: readonly string[] }[],
+  subjectKind?: string,
 ): CardModel {
   if (featureId !== "modes.altscreen-1048" || model.verdict?.tone !== "no") return model
   if (!model.expected || !model.received) return model
@@ -6343,6 +6347,11 @@ export function cursorRestoreNamesItsFailure(
       const parsed = JSON.parse(observed) as { before?: unknown; after?: unknown }
       saved = place(parsed?.before)
       stayed = place(parsed?.after)
+      // H1 (repairs-1225-4): a library's state counts rows and columns from 0, the commands on the card from 1.
+      if (subjectKind === "lib" && saved && stayed) {
+        saved = { row: saved.row + 1, col: saved.col + 1 }
+        stayed = { row: stayed.row + 1, col: stayed.col + 1 }
+      }
     } catch {
       saved = undefined
     }
@@ -6419,9 +6428,13 @@ export function variationSelectorNamesItsFailure(
   const wide = alone === undefined ? undefined : samples.get(alone)
   const both = pair === undefined ? undefined : samples.get(pair)
   if (wide === undefined || both === undefined || wide < 1 || both <= wide) return model
-  const did = `The emoji selector takes a column of its own: the pair is ${SMALL_NUMBERS[both] ?? String(both)} wide, the character alone ${SMALL_NUMBERS[wide] ?? String(wide)}`
+  // H3 (repairs-1225-4): the emoji itself came out two wide; what failed is the selector after a wide character.
+  const did = `The emoji selector after ${alone} takes a column of its own`
   return {
     ...model,
+    ...(model.expected
+      ? { expected: { ...model.expected, words: `The emoji selector adds no column after ${alone}` } }
+      : {}),
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
@@ -6726,6 +6739,9 @@ export function alwaysOffModeNamesItsAnswer(
   const said = "UTF-8 mouse mode (mode 1005) is always off"
   return {
     ...model,
+    // H4 (repairs-1225-4): the library does know the mode; what it can't do is turn it on.
+    steps: markLastStep(model.steps, /^ESC \[ \?1005 \$ p$/),
+    expected: { words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" },
     received: { ...model.received, code: "ESC [ ?1005;4 $ y", words: said },
     verdict: { tone: "no", text: `${said}.` },
     closing: `${said}.`,
@@ -6861,6 +6877,8 @@ export function notificationNamesItsDelivery(
   const did = "No notification arrives"
   return {
     ...model,
+    // The Kitty test asks what is supported first; the notification that never arrived is the one it sends after that.
+    steps: markLastStep(model.steps, /^ESC \]99;;/),
     expected: { words: "A notification arrives" },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
@@ -7155,10 +7173,11 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
     const named = MODE_QUESTION_ALWAYS_OFF[featureId]
     if (named !== undefined) {
       const said = `${named.name} is always off`
+      const { codeNote: _note, ...answer } = model.received
       return {
         ...model,
         expected,
-        received: { ...model.received, code: `ESC [ ?${named.mode};4 $ y`, words: said },
+        received: { ...answer, code: `ESC [ ?${named.mode};4 $ y`, words: said },
         verdict: { tone: "no", text: `${said}.` },
         closing: `${said}.`,
       }
@@ -7168,6 +7187,7 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
 }
 
 const MODE_QUESTION_ALWAYS_OFF: Readonly<Record<string, { name: string; mode: number }>> = {
+  "input.pixel-mouse": { name: "Pixel mouse mode (mode 1016)", mode: 1016 },
   "modes.utf8-mouse-1005": { name: "UTF-8 mouse mode (mode 1005)", mode: 1005 },
 }
 
@@ -7277,6 +7297,38 @@ interface RunSentence {
 
 const RUN_SENTENCES: readonly RunSentence[] = [
   {
+    test: "modes.altscreen-1047",
+    kind: "lib",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1047 h/,
+  },
+  {
+    test: "modes.alt-screen.enter",
+    kind: "lib",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1049 h/,
+  },
+  {
+    test: "input.urxvt-mouse",
+    kind: "lib",
+    when: /"report":"\\u001b\[0;\d+;\d+M"/,
+    no: "The click comes in urxvt’s format, but with the wrong button",
+  },
+  {
+    test: "extensions.osc7501-silent",
+    kind: "lib",
+    when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "A long report appears on the screen",
+  },
+  {
+    test: "extensions.osc7577-silent",
+    kind: "lib",
+    when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "A long report appears on the screen",
+  },
+  {
     test: "device.decrpm",
     kind: "lib",
     when: /mode 7: DA1 answered[^;]*; no reply/,
@@ -7376,6 +7428,31 @@ const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library doesn’t handle OSC 133;P",
   },
 ]
+
+/**
+ * H7 (repairs-1225-4): the X10 run first proves that a click arrives, turns that off, sends the tested ESC [ ?9 h and
+ * clicks again. The card listed the first half only, so the command under test was nowhere on it.
+ */
+export function x10MouseShowsItsCommand(
+  model: CardModel,
+  featureId: string,
+  events: readonly { readonly kind?: string; readonly sequence?: string; readonly match?: readonly string[] }[] = [],
+): CardModel {
+  if (featureId !== "input.x10-mouse" || model.verdict?.tone !== "no") return model
+  if (model.steps.some((step) => /\?9 h/.test(step.code))) return model
+  const off = events.findIndex((event) => event.kind === "write" && event.sequence === "\x1b[?1000l\x1b[?1006l")
+  const on = events.findIndex((event) => event.kind === "write" && event.sequence === "\x1b[?9h")
+  const proved = events.slice(0, off).some((event) => /^\x1b\[<\d+;\d+;\d+M$/.test(event.match?.[0] ?? ""))
+  const click = model.steps.findLastIndex((step) => step.result === "fail")
+  if (off < 0 || on < off || !proved || click < 0) return model
+  const added: Omit<CardStepRow, "num">[] = [
+    { code: "", words: "Mouse click, injected by the OS", note: "It was reported, so clicks arrive", result: "pass" },
+    { code: "ESC [ ?1000 l ESC [ ?1006 l", words: "Turn both off again" },
+    { code: "ESC [ ?9 h", words: "Turn on X10 mouse mode", underTest: true },
+  ]
+  const steps = [...model.steps.slice(0, click), ...added, ...model.steps.slice(click)]
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
 
 /** What a passed Kitty-keyboard test saw when the card shows the key that arrived, not the terminal's flags answer. */
 const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
@@ -7500,6 +7577,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.featureId,
         input.exchange?.assertions?.[0]?.observed,
         input.exchange?.events,
+        input.subjectKind,
       ),
     (m) =>
       muxTokenPassedOnNamesItsFailure(
@@ -7543,6 +7621,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
     (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
+    (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
     (m) => modeStateNamesItsMode(m, input.featureId),
     (m) => kittyKeyArrived(m, input.featureId),
   ]
