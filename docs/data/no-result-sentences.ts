@@ -209,6 +209,11 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "We can't tell yet whether the test font joins these characters.",
   },
   {
+    id: "picture-did-not-move",
+    pattern: "no-unique-shift \\(the held crop equals the bottom reference",
+    text: "After the command the picture showed the same lines as before, and we don't know yet why.",
+  },
+  {
     id: "scrolled-picture",
     pattern: "no-unique-shift|wheel-down control did not return",
     text: "We scrolled back, but the pictures don't show clearly which lines came into view.",
@@ -217,6 +222,11 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "key-answer",
     pattern: "^Expected: (OS XTEST|Wheel-up emits)",
     text: "We used the keyboard or the mouse, but what came back doesn't decide it.",
+  },
+  {
+    id: "environment-not-ours",
+    pattern: "child environment lacks this run's",
+    text: "We can't be sure the environment variables we read belong to our test's own window.",
   },
   {
     id: "environment",
@@ -235,8 +245,8 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   },
   {
     id: "wheel-not-tried",
-    pattern: "wheel-to-cursor-key translation remains unmeasured",
-    text: "It stores the mode, but we haven't tried the mouse wheel with it yet.",
+    pattern: "returned 0 after set and 0 after reset\\. The wheel-to-cursor-key translation remains unmeasured",
+    text: "It says it doesn't know this mode, and we haven't tried the mouse wheel with it yet.",
   },
   {
     id: "language-setting",

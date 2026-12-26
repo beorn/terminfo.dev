@@ -130,7 +130,24 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
       ],
       [
         "OSC 720: after OSC 720: no-unique-shift (the held crop equals the bottom reference; restored bottom-pressed)",
+        "After the command the picture showed the same lines as before, and we don't know yet why.",
+      ],
+      [
+        "after 1049, top: no-unique-shift (0 whole-row shifts match the bottom reference)",
         "We scrolled back, but the pictures don't show clearly which lines came into view.",
+      ],
+      [
+        "Mode 1007 returned 0 after set and 0 after reset. The wheel-to-cursor-key translation remains unmeasured.",
+        "It says it doesn't know this mode, and we haven't tried the mouse wheel with it yet.",
+      ],
+      // Another answer than 0 is not "doesn't know": no sentence of ours claims it.
+      [
+        "Mode 1007 returned 1 after set and 1 after reset. The wheel-to-cursor-key translation remains unmeasured.",
+        undefined,
+      ],
+      [
+        "TERM_FEATURES child environment lacks this run's clean-launch marker and run control",
+        "We can't be sure the environment variables we read belong to our test's own window.",
       ],
       [
         "DECRPM mode 2026 returned reset (Ps 2). The rendered hold and release remain unmeasured.",
@@ -141,8 +158,8 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(46)
-    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(46)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(48)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(48)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
       expect(group.text.endsWith("."), group.id).toBe(true)

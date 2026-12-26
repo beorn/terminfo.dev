@@ -47,13 +47,18 @@ export const OFF_BY_DEFAULT: readonly OffByDefaultEntry[] = entries as readonly 
  */
 const dateOf = (version: string) => /(\d{4}-\d{2}-\d{2})/u.exec(version)?.[1]
 
+/** Whether `whole` is `start` with a suffix. "3.7.1" starts "3.7.10" and "3.8" starts "3.8a"; neither is that build. */
+function carriesOn(start: string, whole: string): boolean {
+  return whole.startsWith(start) && /^[-+ (]/u.test(whole.slice(start.length))
+}
+
 /**
  * The pages print a run's version as the run itself wrote it ("dev snapshot 2026-12-10"), while the checked list keeps
  * the upstream name for the same build ("0-unstable-2026-12-10"). Two names are the same build when one starts the
  * other or both carry the same date; nothing else is treated as a match.
  */
 function sameBuild(checked: string, measured: string): boolean {
-  if (checked === measured || measured.startsWith(checked) || checked.startsWith(measured)) return true
+  if (checked === measured || carriesOn(checked, measured) || carriesOn(measured, checked)) return true
   const date = dateOf(checked)
   return date !== undefined && date === dateOf(measured)
 }

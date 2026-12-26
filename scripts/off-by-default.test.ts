@@ -90,6 +90,18 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     ).toMatchObject({ program: "WezTerm" })
   })
 
+  // @failure a number that only starts the same took another build's note (@dev/4, #45888).
+  it("does not take 3.7.1 for 3.7.10, nor 3.8 for 3.8a, and still knows a build by its suffix", () => {
+    const iterm = { page: "iterm2", feature: "extensions.osc52-write", os: "macos" } as const
+    expect(offByDefaultFor({ ...iterm, version: "3.7.10" })).toBeDefined()
+    expect(offByDefaultFor({ ...iterm, version: "3.7.10 (stable)" })).toBeDefined()
+    for (const version of ["3.7.1", "3.7", "3.7.101"])
+      expect(offByDefaultFor({ ...iterm, version }), version).toBeUndefined()
+    expect(
+      offByDefaultFor({ page: "tmux", feature: "extensions.osc52-write", version: "3.8", os: "linux" }),
+    ).toBeUndefined()
+  })
+
   it("keeps quiet where a special run already shows the result with the setting on", () => {
     const ask = { page: "tmux", feature: "extensions.osc52-write", version: "3.8a", os: "linux" } as const
     expect(offByDefaultFor(ask)).toMatchObject({ program: "tmux" })
