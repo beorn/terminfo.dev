@@ -589,6 +589,125 @@ describe("a passed card says what its picture can't show", () => {
     )
   })
 
+  describe("shows what a question brought back under that question, never above (#45888)", () => {
+    // Real records: a library stores its writes and its state, an app its events. The place is asked for as the page does.
+    const shown = (featureId: string, declaredSequence: string, record: Record<string, unknown>) => {
+      const library = "writes" in record
+      const { parserState } = record
+      const { steps, expected, received } = card({
+        featureId,
+        declaredSequence,
+        subjectKind: library ? "lib" : "term",
+        assertionType: record.assertionType ?? "query_reply",
+        parserState,
+        exchange: record,
+      })
+      const name = (at: number) => `${at + 1} ${steps[at]?.words}`
+      const said = [expected?.words, received?.words, received?.value].join(" ")
+      const at = effectStepIndex(
+        featureId,
+        steps,
+        judgedStepIndex(steps),
+        Boolean(received?.code),
+        said,
+        received?.code,
+      )
+      return [name(steps.findIndex((step) => step.result && step.underTest)), name(at)]
+    }
+    const mode = (id: number, ...more: string[]) => [`\x1b[?${id}h`, `\x1b[?${id}$p`, `\x1b[?${id}l`, ...more]
+
+    it("a mode that is on after setting it", () => {
+      // xterm.js, and Kitty's library: the test's last command switches the mode off, neither mark nor box belongs there.
+      const focus = { writes: mode(1004), parserState: { reply: "\x1b[?1004;1$y\x1b[?1;2c", mode: true } }
+      expect(shown("modes.focus-tracking", "ESC [ ? 1004 h", focus)).toEqual([
+        "1 Turn on focus tracking",
+        "2 Ask: do you know mode 1004?",
+      ])
+      const utf8 = { writes: mode(1005), parserState: { reply: "\x1b[?1005;1$y\x1b[?62;52;c", mode: null } }
+      expect(shown("modes.utf8-mouse-1005", "CSI ? 1005 h/l", utf8)).toEqual([
+        "1 Turn on UTF-8 mouse mode",
+        "2 Ask: do you know mode 1005?",
+      ])
+    })
+
+    it("a mode asked again after it was switched off, and a color read after the reset", () => {
+      const parserState = {
+        setReply: "\x1b[?2031;1$y\x1b[?62;52;c",
+        resetReply: "\x1b[?2031;2$y\x1b[?62;52;c",
+        setMode: true,
+        resetMode: false,
+      }
+      const both = { writes: mode(2031, "\x1b[?2031$p"), parserState }
+      expect(shown("modes.color-scheme-reporting", "ESC [ ? 2031 h", both)[1]).toBe("4 Ask: do you know mode 2031?")
+      const color = "\x1b]10;?\x07"
+      const reset = {
+        writes: [color, "\x1b]10;rgb:aa/bb/cc\x07", color, "\x1b]110\x07", color],
+        parserState: { original: "rgb:dddd/dddd/dddd", changed: "rgb:aaaa/bbbb/cccc", restored: "rgb:dddd/dddd/dddd" },
+      }
+      const [mark, box] = shown("extensions.osc110-reset-fg", "ESC ] 110 BEL", reset)
+      expect(mark).toMatch(/^4 Reset the text color/)
+      expect(box).toBe("5 Ask for the text color")
+    })
+
+    it("the tab tests: the round the answer comes from, and never the clean-up", () => {
+      const read = (column: number) => ({
+        kind: "query",
+        sequence: "\x1b[6n",
+        reason: "reply",
+        match: [`\x1b[1;${column}R`, "1", String(column)],
+      })
+      const usual = "\x1b[3g\x1b[1;9H\x1bH\x1b[1;17H\x1bH\x1b[1;1H"
+      const app = {
+        decidingReply: "\x1b[1;6R",
+        events: [
+          { kind: "write", sequence: "\x1b[3g\x1b[1;1H" },
+          read(1),
+          { kind: "write", sequence: "\x1b[1;9H\x1bH\x1b[1;1H" },
+          { kind: "write", sequence: "\t" },
+          read(9),
+          { kind: "write", sequence: "\x1b[1;6H\x1bH\x1b[1;1H" },
+          { kind: "write", sequence: "\t" },
+          read(6),
+          { kind: "write", sequence: usual },
+        ],
+      }
+      // Alacritty: column 6 is the second round's stop; the first one was at column 9.
+      expect(shown("text.tab", "ESC H", app)).toEqual(["10 Set a tab stop here", "13 Ask where the cursor is"])
+      const said = card({
+        featureId: "text.tab",
+        declaredSequence: "ESC H",
+        assertionType: "query_reply",
+        exchange: app,
+      })
+      expect(said.received?.codeNote).toBe("Cursor in row 1, column 6, where the stop was set")
+      const library = {
+        assertionType: "buffer_state",
+        writes: ["\x1b[3g\x1b[1;9H\x1bH\x1b[1;1H\t", "X", "\x1b[3g\x1b[1;9H\x1bH\x1bH\x1bH\x1b[1;1H"],
+        parserState: { cell: cell("X") },
+      }
+      expect(shown("text.tab", "ESC H", library)[0]).toBe("3 Set a tab stop here")
+      expect(shown("text.hts", "ESC H", library)[0]).toBe("3 Set a tab stop here")
+      const cleared = ["\x1b[3g", "\x1b[1;9H\x1bH", "\x1b[1;1H\t", "\x1b[3g\x1b[1;1H\t", "\x1b[3g\x1b[1;9H\x1bH"]
+      expect(shown("text.tbc", "CSI Ps g", { ...library, writes: cleared })).toEqual(["6 Clear all tab stops", "8 Tab"])
+    })
+
+    it("the auto-wrap that the text shows, not the one that cleans up", () => {
+      const writes = ["\x1b[?7h", `${"X".repeat(80)}Y`, "\x1b[?7h"]
+      const parserState = {
+        rows: 24,
+        cols: 80,
+        originallyEnabled: true,
+        enabled: true,
+        last: cell("X"),
+        next: cell("Y"),
+      }
+      expect(shown("modes.auto-wrap", "ESC [ ? 7 h", { assertionType: "buffer_state", writes, parserState })).toEqual([
+        "1 Turn on auto-wrap",
+        "2 Print text",
+      ])
+    })
+  })
+
   it("calls the line's color the default where it equals the one measured before any was set (#45888)", () => {
     const cell = (char: string, underlineColor: unknown) => ({ char, underline: "single", underlineColor })
     const white = { r: 255, g: 255, b: 255 }

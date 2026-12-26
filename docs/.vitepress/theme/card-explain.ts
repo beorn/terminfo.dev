@@ -7709,14 +7709,42 @@ export function effectStepIndex(
   judged: number,
   byReply = false,
   said = "",
+  reply = "",
 ): number {
   const shows = stepOfTheEffect(featureId, steps, judged, byReply)
   const next = steps[shows + 1]
-  if (!next || steps[shows]!.words.startsWith("Ask")) return shows
+  if (!steps[shows] || steps[shows].words.startsWith("Ask")) return shows
+  const read = questionThatSaysIt(steps, shows, said, reply)
+  if (read !== undefined) return read
+  if (!next) return shows
   const printed = next.words === "Print text" ? next.code : /^Print “([^”]+)”/.exec(next.words)?.[1]
   if (!printed) return shows
   const named = said.includes(`“${printed}”`) || (/^[A-Z]$/.test(printed) && said.split(/[^A-Za-z]+/).includes(printed))
   return named ? shows + 1 : shows
+}
+
+/**
+ * What a question brought back can't stand above that question: "Mode 1004 is on after setting it", the color after the
+ * reset, a cursor report. The question is the step beside the effect; undefined when the card says nothing it read there.
+ */
+function questionThatSaysIt(
+  steps: readonly CardStepRow[],
+  at: number,
+  said: string,
+  reply: string,
+): number | undefined {
+  const asks = (i: number, words: string) => steps[i]?.words.startsWith(words) === true
+  const mode = /\bmode (\d+)\b/i.exec(said)?.[1]
+  if (mode !== undefined) {
+    const question = `Ask: do you know mode ${mode}?`
+    // Asked again after it was switched off, and the card names both answers.
+    if (asks(at + 1, question)) return said.includes("after resetting it") && asks(at + 3, question) ? at + 3 : at + 1
+    if (steps[at]!.words.startsWith("Turn off") && asks(at - 1, question)) return at - 1
+  }
+  if (/after the reset rgb:|restored “rgb:/.test(said) && asks(at + 1, "Ask for the")) return at + 1
+  if (/after the reset rgb:/.test(said) && asks(at + 1, "Ask for a palette color")) return at + 1
+  if (/^ESC \[ \d+;\d+ R$/.test(reply) && asks(at + 1, "Ask where the cursor is")) return at + 1
+  return undefined
 }
 
 function stepOfTheEffect(featureId: string, steps: readonly CardStepRow[], judged: number, byReply: boolean): number {
@@ -7835,7 +7863,8 @@ function placeIsRight(
     const place = /^\x1b\[(\d+);(\d+)R$/.exec(event.match?.[0] ?? "")
     return place ? [{ row: Number(place[1]), column: Number(place[2]) }] : []
   })
-  if (featureId === "text.hts") return sent.includes(`\x1b[1;${at.column}H\x1bH`) ? "where the stop was set" : undefined
+  if (featureId === "text.hts" || featureId === "text.tab")
+    return sent.includes(`\x1b[1;${at.column}H\x1bH`) ? "where the stop was set" : undefined
   if (featureId === "text.tbc") {
     const stops = [...new Set(read.map((one) => one.column))].filter((column) => column > 1 && column < at.column)
     return stops.length === 3 ? `past the old stops ${stops[0]}, ${stops[1]} and ${stops[2]}` : undefined
@@ -8324,6 +8353,13 @@ const firstAfterStyle: TestedStep = (steps, same) => {
   return style < 0 ? -1 : steps.findIndex((step, i) => i > style && same(step))
 }
 
+/**
+ * Two rounds with a stop at another column: the answer on the card is the second one's. Stops set several times at once
+ * put the usual ones back.
+ */
+const lastSingleStop: TestedStep = (steps, same) =>
+  steps.findLastIndex((step) => same(step) && !step.code.includes("×"))
+
 const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
   "cursor.shape": firstAfterText,
   "erase.screen.all": lastAfterText,
@@ -8340,6 +8376,9 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
   "extensions.semantic-prompts": firstAfterComparison,
   "modes.altscreen-1047": lastAfterText,
   "modes.altscreen-47": lastAfterText,
+  // Some libraries' tests turn it on once more after the text that shows it.
+  "modes.auto-wrap": (steps, same) =>
+    steps.findLastIndex((step, i) => same(step) && steps[i + 1]?.words.startsWith("Print")),
   "reset.sgr": firstAfterStyle,
   "scrollback.alt-screen": lastAfterText,
   // The one before the scroll that shows it; a library's test resets the region once more at the end.
@@ -8350,8 +8389,13 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
         (steps[i + 1]?.words.startsWith("Scroll up") || steps[i + 2]?.words.startsWith("Move up (reverse index)")),
     ),
   "sgr.reset": firstAfterStyle,
-  // Cleared once to prepare, once as the test, and once to clean up.
-  "text.tbc": (steps, same, from) => steps.findIndex((step, i) => i > from && same(step)),
+  // A library's test ends by switching the mode off again.
+  "modes.utf8-mouse-1005": (steps) => steps.findLastIndex((step) => step.words === "Turn on UTF-8 mouse mode"),
+  "text.tab": lastSingleStop,
+  "text.hts": lastSingleStop,
+  // Cleared once to prepare, once as the test, right before the tab that shows it, and once to clean up.
+  "text.tbc": (steps, same) =>
+    steps.findIndex((step, i) => same(step) && steps[i + 1]?.words === "Move to 1;1" && steps[i + 2]?.words === "Tab"),
 }
 
 function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
