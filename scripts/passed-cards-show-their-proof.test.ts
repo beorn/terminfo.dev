@@ -334,7 +334,7 @@ describe("a passed card says what its picture can't show", () => {
     const { steps } = card({
       featureId: "extensions.osc22-pointer",
       assertionType: "query_reply",
-      declaredSequence: "OSC 22 ; <shape> ST",
+      declaredSequence: "ESC ] 22 ; shape BEL",
       exchange: {
         decidingReply: "\x1b]22;0\x1b\\",
         events: [ask("0"), set("text"), ask("text"), set("pointer"), ask("pointer"), set(""), ask("0")],
@@ -345,6 +345,49 @@ describe("a passed card says what its picture can't show", () => {
     expect(steps[at - 1]?.code).toBe("ESC ]22;pointer BEL")
     // Not under test itself: ResultEvidenceCell.vue then keeps the "As expected" box under it.
     expect(steps[at]?.underTest).toBeUndefined()
+  })
+
+  it("marks the command itself where a library's state is read without a question (#45888)", () => {
+    // Ghostty's library: "wait", "text", "pointer", an unknown shape that changes nothing, "text" again.
+    const { steps } = card({
+      featureId: "extensions.osc22-pointer",
+      subjectKind: "lib",
+      assertionType: "buffer_state",
+      declaredSequence: "ESC ] 22 ; shape BEL",
+      traceEvidence: ["The library's state after the test is shown below."],
+      parserState: {
+        readings: { initial: "text", control: "wait", second: "text", target: "pointer", restored: "text" },
+      },
+      exchange: {
+        writes: ["wait", "text", "pointer", "terminfo-unknown-shape", "text"].map((shape) => `\x1b]22;${shape}\x07`),
+      },
+    })
+    expect(steps.filter((step) => step.result).map((step) => step.code)).toEqual(["ESC ]22;pointer BEL"])
+  })
+
+  it("marks a library's question about the set pointer, not the one after the reset (#45888)", () => {
+    const ask = "\x1b]22;?__current__\x07"
+    const set = (shape: string) => `\x1b]22;${shape}\x07`
+    const reading = (shape: string) => ({ shape })
+    const { steps, received } = card({
+      featureId: "extensions.osc22-pointer",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      declaredSequence: "ESC ] 22 ; shape BEL",
+      traceEvidence: ["The library's state after the test is shown below."],
+      parserState: {
+        readings: {
+          initial: reading("0"),
+          control: reading("text"),
+          target: reading("pointer"),
+          restored: reading("0"),
+        },
+      },
+      exchange: { writes: [ask, set("text"), ask, set("pointer"), ask, set(""), ask] },
+    })
+    expect(received?.value).toBe("“pointer”")
+    expect(steps.map((step) => step.result)).toEqual([...Array(4), "pass", ...Array(2)])
+    expect(effectStepIndex("extensions.osc22-pointer", steps, judgedStepIndex(steps))).toBe(4)
   })
 
   it("marks the switch to 132 columns that the picture shows, not the reset before it (#45888)", () => {

@@ -8117,10 +8117,16 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
   const asked = last - 1
   if (model.verdict?.tone !== "ok") return model
   if (featureId === "extensions.osc22-pointer") {
-    // The same for the pointer: its shape is set by a command, and the question reads it back.
-    const steps = model.steps.map((step) =>
-      step.words.startsWith("Ask for the pointer shape") ? { ...step, underTest: undefined } : step,
-    )
+    // The same for the pointer: a command sets the shape the card names, and the next question, if any, reads it back.
+    const shape =
+      /^“(.+)”$/.exec(model.received?.value ?? "")?.[1] ?? /\]22;([\w-]+)/.exec(model.received?.code ?? "")?.[1]
+    const set = model.steps.findIndex((step) => step.code?.startsWith(`ESC ]22;${shape} `))
+    if (set < 0) return model
+    const at = model.steps[set + 1]?.words.startsWith("Ask for the pointer shape") ? set + 1 : set
+    const steps = model.steps.map((step, i) => {
+      const { result: _result, underTest: _underTest, ...plain } = step
+      return i === at ? { ...plain, result: "pass" as const } : plain
+    })
     return { ...model, steps }
   }
   if (featureId !== "extensions.osc21-kitty-color") return model
