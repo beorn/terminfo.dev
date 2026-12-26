@@ -941,7 +941,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "reset.decaln": {
     sides: {
       app: {
-        expected: "The whole screen is filled with E",
+        expected: "The screen is filled with E",
         yes: "The screen was filled with E.",
         no: "The screen isn’t filled with E",
       },
