@@ -454,6 +454,10 @@ describe("a passed card says what its picture can't show", () => {
       "sgr.reset": "ESC [ 0 m",
       "extensions.osc9-progress": "ESC ] 9 ; 4 ; state ; percent BEL",
       "extensions.osc8": "ESC ] 8 ; params ; uri BEL",
+      "scrollback.decstbm": "ESC [ top ; bottom r",
+      "scrollback.set-region": "ESC [ top ; bottom r",
+      "editing.decsace": "ESC [ Ps * x",
+      "cursor.cup-scroll-region": "ESC [ ?6 h",
     }
     // The step above the mark, the marked step and the one the box stands under; bytes as the runs sent them.
     const place = (featureId: string, ...sent: string[]) => {
@@ -501,7 +505,111 @@ describe("a passed card says what its picture can't show", () => {
       "\x1b]8;;\x07",
     )
     expect(link[1]).toMatch(/^Start hyperlink/)
-    expect(link[2]).toBe(link[1])
+    expect(link[2]).toBe("Print text linked")
+    // Setting a scroll region moves nothing yet: the rows move at the new line, the cells turn at "Set inverse", and the
+    // "<" stands in row 5 once it's printed.
+    const region = (rows: string, last: string, text: string) =>
+      place(
+        rows === "3;6" ? "scrollback.decstbm" : "scrollback.set-region",
+        `${text}\x1b[${rows}r\x1b[${last};1H\n\x1b[r`,
+      )
+    const letters = "\x1b[r\x1b[1;1HFIXED\x1b[2;1HS\x1b[3;1HA\x1b[4;1HB\x1b[5;1HC\x1b[7;1H"
+    expect(region("3;6", "6", letters).slice(1)).toEqual(["Set scroll region rows 3–6 ESC [ 3;6 r", "New line LF"])
+    expect(region("5;10", "10", "\x1b[4;1HS\x1b[5;1HA\x1b[6;1HB\x1b[11;1H").slice(1)).toEqual([
+      "Set scroll region rows 5–10 ESC [ 5;10 r",
+      "New line LF",
+    ])
+    const area = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1Habcdefgh\x1b[2;1Hijklmnop"
+    const chosen = place("editing.decsace", area, `${area}\x1b[2*x\x1b[1;2;2;3;7$r`, `${area}\x1b[0*x\x1b[1;2;2;3;7$r`)
+    expect(chosen[1]).toMatch(/^Set rectangular edit mode/)
+    expect(chosen[2]).toMatch(/^Set inverse \(7\) in rows 1–2, columns 2–3/)
+    expect(place("cursor.cup-scroll-region", "\x1b[16;1H", "\x1b[5;15r\x1b[?6h\x1b[1;1H<\x1b[?6l\x1b[r")[2]).toBe(
+      "Print text <",
+    )
+  })
+
+  it("answers in the words of its own expectation (#45888)", () => {
+    // Expected says "The library knows … (mode …)"; "Mode 1000 is on" read as an answer to another question. Real reads of
+    // Ghostty's and vterm.js's libraries.
+    const said = (featureId: string, parserState: Record<string, unknown>) =>
+      card({ featureId, subjectKind: "lib", assertionType: "query_reply", parserState }).received
+    const mouse = said("modes.mouse-tracking", { reply: "\x1b[?1000;1$y\x1b[?62;22c", mode: true })
+    expect([mouse?.words, mouse?.value]).toContain("It knows mode 1000: on after setting it")
+    const wheel = said("modes.alt-scroll-1007", {
+      setReply: "\x1b[?1007;1$y",
+      resetReply: "\x1b[?1007;2$y",
+      setMode: true,
+      resetMode: false,
+    })
+    expect([wheel?.words, wheel?.value]).toContain("It knows mode 1007: on after setting it, off after resetting it")
+    // A passed question without a box says under its step that the answer is the expected one.
+    const vue = readFileSync(join(import.meta.dirname, "../docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain("return `It answered, as expected: ${actual.code}`")
+  })
+
+  it("names the key it pressed, in every wording the tests use (#45888)", () => {
+    // The runs' own criteria; "Send test key press" left the reader to guess which key ESC [ 105;5 u stands for.
+    const pressed = (featureId: string, expected: string, reply: string) =>
+      card({
+        featureId,
+        assertionType: "input_bytes",
+        exchange: {
+          decidingReply: reply,
+          events: [
+            { kind: "write", sequence: "\x1b[>1u" },
+            { kind: "query", sequence: "", reason: "reply", match: [reply] },
+          ],
+          assertions: [{ kind: "positive", expected }],
+        },
+      }).steps.find((step) => step.result)?.words
+    const tail = "after CSI > 1 u and a plain-a delivery control"
+    expect(pressed("input.csi-u", `OS CGEvent ctrl+i arrives as CSI 105;5u ${tail}`, "\x1b[105;5u")).toBe(
+      "Key ctrl+i, injected by the OS",
+    )
+    expect(pressed("input.csi-u", "OS XTEST ctrl+i encodes as CSI 105;5u after a flags push", "\x1b[105;5u")).toBe(
+      "Key ctrl+i, injected by the OS",
+    )
+    expect(
+      pressed("input.modify-other-keys-3", "OS XTEST unmodified i report under modifyOtherKeys 3", "\x1b[27;1;105~"),
+    ).toBe("Key i, injected by the OS")
+    expect(
+      pressed("modes.application-cursor", "Up is CSI A with DECCKM reset, SS3 A with it set, then CSI A", "\x1bOA"),
+    ).toBe("Press the Up key")
+  })
+
+  it("says between which widths the window changed, and nothing when the run didn't record them (#45888)", () => {
+    // xterm's own answers: 100 columns, 66 while it prints, 100 again when the picture is taken.
+    const size = (columns: number) => ({
+      kind: "query",
+      sequence: "\x1b[18t\x1b[c",
+      reason: "reply",
+      match: [`\x1b[8;30;${columns}t`, "30", String(columns)],
+    })
+    const last = (...columns: number[]) =>
+      card({
+        featureId: "extensions.reflow",
+        status: "unsupported",
+        assertionType: "screenshot",
+        hasPicture: true,
+        exchange: { events: [...columns.map(size), { kind: "write", sequence: "\x1b[HG1-alphaxxxxG2-Z\r\nHARD-a" }] },
+      }).steps.at(-1)
+    expect(last(100, 66, 100)).toMatchObject({ words: "Widen the window from 66 to 100 columns", result: "fail" })
+    expect(last()?.words).toBe("Change the window's width")
+    // xterm's and WezTerm's own evidence: the red picture shows the line still broken where the narrow window broke it.
+    const said = (evidence: string) =>
+      card({
+        featureId: "extensions.reflow",
+        status: "unsupported",
+        assertionType: "screenshot",
+        hasPicture: true,
+        traceEvidence: ["Resized the terminal between 100 and 66 columns and checked the screen cells.", evidence],
+        exchange: { events: [...[100, 66, 100].map(size), { kind: "write", sequence: "\x1b[HG1-alphaxxxxG2-Z" }] },
+      }).received?.value
+    expect(said("Lines were clipped on shrink and preserved on grow rather than rewrapped.")).toBe(
+      "The line broken in two at 66 columns stays in two rows",
+    )
+    expect(said("Lines were preserved on shrink and clipped on grow rather than rewrapped.")).toBeUndefined()
+    expect(last(100, 66, 80)?.words).toBe("Change the window's width")
   })
 
   it("says what the picture of an erased line still shows (#45888)", () => {
@@ -964,7 +1072,7 @@ describe("the seventh reading's last places (#45888)", () => {
       events: [write("\x1b#8")],
       captures: { observed: { url: "/captures/e.png", width: 96, height: 48 } },
     })
-    expect(kitty.received?.value).toBe("The picture shows only the first 8 cells of rows 2 and 3")
+    expect(kitty.received?.value).toBe("The picture is cut to columns 1–8 of rows 2 and 3")
   })
 })
 

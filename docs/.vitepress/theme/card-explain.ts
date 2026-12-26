@@ -168,8 +168,24 @@ const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> 
   "input.kitty-click-events": { after: /click_events=1/, words: "Click inside the prompt" },
 }
 
+/** The two window widths a run changed between, from the answers to its size questions. */
+function twoWidths(events: readonly TraceEvent[]): readonly [narrow: number, wide: number] | undefined {
+  const widths = events.flatMap((event) => {
+    const size = event.sequence?.startsWith("\x1b[18t") ? /^\x1b\[8;\d+;(\d+)t/.exec(event.match?.[0] ?? "") : null
+    return size ? [Number(size[1])] : []
+  })
+  const [narrow, wide, ...more] = [...new Set(widths)].sort((a, b) => a - b)
+  if (narrow === undefined || wide === undefined || more.length > 0) return undefined
+  return [narrow, wide]
+}
+
 /** The mark stands where the result was seen: on the restore that follows a save, or on the action we made. */
-function markWhereSeen(steps: readonly CardStepRow[], featureId: string, captureStep?: RegExp): CardStepRow[] {
+function markWhereSeen(
+  steps: readonly CardStepRow[],
+  featureId: string,
+  captureStep?: RegExp,
+  events: readonly TraceEvent[] = [],
+): CardStepRow[] {
   const at = steps.findIndex((step) => step.result !== undefined && step.note === undefined)
   if (at < 0) return [...steps]
   const { result, ...unmarked } = steps[at]!
@@ -181,7 +197,15 @@ function markWhereSeen(steps: readonly CardStepRow[], featureId: string, capture
     if (after < 0) return [...steps]
     const rows = steps.map((step, index) => (index === at ? unmarked : step))
     const drawn = steps[after + 1]?.words === "Print text" ? 1 : 0
-    rows.splice(after + 1 + drawn, 0, { num: 0, code: "", underTest: true, words: action.words, result: result! })
+    // The reflow test prints at the smaller width and looks after it has widened the window.
+    const widths = featureId === "extensions.reflow" ? twoWidths(events) : undefined
+    rows.splice(after + 1 + drawn, 0, {
+      num: 0,
+      code: "",
+      underTest: true,
+      words: widths ? `Widen the window from ${widths[0]} to ${widths[1]} columns` : action.words,
+      result: result!,
+    })
     return rows.map((step, index) => ({ ...step, num: index + 1 }))
   }
   const command = captureStep ?? ALT_SCREEN_1049_LEAVE[featureId]
@@ -1805,7 +1829,8 @@ function readbackSourceLabel(featureId: string, assertionType?: string): string 
 
 /**
  * An OS-injected input names the event and its route (#38790, @cpo/term de466ce4): "Key ctrl+a, injected by the OS".
- * The event comes from the run's own criterion ("OS XTEST ctrl+a report …"); undefined when it names none.
+ * The event comes from the run's own criterion: "OS XTEST ctrl+a report …", "OS CGEvent ctrl+i arrives as …" or "OS XTEST
+ * unmodified i report …"; undefined when it names none.
  */
 const KEYPAD_KEY_WORDS: Readonly<Record<string, string>> = {
   Add: "+",
@@ -1818,7 +1843,8 @@ const KEYPAD_KEY_WORDS: Readonly<Record<string, string>> = {
 }
 
 function injectedInputWords(criterion: string | undefined): string | undefined {
-  const event = /\bOS XTEST (\S+) report\b/.exec(criterion ?? "")?.[1]
+  if (/^Up is CSI A with DECCKM reset\b/.test(criterion ?? "")) return "Press the Up key"
+  const event = /\bOS (?:XTEST|CGEvent) (?:unmodified )?(\S+) (?:report|arrives|encodes)\b/.exec(criterion ?? "")?.[1]
   if (!event) return undefined
   // A number-pad key is said as the key a reader presses, never as the XTEST event name:
   // "Press + on the number pad", not "Key KP_Add, injected by the OS".
@@ -3788,8 +3814,10 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
       const reset = typeof rec.resetReply === "string" ? modeReplyValue(rec.resetReply) : undefined
       const received =
         reset && reset.value !== mode.value
-          ? `Mode ${mode.mode}: ${mode.value} after setting it, ${reset.value} after resetting it`
-          : `Mode ${mode.mode}: ${mode.value} after setting it`
+          ? `It knows mode ${mode.mode}: ${mode.value} after setting it, ${reset.value} after resetting it`
+          : mode.value === "not recognized"
+            ? `Mode ${mode.mode}: not recognized after setting it`
+            : `It knows mode ${mode.mode}: ${mode.value} after setting it`
       const history: string[] = []
       if (typeof rec.setMode === "boolean") history.push(`the library's mode read: ${rec.setMode ? "on" : "off"}`)
       if (typeof rec.resetMode === "boolean") history.push(`after reset: ${rec.resetMode ? "on" : "off"}`)
@@ -6106,7 +6134,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     ...(modeAnswerOnly ? { modeAnswerOnly: true } : {}),
     unknownCommand,
     ...(isReplyFamily ? { replyFamily: true } : {}),
-    steps: markWhereSeen(shownSteps, featureId, partWords?.command),
+    steps: markWhereSeen(shownSteps, featureId, partWords?.command, exchange?.events),
     ...(droppedPlumbing > 0 ? { stepsNote: STEPS_PLUMBING_NOTE } : {}),
     expected,
     received,
@@ -7628,9 +7656,10 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "charsets.dec-line-drawing": PRINTED,
   "charsets.dec-special": PRINTED,
   "charsets.g0-g1-switching": [{ path: [/^Switch to G1 charset/, /^Print text/] }],
-  "cursor.cup-scroll-region": [{ path: [/^Move to 1;1$/] }],
+  "cursor.cup-scroll-region": [{ path: [/^Move to 1;1$/, /^Print text/] }, { path: [/^Move to 1;1$/] }],
   "cursor.reverse-wrap": [{ path: [/backspaces?$/i] }],
   "device.xtwinops-22": [{ path: [/^Restore window title/] }],
+  "editing.decsace": [{ path: [/^Set inverse/] }],
   "extensions.kitty-graphics.animation": [
     { fromTop: true, path: [/^Control the animation/, /^Control the animation/] },
   ],
@@ -7649,6 +7678,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "extensions.osc30101-color-stack-pop": [{ path: [/^Ask for the text color/] }],
   "extensions.osc5-special-color": PRINTED,
   "extensions.osc52-write": [{ path: [/^Read the clipboard/] }],
+  "extensions.osc8": PRINTED,
   "extensions.truecolor": [...SECOND_LETTER, ...PRINTED],
   "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],
   "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
@@ -7668,7 +7698,9 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "modes.xtpushsgr": PRINTED,
   "modes.xtrestore": PRINTED,
   "modes.xtsave": PRINTED,
+  "scrollback.decstbm": [{ path: [/^New line/] }],
   "scrollback.decstbm-reset": [{ path: [/^Move up \(reverse index\)|^Scroll up/] }],
+  "scrollback.set-region": [{ path: [/^New line/] }],
   "scrollback.viewport-hold-output": [{ path: [/^Print the line/] }],
   "sgr.bg.256": SECOND_LETTER,
   "sgr.bg.truecolor": SECOND_LETTER,
@@ -7740,7 +7772,7 @@ export function firstStepInSight(steps: readonly CardStepRow[], judged: number, 
 }
 
 /**
- * What a question brought back can't stand above that question: "Mode 1004 is on after setting it", the color after the
+ * What a question brought back can't stand above that question: "It knows mode 1004: on after setting it", the color after the
  * reset, a cursor report. The question is the step beside the effect; undefined when the card says nothing it read there.
  */
 function questionThatSaysIt(
@@ -8204,7 +8236,7 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
     says: "\u201CYY\u201D was bold, italic and reversed before",
   },
-  "reset.decaln": { sent: /\x1b#8/, says: "The picture shows only the first 8 cells of rows 2 and 3" },
+  "reset.decaln": { sent: /\x1b#8/, says: "The picture is cut to columns 1–8 of rows 2 and 3" },
   "scrollback.decstbm": {
     sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
     says: "“A” scrolled out of the region, “S” above it stayed",
@@ -8269,6 +8301,23 @@ function passedPictureSaysWhatChanged(
   if (model.verdict?.tone !== "ok" || received.value) return model
   if (featureId === "modes.altscreen-47" && received.words !== "The original screen is back") return model
   return { ...model, received: { ...received, value: line.says } }
+}
+
+/** A red reflow card's small picture: what it shows is that the line broken at the smaller width stays broken. */
+function theBrokenLineStays(
+  model: CardModel,
+  featureId: string,
+  looked: boolean,
+  evidence: readonly string[],
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  const widths = featureId === "extensions.reflow" ? twoWidths(events) : undefined
+  if (!widths || !looked || model.verdict?.tone !== "no" || !model.received || model.received.value) return model
+  if (!evidence.some((line) => line.includes("preserved on grow"))) return model
+  return {
+    ...model,
+    received: { ...model.received, value: `The line broken in two at ${widths[0]} columns stays in two rows` },
+  }
 }
 
 /** Windows Console's double underline has no gap at the tested type size; the test compares its thickness (#45557). */
@@ -8581,7 +8630,8 @@ const report = (s: Stored): string => formatControlBytes(s.report)
 const onOff = (): string => "On after setting it, off after resetting it"
 const modeOn = (s: Stored): string | undefined => {
   const mode = /^\x1b\[\?(\d+);1\$y/.exec(s.reply)?.[1]
-  return mode && `Mode ${mode} is on after setting it`
+  // Expected says "The library knows … (mode 1006)": the answer takes up that word and gives its proof.
+  return mode && `It knows mode ${mode}: on after setting it`
 }
 const history = (before: Stored, after: Stored): string =>
   `Lines in the history: ${before.totalLines - before.screenLines} before, ${after.totalLines - after.screenLines} after`
@@ -8960,6 +9010,14 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
+    (m) =>
+      theBrokenLineStays(
+        m,
+        input.featureId,
+        input.hasPicture === true,
+        input.exchange?.evidence ?? input.traceEvidence ?? [],
+        input.exchange?.events,
+      ),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
     (m) =>
       // Neither line says anything the sentence or the rows under it don't.
