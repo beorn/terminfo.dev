@@ -1190,7 +1190,8 @@ export function explainSentCommand(
         words: arg.endsWith("?") ? "Ask for the text color (OSC 21)" : "Set the text color (OSC 21)",
         fallback: false,
       }
-    if (code === "22") return { words: arg === "?" ? "Ask pointer shape" : "Set pointer shape", fallback: false }
+    if (code === "22")
+      return { words: arg.startsWith("?") ? "Ask for the pointer shape" : "Set pointer shape", fallback: false }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
@@ -8114,7 +8115,15 @@ function touchingLinesAreNamed(model: CardModel, featureId: string, subject: str
 function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardModel {
   const last = model.steps.length - 1
   const asked = last - 1
-  if (featureId !== "extensions.osc21-kitty-color" || model.verdict?.tone !== "ok") return model
+  if (model.verdict?.tone !== "ok") return model
+  if (featureId === "extensions.osc22-pointer") {
+    // The same for the pointer: its shape is set by a command, and the question reads it back.
+    const steps = model.steps.map((step) =>
+      step.words.startsWith("Ask for the pointer shape") ? { ...step, underTest: undefined } : step,
+    )
+    return { ...model, steps }
+  }
+  if (featureId !== "extensions.osc21-kitty-color") return model
   if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
   if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
   const { result: _result, ...cleanUp } = model.steps[last]

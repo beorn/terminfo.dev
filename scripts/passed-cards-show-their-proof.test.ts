@@ -322,6 +322,31 @@ describe("a passed card says what its picture can't show", () => {
     },
   )
 
+  it("puts the pointer's shape under the question that got it, and calls it a question (#45888)", () => {
+    // Kitty 0.51.1: "0" at first, "text" after text, "pointer" after pointer, "0" after the reset.
+    const ask = (shape: string) => ({
+      kind: "query",
+      sequence: "\x1b]22;?__current__\x07",
+      reason: "reply",
+      match: [`\x1b]22;${shape}\x1b\\`, shape],
+    })
+    const set = (shape: string) => ({ kind: "write", sequence: `\x1b]22;${shape}\x07` })
+    const { steps } = card({
+      featureId: "extensions.osc22-pointer",
+      assertionType: "query_reply",
+      declaredSequence: "OSC 22 ; <shape> ST",
+      exchange: {
+        decidingReply: "\x1b]22;0\x1b\\",
+        events: [ask("0"), set("text"), ask("text"), set("pointer"), ask("pointer"), set(""), ask("0")],
+      },
+    })
+    const at = steps.findIndex((step) => step.result === "pass")
+    expect(steps[at]?.words).toBe("Ask for the pointer shape")
+    expect(steps[at - 1]?.code).toBe("ESC ]22;pointer BEL")
+    // Not under test itself: ResultEvidenceCell.vue then keeps the "As expected" box under it.
+    expect(steps[at]?.underTest).toBeUndefined()
+  })
+
   it("marks the switch to 132 columns that the picture shows, not the reset before it (#45888)", () => {
     const line = `${"X".repeat(132)}A`
     const switched = (status: string) =>
