@@ -12,6 +12,7 @@ import {
   judgedStepIndex,
   storedScreenText,
 } from "../docs/.vitepress/theme/card-explain.ts"
+import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { isLight, mostCommonColor } from "../docs/.vitepress/theme/screen-background.ts"
 
 const card = (input: Record<string, unknown>) =>
@@ -752,6 +753,168 @@ describe("a passed card says what its picture can't show", () => {
     expect(saved("unsupported").expected?.words).toBe("The saved mode is back: no “!” in row 2")
     expect(saved("unsupported").received?.value).toBe("Auto-wrap stays on: “!” went to row 2")
     expect(saved("supported").expected?.words).toBe("The saved mode is back")
+  })
+})
+
+describe("the seventh reading's last places (#45888)", () => {
+  const commands: Record<string, string> = {
+    "extensions.kitty-graphics": "ESC _ G i=31,s=1,v=1,a=q,t=d,f=24 ; AAAA ST → ESC _ G i=31 ; OK ST",
+    "extensions.osc52-write": "ESC ] 52 ; c ; base64 BEL",
+    "extensions.osc9-progress": "ESC ] 9 ; 4 ; state ; percent BEL",
+    "extensions.osc112-reset-cursor": "ESC ] 112 BEL",
+    "reset.decaln": "ESC # 8",
+    "extensions.osc104-reset-palette": "ESC ] 104 ; c BEL",
+  }
+  // Real records, drawn as the page does: a failed card passes the proof program first.
+  const drawn = (featureId: string, subjectKind: string, status: string, record: Record<string, unknown>) => {
+    const { assertionType, evidence, parserState, events } = record
+    const built = card({
+      featureId,
+      subjectKind,
+      status,
+      assertionType,
+      declaredSequence: commands[featureId],
+      traceEvidence: evidence,
+      parserState,
+      exchange: record,
+      captures: record.captures,
+      hasPicture: Boolean(record.captures),
+    })
+    const model =
+      status === "unsupported"
+        ? proveRedCard(built, featureId, { events, assertionType, subject: "", status } as never).model
+        : built
+    const { steps, expected, received } = model
+    const passed = status === "supported" && Boolean(received?.code)
+    const said = [expected?.words, received?.words, received?.value].join(" ")
+    const at = effectStepIndex(featureId, steps, judgedStepIndex(steps), passed, said, received?.code)
+    const name = (i: number) => (i < 0 ? "none" : `${i + 1} ${steps[i]!.words}`)
+    return { mark: name(steps.findIndex((step) => step.result)), box: name(at), code: steps[at]?.code, received }
+  }
+  const write = (sequence: string) => ({ kind: "write", sequence })
+  const place = (row: number) => ({
+    kind: "query",
+    sequence: "\x1b[6n",
+    reason: "reply",
+    match: [`\x1b[${row};1R`, String(row), "1"],
+  })
+
+  it("a multiplexer that passes no image on: under the image question, not under the title that shows it listens", () => {
+    const tmux = drawn("extensions.kitty-graphics", "mux", "unsupported", {
+      assertionType: "buffer_state",
+      evidence: [
+        "Read the outer terminal's own log of the commands it got.",
+        "The Kitty graphics query did not reach it, but the title change sent after it did.",
+      ],
+      events: [write("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"), write("\x1b]2;tdv-title-1a81e7dd\x1b\\")],
+    })
+    expect(tmux.box).toBe("1 Ask whether the terminal takes images")
+  })
+
+  it("three stored progress states: under the command that ended the progress", () => {
+    const tmux = drawn("extensions.osc9-progress", "mux", "supported", {
+      assertionType: "buffer_state",
+      evidence: [
+        "Read the multiplexer's stored OSC 9;4 progress after each write — before any write: state 0 at 0%; the first control: state 1 at 37%; the second control: state 1 at 73%; the indeterminate write: state 3 at 73%; the clear: state 0 at 73%; the restore: state 0 at 0%.",
+      ],
+      events: ["1;37", "1;73", "3", "0", "0;0"].map((state) => write(`\x1b]9;4;${state}\x07`)),
+    })
+    expect(tmux.received?.value).toBe("Stored 37%, then 73%, then no progress")
+    expect(tmux.code).toBe("ESC ]9;4;0 BEL")
+  })
+
+  it("a clipboard that doesn't hold the text: under the step that read it", () => {
+    const screen = drawn("extensions.osc52-write", "mux", "unsupported", {
+      assertionType: "clipboard",
+      evidence: [
+        "The terminal sent back 2 replies: ESC [ 20;8 R, ESC [ 20;8 R.",
+        "The other query got no reply within 200 ms.",
+      ],
+      events: [write("\x1b]52;c;dGVybWluZm8tb3NjNTItZTdmYWVh\x07")],
+    })
+    expect(screen.box).toBe("2 Read the clipboard")
+  })
+
+  it("a library that answers nothing once the color is reset: under the last question", () => {
+    const seed = "\x1b]12;rgb:aa/bb/cc\x07"
+    const ask = "\x1b]12;?\x07"
+    const told = "\x1b]12;rgb:aaaa/bbbb/cccc\x07"
+    const alacritty = drawn("extensions.osc112-reset-cursor", "lib", "supported", {
+      assertionType: "query_reply",
+      evidence: ["The library's state after the test is shown below."],
+      writes: [ask, seed, ask, "\x1b]7110\x07", ask, "\x1b]112\x07", ask],
+      parserState: {
+        query: ask,
+        controls: [
+          { write: seed, response: "" },
+          { write: ask, response: told },
+          { write: "\x1b]7110\x07", response: "" },
+          { write: ask, response: told },
+          { write: "\x1b]112\x07", response: "" },
+          { write: ask, response: "" },
+        ],
+      },
+    })
+    expect(alacritty.mark).toMatch(/^6 Reset the cursor color/)
+    expect(alacritty.box).toBe("7 Ask for the cursor color")
+  })
+
+  it("a library whose palette color is read from a printed cell: under the text printed after the reset", () => {
+    const ask = "\x1b]4;0;?\x07"
+    const seed = "\x1b]4;0;rgb:aa/bb/cc\x07"
+    const letter = (column: number, char: string) => `\x1b[1;${column}H\x1b[38;5;0m${char}\x1b[0m`
+    const alacritty = drawn("extensions.osc104-reset-palette", "lib", "supported", {
+      assertionType: "query_reply",
+      evidence: ["The library's state after the test is shown below."],
+      writes: [ask, letter(1, "D"), seed, letter(2, "S"), ask, "\x1b]104;0\x07", letter(3, "F"), ask],
+      parserState: {
+        query: ask,
+        controls: [
+          { write: seed, response: "" },
+          { write: ask, response: "\x1b]4;0;rgb:aaaa/bbbb/cccc\x07" },
+          { write: "\x1b]104;0\x07", response: "" },
+          { write: ask, response: "" },
+        ],
+      },
+    })
+    expect(alacritty.mark).toMatch(/^12 Reset the palette color/)
+    expect([alacritty.box, alacritty.code]).toEqual(["15 Print text", "F"])
+  })
+
+  it("a history that grows: the ✓ stands at the printed lines, not at the cursor question after them", () => {
+    const lines = (count: number, text: (i: number) => string) =>
+      Array.from({ length: count }, (_, i) => write(`${text(i)}\r\n`))
+    const events = [
+      write("\x1b[0m\x1b[2J\x1b[H"),
+      place(1),
+      ...lines(19, () => "c"),
+      place(20),
+      write("\x1b[H"),
+      ...lines(30, (i) => `line ${i}`),
+      place(20),
+    ]
+    for (const id of ["scrollback.accumulate", "scrollback.total-lines"]) {
+      const kitty = drawn(id, "term", "supported", {
+        assertionType: "buffer_state",
+        evidence: ["Counted the terminal's lines, history included: 20 before the test wrote more lines and 31 after."],
+        events,
+      })
+      expect(kitty.mark).toMatch(/^\d+ Print 30 lines/)
+      expect(kitty.box).toBe(kitty.mark)
+    }
+  })
+
+  it("a screen full of E: says which cells the picture shows, so that its empty rest isn't read as the screen", () => {
+    const kitty = drawn("reset.decaln", "term", "supported", {
+      assertionType: "screenshot",
+      evidence: [
+        "Compared rows 2–3, columns 1–8 of the screen with the expected result.",
+        "Those cells matched the expected result.",
+      ],
+      events: [write("\x1b#8")],
+      captures: { observed: { url: "/captures/e.png", width: 96, height: 48 } },
+    })
+    expect(kitty.received?.value).toBe("The picture shows only the first 8 cells of rows 2 and 3")
   })
 })
 

@@ -7635,8 +7635,10 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "extensions.kitty-graphics.unicode-placeholders": [
     { fromTop: true, path: [/^Send and show/, /^Send the rest of the image/] },
   ],
+  "extensions.kitty-graphics": [{ fromTop: true, path: [/^Ask whether the terminal takes images/] }],
   "extensions.osc104-reset-palette": [
     { fromTop: true, path: [/^Set palette color/, /^Reset the palette color/, /^Print text XX$/] },
+    { path: [/^Print text F$/] },
   ],
   "extensions.osc110-reset-fg": [
     { fromTop: true, path: [/^Set text color/, /^Reset the text color/, /^Print text XX$/] },
@@ -7644,6 +7646,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "extensions.osc30001-color-stack-push": [{ path: [/^Pop color stack/, /^Ask for the text color/] }],
   "extensions.osc30101-color-stack-pop": [{ path: [/^Ask for the text color/] }],
   "extensions.osc5-special-color": PRINTED,
+  "extensions.osc52-write": [{ path: [/^Read the clipboard/] }],
   "extensions.truecolor": [...SECOND_LETTER, ...PRINTED],
   "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],
   "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
@@ -7741,8 +7744,16 @@ function questionThatSaysIt(
     if (asks(at + 1, question)) return said.includes("after resetting it") && asks(at + 3, question) ? at + 3 : at + 1
     if (steps[at]!.words.startsWith("Turn off") && asks(at - 1, question)) return at - 1
   }
-  if (/after the reset rgb:|restored “rgb:/.test(said) && asks(at + 1, "Ask for the")) return at + 1
+  // The answer after the reset; a library that answers nothing before a color is set answers nothing again.
+  if (/after the reset rgb:|restored “rgb:|The original color is back/.test(said) && asks(at + 1, "Ask for the")) {
+    return at + 1
+  }
   if (/after the reset rgb:/.test(said) && asks(at + 1, "Ask for a palette color")) return at + 1
+  // "Stored 37%, then 73%, then no progress": below the command that ended it.
+  if (said.includes("then no progress")) {
+    const ended = steps.findIndex((step, i) => i > at && step.code?.startsWith("ESC ]9;4;0 ") === true)
+    if (ended >= 0) return ended
+  }
   if (/^ESC \[ \d+;\d+ R$/.test(reply) && asks(at + 1, "Ask where the cursor is")) return at + 1
   return undefined
 }
@@ -8180,7 +8191,7 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
     says: "\u201CYY\u201D was bold, italic and reversed before",
   },
-  "reset.decaln": { sent: /\x1b#8/, says: "The picture shows a part of the screen" },
+  "reset.decaln": { sent: /\x1b#8/, says: "The picture shows only the first 8 cells of rows 2 and 3" },
   "scrollback.decstbm": {
     sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
     says: "“A” scrolled out of the region, “S” above it stayed",
@@ -8257,6 +8268,18 @@ function touchingLinesAreNamed(model: CardModel, featureId: string, subject: str
   }
 }
 
+/** The run counted the terminal's lines: the ✓ belongs to the lines it printed, not to the cursor question after them. */
+function theLinesCarryTheMark(model: CardModel): CardModel {
+  const asked = model.steps.findIndex((step) => step.result && step.words.startsWith("Ask where the cursor is"))
+  const printed = model.steps.findIndex((step) => step.underTest && /^Print \d+ lines/.test(step.words))
+  if (asked < 0 || printed < 0 || !model.received?.value?.startsWith("Counted the terminal")) return model
+  const { result, ...question } = model.steps[asked]!
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => (i === printed ? { ...step, result } : i === asked ? question : step)),
+  }
+}
+
 /** Kitty's color test ends by setting the old color again; the ✓ belongs to the question before it, which got the answer. */
 function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardModel {
   const last = model.steps.length - 1
@@ -8275,6 +8298,7 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
     })
     return { ...model, steps }
   }
+  if (/^scrollback\.(accumulate|total-lines)$/.test(featureId)) return theLinesCarryTheMark(model)
   if (featureId !== "extensions.osc21-kitty-color") return model
   if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
   if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
