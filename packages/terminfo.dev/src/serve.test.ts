@@ -37,7 +37,14 @@ const INPUT_INSTALL_CLAIMS = new Set([
 ])
 
 function stderrWithoutInputInstall(stderr: string): string[] {
-  return stderr.split("\n").filter((line) => line.length > 0 && !INPUT_INSTALL_CLAIMS.has(line))
+  return stderr.split("\n").filter(
+    (line) =>
+      line.length > 0 &&
+      !INPUT_INSTALL_CLAIMS.has(line) &&
+      // #48439: the refusal names the run's program, so its own arms assert it by name rather than the set
+      // (which holds whole lines) loosening to a prefix for every claim.
+      !/^collector\.inputInstall refused: the owned route can prove the tab only in Terminal\.app/.test(line),
+  )
 }
 
 let child: ChildProcess | undefined
@@ -3115,7 +3122,19 @@ describe("private finite daemon startup", () => {
       // No identity (GitHub's hosted Mac) posts keys and refuses every pointer verb by name; an identity takes the
       // owned route. Both prove the arm installs and that the fixture reaches the probes, not merely that it speaks.
       { arm: "process", app: "ghostty", route: "title", retained: true, pid: true, input: "installed" },
-      { arm: "process", app: "ghostty", route: "title", retained: true, pid: true, input: "installed", signing: true },
+      // #48439 (@cto 7ebb72d0, 24 Dec): with an identity set the owned route serves Terminal.app alone. Any other
+      // program refuses the key cells by name at the route choice, before the install, and never falls back to
+      // keys-only: on a machine we keep a second tab may be open, which is the one case that proof cannot see.
+      { arm: "process", app: "iterm2", route: "title", retained: true, pid: true, signing: true },
+      {
+        arm: "process",
+        app: "terminal-app",
+        route: "title",
+        retained: true,
+        pid: true,
+        input: "installed",
+        signing: true,
+      },
       { arm: "process", app: "ghostty", route: "title-uninstalled", retained: false, pid: true },
       { arm: "process", app: "ghostty", route: "title-install-refused", retained: true, pid: true },
       { arm: "windowsHosted", app: "kitty", route: "absent", retained: false, pid: true },
@@ -3226,7 +3245,7 @@ describe("private finite daemon startup", () => {
             : "owned fixture",
           ...(arm !== "windowsHosted" && { textRecipe: "macos-text-cells-v1" }),
           readCells: async () => {
-            if (app === "terminal-app") assert.equal(drains, 1, "Terminal qualification must drain before its first cell read")
+            if (app === "terminal-app" && arm !== "process") assert.equal(drains, 1, "Terminal qualification must drain before its first cell read")
             reads += 1
             return { status: "refused", reason: "text read refused by route fixture" }
           },
@@ -3328,6 +3347,12 @@ describe("private finite daemon startup", () => {
             )
             assert.equal(options.input, fixtureInput, "the installed fixture must reach the probe request")
           }
+          if (process.env.FIXTURE_SIGNING === "yes" && app !== "terminal-app") {
+            // #48439 (@cto 7ebb72d0): the refusal is decided at the route choice, so the helper, the lease and the
+            // adapter are never reached and the probes are handed no key fixture at all.
+            assert.equal(installCalls, 0, "the owned route refuses before the install, never installs quietly")
+            assert.equal(options.input, undefined, "a refused route hands the probes no key fixture")
+          }
           if (route === "title") {
             assert.equal(typeof options.ownedTerminal.readTitle, "function", "native title capability never reached the collector")
             assert.equal(await options.ownedTerminal.readTitle(), "fresh installed title 0")
@@ -3352,7 +3377,9 @@ describe("private finite daemon startup", () => {
           if (retained) {
             // Only an owner that closes and proves its window qualifies after probes (32670); hosted
             // iTerm2 and Kitty still qualify before probes, and the hosted pixel arm still calibrates first.
-            const ownerCloses = app === "terminal-app"
+            // #48439: a process-arm run of Terminal.app does not own the window it reads, so it never closes it; the
+            // two arms that do own one are the owned Terminal.app arm and the hosted receipt's.
+            const ownerCloses = app === "terminal-app" && arm !== "process"
             assert.equal(typeof options.finishCapture, ownerCloses ? "function" : "undefined")
             assert.equal(typeof options.prepareCapture, "function")
             for (const [prepare, featureId] of [
@@ -3420,13 +3447,13 @@ describe("private finite daemon startup", () => {
       }
       const run = await collect()
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
-      if (app === "terminal-app" && retained) {
-        assert.match(run.rawReplies["collector.windowDisposal"], arm === "terminalApp" ? /pending launcher/ : /pending the hosted workflow's/)
+      if (app === "terminal-app" && retained && arm !== "process") {
+        assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)
         assert.equal(run.rawReplies["collector.collectionStatus"], "Collected selected probe results; draft " + run.runId + " awaits final writer")
       } else assert.equal(run.rawReplies["collector.windowDisposal"], undefined)
       assert.equal(typeof capture, retained ? "function" : "undefined")
       assert.equal(captureKind, route === "text-cells" ? "text-cells" : "absent")
-      assert.equal(reads, app === "terminal-app" && retained ? 1 : 0)
+      assert.equal(reads, app === "terminal-app" && retained && arm !== "process" ? 1 : 0)
       assert.equal(drains, 1, "Each completed collection drains once, never after Terminal qualification")
       assert.equal(pixelFrames, route === "pixels" ? 1 : 0)
       assert.equal(calibrations, route === "pixels" || route === "title" ? 1 : 0)
@@ -3515,6 +3542,11 @@ describe("private finite daemon startup", () => {
         // The capture-refusal arm stops before any install, and its own assertion above already proves that.
         if (route === "title-install-refused") {
           expect(result.stderr).not.toContain("collector.inputInstall")
+        } else if (signing && app !== "terminal-app") {
+          // #48439 (@cto 7ebb72d0): the named refusal is the whole reading — no helper, no adapter, no keys.
+          expect(result.stderr).toContain(
+            `collector.inputInstall refused: the owned route can prove the tab only in Terminal.app, and this run's program is ${app} (#48439)`,
+          )
         } else if (input === "installed") {
           expect(result.stderr).not.toContain("collector.inputInstall refused")
         } else {
