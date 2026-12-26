@@ -6235,6 +6235,7 @@ export function reverseWrapNamesItsFailure(
   const { expected, received } = model
   if (!expected || !received || typeof observed !== "string") return model
   let held: { row?: unknown; col?: unknown } | null | undefined
+  let library = false
   try {
     const parsed = JSON.parse(observed) as { measured?: unknown; held?: unknown }
     if (Array.isArray(parsed?.measured)) {
@@ -6247,6 +6248,7 @@ export function reverseWrapNamesItsFailure(
       // F5 (@cpo/term, repairs-1225-3): a library stores the same reads as one state object, numbered from 0, so the
       // held read in row 0 is row 1 and the sentence is the one the app cards already print.
       held = parsed.held as { row?: unknown; col?: unknown }
+      library = true
     } else {
       return model
     }
@@ -6260,7 +6262,7 @@ export function reverseWrapNamesItsFailure(
   return {
     ...model,
     expected: { code: "ESC [ 2;1 R", words: wanted },
-    received: { ...received, words: went },
+    received: { ...received, code: `ESC [ 1;${library ? held.col + 1 : held.col} R`, words: went },
     verdict: { tone: "no", text: `${went}.` },
     closing: `${went}.`,
   }
@@ -6404,8 +6406,7 @@ export function variationSelectorNamesItsFailure(
   const wide = alone === undefined ? undefined : samples.get(alone)
   const both = pair === undefined ? undefined : samples.get(pair)
   if (wide === undefined || both === undefined || wide < 1 || both <= wide) return model
-  const words = (count: number) => `${SMALL_NUMBERS[count] ?? String(count)} ${count === 1 ? "column" : "columns"}`
-  const did = `VS16 took a column of its own: the character alone takes ${words(wide)}, the pair ${SMALL_NUMBERS[both] ?? String(both)}`
+  const did = `The emoji selector takes a column of its own: the pair is ${SMALL_NUMBERS[both] ?? String(both)} wide, the character alone ${SMALL_NUMBERS[wide] ?? String(wide)}`
   return {
     ...model,
     received: { ...model.received, words: did },
@@ -6686,6 +6687,7 @@ export function sixelIdNamesItsReply(
   const said = "The library’s ID doesn’t list Sixel (4)"
   return {
     ...model,
+    expected: { ...model.expected, words: "The library’s ID lists Sixel (4)" },
     received: { ...model.received, code, words: said },
     verdict: { tone: "no", text: `${said}.` },
     closing: `${said}.`,
@@ -6844,6 +6846,7 @@ export function notificationNamesItsDelivery(
   const did = "No notification arrives"
   return {
     ...model,
+    expected: { words: "A notification arrives" },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
@@ -7240,6 +7243,77 @@ function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): C
   )
 }
 
+/**
+ * Sentences that are true for some runs of a test only. The test's own words in card-sentences.ts hold for every other
+ * run, so a row here needs the run's own stored words, never just the test's name or the kind of subject.
+ */
+const RUN_SENTENCES: readonly { test: string; kind?: string; when: RegExp; expected?: string; no: string }[] = [
+  {
+    test: "device.decrpm",
+    kind: "lib",
+    when: /mode 7: DA1 answered[^;]*; no reply/,
+    no: "The library doesn’t answer",
+  },
+  {
+    test: "erase.selective",
+    when: /are all empty, so the protected text was erased too|"after":\[\["","","","","",""\]\]/,
+    no: "The protected text is erased too",
+  },
+  {
+    test: "extensions.osc720-scroll-up",
+    when: /"hostHistory":\{"available":false/,
+    expected: "The library keeps a scroll history",
+    no: "The library keeps no scroll history",
+  },
+  {
+    test: "scrollback.viewport-hold-output",
+    when: /"hostHistory":\{"available":false/,
+    expected: "The library keeps a scroll history",
+    no: "The library keeps no scroll history",
+  },
+  {
+    test: "input.urxvt-mouse",
+    when: /"targetAfter":"\\u001b\[\?1015;0\$y"/,
+    expected: "The library knows mode 1015",
+    no: "The library doesn’t know mode 1015",
+  },
+  {
+    test: "input.pixel-mouse",
+    when: /"targetAfter":"\\u001b\[\?1016;0\$y"/,
+    expected: "The library knows mode 1016",
+    no: "The library doesn’t know mode 1016",
+  },
+  {
+    test: "modes.alt-screen.enter",
+    when: /failed: modes\.alt-screen\.enter \(primary-marker-restored/,
+    expected: "The original screen is back",
+    no: "The original screen isn’t back",
+  },
+]
+
+/** All the page holds of a run for one card: its words, a library's stored state, and which checks failed. */
+function storedWords(input: BuildCardInput, joined: string): string {
+  const failed = (input.exchange?.assertions ?? []).filter((one) => one.kind === "negative")
+  return [joined, JSON.stringify(input.parserState ?? null), ...failed.map((one) => `failed: ${one.expected}`)].join(
+    "\n",
+  )
+}
+
+export function runSentence(model: CardModel, featureId: string, kind: string | undefined, stored: string): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const row = RUN_SENTENCES.find(
+    (one) => one.test === featureId && (!one.kind || one.kind === kind) && one.when.test(stored),
+  )
+  if (!row) return model
+  return {
+    ...model,
+    ...(row.expected ? { expected: { ...model.expected, words: row.expected } } : {}),
+    received: { ...model.received, words: row.no },
+    verdict: { tone: "no", text: `${row.no}.` },
+    closing: `${row.no}.`,
+  }
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -7320,6 +7394,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.featureId,
         pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
+    (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

@@ -206,9 +206,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.selective": {
     expected: "Only the protected text stays",
     yes: "Only the unprotected cells were erased.",
-    // F1 (@cpo/term, repairs-1225-3): the run erases the protected letter as well, so neither side may claim the text
-    // stayed.
-    no: "The protected text is erased too",
+    no: "All the text stays",
   },
   "modes.xtsave": {
     expected: "The saved mode is back",
@@ -228,7 +226,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       mux: {
         expected: "The multiplexer sets its own token",
         yes: "The multiplexer set its own token.",
-        no: "It passes on the outer terminal’s token",
+        no: "The multiplexer doesn’t set its own token",
       },
     },
   },
@@ -303,42 +301,20 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "device.xtgettcap": { asked: "the capability’s value", yes: "The terminal answered with the value." },
-  // F8 (@cpo/term, repairs-1225-3): the library that keeps no lines once they scroll off cannot move a view into them,
-  // and its card says that instead of a view that did not move.
   "extensions.osc720-scroll-up": {
-    sides: {
-      app: {
-        expected: "The view moves up into the history",
-        yes: "The view moved up.",
-        no: "The view doesn’t move up",
-      },
-      lib: {
-        expected: "The library keeps a scroll history",
-        yes: "The view moved up.",
-        no: "The library keeps no scroll history",
-      },
-    },
+    expected: "The view moves up into the history",
+    yes: "The view moved up.",
+    no: "The view doesn’t move up",
   },
   "extensions.sixel": {
     expected: "The image is on screen",
     yes: "The image was drawn.",
     no: "The image isn’t on screen",
   },
-  // F13 (@cpo/term, repairs-1225-3): an alacritty library run made no click at all, so its card may only say whether
-  // the library knows the mode.
   "input.urxvt-mouse": {
-    sides: {
-      app: {
-        expected: "The click comes in urxvt’s format",
-        yes: "The mouse report came in urxvt’s form.",
-        no: "The click comes in another format",
-      },
-      lib: {
-        expected: "The library knows mode 1015",
-        yes: "The library knows mode 1015.",
-        no: "The library doesn’t know mode 1015",
-      },
-    },
+    expected: "The click comes in urxvt’s format",
+    yes: "The mouse report came in urxvt’s form.",
+    no: "The click comes in another format",
   },
   "text.wide.emoji-vs16": {
     expected: "The emoji is two columns wide",
@@ -606,18 +582,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "input.pixel-mouse": {
-    sides: {
-      app: {
-        expected: "The mouse position comes in pixels",
-        yes: "The mouse report came in pixels.",
-        no: "The mouse position doesn’t come in pixels",
-      },
-      lib: {
-        expected: "The library knows mode 1016",
-        yes: "The library knows mode 1016.",
-        no: "The library doesn’t know mode 1016",
-      },
-    },
+    expected: "The mouse position comes in pixels",
+    yes: "The mouse report came in pixels.",
+    no: "The mouse position doesn’t come in pixels",
   },
   "modes.alt-scroll-1007": {
     sides: {
@@ -685,9 +652,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.underline-color-reset": {
     expected: "The line has its default color again",
     yes: "The underline color went back to default.",
-    // F16 (@cpo/term, repairs-1225-3): the pink is gone and the band reads #ffffff, while the expected frame draws the
-    // theme foreground, so the card says what it measured.
-    no: "After the reset the line is white, not the color of the text",
+    no: "The line doesn’t have its default color",
   },
   "sgr.underline.curly": {
     expected: "A curly line under the text",
@@ -957,9 +922,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.alt-screen.enter": {
     expected: "The second screen is empty",
     yes: "The alternate screen was shown.",
-    // F9 (@cpo/term, repairs-1225-3): gnu-screen's ?1049 round trip leaves the primary screen gone, as the exit card
-    // already says; the sentence names that rather than the emptiness of a screen it never showed.
-    no: "The original screen isn’t back",
+    no: "The second screen isn’t empty",
   },
   "modes.focus-tracking": {
     sides: {
@@ -995,18 +958,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The second screen’s lines end up in the history",
   },
   "scrollback.viewport-hold-output": {
-    sides: {
-      app: {
-        expected: "The view stays in place",
-        yes: "The view stayed.",
-        no: "The view doesn’t stay in place",
-      },
-      lib: {
-        expected: "The library keeps a scroll history",
-        yes: "The view stayed.",
-        no: "The library keeps no scroll history",
-      },
-    },
+    expected: "The view stays in place",
+    yes: "The view stayed.",
+    no: "The view doesn’t stay in place",
   },
   "sgr.bg.truecolor": {
     sides: {
