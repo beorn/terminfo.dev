@@ -1140,6 +1140,11 @@ describe("the seventh reading's last places (#45888)", () => {
     it("a mode the test never set isn't called on after setting it", () => {
       const libvterm = lib("device.decrpm", ["\x1b[?7$p"], "\x1b[?7;1$y\x1b[?1;2c", "query_reply")
       expect(libvterm.received?.value).toBe("It answered ESC [ ?7;1 $ y: mode 7 is on")
+      const kitty = lib("extensions.osc5522-clipboard", ["\x1b[?5522$p"], "\x1b[?5522;2$y\x1b[?62;52;c", "query_reply")
+      expect(kitty.received?.value).toBe("It answered ESC [ ?5522;2 $ y: it knows mode 5522, off right now")
+      const state = { reply: "\x1b[?1004;1$y\x1b[?1;2c", mode: true }
+      const set = lib("modes.focus-tracking", ["\x1b[?1004h", "\x1b[?1004$p", "\x1b[?1004l"], state, "query_reply")
+      expect(set.received?.value).toBe("It knows mode 1004: on after setting it")
     })
 
     it("line by line the change may leave the chosen columns, and the card expects that", () => {
