@@ -8331,6 +8331,23 @@ function passedRunSaysWhatItCompared(
   return { ...model, received: { ...received, value: `It was stored; the ${other} stored nothing` } }
 }
 
+/** "On after setting it" only when the run did set it: some runs just ask, and then the library's answer is the whole proof. */
+function anUnsetModeOnlyAnswered(
+  model: CardModel,
+  kind: string | undefined,
+  state: unknown,
+  exchange: ExchangeInput | undefined,
+): CardModel {
+  const mode = /^It knows mode (\d+): (?:on|off) after setting it$/.exec(model.received?.value ?? "")?.[1]
+  if (kind !== "lib" || mode === undefined || !model.received || !exchange?.writes) return model
+  if (new RegExp(`\x1b\\[\\?(?:\\d+;)*${mode}(?:;\\d+)*h`).test(exchange.writes.join(""))) return model
+  const stored = typeof state === "string" ? state : JSON.stringify(state ?? "").replaceAll("\\u001b", "\x1b")
+  const answer = new RegExp(`\x1b\\[\\?${mode};([1-4])\\$y`).exec(stored)
+  if (!answer) return model
+  const now = answer[1] === "1" || answer[1] === "3" ? `mode ${mode} is on` : `it knows mode ${mode}, off right now`
+  return { ...model, received: { ...model.received, value: `It answered ${formatControlBytes(answer[0])}: ${now}` } }
+}
+
 /** Line by line, the change rightly runs on past the chosen columns: "only in the chosen area" made that read as wrong. */
 function bothExtentsAreExpected(model: CardModel, featureId: string, kind: string | undefined): CardModel {
   if (featureId !== "editing.decsace" || kind !== "lib" || model.verdict?.tone !== "ok") return model
@@ -8785,14 +8802,6 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
     const link = s.links.find((one: Stored) => one.uri)?.uri
     return `“${s.chars.filter((_: string, i: number) => s.links[i]?.uri === link).join("")}” links to ${link}`
   },
-  // Nothing switches the mode on in this test: the library's own answer is the whole proof.
-  "device.decrpm": (s) => {
-    const [answer, mode, state] = /\x1b\[\?(\d+);([1-4])\$y/.exec(typeof s === "string" ? s : "") ?? []
-    return (
-      answer &&
-      `It answered ${formatControlBytes(answer)}: mode ${mode} is ${state === "1" || state === "3" ? "on" : "off"}`
-    )
-  },
   "extensions.osc9-progress": (s) => `Progress: ${s.control.value} %, then ${s.secondControl.value} %`,
   "extensions.reflow": unsaid,
   "extensions.semantic-prompts": unsaid,
@@ -9090,6 +9099,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.exchange?.events,
       ),
     (m) => bothExtentsAreExpected(m, input.featureId, input.subjectKind),
+    (m) => anUnsetModeOnlyAnswered(m, input.subjectKind, input.parserState, input.exchange),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)
