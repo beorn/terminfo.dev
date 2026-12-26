@@ -443,6 +443,63 @@ describe("a passed card says what its picture can't show", () => {
     ])
   })
 
+  it("marks the tested command, not the same one sent to prepare or to clean up (#45888)", () => {
+    const DECLARED: Record<string, string> = {
+      "erase.screen.all": "ESC [ 2 J",
+      "scrollback.decstbm-reset": "ESC [ r",
+      "sgr.reset": "ESC [ 0 m",
+      "extensions.osc9-progress": "ESC ] 9 ; 4 ; state ; percent BEL",
+      "extensions.osc8": "ESC ] 8 ; params ; uri BEL",
+    }
+    // The step above the mark, the marked step and the one the box stands under; bytes as the runs sent them.
+    const place = (featureId: string, ...sent: string[]) => {
+      const events = sent.map((sequence) => ({ kind: "write", sequence }))
+      const { steps } = shown(featureId, "", { declaredSequence: DECLARED[featureId], exchange: { events } })
+      const name = (i: number) => [steps[i]?.words, steps[i]?.code].filter(Boolean).join(" ")
+      const marks = steps.flatMap((step, i) => (step.result ? [i] : []))
+      expect(marks).toHaveLength(1)
+      expect(steps.map((step) => step.words).filter((words) => words.includes("background"))).toEqual([])
+      return [name(marks[0]! - 1), name(marks[0]!), name(effectStepIndex(featureId, steps, judgedStepIndex(steps)))]
+    }
+    const CLEAR = "Clear screen ESC [ 2 J"
+    expect(
+      place(
+        "erase.screen.all",
+        "\x1b[0m\x1b[2J\x1b[H\x1b[1;1HAAAAA\x1b[2;1HBBBBB\x1b[3;1HCCCCC\x1b[4;1H\x1b[2;3H\x1b[2J\x1b[4;1H",
+      ),
+    ).toEqual(["Move to 2;3 ESC [ 2;3 H", CLEAR, CLEAR])
+    expect(
+      place(
+        "scrollback.decstbm-reset",
+        "\x1b[0m\x1b[2J\x1b[H\x1b[r\x1b[2;1HB\x1b[3;1HC\x1b[1;1H\x1bMA\x1b[7;1H\x1b[4;6r\x1b[4;1H\x1bM\x1b[r\x1b[1;1H\x1bM\x1b[7;1H",
+      ),
+    ).toEqual(["Move up (reverse index) ESC M", "Reset scroll region ESC [ r", "Move up (reverse index) ESC M"])
+    // Our own positioning marks between two rounds, with the round's style and parking place, are no step of the test.
+    expect(
+      place(
+        "sgr.reset",
+        "\x1b[1;3;7m\x1b[3;5HYY\x1b[4;1H",
+        "\x1b8\x1b[1;3;7m\x1b[4;1H",
+        "\x1b[1;4H\x1b[0m\x1b[45m \x1b[2;5H\x1b[45m \x1b[0m\x1b8\x1b[1;3;7m\x1b[4;1H",
+        "\x1b[99m\x1b[3;5HYY\x1b[4;1H",
+        "\x1b[1;4H\x1b[0m \x1b[2;5H \x1b[0m\x1b8\x1b[1;3;7m\x1b[4;1H",
+        "\x1b[0m\x1b[3;5HYY\x1b[4;1H",
+        "\x1b8\x1b[4;1H",
+      )[1],
+    ).toMatch(/^Reset text style/)
+    const bar = (state: string) => `\x1b]9;4;${state}\x07`
+    const progress = place("extensions.osc9-progress", bar("0"), "X", bar("1;37"), bar("0"), bar("1;73"), bar("0"))
+    expect(progress.slice(1)).toEqual(["Set progress bar ESC ]9;4;1;73 BEL", "Set progress bar ESC ]9;4;1;73 BEL"])
+    const link = place(
+      "extensions.osc8",
+      "\x1b]8;;\x07",
+      "after\x1b]8;;https://terminfo.dev/\x07linked\x1b]8;;\x07after",
+      "\x1b]8;;\x07",
+    )
+    expect(link[1]).toMatch(/^Start hyperlink/)
+    expect(link[2]).toBe(link[1])
+  })
+
   it("says what the picture of an erased line still shows (#45888)", () => {
     const says = (featureId: string, sequence: string) => shown(featureId, sequence).received?.value
     const ERASED = "\x1b[1;1HABCDE\x1b[2;1HKEEP!\x1b[3;1H\x1b[1;3H\x1b[2K\x1b[3;1H"
@@ -506,6 +563,38 @@ describe("a passed card says what its picture can't show", () => {
     }
     expect(red("unicode.east-asian-ambiguous", width)).toBe("The ● takes no column: the X stands in its place")
     expect(red("unicode.east-asian-ambiguous", { ...width, width: 2 })).toBe("The ● isn’t one column wide")
+  })
+
+  it("calls the line's color the default where it equals the one measured before any was set (#45888)", () => {
+    const cell = (char: string, underlineColor: unknown) => ({ char, underline: "single", underlineColor })
+    const white = { r: 255, g: 255, b: 255 }
+    const pink = { r: 255, g: 0, b: 128 }
+    const said = (after: unknown) =>
+      card({
+        featureId: "sgr.underline-color-reset",
+        subjectKind: "lib",
+        assertionType: "buffer_state",
+        parserState: { baseline: cell("C", white), before: cell("X", pink), after: cell("Y", after) },
+      }).received?.value
+    expect(said(white)).toBe("The line under “X” is rgb(255, 0, 128), under “Y” the default")
+    expect(said(null)).toBe("The line under “X” is rgb(255, 0, 128), under “Y” the default")
+    expect(said(pink)).not.toContain("the default")
+  })
+
+  it("says that a library's rows were the same before a failed edit, and only then (#45888)", () => {
+    const rows = [[..."ABCDEFGHI"], [..."JKLMNOPQR"]]
+    const said = (after: unknown, more: Record<string, unknown> = {}) =>
+      card({
+        featureId: "editing.sl",
+        subjectKind: "lib",
+        status: "unsupported",
+        assertionType: "buffer_state",
+        parserState: { before: rows, after },
+        ...more,
+      }).received?.value
+    expect(said(rows)).toBe("It looked the same before the command")
+    expect(said([[..."CDEFGHI"], [..."JKLMNOPQR"]])).not.toBe("It looked the same before the command")
+    expect(said(rows, { status: "supported" })).not.toBe("It looked the same before the command")
   })
 
   it("says beside an empty Expected picture what row 2 would show (#45888)", () => {

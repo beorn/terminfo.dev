@@ -610,12 +610,14 @@ export function methodWord(type: string | undefined): string | undefined {
 
 function isCollectorScaffoldingWrite(raw: string): boolean {
   if (
-    /^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8|\x1b\[\d+;\d+H)$/u.test(
+    /^(?:\x1b7)?\x1b\[\d+;\d+H\x1b\[0m(?:\x1b\[45m)?\s+\x1b\[\d+;\d+H(?:\x1b\[45m)?\s+\x1b\[0m(?:\x1b8(?:(?:\x1b\[[\d;]*m)*\x1b\[\d+;\d+H)?|\x1b\[\d+;\d+H)$/u.test(
       raw,
     )
   ) {
     return true
   }
+  // The cursor goes back to its parking place between two frames, with the text style of the round.
+  if (/^\x1b8(?:\x1b\[[\d;]*m)*\x1b\[\d+;\d+H$/u.test(raw)) return true
   if (/^\x1b\[1;1H(?:\d+-[0-9a-f]{16,}|\s+)$/u.test(raw)) return true
   if (raw === "\x1b[?25l" || raw === "\x1b[?25h" || raw === "\x1b[2J\x1b[H") return true
   return false
@@ -7660,6 +7662,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "modes.xtpushsgr": PRINTED,
   "modes.xtrestore": PRINTED,
   "modes.xtsave": PRINTED,
+  "scrollback.decstbm-reset": [{ path: [/^Move up \(reverse index\)|^Scroll up/] }],
   "scrollback.viewport-hold-output": [{ path: [/^Print the line/] }],
   "sgr.bg.256": SECOND_LETTER,
   "sgr.bg.truecolor": SECOND_LETTER,
@@ -8125,6 +8128,14 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
     says: "Bold was saved, then italic was on: “Y” is bold again",
   },
+  "reset.sgr": {
+    sent: /\x1b\[1;3;4;7;31m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
+    says: "\u201CYY\u201D was bold, italic, underlined, reversed and red before",
+  },
+  "sgr.reset": {
+    sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
+    says: "\u201CYY\u201D was bold, italic and reversed before",
+  },
   "reset.decaln": { sent: /\x1b#8/, says: "The picture shows a part of the screen" },
   "scrollback.decstbm": {
     sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
@@ -8268,6 +8279,97 @@ function theProvingCommandCarriesTheMark(model: CardModel, featureId: string, ha
     ...model,
     steps: model.steps.map((step, i) => (i === to ? { ...step, underTest: true, result } : i === from ? before : step)),
   }
+}
+
+/**
+ * A test often sends its own command while it prepares the screen or cleans up, and tests it in between: "Clear screen"
+ * before the letters are printed proves nothing (#45888). Each test here names how its tested command is found.
+ */
+type TestedStep = (steps: readonly CardStepRow[], same: (step: CardStepRow) => boolean, from: number) => number
+
+const isPrint = (step: CardStepRow): boolean => /\bprint\b/i.test(step.words)
+/** Only for a mark that stands above the first text; a library's test that prints first already has the right one. */
+const lastAfterText: TestedStep = (steps, same, from) => {
+  const text = steps.findIndex(isPrint)
+  return text > from ? steps.findLastIndex((step, i) => i > text && same(step)) : -1
+}
+const firstAfterText: TestedStep = (steps, same, from) => {
+  const text = steps.findIndex(isPrint)
+  return text > from ? steps.findIndex((step, i) => i > text && same(step)) : -1
+}
+const firstAfterComparison: TestedStep = (steps, same, from) => {
+  const compared = steps.findIndex((step) => step.words === "Send an unknown mark, to compare")
+  const mark = (step?: CardStepRow) => step?.code?.slice(0, "ESC ]133;A".length)
+  return compared > from
+    ? steps.findIndex((step, i) => i > compared && same(step) && mark(step) === mark(steps[from]))
+    : -1
+}
+const firstAfterStyle: TestedStep = (steps, same) => {
+  const style = steps.findLastIndex((step) => step.words.startsWith("Set style"))
+  return style < 0 ? -1 : steps.findIndex((step, i) => i > style && same(step))
+}
+
+const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
+  "cursor.shape": firstAfterText,
+  "erase.screen.all": lastAfterText,
+  "erase.screen.scrollback": lastAfterText,
+  "extensions.osc-633-vscode": lastAfterText,
+  "extensions.osc133-a": firstAfterComparison,
+  "extensions.osc133-b": firstAfterComparison,
+  "extensions.osc133-c": firstAfterComparison,
+  "extensions.osc133-d": firstAfterComparison,
+  "extensions.osc8": (steps) => steps.findLastIndex((step) => step.words === "Start hyperlink"),
+  // An app's test ends by clearing the bar; the last one with a number is the tested one.
+  "extensions.osc9-progress": (steps) =>
+    steps.some(isPrint) ? steps.findLastIndex((step) => /^ESC \]9;4;1;/.test(step.code ?? "")) : -1,
+  "extensions.semantic-prompts": firstAfterComparison,
+  "modes.altscreen-1047": lastAfterText,
+  "modes.altscreen-47": lastAfterText,
+  "reset.sgr": firstAfterStyle,
+  "scrollback.alt-screen": lastAfterText,
+  // The one before the scroll that shows it; a library's test resets the region once more at the end.
+  "scrollback.decstbm-reset": (steps) =>
+    steps.findIndex(
+      (step, i) =>
+        step.words === "Reset scroll region" &&
+        (steps[i + 1]?.words.startsWith("Scroll up") || steps[i + 2]?.words.startsWith("Move up (reverse index)")),
+    ),
+  "sgr.reset": firstAfterStyle,
+  // Cleared once to prepare, once as the test, and once to clean up.
+  "text.tbc": (steps, same, from) => steps.findIndex((step, i) => i > from && same(step)),
+}
+
+function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
+  const { steps } = model
+  const from = steps.findIndex((step) => step.result && step.underTest)
+  if (from < 0 || !(featureId in TESTED_STEP) || steps[from]!.words.startsWith("Ask")) return model
+  const to = TESTED_STEP[featureId]!(steps, (step) => step.words === steps[from]!.words, from)
+  if (to < 0 || to === from) return model
+  const { result, underTest: _underTest, ...plain } = steps[from]!
+  return {
+    ...model,
+    steps: steps.map((step, i) => (i === to ? { ...step, underTest: true, result } : i === from ? plain : step)),
+  }
+}
+
+/**
+ * A failed edit leaves the letters where they were, and one picture can't show that: "12345" at the place to copy to
+ * looks like a copy. The library stored its rows before and after the command, so the card says they are the same.
+ */
+function unchangedRowsAreSaid(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  state: unknown,
+): CardModel {
+  const { received } = model
+  if (kind !== "lib" || model.verdict?.tone !== "no" || !received || received.value) return model
+  if (!/^(?:editing|erase)\.|^scrollback\.scroll-/.test(featureId) || / stays?$/.test(received.words ?? ""))
+    return model
+  const { before, after } = (state ?? {}) as { before?: unknown; after?: unknown }
+  if (!Array.isArray(before) || !Array.isArray(before[0])) return model
+  if (JSON.stringify(before) !== JSON.stringify(after)) return model
+  return { ...model, received: { ...received, value: "It looked the same before the command" } }
 }
 
 /**
@@ -8565,7 +8667,10 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "sgr.fg.standard": (s) => both(s, "fg", "text color"),
   "sgr.reset": plainAgain,
   "sgr.underline-color-reset": (s) =>
-    s.before.underlineColor && !s.after.underlineColor
+    // xterm.js gives the default a color of its own: the one measured before any color was set.
+    s.before.underlineColor &&
+    (!s.after.underlineColor ||
+      rgb(s.after.underlineColor) === (s.baseline?.underlineColor && rgb(s.baseline.underlineColor)))
       ? `The line under “${s.before.char}” is ${rgb(s.before.underlineColor)}, under “${s.after.char}” the default`
       : undefined,
   "sgr.bg.256": (s) => `“${s.indexedSecond.char}” has background ${rgb(s.indexedSecond.bg)}`,
@@ -8755,6 +8860,8 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => theQuestionCarriesTheCross(m, input.featureId),
     (m) => theAnsweredQuestionIsMarked(m, input.featureId),
     (m) => theProvingCommandCarriesTheMark(m, input.featureId, input.hasPicture === true),
+    (m) => theTestedCommandCarriesTheMark(m, input.featureId),
+    (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
