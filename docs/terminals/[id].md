@@ -18,8 +18,8 @@ import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
-import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
-import { offByDefaultFor } from '../data/off-by-default.ts'
+import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
+import { OFF_BY_DEFAULT_NOTE, offByDefaultOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
@@ -108,28 +108,12 @@ function smallTypeUnder(featureId, subject) {
   const setting = origin
     ? nonDefaultSettingQualifier(subject?.sources?.[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
     : undefined
-  return setting ?? rowSettingQualifier(result) ?? secondProfileNote(result.status, result.supplement)
+  // Red with the setting on is plainly Unsupported: the setting's name there would sound as if it helped (@cto, #45888).
+  const own = statusOfResult(result) === 'unsupported' ? undefined : setting ?? rowSettingQualifier(result)
+  return own ?? filledSupportNote(result.status, result.supplement)
+    ?? secondProfileNote(result.status, result.supplement)
+    ?? (offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
 }
-// #45920 item 5 (@cpo/term's sheet): a red result whose program ships the switch off says which setting its
-// documentation names. Asked of the same run the pill and the small type read, so a card cannot name another version.
-function offByDefaultOf(featureId, subject) {
-  const result = publicResultFor(subject, featureId)
-  if (!result || statusOfResult(result) !== "unsupported") return undefined
-  const origin = result.origin
-  const run = origin ? subject?.sources?.[origin.runId] : undefined
-  return offByDefaultFor({
-    page: p.id,
-    feature: featureId,
-    version: run?.subject?.version,
-    os: run?.subject?.os,
-    // The run the card reads may have switched on a setting for another feature (WezTerm's kitty keyboard): only a
-    // setting that lists this feature, or this result's own supplement, already says it on the card.
-    alreadyShownWithSetting: Boolean(
-      nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId) || result.supplement,
-    ),
-  })
-}
-
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.
 function statusOfResult(result) {
@@ -258,7 +242,9 @@ function featureRows(features) {
       featureId: f.id,
       anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
-      under: split && system !== undefined ? underOf(system, f.id) : smallTypeUnder(f.id, subject),
+      under: split && system !== undefined
+        ? [underOf(system, f.id), smallTypeUnder(f.id, subject)].filter(Boolean).join(' · ')
+        : smallTypeUnder(f.id, subject),
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,
       tone: category.style,
@@ -267,7 +253,7 @@ function featureRows(features) {
       subjectName: bySystem ? leading.label : pageName,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
-      offByDefault: offByDefaultOf(f.id, subject),
+      offByDefault: offByDefaultOf(p.id, f.id, subject, publicResultFor(subject, f.id)),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
       // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
       // row count and the header's test count can be read together. Only the marks that say what the line says count:

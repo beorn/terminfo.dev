@@ -6,6 +6,7 @@ next: false
 
 <script setup>
 import { publicResultFor } from '/data/release-scope'
+import { offByDefaultOf } from '/data/off-by-default.ts'
 import { terminalSummary } from '/data/result-summary'
 import { useData } from 'vitepress'
 import { data } from '/data/probes.data'
@@ -157,12 +158,15 @@ function differenceRows(pair) {
     <tr v-for="f in cat.features" :key="f.id" :id="featureAnchorId(f.id)" :class="multipleSystems ? '' : diffClass(f)">
       <td class="feature-name" :data-tooltip="featureTooltip(f)"><a :href="'/' + f.category + '/' + f.slug">{{ f.name }}</a></td>
       <template v-if="multipleSystems"><td v-for="column in osColumns" :key="column.name"><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
-        :version="column.selected" :cell="publicResultFor(column.selected, f.id)" /></td></template>
+        :version="column.selected" :cell="publicResultFor(column.selected, f.id)"
+        :off-by-default="offByDefaultOf(column.name, f.id, column.selected, publicResultFor(column.selected, f.id))" /></td></template>
       <template v-else>
       <td><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termALabel"
-        :version="data.selectedByBackend[p.termAId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id)" /></td>
+        :version="data.selectedByBackend[p.termAId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id)"
+        :off-by-default="offByDefaultOf(p.termAId, f.id, data.selectedByBackend[p.termAId]?.selected, publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id))" /></td>
       <td><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termBLabel"
-        :version="data.selectedByBackend[p.termBId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id)" /></td>
+        :version="data.selectedByBackend[p.termBId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id)"
+        :off-by-default="offByDefaultOf(p.termBId, f.id, data.selectedByBackend[p.termBId]?.selected, publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id))" /></td>
       </template>
     </tr>
   </tbody>

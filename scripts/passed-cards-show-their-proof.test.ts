@@ -1103,7 +1103,7 @@ describe("the seventh reading's last places (#45888)", () => {
       expect(drawn("modes.application-cursor", "mux", "supported", late).received?.value).toBeUndefined()
     })
 
-    it("a link read from the program's record: names the unknown command that stored nothing", () => {
+    it("a link read from the program's record: names the unknown command sent for comparison", () => {
       const text = (row: number, sent: string) => write(`\x1b[${row};1H\x1b[2K${sent} after Q`)
       const link = text(3, "\x1b]8;id=ex-link-1;https://terminfo.dev/osc8\x07linked\x1b]8;;\x07")
       const unknown = text(1, "\x1b]888;id=ex-link-1;https://terminfo.dev/osc8\x07linked\x1b]888;;\x07")
@@ -1114,7 +1114,7 @@ describe("the seventh reading's last places (#45888)", () => {
           events,
         }).received?.value
       const changed = "It changed to what the command sets."
-      expect(kitty(changed, unknown, link)).toBe("It was stored; the unknown command stored nothing")
+      expect(kitty(changed, unknown, link)).toBe("It was stored; an unknown command, sent for comparison, wasn’t")
       expect(kitty(changed, link) ?? "").not.toContain("unknown command")
       // tmux, the end of a command: here the comparison was an unknown mark.
       const tmux = drawn("extensions.osc133-d", "mux", "supported", {
@@ -1122,7 +1122,7 @@ describe("the seventh reading's last places (#45888)", () => {
         evidence: [changed],
         events: [write("\x1b]133;Z\x07marked Q"), write("\x1b]133;D;0\x07marked Q")],
       })
-      expect(tmux.received?.value).toBe("It was stored; the unknown mark stored nothing")
+      expect(tmux.received?.value).toBe("It was stored; an unknown mark, sent for comparison, wasn’t")
       expect(kitty("It did not change.", unknown, link) ?? "").not.toContain("unknown command")
     })
 

@@ -161,7 +161,7 @@ const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> =
   unclear: "Tested, but the result was unclear.",
   fault: "Tested, but we can't confirm the result yet.",
   "not-allowed": "Not tested: our test isn't set up for this yet.",
-  "no-observable": "Our test can't measure this.",
+  "no-observable": "Our test has no way to see this here yet.",
   unknown: undefined,
 }
 
@@ -222,7 +222,7 @@ export function blankResultSentence(
 ): string | undefined {
   if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
   const withdrawn = version.reopened?.[featureId]
-  if (withdrawn) return `${withdrawn}.`
+  if (withdrawn) return withdrawn.endsWith(".") ? withdrawn : `${withdrawn}.`
   const classId = version.noResult?.[featureId] ?? "not-run"
   const detail = version.noResultDetail?.[featureId]
   if (detail === undefined) return noResultSentence(classId)

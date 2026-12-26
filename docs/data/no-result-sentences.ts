@@ -145,6 +145,11 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "We looked for the folder in the window title, and it wasn't there.",
   },
   {
+    id: "mac-title",
+    pattern: "Hosted Darwin title read",
+    text: "Our test checks this in the window title, and couldn't read the title on the Mac.",
+  },
+  {
     id: "title",
     pattern:
       "icon-name readback|icon-label query|icon label \\(CSI 20 t\\)|title read|title controls|public title carried",
@@ -176,5 +181,92 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "no-progress-seen",
     pattern: "showed no OSC 9;4 progress",
     text: "We saw no progress in the terminal window.",
+  },
+  // #45888 (page review of Dec 26): 121 results said only "the result was unclear", though their run had stored why.
+  {
+    id: "library-newer-report",
+    pattern: "The library can report this since",
+    text: "The library can report this, but our test doesn't read that report yet.",
+  },
+  {
+    id: "library-log",
+    pattern: "logs this as unhandled; our adapter doesn't read",
+    text: "The library logs this as not handled, but our test doesn't read that log yet.",
+  },
+  {
+    id: "library-cursor-shape",
+    pattern: "Cursor style readback is unavailable",
+    text: "The library doesn't tell us which cursor shape is set.",
+  },
+  {
+    id: "held-picture",
+    pattern: "rendered hold unresolved|rendered hold and release remain|buffered output hold and release remain",
+    text: "We couldn't show that the screen waits while this mode is on.",
+  },
+  {
+    id: "ligature-font",
+    pattern: "did not verify a ligature-capable font|glyph bleed is not shaping evidence",
+    text: "We can't tell yet whether the test font joins these characters.",
+  },
+  {
+    id: "picture-did-not-move",
+    pattern: "no-unique-shift \\(the held crop equals the bottom reference",
+    text: "After the command the picture showed the same lines as before, and we don't know yet why.",
+  },
+  {
+    id: "scrolled-picture",
+    pattern: "no-unique-shift|wheel-down control did not return",
+    text: "We scrolled back, but the pictures don't show clearly which lines came into view.",
+  },
+  {
+    id: "key-answer",
+    pattern: "^Expected: (OS XTEST|Wheel-up emits)",
+    text: "We used the keyboard or the mouse, but what came back doesn't decide it.",
+  },
+  {
+    id: "environment-not-ours",
+    pattern: "child environment lacks this run's",
+    text: "We can't be sure the environment variables we read belong to our test's own window.",
+  },
+  {
+    id: "environment",
+    pattern: "child environment",
+    text: "Our test couldn't read the program's environment variables here.",
+  },
+  {
+    id: "editor-api",
+    pattern: "^Native editor",
+    text: "The editor doesn't tell our test enough to decide this.",
+  },
+  {
+    id: "mux-icon",
+    pattern: "A multiplexer has no icon name",
+    text: "A multiplexer has no icon name of its own.",
+  },
+  {
+    id: "wheel-not-tried",
+    pattern: "returned 0 after set and 0 after reset\\. The wheel-to-cursor-key translation remains unmeasured",
+    text: "It says it doesn't know this mode, and we haven't tried the mouse wheel with it yet.",
+  },
+  {
+    id: "language-setting",
+    pattern: "does not name its locale",
+    text: "The run didn't record its language setting, so we can't say which width is right.",
+  },
+  {
+    id: "underline-reply",
+    pattern: "without the requested underline style",
+    text: "The answer leaves out the underline style, and we have no picture that decides it.",
+  },
+  {
+    id: "two-windows",
+    pattern: "requires one owned visible window",
+    text: "A second window was open, so we couldn't tell which one to read.",
+  },
+  {
+    id: "unexpected-picture",
+    pattern:
+      "no thicker stroke or brighter ink|no reduced intensity measured|is not the swap of the plain sample|, not dashes;",
+    text: "The picture doesn't show the change we expected, and we don't know yet why.",
   },
 ]

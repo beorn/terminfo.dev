@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+  filledSupportNote,
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
   rowSettingQualifier,
@@ -141,8 +142,26 @@ describe("second profile wording", () => {
     expect(secondProfileNote("unsupported", filled)).toBeUndefined()
   })
 
-  it("says nothing for a Supported result, a noted one, a profile with no stated default, or no result", () => {
-    expect(testedWithSentence("supported", filled)).toBeUndefined()
+  // @failure Kitty's clipboard read stood as plain Supported although our run had allowed it; as delivered Kitty asks
+  // the person first (page review of Dec 26, #45888).
+  it("says on a Supported result what the program does as delivered, on the row and on the card", () => {
+    const kitty = {
+      ...filled,
+      qualifier: "with clipboard read allowed",
+      declaredDefault: "by default: asks first (kitty clipboard_control default, 0.49.2)",
+    }
+    expect(filledSupportNote("supported", kitty)).toBe("reading asks first by default")
+    expect(testedWithSentence("supported", kitty)).toBe(
+      "Tested with clipboard read allowed. Reading asks first by default.",
+    )
+    expect(filledSupportNote("supported", filled)).toBe("off by default")
+    // Red even with the setting on, noted beside a default result, or no stated default: no such words.
+    expect(filledSupportNote("unsupported", kitty)).toBeUndefined()
+    expect(filledSupportNote("supported", { ...kitty, filled: false })).toBeUndefined()
+    expect(filledSupportNote("supported", { ...kitty, declaredDefault: undefined })).toBeUndefined()
+  })
+
+  it("says nothing for a noted result, a profile with no stated default, or no result", () => {
     // A noted result was measured in the default launch, also where its profile states a default (Screen's colour).
     const notedWithDefault = {
       ...noted,
@@ -162,5 +181,6 @@ describe("second profile wording", () => {
       /<p v-if="profileNote" class="rc-profile">\{\{ profileNote \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
     )
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
+    expect(card).toContain("filledSupportNote(effectiveStatus.value, currentResult.value?.supplement)")
   })
 })
