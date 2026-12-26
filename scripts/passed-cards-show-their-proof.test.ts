@@ -531,9 +531,10 @@ describe("a passed card says what its picture can't show", () => {
   it("answers in the words of its own expectation (#45888)", () => {
     // Expected says "The library knows … (mode …)"; "Mode 1000 is on" read as an answer to another question. Real reads of
     // Ghostty's and vterm.js's libraries.
-    const said = (featureId: string, parserState: Record<string, unknown>) =>
-      card({ featureId, subjectKind: "lib", assertionType: "query_reply", parserState }).received
-    const mouse = said("modes.mouse-tracking", { reply: "\x1b[?1000;1$y\x1b[?62;22c", mode: true })
+    const said = (featureId: string, parserState: Record<string, unknown>, writes: string[] = []) =>
+      card({ featureId, subjectKind: "lib", assertionType: "query_reply", parserState, exchange: { writes } }).received
+    const reply = "\x1b[?1000;1$y\x1b[?62;22c"
+    const mouse = said("modes.mouse-tracking", { reply, mode: true }, ["\x1b[?1000h", "\x1b[?1000$p", "\x1b[?1000l"])
     expect([mouse?.words, mouse?.value]).toContain("It knows mode 1000: on after setting it")
     const wheel = said("modes.alt-scroll-1007", {
       setReply: "\x1b[?1007;1$y",
@@ -1140,6 +1141,15 @@ describe("the seventh reading's last places (#45888)", () => {
     it("a mode the test never set isn't called on after setting it", () => {
       const libvterm = lib("device.decrpm", ["\x1b[?7$p"], "\x1b[?7;1$y\x1b[?1;2c", "query_reply")
       expect(libvterm.received?.value).toBe("It answered ESC [ ?7;1 $ y: mode 7 is on")
+      // An older run of vterm.js: the answer is stored, the commands aren't.
+      const older = card({
+        featureId: "device.decrpm",
+        subjectKind: "lib",
+        assertionType: "query_reply",
+        declaredSequence: "CSI ? 7 $ p",
+        parserState: "\x1b[?7;1$y\x1b[?1;2c",
+      })
+      expect(older.received?.value).toBe("It answered ESC [ ?7;1 $ y: mode 7 is on")
       const kitty = lib("extensions.osc5522-clipboard", ["\x1b[?5522$p"], "\x1b[?5522;2$y\x1b[?62;52;c", "query_reply")
       expect(kitty.received?.value).toBe("It answered ESC [ ?5522;2 $ y: it knows mode 5522, off right now")
       const state = { reply: "\x1b[?1004;1$y\x1b[?1;2c", mode: true }

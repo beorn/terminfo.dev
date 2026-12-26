@@ -8339,8 +8339,10 @@ function anUnsetModeOnlyAnswered(
   exchange: ExchangeInput | undefined,
 ): CardModel {
   const mode = /^It knows mode (\d+): (?:on|off) after setting it$/.exec(model.received?.value ?? "")?.[1]
-  if (kind !== "lib" || mode === undefined || !model.received || !exchange?.writes) return model
-  if (new RegExp(`\x1b\\[\\?(?:\\d+;)*${mode}(?:;\\d+)*h`).test(exchange.writes.join(""))) return model
+  if (kind !== "lib" || mode === undefined || !model.received) return model
+  // Older runs stored no commands: then the card's own steps say whether the mode was set.
+  const sent = [...(exchange?.writes ?? []).map(formatControlBytes), ...model.steps.map((step) => step.code)].join("\n")
+  if (new RegExp(`ESC \\[ \\?(?:\\d+;)*${mode}(?:;\\d+)* ?h`).test(sent)) return model
   const stored = typeof state === "string" ? state : JSON.stringify(state ?? "").replaceAll("\\u001b", "\x1b")
   const answer = new RegExp(`\x1b\\[\\?${mode};([1-4])\\$y`).exec(stored)
   if (!answer) return model
