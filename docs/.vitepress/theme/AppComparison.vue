@@ -53,6 +53,19 @@ const sides = computed(() =>
   }),
 )
 
+/**
+ * #45920 (@cpo/term 09:11Z, P3): where both numbers are the same, the two sentences said one thing twice ("a yes or no
+ * for 193 … we compared 193"). One sentence then; where they differ the second number is news and stays.
+ */
+const countSentence = computed(() => {
+  const decided = Number(current.value.bothDecided)
+  const compared = Number(current.value.jointConclusive)
+  const differ = Number(current.value.differ)
+  return decided === compared
+    ? `Both apps gave a yes or no for ${decided} features under matching conditions; ${differ} differ.`
+    : `Both apps gave a yes or no for ${decided} features. We compared ${compared} under matching conditions. The results differ for ${differ}.`
+})
+
 function featureLink(row: Row) {
   return `/${row.category}/${row.slug}`
 }
@@ -98,10 +111,7 @@ function featureLinks(rows: Row[]) {
       </ul>
     </div>
     <p v-else-if="!Number(current.jointConclusive)">The available measurements yielded zero comparable results.</p>
-    <p class="comparison-count" data-comparison-count>
-      Both apps gave a yes or no for {{ current.bothDecided }} features. We compared {{ current.jointConclusive }} under
-      matching conditions. The results differ for {{ current.differ }}.
-    </p>
+    <p class="comparison-count" data-comparison-count>{{ countSentence }}</p>
 
     <section v-if="differences.length" aria-labelledby="difference-heading" class="comparison-differences">
       <h2 id="difference-heading">Where do {{ current.appLabelA }} and {{ current.appLabelB }} differ?</h2>
@@ -271,6 +281,15 @@ function featureLinks(rows: Row[]) {
 
   .comparison-feature {
     grid-column: 1 / -1;
+  }
+
+  /* #45920 (@cpo/term 09:11Z, P3): half a phone's width cannot hold a system's name and its pill side by side, so one
+     side's answer wrapped under its name and the other's stood beside it — the same pair drawn two ways. Both answers
+     now stand under their own name. */
+  .comparison-result {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px 0;
   }
 }
 </style>

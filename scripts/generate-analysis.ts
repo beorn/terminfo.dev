@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { parseJsonStrict } from "@terminfo/run-parser"
 import { isEnvironmentGroup, type FeatureResultStatus } from "@terminfo/probe-defs"
-import { aggregateCurrentResults, testedOfGraded, type CurrentAggregate } from "../docs/data/release-scope.ts"
+import { aggregateCurrentResults, type CurrentAggregate } from "../docs/data/release-scope.ts"
 import {
   collectGarbage,
   compatibilitySubjects,
@@ -33,7 +33,6 @@ import {
   standInGrade,
   type JoinedApp,
 } from "../docs/data/app-cells.ts"
-import { supportCounts } from "../docs/data/result-categories.ts"
 import { originalRunFor } from "../docs/data/selected-results.ts"
 import { loadCategories, type CategoryMeta } from "../docs/data/categories.ts"
 import {
@@ -429,12 +428,6 @@ function partlySupported(score: { total: number; yes: number }): boolean {
 /** Words for a target with no graded catalogue position: "0 of 0 tested" would read as a measurement. */
 const NO_GRADED_POSITIONS = "has no graded catalog features recorded"
 
-function terminalReadout(stats: TerminalStats): string {
-  if (stats.total === 0) return `${stats.name} ${NO_GRADED_POSITIONS}`
-  const { graded } = testedOfGraded(stats.aggregate.counts, stats.catalogIds)
-  return `${stats.name}: <strong>${supportCounts(stats.yes, stats.no, graded, true)}</strong>`
-}
-
 function rankTerminals(stats: Map<string, TerminalStats>): Map<string, number> {
   // #37341 D2: rank by the Supported count (a stable sort keeps catalog order on ties), never by a share.
   const sorted = [...stats.entries()].sort((a, b) => b[1].yes - a[1].yes)
@@ -462,25 +455,9 @@ function generateTerminalAnalysis(
 ): AnalysisEntry {
   const parts: string[] = []
 
-  // Baseline compliance
-  const failedBaselines = Object.entries(stats.baselineCompliance)
-    .filter(([, bl]) => partlySupported(bl))
-    .map(([name]) => baselines[name]?.label ?? name)
-  const passedBaselines = Object.entries(stats.baselineCompliance)
-    .filter(([, bl]) => bl.complete && fullySupported(bl))
-    .map(([name]) => baselines[name]?.label ?? name)
-
-  // Score summary + baseline in one sentence
-  const readout = terminalReadout(stats)
-  if (failedBaselines.length === 0 && passedBaselines.length > 0) {
-    parts.push(`${readout}, with complete support for the measured baselines (${passedBaselines.join(", ")})`)
-  } else if (failedBaselines.length > 0) {
-    parts.push(
-      `${readout}, with less than full recorded support in the ${failedBaselines.join(", ")} baseline${failedBaselines.length > 1 ? "s" : ""}`,
-    )
-  } else {
-    parts.push(readout)
-  }
+  // #45920 (@cpo/term 25 Dec): the bar above this text states the counts, so the Analysis no longer opens with a
+  // second copy of them — nor with the baseline clause that hung off that sentence. What follows is what the counts
+  // do not say: the rank, and which features are uniquely here or missing.
 
   // Ranking
   if (comparable) {
@@ -837,21 +814,16 @@ function validateHtml(html: string, key: string): void {
   assert(openP === closeP, `${key}: Unclosed <p> tags (${openP} open, ${closeP} close)`)
 }
 
-/** Check each printed number independently against the selected results, even when their sum is right. */
+/**
+ * #45920 (@cpo/term 25 Dec): the bar above the Analysis states the counts, so the prose under it must not print a
+ * second count line — a second copy is how one page came to say 258 under a header that adds up to 260.
+ */
 function validateNumbersInAnalysis(key: string, analysis: string, stats: TerminalStats): void {
   if (stats.total === 0) {
     assert(analysis.includes(NO_GRADED_POSITIONS), `${key}: no graded positions, but the analysis does not say so`)
     return
   }
-  const readout = analysis.match(
-    /<strong>(\d+) of (\d+) supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result<\/strong>/,
-  )
-  assert(readout, key + ": terminal analysis lacks its three counts")
-  const [yes, total, no, missing] = readout.slice(1).map(Number)
-  assert(yes === stats.aggregate.counts.supported, key + ": Supported count in text differs from the results")
-  assert(no === stats.aggregate.counts.unsupported, key + ": Unsupported count in text differs from the results")
-  assert(total === stats.total, key + ": Graded count in text differs from the catalogue")
-  assert(missing === stats.total - stats.yes - stats.no, key + ": Unclear count in text differs from the results")
+  assert(!/\bsupported \u00B7 \d+ /.test(analysis), `${key}: terminal analysis prints its own count line`)
 }
 
 // --- Index page analyses ---

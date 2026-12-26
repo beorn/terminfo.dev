@@ -52,7 +52,7 @@ A composed `featureResults[featureId]` also carries `strength` and `conflictingP
 
 A context may carry `reopened`: a map from feature ID to one sentence saying why that feature's earlier result was withdrawn. The feature is absent from `featureResults` until it is measured again.
 
-`score.supported` counts Supported results. The base for the v3 support share is `score.all`, all graded features in that context. App-only exclusions do not count. The tested count includes Supported, Unsupported and Untestable. On the site only an explicit Unsupported result counts as not supported. Untestable and missing answers appear together as “without a clear result”.
+`score.supported` counts Supported results. The base for the v3 support share is `score.all`, all graded features in that context. App-only exclusions do not count. The tested count includes Supported, Unsupported and Untestable. On the site only an explicit Unsupported result counts as not supported. Untestable results and features without an answer are counted apart: the site lists the first as “Untestable” and the second as “No result yet”, which keeps its place in `score.all`.
 
 A context's `complete` is true when every graded feature has a decided result. Completion does not imply full support.
 

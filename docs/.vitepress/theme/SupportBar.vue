@@ -27,6 +27,7 @@ import {
 } from "./bar-layout.ts"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
 import { systemName } from "./row-facts.ts"
+import { barNames, barSubject } from "./bar-names.ts"
 import ResultList, { type ResultItem } from "./ResultList.vue"
 
 const props = defineProps<{
@@ -48,11 +49,13 @@ const props = defineProps<{
   termSlug?: string
 }>()
 
+/** The card names the terminal itself (#45920, @cpo/term point 9): a configuration the run was given stays out of the
+ * name, said once under the name instead, and a platform in brackets stays on the card — it tells two columns apart. */
+const names = computed(() => barNames(props.label))
+const cardName = computed(() => names.value.card)
+
 /** The terminal and the system it was measured on; the label carries the platform only where no run names one. */
-const subject = computed(() => {
-  const system = systemName(props.version)
-  return system ? `${props.label.replace(/ \([^()]*\)$/u, "")} · ${system}` : props.label
-})
+const subject = computed(() => barSubject(names.value, systemName(props.version)))
 
 // App only features are outside the row's count (#38772): a tab lists them, the bar never sizes them.
 const barCategories = RESULT_CATEGORIES.filter((category) => !category.outsideBar)
@@ -547,7 +550,7 @@ onBeforeUnmount(close)
                   :feature-id="item.id"
                   :feature-name="item.name"
                   :probe-guidance="data.featureDescriptions[item.id]?.probe"
-                  :subject-name="label"
+                  :subject-name="cardName"
                   :version="version"
                   :cell="publicResultFor(version, item.id)"
                   :title-href="item.href"
@@ -582,7 +585,7 @@ onBeforeUnmount(close)
             :feature-id="activeItem.id"
             :feature-name="activeItem.name"
             :probe-guidance="data.featureDescriptions[activeItem.id]?.probe"
-            :subject-name="label"
+            :subject-name="cardName"
             :version="version"
             :cell="activeCell"
             :title-href="activeItem.href"

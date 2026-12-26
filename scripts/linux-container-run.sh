@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Declared probe-batch budget (seconds). Curl /probe and host `docker start --attach`
-# share this value for every linux group. @dev/3 ruling 51326e54 (2026-10-11):
+# both follow this value for every linux group (the attach adds a fixed margin, below). @dev/3 ruling 51326e54 (2026-10-11):
 # 120s curl was the artefact (ghostty 140.6s, xterm 157.9s completed under 600);
-# 180s attach SIGTERM'd wezterm at 177s before classify. Do not split these.
+# 180s attach SIGTERM'd wezterm at 177s before classify. Do not set them apart by hand.
 # A full WezTerm batch was still progressing when the shared 600s limit sent SIGTERM
 # on 2026-11-04 (OOMKilled=false) and when the 1200s limit sent SIGTERM at 1196.9s
 # (exit 143) on 2026-11-09 (#32889). Keep both consumers on the same shared batch budget.
@@ -20,6 +20,28 @@ set -euo pipefail
 #     The 2026-11-17T01:06Z run was still writing frames at 1797 s, so the 1800 s wall fired on a working
 #     batch, not a hang. New trigger for the next raise: a completed batch above 1900 s of captures.
 PROBE_BATCH_TIMEOUT_SECONDS=2400
+# The host's clock starts before the container's, so with one number for both a slow batch always died outside, with an
+# empty v3-capture.json and no named error (xterm, 2026-12-23, #47994). Derived, never set on its own.
+CONTAINER_ATTACH_TIMEOUT_SECONDS=$((PROBE_BATCH_TIMEOUT_SECONDS + 600))
+
+# curl ends with 28 when --max-time runs out.
+probe_batch_failure() {
+  if [[ "$1" == 28 ]]; then
+    echo "Probe batch ran out of time: no complete answer within $PROBE_BATCH_TIMEOUT_SECONDS s"
+  else
+    echo "Probe batch HTTP request failed: $1"
+  fi
+}
+
+# timeout ends with 124 when its limit runs out.
+container_failure() {
+  local attach_status=$1 exit_code=$2
+  if [[ "$attach_status" == 124 ]]; then
+    echo "Container ran out of time: still running after $CONTAINER_ATTACH_TIMEOUT_SECONDS s, stopped by the host (exit $exit_code)"
+  else
+    echo "Container failed (exit $exit_code)"
+  fi
+}
 
 # 35020: the /probe stream opens with the daemon's keepalive -- leading JSON whitespace (space, tab, LF, CR)
 # written so a stock socket timer never sees a silent socket (34753). Those bytes are transport, not payload:
@@ -284,7 +306,7 @@ stop_owned_processes() {
   return 0
 }
 
-# Host attach is `timeout "$PROBE_BATCH_TIMEOUT_SECONDS" docker start --attach`. 143 is SIGTERM of that budget. A completed
+# Host attach is `timeout "$CONTAINER_ATTACH_TIMEOUT_SECONDS" docker start --attach`. 143 is SIGTERM of that budget. A completed
 # batch already wrote observed.json + container-receipt.json + v3-capture.json; refusing those is
 # how #28552 discarded a 7.5 s kitty run. Other non-zero exits still fail.
 completed_batch_survives_attach_timeout() {
@@ -1731,7 +1753,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     --write-out '%{time_total}\n' \
     -H "Authorization: Bearer $token" "http://127.0.0.1:$port/probe" > /out/batch-elapsed-seconds.txt || batch_status=$?
   date -u +%FT%TZ > /out/batch-wall-end.txt
-  [[ "$batch_status" == 0 ]] || { echo "Probe batch HTTP request failed: $batch_status" >&2; exit "$batch_status"; }
+  [[ "$batch_status" == 0 ]] || { probe_batch_failure "$batch_status" >&2; exit "$batch_status"; }
   strip_capture_keepalive_prefix /out/v3-capture.json
   if [[ "$selected_ids" != null ]]; then
     jq -e --argjson ids "$selected_ids" '
@@ -2225,7 +2247,9 @@ container_cleanup() {
   exit "$status"
 }
 trap container_cleanup EXIT
-if ! timeout "$PROBE_BATCH_TIMEOUT_SECONDS" docker start --attach "$container_id" > "$prep/container-stdout.log" 2>"$prep/container-stderr.log"; then
+attach_status=0
+timeout "$CONTAINER_ATTACH_TIMEOUT_SECONDS" docker start --attach "$container_id" > "$prep/container-stdout.log" 2>"$prep/container-stderr.log" || attach_status=$?
+if [[ "$attach_status" != 0 ]]; then
   if [[ "$(docker inspect "$container_id" --format '{{.State.Running}}')" == true ]]; then
     if ! docker stop --time 5 "$container_id" > "$prep/stop.txt" 2>&1; then
       echo "Could not stop owned container $container_id; see $prep/stop.txt" >&2
@@ -2251,7 +2275,7 @@ if [[ "$exit_code" != 0 || ! -f "$raw/observed.json" ]]; then
   if completed_batch_survives_attach_timeout "$exit_code" "$raw"; then
     echo "Container attach budget ended (exit 143) after a completed batch; judging from retained receipts at $run_dir" >&2
   else
-    echo "Container failed (exit $exit_code); raw artifacts preserved at $run_dir" >&2
+    echo "$(container_failure "$attach_status" "$exit_code"); raw artifacts preserved at $run_dir" >&2
     cat "$prep/container-stderr.log" >&2
     exit 2
   fi

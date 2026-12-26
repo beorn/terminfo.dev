@@ -1,0 +1,296 @@
+/**
+ * @failure A red result whose program ships the switch off says nothing, says it for another version or system, says it
+ *   twice over a run that already shows the setting on, promises that switching the setting on works, or names a setting
+ *   whose row no longer matches anything the site has (#45920 item 5, @cpo/term's build sheet; @cto 2026-12-25).
+ * @level l1
+ * @consumer ResultEvidenceCell's card on a terminal page, from docs/data/off-by-default.json
+ * @testonly none
+ */
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { OFF_BY_DEFAULT, offByDefaultFor } from "../docs/data/off-by-default.ts"
+
+const root = join(import.meta.dirname, "..")
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+const probes = (
+  JSON.parse(read("content/probes.json")) as {
+    data: {
+      features: readonly { id: string }[]
+      backends: readonly { name: string }[]
+      meta: Readonly<Record<string, { label?: string }>>
+      selectedByBackend: Readonly<
+        Record<
+          string,
+          {
+            selected: {
+              sources?: Readonly<
+                Record<
+                  string,
+                  {
+                    nonDefaultSetting?: { features?: readonly string[] }
+                    subject?: { version?: string; os?: string }
+                  }
+                >
+              >
+              featureResults?: Readonly<
+                Record<string, { supplement?: unknown; origin?: { runId: string; resultId?: string } }>
+              >
+            }
+          }
+        >
+      >
+    }
+  }
+).data
+const labels = JSON.parse(read("content/terminals.json")) as Readonly<Record<string, { label?: string }>>
+const platforms = new Set(Object.keys(JSON.parse(read("content/platforms.json")) as Record<string, unknown>))
+
+describe("a red result names the setting its program ships off (#45920 item 5)", () => {
+  it("answers at the measured version and system, and nowhere else", () => {
+    expect(
+      offByDefaultFor({
+        page: "app-wezterm",
+        feature: "editing.decrqcra",
+        version: "0-unstable-2026-12-10",
+        os: "linux",
+      }),
+    ).toEqual({
+      program: "WezTerm",
+      setting: "enable_checksum_rectangular_area = true",
+      url: expect.stringContaining("wezterm"),
+      readOn: "2026-12-23",
+    })
+    expect(
+      offByDefaultFor({
+        page: "app-wezterm",
+        feature: "editing.decrqcra",
+        version: "20240203-110809-5046fc22",
+        os: "macos",
+      }),
+      "the Mac build is older and answers Supported, so it owes no sentence",
+    ).toBeUndefined()
+    expect(
+      offByDefaultFor({
+        page: "app-wezterm",
+        feature: "editing.decrqcra",
+        version: "0-unstable-2026-12-10",
+        os: "windows",
+      }),
+      "another system at the same version is not the measured one",
+    ).toBeUndefined()
+    expect(
+      offByDefaultFor({
+        page: "app-wezterm",
+        feature: "editing.decrqcra",
+        version: "dev snapshot 2026-12-10",
+        os: "linux",
+      }),
+      "the page prints the run's own name for the same build, and it must be read as that build",
+    ).toMatchObject({ program: "WezTerm" })
+  })
+
+  it("keeps quiet where a special run already shows the result with the setting on", () => {
+    const ask = { page: "tmux", feature: "extensions.osc52-write", version: "3.8a", os: "linux" } as const
+    expect(offByDefaultFor(ask)).toMatchObject({ program: "tmux" })
+    expect(offByDefaultFor({ ...ask, alreadyShownWithSetting: true })).toBeUndefined()
+  })
+
+  it("leaves the system out where a run with the setting on already shows the result", () => {
+    for (const [page, feature, os] of [
+      ["app-alacritty", "extensions.osc52-clipboard", "linux"],
+      ["app-alacritty", "extensions.osc52-read", "linux"],
+      ["xterm", "extensions.osc52-write", "linux"],
+    ] as const) {
+      expect(
+        OFF_BY_DEFAULT.some(
+          (one) => one.page === page && one.feature === feature && one.versions.some((v) => v.os === os),
+        ),
+        `${page} ${feature} on ${os}: the run that switched it on speaks, so the row is not the list's there`,
+      ).toBe(false)
+    }
+  })
+
+  // #45920 E10 (@cpo/term, 2026-12-25): Alacritty's read card on the Mac is red and the documentation names the setting;
+  // the Linux card's own run switched the setting on and says so, so that card owes no second sentence.
+  it("names Alacritty's osc52 setting on the Mac card, not on the Linux one whose own run switched it on", () => {
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "macos" }),
+    ).toEqual({
+      program: "Alacritty",
+      setting: 'terminal.osc52 = "CopyPaste"',
+      url: "https://alacritty.org/config-alacritty.html",
+      readOn: "2026-12-25",
+    })
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-clipboard", version: "0.17.0", os: "macos" }),
+      "the group card is red for the same read, and D10 lets it read its member's entry",
+    ).toMatchObject({ program: "Alacritty" })
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "linux" }),
+      "the Linux card's run switched it on, so the card says nothing there",
+    ).toBeUndefined()
+    expect(
+      offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-write", version: "0.17.0", os: "macos" }),
+      "the write card's own result is Supported, so it never asks",
+    ).toBeUndefined()
+  })
+
+  // #45920 A3 (@cpo/term): the iTerm2 OSC 52 write card names the setting only with a source. The quote is iTerm2's
+  // own General preferences page, read on 2026-12-25 for the measured version, and the setting's own name is the one
+  // that page prints; our run stays the evidence that the default does not let a program write.
+  it("names iTerm2's clipboard setting on a red OSC 52 write, from its documentation", () => {
+    expect(
+      offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-write", version: "3.7.10", os: "macos" }),
+    ).toEqual({
+      program: "iTerm2",
+      setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
+      url: "https://iterm2.com/documentation-preferences-general.html",
+      readOn: "2026-12-25",
+    })
+    const entry = OFF_BY_DEFAULT.find((one) => one.page === "iterm2" && one.feature === "extensions.osc52-write")!
+    expect(entry.quote).toContain("clipboard access will be granted via escape code")
+    expect(entry.quote).toContain("set the contents of the system pasteboard")
+  })
+
+  // D10 (@cpo/term, repairs-1225-2 part D, 25 Dec): the group card on iTerm2's page asks the same question the write card
+  // does — does the program let a running app reach the clipboard at all — so it names the same setting. A group that has
+  // an entry of its own (tmux's) keeps its own words.
+  it("names the same setting on iTerm2's OSC 52 group card, and keeps tmux's own", () => {
+    expect(
+      offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-clipboard", version: "3.7.10", os: "macos" }),
+    ).toEqual({
+      program: "iTerm2",
+      setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
+      url: "https://iterm2.com/documentation-preferences-general.html",
+      readOn: "2026-12-25",
+    })
+    expect(
+      offByDefaultFor({ page: "tmux", feature: "extensions.osc52-clipboard", version: "3.8a", os: "linux" }),
+    ).toMatchObject({
+      program: "tmux",
+      setting: "set -s set-clipboard on, and set -s get-clipboard request for reading",
+    })
+  })
+
+  it("says nothing for a feature its program's documentation does not name", () => {
+    expect(
+      offByDefaultFor({ page: "kitty", feature: "editing.decrqcra", version: "0.51.1", os: "linux" }),
+    ).toBeUndefined()
+    expect(
+      offByDefaultFor({ page: "app-wezterm", feature: "editing.decrqcra", version: undefined, os: "linux" }),
+    ).toBeUndefined()
+  })
+
+  it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
+    expect(OFF_BY_DEFAULT.length).toBe(24)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(8)
+    for (const entry of OFF_BY_DEFAULT) {
+      expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
+      expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
+      expect(entry.versions.length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
+      expect(entry.readOn, `${entry.page} ${entry.feature}: a claim with no age cannot be weighed`).toMatch(
+        /^\d{4}-\d{2}-\d{2}$/u,
+      )
+      for (const one of entry.versions) {
+        expect(
+          platforms.has(one.os),
+          `${entry.page} ${entry.feature}: ${JSON.stringify(one.os)} is not a system the site has`,
+        ).toBe(true)
+        expect(
+          one.version,
+          `${entry.page} ${entry.feature}: ${JSON.stringify(one.version)} is not one version`,
+        ).not.toMatch(/[(),]/u)
+      }
+    }
+  })
+
+  it("answers for every version and system it names", () => {
+    for (const entry of OFF_BY_DEFAULT) {
+      for (const one of entry.versions) {
+        expect(
+          offByDefaultFor({ page: entry.page, feature: entry.feature, version: one.version, os: one.os }),
+          `${entry.page} ${entry.feature}: its own ${one.version} (${one.os}) answers nothing`,
+        ).toMatchObject({ program: entry.program, readOn: entry.readOn })
+      }
+    }
+  })
+
+  it("names a page, a program and a feature the site still has", () => {
+    const backends = new Set(probes.backends.map((one) => one.name))
+    const features = new Set(probes.features.map((one) => one.id))
+    for (const entry of OFF_BY_DEFAULT) {
+      const siteName = labels[entry.page]?.label ?? probes.meta[entry.page]?.label ?? entry.page
+      expect(backends.has(entry.page), `${entry.page}: the site has no such page`).toBe(true)
+      expect(
+        siteName.startsWith(entry.program) || entry.program.startsWith(siteName),
+        `${entry.page}: the site calls it ${JSON.stringify(siteName)}, the list ${JSON.stringify(entry.program)}`,
+      ).toBe(true)
+      expect(features.has(entry.feature), `${entry.feature}: the site has no such feature`).toBe(true)
+    }
+  })
+
+  it("lists no row whose own result already shows the setting on", () => {
+    for (const entry of OFF_BY_DEFAULT) {
+      for (const [page, backend] of Object.entries(probes.selectedByBackend)) {
+        if (page !== entry.page && !page.startsWith(entry.page + "@")) continue
+        const result = backend.selected.featureResults?.[entry.feature]
+        if (result === undefined) continue
+        const run = result.origin === undefined ? undefined : backend.selected.sources?.[result.origin.runId]
+        // #45920 E10 (@cpo/term, 2026-12-25): the row is weighed against the card it stands on — the same system and
+        // build — not against another system's run. Alacritty's Linux run switched OSC 52 reading on; the Mac card,
+        // whose own run did not, still owes the setting's name.
+        const onThisCard = entry.versions.some(
+          (one) =>
+            one.os !== null &&
+            one.os.toLowerCase() === (run?.subject?.os ?? "").toLowerCase() &&
+            (one.version === run?.subject?.version ||
+              (/(\d{4}-\d{2}-\d{2})/u.exec(one.version)?.[1] ?? "-") ===
+                (/(\d{4}-\d{2}-\d{2})/u.exec(run?.subject?.version ?? "")?.[1] ?? "+")),
+        )
+        if (!onThisCard) continue
+        const named = run?.nonDefaultSetting?.features?.includes(result.origin?.resultId ?? entry.feature) === true
+        expect(
+          Boolean(result.supplement) || named,
+          `${page} ${entry.feature}: this card's own run already shows it with the setting on, so the row belongs out of the list`,
+        ).toBe(false)
+      }
+    }
+  })
+
+  it("leaves Screen out until its quote is read on the measured version's own page", () => {
+    expect(OFF_BY_DEFAULT.some((one) => one.page === "gnu-screen")).toBe(false)
+  })
+})
+
+describe("the card draws the sentence (#45920 item 5)", () => {
+  const card = read("docs/.vitepress/theme/ResultEvidenceCell.vue")
+  const page = read("docs/terminals/[id].md")
+
+  it("says the three parts in Design's words, with the documentation as the link", () => {
+    expect(card).toContain("Off by default. {{ offByDefault.program }}")
+    expect(card).toContain("documentation names the setting:")
+    expect(card).toContain(':href="offByDefault.url"')
+    expect(card).toContain("{{ offByDefault.setting }}")
+  })
+
+  it("carries the day the quote was read, on the link that opens it", () => {
+    expect(card).toContain("Documentation read on ${offByDefault.readOn}")
+  })
+
+  it("hands the sentence to the card the popover draws, not only the pill's", () => {
+    expect(card, "the popover redraws the card with its own prop list, so the line must be forwarded there").toContain(
+      ':off-by-default="offByDefault"',
+    )
+  })
+
+  it("asks the one helper for a red result's own run", () => {
+    expect(page).toContain("offByDefaultFor({")
+    expect(page).toContain("page: p.id")
+    expect(
+      page,
+      "the guard asks the same helper the small type uses, so a run that switched on another feature's setting does not silence this one",
+    ).toContain("nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId)")
+    expect(page).toContain('statusOfResult(result) !== "unsupported"')
+  })
+})

@@ -8,14 +8,24 @@ next: false
 import { useData } from 'vitepress'
 import { computed, ref } from 'vue'
 import { data } from '../data/probes.data'
-import { aggregateCurrentResults, hasCurrentSource, staleCaption, publicResultFor, rollupInputs } from '../data/release-scope.ts'
-import { MIN_SUMMARY_RESULTS, terminalSummary, unclearResults } from '../data/result-summary'
+import { aggregateCurrentResults, publicResultFor, rollupInputs } from '../data/release-scope.ts'
+import { terminalSummary } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
-import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
-import { categoryIds, categoryOf } from '../data/result-categories.ts'
+import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayShortMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
+import { bucketWord, categoryIds, categoryOf } from '../data/result-categories.ts'
+import { NO_RESULT_STOPGAP } from '../data/stopgaps.ts'
 import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
+import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
+import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
+import { nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
+import { offByDefaultFor } from '../data/off-by-default.ts'
+import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
+import SystemResults from '../.vitepress/theme/SystemResults.vue'
+import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
+import { measuredSourceRuns } from '../data/measured-sources.ts'
+import { appOfLibrary, linkAppWords } from '../.vitepress/theme/app-links.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
 const p = params.value
@@ -29,10 +39,134 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
     bar: data.releaseBars[name],
     summary: terminalSummary(data.releaseBars[name], data.releaseCatalogIds),
     sources: Object.values(selected.sources),
-    measured: measurementLine(Object.values(selected.sources), selected.subject?.os ?? null),
+    // #45920 B1 (@cpo/term 2026-12-25): the header names the runs that supply a shown result, never one whose cells
+    // were superseded; iTerm2 said "3.7.9, 3.7.10 · Nov 24 – Dec 24" over 216 results that are all 3.7.10, Dec 23 – 24.
+    measured: measurementLine(
+      measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
+      selected.subject?.os ?? null,
+    ),
+    // #45920 B5 (@cpo/term 2026-12-25): a system with too few results for a bar still names each of them, and each one
+    // opens its own card — Kitty's two macOS results could not be opened from this page at all.
+    results: Object.entries(selected.featureResults ?? {}).map(([id, cell]) => ({
+      featureId: id,
+      name: data.featureDescriptions[id]?.name ?? id,
+      cell,
+    })),
   }
 })
 const multipleSystems = osColumns.length > 1
+// #45920 (@cpo/term 2026-12-25, K18 revised): one short line above the first group says which system the rows below it
+// are. The counts the page used to repeat here stand in each system's own count line, where a small system's count
+// opens the rows it counts.
+const resultsOnSystem = osColumns[0] ? `Results on ${displayOs(osColumns[0].measured.os)}` : ''
+// #45920 A4 (@cpo/term 2026-12-25): the count line's "no result yet" bucket is the stopgap, so a page that carries one
+// says the mark there, in the same red the cell wears, and keeps the number. Zero keeps the plain words: a page with
+// nothing to flag must not carry a mark that refuses its own publish.
+// #45920 (@cpo/term 2026-12-25): "2 results" opens the fold it counts. A fragment alone does not expand a closed
+// <details> in Chrome, so the click opens it first and the browser's own jump then lands on the rows, in view.
+function openSystemResults(anchor) {
+  const fold = document.querySelector('details.run-context')
+  if (fold && !fold.open) fold.open = true
+}
+const STOPGAP_BUCKET_WORD = bucketWord("no-result")
+function countSegments(text) {
+  return text.split(' · ').map((segment) => {
+    if (!segment.endsWith(STOPGAP_BUCKET_WORD)) return { text: segment, stopgap: false }
+    const number = Number(segment.slice(0, segment.length - STOPGAP_BUCKET_WORD.length).trim())
+    return number > 0 ? { text: `${number} ${NO_RESULT_STOPGAP}`, stopgap: true } : { text: segment, stopgap: false }
+  })
+}
+// #45920 B7 (@cpo/term 2026-12-25): the About text names its author, so the link line repeats it only where the body does not.
+const authorInBody = computed(() => Boolean(p.terminalAuthor) && (p.terminalBody ?? '').includes(p.terminalAuthor))
+// @cpo/term 24 Dec (point 9): a configuration the run was given ("focus-events on; default off") is said once, in the
+// header beside the version and the date. The title, the breadcrumb and every card name the terminal itself.
+const pageName = p.pageName ?? p.terminalName
+// @cpo/term 00:39Z: where the systems disagree, the small type names the version too, because the version is what
+// differs (WezTerm's DECRQCRA: macOS Feb 2024 says Supported, the Linux Dec 2026 build says Unsupported). The version
+// is the one the result's own run measured; `selected.subject` carries the system, not a version.
+function versionOf(column, featureId) {
+  const result = publicResultFor(column.selected, featureId)
+  const runId = result?.origin?.runId
+  const run = runId ? column.selected?.sources?.[runId] : undefined
+  if (run) return displayVersion(run.subject.version)
+  return displayVersions(Object.values(column.selected?.sources ?? {})).join(', ') || undefined
+}
+const oneVersion = (featureId) =>
+  new Set(osColumns.map(column => versionOf(column, featureId)).filter(version => version !== undefined)).size <= 1
+// @cpo/term 24 Dec (point 10): the line under a split row names the system ("Linux"), as the card's "On other
+// systems" line does, never the terminal and its system again ("WezTerm (Linux)").
+const systemWord = (system) => (system.selected?.subject?.os ? displayOs(system.selected.subject.os) : system.label)
+const underOf = (system, featureId) => system === undefined ? undefined
+  : oneVersion(featureId) || versionOf(system, featureId) === undefined ? systemWord(system)
+  : systemWord(system) + ' · ' + versionOf(system, featureId)
+// #45920 item 1: a setting the run turned on stands in small type under the row's name, not in the pill. The words and
+// their inputs are the ones ResultEvidenceCell's pill uses (#44175), so the two can never disagree about a run.
+function smallTypeUnder(featureId, subject) {
+  const result = publicResultFor(subject, featureId)
+  if (!result) return undefined
+  const origin = result.origin
+  const setting = origin
+    ? nonDefaultSettingQualifier(subject?.sources?.[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
+    : undefined
+  return setting ?? rowSettingQualifier(result) ?? secondProfileNote(result.status, result.supplement)
+}
+// #45920 item 5 (@cpo/term's sheet): a red result whose program ships the switch off says which setting its
+// documentation names. Asked of the same run the pill and the small type read, so a card cannot name another version.
+function offByDefaultOf(featureId, subject) {
+  const result = publicResultFor(subject, featureId)
+  if (!result || statusOfResult(result) !== "unsupported") return undefined
+  const origin = result.origin
+  const run = origin ? subject?.sources?.[origin.runId] : undefined
+  return offByDefaultFor({
+    page: p.id,
+    feature: featureId,
+    version: run?.subject?.version,
+    os: run?.subject?.os,
+    // The run the card reads may have switched on a setting for another feature (WezTerm's kitty keyboard): only a
+    // setting that lists this feature, or this result's own supplement, already says it on the card.
+    alreadyShownWithSetting: Boolean(
+      nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId) || result.supplement,
+    ),
+  })
+}
+
+// A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
+// bare `status` alone is why a split line drew nothing the first time.
+function statusOfResult(result) {
+  return result?.joined?.status ?? result?.status
+}
+// #45920 item 1: the opened card lists each system with its result, version and date (@dev/36 point 3).
+function readingsOf(featureId) {
+  return osColumns.map(column => {
+    const result = publicResultFor(column.selected, featureId)
+    return { system: column, status: statusOfResult(result), measuredAt: result?.measuredAt }
+  })
+}
+// #45920 (@cpo/term 2026-12-25): the card names only the systems it does NOT draw — "On other systems:" — so the line's
+// own system is never said twice. A build's version shortens to the day it carries ("20240203…"), the same shape
+// @cpo/term asked for; anything else stays as stored.
+function cardRows(featureId, front) {
+  const ordered = cardOrder(readingsOf(featureId), front)
+  // #45920 (@cpo/term 2026-12-25): the line names only the systems that have a result. "No result yet" would stand
+  // on nearly every other system's card and says no more than the score cards already do; when none is left, no line.
+  const rows = ordered.slice(1).map(({ system, status }) => {
+    const result = publicResultFor(system.selected, featureId)
+    const shown = evidenceStatus(featureId, status)
+    const version = result ? versionOf(system, featureId) : undefined
+    return {
+      hasResult: result !== undefined,
+      // The card is about this terminal, so the system is enough: "macOS", not "WezTerm (macOS)".
+      label: system.selected?.subject?.os ? displayOs(system.selected.subject.os) : system.label,
+      word: evidenceStatusWords(shown),
+      tone: shown.tone,
+      version: version === undefined ? undefined : shortBuildVersion(version),
+      measured: result?.measuredAt ? displayShortMeasuredDate(result.measuredAt) : undefined,
+      // A system that says no keeps its one-sentence reason here; where it says yes there is nothing to explain.
+      note: shown.tone === 'fail' ? result?.reason || undefined : undefined,
+    }
+  })
+  return withResults(rows).map(({ hasResult, ...row }) => row)
+}
 
 const categories = p.categories ? JSON.parse(p.categories) : []
 const defaultRun = data.selectedByBackend[p.backendId]?.selected
@@ -57,8 +191,8 @@ const measuredBar = computed(() => {
 const summary = computed(() => measuredBar.value && terminalSummary(measuredBar.value, measuredCatalogIds.value))
 // #45557: a reflow cell's history stands beside its status, in its own sentence; every other cell has none.
 const historyNote = (history) => history ? `History ${reflowHistoryWords(history)}.` : ''
-function featureNote(id) {
-  const result = publicResultFor(selectedRun.value, id)
+function featureNote(id, subject = selectedRun.value) {
+  const result = publicResultFor(subject, id)
   return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ')
 }
 // #37761: the shared bar, popover and result list. A popover or list row names the feature, links to its result and,
@@ -75,25 +209,77 @@ function describeIn(selection) {
   })
 }
 const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
+// #48209 A (layout B): OSC 133's A to D and OSC 633's A to E stand inside their line. A mark keeps a line of its own
+// where it contradicts its line, or where there is no line result to stand in, so nothing decided is ever hidden
+// behind another word. A split line carries no marks: its two rows would print the same mark twice, and one address
+// cannot be two elements.
+const markLetter = (markId) => (markId.split('-').pop() ?? '').toUpperCase()
+function marksFor(featureId, subject) {
+  const group = marksOfLine(featureId)
+  if (!group) return undefined
+  const lineStatus = statusOfResult(publicResultFor(subject, featureId))
+  if (lineStatus === undefined) return undefined
+  const kept = group.map(id => {
+    const status = statusOfResult(publicResultFor(subject, id))
+    const contradicts = lineStatus === 'supported' ? status === 'unsupported' : lineStatus === 'unsupported' ? status === 'supported' : false
+    if (contradicts) return undefined
+    const shown = evidenceStatus(id, status)
+    return { id, letter: markLetter(id), word: evidenceStatusWords(shown), tone: shown.tone, anchor: featureAnchorId(id), href: facts.featureHref(id) }
+  }).filter(Boolean)
+  // #45920 (@cpo/term 2026-12-25): "Marks: A, B, C, D": what agrees with the line is said once, in the pill, so a mark
+  // whose word matches its line's carries letters alone. The word stays where it differs — Untestable, No result yet.
+  const groups = markWordGroups(kept, evidenceStatusWords(evidenceStatus(featureId, lineStatus)))
+  return groups.length ? groups : undefined
+}
+// #48209: "Clipboard access" says its own contradiction on the line, and only where reading is Unsupported.
+function clipboardWords(subject) {
+  const write = statusOfResult(publicResultFor(subject, 'extensions.osc52-write'))
+  const read = statusOfResult(publicResultFor(subject, 'extensions.osc52-read'))
+  return write === 'supported' && read === 'unsupported' ? 'Write works, read doesn’t' : undefined
+}
+// The marks a category folds into its lines, read through the page's first system: one decision for the whole list, so
+// a mark is drawn once — inside its line or on a line of its own, never both.
+function foldedMarks(features) {
+  return foldMarks(features, f => statusOfResult(publicResultFor(osColumns[0]?.selected, f.id)))
+}
 function featureRows(features) {
-  return features.map(f => {
-    const category = categoryOf(measuredBar.value, f.id)
+  const folding = foldedMarks(features)
+  const absorbed = new Set([...folding.inside.values()].flatMap(marks => marks.map(one => one.mark.id)))
+  return featureLines(features.filter(f => !absorbed.has(f.id)), osColumns, (column, f) => statusOfResult(publicResultFor(column.selected, f.id))).map(({ feature: f, system, split, anchor }) => {
+    // A page with several systems draws the line of the system that answered it; one system reads exactly as before.
+    const bySystem = multipleSystems && system !== undefined
+    // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the one
+    // tested last; the outer cell is that system's, so pill and card always describe the same run.
+    const leading = bySystem && !split ? leadingSystem(readingsOf(f.id), statusOfResult(publicResultFor(system.selected, f.id))) ?? system : system
+    const subject = bySystem ? leading.selected : selectedRun.value
+    const category = categoryOf(bySystem ? leading.bar : measuredBar.value, f.id)
     return {
-      id: f.id,
-      anchor: featureAnchorId(f.id),
+      id: split && system !== undefined ? f.id + '@' + system.name : f.id,
+      featureId: f.id,
+      anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
+      under: split && system !== undefined ? underOf(system, f.id) : smallTypeUnder(f.id, subject),
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,
       tone: category.style,
-      note: featureNote(f.id) || undefined,
+      note: featureNote(f.id, subject) || undefined,
+      subject,
+      subjectName: bySystem ? leading.label : pageName,
+      cell: publicResultFor(subject, f.id),
+      systems: bySystem ? cardRows(f.id, leading) : undefined,
+      offByDefault: offByDefaultOf(f.id, subject),
+      marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
+      // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
+      // row count and the header's test count can be read together. Only the marks that say what the line says count:
+      // a mark with no result of its own is a test the header does not count either.
+      testsInLine: !split && folding.inside.has(f.id)
+        ? 1 + (folding.inside.get(f.id) ?? []).filter(one => one.status === (category.id === 'unsupported' ? 'unsupported' : 'supported')).length
+        : undefined,
+      comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject) : undefined,
     }
   })
 }
 const sourceCells = computed(() => Object.values(selectedRun.value?.featureResults ?? {}))
-const stale = computed(() => !hasCurrentSource(sourceCells.value))
-const staleText = computed(() => !stale.value ? '' : sourceCells.value.some(cell => cell.sourceComparison?.state === 'changed')
-  ? 'The test code has changed since these results were recorded. Running the tests again may give different results.'
-  : 'We can’t tell whether these results used the current test code.')
 const runtimeDetails = computed(() => [...new Set(sourceCells.value.map(cell => cell.runtimeComparison?.detail ?? 'Collector runtime: unknown (not recorded)'))])
 // #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
 function measurementLine(runs, os) {
@@ -104,7 +290,11 @@ function measurementLine(runs, os) {
     when: runs.length ? `measured ${displayMeasuredRange(runs.map(run => run.measuredAt))}` : 'measurement date not recorded',
   }
 }
-const measured = computed(() => measurementLine(sourceRuns.value, selectedRun.value?.subject?.os ?? facts.os(p.backendId)))
+// #45920 B1: the same rule for the page's own header, so a chosen run's date range counts only runs a row shows.
+const measured = computed(() => measurementLine(
+  measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})),
+  selectedRun.value?.subject?.os ?? facts.os(p.backendId),
+))
 function runLabel(run) {
   return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
 }
@@ -116,8 +306,20 @@ function featureTooltip(f) {
   return parts.join('\n')
 }
 
+// #45920 item 4: a headless library's page says whose library it is, and the app's name in any page's prose opens
+// the app's results. Only the two apps with a page of their own are named; every other page is left as it was.
+const libraryApp = appOfLibrary(p.id)
+const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
+
 const isHistorical = p.historical === 'true'
 const isCurrentApp = !isHistorical && (p.terminalType === 'term' || p.terminalType === 'term+lib')
+// #45920 B3/B4 (@cpo/term 2026-12-25): the page top carries the title, the badge and the Feature support card; the
+// description, the links, the see-also line and the About text stand in one fold under the rows, on every page kind.
+const hasAbout = computed(() => Boolean(
+  p.terminalBody || p.terminalDescription || p.terminalUrl || p.terminalRepo
+  || relatedPages.length || comparisons.length
+  || (!isHistorical && !isCurrentApp && p.backendDescription),
+))
 
 const typeBadge = (() => {
   const t = p.terminalType
@@ -158,7 +360,6 @@ const crossLinks = {
 const relatedPages = crossLinks[p.id] ?? []
 const options = JSON.parse(p.comparisons ?? '[]')
 const comparisons = options.filter(other => other.id)
-const unavailable = options.filter(other => !other.id).map(other => other.label)
 
 const breadcrumbParent = (() => {
   const t = p.terminalType
@@ -178,52 +379,24 @@ const breadcrumbParent = (() => {
     <a :href="breadcrumbParent.link">{{ breadcrumbParent.label }}</a>
   </template>
   <span class="sep">›</span>
-  <span>{{ p.terminalName }}</span>
+  <span>{{ pageName }}</span>
 </nav>
 
-# {{ p.terminalName }}
+# {{ pageName }}
+
+<p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
 
 <span :class="['terminal-type-badge', typeBadge.cls]">{{ typeBadge.label }}</span>
 
 <p v-if="typeBadge.note" class="badge-note">{{ typeBadge.note }}</p>
-
-<p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
-
-<div v-if="relatedPages.length" class="see-also">
-  See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
-</div>
-
-<div v-if="comparisons.length" class="see-also">
-  Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
-</div>
-<p v-else><a href="/compare">Compare measured terminals</a></p>
-<p v-if="unavailable.length">We have fewer than {{ MIN_SUMMARY_RESULTS }} results to compare with {{ comparisons.length ? unavailable.join(', ') : 'any other terminal' }} on the same system.</p>
 
 <div v-if="isHistorical" class="historical-badge">
   <span class="historical-icon">&#x1F4DC;</span>
   <span>Historical Terminal · {{ p.year }} · {{ p.manufacturer }}</span>
 </div>
 
-<div class="terminal-links">
-  <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
-  <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
-  <span v-if="p.terminalAuthor"> · by {{ p.terminalAuthor }}</span>
-</div>
-
-<details v-if="p.terminalBody && isCurrentApp" class="terminal-about">
-  <summary>About {{ p.terminalName }}</summary>
-  <div class="terminal-body" v-html="p.terminalBody"></div>
-</details>
-<div v-else-if="p.terminalBody" class="terminal-body" v-html="p.terminalBody"></div>
-
 <div v-if="isHistorical && p.significance" class="historical-significance">
   <strong>Significance:</strong> {{ p.significance }}
-</div>
-
-<div v-if="!isHistorical && !isCurrentApp && p.backendDescription" class="backend-info">
-  <strong>Backend:</strong> {{ p.backendDescription }}
-  <span v-if="p.backendType"> ({{ p.backendType }})</span>
-  <span v-if="selectedRun || p.version"> · {{ sourceVersions || p.version }}</span>
 </div>
 
 <p v-if="p.backendCaveat" class="backend-caveat">&#x26A0; {{ p.backendCaveat }}</p>
@@ -234,14 +407,16 @@ const breadcrumbParent = (() => {
   &mdash; this terminal uses the same underlying engine and is not probed separately.
 </p>
 
-<p v-if="!defaultRun && !isHistorical">No result is selected for the main {{ p.terminalType === 'lib' ? 'library' : p.terminalType === 'mux' ? 'multiplexer' : 'application' }} table.</p>
+<!-- #45920 (@cpo/term 25 Dec): a page with no selected run has no recorded runs at all (`otherRuns` is [] in that
+     case), so the honest sentence is that this terminal has not been tested — not a word about an empty table. -->
+<p v-if="!defaultRun && !isHistorical">We haven&rsquo;t tested {{ pageName }} yet.</p>
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
+  <p class="systems-line">{{ resultsOnSystem }}</p>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
-    <p class="selected-run">{{ p.terminalName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
-    <p class="result-share-label">{{ column.summary.text }}</p>
-    <p v-if="column.summary.showBar" class="result-detail">{{ unclearResults(column.bar.counts) }}</p>
+    <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
+    <p class="result-share-label"><template v-if="column.summary.results"><a :href="'#system-results-' + column.name" @click="openSystemResults('system-results-' + column.name)">{{ column.summary.results }}</a>{{ column.summary.rest }}</template><template v-else><template v-for="(segment, at) in countSegments(column.summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></template></p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
   </div>
@@ -249,17 +424,43 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p v-if="stale" class="stale-line">{{ staleText }}</p>
-  <p class="selected-run">{{ selectedTerminalName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span> · {{ measured.when }}</p>
-  <p class="result-share-label">{{ summary.text }}</p>
-  <p v-if="summary.showBar" class="result-detail">{{ unclearResults(measuredBar.counts) }}</p>
+  <p class="selected-run">{{ pageName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
+  <p class="result-share-label"><template v-for="(segment, at) in countSegments(summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
   </div>
 </section>
 
-<details v-if="selectedRun && !multipleSystems" class="run-context">
+<div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
+
+<h2 :id="cat.name">{{ cat.label }}</h2>
+
+<ResultList :items="featureRows(cat.features)" technical-notes>
+  <template #after="{ item }">
+    <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
+      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" display="label" plain-pill>
+      <template v-if="item.systems?.length" #below-card>
+        <SystemResults :rows="item.systems" />
+      </template>
+    </ResultEvidenceCell>
+  </template>
+  <template #marks="{ item }">
+    <span v-if="item.comment" class="result-comment">{{ item.comment }}</span>
+    <template v-if="item.marks?.length">
+      <span class="result-marks-lead">Marks:</span>
+      <span v-for="(group, at) in item.marks" :key="at" class="result-mark-group">
+        <span v-if="at > 0" class="result-marks-dot" aria-hidden="true">·</span>
+        <a v-for="mark in group.marks" :id="mark.anchor" :key="mark.id" class="result-mark-link" :class="'result-mark-link--' + group.tone" :href="mark.href"><span class="result-mark-letter">{{ mark.letter }}</span></a>
+        <span v-if="group.word" class="result-mark-word">: {{ group.word }}</span>
+      </span>
+    </template>
+  </template>
+</ResultList>
+
+</div>
+
+<details v-if="selectedRun" class="run-context">
   <summary>Technical details</summary>
 
   <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
@@ -276,6 +477,19 @@ const breadcrumbParent = (() => {
   <ul>
     <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
   </ul>
+  <div v-for="column in multipleSystems ? osColumns : []" :key="'runs-' + column.name" class="run-context-system">
+    <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
+    <ul>
+      <li v-for="run in column.sources" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
+    </ul>
+    <!-- #45920 B5: a system too small for a bar names its results here, and each one opens its own card. -->
+    <ul v-if="!column.summary.showBar" :id="'system-results-' + column.name" class="systems-results">
+      <li v-for="result in column.results" :key="result.featureId">
+        <span class="systems-result-name">{{ result.name }}</span>
+        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" plain-pill />
+      </li>
+    </ul>
+  </div>
   <dl>
     <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
     <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
@@ -283,42 +497,34 @@ const breadcrumbParent = (() => {
   </dl>
 </details>
 
-<details v-if="summary?.showBar && p.analysis && !runSha && !multipleSystems" class="analysis">
-  <summary>Analysis</summary>
-  <p>{{ p.analysisDate }}</p>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
+<details v-if="hasAbout" class="terminal-about">
+  <summary>About {{ pageName }}</summary>
+
+  <p v-if="p.terminalDescription" class="terminal-desc">{{ p.terminalDescription }}</p>
+
+  <div v-if="p.terminalBody" class="terminal-body" v-html="bodyHtml"></div>
+
+  <div v-if="!isHistorical && !isCurrentApp && p.backendDescription && p.backendDescription !== p.terminalDescription" class="backend-info">
+    <strong>Backend:</strong> {{ p.backendDescription }}
+    <span v-if="p.backendType"> ({{ p.backendType }})</span>
+    <span v-if="selectedRun || p.version"> · {{ p.version }}</span>
+  </div>
+
+  <div class="terminal-links">
+    <span v-if="p.terminalUrl"><a :href="p.terminalUrl" target="_blank" rel="noopener">Website</a></span>
+    <span v-if="p.terminalRepo"> · <a :href="p.terminalRepo" target="_blank" rel="noopener">Source</a></span>
+    <span v-if="p.terminalAuthor && !authorInBody"> · by {{ p.terminalAuthor }}</span>
+  </div>
+
+  <div v-if="relatedPages.length" class="see-also">
+    See also: <span v-for="(r, i) in relatedPages"><a :href="r.link">{{ r.text }}</a><span v-if="i < relatedPages.length - 1"> · </span></span>
+  </div>
+
+  <div v-if="comparisons.length" class="see-also">
+    Compare with <span v-for="other in comparisons" :key="other.id"><a :href="'/compare/' + other.id">{{ other.label }}</a> · </span><a href="/compare">All comparisons</a>
+  </div>
+  <p v-else class="see-also"><a href="/compare">Compare measured terminals</a></p>
 </details>
-
-<p v-if="selectedRun">Select a result to see its notes and evidence. Results marked “Images” include screenshots.</p>
-
-<div v-for="cat in selectedRun ? categories : []" :key="cat.name" class="category-section">
-
-<h2 :id="cat.name">{{ cat.label }}</h2>
-
-<ResultList v-if="!multipleSystems" :items="featureRows(cat.features)" technical-notes>
-  <template #after="{ item }">
-    <ResultEvidenceCell :feature-id="item.id" :probe-guidance="data.featureDescriptions[item.id]?.probe" :feature-name="item.name" :subject-name="selectedRun.terminalName ?? p.backendName"
-      :version="selectedRun" :cell="publicResultFor(selectedRun, item.id)" display="label" />
-  </template>
-</ResultList>
-<table v-else class="feature-table">
-  <thead>
-    <tr>
-      <th>Feature</th>
-      <th v-for="column in osColumns" :key="column.name">{{ column.label }}</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr v-for="f in cat.features" :key="f.id" :id="featureAnchorId(f.id)">
-      <td :data-tooltip="featureTooltip(f)"><a :href="'/' + f.category + '/' + f.slug">{{ f.name }}</a></td>
-      <td v-for="column in osColumns" :key="column.name" class="result-cell"><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
-        :version="column.selected" :cell="publicResultFor(column.selected, f.id)" display="text" /></td>
-    </tr>
-  </tbody>
-</table>
-
-</div>
 
 <p class="back-link">
   <a href="/">← Back to matrix</a>
@@ -459,16 +665,24 @@ const breadcrumbParent = (() => {
 }
 
 .tier-line { margin: 0.75em 0 0.25em; font-weight: 600; }
-.stale-line { margin: 0 0 0.5em; color: var(--vp-c-text-2); }
 .unmeasured { margin: 1em 0; }
 .selected-run { margin: 0.5em 0 1em; color: var(--vp-c-text-2); }
-.terminal-about summary, .analysis summary { cursor: pointer; font-weight: 600; }
+/* #45920 (@cpo/term 2026-12-25): a page that measured two versions says both, and the line may wrap between them; the
+   page never scrolls sideways for it. The mono span is nowrap everywhere else, so this is the one place it may break. */
+.selected-run .term-version { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+.terminal-about summary { cursor: pointer; font-weight: 600; }
+/* #45920 B5: a system too small for a bar lists its results beside their words, each opening its own card. */
+.systems-results { margin: 0.4em 0 0; padding-left: 1.1em; }
+.systems-results li { margin: 0.2em 0; }
+.systems-result-name { margin-right: 0.5em; }
 
 .score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
 .result-verdict-detail { font-weight: 400; color: var(--vp-c-text-2); }
-.score-card .result-detail { font-size: 0.9em; margin: 0; }
 .result-share-label { margin: 0 0 0.35em; font-weight: 400; color: var(--vp-c-text-2); }
+/* #45920 A4: the count line's stopgap bucket is the same red as the chip it counts. */
+.count-stopgap { color: #b91c1c; font-weight: 600; }
+.dark .count-stopgap { color: #f87171; }
 .term-rows-single { margin: 0.4em 0 0.8em; }
 .category-section .result-list { margin: 0.4em 0 1.2em; }
 
@@ -505,52 +719,6 @@ const breadcrumbParent = (() => {
 
 .category-section {
   margin-top: 2em;
-}
-
-.feature-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9em;
-  margin: 1em 0;
-}
-
-.feature-table th,
-.feature-table td {
-  padding: 8px 12px;
-  border: 1px solid var(--vp-c-divider);
-  text-align: left;
-}
-
-.feature-table th {
-  background: var(--vp-c-bg-soft);
-  font-weight: 600;
-}
-
-.feature-table a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.feature-table a:hover {
-  color: var(--vp-c-brand-1);
-  text-decoration: underline;
-}
-
-.result-cell {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-
-@media (max-width: 640px) {
-  .backend-page .feature-table td:first-child {
-    overflow-wrap: anywhere;
-  }
-
-  .backend-page .feature-table th:last-child,
-  .backend-page .feature-table .note-cell {
-    display: none;
-  }
 }
 
 /* cell-yes, cell-partial, cell-no, cell-unknown: use shared result-cells.css */

@@ -1,0 +1,56 @@
+/**
+ * @failure  A terminal page's top has grown back: the description, the compare links, the link line and the About fold stand
+ *           above the results again, the Analysis fold returns, a multiplexer's About text renders open, or a column with no
+ *           shown result is drawn as a system the page shows (#45920 B3/B4/B5/B7, @cpo/term repairs-1225.md 2026-12-25).
+ * @level    l2
+ * @consumer docs/terminals/[id].md — every terminal, backend and multiplexer page
+ * @testonly none
+ */
+import { readFileSync } from "node:fs"
+import { describe, expect, it } from "vitest"
+import { tmuxVariant } from "../docs/data/probes.data.ts"
+
+const source = readFileSync(new URL("../docs/terminals/[id].md", import.meta.url), "utf8")
+
+describe("the terminal page top", () => {
+  it("draws the count line and the bar before the About fold, and keeps every About body folded", () => {
+    const score = source.indexOf('class="score-card"')
+    const about = source.indexOf('class="terminal-about"')
+    const details = source.indexOf('class="run-context"')
+    expect(score).toBeGreaterThan(-1)
+    expect(about).toBeGreaterThan(score)
+    expect(details).toBeGreaterThan(score)
+    // B4: the fold carries every page kind, so a multiplexer's three paragraphs are folded like an app's.
+    expect(source).toContain('<details v-if="hasAbout" class="terminal-about">')
+    expect(source).not.toMatch(/v-else-if="p\.terminalBody"/u)
+    // B5: Technical details is drawn for a page over several systems too, not only for a single-system page.
+    expect(source).toContain('<details v-if="selectedRun" class="run-context">')
+    expect(source).not.toContain('v-if="selectedRun && !multipleSystems"')
+  })
+
+  it("keeps the Analysis fold out and names only the system the rows below it are", () => {
+    expect(source).not.toContain('class="analysis"')
+    // K18 revised (@cpo/term 2026-12-25): "Results on Linux" stands once, above the first group. The counts it used to
+    // repeat ("Results on Linux: 263 and 2 on macOS") are gone, and each system keeps its own count line.
+    expect(source).toContain("Results on ${displayOs(osColumns[0].measured.os)}")
+    expect(source).not.toContain("measuredSystems")
+    // A small system's count is a link into the rows that count it, inside Technical details.
+    expect(source).toContain("'#system-results-' + column.name")
+  })
+
+  it("says a multiplexer's settings in cpo/term's words, and calls a setting off by default only when it is", () => {
+    // B4 (@cpo/term 2026-12-25): "focus-events on; set-titles on; default off" became one sentence a reader can parse.
+    expect(tmuxVariant(["focus-events"])).toBe("focus-events on (off by default)")
+    expect(tmuxVariant(["focus-events", "set-titles"])).toBe("focus-events and set-titles on (off by default)")
+    expect(tmuxVariant([])).toBe("focus-events on (off by default)")
+    // A setting tmux ships on keeps its own words and takes the default claim with it.
+    expect(tmuxVariant(["focus-events", "mouse"])).toBe("focus-events and mouse on")
+  })
+
+  it("takes every header version and date from the runs a page shows", () => {
+    // B1: both header paths read measuredSourceRuns, so a superseded run cannot name a version.
+    expect(source).toContain("measuredSourceRuns(")
+    expect(source).toContain("measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))")
+    expect(source).toContain("measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {}))")
+  })
+})

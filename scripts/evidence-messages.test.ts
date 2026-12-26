@@ -24,6 +24,7 @@ import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes }
 import {
   evidenceFacts,
   evidenceSentences,
+  OBSERVED_SHAPES,
   replyFailureSentence,
   replyValue,
   type StoredEvidence,
@@ -247,6 +248,17 @@ describe("one real record per evidence kind (#37341)", () => {
     const { observed, panes } = card(dir, runId, featureId, edit)
     expect(observed).toBe(sentences)
     for (const placeholder of PLACEHOLDERS) expect(panes.tested.text).not.toContain(placeholder)
+  })
+
+  test("#45920 G13: a screen read that recorded no cell contents leaves the trace placeholder out", () => {
+    for (const [runId, featureId] of [
+      ["16e0d84f25857f4c1a50d32bd9aed29d", "extensions.truecolor"],
+      ["7c44eb0cdfdfa7841b3990d972e91a7e", "modes.reverse-video"],
+    ] as const) {
+      const { observed, panes } = card("probes-mux", runId, featureId)
+      expect(observed).toBe("Checked the screen after the test.")
+      expect(panes.tested.text).not.toContain("Individual cell contents were not recorded")
+    }
   })
 
   test("a history count is left out only when the erase left lines; missing after an empty history it throws", () => {
@@ -1158,4 +1170,77 @@ describe("the OSC 5 bold-colour row words its same-run frames", () => {
       "Compared the bold sample on the screen before and after the command, with plain text and a made-up command as controls; the reset afterwards did not restore its default frame.",
     )
   })
+})
+
+test("the app icon/title card gets its stored read, and only that shape (#45920, @cpo/term 387de2fc)", () => {
+  // wezterm d841b1c5: the title became the payload, the icon was read before and is null after. The card's rule reads
+  // this from the trace's assertion, so the trace must publish it — a shape declared per feature, not the whole record.
+  const read = card("probes-apps", "d841b1c515c5691bdef335fbc0194a2f", "extensions.osc0-icon-title")
+  const stored = read.cell.assertions[0]
+  expect(stored?.expected).toBe("OSC 0 set the window title but cleared the icon label")
+  expect(stored?.observed, "the trace withholds the icon/title read the card needs").toBeDefined()
+  expect(JSON.parse(stored!.observed!)).toEqual({
+    titleA: "control-icon-title-a-74b30b89",
+    iconBefore: "control-icon-name-b-74b30b89",
+    titleAfter: "icon-name-b-74b30b89",
+    iconAfter: null,
+    payloadB: "icon-name-b-74b30b89",
+  })
+  // The other stored forms of this feature say nothing the card reads, so they stay unpublished.
+  const shape = OBSERVED_SHAPES["extensions.osc0-icon-title"]!
+  expect(shape).toBeTypeOf("function")
+  expect(shape(JSON.stringify({ evidence: { sequence: "x" }, unhandled: { control: "C" } }))).toBe(false)
+  expect(
+    shape(
+      JSON.stringify({
+        before: { icon: "", title: "" },
+        controls: { icon: "a", title: "b" },
+        controlled: { icon: "a", title: "b" },
+        requested: "x",
+      }),
+    ),
+  ).toBe(false)
+  expect(shape(JSON.stringify({ before: "bun", controls: ["a"], readings: ["a"], restored: "" }))).toBe(false)
+  expect(shape(JSON.stringify({ titleA: "a", iconBefore: "a", titleAfter: "a", iconAfter: 1, payloadB: "a" }))).toBe(
+    false,
+  )
+  expect(shape("not json")).toBe(false)
+  expect(shape("{bad")).toBe(false)
+})
+
+test("a click card gets the click its own run injected, and only that record (#45920, @cpo/term repairs-1225-3 E7)", () => {
+  // alacritty 62324a80: the test pressed the OS-level click at column 45, row 15 and the prompt answered nothing. The
+  // card's Expected is that click and its Actual says no report came, so the trace must publish this record — the
+  // shape is declared per feature, and the whole record is only published when it is this one.
+  const click = card("probes-apps", "62324a801858d32e73b525cb55f0f079", "input.kitty-click-events")
+  const stored = click.cell.assertions[0]
+  expect(stored?.observed, "the trace withholds the click the card needs").toBeDefined()
+  expect(JSON.parse(stored!.observed!)).toEqual({
+    marker: "OSC 133;A;click_events=1",
+    control: "\u001b[<0;45;15M",
+    pointer: { x: 45, y: 15 },
+    unmarked: "a",
+    negativeControl: null,
+    read: "a",
+    report: null,
+  })
+  // x10-mouse stores the same click with no pointer object and the mode it was made under.
+  const x10 = card("probes-apps", "62324a801858d32e73b525cb55f0f079", "input.x10-mouse")
+  expect(JSON.parse(x10.cell.assertions[0]!.observed!)).toEqual({
+    mode: "9",
+    control: "\u001b[<0;45;15M",
+    read: "a",
+    report: null,
+  })
+  const shape = OBSERVED_SHAPES["input.kitty-click-events"]!
+  expect(shape).toBeTypeOf("function")
+  // A stored read window, a control that is not a click, a report of reply bytes we did not ask for, and a report
+  // that is not a short printable mouse report all stay unpublished.
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", rawReply: "x" }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "hello", report: null }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "x".repeat(40) }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b]52;c;c2VjcmV0\u0007" }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", pointer: { x: 4.5, y: 15 } }))).toBe(false)
+  expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b[M M/" }))).toBe(true)
+  expect(shape("not json")).toBe(false)
 })

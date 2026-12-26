@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Ref } from "vue"
-import { withBase } from "vitepress"
+import { useData, withBase } from "vitepress"
 import type { FeatureResultStatus } from "@terminfo/probe-defs"
 import type {
   PublicProbeResult,
@@ -22,6 +22,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
+import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
   buildCardModel,
@@ -29,14 +30,22 @@ import {
   expectedVisualSpecimen,
   type CardModel,
   cardStepCode,
+  effectStepIndex,
+  firstStepInSight,
+  judgedStepIndex,
   type CardStepRow,
   shortTerminalName,
+  storedScreenText,
   vendorExtensionOrigin,
   methodWord,
+  oneBoxAsExpected,
+  OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
 } from "./card-explain"
+import { proveRedCard } from "./card-proof"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
 import { isMeasuredSoon } from "./row-facts"
+import { screenBackground, type ScreenBackground } from "./screen-background"
 import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
 import ResultSteps from "./ResultSteps.vue"
 
@@ -69,8 +78,20 @@ const props = withDefaults(
     closable?: boolean
     /** An inline card's title links where the list item it opened from links, and emits `title` on click. */
     titleHref?: string
+    /**
+     * #45920: the pill says the result alone, and a setting the run turned on stands in small type under the row's name
+     * instead. Set only by a terminal page; every other surface keeps the qualifier in the pill as #44175 left it.
+     */
+    plainPill?: boolean
+    /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
+    offByDefault?: { program: string; setting: string; url: string; readOn: string }
+    /**
+     * #45920 (@cpo/term 24 Dec, point 4): how many tests a combined line holds — its own and the shell marks standing
+     * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
+     */
+    testsInLine?: number
   }>(),
-  { display: "compact", inline: false, closable: false },
+  { display: "compact", inline: false, closable: false, plainPill: false },
 )
 
 const emit = defineEmits<{
@@ -157,7 +178,16 @@ const status = computed(() =>
   evidenceStatus(props.featureId, joined.value?.status ?? currentResult.value?.status, derived.value),
 )
 const blank = computed(() => status.value === NO_RESULT_STATUS)
+// #45920 A4 (@cpo/term 2026-12-25): a cell with no result for its position wears the one stopgap mark, in the same
+// red on the row and on the card. The set is the data's own (`carriesNoResultStopgap`), which is exactly what the
+// lists draw as "No result yet"; scripts/stopgap-marks.test.ts holds that equality over every published cell.
+const carriesStopgap = computed(() =>
+  carriesNoResultStopgap(effectiveStatus.value as Parameters<typeof carriesNoResultStopgap>[0]),
+)
+const stopgapSentence = computed(() => stopgap(NO_RESULT_STOPGAP).sentence)
 const noResultSentenceOf = computed(() => blankResultSentence(props.version, props.featureId))
+/** What stands under the mark: the cell's own reason (or the error that replaced it), when the card has one. */
+const blankReason = computed(() => evidenceError.value || cardModel.value.closing)
 const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
@@ -190,11 +220,17 @@ const settingQualifier = computed(
     nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
     rowSettingQualifier(currentResult.value),
 )
-const shortLabel = computed(() =>
-  qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value),
-)
+const shortLabel = computed(() => {
+  const label = props.plainPill
+    ? status.value.text
+    : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
+  const tests = props.testsInLine ?? 0
+  return tests > 1 ? `${label} · ${tests} tests` : label
+})
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
+/** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
+const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 const testedWith = computed(() => testedWithSentence(effectiveStatus.value, currentResult.value?.supplement))
 
@@ -252,7 +288,19 @@ const detailsEnvironment = computed(() => {
 })
 
 const captures = computed(() => cellTrace.value?.cell.captures)
-const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId))
+/** A picture stands on its terminal's own background: on black, a piece of a light screen reads as inverse text. */
+const screen = ref<ScreenBackground>()
+watch(
+  () => (captures.value?.observed ? captures.value.full?.url : undefined),
+  async (url) => {
+    screen.value = undefined
+    if (!url || typeof window === "undefined") return
+    const found = await screenBackground(withBase(url))
+    if (captures.value?.full?.url === url) screen.value = found
+  },
+  { immediate: true },
+)
+const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId, cardModel.value.steps))
 const expectedIllustration = computed(() =>
   props.featureId === "charsets.utf8" ? withBase("/illustrations/utf8-cells.svg") : undefined,
 )
@@ -274,7 +322,7 @@ const expectedSentence = computed(() =>
   }),
 )
 
-const cardModel = computed(() => {
+const builtCardModel = computed(() => {
   if (blank.value) {
     return buildCardModel({
       status: undefined,
@@ -312,6 +360,24 @@ const cardModel = computed(() => {
 })
 
 /**
+ * #45920 part C (@cpo/term 2026-12-25): a red card shows a detail only if the stored run proves it. The run arrives
+ * with the trace, so until it is read the card stands as built; once it is, the mark stands only where a stored reply,
+ * a person-read row or the test's own command proves it, the two sides never read the same characters, and a reply that
+ * is there is shown instead of "doesn't answer". Nothing here adds a step, a sentence or an example.
+ */
+const cardModel = computed(() => {
+  const built = builtCardModel.value
+  const trace = cellTrace.value
+  if (effectiveStatus.value !== "unsupported" || !trace) return built
+  return proveRedCard(built, props.featureId, {
+    events: trace.cell.events,
+    assertionType: currentResult.value?.assertionType,
+    subject: sourceRun.value?.subject.id,
+    status: effectiveStatus.value,
+  }).model
+})
+
+/**
  * A captured expected frame that only repaints the color under test shows the requested color instead (#38777):
  * the card model names the specimen, and the repaint is not shown as Expected.
  */
@@ -327,16 +393,9 @@ const card = computed(() => ({ expected: cardModel.value.expected, actual: cardM
 const withoutCode = (text: string) =>
   text.replace(/\s*\([^()]*\)$/, "").replace(/^[A-Z0-9][A-Z0-9 ]*\s—\s(\S)/, (_, first: string) => first.toUpperCase())
 const cardTitle = computed(() => withoutCode(props.featureName))
-const stateText = computed(() => {
-  const after = (cellTrace.value?.cell.parserState as { after?: unknown } | undefined)?.after
-  if (!Array.isArray(after) || after.length === 0) return undefined
-  return after
-    .slice(0, 3)
-    .map((row) =>
-      Array.isArray(row) ? row.map((cell) => (typeof cell === "string" && cell !== "" ? cell : " ")).join("") : "",
-    )
-    .join("\n")
-})
+const stateText = computed(() =>
+  storedScreenText(props.featureId, (cellTrace.value?.cell.parserState as { after?: unknown } | undefined)?.after),
+)
 const actualHasStrip = computed(() =>
   Boolean(
     captures.value?.observed ||
@@ -346,6 +405,14 @@ const actualHasStrip = computed(() =>
   ),
 )
 const answerExpected = computed(() => Boolean(card.value.expected?.code || card.value.actual?.codeMuted))
+// #45920 item 3: a passed card whose two sides read the same says it once, in one box titled "As expected".
+const oneBox = computed(() =>
+  oneBoxAsExpected({
+    verdict: cardModel.value.verdict,
+    expected: cardModel.value.expected,
+    received: cardModel.value.received,
+  }),
+)
 const showStrips = computed(() => actualHasStrip.value || answerExpected.value)
 const codeFit = ref<CodeFit>({ size: 16, stacked: false })
 const expectedCodeEl = ref<HTMLElement>()
@@ -432,7 +499,41 @@ watch(
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
-const testedMethod = computed(() => methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType))
+/** How the result was measured. A card whose evidence is the terminal's own log says so, in the log's own words: the
+ * assertion type is how the harness read the run, and "screen state" is not what a log line proves (@cpo/term 24 Dec). */
+const testedMethod = computed(() => {
+  const log = [card.value.expected?.codeNote, card.value.actual?.codeNote].find(
+    (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
+  )
+  return log === undefined
+    ? methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType)
+    : log.replace(/^From /u, "")
+})
+// #45920 B6 (@cpo/term 2026-12-25): a reader who thinks a result is wrong has somewhere to take it with the facts
+// filled in, and a reader who wants to check us can run the same test themselves. It was on every card on Dec 22.
+const WRONG_RESULT_ISSUE = "https://github.com/beorn/terminfo.dev/issues/new"
+const { page } = useData()
+const pageUrl = computed(
+  () => `https://terminfo.dev${withBase(`/${(page.value.relativePath ?? "").replace(/\.md$/u, "")}`)}`,
+)
+const wrongResultHref = computed(() => {
+  const subject = sourceRun.value?.subject
+  const version = subject?.version ? displayVersion(subject.version) : ""
+  const title = `Wrong result: ${props.featureName} on ${props.subjectName}${version ? ` ${version}` : ""}`
+  const body = [
+    `Test id: ${props.featureId}`,
+    `Feature: ${props.featureName}`,
+    `Terminal: ${props.subjectName}`,
+    `Version: ${version || "not recorded"}`,
+    `OS: ${subject?.os ? displayOs(subject.os) : "not recorded"}`,
+    `Result: ${shortLabel.value}`,
+    `Test date: ${testedDate.value ?? "not recorded"}`,
+    `Page: ${pageUrl.value}`,
+    "",
+    "What looked wrong:",
+  ].join("\n")
+  return `${WRONG_RESULT_ISSUE}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`
+})
 /** #45920: the listening check's reply is proof, not a sentence under the step; it reads in Technical details. */
 const listeningStep = computed(() =>
   cardModel.value.steps.find((step) => step.words === "Check that the terminal is listening"),
@@ -447,26 +548,20 @@ const whoDetails = computed(() => [
 const hasFrame = computed(() => {
   const { verdict } = cardModel.value
   if (!card.value.expected || !card.value.actual || !verdict) return false
-  // #45920: a passing 1049 entry is read after the round trip that also leaves the alternate screen, so its
-  // only crop is of the restored primary screen — the picture the exit card already carries. The full shot
-  // stays in Technical details; there is no frame to put beside the entering step.
-  if (props.featureId === "modes.alt-screen.enter" && currentResult.value?.status === "supported") return false
-  return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
+  if (verdict.tone === "no" || captures.value?.observed || card.value.actual.value) return true
+  // Without a picture a passed card still says what came back: on the question's own line, or else in the box.
+  return verdict.tone === "ok" && Boolean(cellTrace.value) && !answered.value
 })
-const judgedStep = computed(() => {
-  const { steps } = cardModel.value
-  return (
-    steps.find((step) => step.result === "fail") ??
-    steps.find((step) => step.underTest && step.result) ??
-    steps.findLast((step) => step.underTest) ??
-    steps.at(-1)
-  )
-})
-/** A passed question without a frame shows its answer, as the listening check does. */
+const judgedStep = computed(() => cardModel.value.steps[judgedStepIndex(cardModel.value.steps)])
+/** A passed question without a picture shows its answer, as the listening check does. */
 const answered = computed(() => {
   const { actual } = card.value
-  if (hasFrame.value || !actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
-  return `It answered ${actual.code}`
+  if (cardModel.value.verdict?.tone !== "ok" || captures.value?.observed || actual?.value) return ""
+  if (!actual?.code || actual.codeMuted || !/^Ask\b/.test(judgedStep.value?.words ?? "")) return ""
+  // Only where the question itself is under test: elsewhere it shows what a command did, and the box says what.
+  if (!judgedStep.value?.underTest) return ""
+  // Only a passed card gets here: without "as expected" readers took the bare answer for a result still to be judged.
+  return `It answered, as expected: ${actual.code}`
 })
 const expectedShown = computed(() =>
   Boolean(
@@ -485,28 +580,48 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
   // step, so `step === judgedStep` was all the old `!fold` guard could ever mean; this line says it once.
   const cmp = hasFrame.value && judgedStep.value ? [{ cmp: true }] : []
   if (steps.length === 0) return cmp
-  const at = steps.indexOf(judgedStep.value!)
+  const judged = steps.indexOf(judgedStep.value!)
+  // The comparison stands where the effect shows: under the printed letter, not under the command before it.
+  const byReply =
+    cardModel.value.verdict?.tone === "ok" && !captures.value?.observed && Boolean(card.value.actual?.code)
+  const { expected, received } = cardModel.value
+  const said = [expected?.words, received?.words, received?.value].join(" ")
+  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged, byReply, said, received?.code) : judged
+  // Where it moved up, past a later repeat of the command, the command before it stays in sight too.
+  const lead = steps.findLastIndex((step, i) => i <= shows && step.underTest === true)
+  const at = shows >= judged ? judged : lead >= 0 ? lead : shows
   if (allSteps.value) {
     return [
-      ...steps.slice(0, at + 1).map((step) => ({ step })),
+      ...steps.slice(0, shows + 1).map((step) => ({ step })),
       ...cmp,
-      ...steps.slice(at + 1).map((step) => ({ step })),
+      ...steps.slice(shows + 1).map((step) => ({ step })),
     ]
   }
   const entry =
     props.featureId === "modes.alt-screen.enter"
       ? steps.findLastIndex((step, i) => i < at && /^ESC \[ \?1049 h(?: ×\d+)?$/.test(step.code))
       : -1
-  const start = entry < 0 ? at : entry
+  const start = entry < 0 ? firstStepInSight(steps, at, said) : entry
   const before = steps.slice(0, start)
-  const after = steps.slice(at + 1)
+  const after = steps.slice(shows + 1)
+  const between = steps.slice(at + 1, shows)
+  const betweenLines =
+    between.length > 3 ? [{ fold: `${between.length} steps in between` }] : between.map((step) => ({ step }))
+  const effect = shows > at ? [{ step: steps[shows]! }] : []
   const afterLines = after.length > 1 ? [{ fold: `${after.length} more steps` }] : after.map((step) => ({ step }))
   const prepare = before.every((step) => step.setup) ? "Prepare the screen, " : "First "
   const beforeLines =
     before.length > 1 && at + afterLines.length > 3
       ? [{ fold: `${prepare}${before.length} steps` }]
       : before.map((step) => ({ step }))
-  return [...beforeLines, ...steps.slice(start, at + 1).map((step) => ({ step })), ...cmp, ...afterLines]
+  return [
+    ...beforeLines,
+    ...steps.slice(start, at + 1).map((step) => ({ step })),
+    ...betweenLines,
+    ...effect,
+    ...cmp,
+    ...afterLines,
+  ]
 })
 /** A strip's code in three pieces, the middle one being what differs. */
 const pieces = (row: { code?: string; differs?: readonly [number, number] }) => {
@@ -520,9 +635,9 @@ const expectedZoom = computed(() =>
 )
 const actualZoom = computed(() => Boolean(captures.value?.observed || captures.value?.full))
 
-/** "?47" and "#2" stay on one line: a line may otherwise break after the question mark. */
+/** "?47" and "#2" stay on one line, and several blanks stay several: a page draws them as one. */
 function keepCodes(words: string): string {
-  return words.replace(/([?#])(?=\d)/g, "$1\u2060")
+  return words.replace(/([?#])(?=\d)/g, "$1\u2060").replace(/ {2,}/g, (run) => "\u00a0".repeat(run.length))
 }
 
 function pictureStyle(shot: { width: number; height: number }): Record<string, string> {
@@ -576,6 +691,10 @@ const sentFromTrace = computed(
   () => sentBytes.value?.full ?? tracePaneCopy.value?.tested.items.find((item) => item.label === "Sent")?.code,
 )
 
+/** The line beside a picture of the screen is our own sentence, nothing read back, and the card already shows it. */
+const readBack = computed(() =>
+  captures.value?.observed || captures.value?.textCells ? undefined : cardModel.value.received?.value,
+)
 const hasDetails = computed(() =>
   Boolean(
     captures.value?.full ||
@@ -586,16 +705,28 @@ const hasDetails = computed(() =>
     parserStatePre.value ||
     showJoinedGrades.value ||
     detailsEnvironment.value ||
-    cardModel.value.received?.value ||
+    readBack.value ||
     evidenceError.value ||
     Boolean(cardModel.value.closing) ||
     longCodes.value.length > 0,
   ),
 )
+/**
+ * #48209 (@cpo/term 109b574b, yes to @dev/36): VS Code's and Cursor's OSC 99 answer carries one sentence about the other
+ * form. It stands under the result word, in the same place as the off-by-default line, and not in Technical details —
+ * said once, where a reader sees it without opening anything.
+ */
+const osc99OtherForm = computed(() =>
+  props.featureId === "extensions.osc99-kitty-notify" &&
+  Boolean(cardModel.value.closing?.includes(OSC99_OTHER_FORM_SENTENCE))
+    ? cardModel.value.closing
+    : undefined,
+)
 /** The framed card's closing sentence lives in Technical details; every other card says it inline. */
 const closingInDetails = computed(() =>
   Boolean(
     cardModel.value.closing &&
+    osc99OtherForm.value === undefined &&
     !blank.value &&
     !isUntestable.value &&
     !isDiffers.value &&
@@ -1007,9 +1138,35 @@ onBeforeUnmount(() => {
 
     <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 
-    <p v-if="blank || isUntestable || isDiffers || isAppOnly" class="rc-answer">
-      {{ evidenceError || cardModel.closing }}
+    <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
+         documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
+    <p v-if="osc99OtherForm" class="rc-said">{{ osc99OtherForm }}</p>
+
+    <p v-if="offByDefault" class="rc-off-by-default">
+      Off by default. {{ offByDefault.program }}’s documentation names the setting:
+      <a
+        :href="offByDefault.url"
+        target="_blank"
+        rel="noopener"
+        :title="`Documentation read on ${offByDefault.readOn}`"
+        >{{ offByDefault.setting }}</a
+      >.
     </p>
+
+    <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
+    <p v-if="carriesStopgap" class="rc-stopgap-line" :aria-label="`${NO_RESULT_STOPGAP}: ${stopgapSentence}`">
+      <span class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
+      <!-- #45920 (@cpo/term 25 Dec): on a card with no result the sentence stands in the body, under the mark, so it is
+           said once there and the mark stays the mark. A cell the contexts disagree on keeps its words beside the mark. -->
+      <span v-if="!blank" class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
+    </p>
+
+    <!-- #45920 (@cpo/term 15:54Z): a card that has a reason says the reason, and the standing sentence is NOT repeated
+         above it; a card with no reason keeps the one sentence that means it. -->
+    <template v-if="blank || isUntestable || isDiffers || isAppOnly">
+      <p v-if="blank && !blankReason" class="rc-answer">{{ stopgapSentence }}</p>
+      <p v-if="!blank || blankReason" class="rc-answer">{{ blankReason }}</p>
+    </template>
     <p v-else-if="derived" class="rc-answer">
       Unsupported because
       <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
@@ -1048,15 +1205,19 @@ onBeforeUnmount(() => {
             <div
               :ref="bindCmp"
               class="rc-cmp"
-              :class="[`rc-cmp--${cardModel.verdict.tone}`, { 'rc-cmp--stacked': codeFit.stacked }]"
+              :class="[
+                `rc-cmp--${cardModel.verdict.tone}`,
+                { 'rc-cmp--stacked': codeFit.stacked, 'rc-cmp--one': oneBox },
+              ]"
             >
-              <div class="rc-half">
+              <div v-if="!oneBox" class="rc-half">
                 <div class="rc-lbl">Expected</div>
                 <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
                 <div
                   v-if="showStrips && expectedShown"
                   class="rc-strip"
-                  :class="{ 'rc-strip--zoom': expectedZoom }"
+                  :class="{ 'rc-strip--zoom': expectedZoom, 'rc-strip--light': expectedCapture && screen?.light }"
+                  :style="expectedCapture && screen ? { background: screen.color } : undefined"
                   :role="expectedZoom ? 'button' : undefined"
                   :tabindex="expectedZoom ? 0 : undefined"
                   :aria-label="
@@ -1100,7 +1261,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="rc-half rc-half--actual">
-                <div class="rc-lbl">Actual</div>
+                <div class="rc-lbl">{{ oneBox ? "As expected" : "Actual" }}</div>
                 <p
                   v-if="evidenceError || card.actual.words"
                   class="rc-w"
@@ -1114,7 +1275,8 @@ onBeforeUnmount(() => {
                 <div
                   v-if="showStrips"
                   class="rc-strip"
-                  :class="{ 'rc-strip--zoom': actualZoom }"
+                  :class="{ 'rc-strip--zoom': actualZoom, 'rc-strip--light': captures?.observed && screen?.light }"
+                  :style="captures?.observed && screen ? { background: screen.color } : undefined"
                   :role="actualZoom ? 'button' : undefined"
                   :tabindex="actualZoom ? 0 : undefined"
                   :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"
@@ -1175,7 +1337,7 @@ onBeforeUnmount(() => {
         </template>
       </ol>
 
-      <div v-if="!blank && (testedDate || hasDetails)" class="rc-end">
+      <div class="rc-end">
         <span>
           <template v-if="testedDate">
             <template v-if="testedMethod"
@@ -1188,6 +1350,10 @@ onBeforeUnmount(() => {
         <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
           Technical details {{ detailsOpen ? "⌃" : "⌄" }}
         </button>
+        <span class="rc-end-links">
+          <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
+          <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+        </span>
       </div>
 
       <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
@@ -1214,9 +1380,9 @@ onBeforeUnmount(() => {
             @click="openFullShot"
           />
         </div>
-        <div v-if="cardModel.received?.value" class="rc-bytes">
+        <div v-if="readBack" class="rc-bytes">
           <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
+          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
@@ -1235,6 +1401,15 @@ onBeforeUnmount(() => {
         <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
       </div>
     </template>
+
+    <!-- #45920 (@cpo/term 25 Dec): a card with no result gets a foot too, and it offers the one thing a reader can do
+         about it — run the test themselves. It never offers "Wrong result?", because there is no result to fault. It
+         stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
+    <div v-if="blank" class="rc-end rc-end--blank">
+      <span class="rc-end-links">
+        <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+      </span>
+    </div>
 
     <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
       <summary class="rc-foot rc-end">
@@ -1265,9 +1440,9 @@ onBeforeUnmount(() => {
             @click="openFullShot"
           />
         </div>
-        <div v-if="cardModel.received?.value" class="rc-bytes">
+        <div v-if="readBack" class="rc-bytes">
           <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
+          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
@@ -1364,7 +1539,8 @@ onBeforeUnmount(() => {
       @keydown="onTriggerKeydown"
       @click="onTriggerClick"
     >
-      {{ display === "label" ? "No result" : status.icon }}
+      <span v-if="display === 'label' && carriesStopgap" class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
+      <template v-else>{{ display === "label" ? "No result yet" : status.icon }}</template>
     </button>
     <button
       v-else
@@ -1375,7 +1551,7 @@ onBeforeUnmount(() => {
         `result-evidence__trigger--${status.tone}`,
         {
           'result-evidence__trigger--active': previewVisible,
-          'result-evidence__trigger--profile': profileNote && display !== 'compact',
+          'result-evidence__trigger--profile': shownProfileNote && display !== 'compact',
         },
       ]"
       :aria-label="accessibleName"
@@ -1393,11 +1569,11 @@ onBeforeUnmount(() => {
       <span v-if="display !== 'label'" aria-hidden="true">{{ status.icon }}</span>
       <!-- #44175 row 8: the space between the two halves is an interpolation, because the template compiler drops a
            line break between two elements. -->
-      <span v-if="display !== 'compact' && !profileNote" class="result-evidence__label">{{ shortLabel }}</span>
+      <span v-if="display !== 'compact' && !shownProfileNote" class="result-evidence__label">{{ shortLabel }}</span>
       <span v-else-if="display !== 'compact'" class="result-evidence__label result-evidence__label--profile"
         ><span class="result-evidence__default">{{ shortLabel }}</span>{{ " "
         }}<span class="result-evidence__profile"
-          ><span class="result-evidence__dot">· </span>{{ profileNote }}</span
+          ><span class="result-evidence__dot">· </span>{{ shownProfileNote }}</span
         ></span
       >
     </button>
@@ -1420,6 +1596,8 @@ onBeforeUnmount(() => {
         @keydown="onPreviewKeydown"
         @toggle.capture="repositionPreview"
       >
+        <!-- #45920: a several-system page hands its list of systems in here; every other page leaves it empty. -->
+        <slot name="above-card" />
         <ResultEvidenceCell
           inline
           closable
@@ -1429,8 +1607,12 @@ onBeforeUnmount(() => {
           :subject-name="subjectName"
           :version="version"
           :cell="cell"
+          :off-by-default="offByDefault"
           @close="closePreview"
         />
+        <!-- #45920 (@cpo/term 2026-12-25): the systems whose result the line does not show stand below the card, after
+             its title and result, never above it and never the line's own system again. -->
+        <slot name="below-card" />
       </div>
     </Teleport>
   </span>

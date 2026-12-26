@@ -52,7 +52,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.xtreportcolors": { asked: "the color stack" },
   "editing.decrqcra": {
     asked: "the checksum",
-    expected: "The terminal answers with the right checksum",
+    expected: "The terminal answers with a checksum",
     no: "The terminal answers with another checksum",
   },
   "extensions.osc5-special-color": {
@@ -64,7 +64,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc702-version": { asked: "its version" },
   "extensions.osc776-cell-size": { asked: "the cell size" },
   "extensions.osc7770-font-size": { asked: "the font size" },
-  "extensions.osc7777-font-window-size": { asked: "the window size" },
+  // D3 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 7777's query answers with the font size (content/features.json),
+  // and the card said "the window size" — the window size is what the command changes, not what it answers.
+  "extensions.osc7777-font-window-size": { asked: "the font size" },
   "extensions.osc1337-capabilities": { asked: "its capabilities" },
   "editing.deccra": {
     expected: "The area is copied to a new place",
@@ -78,12 +80,12 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "editing.decfra": { expected: "The area is filled", yes: "The area was filled with X.", no: "The area isn’t filled" },
   "editing.decrara": {
-    expected: "The style changes in the area",
+    expected: "The reverse video in the area turns off",
     yes: "The reverse video was cleared in the area.",
-    no: "The style doesn’t change in the area",
+    no: "The reverse video in the area doesn’t turn off",
   },
   "editing.decsera": {
-    expected: "Only the protected text stays",
+    expected: "In the area, only the protected “P” stays",
     yes: "Only the unprotected letters were erased.",
     no: "All the text stays",
   },
@@ -93,14 +95,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "A double-size space takes no columns",
   },
   "modes.xtpopsgr": {
-    expected: "The saved style is back",
+    expected: "The saved bold style is back",
     yes: "The saved style came back.",
-    no: "The saved style isn’t back",
+    no: "The saved bold style isn’t back",
   },
   "modes.xtpushsgr": {
-    expected: "The saved style is back",
+    expected: "The saved bold style is back",
     yes: "The saved style came back.",
-    no: "The saved style isn’t back",
+    no: "The saved bold style isn’t back",
   },
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {
@@ -167,7 +169,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.tertiary-da": { asked: "the terminal’s unit ID" },
   "extensions.osc17-highlight-bg": { asked: "the highlight background color" },
   "extensions.osc19-highlight-fg": { asked: "the highlight text color" },
-  "extensions.osc7501-query": { asked: "the program status" },
+  "extensions.osc7501-query": { asked: "the states it knows" },
   "modes.decsscls": {
     expected: "The scroll gets slower",
     yes: "The scroll slowed down.",
@@ -202,7 +204,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The saved mode isn’t back",
   },
   "erase.selective": {
-    expected: "Only the protected text stays",
+    expected: "Only the protected “P” stays",
     yes: "Only the unprotected cells were erased.",
     no: "All the text stays",
   },
@@ -212,10 +214,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The saved mode isn’t back",
   },
   "device.dsr-996-color-scheme": { asked: "the color scheme" },
+  // F11 (@cpo/term, repairs-1225-3): a multiplexer's card says whether it minted its own token or passed the outer
+  // terminal's on, which is the read the run stores.
   "extensions.osc7577-token": {
-    expected: "The token is set",
-    yes: "The token was in the environment.",
-    no: "The token isn’t set",
+    sides: {
+      app: {
+        expected: "The token is set",
+        yes: "The token was in the environment.",
+        no: "The token isn’t set",
+      },
+      mux: {
+        expected: "The multiplexer sets its own token",
+        yes: "The multiplexer set its own token.",
+        no: "The multiplexer doesn’t set its own token",
+      },
+    },
   },
   "modes.decsclm": {
     sides: {
@@ -343,9 +356,10 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         no: "The folder we sent isn’t recorded",
       },
       lib: {
-        expected: "The library stores the mark",
-        yes: "The mark was stored.",
-        no: "The library doesn’t store the mark correctly",
+        // F6 (@cpo/term, repairs-1225-3): as on 306, the sentence names the folder the run sent, not "the mark".
+        expected: "The library records the folder we sent",
+        yes: "The folder was recorded.",
+        no: "The folder we sent isn’t recorded",
       },
     },
   },
@@ -596,10 +610,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The dotted underline was drawn.",
     no: "No dotted line under the text",
   },
+  // F14 (@cpo/term, repairs-1225-3): the run stored each scalar in its own cell, so the card names the split.
   "text.wide.emoji-flags": {
     expected: "The emoji is two columns wide",
     yes: "The flag took two columns.",
-    no: "The emoji isn’t two columns wide",
+    no: "The flag splits into two one-column letters",
   },
   "cursor.shape": {
     expected: "The cursor has the chosen shape",
@@ -647,7 +662,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc1-icon": {
     expected: "Only the icon name changes",
     yes: "The icon name was changed.",
-    no: "The icon name doesn’t change on its own",
+    no: "The icon name doesn’t change",
   },
   "extensions.osc111-reset-bg": {
     expected: "The original color is back",
@@ -752,17 +767,19 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The character was repeated.",
     no: "The letter isn’t repeated",
   },
+  // F2 (@cpo/term, repairs-1225-3): the run puts the cursor in row 2 and grades only the line above it, so nothing on
+  // the card may speak for rows it did not measure.
   "erase.screen.above": {
     sides: {
       app: {
-        expected: "Only the lines above the cursor are gone",
-        yes: "The lines above were erased.",
-        no: "The erased part isn’t just the lines above the cursor",
+        expected: "The line above the cursor is gone",
+        yes: "The line above was erased.",
+        no: "With the cursor in row 2, the line above is still there",
       },
       lib: {
-        expected: "Only the lines above the cursor are gone",
-        yes: "The lines above were erased.",
-        no: "The lines above are still there",
+        expected: "The line above the cursor is gone",
+        yes: "The line above was erased.",
+        no: "With the cursor in row 2, the line above is still there",
       },
     },
   },
@@ -838,7 +855,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         yes: "The keypad key report arrived.",
         no: "The + key doesn’t send the keypad code",
       },
-      lib: { expected: "The + key sends its own code", yes: "The keypad key report arrived." },
+      lib: { expected: "The application keypad turns on and off", yes: "The keypad mode turned on and off." },
     },
   },
   "sgr.underline-color-indexed": {
@@ -862,9 +879,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The middle q doesn’t become a horizontal line",
   },
   "charsets.g0-g1-switching": {
-    expected: "The letters become line characters",
+    expected: "Only the middle l becomes a line character",
     yes: "The glyphs switched.",
-    no: "The letters don’t become line characters",
+    no: "The middle l doesn’t become a line character",
   },
   "cursor.hpa": { expected: "The cursor is in row 3, column 15", yes: "The cursor moved to the column." },
   "device.secondary-da": { asked: "the terminal’s type and version" },
@@ -924,7 +941,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "reset.decaln": {
     sides: {
       app: {
-        expected: "The whole screen is filled with E",
+        expected: "The screen is filled with E",
         yes: "The screen was filled with E.",
         no: "The screen isn’t filled with E",
       },
@@ -1132,12 +1149,27 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The background doesn’t have color {n}",
   },
   "sgr.bg.bright": {
-    expected: "The background is bright red",
-    yes: "The background was bright red.",
-    no: "The background isn’t bright red",
+    sides: {
+      app: {
+        expected: "The background is bright red",
+        yes: "The background was bright red.",
+        no: "The background isn’t bright red",
+      },
+      lib: {
+        expected: "The cells have the bright backgrounds",
+        yes: "The cells got the bright backgrounds.",
+        no: "The cells don’t have the bright backgrounds",
+      },
+    },
   },
   "sgr.bg.default": { expected: "The cell has the default background", yes: "The cell kept the default background." },
-  "sgr.bg.standard": { expected: "The cell has the standard background", yes: "The cell got the color." },
+  "sgr.bg.standard": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The background is red", yes: "The background was red.", no: "The background isn’t red" },
+      lib: { expected: "The cell has the standard background", yes: "The cell got the color." },
+    },
+  },
   "sgr.blink": {
     sides: {
       app: { expected: "The text blinks", yes: "The text blinked." },
@@ -1153,9 +1185,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The cell got the color.",
     no: "The text doesn’t have color {n}",
   },
-  "sgr.fg.bright": { expected: "The text has the bright color", yes: "The text got the bright color." },
+  "sgr.fg.bright": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The text is bright red", yes: "The text was bright red.", no: "The text isn’t bright red" },
+      lib: { expected: "The text has the bright color", yes: "The text got the bright color." },
+    },
+  },
   "sgr.fg.default": { expected: "The cell has the default text color", yes: "The cell kept the default color." },
-  "sgr.fg.standard": { expected: "The cell has the standard text color", yes: "The cell got the color." },
+  "sgr.fg.standard": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The text is red", yes: "The text was red.", no: "The text isn’t red" },
+      lib: { expected: "The cell has the standard text color", yes: "The cell got the color." },
+    },
+  },
   "sgr.italic": { expected: "The text is italic", yes: "The text was drawn italic." },
   "text.wide.cjk": {
     expected: "The character is two columns wide",
@@ -1172,10 +1216,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The letter took one column.",
     no: "The ● isn’t one column wide",
   },
+  // F7 (@cpo/term, repairs-1225-3): the run stored where the cursor stopped — one column past the last — and each side
+  // says which one it read.
   "cursor.cup-boundaries": {
-    expected: "The X is in the last row and column",
-    yes: "The cursor stopped at the edges.",
-    no: "The X isn’t in the last row and column",
+    sides: {
+      app: {
+        expected: "The X is in the last row and column",
+        yes: "The cursor stopped at the edges.",
+        no: "The X isn’t in the last row and column",
+      },
+      lib: {
+        expected: "The cursor is in the last row and column",
+        yes: "The cursor stopped at the edges.",
+        no: "The cursor is one column past the last",
+      },
+    },
   },
   "cursor.hide": { expected: "The cursor is hidden", yes: "The cursor was hidden.", no: "The cursor is still visible" },
   "cursor.position-report": { asked: "the cursor position", yes: "The terminal answered with the position." },
@@ -1219,7 +1274,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The image showed through.",
     no: "The image doesn’t show through the placeholders",
   },
-  "sgr.selective-reset.bold": { expected: "Only bold is removed", yes: "Bold was turned off.", no: "Bold is still on" },
+  "sgr.selective-reset.bold": {
+    sides: {
+      app: { expected: "Bold is removed, italic stays", yes: "Bold was turned off.", no: "Bold is still on" },
+      lib: {
+        expected: "Bold and faint are removed, the other styles stay",
+        yes: "Bold and faint were turned off.",
+        no: "Bold is still on",
+      },
+    },
+  },
   "sgr.inverse": {
     expected: "The foreground and background colors swap",
     yes: "Colors swapped as expected.",
@@ -1283,7 +1347,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.reset": { expected: "The text looks plain again", yes: "The styles were reset." },
   "text.overwrite": { expected: "The new letter replaces the one under the cursor", yes: "The letter was replaced." },
   "text.reverse-index-scroll": {
-    expected: "The region moves down; a blank line appears at the top",
+    expected: "The region moves down; its top row is blank",
     yes: "The region moved down.",
   },
   "cursor.cud-past-bottom": {
@@ -1325,7 +1389,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc7-cwd": {
     sides: {
-      app: { expected: "The window title shows the folder we sent", yes: "The title showed the folder." },
+      app: { expected: "The folder we sent is recorded", yes: "The folder was recorded." },
       lib: { expected: "The folder we sent is recorded", yes: "The folder was recorded." },
     },
   },
@@ -1395,7 +1459,13 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       lib: { expected: "C replaces A", yes: "C replaced A." },
     },
   },
-  "text.newline": { expected: "B is on the next row", yes: "B went to the next row." },
+  "text.newline": {
+    sides: {
+      app: { expected: "The cursor goes to the start of the next row", yes: "The cursor went to the next row." },
+      mux: { expected: "The cursor goes to the start of the next row", yes: "The cursor went to the next row." },
+      lib: { expected: "B is on the next row", yes: "B went to the next row." },
+    },
+  },
   "text.tab": { expected: "The tab reaches the stop we set", yes: "The tab reached the stop we set." },
   "text.wrap": {
     expected: "The character past the edge starts the next row",
@@ -1414,10 +1484,26 @@ export const OLDER_SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = 
     yes: "The wheel sent an arrow key.",
     no: "The mouse wheel doesn’t send an arrow key",
   },
+  // F9 (@cpo/term, repairs-1225-3): the two sentences a failing library run can prove — its alt screen's text stayed on
+  // the main grid, or the original screen never came back.
   "scrollback.alt-screen": {
-    expected: "The old screen comes back",
-    yes: "Both screens kept their own text.",
-    no: "The old screen doesn’t come back",
+    sides: {
+      app: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The old screen doesn’t come back",
+      },
+      mux: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The old screen doesn’t come back",
+      },
+      lib: {
+        expected: "The old screen comes back",
+        yes: "Both screens kept their own text.",
+        no: "The second screen’s text stays on the main screen",
+      },
+    },
   },
 }
 
@@ -1454,9 +1540,13 @@ export interface FactRow {
 /** The stored-fact rules, in the order a card reads them. */
 export const FACT_ROWS: readonly FactRow[] = [
   {
+    // F8 (@cpo/term, repairs-1225-3): a library that keeps no lines once they scroll off says so in its own words, and
+    // the Expected says what the check needed rather than a state the run could not read.
     id: "read-no-history",
     facts: [{ path: "read", equals: "no-history" }],
-    sentence: "{who} keeps no history",
+    sentence: "{who} keeps no scroll history",
+    expected: "The terminal keeps a scroll history",
+    expectedWins: true,
   },
   {
     id: "read-no-tab-stop",
@@ -1608,7 +1698,9 @@ export const FACT_ROWS: readonly FactRow[] = [
     id: "sized-space-no-room",
     facts: [{ path: "cursorColumn", equals: "1" }],
     only: ["extensions.osc66-text-sizing"],
-    onlyKind: ["app"],
+    // F12 (@cpo/term, repairs-1225-3): the mux cards store the same cursor column 1 after the double-size print, and
+    // said "The cursor is in row 1, column 1" instead of the sentence the app cards already use.
+    onlyKind: ["app", "mux"],
     sentence: "A double-size space takes no columns",
   },
   {
@@ -1637,7 +1729,7 @@ export const FACT_ROWS: readonly FactRow[] = [
 export const KIND_ROWS: readonly { readonly pattern: string; readonly kind: "mode" | "arrival" | "environment" }[] = [
   {
     pattern:
-      "^(?:device\\.decrpm|modes\\.(?:decsscls|decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
+      "^(?:device\\.decrpm|modes\\.(?:decsclm|color-scheme-reporting|synchronized-output)|extensions\\.osc5522-clipboard)$",
     kind: "mode",
   },
   { pattern: "^extensions\\.kitty-keyboard(?:$|\\.)", kind: "mode" },
@@ -1668,12 +1760,15 @@ export const UNANSWERED_ROWS: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics": "answers that the image arrived",
   "extensions.kitty-graphics.transmit": "answers that the image arrived",
   "extensions.kitty-graphics.display": "answers that the image arrived",
-  "extensions.kitty-keyboard": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.disambiguate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-events": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-alternate": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-all-keys": "answers with its keyboard flags",
-  "extensions.kitty-keyboard.report-text": "answers with its keyboard flags",
+  // D4 (@cpo/term, repairs-1225-2 part D, 25 Dec): the test asks one question (`ESC [ ? u`), so its expected answer is
+  // that the terminal knows the protocol at all — the flags value is the terminal's own answer, never something the
+  // test can name ahead.
+  "extensions.kitty-keyboard": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.disambiguate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-events": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-alternate": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-all-keys": "knows the Kitty keyboard protocol",
+  "extensions.kitty-keyboard.report-text": "knows the Kitty keyboard protocol",
   "input.csi-u": "answers with its keyboard flags",
   "modes.altscreen-1048": "answers with the cursor position",
   "extensions.sixel-da1": "answers with its terminal ID",

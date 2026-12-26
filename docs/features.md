@@ -8,7 +8,7 @@ next: false
 import { ref, computed } from 'vue'
 import { data } from './data/probes.data'
 import { isMeasuredSoon } from './.vitepress/theme/row-facts.ts'
-import { compareSupport, supportCounts } from './data/result-categories.ts'
+import { compareSupport, rowCountsLine } from './data/result-categories.ts'
 import { visibleCategoryIds } from './data/release-scope.ts'
 
 const categoryLabels = data.categoryLabels ?? {}
@@ -87,7 +87,10 @@ function topTerminals(cat) {
       const results = features.map(f => data.results[b.name]?.[f.id])
       const yes = results.filter(r => r === 'supported').length
       const no = results.filter(r => r === 'unsupported').length
-      return { name: data.meta[b.name]?.label ?? b.name, supported: yes, unsupported: no, text: supportCounts(yes, no, results.length, true) }
+      const untestable = results.filter(r => r === 'untestable').length
+      // #45920: the same row words every list under the count prints, with "no result yet" and "untestable" apart.
+      const text = rowCountsLine({ supported: yes, unsupported: no, noResult: results.length - yes - no - untestable, untestable }, true)
+      return { name: data.meta[b.name]?.label ?? b.name, supported: yes, unsupported: no, text }
     })
     .filter(t => t.supported + t.unsupported > 0)
     .sort((a, b) => compareSupport(a, b, a.name, b.name))

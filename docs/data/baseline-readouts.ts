@@ -1,5 +1,5 @@
-import { testedOfGraded, type ReadableCounts } from "./release-scope.ts"
-import { supportCounts } from "./result-categories.ts"
+import type { ReadableCounts } from "./release-scope.ts"
+import { resultCountsLine } from "./result-summary.ts"
 
 /** Counts as a page holds them: every bucket the row's fold counted, undecided ones included. */
 export interface RowCounts {
@@ -12,6 +12,6 @@ export interface RowReadout {
 }
 
 export function baselineReadout({ counts }: RowCounts): RowReadout {
-  const { graded } = testedOfGraded(counts)
-  return { text: supportCounts(counts.supported, counts.unsupported, graded, true), title: undefined }
+  // #45920: the same row words as every other count line on the site.
+  return { text: resultCountsLine(counts, true), title: undefined }
 }

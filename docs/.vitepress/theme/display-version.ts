@@ -17,6 +17,13 @@ export function displayMeasuredDate(value: string): string {
   return measuredDate.format(new Date(value))
 }
 
+const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+
+/** The day alone, for a line that already carries the version: "Dec 23", not "Dec 23, 2026". */
+export function displayShortMeasuredDate(value: string): string {
+  return shortDate.format(new Date(value))
+}
+
 export function displayMeasuredRange(values: readonly string[]): string {
   const dates = values.map((value) => Date.parse(value))
   return measuredDate.formatRange(Math.min(...dates), Math.max(...dates))

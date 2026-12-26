@@ -54,6 +54,8 @@ interface CatalogSubject {
 interface CatalogKeys {
   kinds: Map<string, Set<SubjectKind>>
   released: Map<string, { key: string; kind: SubjectKind }>
+  /** #45920 F20: declared targets kept off the public site until they have results. */
+  unlisted: Set<string>
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,6 +76,7 @@ function loadCatalogKeys(contentDir: string): CatalogKeys {
   const rawCatalog = loadTerminals(contentDir)
   const catalog = new Map<string, CatalogSubject>()
   const kinds = new Map<string, Set<SubjectKind>>()
+  const unlisted = new Set<string>()
   const declare = (id: string, kind: SubjectKind): void => {
     const declared = kinds.get(id) ?? new Set<SubjectKind>()
     declared.add(kind)
@@ -88,6 +91,7 @@ function loadCatalogKeys(contentDir: string): CatalogKeys {
     if (!isIdList(backends)) {
       throw new Error(`${catalogPath}: ${id}.headlessBackends must contain IDs`)
     }
+    if (value.unlisted === true) unlisted.add(id)
     catalog.set(id, { kind: value.kind, slug: value.slug, headlessBackends: backends })
     declare(id, value.kind)
     for (const backend of backends) declare(backend, "lib")
@@ -118,7 +122,7 @@ function loadCatalogKeys(contentDir: string): CatalogKeys {
     if (released.has(id)) throw new Error(`${snapshotPath}: multiple released keys name ${id}`)
     released.set(id, { key, kind: value })
   }
-  return { kinds, released }
+  return { kinds, released, unlisted }
 }
 
 function compatibilityKey(kind: SubjectKind, id: string, catalog: CatalogKeys): string {
@@ -250,6 +254,8 @@ export function compatibilitySubjects(
   for (const [contextKey, selected] of Object.entries(projection.contexts)) {
     if (selected.contributingRunIds.length === 0) continue
     if (!selected.subject) throw new Error(`Context ${contextKey} has evidence without physical subject facts`)
+    // #45920 F20: a declared target marked unlisted leaves the public site until it has results.
+    if (catalog.unlisted.has(selected.subject.id)) continue
     const routeKey = compatibilityKey(selected.subject.kind, selected.subject.id, catalog)
     const os = selected.subject.os ?? null
     const systems = groups.get(routeKey) ?? new Map<string | null, SubjectResult[]>()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nameParts } from "./card-systems"
 // #37761: the one list of features or results. The mark is the row's only bullet, the name is ordinary text
 // (no link blue, no underline), and the whole row is one link with a hover and focus background.
 export interface ResultItem {
@@ -9,6 +10,8 @@ export interface ResultItem {
   readonly anchor?: string
   /** One short line after the name (an Untestable reason, say); the full text stays on hover. */
   readonly note?: string
+  /** A second, smaller line under the name: the system a split line belongs to, or a setting a result holds under. */
+  readonly under?: string
   readonly mark?: string
   /** Colours this row's mark (yes, fail, differs, partial or none) in a list that mixes categories. */
   readonly tone?: string
@@ -16,6 +19,10 @@ export interface ResultItem {
   readonly icon?: string
   /** The platform in words, the icon's hover. */
   readonly iconTitle?: string
+  /** True where the row carries marks or a comment inside it (#48209 A); the page fills the `marks` slot for those. */
+  readonly marks?: boolean
+  /** A short sentence the line itself says (#48209: "Write works, read doesn't"), drawn with its marks. */
+  readonly comment?: string
 }
 
 defineProps<{
@@ -57,11 +64,20 @@ const emit = defineEmits<{
           @click="emit('select-item', item, $event)"
         >
           <span class="result-mark" aria-hidden="true">{{ item.mark ?? mark }}</span>
-          <span class="result-name">{{ item.name }}</span>
+          <span class="result-name"
+            ><template v-for="(part, at) in nameParts(item.name)" :key="at"
+              ><wbr v-if="at > 0" />{{ part }}</template
+            ></span
+          >
+          <span v-if="item.under" class="result-under">{{ item.under }}</span>
           <span v-if="item.icon" class="result-icon" :title="item.iconTitle" v-html="item.icon" />
           <span v-if="item.note && !technicalNotes" class="result-note">{{ item.note }}</span>
         </component>
         <span v-if="$slots.after" class="result-after"><slot name="after" :item="item" /></span>
+        <!-- #48209 A: the marks a line carries, each its own link with its own address, drawn inside the line. -->
+        <span v-if="$slots.marks && (item.marks || item.comment)" class="result-marks"
+          ><slot name="marks" :item="item"
+        /></span>
         <details v-if="item.note && technicalNotes" class="result-note-details">
           <summary>Technical details</summary>
           <p>{{ item.note }}</p>
