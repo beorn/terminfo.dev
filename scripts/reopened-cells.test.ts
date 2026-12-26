@@ -371,12 +371,14 @@ describe("loadReopenedCells", () => {
   // does not make the reset Unsupported.
   // The joined file (#45920, @cpo/term 2026-12-25) holds both moves at once: G2's screen row is in, and ghostty-native's
   // osc776 row is out - the placed ghostty-native run d033a9c6 answers that query with a set, so the row was deleted in
-  // the commit that placed it. 65 = 7 multiplexer + 58 remeasured.
-  it("the committed file holds the 7 remaining multiplexer rows and 58 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // the commit that placed it.
+  // vt100-rust's clipboard row is new on Dec 25 (#45920, @cto da06f1c1): its runs asked only whether the mode is known.
+  // 66 = 7 multiplexer + 59 remeasured.
+  it("the committed file holds the 7 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(65)
+    expect(rows).toHaveLength(66)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -445,6 +447,7 @@ describe("loadReopenedCells", () => {
       "term/wezterm/macos/extensions.osc776-cell-size",
       "term/xterm/linux/extensions.osc776-cell-size",
       "mux/zellij/linux/extensions.osc776-cell-size",
+      "lib/vt100-rust/linux/extensions.osc5522-clipboard",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(7)
@@ -514,6 +517,7 @@ describe("loadReopenedCells", () => {
       "wezterm/extensions.osc776-cell-size",
       "xterm/extensions.osc776-cell-size",
       "zellij/extensions.osc776-cell-size",
+      "vt100-rust/extensions.osc5522-clipboard",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

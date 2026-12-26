@@ -1905,6 +1905,39 @@
           "assertionIndex": 36
         }
       ]
+    },
+    {
+      "kind": "lib",
+      "id": "vt100-rust",
+      "os": "linux",
+      "featureId": "extensions.osc5522-clipboard",
+      "graded": "unsupported",
+      "reason": "We only asked whether it knows the mode, not whether it takes the clipboard command; it gets measured again",
+      "reopenedOn": "2026-12-25",
+      "ruling": "@cpo/term 2026-12-25, issue 45920, under @cto's ruling 4257854b; confirmed by @cto da06f1c1-a419-4576-bae7-b6af46912297",
+      "evidence": "each run sent only CSI ? 5522 $ p and the library's own report names that question (?$5522p) as unhandled; it answers no mode question at all, and OSC 5522 itself was never sent",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["a6b4b500ba0d", "d8263c417943", "d51e84f09228", "f0fca74e00c1"]
+      },
+      "witnesses": [
+        {
+          "runId": "e2efe487-c68b-40d4-9e24-5952f788e9a3",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "326de383-7a88-4bd7-94e0-496880e60ef4",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "abda7cb6-7eee-42be-a514-8af93e16c349",
+          "assertionIndex": 34
+        },
+        {
+          "runId": "91fb28f6-1f51-4b55-ae38-71034f3071ca",
+          "assertionIndex": 34
+        }
+      ]
     }
   ]
 }
