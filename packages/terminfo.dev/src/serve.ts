@@ -1758,7 +1758,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           installCapture(undefined, queries)
           return
         }
-        installCapture(report.geometry, queries)
+        // Windows Terminal answers with the fixed 10x20 cell of its Sixel emulation, never the size on screen
+        // (microsoft/terminal v1.25.3131.0, SixelParser::CellSizeForLevel), so only the picture tells it.
+        installCapture(terminal.name === "windows-terminal" ? undefined : report.geometry, queries)
       }
     }
     /**

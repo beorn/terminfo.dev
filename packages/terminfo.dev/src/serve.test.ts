@@ -3122,6 +3122,7 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
+      { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
@@ -3181,6 +3182,7 @@ describe("private finite daemon startup", () => {
       let installCalls = 0, installRoute = "none", installWindow
       const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
+      let calibratedAgainst
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
       const launchRunId = "a".repeat(32)
       const warpOwner = arm === "process" && app === "warp"
@@ -3300,8 +3302,9 @@ describe("private finite daemon startup", () => {
         }
       }))
       mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
-        calibrateCaptureOrigin: async () => {
+        calibrateCaptureOrigin: async ({ pixelGeometry }) => {
           calibrations++
+          calibratedAgainst = pixelGeometry
           throw Object.assign(new Error("Capture calibration route fixture"), { name: "CaptureCalibrationRefused" })
         }
       }))
@@ -3430,6 +3433,8 @@ describe("private finite daemon startup", () => {
       assert.equal(drains, 1, "Each completed collection drains once, never after Terminal qualification")
       assert.equal(pixelFrames, route === "pixels" ? 1 : 0)
       assert.equal(calibrations, route === "pixels" || route === "title" ? 1 : 0)
+      // Windows Terminal's answer is its fixed Sixel cell, not the size on screen; every other app's answer is checked.
+      if (calibrations) assert.deepEqual(calibratedAgainst, app === "windows-terminal" ? undefined : { cellWidth: 8, cellHeight: 17, textWidth: 640, textHeight: 408 })
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.
