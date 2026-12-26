@@ -703,6 +703,10 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       ])?.style.textDecorationColor
     expect(drawn("ESC [ 58:5:2 m")).toBe("#0dbc79")
     expect(drawn("ESC [ 58;5;5 m")).toBe("#bc3fbc")
+    expect(drawn("ESC [ 58;5;200 m")).toBeUndefined()
+    expect(expectedVisualSpecimen("sgr.underline.curly")?.style.textDecorationColor).toBeUndefined()
+    // ESC [ 101 m is bright red.
+    expect(expectedVisualSpecimen("sgr.bg.bright")?.style.background).toBe("#f14c4c")
     expect(expectedVisualSpecimen("sgr.overline")?.text).toBe("AaBb 0123456789 - terminal text")
 
     const iterm2 = buildCardModel({
@@ -3898,8 +3902,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
       // Two columns only after the setting: the first read alone would contradict the sentence.
       const ghostty = readdirSync("content/probes-libs").find((name) => name.startsWith("ghostty-native-1.1.0-"))!
       expect(cardFor(`probes-libs/${ghostty}`, "text.wide.emoji-vs16", "lib").card.received?.value).toBe(
-        "Width: 1 column at first, 2 columns with the setting",
+        "Width: 1 column at first, 2 columns with mode 2027 on",
       )
+      // WezTerm's library never got mode 2027: its own switch made the emoji wide.
+      const wezterm = readdirSync("content/probes-libs")
+        .filter((name) => name.startsWith("wezterm-"))
+        .map((name) => cardFor(`probes-libs/${name}`, "text.wide.emoji-vs16", "lib").card.received?.value)
+      expect(wezterm).toContain("Width: 1 column at first, 2 columns with UnicodeVersion=14")
+      expect(wezterm.join()).not.toContain("2027")
       expect(received("scrollback.accumulate")?.value).toBe("Lines in the history: 0 before, 11 after")
       expect(received("extensions.osc8")?.value).toBe("“LINK” links to https://example.com/osc8-proof")
       expect(received("scrollback.alt-screen")).toBeDefined()

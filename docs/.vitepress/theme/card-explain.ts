@@ -7711,6 +7711,12 @@ export function effectStepIndex(
     // Never above a step that carries the ✓ or ✕: the comparison explains that mark.
     if (at >= 0 && !(at < judged && steps[judged]?.result)) return at
   }
+  // No step is marked as the one under test, so `judged` is only the last one, often a clean-up such as "Delete the
+  // image": the step with the ✓ shows the effect.
+  if (judged === steps.length - 1 && !steps[judged]?.underTest && !steps[judged]?.result) {
+    const proved = steps.findLastIndex((step) => step.result === "pass" && !step.words.startsWith("Check that"))
+    if (proved >= 0) return proved
+  }
   return judged
 }
 
@@ -8038,6 +8044,10 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
     sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
     says: "“A” scrolled out of the region, “S” above it stayed",
   },
+  "scrollback.decstbm-reset": {
+    sent: /\x1b\[4;6r\x1b\[4;1H\x1bM\x1b\[r\x1b\[1;1H\x1bM/,
+    says: "The whole screen moved down: “A” went from row 1 to row 2",
+  },
   "scrollback.scroll-down": {
     sent: /\x1b\[1;1HLINE1.*\x1b\[3;1HLINE3.*\x1b\[H\x1b\[T/s,
     says: "Row 1 is blank now, “LINE1” moved from there to row 2",
@@ -8093,6 +8103,19 @@ function touchingLinesAreNamed(model: CardModel, featureId: string, subject: str
     ...model,
     received: { ...model.received, value: "At this type size the two lines touch and look like one thick line" },
   }
+}
+
+/** The window title only shows that a multiplexer was listening; the ✕ belongs to the question it didn't pass on. */
+function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardModel {
+  const title = model.steps.findIndex((step) => step.result === "fail" && step.words === "Set window title")
+  const asked = model.steps.findIndex((step) => step.words.startsWith("Ask whether"))
+  if (featureId !== "extensions.kitty-graphics" || title < 0 || asked < 0) return model
+  const steps = model.steps.map((step, i) => {
+    const { result: _result, ...rest } = step
+    if (i === asked) return { ...rest, result: "fail" as const }
+    return i === title ? rest : step
+  })
+  return { ...model, steps }
 }
 
 /**
@@ -8210,10 +8233,17 @@ const colorReset = (s: Stored): string => `Before ${s.original}, changed to ${s.
 const stackColor = (s: Stored): string => `Changed to ${s.changed}, then back to ${s.restored}`
 const wide = (n: number): string => `${n} column${n === 1 ? "" : "s"}`
 const columns = (s: Stored): string => `Width: ${wide(s.width)}`
+const WITH_THE_SETTING = "with the setting"
+/** Which setting made an emoji two columns wide: the one this run turned on. WezTerm has its own. */
+function namedSetting(steps: readonly CardStepRow[]): string {
+  const sent = steps.map((step) => step.fullCode ?? step.code)
+  if (sent.some((code) => code.includes("1337;UnicodeVersion=14"))) return "with UnicodeVersion=14"
+  return sent.some((code) => code === "ESC [ ?2027 h") ? "with mode 2027 on" : WITH_THE_SETTING
+}
 /** Some libraries make an emoji two columns wide only after a setting; the run stores both reads. */
 const emojiColumns = (s: Stored): string =>
   s.withMode
-    ? `Width: ${wide(s.default.width)} at first, ${wide(s.withMode.width)} with the setting`
+    ? `Width: ${wide(s.default.width)} at first, ${wide(s.withMode.width)} ${WITH_THE_SETTING}`
     : columns(s.default ?? s)
 const unsaid = (): null => null
 const place = (s: Stored): string => `row ${s.y + 1}, column ${s.x + 1}`
@@ -8272,7 +8302,7 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
     s.cursor.x === s.cols - 1 && s.cursor.y === 0 ? `Cursor in ${place(s.cursor)}, the last one of the row` : undefined,
   "cursor.save-restore": (s) =>
     `Saved in ${place(s.setup)}, moved to ${place(s.displaced)}, then back in ${place(s.final)}`,
-  "cursor.shape": (s) => `Cursor shape: ${s.style}`,
+  "cursor.shape": (s) => `Cursor shape: ${s.style === "beam" ? "bar" : s.style}`,
   "device.xtgettcap": (s) => (Array.isArray(s) ? decoded(s) : undefined),
   "device.xtgetxres": decoded,
   "device.xtwinops-22": (s) => titles(s.pushFixture),
@@ -8335,6 +8365,10 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "modes.focus-tracking": modeOn,
   "editing.decic": (s) =>
     s.after?.[0]?.join?.("|") === "A|B|||C|D|E|F" ? "Two blank columns after “AB”; columns 1–8 are shown" : undefined,
+  "editing.sr": (s) =>
+    s.after?.[0]?.join?.("|") === "||A|B|C|D|E|F|G"
+      ? "Two blank columns, then “ABCDEFG”; nine columns are shown"
+      : undefined,
   "editing.decsace": (s) =>
     `Changed cells (#): rectangle “${s.rect.replace("|", " / ")}”, line by line “${s.stream.replace("|", " / ")}”`,
   "unicode.wrap-boundary": (s) =>
@@ -8433,7 +8467,8 @@ function librarySaysItInWords(
   if (said === undefined && /^(?:Other key: |Prior set reply )/.test(received.value)) said = null
   if (said === undefined || /undefined|NaN|“”/.test(said ?? "")) return model
   const { value: _value, ...rest } = received
-  return { ...model, received: said === null ? rest : { ...rest, value: said } }
+  if (said === null) return { ...model, received: rest }
+  return { ...model, received: { ...rest, value: said.replace(WITH_THE_SETTING, namedSetting(model.steps)) } }
 }
 
 export function runSentence(model: CardModel, featureId: string, kind: string | undefined, stored: string): CardModel {
@@ -8559,6 +8594,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
     (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
     (m) => storedProgressInOneLine(m, input.featureId),
+    (m) => theQuestionCarriesTheCross(m, input.featureId),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),
@@ -8593,9 +8629,11 @@ export function expectedVisualSpecimen(
   steps: readonly CardStepRow[] = [],
 ): ExpectedVisual | undefined {
   const sample = "AaBb 0123456789 - terminal text"
-  // The drawing has the color the run asked for: the test's indexed colors are among the first eight.
+  // The drawing has the color the run asked for: the test's indexed colors are among the first eight. Any other index
+  // gets the text's color, never a made-up one.
   const index = steps.map((step) => /ESC \[ 58[:;]5[:;]([1-6])\b/.exec(step.fullCode ?? step.code)?.[1]).find(Boolean)
-  const indexed = ["", "#cd3131", "#0dbc79", "#e5e510", "#3b8eea", "#bc3fbc", "#11a8cd"][Number(index ?? 2)]
+  const indexed =
+    ["", "#cd3131", "#0dbc79", "#e5e510", "#3b8eea", "#bc3fbc", "#11a8cd"][Number(index ?? 0)] || undefined
   switch (featureId) {
     case "sgr.overline":
       return {

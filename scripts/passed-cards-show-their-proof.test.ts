@@ -6,7 +6,12 @@
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
-import { buildCardModel, storedScreenText } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  buildCardModel,
+  effectStepIndex,
+  judgedStepIndex,
+  storedScreenText,
+} from "../docs/.vitepress/theme/card-explain.ts"
 import { isLight, mostCommonColor } from "../docs/.vitepress/theme/screen-background.ts"
 
 const card = (input: Record<string, unknown>) =>
@@ -154,6 +159,28 @@ describe("a passed library card reads its stored answer aloud", () => {
       words: "The image is on the screen",
       value: "Images on the screen: 0 before, 1 after",
     })
+  })
+
+  it("shows the effect under the step with the ✓, not under a clean-up sent after it", () => {
+    const steps = [
+      { num: 1, code: "", words: "Send a small test image" },
+      { num: 2, code: "", words: "Show the image", result: "pass" as const },
+      { num: 3, code: "", words: "Delete the image" },
+    ]
+    expect(effectStepIndex("extensions.kitty-graphics.display", steps, judgedStepIndex(steps))).toBe(1)
+    const checked = [steps[0]!, { num: 2, code: "ESC [ c", words: "Check that the terminal is listening" }]
+    expect(effectStepIndex("extensions.kitty-graphics.display", checked, judgedStepIndex(checked))).toBe(1)
+  })
+
+  it("keeps the two blank columns that prove a shift right", () => {
+    const row = ["", "", "A", "B", "C", "D", "E", "F", "G"]
+    const model = card({
+      featureId: "editing.sr",
+      subjectKind: "lib",
+      assertionType: "buffer_state",
+      parserState: { before: [["A", "B", "C", "D", "E", "F", "G", "H", "I"]], after: [row] },
+    })
+    expect(model.received?.value).toBe("Two blank columns, then “ABCDEFG”; nine columns are shown")
   })
 
   it("prints the palette answer a library stored beside its commands", () => {

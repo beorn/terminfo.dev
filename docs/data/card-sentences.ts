@@ -1163,7 +1163,13 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.bg.default": { expected: "The cell has the default background", yes: "The cell kept the default background." },
-  "sgr.bg.standard": { expected: "The cell has the standard background", yes: "The cell got the color." },
+  "sgr.bg.standard": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The background is red", yes: "The background was red.", no: "The background isn’t red" },
+      lib: { expected: "The cell has the standard background", yes: "The cell got the color." },
+    },
+  },
   "sgr.blink": {
     sides: {
       app: { expected: "The text blinks", yes: "The text blinked." },
@@ -1179,9 +1185,21 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The cell got the color.",
     no: "The text doesn’t have color {n}",
   },
-  "sgr.fg.bright": { expected: "The text has the bright color", yes: "The text got the bright color." },
+  "sgr.fg.bright": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The text is bright red", yes: "The text was bright red.", no: "The text isn’t bright red" },
+      lib: { expected: "The text has the bright color", yes: "The text got the bright color." },
+    },
+  },
   "sgr.fg.default": { expected: "The cell has the default text color", yes: "The cell kept the default color." },
-  "sgr.fg.standard": { expected: "The cell has the standard text color", yes: "The cell got the color." },
+  "sgr.fg.standard": {
+    // An app is asked for one color; a library for two, and its line names both.
+    sides: {
+      app: { expected: "The text is red", yes: "The text was red.", no: "The text isn’t red" },
+      lib: { expected: "The cell has the standard text color", yes: "The cell got the color." },
+    },
+  },
   "sgr.italic": { expected: "The text is italic", yes: "The text was drawn italic." },
   "text.wide.cjk": {
     expected: "The character is two columns wide",
