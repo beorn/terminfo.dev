@@ -31,6 +31,7 @@ import {
   type CardModel,
   cardStepCode,
   effectStepIndex,
+  firstStepInSight,
   judgedStepIndex,
   type CardStepRow,
   shortTerminalName,
@@ -599,7 +600,7 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
     props.featureId === "modes.alt-screen.enter"
       ? steps.findLastIndex((step, i) => i < at && /^ESC \[ \?1049 h(?: ×\d+)?$/.test(step.code))
       : -1
-  const start = entry < 0 ? at : entry
+  const start = entry < 0 ? firstStepInSight(steps, at, said) : entry
   const before = steps.slice(0, start)
   const after = steps.slice(shows + 1)
   const between = steps.slice(at + 1, shows)

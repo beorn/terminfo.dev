@@ -7727,6 +7727,17 @@ export function effectStepIndex(
 }
 
 /**
+ * The first step that stays in sight: the judged one, or further up when the card names two cells ("Cell X: #00ff80;
+ * cell Y: #1161c9"). With the color of X folded away, that cell reads as if it had the wrong color.
+ */
+export function firstStepInSight(steps: readonly CardStepRow[], judged: number, said: string): number {
+  const first = /\bcell X: .*; cell Y: /i.test(said)
+    ? steps.findLastIndex((step, i) => i < judged && step.words === "Print text" && step.code === "X")
+    : -1
+  return first > 0 ? first - 1 : judged
+}
+
+/**
  * What a question brought back can't stand above that question: "Mode 1004 is on after setting it", the color after the
  * reset, a cursor report. The question is the step beside the effect; undefined when the card says nothing it read there.
  */

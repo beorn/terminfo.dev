@@ -5,10 +5,13 @@
  * @consumer ResultEvidenceCell.vue's comparison box and step list on every terminal and library page
  * @testonly none
  */
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   buildCardModel,
   effectStepIndex,
+  firstStepInSight,
   judgedStepIndex,
   storedScreenText,
 } from "../docs/.vitepress/theme/card-explain.ts"
@@ -588,6 +591,31 @@ describe("a passed card says what its picture can't show", () => {
     expect(under("cursor.cup-boundaries", "The cursor moved", "\x1b[0m\x1b[2J\x1b[2;1H\x1b[999;999HX")).toBe(
       "Move to 999;999 ESC [ 999;999 H",
     )
+  })
+
+  it("keeps the step that colored X in sight when the card names X and Y (#45888)", () => {
+    // Real writes of the libraries' 24-bit background test. With the first color folded away, #00ff80 read as wrong.
+    const writes = ["C", "\x1b[41m", "A", "\x1b[44m", "B", "\x1b[48;2;0;255;128m", "X", "\x1b[48;2;17;97;201m", "Y"]
+    const { steps } = card({
+      featureId: "sgr.bg.truecolor",
+      declaredSequence: "ESC [ 48;2;r;g;b m",
+      subjectKind: "lib",
+      assertionType: "parser-state",
+      exchange: { writes },
+      parserState: { targetFirst: cell("X"), targetSecond: cell("Y") },
+    })
+    const judged = judgedStepIndex(steps)
+    expect(steps[judged]!.code).toBe("ESC [ 48;2;17;97;201 m")
+    const first = firstStepInSight(
+      steps,
+      judged,
+      "Both cells have the exact color we sent Cell X: #00ff80; cell Y: #1161c9",
+    )
+    expect(steps[first]!.code).toBe("ESC [ 48;2;0;255;128 m")
+    // Without two named cells the steps before the judged one may fold.
+    expect(firstStepInSight(steps, judged, "The text is dimmer")).toBe(judged)
+    const vue = readFileSync(join(import.meta.dirname, "../docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
+    expect(vue).toContain("const start = entry < 0 ? firstStepInSight(steps, at, said) : entry")
   })
 
   describe("shows what a question brought back under that question, never above (#45888)", () => {
