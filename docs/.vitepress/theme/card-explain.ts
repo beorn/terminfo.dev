@@ -7546,6 +7546,7 @@ export function x10MouseShowsItsCommand(
 
 /** What a passed Kitty-keyboard test saw when the card shows the key that arrived, not the terminal's flags answer. */
 const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
+  "extensions.kitty-keyboard": "Ctrl+I arrives as its own code, not as a tab",
   "extensions.kitty-keyboard.disambiguate": "Ctrl+I arrives as its own code, not as a tab",
   "extensions.kitty-keyboard.report-events": "The key press and its release both arrive",
   "extensions.kitty-keyboard.report-alternate": "The key arrives together with its shifted form",
@@ -8105,6 +8106,20 @@ function touchingLinesAreNamed(model: CardModel, featureId: string, subject: str
   }
 }
 
+/** Kitty's color test ends by setting the old color again; the ✓ belongs to the question before it, which got the answer. */
+function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardModel {
+  const last = model.steps.length - 1
+  const asked = last - 1
+  if (featureId !== "extensions.osc21-kitty-color" || model.verdict?.tone !== "ok") return model
+  if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
+  if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
+  const { result: _result, ...cleanUp } = model.steps[last]
+  const steps = model.steps.map((step, i) =>
+    i === last ? cleanUp : i === asked ? { ...step, result: "pass" as const } : step,
+  )
+  return { ...model, steps }
+}
+
 /** The window title only shows that a multiplexer was listening; the ✕ belongs to the question it didn't pass on. */
 function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardModel {
   const title = model.steps.findIndex((step) => step.result === "fail" && step.words === "Set window title")
@@ -8595,6 +8610,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
     (m) => storedProgressInOneLine(m, input.featureId),
     (m) => theQuestionCarriesTheCross(m, input.featureId),
+    (m) => theAnsweredQuestionIsMarked(m, input.featureId),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
     (m) => touchingLinesAreNamed(m, input.featureId, input.shortSubjectName ?? input.subjectName ?? ""),

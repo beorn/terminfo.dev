@@ -2515,7 +2515,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const text = "extensions.kitty-keyboard.report-text"
     const key = kittyKeyArrived(passed("ESC [ 97;;97 u"), text)
     expect([key.expected?.words, key.received?.words]).toEqual(Array(2).fill("a arrives together with its text"))
+    // The main test too: 16 cards said "The terminal answers …" above a key press.
+    const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
+    expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
     const flags = passed("ESC [ ?25 u")
+    expect(kittyKeyArrived(flags, "extensions.kitty-keyboard")).toBe(flags)
     expect(kittyKeyArrived(flags, text)).toBe(flags)
     const other = modeStateNamesItsMode(passed("ESC [ ?2026;2 $ y"), "device.decrpm")
     expect([other.expected?.words, other.received?.words]).toEqual(
@@ -3892,6 +3896,19 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(card.steps[at]).toMatchObject({ words: "Ask where the cursor is", result: "pass" })
       expect(card.steps.findIndex((one) => one.words === "Turn off reverse wrap")).toBeGreaterThan(at)
       expect(card.steps.filter((one) => one.words.endsWith("“At 2;1”"))).toHaveLength(1)
+    })
+
+    it("Kitty's color test marks the answered question, not the clean-up after it (#45888)", () => {
+      const cards = readdirSync("content/probes-libs")
+        .filter((name) => name.startsWith("kitty-0.51.1-"))
+        .map((name) => cardFor(`probes-libs/${name}`, "extensions.osc21-kitty-color", "lib").card)
+        .filter((card) => card.steps.some((step) => step.words.startsWith("Set the text color")))
+      expect(cards.length).toBeGreaterThan(0)
+      for (const card of cards) {
+        const marked = card.steps.filter((step) => step.result === "pass").map((step) => step.words)
+        expect(marked).toEqual(["Ask for the text color (OSC 21)"])
+        expect(card.steps.at(-1)?.words).toBe("Set the text color (OSC 21)")
+      }
     })
 
     it("J11: a passed library card never prints the name of a stored field (#45920)", () => {
