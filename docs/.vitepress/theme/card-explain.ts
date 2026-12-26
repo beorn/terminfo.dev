@@ -4405,6 +4405,12 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
         : { codeNote: compared[featureId] }),
     }
   }
+  // The run got its answer, but its bytes may not be published (a unit ID can name a device): never "No answer".
+  if (received?.withheld === true && !received.code && model.verdict?.tone === "ok") {
+    const { code: _example, codeNote: _exampleNote, ...plain } = expected ?? { words: received.words }
+    expected = plain
+    received = { ...received, value: "An answer came, but we don’t publish its value" }
+  }
   // On a passed card the reply to our control question is the answer (the ID itself, or the cursor after a reset).
   if (received?.silent === true && received.code && model.verdict?.tone !== "ok") {
     const { code: _silentCode, ...rest } = received
@@ -7666,6 +7672,13 @@ export function effectStepIndex(
   // A passed card whose only proof is a reply shows it under the question that got it, never above.
   const asked = byReply ? steps.findLastIndex((step) => step.result === "pass" && step.words.startsWith("Ask")) : -1
   if (asked > judged) return asked
+  // The wrap tests end with a round while auto-wrap is off, as a comparison: the proof is the read of the round before.
+  if (byReply && (featureId === "text.wrap" || featureId === "modes.auto-wrap")) {
+    const on = steps.findIndex(
+      (step, i) => step.words === "Turn on auto-wrap" && steps[i + 1]?.words.startsWith("Print"),
+    )
+    if (on >= 0 && steps[on + 2]?.words.startsWith("Ask where the cursor is")) return on + 2
+  }
   // A long scroll test prints under the tested speed until it sets the speed back.
   if (featureId === "modes.decsscls" && judged >= 0) {
     const back = steps.findIndex((step, i) => i > judged && step.words.startsWith("Set scroll speed"))
@@ -7695,6 +7708,149 @@ function storedWords(input: BuildCardInput, joined: string): string {
   return [joined, JSON.stringify(input.parserState ?? null), ...failed.map((one) => `failed: ${one.expected}`)].join(
     "\n",
   )
+}
+
+/**
+ * The reverse-wrap test ends with the same backspaces while the mode is off, as a comparison. A passed card is proved
+ * by the read before that, where the cursor went up to the end of the first row.
+ */
+function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel {
+  if (featureId !== "cursor.reverse-wrap" || model.verdict?.tone !== "ok" || !model.received) return model
+  const last = model.steps.findLastIndex((step) => step.result === "pass" && step.words.startsWith("Ask"))
+  const off = model.steps.findIndex((step) => step.words === "Turn off reverse wrap")
+  const wrapped = model.steps.findLastIndex((step, i) => i < off && / → “At 1;\d+”$/.test(step.words))
+  if (last < off || wrapped < 0 || model.received.cursor === undefined) return model
+  const at = Number(/ → “At 1;(\d+)”$/.exec(model.steps[wrapped]!.words)![1])
+  const compared = `${model.steps[last]!.words} → “At ${model.received.cursor.row};${model.received.cursor.column}”`
+  const code = `ESC [ 1;${at} R`
+  return {
+    ...model,
+    ...(model.expected && { expected: { ...model.expected, ...(model.expected.code && { code }) } }),
+    received: { ...model.received, code, codeNote: `Cursor in row 1, column ${at}`, cursor: { row: 1, column: at } },
+    steps: model.steps.map((step, i) => {
+      if (i === wrapped) return { ...step, words: step.words.split(" → ")[0]!, result: "pass" as const }
+      if (i !== last) return step
+      const { result: _result, ...plain } = step
+      return { ...plain, words: compared }
+    }),
+  }
+}
+
+type Stored = any
+const letters = (s: Stored): string =>
+  `Before “${s.before[0].char}${s.before[1].char}”, after “${s.first.char}${s.second.char}”`
+const rows = (s: Stored): string => `Row 1 ends with “${s.last.char}”, row 2 starts with “${s.next.char}”`
+const report = (s: Stored): string => formatControlBytes(s.report)
+const onOff = (): string => "On after setting it, off after resetting it"
+const modeOn = (s: Stored): string | undefined => {
+  const mode = /^\x1b\[\?(\d+);1\$y/.exec(s.reply)?.[1]
+  return mode && `Mode ${mode} is on after setting it`
+}
+const history = (before: Stored, after: Stored): string =>
+  `Lines in the history: ${before.totalLines - before.screenLines} before, ${after.totalLines - after.screenLines} after`
+const colorReset = (s: Stored): string => `Before ${s.original}, changed to ${s.changed}, after the reset ${s.restored}`
+const stackColor = (s: Stored): string => `Changed to ${s.changed}, then back to ${s.restored}`
+const columns = (s: Stored): string => `Width: ${s.width} column${s.width === 1 ? "" : "s"}`
+const unsaid = (): null => null
+
+/**
+ * What a passed library card says of the run's stored state, where the shared reading would print the name of a stored
+ * field ("Place: “fg”") or the plain style of a cell whose letter is the result. `null`: the state has no short
+ * reading, the sentence stands alone and the state stays in Technical details.
+ */
+const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | undefined>> = {
+  "cursor.cup-scroll-region": (s) => `The cursor is in row ${s.y + 1}, column ${s.x + 1}`,
+  "cursor.position-report": report,
+  "cursor.shape": (s) => `Cursor shape: ${s.style}`,
+  "erase.screen.scrollback": (s) => history(s.before, s.after),
+  "extensions.clipboard-paste": unsaid,
+  "extensions.osc104-reset-palette": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc110-reset-fg": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc111-reset-bg": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc112-reset-cursor": (s) => (s.original ? colorReset(s) : null),
+  "extensions.osc133-a": unsaid,
+  "extensions.osc133-b": unsaid,
+  "extensions.osc133-c": unsaid,
+  "extensions.osc133-p": unsaid,
+  "extensions.osc2-title": (s) => `Title: “${s.title}”`,
+  "extensions.osc30001-color-stack-push": (s) => stackColor(s.pushFixture),
+  "extensions.osc30101-color-stack-pop": (s) => stackColor(s.popFixture),
+  "extensions.osc4-palette": (s) => (typeof s === "string" ? undefined : null),
+  "extensions.osc52-write": unsaid,
+  "extensions.osc633-p": (s) => `Folder: “${s.targets[0].value}”`,
+  "extensions.osc7-cwd": (s) => `Folder: “${s.first}”`,
+  "extensions.osc720-scroll-up": (s) => `The view moved up ${s.before.viewportTop - s.after.viewportTop} lines`,
+  "extensions.osc777-notify": unsaid,
+  "extensions.osc8": (s) => {
+    const link = s.links.find((one: Stored) => one.uri)?.uri
+    return `“${s.chars.filter((_: string, i: number) => s.links[i]?.uri === link).join("")}” links to ${link}`
+  },
+  "extensions.osc9-progress": (s) => `Progress: ${s.control.value} %, then ${s.secondControl.value} %`,
+  "extensions.reflow": unsaid,
+  "extensions.semantic-prompts": unsaid,
+  "input.button-event-mouse": report,
+  "input.modify-other-keys": unsaid,
+  "input.pixel-mouse": report,
+  "input.urxvt-mouse": report,
+  "input.x10-mouse": report,
+  "modes.application-cursor": modeOn,
+  "modes.application-keypad": (s) => (s.setMode === true && s.resetMode === false ? onOff() : undefined),
+  "modes.auto-wrap": rows,
+  "modes.bracketed-paste": modeOn,
+  "modes.deccolm": (s) => `${s.initial.width} columns, then ${s.enabled.width}, then ${s.restored.width}`,
+  "modes.focus-tracking": modeOn,
+  "modes.insert-replace": (s) => `Before “${s.seed.join("")}”, after “${s.after.join("").trim()}”`,
+  "modes.left-right-margin": (s) => `Margins: columns ${s.margins.replace("-", "–")}`,
+  "modes.mouse-all": modeOn,
+  "modes.mouse-sgr": modeOn,
+  "modes.mouse-tracking": modeOn,
+  "modes.utf8-mouse-1005": modeOn,
+  "modes.xtpopcolors": unsaid,
+  "modes.xtpushcolors": unsaid,
+  "modes.xtrestore": unsaid,
+  "modes.xtsave": unsaid,
+  "reset.decaln": (s) => `The cell shows “${s.cell.char}”`,
+  "reset.soft": (s) => (s.before === true && s.after === false ? "On before the reset, off after it" : undefined),
+  "scrollback.accumulate": (s) => history(s.baseline, s.scroll),
+  "scrollback.alt-screen": unsaid,
+  "scrollback.total-lines": (s) => history(s.baseline, s.scroll),
+  "scrollback.viewport-hold-output": unsaid,
+  "text.backspace": letters,
+  "text.combining": (s) => `The row shows “${s.row.trim()}”`,
+  "text.cr": letters,
+  "text.newline": (s) => `Row 1 starts with “${s.first.char}”, row 2 with “${s.second.char}”`,
+  "text.tab": (s) => `Column 6 shows “${s.cell.char}”`,
+  "text.tbc": (s) =>
+    `The tab goes to column ${s.after.col}, past the old stops ${s.oldFirst.col}, ${s.oldSecond.col} and ${s.oldThird.col}`,
+  "text.wide.emoji-flags": (s) => columns(s.default),
+  "text.wide.emoji-vs16": (s) => columns(s.default),
+  "text.wide.emoji-zwj": (s) => columns(s.default),
+  "text.wrap": rows,
+  "unicode.east-asian-ambiguous": columns,
+  "unicode.grapheme-cursor": unsaid,
+}
+
+function librarySaysItInWords(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  state: unknown,
+): CardModel {
+  const { received } = model
+  if (kind !== "lib" || model.verdict?.tone !== "ok" || received?.value === undefined) return model
+  if (state === null || state === undefined) return model
+  let said: string | null | undefined
+  try {
+    said = LIBRARY_SAYS[featureId]?.(state)
+  } catch (error) {
+    // An older run stored another shape: the shared reading stays.
+    if (!(error instanceof TypeError)) throw error
+  }
+  // A bare field name says nothing: "Other key: “applicationCursor”", "Prior set reply empty / …".
+  if (said === undefined && /^(?:Other key: |Prior set reply )/.test(received.value)) said = null
+  if (said === undefined || /undefined|NaN|“”/.test(said ?? "")) return model
+  const { value: _value, ...rest } = received
+  return { ...model, received: said === null ? rest : { ...rest, value: said } }
 }
 
 export function runSentence(model: CardModel, featureId: string, kind: string | undefined, stored: string): CardModel {
@@ -7812,6 +7968,8 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
     (m) => modeStateNamesItsMode(m, input.featureId),
     (m) => kittyKeyArrived(m, input.featureId),
+    (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
+    (m) => reverseWrapShowsTheWrap(m, input.featureId),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

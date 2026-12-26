@@ -3843,6 +3843,61 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(passed.card.received?.code).toBe("ESC [ ?62;4 c")
     })
 
+    it("J8: a passed card whose answer may not be published says that one came, never an example or none (#45920)", () => {
+      const { card } = cardFor(
+        "probes-apps/xterm-414-linux-91ad08a6cf3f89c3e8517f74aada9850.json",
+        "device.tertiary-da",
+      )
+      expect(card.verdict?.tone).toBe("ok")
+      expect(card.received).toMatchObject({ withheld: true, value: "An answer came, but we don’t publish its value" })
+      expect(card.expected).toEqual({ words: "The terminal answers with the terminal’s unit ID" })
+      expect(JSON.stringify(card)).not.toContain("00000000")
+    })
+
+    it("J9: a library's text test shows the letters it stored, not their plain style (#45920)", () => {
+      const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
+      const value = (test: string) => cardFor(run, test, "lib").card.received?.value
+      expect(value("text.backspace")).toBe("Before “AB”, after “AC”")
+      expect(value("text.cr")).toBe("Before “AB”, after “CB”")
+      expect(value("text.newline")).toBe("Row 1 starts with “A”, row 2 with “B”")
+      expect(value("text.wrap")).toBe("Row 1 ends with “X”, row 2 starts with “X”")
+      expect(value("modes.auto-wrap")).toBe("Row 1 ends with “X”, row 2 starts with “Y”")
+    })
+
+    it("J10: a passed reverse wrap shows the read with the mode on, not the comparison with it off (#45920)", () => {
+      const { card } = cardFor(
+        "probes-apps/ghostty-1.4.0-linux-3388db352a3e460aede2e35f758e33ce.json",
+        "cursor.reverse-wrap",
+      )
+      expect(card.received?.code).toMatch(/^ESC \[ 1;\d+ R$/)
+      const judged = judgedStepIndex(card.steps)
+      const at = effectStepIndex("cursor.reverse-wrap", card.steps, judged, true)
+      expect(card.steps[at]).toMatchObject({ words: "Ask where the cursor is", result: "pass" })
+      expect(card.steps.findIndex((one) => one.words === "Turn off reverse wrap")).toBeGreaterThan(at)
+      expect(card.steps.filter((one) => one.words.endsWith("“At 2;1”"))).toHaveLength(1)
+    })
+
+    it("J11: a passed library card never prints the name of a stored field (#45920)", () => {
+      const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
+      const received = (test: string) => cardFor(run, test, "lib").card.received
+      expect(received("modes.mouse-sgr")?.value).toBe("Mode 1006 is on after setting it")
+      expect(received("text.wide.emoji-zwj")?.value).toBe("Width: 2 columns")
+      expect(received("scrollback.accumulate")?.value).toBe("Lines in the history: 0 before, 11 after")
+      expect(received("extensions.osc8")?.value).toBe("“LINK” links to https://example.com/osc8-proof")
+      expect(received("scrollback.alt-screen")).toBeDefined()
+      expect(received("scrollback.alt-screen")?.value).toBeUndefined()
+    })
+
+    it("J12: a passed wrap without a marked read stands under the read of the round with auto-wrap on (#45920)", () => {
+      const run = "probes-apps/terminal-app-2.15-macos-ff59a3b27ddab3d5b17d823e9108b38a.json"
+      for (const test of ["text.wrap", "modes.auto-wrap"]) {
+        const { card } = cardFor(run, test)
+        const at = effectStepIndex(test, card.steps, judgedStepIndex(card.steps), true)
+        expect(card.steps[at]?.words, test).toMatch(/^Ask where the cursor is/)
+        expect(card.steps[at - 2]?.words, test).toBe("Turn on auto-wrap")
+      }
+    })
+
     it("J4: every row of the table names a real test (#45920)", () => {
       const known = JSON.parse(readFileSync(join(contentDir, "features.json"), "utf8")) as Record<string, unknown>
       expect(Object.keys(EFFECT_SHOWS_AT).filter((id) => !(id in known))).toEqual([])
