@@ -356,6 +356,7 @@ const cardModel = computed(() => {
     events: trace.cell.events,
     assertionType: currentResult.value?.assertionType,
     subject: sourceRun.value?.subject.id,
+    subjectKind: sourceRun.value?.subject.kind,
     status: effectiveStatus.value,
   }).model
 })

@@ -138,6 +138,8 @@ interface ReadStep {
   readonly feature: string
   /** The terminal, by the run's own subject id; absent when the row holds for every terminal. */
   readonly subject?: string
+  /** The subject kind ("term", "lib", "mux"); absent when the row holds for every kind. */
+  readonly kind?: string
   /** The bytes the card shows for that step, as the card draws them. */
   readonly step: string
   readonly nth?: number
@@ -174,12 +176,25 @@ const READ_STEPS: readonly ReadStep[] = [
       "the run prints ABCDE twice: the first without margins is the control and worked, the second is printed after " +
       "ESC [ 3;6 s and is the one the result rests on (@cpo/term 25 Dec, repairs-1225-3 E2)",
   },
+  {
+    feature: "input.x10-mouse",
+    kind: "term",
+    step: "ESC [ ?9 h",
+    why: "the app runs enable X10 mouse mode at ESC [ ?9 h and the click that follows is where the report should have arrived",
+  },
 ]
 
-const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {
+const readStepFor = (
+  featureId: string,
+  subject: string | undefined,
+  model: CardModel,
+  subjectKind?: string,
+): number[] => {
   const row = READ_STEPS.find(
     (one) =>
-      one.feature === featureId && (one.subject === undefined || subject === undefined || one.subject === subject),
+      one.feature === featureId &&
+      (one.subject === undefined || subject === undefined || one.subject === subject) &&
+      (one.kind === undefined || subjectKind === undefined || one.kind === subjectKind),
   )
   return row === undefined ? [] : stepsShowing(model, row.step, row.nth)
 }
@@ -294,6 +309,8 @@ export function proveRedCard(
     assertionType?: string
     /** The run's own subject id ("kitty", "conhost"), so a C1(b) row can name its terminal. */
     subject?: string
+    /** The run's own subject kind ("term", "lib", "mux"). */
+    subjectKind?: string
     /** The cell's own status: any card that is not a failure is returned untouched. */
     status?: string
   },
@@ -382,7 +399,7 @@ export function proveRedCard(
       from = at === undefined ? undefined : "reply"
     }
     if (at === undefined) {
-      const row = readStepFor(featureId, options.subject, next)
+      const row = readStepFor(featureId, options.subject, next, options.subjectKind)
       if (row.length > 0) {
         at = row[0]
         from = "row"

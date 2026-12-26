@@ -53,6 +53,7 @@ export type ScreenDetail =
   | { kind: "viewport-hold" }
   | { kind: "pointer"; unchanged: boolean }
   | { kind: "placeholder"; stayedBlank: boolean; refused: boolean }
+  | { kind: "sixel-text" }
   | {
       kind: "bold-colour"
       /** What the bold sample showed after the set, beside plain text and a made-up command. */
@@ -142,6 +143,8 @@ export interface StoredEvidence {
   status: ProbeStatus
   assertionType?: string
   reasonCode?: string
+  /** The run's own stored reason, used only to choose a shape-checked sentence. */
+  reason?: string
   /** The kinds of the frames the result cites (`pixels`, `text-cells`). */
   frameKinds: readonly string[]
   /** The stored exchange: what the probe wrote and asked. */
@@ -1025,8 +1028,15 @@ function screenTripleOutcome(
       outcome = stored.featureId === "erase.selective" ? "all-erased" : "ignored"
     else outcome = "changed"
     const region = readRegion(obj.region) ?? regionOf(stored)
-    if (stored.status === "unsupported" && outcome !== "expected") return { region, outcome }
-    matched ??= { region, outcome }
+    const detail =
+      stored.featureId === "extensions.sixel" &&
+      outcome === "ignored" &&
+      /(?:printed|written) as (?:plain )?text/i.test(stored.reason ?? "")
+        ? ({ kind: "sixel-text" } as const)
+        : undefined
+    if (stored.status === "unsupported" && outcome !== "expected")
+      return { region, outcome, ...(detail ? { detail } : {}) }
+    matched ??= { region, outcome, ...(detail ? { detail } : {}) }
   }
   return matched
 }
@@ -1796,6 +1806,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
             : "The placeholder cells look the same with the image in place and without it."
           : "The placeholder cells changed when the image was placed.",
         "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",
+      ]
+    case "sixel-text":
+      return [
+        region
+          ? `Compared ${rows(region)} of the screen with the expected result.`
+          : "Checked the screen after the test.",
+        "The image data was printed as text instead of being drawn.",
       ]
     case "bold-colour":
       return [

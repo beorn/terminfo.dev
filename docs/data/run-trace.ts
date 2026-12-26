@@ -1014,6 +1014,7 @@ function traceRecord(
     status: result.status,
     ...(result.assertionType && { assertionType: result.assertionType }),
     ...(reasonCode !== undefined && { reasonCode }),
+    ...(result.reason !== undefined && { reason: result.reason }),
     ...(replyFailure !== undefined && { replyFailure }),
     frameKinds: (result.frames ?? []).flatMap((frame) => (frame.kind ? [frame.kind] : [])),
     writes:

@@ -1244,3 +1244,43 @@ test("a click card gets the click its own run injected, and only that record (#4
   expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b[M M/" }))).toBe(true)
   expect(shape("not json")).toBe(false)
 })
+
+test("a Sixel card whose image data was printed as text says exactly that (#45920 H9)", () => {
+  const record = (reason?: string): StoredEvidence => ({
+    runId: "sixel-terminal-app",
+    featureId: "extensions.sixel",
+    subjectKind: "term",
+    os: "macos",
+    status: "unsupported",
+    assertionType: "screenshot",
+    ...(reason !== undefined && { reason }),
+    frameKinds: ["pixels"],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback: {
+      seed: `sha256:${hash("seed")}`,
+      after: `sha256:${hash("after")}`,
+      expected: `sha256:${hash("expected")}`,
+      ignored: `sha256:${hash("after")}`,
+      region: { top: 4, left: 4, bottom: 4, right: 4 },
+    },
+    assertions: [{ kind: "negative", expected: "The image is on screen", observed: "" }],
+  })
+  const printed = evidenceSentences(
+    "extensions.sixel",
+    evidenceFacts(
+      record(
+        "the post-sequence frame equals the sixel's own bytes written as plain text, so this terminal drew no image and passed none on",
+      ),
+    ),
+  )
+  expect(printed).toEqual([
+    "Compared row 4, column 4 of the screen with the expected result.",
+    "The image data was printed as text instead of being drawn.",
+  ])
+  // Other ignored-screen runs keep the generic wording.
+  expect(evidenceSentences("extensions.sixel", evidenceFacts(record())).join(" ")).toContain(
+    "looked the same as when the command is ignored",
+  )
+})

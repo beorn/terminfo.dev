@@ -53,6 +53,7 @@ import {
   expectedCaptureFor,
   expectedVisualSpecimen,
   explainReplyCommand,
+  explainSentCommand,
   methodWord,
   shortTerminalName,
   splitRawCommands,
@@ -328,6 +329,29 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       code: "ESC [ ?1005;4 $ y",
     })
     expect(answered.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    const pixel = modeQuestionSaysWhatItNeeded(
+      {
+        ...card,
+        expected: {
+          words: "The mouse position comes in pixels",
+          code: "ESC [ ?1016;1 $ y",
+          codeNote: "4 = always off",
+        },
+        received: {
+          words: "The mouse position doesn’t come in pixels",
+          code: "ESC [ ?1016;4 $ y",
+          codeNote: "4 = always off",
+          modeValue: 4,
+        },
+      },
+      "input.pixel-mouse",
+    )
+    expect(pixel.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    expect(pixel.received).toEqual({
+      words: "Pixel mouse mode (mode 1016) is always off",
+      code: "ESC [ ?1016;4 $ y",
+      modeValue: 4,
+    })
     const other = modeQuestionSaysWhatItNeeded(
       { ...mode, received: { words: "x", modeValue: 2 } },
       "modes.utf8-mouse-1005",
@@ -421,7 +445,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       featureName: "UTF-8 mouse mode",
       reason: "DECRPM mode 1005: permanently reset (Ps 4); the terminal knows the mode and cannot set it",
     } as never)
-    expect(mode.received).toEqual({ code: "ESC [ ?1005;4 $ y", words: "UTF-8 mouse mode (mode 1005) is always off" })
+    expect(mode.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    expect(mode.received).toEqual({
+      code: "ESC [ ?1005;4 $ y",
+      modeValue: "4",
+      words: "UTF-8 mouse mode (mode 1005) is always off",
+    })
     const icon = buildCardModel({
       status: "unsupported" as const,
       assertionType: "screen",
@@ -1954,9 +1983,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       fail,
       "modes.altscreen-1048",
       JSON.stringify({ before: { row: 4, col: 9 }, displaced: { row: 14, col: 19 }, after: { row: 14, col: 19 } }),
+      undefined,
+      "lib",
     )
-    expect(stored.expected?.words).toBe("The cursor is back at row 4, column 9")
-    expect(stored.received?.words).toBe("The cursor stayed at row 14, column 19")
+    expect(stored.expected?.words).toBe("The cursor is back at row 5, column 10")
+    expect(stored.received?.words).toBe("The cursor stayed at row 15, column 20")
+    expect(stored.closing).toBe("The cursor stayed at row 15, column 20.")
     // A run where the cursor did come back is a Supported card and keeps every word it has.
     expect(
       cursorRestoreNamesItsFailure(
@@ -2228,12 +2260,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       reply(4),
     ]
     const read = variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events)
-    expect(read.received?.words).toBe(
-      "The emoji selector takes a column of its own: the pair is three wide, the character alone two",
-    )
-    expect(read.closing).toBe(
-      "The emoji selector takes a column of its own: the pair is three wide, the character alone two.",
-    )
+    expect(read.expected).toEqual({ code: "ESC [ 1;4 R", words: "The emoji selector adds no column after 世" })
+    expect(read.received).toEqual({ code: "ESC [ 1;5 R", words: "It takes a column of its own" })
+    expect(read.closing).toBe("It takes a column of its own.")
     // A run that measured only the narrow smiley pair, or no pair at all, keeps the words it has.
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", events.slice(0, 4))).toBe(fail)
     expect(variationSelectorNamesItsFailure(fail, "text.wide.emoji-vs16", [write("A"), reply(2)])).toBe(fail)
@@ -2409,7 +2438,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "term",
       "4 replies: ESC P1!~0000 ESC \\, ESC [ ?61 c, ESC P1!~0000 ESC \\.",
       "4 replies: ESC P1!~014F ESC \\, ESC [ ?61 c, ESC P1!~0152 ESC \\.",
-      { received: "The checksum stays the same", step: 1 },
+      { received: "The checksum stays 0000", step: 1 },
     ],
     [
       "extensions.osc5522-clipboard",
@@ -4463,5 +4492,150 @@ describe("OSC 99's other form earns the card's sentence, and nothing else does (
   it("never tells a silent app where its list was, because it sent none", () => {
     const model = card(null, "unsupported")
     expect(model.closing).not.toContain(sentence)
+  })
+})
+
+describe("#45920 H1–H11 run-specific sentences", () => {
+  const red = (over: Record<string, unknown> = {}) => ({
+    measured: true,
+    steps: [],
+    readouts: [],
+    closing: "",
+    truncated: false,
+    verdict: { tone: "no" as const, text: "" },
+    expected: { words: "Expected" },
+    received: { words: "Actual" },
+    ...over,
+  })
+
+  it("H2/H7: moves the mark to the switch that enabled the tested mode", () => {
+    for (const featureId of ["modes.altscreen-1047", "modes.alt-screen.enter"] as const) {
+      const mode = featureId === "modes.altscreen-1047" ? "1047" : "1049"
+      const model = red({
+        steps: [
+          { num: 1, code: `ESC [ ?${mode} h`, words: "Turn on the second screen", result: "fail" as const },
+          { num: 2, code: "", words: "Read the screen" },
+        ],
+        expected: { words: "The second screen is empty" },
+        received: { words: "The second screen isn’t empty" },
+      })
+      const read = runSentence(model, featureId, "term", '{"blankA":false,"blankB":false,"seedShown":true}')
+      expect(read.received?.words).toBe("The first screen’s text is still there")
+      expect(read.expected?.words).toBe("The second screen is empty")
+      expect(read.steps[0]?.result).toBe("fail")
+      expect(read.steps[1]?.result).toBeUndefined()
+      expect(runSentence(model, featureId, "term", '{"blankA":true,"blankB":true}')).toBe(model)
+    }
+  })
+
+  it("H6: the OSC 7501 query names the states the terminal knows, for each subject kind", () => {
+    const stored = "DA1 answered at +0ms; no reply through the 250 ms window"
+    for (const [kind, who] of [
+      ["lib", "The library"],
+      ["term", "The terminal"],
+      ["mux", "The multiplexer"],
+    ] as const) {
+      const model = red({
+        expected: {
+          words: `${who} answers with the program status`,
+          code: "ESC ]7501;?",
+          codeNote: "then the states it knows",
+        },
+        received: { words: `${who} doesn’t answer` },
+      })
+      const read = runSentence(model, "extensions.osc7501-query", kind, stored)
+      expect(read.expected?.words).toBe(`${who} answers with the states it knows`)
+      expect(read.expected?.code).toBe("ESC ]7501;?")
+      expect(read.expected?.codeNote).toBe("then the states it knows")
+      expect(read.received?.words).toBe(`${who} doesn’t answer`)
+    }
+    const supported = red({
+      expected: { words: "The terminal answers with the program status" },
+      received: { words: "The terminal answers with the program status" },
+      verdict: { tone: "ok" as const, text: "ok" },
+    })
+    expect(runSentence(supported, "extensions.osc7501-query", "term", stored)).toBe(supported)
+    const answered = red()
+    expect(runSentence(answered, "extensions.osc7501-query", "term", "DA1 answered at +0ms; reply arrived")).toBe(
+      answered,
+    )
+  })
+
+  it("H7: the X10 app card shows and marks ?9h, with the mode's own words", () => {
+    const events = [
+      { kind: "write", sequence: "\x1b[?1000h\x1b[?1006h" },
+      { kind: "query", sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+      { kind: "query", sequence: "", match: ["\x1b[<0;45;15M"] },
+      { kind: "write", sequence: "\x1b[?1000l\x1b[?1006l" },
+      { kind: "write", sequence: "\x1b[?9h" },
+      { kind: "query", sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+      { kind: "query", sequence: "", match: ["a"] },
+      { kind: "write", sequence: "\x1b[?9l" },
+    ]
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "input.x10-mouse",
+      featureName: "X10 mouse",
+      shortSubjectName: "Alacritty",
+      subjectKind: "term",
+      assertionType: "input_bytes",
+      reason: '{"mode":"9","read":"a","report":null}',
+      exchange: { events },
+    } as never)
+    const enabled = model.steps.find((step) => step.code === "ESC [ ?9 h")
+    expect(enabled).toEqual(
+      expect.objectContaining({ words: "Turn on X10 mouse mode", underTest: true, result: "fail" }),
+    )
+  })
+
+  it("H8: libvterm's urxvt report names the wrong button; other formats stay alone", () => {
+    const model = red({
+      expected: { words: "The click comes in urxvt’s format" },
+      received: { words: "The click comes in another format" },
+    })
+    const libvterm = runSentence(
+      model,
+      "input.urxvt-mouse",
+      "lib",
+      JSON.stringify({ tracking: true, report: "\u001b[0;5;3M" }),
+    )
+    expect(libvterm.received?.words).toBe("The click comes in urxvt’s format, but with the wrong button")
+    expect(libvterm.expected?.words).toBe("The click comes in urxvt’s format")
+    const xtermjs = JSON.stringify({ tracking: true, report: "\u001b[M %#" })
+    expect(runSentence(model, "input.urxvt-mouse", "lib", xtermjs)).toBe(model)
+  })
+
+  it("H10: only the long-report shapes earn the longer sentence", () => {
+    const model = red({
+      expected: { words: "Nothing appears on the screen" },
+      received: { words: "Something appears on the screen" },
+    })
+    for (const featureId of ["extensions.osc7501-silent", "extensions.osc7577-silent"] as const) {
+      expect(
+        runSentence(
+          model,
+          featureId,
+          "term",
+          "OSC 7501: state changed after largest-legal report (~3300 bytes, ST)",
+        ).received?.words,
+      ).toBe("A long report appears on the screen")
+      expect(
+        runSentence(
+          model,
+          featureId,
+          "mux",
+          featureId === "extensions.osc7501-silent"
+            ? "The cursor moved after 2 of 4 reports."
+            : "The cursor moved after 2 of 6 reports.",
+        ).received?.words,
+      ).toBe("A long report appears on the screen")
+      expect(runSentence(model, featureId, "term", "OSC 7501: state changed after blocked report")).toBe(model)
+      expect(runSentence(model, featureId, "mux", "The cursor moved after 1 of 4 reports.")).toBe(model)
+    }
+  })
+
+  it("H11: an OSC 99 question is named as an ask, while a notification stays a notification", () => {
+    expect(explainSentCommand("\x1b]99;i=1:p=?;\x1b\\", false).words).toBe("Ask what notifications it can show")
+    expect(explainSentCommand("\x1b]99;i=1;hello\x1b\\", false).words).toBe("Send Kitty notification")
   })
 })

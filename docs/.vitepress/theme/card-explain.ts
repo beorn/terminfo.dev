@@ -1178,7 +1178,13 @@ export function explainSentCommand(
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
     }
-    if (code === "99") return { words: "Send Kitty notification", fallback: false }
+    if (code === "99")
+      return {
+        words: /(?:^|[:;])p=\?/.test(arg)
+          ? "Ask what notifications it can show"
+          : "Send Kitty notification",
+        fallback: false,
+      }
     if (code === "176") return { words: "Set app ID (OSC 176)", fallback: false }
     if (code === "440") return { words: "Play audio bell (OSC 440)", fallback: false }
     if (code === "555") return { words: "Flash screen (OSC 555)", fallback: false }
@@ -2852,10 +2858,13 @@ function isTeardownWrite(raw: string): boolean {
 
 /** Mode restores an input probe sends to clean up: DECRST of a tested mode, modifyOtherKeys off, DECKPNM `ESC >`. */
 function isInputBytesTeardownWrite(seq: string): boolean {
-  return /^(?:\x1b\[\?(?:1000|1002|1003|1004|1005|1006|1007|1015|1016|2004|1)l|\x1b\[>4;0m|\x1b>)+$/.test(seq)
+  return /^(?:\x1b\[\?(?:9|1000|1002|1003|1004|1005|1006|1007|1015|1016|2004|1)l|\x1b\[>4;0m|\x1b>)+$/.test(
+    seq,
+  )
 }
 
 function primaryInputEnablePattern(featureId: string): RegExp | undefined {
+  if (featureId === "input.x10-mouse") return /\x1b\[\?9h/
   if (featureId === "input.pixel-mouse") return /\x1b\[\?1016h/
   if (featureId.includes("paste")) return /\x1b\[\?2004h/
   if (featureId === "input.button-event-mouse") return /\x1b\[\?1002h/
@@ -2969,7 +2978,10 @@ function buildInputBytesModel(opts: {
       if (seenSetupQuery.has(mainCmd.raw)) continue
       seenSetupQuery.add(mainCmd.raw)
       const trimmed = trimCode(formatControlBytes(mainCmd.raw))
-      let words = explainSentCommand(mainCmd.raw, false, false).words
+      let words =
+        featureId === "input.x10-mouse" && mainCmd.raw === "\x1b[?9h"
+          ? "Turn on X10 mouse mode"
+          : explainSentCommand(mainCmd.raw, false, false).words
       if (typeof ev.match?.[0] === "string" && ev.match[0].length > 0) {
         const replyPart = splitRawCommands(ev.match[0], true).find((p) => !isDa1Reply(p.raw))
         if (replyPart) {
@@ -2998,7 +3010,10 @@ function buildInputBytesModel(opts: {
       const rawCode = cmd.isText ? cmd.raw.trim() : formatControlBytes(cmd.raw)
       if (!rawCode) continue
       const trimmed = trimCode(rawCode)
-      const words = explainSentCommand(cmd.raw, cmd.isText, false).words
+      const words =
+        featureId === "input.x10-mouse" && cmd.raw === "\x1b[?9h"
+          ? "Turn on X10 mouse mode"
+          : explainSentCommand(cmd.raw, cmd.isText, false).words
       if (builtSteps.some((s) => s.code === trimmed.code && s.words === words)) continue
       builtSteps.push({
         num: builtSteps.length + 1,
@@ -6322,6 +6337,7 @@ export function cursorRestoreNamesItsFailure(
   featureId: string | undefined,
   observed: string | undefined,
   events?: readonly { readonly kind?: string; readonly match?: readonly string[] }[],
+  subjectKind?: string,
 ): CardModel {
   if (featureId !== "modes.altscreen-1048" || model.verdict?.tone !== "no") return model
   if (!model.expected || !model.received) return model
@@ -6336,6 +6352,7 @@ export function cursorRestoreNamesItsFailure(
   }
   let saved: { row: number; col: number } | undefined
   let stayed: { row: number; col: number } | undefined
+  let fromStateObject = false
   /** The reply bytes that placed the cursor after the restore, when the run stored a reply rather than a state object. */
   let stayedRaw: string | undefined
   if (typeof observed === "string") {
@@ -6343,6 +6360,7 @@ export function cursorRestoreNamesItsFailure(
       const parsed = JSON.parse(observed) as { before?: unknown; after?: unknown }
       saved = place(parsed?.before)
       stayed = place(parsed?.after)
+      fromStateObject = saved !== undefined && stayed !== undefined
     } catch {
       saved = undefined
     }
@@ -6362,8 +6380,9 @@ export function cursorRestoreNamesItsFailure(
   }
   if (saved === undefined || stayed === undefined || (saved.row === stayed.row && saved.col === stayed.col))
     return model
-  const wanted = `The cursor is back at row ${String(saved.row)}, column ${String(saved.col)}`
-  const did = `The cursor stayed at row ${String(stayed.row)}, column ${String(stayed.col)}`
+  const offset = fromStateObject && subjectKind === "lib" ? 1 : 0
+  const wanted = `The cursor is back at row ${String(saved.row + offset)}, column ${String(saved.col + offset)}`
+  const did = `The cursor stayed at row ${String(stayed.row + offset)}, column ${String(stayed.col + offset)}`
   // The run answered the last question with the place it stayed at, so the Actual strip shows that reply's own bytes
   // instead of "No answer" — the card was reading its own control-question fence over a stored answer.
   // The sentence names the row and column itself, so rule 19's gray line would only say it twice.
@@ -6419,9 +6438,10 @@ export function variationSelectorNamesItsFailure(
   const wide = alone === undefined ? undefined : samples.get(alone)
   const both = pair === undefined ? undefined : samples.get(pair)
   if (wide === undefined || both === undefined || wide < 1 || both <= wide) return model
-  const did = `The emoji selector takes a column of its own: the pair is ${SMALL_NUMBERS[both] ?? String(both)} wide, the character alone ${SMALL_NUMBERS[wide] ?? String(wide)}`
+  const did = "It takes a column of its own"
   return {
     ...model,
+    expected: { ...model.expected, words: `The emoji selector adds no column after ${alone}` },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
@@ -6726,7 +6746,12 @@ export function alwaysOffModeNamesItsAnswer(
   const said = "UTF-8 mouse mode (mode 1005) is always off"
   return {
     ...model,
-    received: { ...model.received, code: "ESC [ ?1005;4 $ y", words: said },
+    received: {
+      ...model.received,
+      code: "ESC [ ?1005;4 $ y",
+      modeValue: model.received.modeValue ?? "4",
+      words: said,
+    },
     verdict: { tone: "no", text: `${said}.` },
     closing: `${said}.`,
   }
@@ -7155,10 +7180,11 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
     const named = MODE_QUESTION_ALWAYS_OFF[featureId]
     if (named !== undefined) {
       const said = `${named.name} is always off`
+      const { codeNote: _oldNote, ...heard } = model.received
       return {
         ...model,
         expected,
-        received: { ...model.received, code: `ESC [ ?${named.mode};4 $ y`, words: said },
+        received: { ...heard, code: `ESC [ ?${named.mode};4 $ y`, words: said },
         verdict: { tone: "no", text: `${said}.` },
         closing: `${said}.`,
       }
@@ -7168,6 +7194,7 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
 }
 
 const MODE_QUESTION_ALWAYS_OFF: Readonly<Record<string, { name: string; mode: number }>> = {
+  "input.pixel-mouse": { name: "Pixel mouse mode (mode 1016)", mode: 1016 },
   "modes.utf8-mouse-1005": { name: "UTF-8 mouse mode (mode 1005)", mode: 1005 },
 }
 
@@ -7277,6 +7304,43 @@ interface RunSentence {
 
 const RUN_SENTENCES: readonly RunSentence[] = [
   {
+    test: "modes.altscreen-1047",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1047 h$/,
+  },
+  {
+    test: "modes.alt-screen.enter",
+    when: /"blankA":false,"blankB":false/,
+    no: "The first screen’s text is still there",
+    step: /^ESC \[ \?1049 h$/,
+  },
+  {
+    test: "extensions.osc7501-query",
+    when: /no reply (?:through the 250 ms window|at control)/,
+    expected: "{who} answers with the states it knows",
+  },
+  {
+    test: "input.x10-mouse",
+    when: /"mode":"9"/,
+    step: /^ESC \[ \?9 h$/,
+  },
+  {
+    test: "input.urxvt-mouse",
+    when: /"report":"\\u001b\[0;5;3M"/,
+    no: "The click comes in urxvt’s format, but with the wrong button",
+  },
+  {
+    test: "extensions.osc7501-silent",
+    when: /state changed after (?:largest-legal|over-cap|2048-byte|over-long) report|"label":"(?:largest-legal|over-cap|2048-byte[^"]*|over-long) report|The cursor moved after 2 of 4 reports/,
+    no: "A long report appears on the screen",
+  },
+  {
+    test: "extensions.osc7577-silent",
+    when: /state changed after (?:largest-legal|over-cap|2048-byte|over-long) report|"label":"(?:largest-legal|over-cap|2048-byte[^"]*|over-long) report|The cursor moved after 2 of 6 reports/,
+    no: "A long report appears on the screen",
+  },
+  {
     test: "device.decrpm",
     kind: "lib",
     when: /mode 7: DA1 answered[^;]*; no reply/,
@@ -7346,8 +7410,8 @@ const RUN_SENTENCES: readonly RunSentence[] = [
     test: "editing.decrqcra",
     when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
     expected: "The checksum changes by one when one letter changes",
-    expectedCode: null,
-    no: "The checksum stays the same",
+    expectedCode: "ESC P1!~… ESC \\",
+    no: "The checksum stays 0000",
     step: /\* y$/,
   },
   {
@@ -7500,6 +7564,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.featureId,
         input.exchange?.assertions?.[0]?.observed,
         input.exchange?.events,
+        input.subjectKind,
       ),
     (m) =>
       muxTokenPassedOnNamesItsFailure(

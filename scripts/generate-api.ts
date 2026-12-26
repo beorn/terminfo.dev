@@ -584,6 +584,7 @@ export async function generateApi(
         oracle: exampleOracle,
         assertionType: cell.assertionType,
         subject: meta?.subjectName,
+        subjectKind: meta?.subjectKind,
         status: cell.status,
       })
       // Rule 2: the build prints how many stepped cards show no ✓ or ✕.

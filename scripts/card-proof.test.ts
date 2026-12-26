@@ -105,6 +105,27 @@ describe("C1 a red mark stands only where the run proves it", () => {
     expect(report.model.steps[2]?.result).toBe("fail")
   })
 
+  test("applies the X10 ?9h row to terminal runs only, never to libraries", () => {
+    const model = card({
+      steps: [
+        step("ESC [ ?1000 h", { result: "fail" }),
+        step("ESC [ ?9 h", { result: "fail" }),
+        step("Mouse click, injected by the OS"),
+      ],
+    })
+    const terminal = proveRedCard(model, "input.x10-mouse", {
+      assertionType: "input_bytes",
+      subjectKind: "term",
+    })
+    expect(terminal.markFrom).toBe("row")
+    expect(terminal.model.steps.map((one) => one.result)).toEqual([undefined, "fail", undefined])
+    const library = proveRedCard(model, "input.x10-mouse", {
+      assertionType: "input_bytes",
+      subjectKind: "lib",
+    })
+    expect(library.withMarkedStep).toBe(false)
+  })
+
   test("marks the test's own command when nothing after it can have failed", () => {
     const model = card({
       steps: [
