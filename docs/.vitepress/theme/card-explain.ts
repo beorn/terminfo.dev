@@ -8014,9 +8014,11 @@ export function storedScreenText(featureId: string, after: unknown): string | un
 
 /**
  * What a passed picture can't say by itself: which letter moved, or what the cells were before. Each line holds only
- * for a run that sent exactly these letters.
+ * for a run that sent exactly these letters. `wanted` says the same for the Expected picture of a failed card.
  */
-const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; readonly says: string }>> = {
+const PASSED_PICTURE_SAYS: Readonly<
+  Record<string, { readonly sent: RegExp; readonly says: string; readonly wanted?: string }>
+> = {
   "charsets.dec-line-drawing": {
     sent: /\x1b\(0jklmqx\x1b\(B/,
     says: "The “j” at the end was there before, in normal letters",
@@ -8036,6 +8038,7 @@ const PASSED_PICTURE_SAYS: Readonly<Record<string, { readonly sent: RegExp; read
   "modes.deccolm": {
     sent: /\x1b\[\?3h\x1b\[2J\x1b\[HX{132}A/,
     says: "With 132 columns, 132 “X” fill row 1. The picture is row 2: “A” starts it",
+    wanted: "With 132 columns, 132 “X” fill row 1 and “A” starts row 2, the row shown here",
   },
   "modes.left-right-margin": {
     sent: /\x1b\[3;6s\x1b\[1;3HABCDE/,
@@ -8114,9 +8117,12 @@ function passedPictureSaysWhatChanged(
 ): CardModel {
   const { received } = model
   const line = PASSED_PICTURE_SAYS[featureId]
-  if (!line || kind === "lib" || !looked || model.verdict?.tone !== "ok" || !received) return model
-  if (received.value || received.code || !line.sent.test(events.map((event) => event.sequence ?? "").join("")))
-    return model
+  if (!line || kind === "lib" || !looked || !received) return model
+  if (received.code || !line.sent.test(events.map((event) => event.sequence ?? "").join(""))) return model
+  // A failed card has two pictures: what the expected one shows stands with it.
+  if (model.verdict?.tone === "no" && line.wanted && model.expected)
+    return { ...model, expected: { ...model.expected, words: line.wanted } }
+  if (model.verdict?.tone !== "ok" || received.value) return model
   if (featureId === "modes.altscreen-47" && received.words !== "The original screen is back") return model
   return { ...model, received: { ...received, value: line.says } }
 }

@@ -413,6 +413,9 @@ describe("a passed card says what its picture can't show", () => {
       const marked = switched(status).steps.filter((step) => step.result === result)
       expect(marked.map((step) => step.words)).toEqual(["Turn on 132-column mode"])
     }
+    expect(switched("unsupported").expected?.words).toBe(
+      "With 132 columns, 132 “X” fill row 1 and “A” starts row 2, the row shown here",
+    )
     const { steps } = switched("supported")
     const at = effectStepIndex("modes.deccolm", steps, judgedStepIndex(steps))
     expect(steps.slice(0, at).some((step) => step.words === "Turn on 132-column mode")).toBe(true)
