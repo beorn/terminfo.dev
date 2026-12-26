@@ -7332,7 +7332,7 @@ const RUN_SENTENCES: readonly RunSentence[] = [
     test: "device.decrpm",
     kind: "lib",
     when: /mode 7: DA1 answered[^;]*; no reply/,
-    expected: "{who} answers with the state of mode 7",
+    expected: "{who} answers with the state of mode 7 or mode 2026",
     expectedCode: null,
     expectedNote: "Any of 1 to 4 passes",
     no: "The library doesn’t answer",
@@ -7376,7 +7376,7 @@ const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "device.decrpm",
     when: /None of the 2 queries got a reply/,
-    expected: "{who} answers with the state of mode 7",
+    expected: "{who} answers with the state of mode 7 or mode 2026",
     expectedCode: null,
     expectedNote: "Any of 1 to 4 passes",
     step: /^ESC \[ \?7 \$ p$/,

@@ -195,6 +195,19 @@ describe("E2 (@cpo/term, repairs-1225-3): the margin mark stands on the guarded 
   })
 })
 
+describe("H7 (@cpo/term, repairs-1225-4): an X10 card marks the X10 command", () => {
+  test("not the click that arrived before it, nor the click after it", () => {
+    const model = card({
+      steps: [step("ESC [ ?1000 h"), step("", { result: "pass" }), step("ESC [ ?9 h"), step("", { result: "fail" })],
+      expected: { words: "The click comes in the old X10 format" },
+      received: { words: "The click isn’t reported", codeMuted: "nothing", notReported: true },
+    })
+    const report = proveRedCard(model, "input.x10-mouse", { events: [], assertionType: "input_bytes" })
+    expect(report.markFrom).toBe("row")
+    expect(report.model.steps.map((one) => one.result)).toEqual([undefined, "pass", "fail", undefined])
+  })
+})
+
 describe("C2 an example stands only where the credited run proves it", () => {
   const withExample = card({
     steps: [step("ESC [ 6 n")],

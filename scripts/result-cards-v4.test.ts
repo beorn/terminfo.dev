@@ -2394,7 +2394,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "mux",
       "None of the 2 queries got a reply.",
       "The terminal sent back ESC [ ?7;0 $ y.",
-      { expected: "The multiplexer answers with the state of mode 7", step: 0 },
+      { expected: "The multiplexer answers with the state of mode 7 or mode 2026", step: 0 },
     ],
     [
       "extensions.kitty-keyboard.report-events",
