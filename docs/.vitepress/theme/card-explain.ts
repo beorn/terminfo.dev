@@ -8316,7 +8316,7 @@ function theBrokenLineStays(
   if (!evidence.some((line) => line.includes("preserved on grow"))) return model
   return {
     ...model,
-    received: { ...model.received, value: `The line broken in two at ${widths[0]} columns stays in two rows` },
+    received: { ...model.received, value: `The line broken at ${widths[0]} columns stays broken` },
   }
 }
 

@@ -606,7 +606,7 @@ describe("a passed card says what its picture can't show", () => {
         exchange: { events: [...[100, 66, 100].map(size), { kind: "write", sequence: "\x1b[HG1-alphaxxxxG2-Z" }] },
       }).received?.value
     expect(said("Lines were clipped on shrink and preserved on grow rather than rewrapped.")).toBe(
-      "The line broken in two at 66 columns stays in two rows",
+      "The line broken at 66 columns stays broken",
     )
     expect(said("Lines were preserved on shrink and clipped on grow rather than rewrapped.")).toBeUndefined()
     expect(last(100, 66, 80)?.words).toBe("Change the window's width")
