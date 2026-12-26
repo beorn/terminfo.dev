@@ -1920,7 +1920,8 @@ describe("the position question before a press", () => {
         reason: POSITION_UNANSWERED,
       })
       expect(batch.results.find((row) => row.featureId === second.id)).toMatchObject({
-        status: "probe-invalid",
+        status: "probe-todo",
+        attempt: { scope: "none" },
         reason: expect.stringContaining("five wheel-down presses"),
       })
     } finally {
@@ -5151,9 +5152,12 @@ it("stops the batch when modes.deccolm leaves a different stty size", async () =
     })
     expect(calls).toEqual(["modes.deccolm", "modes.deccolm"])
     expect(readGeometry).toHaveBeenCalledTimes(2)
-    expect(batch.results.find((result) => result.featureId === next.id)).toMatchObject({
-      status: "probe-invalid",
-      reason: "modes.deccolm left the terminal at 30x80; it started at 30x120",
+    // Read back as a stored run: as "probe-invalid" without an attempt this row cost Windows run 51372567028 all 278 (#44173).
+    const { run } = decodeCollectorDraft("size-left.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
+    expect(run.results.find((result) => result.featureId === next.id)).toMatchObject({
+      status: "probe-todo",
+      reason:
+        "Not run, because the window kept a different size after the 80/132-column test (modes.deccolm): 30x80 instead of 30x120",
     })
   } finally {
     deccolm.term = original.term

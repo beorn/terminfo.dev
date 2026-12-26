@@ -1132,14 +1132,13 @@ async function runProbeBatchInRun(
     if (stopReason) {
       const pending = batch.results.find((result) => result.featureId === probe.id)
       if (!pending) throw new Error(`Native size stop ${probe.id} is outside initialized catalogue`)
+      // It never ran, so it's open: the reader refuses a failure without an attempt, and the whole run with it (#44173).
       const attempt = { scope: "none" as const }
-      pending.status = "probe-invalid"
+      pending.status = "probe-todo"
       pending.attempt = attempt
       pending.reason = stopReason
       pending.rawReplyRef = probe.id
-      pending.tests = [
-        { id: "geometry", status: "probe-invalid", attempt, reason: stopReason, rawReplyRef: probe.id },
-      ]
+      pending.tests = [{ id: "geometry", status: "probe-todo", attempt, reason: stopReason, rawReplyRef: probe.id }]
       batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries: [], events: [] })
       options.onCheckpoint?.(batch)
       continue
@@ -2634,7 +2633,7 @@ async function runProbeBatchInRun(
         geometryCheck.post?.status === "measured" &&
         (geometryCheck.pre.rows !== geometryCheck.post.rows || geometryCheck.pre.cols !== geometryCheck.post.cols)
       ) {
-        sizeLeftBehind = `modes.deccolm left the terminal at ${geometryCheck.post.rows}x${geometryCheck.post.cols}; it started at ${geometryCheck.pre.rows}x${geometryCheck.pre.cols}`
+        sizeLeftBehind = `Not run, because the window kept a different size after the 80/132-column test (modes.deccolm): ${geometryCheck.post.rows}x${geometryCheck.post.cols} instead of ${geometryCheck.pre.rows}x${geometryCheck.pre.cols}`
       }
       // Do not reinterpret the resetting row's captures or mutate a source already handed to it.
       // The next row must prepare again, even if this attempt previously refused calibration.

@@ -1937,6 +1937,20 @@ test.each(["macos", "windows"])("a failed %s collection prints the end of its tw
     const passed = stepEndsWith(wait)
     expect(passed.status, passed.stderr).toBe(0)
     expect(passed.stderr).toBe("")
+    if (os === "macos") return
+    // Windows Terminal run 51382448915 read none of its six sample screens; 51391999884 read one of them wrong. Both ended green.
+    const reason = "row 1 character 111 is U+000D"
+    const withSamples = (shapes: { reason?: string }[], tests: object[]) => {
+      writeFileSync(join(out, "run.json"), JSON.stringify({ textQualification: { shapes }, results: [{ tests }] }))
+      return stepEndsWith(wait)
+    }
+    const good = { id: "text-qualification", status: "supported" }
+    const wrong = { id: "text-qualification", status: "probe-invalid", reason }
+    for (const failed of [withSamples([{}, { reason }], []), withSamples([{}, {}], [good, wrong])]) {
+      expect(failed.status).toBe(1)
+      expect(failed.stderr.split("\n")[0]).toBe(`alacritty: a sample screen failed: ${reason}`)
+    }
+    expect(withSamples([{}, {}], [good, { id: "criterion", status: "probe-invalid", reason }]).status).toBe(0)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
