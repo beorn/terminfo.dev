@@ -7578,7 +7578,7 @@ interface EffectPath {
 const PRINTED: readonly EffectPath[] = [{ path: [/^Print text/] }]
 const SECOND_LETTER: readonly EffectPath[] = [{ fromTop: true, path: [/^Print text Y$/] }]
 
-const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = {
+export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = {
   "charsets.dec-line-drawing": PRINTED,
   "charsets.dec-special": PRINTED,
   "charsets.g0-g1-switching": [{ path: [/^Switch to G1 charset/, /^Print text/] }],
@@ -7621,12 +7621,12 @@ const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = {
   "sgr.fg.256": SECOND_LETTER,
   "sgr.fg.truecolor": SECOND_LETTER,
   "sgr.hidden": PRINTED,
-  "sgr.selective-reset-bold": PRINTED,
-  "sgr.selective-reset-inverse": PRINTED,
-  "sgr.selective-reset-underline": PRINTED,
+  "sgr.selective-reset.bold": PRINTED,
+  "sgr.selective-reset.inverse": PRINTED,
+  "sgr.selective-reset.underline": PRINTED,
   "sgr.underline.color": [{ fromTop: true, path: [/^Print text X$/] }],
-  "sgr.underline.color-indexed": SECOND_LETTER,
-  "sgr.underline.color-rgb": [{ fromTop: true, path: [/^Print text X$/] }],
+  "sgr.underline-color-indexed": SECOND_LETTER,
+  "sgr.underline-color-rgb": [{ fromTop: true, path: [/^Print text X$/] }],
   "sgr.underline.curly": PRINTED,
   "sgr.underline.dashed": PRINTED,
   "sgr.underline.dotted": PRINTED,

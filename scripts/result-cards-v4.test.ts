@@ -46,6 +46,7 @@ import {
   kittyKeyArrived,
   x10MouseShowsItsCommand,
   modeStateNamesItsMode,
+  EFFECT_SHOWS_AT,
   RUN_SENTENCES,
   effectStepIndex,
   judgedStepIndex,
@@ -3795,6 +3796,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
         step("Set scroll speed: 9"),
       ]
       expect(effectStepIndex("modes.decsscls", scroll, 0)).toBe(2)
+    })
+
+    it("J4: every row of the table names a real test (#45920)", () => {
+      const known = JSON.parse(readFileSync(join(contentDir, "features.json"), "utf8")) as Record<string, unknown>
+      expect(Object.keys(EFFECT_SHOWS_AT).filter((id) => !(id in known))).toEqual([])
     })
 
     it("J3: the cursor moves a reader needs are listed (#45920)", () => {

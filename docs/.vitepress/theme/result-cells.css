@@ -1401,7 +1401,9 @@
 }
 .rc-card--inline .rc-run-mark {
   grid-column: 1;
-  text-align: center;
+  /* A long scroll test numbers its steps past 100: three digits stay on one line, centered over the column. */
+  justify-self: center;
+  white-space: nowrap;
   font-size: 13px;
   line-height: 20px;
   color: var(--vp-c-text-2);

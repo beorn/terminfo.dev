@@ -583,7 +583,9 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
   const judged = steps.indexOf(judgedStep.value!)
   // The comparison stands where the effect shows: under the printed letter, not under the command before it.
   const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged) : judged
-  const at = Math.min(judged, shows)
+  // Where it moved up, past a later repeat of the command, the command before it stays in sight too.
+  const lead = steps.findLastIndex((step, i) => i <= shows && step.underTest === true)
+  const at = shows >= judged ? judged : lead >= 0 ? lead : shows
   if (allSteps.value) {
     return [
       ...steps.slice(0, shows + 1).map((step) => ({ step })),
