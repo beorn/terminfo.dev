@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { OFF_BY_DEFAULT, offByDefaultFor } from "../docs/data/off-by-default.ts"
+import { OFF_BY_DEFAULT, offByDefaultFor, offByDefaultOf } from "../docs/data/off-by-default.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -284,13 +284,41 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     )
   })
 
-  it("asks the one helper for a red result's own run", () => {
-    expect(page).toContain("offByDefaultFor({")
-    expect(page).toContain("page: p.id")
-    expect(
-      page,
-      "the guard asks the same helper the small type uses, so a run that switched on another feature's setting does not silence this one",
-    ).toContain("nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId)")
-    expect(page).toContain('statusOfResult(result) !== "unsupported"')
+  // @failure iTerm2's clipboard write stood as plain Unsupported on the row; only the opened card said it is off by
+  // default (page review of Dec 26, #45888).
+  describe("the row of a red result says it too, on every page", () => {
+    const write = "extensions.osc52-write"
+    const run = { subject: { version: "3.7.10", os: "macos" } }
+    const red = { status: "unsupported", origin: { runId: "r", resultId: write } }
+
+    it("names the setting for the build and system the result came from", () => {
+      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, red)?.program).toBe("iTerm2")
+      const linux = { subject: { version: "0-unstable-2026-12-10", os: "linux" } }
+      const checksum = { status: "unsupported", origin: { runId: "r", resultId: "editing.decrqcra" } }
+      expect(offByDefaultOf("app-wezterm", "editing.decrqcra", { sources: { r: linux } }, checksum)).toBeDefined()
+      expect(
+        offByDefaultOf("iterm2", write, { sources: { r: { subject: { version: "3.7.9", os: "macos" } } } }, red),
+      ).toBeUndefined()
+    })
+
+    it("stays quiet on a supported result, and on one that is red with the setting already on", () => {
+      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, { ...red, status: "supported" })).toBeUndefined()
+      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, { ...red, supplement: {} })).toBeUndefined()
+      const on = {
+        ...run,
+        nonDefaultSetting: { setting: "x", value: "true", default: "off" as const, features: [write] },
+      }
+      expect(offByDefaultOf("iterm2", write, { sources: { r: on } } as never, red)).toBeUndefined()
+      // A setting switched on for another feature says nothing about this one.
+      const other = { ...run, nonDefaultSetting: { ...on.nonDefaultSetting, features: ["sgr.bold"] } }
+      expect(offByDefaultOf("iterm2", write, { sources: { r: other } } as never, red)).toBeDefined()
+    })
+
+    it("is asked by all three pages", () => {
+      expect(page).toContain("offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE")
+      expect(page).toContain("statusOfResult(result) === 'unsupported' ? undefined : setting")
+      expect(read("docs/[category]/[id].md").split(":off-by-default=").length).toBe(4)
+      expect(read("docs/compare/[id].md").split(":off-by-default=").length).toBe(4)
+    })
   })
 })

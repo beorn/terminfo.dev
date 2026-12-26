@@ -34,10 +34,28 @@ export function secondProfileNote(
   return `Supported ${supplement.qualifier}`
 }
 
+/** What a program does as delivered, in the row's few words, from a profile's own declared default. */
+function asDelivered(declaredDefault: string | undefined): string | undefined {
+  if (!declaredDefault) return undefined
+  return /asks first/i.test(declaredDefault) ? "reading asks first by default" : "off by default"
+}
+
+/**
+ * #45888 (page review of Dec 26): a Supported result that only a run with the setting switched on gave stands on every
+ * row with what the program does as delivered. Kitty's clipboard read stood there as plain Supported, while Kitty asks
+ * the person first; a result with a note of its own (WezTerm's keyboard) already said it.
+ */
+export function filledSupportNote(
+  status: string | undefined,
+  supplement: { readonly filled: boolean; readonly declaredDefault?: string } | undefined,
+): string | undefined {
+  return status === "supported" && supplement?.filled ? asDelivered(supplement.declaredDefault) : undefined
+}
+
 /**
  * #44175 (@cpo/term 50acb845, 284a39c0): the sentence under the name line of an opened card whose result a profile's
- * run filled and that is not Supported: "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)." The pill
- * stays plain. Written only where the profile states what the program does by default: without that the launch
+ * run filled: "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)." Where the result is Supported it also
+ * says what the program does as delivered (#45888). Written only where the profile states what the program does by default: without that the launch
  * changed no setting there (WezTerm has none for clipboard reading), and the sentence would be false. It never stands
  * beside secondProfileNote's line, which needs a result the profile did not fill.
  */
@@ -45,8 +63,10 @@ export function testedWithSentence(
   status: string | undefined,
   supplement: { readonly filled: boolean; readonly qualifier: string; readonly declaredDefault?: string } | undefined,
 ): string | undefined {
-  if (!supplement?.filled || !supplement.declaredDefault || !status || status === "supported") return undefined
-  return `Tested ${supplement.qualifier}.`
+  if (!supplement?.filled || !supplement.declaredDefault || !status) return undefined
+  const tested = `Tested ${supplement.qualifier}.`
+  const note = filledSupportNote(status, supplement)
+  return note ? `${tested} ${note[0]!.toUpperCase()}${note.slice(1)}.` : tested
 }
 
 /**

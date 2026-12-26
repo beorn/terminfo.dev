@@ -33,7 +33,7 @@ import { originalRunFor, readVerifiedArtifact } from "../docs/data/selected-resu
 import { composeWorkingView, siteWorkingRun, type LoadedWorkingRun } from "../docs/data/working-runs.ts"
 import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-results.ts"
 import { storedCounts } from "../docs/data/release-scope.ts"
-import { publicFeatureIds } from "../docs/data/public-features.ts"
+import { publicFeatureIds, withPublicName } from "../docs/data/public-features.ts"
 import { buildCardModel, cardStepCode, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
 import { noResultPlainSentence } from "../docs/data/result-categories.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
@@ -144,7 +144,9 @@ interface ApiFeature {
 // --- Loaders ---
 
 function loadFeaturesJson(): Record<string, FeatureMeta> {
-  return loadFeatures(contentDir)
+  return Object.fromEntries(
+    Object.entries(loadFeatures(contentDir)).map(([id, entry]) => [id, withPublicName(id, entry)]),
+  )
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

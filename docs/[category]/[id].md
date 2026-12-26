@@ -6,6 +6,7 @@ next: false
 
 <script setup>
 import { publicResultFor } from '../data/release-scope'
+import { offByDefaultOf } from '../data/off-by-default.ts'
 import { RESULT_CATEGORIES } from '../data/result-categories'
 import { useData } from 'vitepress'
 import { data } from '../data/probes.data'
@@ -163,7 +164,8 @@ function termTooltip(r) {
     <ResultList :items="group.items" class="feature-results" technical-notes>
       <template #after="{ item }">
         <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" />
+          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)"
+          :off-by-default="offByDefaultOf(item.id, p.featureId, data.selectedByBackend[item.id]?.selected, publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId))" display="label" />
       </template>
     </ResultList>
   </section>
@@ -186,7 +188,8 @@ function termTooltip(r) {
     <ResultList :items="group.items" class="feature-results result-list-muted" technical-notes>
       <template #after="{ item }">
         <ResultEvidenceCell :feature-id="p.featureId" :probe-guidance="data.featureDescriptions[p.featureId]?.probe" :feature-name="p.featureName" :subject-name="item.name"
-          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)" display="label" />
+          :version="data.selectedByBackend[item.id]?.selected" :cell="publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId)"
+          :off-by-default="offByDefaultOf(item.id, p.featureId, data.selectedByBackend[item.id]?.selected, publicResultFor(data.selectedByBackend[item.id]?.selected, p.featureId))" display="label" />
       </template>
     </ResultList>
   </section>
@@ -212,7 +215,8 @@ function termTooltip(r) {
     <tr v-for="sf in subFeatures" :key="sf.id">
       <td><a :href="'/' + p.featureCategory + '/' + sf.slug">{{ sf.name }}</a></td>
       <td v-for="b in appBackends" :key="b.name" class="result-cell"><ResultEvidenceCell :feature-id="sf.id" :probe-guidance="data.featureDescriptions[sf.id]?.probe" :feature-name="sf.name" :subject-name="b.label"
-        :version="data.selectedByBackend[b.name]?.selected" :cell="publicResultFor(data.selectedByBackend[b.name]?.selected, sf.id)" /></td>
+        :version="data.selectedByBackend[b.name]?.selected" :cell="publicResultFor(data.selectedByBackend[b.name]?.selected, sf.id)"
+        :off-by-default="offByDefaultOf(b.name, sf.id, data.selectedByBackend[b.name]?.selected, publicResultFor(data.selectedByBackend[b.name]?.selected, sf.id))" /></td>
     </tr>
   </tbody>
 </table>

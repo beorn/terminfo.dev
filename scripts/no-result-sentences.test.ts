@@ -116,9 +116,33 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     ).toBe("Not tested: our test isn't set up for this yet.")
   })
 
+  // @failure iTerm2's current-directory row said "We couldn't read the title or the icon name here", which it is
+  // neither, and Windows Console's bold said only "the result was unclear" (page review of Dec 26, #45888).
+  it("gives a reason that belongs to the row, from the runs' own stored reasons", () => {
+    for (const [reason, text] of [
+      [
+        "Hosted Darwin title read does not use System Events",
+        "Our test checks this in the window title, and couldn't read the title on the Mac.",
+      ],
+      [
+        'sgr.bold: ink is 1.00x plain: no thicker stroke or brighter ink measured; DECRQSS {"sgr":"0;1"}',
+        "The picture doesn't show the change we expected, and we don't know yet why.",
+      ],
+      [
+        "OSC 720: after OSC 720: no-unique-shift (the held crop equals the bottom reference; restored bottom-pressed)",
+        "We scrolled back, but the pictures don't show clearly which lines came into view.",
+      ],
+      [
+        "DECRPM mode 2026 returned reset (Ps 2). The rendered hold and release remain unmeasured.",
+        "We couldn't show that the screen waits while this mode is on.",
+      ],
+    ] as const)
+      expect(noResultPlainSentence(reason), reason).toBe(text)
+  })
+
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(30)
-    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(30)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(46)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(46)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
       expect(group.text.endsWith("."), group.id).toBe(true)

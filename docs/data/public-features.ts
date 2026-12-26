@@ -8,6 +8,25 @@
  */
 import { scoredFeatureIds } from "../../packages/probe-defs/src/environment-groups.ts"
 
+/**
+ * #45888 (@cto 068cd4a9): four tests only ask for a color, but their names promised the whole feature, so Windows
+ * Console read "Color palette: Unsupported" although setting it works there. The catalogue's own name is part of a
+ * test's fingerprint (boundFeatureEntry), so changing it there would drop every result measured before. The next test
+ * version takes these names over; the test then asks for this list to go.
+ */
+export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
+  "extensions.osc4-palette": "Color palette query (OSC 4)",
+  "extensions.osc12-cursor-color": "Cursor color query (OSC 12)",
+  "extensions.osc17-highlight-bg": "Highlight background query (OSC 17)",
+  "extensions.osc19-highlight-fg": "Highlight foreground query (OSC 19)",
+}
+
+/** A catalogue entry under the name a reader sees. */
+export function withPublicName<T>(id: string, entry: T): T {
+  const name = NAMES_OF_QUERY_TESTS[id]
+  return name === undefined ? entry : { ...entry, name }
+}
+
 /** The catalogue's ids a public page may list, in catalogue order. */
 export function publicFeatureIds(catalog: Readonly<Record<string, unknown>>): string[] {
   return scoredFeatureIds(Object.keys(catalog))
@@ -15,5 +34,5 @@ export function publicFeatureIds(catalog: Readonly<Record<string, unknown>>): st
 
 /** The catalogue's entries a public page may list: the entries of publicFeatureIds, in catalogue order. */
 export function publicFeatures<T>(catalog: Readonly<Record<string, T>>): Record<string, T> {
-  return Object.fromEntries(publicFeatureIds(catalog).map((id) => [id, catalog[id] as T]))
+  return Object.fromEntries(publicFeatureIds(catalog).map((id) => [id, withPublicName(id, catalog[id] as T)]))
 }
