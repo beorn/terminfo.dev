@@ -38,6 +38,16 @@ test("the Pages deployment pins its action and an exact Wrangler 4.x release", (
   expect(wrangler?.with?.wranglerVersion).toEqual(expect.stringMatching(/^4\.\d+\.\d+$/u))
 })
 
+test("every action of the Pages deployment stands on a full commit, and its jobs may only read the repository", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/deploy.yml"), "utf8"))
+  const jobs = Object.values(workflow.jobs) as { permissions?: unknown; steps: { uses?: string }[] }[]
+  const used = jobs.flatMap((job) => job.steps.flatMap(({ uses }) => (uses && !uses.startsWith("./") ? [uses] : [])))
+  expect(used.length).toBeGreaterThan(5)
+  expect(used.filter((uses) => !/@[0-9a-f]{40}$/u.test(uses))).toEqual([])
+  expect(workflow.permissions).toEqual({ contents: "read" })
+  expect(jobs.filter((job) => job.permissions)).toEqual([])
+})
+
 test("the Terminfo CLI and CI source siblings use the same Silvery release", () => {
   const version = "0.31.1"
   const source = "42e9d5abd966217c71bd3ddb881562fbc3cea6f6" // Silvery v0.31.1

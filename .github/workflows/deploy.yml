@@ -3,6 +3,10 @@ name: Deploy to Cloudflare Pages
 on:
   workflow_dispatch:
 
+# The jobs only read this repository; Cloudflare has its own key.
+permissions:
+  contents: read
+
 jobs:
   # 27896: production publish is operator-GO only. GitHub still lets
   # workflow_dispatch pick any branch that contains this file; this job fails
@@ -35,12 +39,12 @@ jobs:
       site-sha256: ${{ steps.archive.outputs.sha256 }}
       site-artifact-name: ${{ steps.archive.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # as in release.yml
         with:
           bun-version: 1.4.5
 
@@ -68,7 +72,7 @@ jobs:
           echo "artifact-name=validated-site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "Validated site SHA-256: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.archive.outputs.artifact-name }}
           path: site.tar.gz
@@ -82,13 +86,13 @@ jobs:
       name: production
       url: https://terminfo.dev
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # as in release.yml
         with:
           bun-version: 1.4.5
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.validate.outputs.site-artifact-name }}
 
