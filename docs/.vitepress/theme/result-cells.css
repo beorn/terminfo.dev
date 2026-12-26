@@ -1343,6 +1343,13 @@
   object-fit: contain;
   object-position: left center;
 }
+/* A light terminal's strip is as light as the card: a line keeps it apart, and its own words turn dark. */
+.rc-card--inline .rc-strip--light {
+  box-shadow: inset 0 1px 0 var(--vp-c-divider);
+}
+.rc-card--inline .rc-strip--light > .rc-none {
+  color: #595959;
+}
 .rc-card--inline .rc-strip--zoom {
   cursor: zoom-in;
 }

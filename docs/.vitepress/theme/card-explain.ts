@@ -4407,7 +4407,9 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
   }
   // The run got its answer, but its bytes may not be published (a unit ID can name a device): never "No answer".
   if (received?.withheld === true && !received.code && model.verdict?.tone === "ok") {
-    received = { ...received, value: "An answer came, but we don’t publish its value" }
+    // Beside a labelled example the strip is drawn anyway: the note stands in it, where the bytes would.
+    const said = "An answer came, but we don’t publish its value"
+    received = { ...received, ...(expected?.code ? { codeNote: said } : { value: said }) }
   }
   // On a passed card the reply to our control question is the answer (the ID itself, or the cursor after a reset).
   if (received?.silent === true && received.code && model.verdict?.tone !== "ok") {
@@ -7655,6 +7657,9 @@ export function judgedStepIndex(steps: readonly CardStepRow[]): number {
   const passed = steps.findIndex((step) => step.underTest && step.result)
   if (passed >= 0) return passed
   const sent = steps.findLastIndex((step) => step.underTest)
+  // An answer can't prove a command sent after it: then the answered question carries the card.
+  const answered = steps.findIndex((step) => step.result === "pass" && /^Ask\b/.test(step.words))
+  if (answered >= 0 && (sent < 0 || sent > answered)) return answered
   return sent >= 0 ? sent : steps.length - 1
 }
 
@@ -7734,6 +7739,227 @@ function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel
   }
 }
 
+/** `rgb:12/34/56` and `rgb:1212/3434/5656` name the same color. */
+const longColor = (color: string): string =>
+  color.replace(/[0-9a-f]+(?=\/|$)/gi, (part) => (part.length === 2 ? part + part : part)).toLowerCase()
+
+/** What makes a passed color reply the right one: the same color was there before the change, or was set to be saved. */
+function colorCameBack(events: readonly TraceEvent[], reply: string): string | undefined {
+  const color = /rgb:[0-9a-f/]+/i.exec(reply)?.[0]
+  if (color === undefined) return undefined
+  let now: string | undefined
+  let saved: string | undefined
+  const read: string[] = []
+  for (const event of events) {
+    for (const [, set, push] of (event.sequence ?? "").matchAll(/\]10;(rgb:[0-9a-f/]+)|\](30001)/gi)) {
+      if (set) now = longColor(set)
+      if (push) saved = now
+    }
+    const answer = event.kind === "query" ? /rgb:[0-9a-f/]+/i.exec(event.match?.[0] ?? "")?.[0] : undefined
+    if (answer === undefined) continue
+    read.push(longColor(answer))
+    if (saved !== undefined && longColor(answer) === longColor(color) && saved === longColor(color))
+      return "The color that was set before the push"
+  }
+  const first = read.indexOf(longColor(color))
+  const changed = read.findIndex((one, i) => i > first && one !== longColor(color))
+  return first >= 0 && changed > first && read.lastIndexOf(longColor(color)) > changed
+    ? "The same color as before the change"
+    : undefined
+}
+
+/** What makes a passed cursor place the right one, from what the test sent and read before it. */
+function placeIsRight(
+  events: readonly TraceEvent[],
+  featureId: string,
+  at: { readonly row: number; readonly column: number },
+): string | undefined {
+  const sent = events.map((event) => event.sequence ?? "").join("")
+  const read = events.flatMap((event) => {
+    const place = /^\x1b\[(\d+);(\d+)R$/.exec(event.match?.[0] ?? "")
+    return place ? [{ row: Number(place[1]), column: Number(place[2]) }] : []
+  })
+  if (featureId === "text.hts") return sent.includes(`\x1b[1;${at.column}H\x1bH`) ? "where the stop was set" : undefined
+  if (featureId === "text.tbc") {
+    const stops = [...new Set(read.map((one) => one.column))].filter((column) => column > 1 && column < at.column)
+    return stops.length === 3 ? `past the old stops ${stops[0]}, ${stops[1]} and ${stops[2]}` : undefined
+  }
+  if (featureId === "unicode.tab-stops")
+    return sent.includes(`\x1b[1;${at.column - 1}H\x1bH`) ? "right after the B on the stop" : undefined
+  if (featureId === "cursor.save-restore" || featureId === "modes.altscreen-1048") {
+    const same = (one: { row: number; column: number }): boolean => one.row === at.row && one.column === at.column
+    const moved = read.findIndex((one) => !same(one))
+    return read.slice(0, Math.max(0, moved)).some(same) ? "where it was saved" : undefined
+  }
+  if (featureId === "cursor.reverse-wrap")
+    return events.some((event) => event.sequence === `${"A".repeat(at.column)}B`)
+      ? "the last one of the row"
+      : undefined
+  return undefined
+}
+
+/** One old mouse report's bytes. The page holds a byte that isn't UTF-8 as U+FFFD. */
+const mouseBytes = (report: string): string =>
+  `ESC [ M ${[...report]
+    .map((char) =>
+      char === " "
+        ? "SP"
+        : char.charCodeAt(0) >= 0x80 && char !== "\ufffd"
+          ? [...new TextEncoder().encode(char)].map((byte) => `0x${byte.toString(16).toUpperCase()}`).join(" ")
+          : char,
+    )
+    .join(" ")}`
+
+/** The click read while mode 1005 is on: the test's last click comes with the mode off, as a comparison. */
+function utf8ClickShowsItsBytes(model: CardModel, featureId: string, events: readonly TraceEvent[]): CardModel {
+  if (featureId !== "modes.utf8-mouse-1005" || !model.received?.code?.startsWith("ESC [ M")) return model
+  const on = events.findIndex((event) => event.sequence?.includes("\x1b[?1005h"))
+  const click = events.find((event, i) => i > on && on >= 0 && event.match?.[0]?.startsWith("\x1b[M"))?.match?.[0]
+  const report = click === undefined ? undefined : /^\x1b\[M([^\x1b]{3})/u.exec(click)?.[1]
+  if (report === undefined) return model
+  const code = mouseBytes(report)
+  const column = report.charCodeAt(1) - 32
+  const codeNote = report.includes("\ufffd")
+    ? "The column came as one byte that isn’t UTF-8"
+    : report.charCodeAt(1) >= 0x80
+      ? `Column ${column} came as two bytes`
+      : undefined
+  const passed = model.verdict?.tone === "ok"
+  return {
+    ...model,
+    ...(passed && model.expected?.code && { expected: { ...model.expected, code } }),
+    received: { ...model.received, code, ...(codeNote && { codeNote }) },
+  }
+}
+
+/** A passed reply can look like any other reply: say what makes it the right one. */
+function passedReplySaysWhy(model: CardModel, featureId: string, events: readonly TraceEvent[] = []): CardModel {
+  const { received } = model
+  if (model.verdict?.tone !== "ok" || !received?.code) return model
+  if (/^extensions\.osc(?:104|11\d)-reset|-color-stack-/.test(featureId)) {
+    const codeNote = colorCameBack(events, received.code)
+    return codeNote ? { ...model, received: { ...received, codeNote } } : model
+  }
+  if (featureId === "extensions.kitty-keyboard.report-events") {
+    const both = events
+      .map((event) => /\x1b\[\d+(?:;\d+)?u\x1b\[\d+;\d+:3u/.exec(event.match?.[0] ?? "")?.[0])
+      .find((one) => one !== undefined)
+    if (both === undefined) return model
+    const code = formatControlBytes(both)
+    return {
+      ...model,
+      ...(model.expected?.code && { expected: { ...model.expected, code } }),
+      received: { ...received, code, codeNote: "The press, then the release" },
+    }
+  }
+  if (!received.cursor || !received.codeNote) return model
+  const why = placeIsRight(events, featureId, received.cursor)
+  return why ? { ...model, received: { ...received, codeNote: `${received.codeNote}, ${why}` } } : model
+}
+
+/** A test may ask the same thing twice: the step whose question got the printed answer. */
+function askedForThisAnswer(steps: readonly CardStepRow[], code: string, events: readonly TraceEvent[]): number {
+  const flat = (text: string) => text.replace(/\s+/g, "").replace(/ESC\\$|BEL$/, "")
+  const printed = flat(code).replace(/…$/, "")
+  const queries = events.filter((event) => event.kind === "query")
+  const seen = new Map<string, number>()
+  const answers = steps.map((step) => {
+    if (!step.code || !/^Ask\b/.test(step.words)) return undefined
+    const question = flat(step.code)
+    const nth = seen.get(question) ?? 0
+    seen.set(question, nth + 1)
+    const asked = queries.filter((event) => flat(formatControlBytes(event.sequence ?? "")).startsWith(question))
+    return asked[nth]?.match?.[0]
+  })
+  const got = (i: number) => answers[i] !== undefined && flat(formatControlBytes(answers[i]!)).includes(printed)
+  const marked = steps.findIndex((step) => step.underTest && step.result === "pass")
+  if (marked < 0 || got(marked)) return -1
+  return steps.findIndex((step, i) => step.underTest && got(i))
+}
+
+const markOnly = (steps: readonly CardStepRow[], at: number): CardStepRow[] =>
+  steps.map((step, i) => {
+    if (i === at) return { ...step, underTest: true, result: "pass" as const }
+    const { result: _result, ...plain } = step
+    return plain
+  })
+
+/** These tests run two rounds. The ✓ belongs to the round whose reading the card shows. */
+function marksTheRoundItShows(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  if (model.verdict?.tone !== "ok" || !model.received) return model
+  const { steps, received } = model
+  const column = received.cursor?.column ?? Number(/column (\d+)/.exec(received.value ?? "")?.[1])
+  const shown =
+    featureId === "text.hts"
+      ? steps.findIndex(
+          (step, i) => /^Set a tab stop here\b/.test(step.words) && steps[i - 1]?.words === `Move to 1;${column}`,
+        )
+      : kind === "lib" && featureId === "extensions.osc30101-color-stack-pop"
+        ? steps.findIndex((step) => step.words.startsWith("Pop color stack"))
+        : kind === "lib" && featureId === "device.xtwinops-23"
+          ? steps.findIndex((step) => step.words.startsWith("Restore window title"))
+          : kind === "lib" && featureId === "modes.altscreen-1047"
+            ? steps.findIndex((step) => step.words === "Turn off alternate screen")
+            : kind === "lib" && (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")
+              ? steps.findLastIndex((step) => step.underTest && !/^ESC \]7; (?:BEL|ESC \\)$/.test(step.code ?? ""))
+              : kind !== "lib" && received.code && !received.codeMuted
+                ? askedForThisAnswer(steps, received.code, events)
+                : -1
+  const marked = steps.findIndex((step) => step.underTest && step.result === "pass")
+  if (kind === "lib" && featureId === "unicode.tab-stops") {
+    const tab = steps.findIndex((step) => step.words === "Tab")
+    return tab < 0 ? model : { ...model, steps: markOnly(steps, tab) }
+  }
+  if (shown < 0 || marked < 0 || shown === marked) return model
+  return {
+    ...model,
+    steps: steps.map((step, i) => {
+      if (i === shown) return { ...step, underTest: true, result: "pass" as const }
+      if (i !== marked) return step
+      const { result: _result, ...plain } = step
+      return plain
+    }),
+  }
+}
+
+/** One of the two mode questions got no answer: the mark and the answer belong to the one that did. */
+function decrpmMarksTheAnsweredQuestion(model: CardModel, featureId: string): CardModel {
+  const mode = /^ESC \[ \?(\d+);[1-4] \$ y$/.exec(model.received?.code ?? "")?.[1]
+  if (featureId !== "device.decrpm" || model.verdict?.tone !== "ok" || mode === undefined) return model
+  const asked = model.steps.findIndex((step) => step.words === `Ask: do you know mode ${mode}?`)
+  const other = model.steps.findIndex(
+    (step, i) => i !== asked && step.underTest && step.words.startsWith("Ask: do you"),
+  )
+  if (asked < 0 || other < 0 || other > asked) return model
+  return {
+    ...model,
+    steps: model.steps.map((step, i) => {
+      if (i === asked) return { ...step, underTest: true, result: "pass" as const }
+      if (i !== other) return step
+      const { result: _result, underTest: _underTest, ...plain } = step
+      return { ...plain, words: `${step.words} → no answer` }
+    }),
+  }
+}
+
+/** The save and restore tests print a line one letter too long: whether it wraps shows if auto-wrap is on. */
+function longLineSaysItsMode(model: CardModel, featureId: string, evidence: readonly string[] = []): CardModel {
+  if (featureId !== "modes.xtsave" && featureId !== "modes.xtrestore") return model
+  if (!model.received || model.received.value || !evidence.some((one) => /row 2, column 1\b/.test(one))) return model
+  const value =
+    model.verdict?.tone === "ok"
+      ? "Auto-wrap is off again: the long line puts no “!” in row 2"
+      : model.verdict?.tone === "no"
+        ? "Auto-wrap stays on: the long line puts its “!” in row 2"
+        : undefined
+  return value ? { ...model, received: { ...model.received, value } } : model
+}
+
 type Stored = any
 const letters = (s: Stored): string =>
   `Before “${s.before[0].char}${s.before[1].char}”, after “${s.first.char}${s.second.char}”`
@@ -7756,6 +7982,42 @@ const emojiColumns = (s: Stored): string =>
     ? `Width: ${wide(s.default.width)} at first, ${wide(s.withMode.width)} with the setting`
     : columns(s.default ?? s)
 const unsaid = (): null => null
+const place = (s: Stored): string => `row ${s.y + 1}, column ${s.x + 1}`
+const rgb = (c: Stored): string | undefined => c && `rgb(${c.r}, ${c.g}, ${c.b})`
+const line = (s: Stored): string | undefined =>
+  typeof s.underline === "string" ? `“${s.char}” has a ${s.underline} underline` : undefined
+const both = (s: Stored, field: "fg" | "bg", what: string): string | undefined =>
+  typeof s.first?.[field]?.r === "number" && typeof s.second?.[field]?.r === "number"
+    ? `“${s.first.char}” has ${what} ${rgb(s.first[field])}, “${s.second.char}” has ${rgb(s.second[field])}`
+    : undefined
+const styles = (c: Stored): string =>
+  ["bold", "dim", "italic", "underline", "strikethrough", "inverse"]
+    .filter((one) => c[one])
+    .map((one) => (one === "dim" ? "faint" : one))
+    .join(", ")
+const plainAgain = (s: Stored): string | undefined =>
+  styles(s.before) && !styles(s.after)
+    ? `“${s.before.char}” before the reset: ${styles(s.before)}; “${s.after.char}” after it: plain`
+    : undefined
+const defaultAgain = (s: Stored, field: "fg" | "bg"): string | undefined =>
+  typeof s.before?.[field]?.r === "number" && !s.after[field]
+    ? `“${s.before.char}” before the reset: ${rgb(s.before[field])}; “${s.after.char}” after it: the default`
+    : undefined
+const screenIsBack = (s: Stored): string | undefined =>
+  s.leaked === false && s.restoredA === s.seedA && s.restoredB === s.seedB
+    ? `Back on the first screen: “${s.seedA}” and “${s.seedB}” are there, “${s.mark}” isn’t`
+    : undefined
+const beforeAfter = (s: Stored): string | undefined =>
+  s.before?.char && styles(s.before) && s.after?.char && styles(s.after)
+    ? `“${s.before.char}” before it: ${styles(s.before)}; “${s.after.char}” after it: ${styles(s.after)}`
+    : undefined
+const textGone = (s: Stored): string | undefined =>
+  s.after.text.trim() === ""
+    ? `Before “${firstRow(s.before.text)}”, after an empty screen with the cursor in ${place(s.after)}`
+    : undefined
+const titles = (s: Stored): string => `Saved “${s.original}”, changed to “${s.changed}”, then back to “${s.restored}”`
+const firstRow = (text: string): string => text.split("\n")[0]!.trim()
+const lineColor = (s: Stored): string => `The line under “${s.target.char}” is ${rgb(s.target.underlineColor)}`
 
 /**
  * What a passed library card says of the run's stored state, where the shared reading would print the name of a stored
@@ -7765,9 +8027,24 @@ const unsaid = (): null => null
 const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | undefined>> = {
   "cursor.cup-scroll-region": (s) => `The cursor is in row ${s.y + 1}, column ${s.x + 1}`,
   "cursor.position-report": report,
+  "cursor.reverse-wrap": (s) =>
+    s.cursor.x === s.cols - 1 && s.cursor.y === 0 ? `Cursor in ${place(s.cursor)}, the last one of the row` : undefined,
+  "cursor.save-restore": (s) =>
+    `Saved in ${place(s.setup)}, moved to ${place(s.displaced)}, then back in ${place(s.final)}`,
   "cursor.shape": (s) => `Cursor shape: ${s.style}`,
+  "device.xtwinops-22": (s) => titles(s.pushFixture),
+  "device.xtwinops-23": (s) => titles(s.popFixture),
   "erase.screen.scrollback": (s) => history(s.before, s.after),
   "extensions.clipboard-paste": unsaid,
+  "extensions.notifications": (s) => {
+    const texts: string[] =
+      s.first ?? [s.cross, s.graded].flatMap((one) => one.added).map((one) => one.title || one.body)
+    return `Received: ${texts.map((text) => `“${text}”`).join(", ")}`
+  },
+  "extensions.osc1-icon": (s) =>
+    s.after.title === s.control && s.after.icon === s.requested
+      ? `Icon name: “${s.after.icon}”; the title stays “${s.after.title}”`
+      : undefined,
   "extensions.osc104-reset-palette": (s) => (s.original ? colorReset(s) : null),
   "extensions.osc110-reset-fg": (s) => (s.original ? colorReset(s) : null),
   "extensions.osc111-reset-bg": (s) => (s.original ? colorReset(s) : null),
@@ -7781,8 +8058,8 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "extensions.osc30101-color-stack-pop": (s) => stackColor(s.popFixture),
   "extensions.osc4-palette": (s) => (typeof s === "string" ? undefined : null),
   "extensions.osc52-write": unsaid,
-  "extensions.osc633-p": (s) => `Folder: “${s.targets[0].value}”`,
-  "extensions.osc7-cwd": (s) => `Folder: “${s.first}”`,
+  "extensions.osc633-p": (s) => `Folder: “${s.targets.at(-1).value}”`,
+  "extensions.osc7-cwd": (s) => `Folder: “${s.second ?? s.first}”`,
   "extensions.osc720-scroll-up": (s) => {
     const moved = s.before.viewportTop - s.after.viewportTop
     return `The view moved up ${moved} line${moved === 1 ? "" : "s"}`
@@ -7800,14 +8077,24 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "input.pixel-mouse": report,
   "input.urxvt-mouse": report,
   "input.x10-mouse": report,
+  "modes.alt-screen.enter": screenIsBack,
+  "modes.alt-screen.exit": screenIsBack,
+  "modes.altscreen-1047": (s) =>
+    (s.alternateAfterExit ?? s.reentered)?.trim?.() === ""
+      ? `After leaving it, “${s.mark}” is gone from the second screen`
+      : undefined,
+  "modes.altscreen-47": screenIsBack,
   "modes.application-cursor": modeOn,
-  "modes.application-keypad": (s) => (s.setMode === true && s.resetMode === false ? onOff() : undefined),
+  "modes.application-keypad": (s) => (s.setMode === true && s.resetMode === false ? null : undefined),
   "modes.auto-wrap": rows,
   "modes.bracketed-paste": modeOn,
   "modes.deccolm": (s) => `${s.initial.width} columns, then ${s.enabled.width}, then ${s.restored.width}`,
   "modes.focus-tracking": modeOn,
   "modes.insert-replace": (s) => `Before “${s.seed.join("")}”, after “${s.after.join("").trim()}”`,
-  "modes.left-right-margin": (s) => `Margins: columns ${s.margins.replace("-", "–")}`,
+  "modes.left-right-margin": (s) =>
+    s.target?.wrapped === "E" && s.control?.unbounded === "E"
+      ? `Margins at columns ${s.margins.replace("-", "–")}: “E” goes to the next row; without them it stays in its row`
+      : `Margins: columns ${s.margins.replace("-", "–")}`,
   "modes.mouse-all": modeOn,
   "modes.mouse-sgr": modeOn,
   "modes.mouse-tracking": modeOn,
@@ -7817,14 +8104,49 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "modes.xtrestore": unsaid,
   "modes.xtsave": unsaid,
   "reset.decaln": (s) => `The cell shows “${s.cell.char}”`,
+  "reset.sgr": plainAgain,
+  "reset.method": textGone,
+  "reset.ris": textGone,
   "reset.soft": (s) => (s.before === true && s.after === false ? "On before the reset, off after it" : undefined),
   "scrollback.accumulate": (s) => history(s.baseline, s.scroll),
   "scrollback.alt-screen": unsaid,
+  "scrollback.decstbm": (s) =>
+    s.before[0][0] === s.after[0][0] && s.before[1][0] === s.after[1][0]
+      ? `Rows 1 and 2 still start with “${s.after[0][0]}” and “${s.after[1][0]}”, row 3 goes from “${s.before[2][0]}” to “${s.after[2][0]}”`
+      : undefined,
   "scrollback.total-lines": (s) => history(s.baseline, s.scroll),
   "scrollback.viewport-hold-output": unsaid,
+  "sgr.bg.bright": (s) => both(s, "bg", "background"),
+  "sgr.bg.default": (s) => defaultAgain(s, "bg"),
+  "sgr.bg.standard": (s) => both(s, "bg", "background"),
+  "sgr.fg.default": (s) => defaultAgain(s, "fg"),
+  "sgr.fg.standard": (s) => both(s, "fg", "text color"),
+  "sgr.reset": plainAgain,
+  "sgr.underline-color-reset": (s) =>
+    s.before.underlineColor && !s.after.underlineColor
+      ? `The line under “${s.before.char}” is ${rgb(s.before.underlineColor)}, under “${s.after.char}” the default`
+      : undefined,
+  "sgr.bg.256": (s) => `“${s.indexedSecond.char}” has background ${rgb(s.indexedSecond.bg)}`,
+  "sgr.fg.256": (s) => `“${s.indexedSecond.char}” has text color ${rgb(s.indexedSecond.fg)}`,
+  "sgr.fg.bright": (s) =>
+    `Bright red “${s.first.char}” is ${rgb(s.first.fg)}, bright blue “${s.second.char}” is ${rgb(s.second.fg)}`,
+  "sgr.underline.color": lineColor,
+  "sgr.underline-color-indexed": (s) =>
+    `The line under “${s.target2.char}” is ${rgb(s.target2.underlineColor)}, under “${s.target6.char}” ${rgb(s.target6.underlineColor)}`,
+  "sgr.underline-color-rgb": lineColor,
+  "sgr.underline.curly": line,
+  "sgr.underline.dashed": line,
+  "sgr.underline.dotted": line,
+  "sgr.underline.double": line,
+  "sgr.selective-reset.bold": beforeAfter,
+  "sgr.selective-reset.inverse": beforeAfter,
+  "sgr.selective-reset.italic": beforeAfter,
+  "sgr.selective-reset.underline": beforeAfter,
   "text.backspace": letters,
-  "text.combining": (s) => `The row shows “${s.row.trim()}”`,
+  "text.basic": (s) => (typeof s.after === "string" ? `The screen shows “${s.after.trim()}”` : undefined),
+  "text.combining": (s) => (typeof s.row === "string" ? `The row shows “${s.row.replace(/…$/, "").trim()}”` : null),
   "text.cr": letters,
+  "text.hts": (s) => (s.cursor.x === 5 ? `Cursor in ${place(s.cursor)}, where the stop was set` : undefined),
   "text.newline": (s) => `Row 1 starts with “${s.first.char}”, row 2 with “${s.second.char}”`,
   "text.tab": (s) => `Column 6 shows “${s.cell.char}”`,
   "text.tbc": (s) =>
@@ -7835,6 +8157,10 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "text.wrap": rows,
   "unicode.east-asian-ambiguous": columns,
   "unicode.grapheme-cursor": unsaid,
+  "unicode.tab-stops": (s) => {
+    const at = s.after.map((one: Stored) => one.char ?? one).lastIndexOf("B")
+    return at === 8 ? "After the tab, “B” is in column 9, where the stop was set" : undefined
+  },
 }
 
 function librarySaysItInWords(
@@ -7977,6 +8303,19 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => kittyKeyArrived(m, input.featureId),
     (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
+    (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
+    (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
+    (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),
+    (m) => decrpmMarksTheAnsweredQuestion(m, input.featureId),
+    (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
+    (m) =>
+      // Neither line says anything the sentence or the rows under it don't.
+      m.verdict?.tone === "ok" &&
+      /^(?:It showed the expected result$|Working folder updated to test text$|Rows \d+–\d+ show .*…$)/.test(
+        m.received?.value ?? "",
+      )
+        ? { ...m, received: { ...m.received, value: undefined } }
+        : m,
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

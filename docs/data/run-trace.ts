@@ -589,9 +589,10 @@ function sliceTextCells(
   return { textCells, regionText: `${rowPart}, ${colPart}` }
 }
 
+/** Mode 47 passes by the screen it brings back; whether the second screen keeps its text doesn't count (#45557). */
 const NAMED_PART: Readonly<Record<string, string>> = {
   "modes.altscreen-1047": "clear-on-exit",
-  "modes.altscreen-47": "retention",
+  "modes.altscreen-47": "",
 }
 
 /**
@@ -613,8 +614,8 @@ export function decidingPart(
     result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
   const prefix =
     prefixes.filter((p) => result.reason?.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0] ??
-    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`)
-      ? `${result.featureId} ${named}`
+    (named !== undefined && prefixes.includes(`${result.featureId} ${named}`.trim())
+      ? `${result.featureId} ${named}`.trim()
       : undefined)
   if (prefix === undefined) return undefined
   const name = prefix.slice(prefix.indexOf(" ") + 1)

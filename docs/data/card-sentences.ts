@@ -855,7 +855,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         yes: "The keypad key report arrived.",
         no: "The + key doesn’t send the keypad code",
       },
-      lib: { expected: "The + key sends its own code", yes: "The keypad key report arrived." },
+      lib: { expected: "The application keypad turns on and off", yes: "The keypad mode turned on and off." },
     },
   },
   "sgr.underline-color-indexed": {
@@ -1149,9 +1149,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The background doesn’t have color {n}",
   },
   "sgr.bg.bright": {
-    expected: "The background is bright red",
-    yes: "The background was bright red.",
-    no: "The background isn’t bright red",
+    sides: {
+      app: {
+        expected: "The background is bright red",
+        yes: "The background was bright red.",
+        no: "The background isn’t bright red",
+      },
+      lib: {
+        expected: "The cells have the bright backgrounds",
+        yes: "The cells got the bright backgrounds.",
+        no: "The cells don’t have the bright backgrounds",
+      },
+    },
   },
   "sgr.bg.default": { expected: "The cell has the default background", yes: "The cell kept the default background." },
   "sgr.bg.standard": { expected: "The cell has the standard background", yes: "The cell got the color." },
@@ -1247,7 +1256,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The image showed through.",
     no: "The image doesn’t show through the placeholders",
   },
-  "sgr.selective-reset.bold": { expected: "Only bold is removed", yes: "Bold was turned off.", no: "Bold is still on" },
+  "sgr.selective-reset.bold": {
+    sides: {
+      app: { expected: "Only bold is removed", yes: "Bold was turned off.", no: "Bold is still on" },
+      lib: {
+        expected: "Bold and faint are removed, the other styles stay",
+        yes: "Bold and faint were turned off.",
+        no: "Bold is still on",
+      },
+    },
+  },
   "sgr.inverse": {
     expected: "The foreground and background colors swap",
     yes: "Colors swapped as expected.",
@@ -1353,7 +1371,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc7-cwd": {
     sides: {
-      app: { expected: "The window title shows the folder we sent", yes: "The title showed the folder." },
+      app: { expected: "The folder we sent is recorded", yes: "The folder was recorded." },
       lib: { expected: "The folder we sent is recorded", yes: "The folder was recorded." },
     },
   },

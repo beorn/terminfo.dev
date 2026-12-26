@@ -43,6 +43,7 @@ import {
 import { proveRedCard } from "./card-proof"
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
 import { isMeasuredSoon } from "./row-facts"
+import { screenBackground, type ScreenBackground } from "./screen-background"
 import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
 import ResultSteps from "./ResultSteps.vue"
 
@@ -285,6 +286,18 @@ const detailsEnvironment = computed(() => {
 })
 
 const captures = computed(() => cellTrace.value?.cell.captures)
+/** A picture stands on its terminal's own background: on black, a piece of a light screen reads as inverse text. */
+const screen = ref<ScreenBackground>()
+watch(
+  () => (captures.value?.observed ? captures.value.full?.url : undefined),
+  async (url) => {
+    screen.value = undefined
+    if (!url || typeof window === "undefined") return
+    const found = await screenBackground(withBase(url))
+    if (captures.value?.full?.url === url) screen.value = found
+  },
+  { immediate: true },
+)
 const expectedVisual = computed(() => expectedVisualSpecimen(props.featureId))
 const expectedIllustration = computed(() =>
   props.featureId === "charsets.utf8" ? withBase("/illustrations/utf8-cells.svg") : undefined,
@@ -1213,7 +1226,8 @@ onBeforeUnmount(() => {
                 <div
                   v-if="showStrips && expectedShown"
                   class="rc-strip"
-                  :class="{ 'rc-strip--zoom': expectedZoom }"
+                  :class="{ 'rc-strip--zoom': expectedZoom, 'rc-strip--light': expectedCapture && screen?.light }"
+                  :style="expectedCapture && screen ? { background: screen.color } : undefined"
                   :role="expectedZoom ? 'button' : undefined"
                   :tabindex="expectedZoom ? 0 : undefined"
                   :aria-label="
@@ -1271,7 +1285,8 @@ onBeforeUnmount(() => {
                 <div
                   v-if="showStrips"
                   class="rc-strip"
-                  :class="{ 'rc-strip--zoom': actualZoom }"
+                  :class="{ 'rc-strip--zoom': actualZoom, 'rc-strip--light': captures?.observed && screen?.light }"
+                  :style="captures?.observed && screen ? { background: screen.color } : undefined"
                   :role="actualZoom ? 'button' : undefined"
                   :tabindex="actualZoom ? 0 : undefined"
                   :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"

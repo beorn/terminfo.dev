@@ -3415,7 +3415,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const { card } = cardFor(LIB, "device.xtwinops-22", "lib")
       expect(card.expected?.words).toBe("The saved title is back")
       expect(card.received?.words).toBe("The saved title is back")
-      expect(card.received?.value).toBe("Title after the pop: “pushed-title”")
+      expect(card.received?.value).toBe("Saved “new-title”, changed to “next-title”, then back to “new-title”")
       expect(card.closing).toBe("The saved title came back.")
     })
 
@@ -3622,7 +3622,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "lib",
       ).card
       expect(lib.received?.words).toBe("A notification arrives")
-      expect(lib.received?.value).toMatch(/^Before none/)
+      expect(lib.received?.value).toBe("Received: “terminfo-notification-A”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
       expect(bare.received).toEqual({ ownSentence: true, words: "The progress is recorded" })
@@ -3849,7 +3849,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "device.tertiary-da",
       )
       expect(card.verdict?.tone).toBe("ok")
-      expect(card.received).toMatchObject({ withheld: true, value: "An answer came, but we don’t publish its value" })
+      expect(card.received).toMatchObject({
+        withheld: true,
+        codeNote: "An answer came, but we don’t publish its value",
+      })
       // The build check wants bytes under Expected: they are a labelled example, never this run's own reply.
       expect(card.expected).toMatchObject({ code: "ESC P!|00000000 ESC \\", codeNote: "For example, from WezTerm" })
       expect(card.received?.code).toBeUndefined()

@@ -26,7 +26,14 @@ describe("the part that decided a result tested in parts", () => {
         status: "supported",
         frames: frames("modes.altscreen-47: a", "modes.altscreen-47 retention: b"),
       }),
-    ).toMatchObject({ name: "retention", index: 1, of: 2 })
+    ).toMatchObject({ name: "", index: 0, of: 2 })
+    expect(
+      decidingPart({
+        featureId: "modes.altscreen-1047",
+        status: "supported",
+        frames: frames("modes.altscreen-1047: a", "modes.altscreen-1047 clear-on-exit: b"),
+      }),
+    ).toMatchObject({ name: "clear-on-exit", index: 1, of: 2 })
   })
 })
 
