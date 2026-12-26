@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { describe, expect, it } from "vitest"
 import {
@@ -46,6 +47,9 @@ import {
   x10MouseShowsItsCommand,
   modeStateNamesItsMode,
   RUN_SENTENCES,
+  effectStepIndex,
+  judgedStepIndex,
+  type CardStepRow,
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
@@ -3734,6 +3738,71 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const rule = (selector: string) => css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)))
       expect(rule(".rc-card--inline .rc-run-w {")).toContain("white-space: pre-wrap")
       expect(rule(".rc-card--inline .rc-run-st > code,")).toContain("white-space: pre;")
+    })
+
+    it("J1: Expected and Actual stand under the step that shows the effect, not under the command before it (#45920)", () => {
+      const vt100 = "probes-libs/vt100-0.17.0-linux-5d2277dc-3a44-4a32-bbea-e44a6f9bc4f6.json"
+      const rust = "probes-libs/vt100-rust-0.18.1-linux-91fb28f6-1f51-4b55-ae38-71034f3071ca.json"
+      const shown = (run: string, feature: string) => {
+        // As the page does it: a mark the run doesn't prove is taken off first.
+        const { steps } = proveRedCard(cardFor(run, feature, "lib").card, feature, {
+          assertionType: "buffer_state",
+        }).model
+        const judged = judgedStepIndex(steps)
+        const at = effectStepIndex(feature, steps, judged)
+        return [steps[judged]!.words, `${steps[at]!.words} ${steps[at]!.code}`.trim()]
+      }
+      expect(shown(vt100, "charsets.dec-special")).toEqual(["Select line-drawing charset (G0)", "Print text q"])
+      expect(shown(vt100, "charsets.g0-g1-switching")).toEqual(["Select line-drawing charset (G1)", "Print text l"])
+      expect(shown(rust, "modes.insert-replace")).toEqual(["Turn on insert mode", "Print text X"])
+      expect(shown(rust, "text.hts")).toEqual(["Set a tab stop here", "Tab HT"])
+      expect(shown(rust, "cursor.reverse-wrap")[1]).toBe("2 backspaces BS BS")
+      // The command is sent once more after the check: the place is above it, at the letter that was checked.
+      expect(shown(vt100, "sgr.bg.256")[1]).toBe("Print text Y")
+      expect(shown(rust, "text.tbc")).toEqual(["Clear all tab stops", "Tab HT"])
+    })
+
+    it("J2: the place never moves above a marked step, nor away from a question that carries the verdict (#45920)", () => {
+      const step = (words: string, more: Partial<CardStepRow> = {}): CardStepRow => ({
+        num: 1,
+        code: "",
+        words,
+        ...more,
+      })
+      const tabs = (result?: "pass" | "fail") => [
+        step("Clear all tab stops", { underTest: true }),
+        step("Clear all tab stops", { underTest: true }),
+        step("Tab"),
+        step("Clear all tab stops", { underTest: true, ...(result ? { result } : {}) }),
+      ]
+      expect(effectStepIndex("text.tbc", tabs(), 3)).toBe(2)
+      expect(effectStepIndex("text.tbc", tabs("pass"), 3)).toBe(3)
+      expect(effectStepIndex("text.tbc", tabs("fail"), 3)).toBe(3)
+      const asked = [
+        step("Ask for the text color", { result: "fail" }),
+        step("Pop color stack"),
+        step("Ask for the text color"),
+      ]
+      expect(effectStepIndex("extensions.osc30101-color-stack-pop", asked, 0)).toBe(0)
+      // A test without a row, or one whose steps aren't all there, keeps the judged step.
+      expect(effectStepIndex("modes.wrap", tabs(), 1)).toBe(1)
+      expect(effectStepIndex("text.hts", [step("Set a tab stop here", { underTest: true })], 0)).toBe(0)
+      // The scroll test prints until the speed is set back.
+      const scroll = [
+        step("Set scroll speed: 9"),
+        step("Print text line 1"),
+        step("Print text line 2"),
+        step("Set scroll speed: 9"),
+      ]
+      expect(effectStepIndex("modes.decsscls", scroll, 0)).toBe(2)
+    })
+
+    it("J3: the cursor moves a reader needs are listed (#45920)", () => {
+      const checksum = cardFor(
+        "probes-apps/conhost-10.0.26100.34029-windows-713f41901c50bccf6d87fd715fc80545.json",
+        "editing.decrqcra",
+      ).card.steps.map((one) => one.words)
+      expect(checksum).toContain("Print “F” at 1;5")
     })
 
     it("E11: a library that drops the wide sample says so, and no step carries the mark (repairs-1225-3)", () => {

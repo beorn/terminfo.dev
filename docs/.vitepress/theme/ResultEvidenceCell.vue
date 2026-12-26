@@ -30,6 +30,8 @@ import {
   expectedVisualSpecimen,
   type CardModel,
   cardStepCode,
+  effectStepIndex,
+  judgedStepIndex,
   type CardStepRow,
   shortTerminalName,
   vendorExtensionOrigin,
@@ -554,15 +556,7 @@ const hasFrame = computed(() => {
   if (props.featureId === "modes.alt-screen.enter" && currentResult.value?.status === "supported") return false
   return verdict.tone === "no" || Boolean(captures.value?.observed || card.value.actual.value)
 })
-const judgedStep = computed(() => {
-  const { steps } = cardModel.value
-  return (
-    steps.find((step) => step.result === "fail") ??
-    steps.find((step) => step.underTest && step.result) ??
-    steps.findLast((step) => step.underTest) ??
-    steps.at(-1)
-  )
-})
+const judgedStep = computed(() => cardModel.value.steps[judgedStepIndex(cardModel.value.steps)])
 /** A passed question without a frame shows its answer, as the listening check does. */
 const answered = computed(() => {
   const { actual } = card.value
@@ -586,12 +580,15 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
   // step, so `step === judgedStep` was all the old `!fold` guard could ever mean; this line says it once.
   const cmp = hasFrame.value && judgedStep.value ? [{ cmp: true }] : []
   if (steps.length === 0) return cmp
-  const at = steps.indexOf(judgedStep.value!)
+  const judged = steps.indexOf(judgedStep.value!)
+  // The comparison stands where the effect shows: under the printed letter, not under the command before it.
+  const shows = cmp.length ? effectStepIndex(props.featureId, steps, judged) : judged
+  const at = Math.min(judged, shows)
   if (allSteps.value) {
     return [
-      ...steps.slice(0, at + 1).map((step) => ({ step })),
+      ...steps.slice(0, shows + 1).map((step) => ({ step })),
       ...cmp,
-      ...steps.slice(at + 1).map((step) => ({ step })),
+      ...steps.slice(shows + 1).map((step) => ({ step })),
     ]
   }
   const entry =
@@ -600,14 +597,25 @@ const stepLines = computed<{ step?: CardStepRow; fold?: string; cmp?: boolean }[
       : -1
   const start = entry < 0 ? at : entry
   const before = steps.slice(0, start)
-  const after = steps.slice(at + 1)
+  const after = steps.slice(shows + 1)
+  const between = steps.slice(at + 1, shows)
+  const betweenLines =
+    between.length > 3 ? [{ fold: `${between.length} steps in between` }] : between.map((step) => ({ step }))
+  const effect = shows > at ? [{ step: steps[shows]! }] : []
   const afterLines = after.length > 1 ? [{ fold: `${after.length} more steps` }] : after.map((step) => ({ step }))
   const prepare = before.every((step) => step.setup) ? "Prepare the screen, " : "First "
   const beforeLines =
     before.length > 1 && at + afterLines.length > 3
       ? [{ fold: `${prepare}${before.length} steps` }]
       : before.map((step) => ({ step }))
-  return [...beforeLines, ...steps.slice(start, at + 1).map((step) => ({ step })), ...cmp, ...afterLines]
+  return [
+    ...beforeLines,
+    ...steps.slice(start, at + 1).map((step) => ({ step })),
+    ...betweenLines,
+    ...effect,
+    ...cmp,
+    ...afterLines,
+  ]
 })
 /** A strip's code in three pieces, the middle one being what differs. */
 const pieces = (row: { code?: string; differs?: readonly [number, number] }) => {

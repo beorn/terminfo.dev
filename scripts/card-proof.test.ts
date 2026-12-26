@@ -105,6 +105,23 @@ describe("C1 a red mark stands only where the run proves it", () => {
     expect(report.model.steps[2]?.result).toBe("fail")
   })
 
+  test("marks the 132-column try with mode 40 on, not the control before it with mode 40 off (#45920)", () => {
+    const model = card({
+      steps: [
+        step("ESC [ ?40 l"),
+        step("ESC [ ?3 h"),
+        step("ESC [ ?3 l"),
+        step("ESC [ ?40 h"),
+        step("ESC [ ?3 h"),
+        step("ESC [ 18 t"),
+        step("ESC [ ?40 l"),
+        step("ESC [ ?3 h", { result: "fail" }),
+      ],
+    })
+    const report = proveRedCard(model, "modes.deccolm", { assertionType: "buffer_state" })
+    expect(report.model.steps.findIndex((one) => one.result === "fail")).toBe(4)
+  })
+
   test("marks the test's own command when nothing after it can have failed", () => {
     const model = card({
       steps: [

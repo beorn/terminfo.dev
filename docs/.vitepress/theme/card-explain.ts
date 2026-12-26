@@ -879,6 +879,9 @@ function featureTestsCursorPosition(featureId?: string): boolean {
   )
 }
 
+/** Tests a reader can't follow without the cursor moves: which letter is replaced, which place is saved (#45920). */
+const CURSOR_PLACE_MATTERS: ReadonlySet<string> = new Set(["editing.decrqcra", "modes.altscreen-1048"])
+
 function isSaveRestoreFeature(featureId?: string): boolean {
   return featureId === "cursor.save-restore" || featureId === "cursor.ansi-save" || featureId === "cursor.ansi-restore"
 }
@@ -1210,6 +1213,7 @@ export function explainSentCommand(
     const named = OSC_NAMES[code]
     if (named)
       return { words: typeof named === "string" ? named : arg.startsWith("?") ? named[0] : named[1], fallback: false }
+    if (code === "105") return { words: "Reset the special color", fallback: false }
     if (code === "7654") return { words: "Send unknown OSC control (negative check)", fallback: false }
     if (code === "30001") return { words: "Push color stack (OSC 30001)", fallback: false }
     if (code === "30101") return { words: "Pop color stack (OSC 30101)", fallback: false }
@@ -5361,7 +5365,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
         if (!keepResets && cmd.raw === "\x1b[2K") continue
         const cupMatch = /^\x1b\[(\d+);(\d+)H$/.exec(cmd.raw)
         if (cupMatch) {
-          if (!keepCursorMoves) continue
+          if (!keepCursorMoves && !CURSOR_PLACE_MATTERS.has(featureId)) continue
           if (saveRestore && orderedSteps.length === 0 && !pendingSaveCup) {
             pendingSaveCup = `${cupMatch[1]};${cupMatch[2]}`
             savedCupPos = pendingSaveCup
@@ -7557,6 +7561,116 @@ function markLastStep(steps: readonly CardStepRow[], command: RegExp): readonly 
     if (index === to) return { ...row, underTest: true, result: "fail" }
     return result === "fail" ? { ...row, ...(setup ? { setup } : {}) } : step
   })
+}
+
+/**
+ * Where a test's effect shows, when that isn't the command under test itself: "The middle q becomes a line" can only be
+ * seen once the q is printed (#45920). Expected and Actual stand under that step; the ✕ stays on the command.
+ * `path` lists the steps to pass, one after another, and its last match is the place. It starts after the judged step,
+ * or at the top with `fromTop`, for a test that sends its command once more after the check. The first path that matches
+ * whole counts; when none does, Expected and Actual stay under the judged step.
+ */
+interface EffectPath {
+  readonly fromTop?: true
+  readonly path: readonly RegExp[]
+}
+
+const PRINTED: readonly EffectPath[] = [{ path: [/^Print text/] }]
+const SECOND_LETTER: readonly EffectPath[] = [{ fromTop: true, path: [/^Print text Y$/] }]
+
+const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = {
+  "charsets.dec-line-drawing": PRINTED,
+  "charsets.dec-special": PRINTED,
+  "charsets.g0-g1-switching": [{ path: [/^Switch to G1 charset/, /^Print text/] }],
+  "cursor.cup-scroll-region": [{ path: [/^Move to 1;1$/] }],
+  "cursor.reverse-wrap": [{ path: [/backspaces?$/i] }],
+  "device.xtwinops-22": [{ path: [/^Restore window title/] }],
+  "extensions.kitty-graphics.animation": [
+    { fromTop: true, path: [/^Control the animation/, /^Control the animation/] },
+  ],
+  "extensions.kitty-graphics.unicode-placeholders": [
+    { fromTop: true, path: [/^Send and show/, /^Send the rest of the image/] },
+  ],
+  "extensions.osc104-reset-palette": [
+    { fromTop: true, path: [/^Set palette color/, /^Reset the palette color/, /^Print text XX$/] },
+  ],
+  "extensions.osc110-reset-fg": [
+    { fromTop: true, path: [/^Set text color/, /^Reset the text color/, /^Print text XX$/] },
+  ],
+  "extensions.osc30001-color-stack-push": [{ path: [/^Pop color stack/, /^Ask for the text color/] }],
+  "extensions.osc30101-color-stack-pop": [{ path: [/^Ask for the text color/] }],
+  "extensions.osc5-special-color": PRINTED,
+  "extensions.truecolor": [...SECOND_LETTER, ...PRINTED],
+  "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],
+  "input.urxvt-mouse": [{ path: [/^Ask: do you know mode 1015/] }],
+  "input.x10-mouse": [{ path: [/^Mouse click/] }],
+  "modes.altscreen-1047": [{ fromTop: true, path: [/^Turn off alternate screen/, /^Turn on legacy alternate screen/] }],
+  "modes.deccolm": [{ path: [/^Ask for the size/, /^Ask for the size/] }, ...PRINTED],
+  "modes.insert-replace": PRINTED,
+  "modes.origin": PRINTED,
+  "modes.xtpopcolors": PRINTED,
+  "modes.xtpopsgr": PRINTED,
+  "modes.xtpushcolors": PRINTED,
+  "modes.xtpushsgr": PRINTED,
+  "modes.xtrestore": PRINTED,
+  "modes.xtsave": PRINTED,
+  "scrollback.viewport-hold-output": [{ path: [/^Print the line/] }],
+  "sgr.bg.256": SECOND_LETTER,
+  "sgr.bg.truecolor": SECOND_LETTER,
+  "sgr.faint": [{ path: [/^Ask for the current text style/] }],
+  "sgr.fg.256": SECOND_LETTER,
+  "sgr.fg.truecolor": SECOND_LETTER,
+  "sgr.hidden": PRINTED,
+  "sgr.selective-reset-bold": PRINTED,
+  "sgr.selective-reset-inverse": PRINTED,
+  "sgr.selective-reset-underline": PRINTED,
+  "sgr.underline.color": [{ fromTop: true, path: [/^Print text X$/] }],
+  "sgr.underline.color-indexed": SECOND_LETTER,
+  "sgr.underline.color-rgb": [{ fromTop: true, path: [/^Print text X$/] }],
+  "sgr.underline.curly": PRINTED,
+  "sgr.underline.dashed": PRINTED,
+  "sgr.underline.dotted": PRINTED,
+  "sgr.underline.double": PRINTED,
+  "text.hts": [{ path: [/^Tab$/] }],
+  "text.tab": [{ path: [/^Tab$/] }],
+  "text.tbc": [{ fromTop: true, path: [/^Clear all tab stops/, /^Clear all tab stops/, /^Tab$/] }],
+}
+
+/** The step the card judges: the ✕, else the command under test with its ✓, else the last command under test. */
+export function judgedStepIndex(steps: readonly CardStepRow[]): number {
+  const failed = steps.findIndex((step) => step.result === "fail")
+  if (failed >= 0) return failed
+  const passed = steps.findIndex((step) => step.underTest && step.result)
+  if (passed >= 0) return passed
+  const sent = steps.findLastIndex((step) => step.underTest)
+  return sent >= 0 ? sent : steps.length - 1
+}
+
+/** The step Expected and Actual stand under: where the effect shows, else the judged step. */
+export function effectStepIndex(featureId: string, steps: readonly CardStepRow[], judged: number): number {
+  // A question that carries the verdict shows its answer itself.
+  if (steps[judged]?.result && steps[judged].words.startsWith("Ask")) return judged
+  // A long scroll test prints under the tested speed until it sets the speed back.
+  if (featureId === "modes.decsscls" && judged >= 0) {
+    const back = steps.findIndex((step, i) => i > judged && step.words.startsWith("Set scroll speed"))
+    return back > judged ? back - 1 : judged
+  }
+  for (const { fromTop, path } of EFFECT_SHOWS_AT[featureId] ?? []) {
+    let at = fromTop ? -1 : judged
+    for (const step of path) {
+      const next = steps.findIndex((row, i) => i > at && step.test(printedStep(row)))
+      at = next
+      if (next < 0) break
+    }
+    // Never above a step that carries the ✓ or ✕: the comparison explains that mark.
+    if (at >= 0 && !(at < judged && steps[judged]?.result)) return at
+  }
+  return judged
+}
+
+/** The page writes "Print text" and puts the letter beside it, as the step's code. */
+function printedStep(step: CardStepRow): string {
+  return step.words === "Print text" && step.code ? `${step.words} ${step.code}` : step.words
 }
 
 /** All the page holds of a run for one card: its words, a library's stored state, and which checks failed. */

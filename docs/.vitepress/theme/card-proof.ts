@@ -141,6 +141,8 @@ interface ReadStep {
   /** The bytes the card shows for that step, as the card draws them. */
   readonly step: string
   readonly nth?: number
+  /** Count only from the first step with these bytes on, when the card shows it. */
+  readonly after?: string
   /** Where the row was read, so a later reader can check it. */
   readonly why: string
 }
@@ -156,6 +158,8 @@ const READ_STEPS: readonly ReadStep[] = [
   {
     feature: "modes.deccolm",
     step: "ESC [ ?3 h",
+    // The libraries first try it with mode 40 off, where the width has to stay (#45920).
+    after: "ESC [ ?40 h",
     why: "?3h is the line the width has to come back on; ?3l is where it was turned off",
   },
   {
@@ -188,7 +192,13 @@ const readStepFor = (featureId: string, subject: string | undefined, model: Card
     (one) =>
       one.feature === featureId && (one.subject === undefined || subject === undefined || one.subject === subject),
   )
-  return row === undefined ? [] : stepsShowing(model, row.step, row.nth)
+  if (row === undefined) return []
+  const from = row.after === undefined ? undefined : stepsShowing(model, row.after)[0]
+  if (from !== undefined)
+    return stepsShowing(model, row.step)
+      .filter((at) => at > from)
+      .slice(0, 1)
+  return stepsShowing(model, row.step, row.nth)
 }
 
 /**
