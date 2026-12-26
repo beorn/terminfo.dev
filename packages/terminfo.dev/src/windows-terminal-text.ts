@@ -9,8 +9,10 @@
  * Everything here was measured on the hosted runner first (spike run 39776473575,
  * /hh/var/@dev10/30720/spike-findings.md): managed UI Automation (UIA2) reaches the control; the one
  * visible range is the active screen; each Line unit is exactly `cols` characters with its trailing
- * blanks and no terminator; and a Move past the last row reports a move yet returns that row again,
- * so the script takes exactly `rows` units and never trusts Move's count. A DECDWL or DECDHL row comes
+ * blanks (on 1.25 also ROW_ENDING); and a Move past the last row reports a move yet returns that row again,
+ * so the script never trusts Move's count: a unit that starts where the one before it did is that same row,
+ * and ends the read (a screen whose text ended above the window's last row came back with its last row twice,
+ * #45872). A DECDWL or DECDHL row comes
  * back as its plain characters with nothing marking the rendition, so a screen that may hold one is
  * refused by name (`createLineRenditionTracker`), never mapped at half its width.
  *
@@ -97,10 +99,13 @@ try {
     $cursor = $visible.Clone()
     $cursor.MoveEndpointByRange($end, $cursor, $start)
     $read = New-Object System.Collections.Generic.List[string]
+    $previous = $null
     while ($read.Count -lt $rows) {
       $unit = $cursor.Clone()
       $unit.ExpandToEnclosingUnit($line)
       if ($unit.CompareEndpoints($start, $visible, $end) -ge 0) { break }
+      if ($previous -ne $null -and $unit.CompareEndpoints($start, $previous, $start) -le 0) { break }
+      $previous = $unit
       $read.Add($unit.GetText(-1))
       if ($cursor.Move($line, 1) -eq 0) { break }
     }
@@ -202,7 +207,13 @@ export function classifyPowerShellReply(
   return { status: "json", value: parsed }
 }
 
-/** The visible rows exactly as UI Automation returned them, before any cell mapping. */
+/**
+ * 1.21 returns a row bare. 1.25 passes the row's end on as the start of the next row, so its copy appends CR LF to
+ * every row that isn't soft-wrapped (UiaTextRangeBase::_getTextValue, TextBuffer::GetPlainText; #44173).
+ */
+const ROW_ENDING = /\r\n$/u
+
+/** The visible rows as UI Automation returned them, without 1.25's row ending, before any cell mapping. */
 export function readWindowsTerminalRows(options: WindowsTerminalTextOptions): WindowsTerminalRows {
   const run = options.run ?? ((script: string) => runPowerShell(script, options.timeoutMs ?? 15_000))
   const classified = classifyPowerShellReply(run(windowsTerminalTextScript(options.pid, options.rows)), {
@@ -225,7 +236,7 @@ export function readWindowsTerminalRows(options: WindowsTerminalTextOptions): Wi
       reason: `UI Automation returned ${String(rows.length)} rows where the measured screen has ${String(options.rows)}`,
     }
   }
-  return { status: "read", rows, documentEnded }
+  return { status: "read", rows: rows.map((row) => row.replace(ROW_ENDING, "")), documentEnded }
 }
 
 /** Read Windows Terminal's screen and map it onto cells with the macOS snapshot's own mapping. */

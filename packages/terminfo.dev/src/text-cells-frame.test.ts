@@ -19,6 +19,7 @@ import {
 } from "@terminfo/probe-defs"
 import { recordTextQualificationTests } from "./text-qualification.ts"
 import { TextSnapshotRefused, textCellsFrame } from "./serve.ts"
+import { readWindowsTerminalText } from "./windows-terminal-text.ts"
 
 const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`
 const checkpoint = { role: "target" as const, label: "after erase" }
@@ -50,6 +51,36 @@ const consoleRead = (
     executableSha256: `sha256:${"a".repeat(64)}`,
   },
   standIns,
+})
+
+describe("readWindowsTerminalText — the row ending of Windows Terminal 1.25 (#44173)", () => {
+  const read = (rows: readonly string[]) =>
+    readWindowsTerminalText({
+      pid: 1,
+      cols: 8,
+      rows: 3,
+      run: () => ({
+        status: 0,
+        signal: null,
+        stdout: JSON.stringify({ status: "read", documentEnded: true, rows: rows.map((row) => [...Buffer.from(row)]) }),
+        stderr: "",
+        timedOut: false,
+      }),
+    })
+
+  it("gives the cells of 1.21, whose rows come without one", () => {
+    const text = ["ab      ", "01234567", "x       "]
+    // The second row soft-wraps, so 1.25 leaves it bare too.
+    expect(read(["ab      \r\n", "01234567", "x       \r\n"])).toEqual(read(text))
+    expect(read(text)).toMatchObject({ status: "read", cells: { text, paddedRows: [] } })
+  })
+
+  it.each(["ab\r\ncd  ", "ab     \r", "ab      \r\n\r\n"])("still refuses any other carriage return: %j", (row) => {
+    expect(read([row, "01234567", "x       "])).toMatchObject({
+      status: "refused",
+      reason: expect.stringMatching(/^row 1 character \d is U\+000D/u),
+    })
+  })
 })
 
 describe("textCellsFrame — one screen, one rectangle, one set of bytes", () => {
