@@ -110,3 +110,36 @@ test("refuses a picture when the console window's owner changes between the star
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test.each([
+  { pictureComesLate: true, shown: 2 },
+  { pictureComesLate: false, shown: 1 },
+])(
+  "shows screen $shown when the picture comes one late and pictureComesLate is $pictureComesLate",
+  async ({ pictureComesLate, shown }) => {
+    const directory = mkdtempSync(join(tmpdir(), "late-picture-"))
+    try {
+      let screen = 1
+      let presented = 1
+      const capture = await createWindowsCapture(directory, {
+        appPid: APP_PID,
+        consoleHwnd: CONSOLE_HWND,
+        os: {
+          ...fakeOs(() => [consoleWindow()], []),
+          captureClientBgra(_hwnd, width, height) {
+            const picture = new Uint8Array(width * height * 4).fill(presented)
+            presented = screen
+            return picture
+          },
+        },
+        pictureComesLate,
+        onRetained: () => {},
+      })
+      screen = 2
+      const { decoded } = await capture.captureRaw(checkpoint("late.picture"))
+      expect(decoded.rgba[0]).toBe(shown)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  },
+)

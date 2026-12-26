@@ -3292,6 +3292,7 @@ describe("private finite daemon startup", () => {
         createWindowsCapture: async (_directory, options) => {
           captureOwners++
           assert.equal(options.appPid, 5705)
+          assert.equal(options.pictureComesLate, app === "windows-terminal")
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
