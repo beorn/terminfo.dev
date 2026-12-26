@@ -687,6 +687,8 @@ const sentFromTrace = computed(
   () => sentBytes.value?.full ?? tracePaneCopy.value?.tested.items.find((item) => item.label === "Sent")?.code,
 )
 
+/** A screenshot test reads nothing back: the line beside its picture is ours, and the card already shows it. */
+const readBack = computed(() => (captures.value?.observed ? undefined : cardModel.value.received?.value))
 const hasDetails = computed(() =>
   Boolean(
     captures.value?.full ||
@@ -697,7 +699,7 @@ const hasDetails = computed(() =>
     parserStatePre.value ||
     showJoinedGrades.value ||
     detailsEnvironment.value ||
-    cardModel.value.received?.value ||
+    readBack.value ||
     evidenceError.value ||
     Boolean(cardModel.value.closing) ||
     longCodes.value.length > 0,
@@ -1372,9 +1374,9 @@ onBeforeUnmount(() => {
             @click="openFullShot"
           />
         </div>
-        <div v-if="cardModel.received?.value" class="rc-bytes">
+        <div v-if="readBack" class="rc-bytes">
           <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
+          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
@@ -1432,9 +1434,9 @@ onBeforeUnmount(() => {
             @click="openFullShot"
           />
         </div>
-        <div v-if="cardModel.received?.value" class="rc-bytes">
+        <div v-if="readBack" class="rc-bytes">
           <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(cardModel.received.value) }}</p>
+          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
