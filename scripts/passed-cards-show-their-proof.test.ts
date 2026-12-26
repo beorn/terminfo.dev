@@ -947,7 +947,13 @@ describe("the seventh reading's last places (#45888)", () => {
     const said = [expected?.words, received?.words, received?.value].join(" ")
     const at = effectStepIndex(featureId, steps, judgedStepIndex(steps), passed, said, received?.code)
     const name = (i: number) => (i < 0 ? "none" : `${i + 1} ${steps[i]!.words}`)
-    return { mark: name(steps.findIndex((step) => step.result)), box: name(at), code: steps[at]?.code, received }
+    return {
+      mark: name(steps.findIndex((step) => step.result)),
+      box: name(at),
+      code: steps[at]?.code,
+      expected,
+      received,
+    }
   }
   const write = (sequence: string) => ({ kind: "write", sequence })
   const place = (row: number) => ({
@@ -1062,7 +1068,7 @@ describe("the seventh reading's last places (#45888)", () => {
     }
   })
 
-  it("a screen full of E: says which cells the picture shows, so that its empty rest isn't read as the screen", () => {
+  it("a screen full of E: names the cells the run checked, not more", () => {
     const kitty = drawn("reset.decaln", "term", "supported", {
       assertionType: "screenshot",
       evidence: [
@@ -1072,7 +1078,95 @@ describe("the seventh reading's last places (#45888)", () => {
       events: [write("\x1b#8")],
       captures: { observed: { url: "/captures/e.png", width: 96, height: 48 } },
     })
-    expect(kitty.received?.value).toBe("The picture is cut to columns 1–8 of rows 2 and 3")
+    expect(kitty.received?.value).toBe("We checked columns 1–8 of rows 2 and 3: only E")
+    expect(kitty.expected?.words).toBe("The screen is filled with E")
+  })
+
+  describe("the small check of Dec 26: a card shows why its result is what it is", () => {
+    it("the Up key: names the code it sent before", () => {
+      const read = (reply: string) => ({ kind: "query", sequence: "", reason: "reply", match: [reply] })
+      const record = (...events: unknown[]) => ({
+        assertionType: "input_bytes",
+        evidence: [],
+        decidingReply: "\x1bOAa",
+        events,
+      })
+      const before = [write("\x1b[?1l"), read("\x1b[Aa")]
+      const herdr = record(...before, write("\x1b[?1h"), read("\x1bOAa"), write("\x1b[?1l"), read("\x1b[Aa"))
+      expect(drawn("modes.application-cursor", "mux", "supported", herdr).received).toMatchObject({
+        value: "Before mode 1 was on, it sent ESC [ A",
+        code: "ESC O A",
+      })
+      // Only read after mode 1 was off again: that is no "before".
+      const late = record(write("\x1b[?1h"), read("\x1bOAa"), write("\x1b[?1l"), read("\x1b[Aa"))
+      expect(drawn("modes.application-cursor", "mux", "supported", late).received?.value).toBeUndefined()
+    })
+
+    it("a link read from the program's record: names the unknown command that stored nothing", () => {
+      const text = (row: number, sent: string) => write(`\x1b[${row};1H\x1b[2K${sent} after Q`)
+      const link = text(3, "\x1b]8;id=ex-link-1;https://terminfo.dev/osc8\x07linked\x1b]8;;\x07")
+      const unknown = text(1, "\x1b]888;id=ex-link-1;https://terminfo.dev/osc8\x07linked\x1b]888;;\x07")
+      const kitty = (evidence: string, ...events: unknown[]) =>
+        drawn("extensions.osc8", "term", "supported", {
+          assertionType: "buffer_state",
+          evidence: ["Read the app's own record of the command before and after it.", evidence],
+          events,
+        }).received?.value
+      const changed = "It changed to what the command sets."
+      expect(kitty(changed, unknown, link)).toBe("It was stored; the unknown command stored nothing")
+      expect(kitty(changed, link) ?? "").not.toContain("unknown command")
+      // tmux, the end of a command: here the comparison was an unknown mark.
+      const tmux = drawn("extensions.osc133-d", "mux", "supported", {
+        assertionType: "buffer_state",
+        evidence: [changed],
+        events: [write("\x1b]133;Z\x07marked Q"), write("\x1b]133;D;0\x07marked Q")],
+      })
+      expect(tmux.received?.value).toBe("It was stored; the unknown mark stored nothing")
+      expect(kitty("It did not change.", unknown, link) ?? "").not.toContain("unknown command")
+    })
+
+    const lib = (featureId: string, writes: string[], parserState: unknown, assertionType: string) => {
+      const model = card({
+        featureId,
+        subjectKind: "lib",
+        assertionType,
+        parserState,
+        exchange: { writes, parserState },
+      })
+      const said = [model.expected?.words, model.received?.words, model.received?.value].join(". ")
+      return { ...model, box: effectStepIndex(featureId, model.steps, judgedStepIndex(model.steps), false, said) + 1 }
+    }
+
+    it("a mode the test never set isn't called on after setting it", () => {
+      const libvterm = lib("device.decrpm", ["\x1b[?7$p"], "\x1b[?7;1$y\x1b[?1;2c", "query_reply")
+      expect(libvterm.received?.value).toBe("It answered ESC [ ?7;1 $ y: mode 7 is on")
+    })
+
+    it("line by line the change may leave the chosen columns, and the card expects that", () => {
+      const area = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1Habcdefgh\x1b[2;1Hijklmnop"
+      const writes = [`${area}\x1b[2*x\x1b[1;2;2;3;7$r`, `${area}\x1b[0*x\x1b[1;2;2;3;7$r`, "\x1b[r"]
+      const kitty = lib(
+        "editing.decsace",
+        writes,
+        { rect: ".##.....|.##.....", stream: ".#######|###....." },
+        "buffer_state",
+      )
+      const both =
+        "As a rectangle, only columns 2–3 change; line by line, everything from row 1, column 2 to row 2, column 3"
+      expect([kitty.expected?.words, kitty.received?.words]).toEqual([both, both])
+      expect(kitty.received?.value).toContain("line by line “.####### / ###.....”")
+    })
+
+    it("alternate scroll asked twice: the box stands under the second question", () => {
+      const parserState = {
+        setReply: "\x1b[?1007;1$y\x1b[?6c",
+        resetReply: "\x1b[?1007;2$y\x1b[?6c",
+        setMode: true,
+        resetMode: false,
+      }
+      const writes = ["\x1b[?1007h", "\x1b[?1007$p", "\x1b[?1007l", "\x1b[?1007$p"]
+      expect(lib("modes.alt-scroll-1007", writes, parserState, "query_reply").box).toBe(4)
+    })
   })
 })
 

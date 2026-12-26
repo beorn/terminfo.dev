@@ -7750,7 +7750,12 @@ export function effectStepIndex(
 ): number {
   const shows = stepOfTheEffect(featureId, steps, judged, byReply)
   const next = steps[shows + 1]
-  if (!steps[shows] || steps[shows].words.startsWith("Ask")) return shows
+  if (!steps[shows]) return shows
+  if (steps[shows].words.startsWith("Ask")) {
+    // The card names both answers, so it stands under the second question.
+    const again = shows + 2
+    return said.includes("after resetting it") && steps[again]?.words === steps[shows].words ? again : shows
+  }
   const read = questionThatSaysIt(steps, shows, said, reply)
   if (read !== undefined) return read
   if (!next) return shows
@@ -8236,7 +8241,7 @@ const PASSED_PICTURE_SAYS: Readonly<
     sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
     says: "\u201CYY\u201D was bold, italic and reversed before",
   },
-  "reset.decaln": { sent: /\x1b#8/, says: "The picture is cut to columns 1–8 of rows 2 and 3" },
+  "reset.decaln": { sent: /\x1b#8/, says: "We checked columns 1–8 of rows 2 and 3: only E" },
   "scrollback.decstbm": {
     sent: /\x1b\[2;1HS\x1b\[3;1HA\x1b\[4;1HB.*\x1b\[3;6r\x1b\[6;1H\n/s,
     says: "“A” scrolled out of the region, “S” above it stayed",
@@ -8301,6 +8306,38 @@ function passedPictureSaysWhatChanged(
   if (model.verdict?.tone !== "ok" || received.value) return model
   if (featureId === "modes.altscreen-47" && received.words !== "The original screen is back") return model
   return { ...model, received: { ...received, value: line.says } }
+}
+
+/**
+ * Passed runs that only repeated their expectation. The Up key: what it sent before mode 1 was on. A command read back from
+ * the program's own record: the same run also sent an unknown command, and that one changed nothing.
+ */
+function passedRunSaysWhatItCompared(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  evidence: readonly string[],
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  const { received } = model
+  if (kind === "lib" || model.verdict?.tone !== "ok" || !received || received.value) return model
+  if (featureId === "modes.application-cursor") {
+    const on = events.findIndex((event) => event.kind === "write" && event.sequence === "\x1b[?1h")
+    const plain = events.slice(0, Math.max(on, 0)).some((event) => event.match?.[0]?.startsWith("\x1b[A"))
+    return plain ? { ...model, received: { ...received, value: "Before mode 1 was on, it sent ESC [ A" } } : model
+  }
+  const other = model.steps.map((step) => /^Send an (unknown (?:command|mark)),/.exec(step.words)?.[1]).find(Boolean)
+  if (!other || !evidence.includes("It changed to what the command sets.")) return model
+  return { ...model, received: { ...received, value: `It was stored; the ${other} stored nothing` } }
+}
+
+/** Line by line, the change rightly runs on past the chosen columns: "only in the chosen area" made that read as wrong. */
+function bothExtentsAreExpected(model: CardModel, featureId: string, kind: string | undefined): CardModel {
+  if (featureId !== "editing.decsace" || kind !== "lib" || model.verdict?.tone !== "ok") return model
+  if (!model.expected || !model.received?.value?.startsWith("Changed cells")) return model
+  const words =
+    "As a rectangle, only columns 2–3 change; line by line, everything from row 1, column 2 to row 2, column 3"
+  return { ...model, expected: { ...model.expected, words }, received: { ...model.received, words } }
 }
 
 /** A red reflow card's small picture: what it shows is that the line broken at the smaller width stays broken. */
@@ -8748,6 +8785,14 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
     const link = s.links.find((one: Stored) => one.uri)?.uri
     return `“${s.chars.filter((_: string, i: number) => s.links[i]?.uri === link).join("")}” links to ${link}`
   },
+  // Nothing switches the mode on in this test: the library's own answer is the whole proof.
+  "device.decrpm": (s) => {
+    const [answer, mode, state] = /\x1b\[\?(\d+);([1-4])\$y/.exec(typeof s === "string" ? s : "") ?? []
+    return (
+      answer &&
+      `It answered ${formatControlBytes(answer)}: mode ${mode} is ${state === "1" || state === "3" ? "on" : "off"}`
+    )
+  },
   "extensions.osc9-progress": (s) => `Progress: ${s.control.value} %, then ${s.secondControl.value} %`,
   "extensions.reflow": unsaid,
   "extensions.semantic-prompts": unsaid,
@@ -9036,6 +9081,15 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.exchange?.events,
       ),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
+    (m) =>
+      passedRunSaysWhatItCompared(
+        m,
+        input.featureId,
+        input.subjectKind,
+        input.exchange?.evidence ?? input.traceEvidence ?? [],
+        input.exchange?.events,
+      ),
+    (m) => bothExtentsAreExpected(m, input.featureId, input.subjectKind),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)
