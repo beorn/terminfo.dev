@@ -4690,6 +4690,31 @@ describe("a pixel run with a qualified text adapter (#34940)", () => {
     expect(batch.textSnapshotRefs?.length).toBeGreaterThan(0)
   })
 
+  // @failure Windows Terminal's picture run reads the claimed rows from pixels, so a Sixel picture and the text results
+  //   never come from the same run (#45872), or another Windows app gets a text route its run never installed.
+  it.each([
+    ["windows-terminal", "windows", true],
+    ["wezterm", "windows", false],
+    ["windows-terminal", "macos", false],
+  ] as const)("reads a claimed row of %s on %s as text: %s", async (id, os, asText) => {
+    verifiedBatchFixture()
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const textCalls: string[] = []
+    const pixelCalls: string[] = []
+    await runProbeBatch({
+      ids: ["charsets.dec-special"],
+      capture: async ({ featureId }) => {
+        pixelCalls.push(featureId)
+        throw new Error("pixel route")
+      },
+      textCellsCapture: mixedTextAdapter("expected", textCalls),
+      subject: { kind: "term", id, version: "1.25.1", os },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+    })
+    expect(textCalls.length > 0).toBe(asText)
+    if (asText) expect(pixelCalls).toEqual([])
+  })
+
   // @failure A failed selected text read is labelled a screenshot error, or the row quietly retries on pixels.
   it("attributes a throwing selected text reader to buffer_state and never reads pixels", async () => {
     verifiedBatchFixture()

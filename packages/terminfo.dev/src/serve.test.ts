@@ -3141,6 +3141,7 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "absent", retained: false, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
+      { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
@@ -3200,6 +3201,7 @@ describe("private finite daemon startup", () => {
       let installCalls = 0, installRoute = "none", installWindow
       const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
+      let calibratedAgainst
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
       const launchRunId = "a".repeat(32)
       const warpOwner = arm === "process" && app === "warp"
@@ -3244,7 +3246,12 @@ describe("private finite daemon startup", () => {
             ? JSON.stringify({ preflightIdentity: { pid: process.pid, launchRunId: "a".repeat(32), startedAtEpochSeconds: 1795120000 } })
             : "owned fixture",
           ...(arm !== "windowsHosted" && { textRecipe: "macos-text-cells-v1" }),
+          ...(app === "windows-terminal" && { textRecipe: "windows-terminal-text-cells-v1" }),
           readCells: async () => {
+            if (app === "windows-terminal") {
+              reads += 1
+              return { status: "read", standIns: [], cells: { rows: 24, cols: 80, text: Array(24).fill(" ".repeat(80)), droppedLines: 0, paddedRows: [] } }
+            }
             if (app === "terminal-app" && arm !== "process") assert.equal(drains, 1, "Terminal qualification must drain before its first cell read")
             reads += 1
             return { status: "refused", reason: "text read refused by route fixture" }
@@ -3254,6 +3261,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
         withRawMode: async callback => callback(), drainStdin: async () => { drains++ },
+        queryOutcome: async () => ({ reason: "reply", match: ["\\x1b[1;1R", "1", "1"], raw: "\\x1b[1;1R", rawBase64: "" }),
         queryWithSentinelOutcome: async (sequence, pattern) => {
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : sequence === "\\x1b[16t" ? "\\x1b[6;17;8t"
@@ -3309,6 +3317,7 @@ describe("private finite daemon startup", () => {
         createWindowsCapture: async (_directory, options) => {
           captureOwners++
           assert.equal(options.appPid, 5705)
+          assert.equal(options.pictureComesLate, app === "windows-terminal")
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
@@ -3319,8 +3328,9 @@ describe("private finite daemon startup", () => {
         }
       }))
       mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
-        calibrateCaptureOrigin: async () => {
+        calibrateCaptureOrigin: async ({ pixelGeometry }) => {
           calibrations++
+          calibratedAgainst = pixelGeometry
           throw Object.assign(new Error("Capture calibration route fixture"), { name: "CaptureCalibrationRefused" })
         }
       }))
@@ -3373,6 +3383,14 @@ describe("private finite daemon startup", () => {
             assert.equal(typeof capture, "function", "Mac route must attempt a pixel frame")
             assert.equal(captureKind, "absent", "Mac route must not install text-cells")
             await assert.rejects(options.capture({ role: "witness", label: "route fixture" }), /pixel frame fixture/)
+          }
+          if (app === "windows-terminal" && route === "pixels") {
+            // #45872: the same run reads claimed rows as text, and keeps the window's picture beside each target read.
+            const control = await options.textCellsCapture({ featureId: "text.overwrite", role: "control", label: "route fixture" })
+            assert.equal(control.frame.kind, "text-cells")
+            assert.equal(control.trace.picture, undefined)
+            assert.equal(pixelFrames, 1, "only a target read keeps a picture")
+            await assert.rejects(options.textCellsCapture({ featureId: "text.overwrite", role: "target", label: "route fixture" }), /pixel frame fixture/)
           }
           if (retained) {
             // Only an owner that closes and proves its window qualifies after probes (32670); hosted
@@ -3453,10 +3471,13 @@ describe("private finite daemon startup", () => {
       } else assert.equal(run.rawReplies["collector.windowDisposal"], undefined)
       assert.equal(typeof capture, retained ? "function" : "undefined")
       assert.equal(captureKind, route === "text-cells" ? "text-cells" : "absent")
-      assert.equal(reads, app === "terminal-app" && retained && arm !== "process" ? 1 : 0)
+      const textBesidePixels = app === "windows-terminal" && route === "pixels"
+      assert.equal(reads, textBesidePixels ? 2 : app === "terminal-app" && retained && arm !== "process" ? 1 : 0)
       assert.equal(drains, 1, "Each completed collection drains once, never after Terminal qualification")
-      assert.equal(pixelFrames, route === "pixels" ? 1 : 0)
+      assert.equal(pixelFrames, textBesidePixels ? 2 : route === "pixels" ? 1 : 0)
       assert.equal(calibrations, route === "pixels" || route === "title" ? 1 : 0)
+      // Windows Terminal's answer is its fixed Sixel cell, not the size on screen; every other app's answer is checked.
+      if (calibrations) assert.deepEqual(calibratedAgainst, app === "windows-terminal" ? undefined : { cellWidth: 8, cellHeight: 17, textWidth: 640, textHeight: 408 })
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.
@@ -3467,7 +3488,8 @@ describe("private finite daemon startup", () => {
         assert.ok(run.textQualification, "hosted pixel capture skipped text qualification")
         assert.equal(run.textQualification.shapes.length, 5)
         assert.ok(run.textQualification.shapes.every(shape => typeof shape.reason === "string" && !shape.frames))
-      } else assert.equal(run.textQualification, undefined)
+      } else if (textBesidePixels) assert.equal(run.textQualification.recipe, "windows-terminal-text-cells-v1")
+      else assert.equal(run.textQualification, undefined)
     `,
         ],
         {
@@ -3689,14 +3711,14 @@ describe("private finite daemon startup", () => {
         collectorRevision: "b".repeat(40)
       }
       mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
-        detectTerminal: () => ({ name: pixelApp ?? (darwin ? "kitty" : "windows-terminal"), version: "", os: darwin ? "macos" : "windows", osVersion: "fixture" })
+        detectTerminal: () => ({ name: pixelApp ?? (darwin ? "kitty" : "wezterm"), version: "", os: darwin ? "macos" : "windows", osVersion: "fixture" })
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
-          hostedAppId: pixelApp ?? (darwin ? "kitty" : "windows-terminal"),
+          hostedAppId: pixelApp ?? (darwin ? "kitty" : "wezterm"),
           ...(pixelApp && { appPid: 5705 }),
           summary: "owned fixture",
           ...(darwin && { textRecipe: "macos-text-cells-v1" }),
@@ -3720,7 +3742,8 @@ describe("private finite daemon startup", () => {
         queryWithSentinelOutcome: async (sequence, pattern) => {
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : pixelApp === "iterm2" ? "\\x1bP>|iTerm2 3.6.11\\x1b\\\\"
-            : pixelApp === "terminal-app" ? "\\x1b[?1;2c" : "\\x1bP>|kitty(0.49.2)\\x1b\\\\"
+            : pixelApp === "terminal-app" ? "\\x1b[?1;2c"
+            : !darwin ? "\\x1bP>|WezTerm 20240203-110809-5046fc22\\x1b\\\\" : "\\x1bP>|kitty(0.49.2)\\x1b\\\\"
           return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: pattern.test(raw) ? "reply" : "sentinel" }
         }
       }))

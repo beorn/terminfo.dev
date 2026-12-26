@@ -1693,14 +1693,15 @@ async function runProbeBatchInRun(
     // #34940 (@cto 28ff372f): a pixel run that also holds the qualified terminal-owned text adapter reads each
     // text-claimed cell-readback row from text cells. The route is chosen here, once, before the callback, and
     // this attempt's kind feeds eligibility, error attribution and the finalizer below. A failed read on either
-    // route stays that route's own result; neither ever falls back to the other. Only Terminal.app on macOS
-    // takes it (@cto 34940-text-claims-40-go): other apps with a text recipe keep their run-wide route.
+    // route stays that route's own result; neither ever falls back to the other. Terminal.app on macOS
+    // (@cto 34940-text-claims-40-go) and Windows Terminal (#45872) take it: other apps with a text recipe keep
+    // their run-wide route.
     const textRoute =
       options.captureKind !== "text-cells" &&
       options.textCellsCapture !== undefined &&
       options.subject?.kind === "term" &&
-      options.subject.id === "terminal-app" &&
-      options.subject.os === "macos" &&
+      ((options.subject.id === "terminal-app" && options.subject.os === "macos") ||
+        (options.subject.id === "windows-terminal" && options.subject.os === "windows")) &&
       probe.textClaim === "characters" &&
       probe.cellReadback === true
     const attemptCaptureKind = textRoute ? "text-cells" : options.captureKind

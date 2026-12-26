@@ -1961,6 +1961,10 @@ test.each(["macos", "windows"])("a failed %s collection prints the end of its tw
       expect(failed.stderr.split("\n")[0]).toBe(`alacritty: a sample screen failed: ${reason}`)
     }
     expect(withSamples([{}, {}], [good, { id: "criterion", status: "probe-invalid", reason }]).status).toBe(0)
+    // A failed sample stops the run even when it gives no reason (#45872).
+    const silent = withSamples([{}, {}], [good, { ...wrong, reason: undefined }])
+    expect(silent.status).toBe(1)
+    expect(silent.stderr.split("\n")[0]).toBe("alacritty: a sample screen failed: no reason given")
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

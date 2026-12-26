@@ -33,6 +33,8 @@ A reply can establish a reported value. To check how the app drew a glyph, we ne
 
 Each result applies to the recorded configuration. For example, some Linux runs of Kitty, Ghostty and Alacritty specify JetBrains Mono, while xterm runs specify DejaVu Sans Mono. One Ghostty configuration also sets FreeType's monochrome flag. The run records observer-only settings separately, such as iTerm2's API server (`EnableAPIServer`), which lets a probe read existing state.
 
+On Windows, the system's own console sits between a program and its terminal. It can change a command on the way, or answer it itself. We therefore leave most Windows results open. Windows Terminal 1.22 [replaced that console layer](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-22-release/) with one that [hands a program's output to the terminal unmodified](https://github.com/microsoft/terminal/pull/17510), apart from line breaks. We count what we read on its screen only when the same run shows two things: this newer console was in use, and an image sent through it appeared in the window.
+
 Where we can resize the app window and capture the screen, we check how [text reflows](/extensions/text-reflow) as the window narrows and widens. For [font ligatures](/extensions/font-ligatures), we compare screenshots of character pairs with the same characters drawn separately in the same cells. [Multiplexer results](/multiplexers) describe the combination of a multiplexer and its outer terminal.
 
 An **observation** is what the probe recorded. An **assertion** compares expected with actual. The **result** is the reported conclusion. These meanings apply when the decision comes from a valid same-run automatic comparison.

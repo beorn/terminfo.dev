@@ -1218,6 +1218,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const captureRawFrame = async (featureId: string, label: string, deadline: number) =>
         (await captureRawRecorded(featureId, label, deadline)).decoded
+      // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
+      // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
+      const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
+      if (readText) {
+        textCellsCapture = async (checkpoint) => {
+          const read = await readText(checkpoint)
+          if (checkpoint.role !== "target") return read
+          const { result } = await captureRawRecorded(
+            checkpoint.featureId,
+            `${checkpoint.label}: picture beside the text`,
+            Date.now() + DEFAULT_TIMEOUT_MS,
+          )
+          return { ...read, trace: { ...read.trace, picture: result.frame.ref } }
+        }
+      }
       // The ONE place a capture adapter is installed, and it takes the geometry the pre-flight
       // already measured: the adapter never queries the terminal itself, so the geometry it tests a
       // frame request against and the geometry the origin was calibrated on can never diverge.
@@ -1759,7 +1774,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           installCapture(undefined, queries)
           return
         }
-        installCapture(report.geometry, queries)
+        // Windows Terminal answers with the fixed 10x20 cell of its Sixel emulation, never the size on screen
+        // (microsoft/terminal v1.25.3131.0, SixelParser::CellSizeForLevel), so only the picture tells it.
+        installCapture(terminal.name === "windows-terminal" ? undefined : report.geometry, queries)
       }
     }
     /**
@@ -1999,6 +2016,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         assertTerminalOwned: async () => {
           await terminal.readGeometry()
         },
+        pictureComesLate: terminal.hostedAppId === "windows-terminal",
         onRetained,
       })
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
@@ -2168,12 +2186,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: { receiptPath: hostedReceipt },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
-        if (ownedTerminal.hostedAppId === "alacritty" || ownedTerminal.hostedAppId === "conhost") {
+        if (["alacritty", "conhost", "windows-terminal"].includes(ownedTerminal.hostedAppId ?? "")) {
           // #39551 (@cto bc2cf99e): Alacritty on Windows exposes no UIA TextPattern or IPC cell reader;
           // wire its verified owned window into the ONE pixel-capture + calibrateRaster seam. The
           // classic conhost window is bound to this run the same way (#41648): Windows names the first
           // program in the console (here powershell.exe) as that window's owner, not the measured
           // conhost.exe, so the run passes the window's handle into the census.
+          // Windows Terminal has both: rows with a character claim read its text, every other row the picture (#45872).
+          if (ownedTerminal.hostedAppId === "windows-terminal") installTextCapture(ownedTerminal)
           await installWindowsCapture(ownedTerminal)
         } else {
           installTextCapture(ownedTerminal)

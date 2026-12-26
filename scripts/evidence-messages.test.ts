@@ -317,13 +317,19 @@ describe("one real record per evidence kind (#37341)", () => {
     )
   })
 
-  test("a Windows text read names the console host's buffer (the Terminal.app record with its os set to windows)", () => {
-    const edited = card("probes-apps", TERMINAL_APP, "editing.deccra", (raw) => {
-      raw.subject.os = "windows"
+  test.each([
+    ["Windows Terminal", "ee0973a974f0ca37f74c2da7eb60bd42", "the terminal's own text snapshot"],
+    ["Alacritty through the Windows console", "dbfa6b7aa063873fff02b058968659dd", "the console host's buffer"],
+  ])("a text read on Windows names the source its record holds: %s", (_app, runId, source) => {
+    // Both rows are stored as To do, held by the console-host test alone; without it the card prints the read.
+    const edited = card("probes-apps", runId, "editing.deccra", (raw) => {
+      const row = (raw.results as { featureId: string; status: string; tests: { id: string }[] }[]).find(
+        ({ featureId }) => featureId === "editing.deccra",
+      )!
+      row.status = "supported"
+      row.tests = row.tests.filter(({ id }) => id !== "console-host")
     })
-    expect(edited.observed).toBe(
-      "Read rows 1–6, columns 1–14 as text from the console host's buffer, not from its pixels. Those cells did not change.",
-    )
+    expect(edited.observed).toContain(` as text from ${source}, not from its pixels.`)
   })
 
   test("nested capture & fixture screen reads report the compared region and concrete mismatch (#37631)", () => {

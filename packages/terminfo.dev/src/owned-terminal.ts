@@ -100,6 +100,7 @@ import {
   consoleHostFromTable,
   consoleIdentityMismatch,
   readWindowsConsoleCells,
+  readConsolePassThrough,
   resolveConsoleHostIdentity,
   type ConsoleCellRead,
   type ConsoleHostLookup,
@@ -2596,6 +2597,13 @@ export async function createOwnedTerminal(options: {
           // Which program's buffer a cell read returns, so the evidence can name it.
           consoleHost: windowsConsoleHost?.status === "named" ? windowsConsoleHost.host : null,
           consoleHostRefusal: windowsConsoleHost?.status === "refused" ? windowsConsoleHost.reason : null,
+          // The files the two processes really run, so a result can rest on this console host (#45872).
+          ...(hostedWindowsApp.id === "windows-terminal" && {
+            passThrough: readConsolePassThrough(hostedAncestor?.pid, windowsConsoleHost, {
+              kernel: windowsKernel,
+              cache: windowsExecutableDigests,
+            }),
+          }),
           receiptKind: "github-hosted-runner",
           receiptSha256: hostedReceiptSha256,
         },

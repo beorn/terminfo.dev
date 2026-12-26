@@ -453,7 +453,7 @@ jobs:
               test "$status" = 0 || { echo "$APP_ID collector failed ($status); see collector.log artifact" >&2; exit 1; }
               test -s "$OUT/run.json" || { echo "$APP_ID collector returned no run.json" >&2; exit 1; }
               # The collector also ends well when a sample screen couldn't be read or came back wrong (#44173, #45872).
-              unread="$(jq -r '[(.textQualification.shapes // [])[].reason, ((.results // [])[].tests[]? | select(.id == "text-qualification" and .status == "probe-invalid").reason)] | map(values) | .[0] // empty' "$OUT/run.json")"
+              unread="$(jq -r '[(.textQualification.shapes // [])[].reason, ((.results // [])[].tests[]? | select(.id == "text-qualification" and .status == "probe-invalid") | .reason // "no reason given")] | map(values) | .[0] // empty' "$OUT/run.json")"
               test -z "$unread" || { echo "$APP_ID: a sample screen failed: $unread" >&2; exit 1; }
               collected=yes
               exit 0

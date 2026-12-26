@@ -1620,7 +1620,10 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     return {
       kind: "text-readback",
       ...result,
-      reader: stored.os === "windows" ? "console host" : "app snapshot",
+      // Windows Terminal's text comes from the app itself; other Windows reads come from the console host (#45872).
+      reader: /"source":"the console host's buffer/u.test(JSON.stringify(stored.exchangeExtra.captures ?? []))
+        ? "console host"
+        : "app snapshot",
     }
   }
   if (stored.assertionType === "screenshot" || "captures" in stored.exchangeExtra) {
