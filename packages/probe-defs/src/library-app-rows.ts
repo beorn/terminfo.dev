@@ -64,15 +64,17 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
   ],
   "ghostty-native": [
     // stream_terminal.zig, Effects: functions of the app's, null by default; our adapter gives reply delivery and the
-    // size only, as DA1's row already says. OSC 5522 is no such row: the library answers its mode question itself.
+    // size only, as DA1's row already says. "(app, no reply)" is the mark by which the collector keeps an answer that
+    // only its two repeat passes could prove (headless-batch.ts). OSC 5522 is no such row: the library answers its mode question itself.
     {
-      reason: "Untestable (app): libghostty-vt asks the app for this answer, and our test's app gives it none.",
+      reason:
+        "Untestable (app, no reply): libghostty-vt asks the app for this answer, and our test's app gives it none.",
       ids: ["device.secondary-da", "device.tertiary-da", "device.dsr-996-color-scheme"],
       stands: "all but silence",
     },
     {
       reason:
-        "Untestable (app): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
+        "Untestable (app, no reply): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
       ids: ["extensions.osc7501-query"],
       stands: "all but silence",
     },

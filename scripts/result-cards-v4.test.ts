@@ -4503,7 +4503,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       label: "library that asks its app for the answer",
       featureId: "device.secondary-da",
       subjectKind: "lib",
-      rawReason: "Untestable (app): libghostty-vt asks the app for this answer, and our test's app gives it none.",
+      rawReason:
+        "Untestable (app, no reply): libghostty-vt asks the app for this answer, and our test's app gives it none.",
       expectedCause: "lib-asks-app",
       expectedText: /asks the app for this answer, and the app in our test gives it none/,
     },
@@ -4512,7 +4513,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       featureId: "extensions.osc7501-query",
       subjectKind: "lib",
       rawReason:
-        "Untestable (app): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
+        "Untestable (app, no reply): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
       expectedCause: "lib-app-takes-reports",
       expectedText:
         /^The library answers this only when the app takes the status reports. The app in our test doesn’t.$/,

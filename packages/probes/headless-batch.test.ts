@@ -26,6 +26,7 @@ import {
   HARNESS_INCOMPLETE_TEST,
   HEADLESS_OBSERVABLE_REVIEW,
   initializeRunDraft,
+  declaredUntestableResult,
   isDeclaredUntestable,
   type CapturedRunDraft,
   type HeadlessRuntimeIdentity,
@@ -267,6 +268,41 @@ test.runIf(OWNED_LAYOUT)(
         "Ghostty 1.4.0 libghostty-vt compiles kitty_graphics on",
       )
     }
+  },
+)
+
+// @failure Ghostty's library says nothing because our test's app gives it no answer, and its page calls that a "no"
+//   (#48916); or any other Untestable of a repeat pass is taken over with it.
+// @level l5
+// @consumer collectBatch's repeat passes -> library-app-rows.ts.
+test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other cause"] as const)(
+  "a silent Ghostty question is its app's only once two repeats say so: %s",
+  async (mode) => {
+    const silent = [
+      "device.secondary-da",
+      "device.tertiary-da",
+      "device.dsr-996-color-scheme",
+      "extensions.osc7501-query",
+    ]
+    const own = "extensions.osc5522-clipboard"
+    const definitions = registryDefinitions([...silent, own]).map((definition) => ({
+      ...definition,
+      lib(ctx: LibProbeSource) {
+        const result = definition.lib!(ctx)
+        if (mode === "real" || !isDeclaredUntestable(result)) return result
+        return declaredUntestableResult("Untestable (app): another reason.", { response: result.response })
+      },
+    }))
+    const batch = await collectBatch(async () => createGhosttyNativeBackend(), "ghostty-native", definitions)
+    const row = (id: string) => batch.results.find((result) => result.featureId === id)!
+    for (const id of silent) {
+      expect(row(id).status, id).toBe(mode === "real" ? "untestable" : "probe-todo")
+      if (mode === "real") {
+        expect(row(id).reason, id).toMatch(/^Untestable \(app, no reply\):/)
+        expect(row(id).rawReplyRef, id).toBe(`collector.repeatResponse.${id}`)
+      }
+    }
+    expect(row(own).status).toBe("unsupported")
   },
 )
 
@@ -1058,7 +1094,11 @@ test("synchronized-output recognises the library's own reply pair without adapte
   )
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.results).toMatchObject([
-    { status: "supported", assertionType: "query_reply", reason: expect.stringContaining("buffered output hold and release remains unmeasured") },
+    {
+      status: "supported",
+      assertionType: "query_reply",
+      reason: expect.stringContaining("buffered output hold and release remains unmeasured"),
+    },
   ])
   expect(batch.assertions).toMatchObject([{ assertionType: "query_reply", kind: "positive" }])
 })
@@ -3878,9 +3918,7 @@ test("separates mode readback from headless OS-input review without fabricating 
   expect(batch.observations).toMatchObject([
     { featureId: "modes.application-keypad", outcome: "supported", assertionType: "buffer_state" },
   ])
-  expect(batch.assertions).toMatchObject([
-    { featureId: "modes.application-keypad", kind: "positive" },
-  ])
+  expect(batch.assertions).toMatchObject([{ featureId: "modes.application-keypad", kind: "positive" }])
   expect(batch.ungradedDiagnostics).toEqual({})
   for (const result of batch.results) {
     if (result.featureId === "modes.alt-scroll-1007" || result.featureId === "modes.application-keypad") {

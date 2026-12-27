@@ -1384,8 +1384,8 @@ export async function collectBatch(
         next.status === "untestable" &&
         last.status === "untestable" &&
         next.reason === last.reason &&
-        // The reason prefix is the only mark a no-setup result carries.
-        next.reason?.startsWith("Untestable (no setup):")
+        // The reason's prefix is the only mark a no-setup result, or a silence that is the app's, carries.
+        /^Untestable \((no setup|app, no reply)\):/.test(next.reason ?? "")
       ) {
         const response = second.rawReplies[probe.id]
         if (response === undefined) throw new Error(`Missing repeat target response for ${backendName}:${probe.id}`)
