@@ -1318,3 +1318,30 @@ test("a click card gets the click its own run injected, and only that record (#4
   expect(shape(JSON.stringify({ control: "\u001b[<0;45;15M", report: "\u001b[M M/" }))).toBe(true)
   expect(shape("not json")).toBe(false)
 })
+
+test("the CSI u card gets the command that brought the answer, and only that record (#45888, #48560)", () => {
+  // @cto 48e073eb point 2: the result stores which command brought the answer — Kitty's or xterm's — and the card
+  // reads it from the trace's assertion, so the trace must publish it for a live terminal.
+  const shape = OBSERVED_SHAPES["input.csi-u"]!
+  expect(shape).toBeTypeOf("function")
+  expect(shape(JSON.stringify({ command: "Kitty's", key: "ctrl+i", control: "a", report: "\u001b[105;5u" }))).toBe(true)
+  expect(
+    shape(
+      JSON.stringify({
+        command: "xterm's",
+        key: "ctrl+i",
+        control: "a",
+        report: "\u001b[105;5u",
+        kittyReport: "\t",
+      }),
+    ),
+  ).toBe(true)
+  expect(shape(JSON.stringify({ command: null, key: "ctrl+i", control: "a", report: null, other: "i" }))).toBe(true)
+  // A command nobody named, a read window, and the old flags query stay unpublished.
+  expect(shape(JSON.stringify({ command: "someone's", key: "ctrl+i", control: "a", report: "x" }))).toBe(false)
+  expect(shape(JSON.stringify({ command: "xterm's", key: "ctrl+i", control: "a", report: "x", rawReply: "x" }))).toBe(
+    false,
+  )
+  expect(shape("flags=1")).toBe(false)
+  expect(shape("not json")).toBe(false)
+})

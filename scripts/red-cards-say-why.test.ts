@@ -2,7 +2,7 @@
  * @failure A right result reads as wrong because its card leaves out what decided it (page review of Dec 26, #45888):
  *   WezTerm's corner test hid that the move itself works, Zellij's graphics cards showed only the OK replies of earlier
  *   steps, WezTerm's keyboard flags looked as if the setting had been off, and Zellij's Sixel rows promised a picture in
- *   any terminal.
+ *   any terminal. Terminal.app's underline color card spoke of a line while its picture has none.
  * @level l1
  * @consumer the terminal pages' rows and cards
  * @testonly none
@@ -11,7 +11,12 @@ import { describe, expect, it } from "vitest"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { outerDependentNote } from "../docs/data/mux-outer-demotion.ts"
 import { evenWithSettingNote } from "../docs/data/non-default-setting.ts"
-import { cornerSaysWhatWorked, graphicsRefusalIsQuoted } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  cornerSaysWhatWorked,
+  graphicsRefusalIsQuoted,
+  onlyLongReportsPrint,
+  runSentence,
+} from "../docs/.vitepress/theme/card-explain.ts"
 
 const red = (words: string) => ({
   measured: true,
@@ -57,6 +62,42 @@ describe("a red card says what decided it", () => {
     expect(cornerSaysWhatWorked(old, "cursor.hpa", corner(place(24, 80)))).toBe(old)
   })
 
+  // Terminal.app 2.15, run ea72141b, and Warp, run af5975fa: the outcome sentence each run stores.
+  it("says the underline is gone when the run saw plain text, and keeps the line where it stays", () => {
+    const compared = "Compared row 3, columns 3–6 of the screen with the expected result. Those cells "
+    const line = red("The line doesn’t have the chosen color")
+    for (const test of ["sgr.underline-color-rgb", "sgr.underline.color"]) {
+      const gone = runSentence(line, test, "term", `${compared}looked the same as plain text with no attribute set.`)
+      expect(gone.received?.words, test).toBe("The underline is gone")
+      expect(gone.verdict?.text, test).toBe("The underline is gone.")
+      const kept = runSentence(line, test, "term", `${compared}kept the plain underline with no color change.`)
+      expect(kept, test).toBe(line)
+    }
+  })
+
+  // GNU Screen 5.0.3, run 64ab7114: four status reports of 47, 50, 3,220 and 4,168 characters, the cursor read after each.
+  it("says only long reports print when the cursor stayed after the short ones", () => {
+    const report = (length: number, row: number, col: number) => [
+      write("\x1b[1;1H\x1b[2K"),
+      write("\x1b]7501;".padEnd(length, "a")),
+      place(row, col),
+    ]
+    const some = red("Something appears on the screen")
+    const screen = [...report(47, 1, 1), ...report(50, 1, 1), ...report(3220, 20, 9), ...report(4168, 20, 42)]
+    const said = onlyLongReportsPrint(some, "extensions.osc7501-silent", screen)
+    expect(said.received?.words).toBe("Long reports appear on the screen, short ones don’t")
+    expect(said.verdict?.text).toBe("Long reports appear on the screen, short ones don’t.")
+    // Its OSC 7577 test ends with a second round read by a device check: that answer says nothing about the cursor.
+    const round = { kind: "query", sequence: "\x1b[c", reason: "reply", match: ["\x1b[?1;2c"] }
+    const resume = [...report(158, 1, 1), ...report(2048, 20, 57), write("\x1b]7577;".padEnd(65, "a")), round]
+    expect(onlyLongReportsPrint(some, "extensions.osc7577-silent", resume)).not.toBe(some)
+    // A short report that prints, or no report that stays silent: the plain sentence.
+    const short = [...report(47, 1, 9), ...report(50, 1, 1), ...report(3220, 20, 9)]
+    expect(onlyLongReportsPrint(some, "extensions.osc7501-silent", short)).toBe(some)
+    expect(onlyLongReportsPrint(some, "extensions.osc7501-silent", report(47, 1, 9))).toBe(some)
+    expect(onlyLongReportsPrint(some, "extensions.osc88-silent", screen)).toBe(some)
+  })
+
   // Zellij 0.46.1, run 584e7058: the assertion's own words, its digests shortened to one repeated value.
   const same = `sha256:${"a".repeat(64)}`
   const refusal = (id: string, words: string) => [`\x1b_G${id};${words}\x1b\\`, id, words]
@@ -90,11 +131,10 @@ describe("a red card says what decided it", () => {
       red("The image doesn’t show through the placeholders"),
       "extensions.kitty-graphics.unicode-placeholders",
       [line!],
-      "mux",
     )
     expect(card.received).toMatchObject({
       words: "The image doesn’t show through the placeholders",
-      value: "The multiplexer answers “unicode placeholders are not supported”",
+      value: "It answers “unicode placeholders are not supported”",
     })
   })
 

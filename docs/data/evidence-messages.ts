@@ -726,6 +726,32 @@ const kittyKeyDeliveryShape = (observed: string): boolean => {
   )
 }
 
+/**
+ * #45888 (@cto 48e073eb): a live terminal's answer to the CSI u key press — which command brought it (Kitty's or
+ * xterm's, null when neither did), the key, the plain-a delivery control, the report bytes and, after xterm's pair,
+ * Kitty's earlier report. The card names the command from it, so only this shape is published; a form we do not
+ * know stays unpublished rather than half-true.
+ */
+const csiUCommandShape = (observed: string): boolean => {
+  if (!observed.startsWith("{")) return false
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(observed)
+  } catch {
+    return false
+  }
+  if (!isRecord(parsed)) return false
+  const keys = ["command", "key", "control", "report", "kittyReport", "other"]
+  if (!Object.keys(parsed).every((key) => keys.includes(key))) return false
+  if (typeof parsed.key !== "string" || typeof parsed.control !== "string") return false
+  if (!(parsed.command === null || parsed.command === "Kitty's" || parsed.command === "xterm's")) return false
+  if (!(parsed.report === null || typeof parsed.report === "string")) return false
+  if (!(parsed.kittyReport === undefined || parsed.kittyReport === null || typeof parsed.kittyReport === "string")) {
+    return false
+  }
+  return parsed.other === undefined || typeof parsed.other === "string"
+}
+
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
   "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
@@ -776,6 +802,7 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
       )
     )
   },
+  "input.csi-u": csiUCommandShape,
   "input.kitty-click-events": isClickRecord,
   "input.urxvt-mouse": isClickRecord,
   "input.x10-mouse": isClickRecord,

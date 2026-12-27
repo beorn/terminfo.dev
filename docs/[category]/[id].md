@@ -101,7 +101,7 @@ function termTooltip(r) {
   <span>{{ p.featureName }}</span>
 </nav>
 
-# {{ p.featureName }}
+<h1>{{ p.featureName }}</h1>
 
 <p class="feature-meta">
   Category: <a :href="'/' + p.featureCategory">{{ p.featureCategory }}</a>

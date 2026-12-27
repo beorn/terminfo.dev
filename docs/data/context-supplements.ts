@@ -65,6 +65,11 @@ export interface ContextSupplement {
    */
   readonly qualifier: string
   /**
+   * Per row, the one setting that turns this very feature on, where the launch switches on several (@cto 068cd4a9 point
+   * 3): Screen's 24-bit color doesn't need altscreen, and "with altscreen on and truecolor on" read as if it did (#45888).
+   */
+  readonly rowQualifiers?: Readonly<Record<string, string>>
+  /**
    * Per App id, the qualifier in that terminal's own words, where the general one would mislead (#44175 row 8):
    * xterm's allow launch turns writing on as well as reading, and Alacritty's line names its one setting.
    */
@@ -214,6 +219,12 @@ export const ALTSCREEN_TRUECOLOR_ON: ContextSupplement = {
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "altscreen-truecolor"],
   featureIds: ALTSCREEN_TRUECOLOR_IDS,
   qualifier: "with altscreen on and truecolor on",
+  rowQualifiers: Object.fromEntries(
+    ALTSCREEN_TRUECOLOR_IDS.map((id) => [
+      id,
+      (TRUECOLOR_IDS as readonly string[]).includes(id) ? "with truecolor on" : "with altscreen on",
+    ]),
+  ),
   config: { screen: SCREEN_ALTSCREEN_TRUECOLOR_CONFIG },
   notesOnly: ALTSCREEN_TRUECOLOR_IDS,
   silentIgnore: [],

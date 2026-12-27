@@ -6,7 +6,7 @@
  * the credited run proves it, both sides dropped when they read the same, and a stored reply shown instead of
  * "doesn't answer".
  */
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "vitest"
 import type { CardModel, CardStepRow } from "../docs/.vitepress/theme/card-explain.ts"
 import { cardProofViolations, proveRedCard, type RunFacts } from "../docs/.vitepress/theme/card-proof.ts"
 import type { TraceEvent } from "../docs/data/evidence-reader.ts"

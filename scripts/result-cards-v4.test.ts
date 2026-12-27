@@ -38,6 +38,7 @@ import {
   picturePlaceholderNamesItsFailure,
   columnSwitchNamesItsWidth,
   kittyKeyReportNamesItsDelivery,
+  csiUNamesItsCommand,
   imageQueryNamesNoReply,
   sixelIdNamesItsReply,
   modifyOtherKeysNamesItsPlainKey,
@@ -61,6 +62,7 @@ import {
   expectedCaptureFor,
   expectedVisualSpecimen,
   explainReplyCommand,
+  explainSentCommand,
   methodWord,
   shortTerminalName,
   splitRawCommands,
@@ -393,6 +395,82 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "The tab doesn’t reach the stop we set",
     )
     expect(tabNamesItsMissedStop(tab, "text.tab", JSON.stringify({ cell: {}, col: 6 }), "lib")).toBe(tab)
+  })
+
+  it("#45888 #48560: the CSI u card names the command, the key-format step and xterm’s older form", () => {
+    expect(explainSentCommand("\x1b[>4;1f", false).words).toBe("Turn on the CSI u key format")
+    expect(explainSentCommand("\x1b[>4;0f", false).words).toBe("Turn off the CSI u key format")
+    const events = [
+      { kind: "write" as const, sequence: "\x1b[>1u" },
+      { kind: "query" as const, sequence: "", reason: "reply", match: ["a"] },
+      { kind: "query" as const, sequence: "", reason: "reply", match: ["\t"] },
+      { kind: "write" as const, sequence: "\x1b[>4;1f" },
+      { kind: "write" as const, sequence: "\x1b[>4;2m" },
+      { kind: "query" as const, sequence: "", reason: "reply", match: ["\x1b[105;5u"] },
+    ]
+    const csiU = (observed?: string) =>
+      buildCardModel({
+        status: "supported",
+        featureId: "input.csi-u",
+        featureName: "CSI u",
+        subjectKind: "term",
+        assertionType: "input_bytes",
+        declaredSequence: "ESC [ > 1 u",
+        exchange: {
+          decidingReply: "\x1b[105;5u",
+          storedReport: "\x1b[105;5u",
+          events,
+          assertions: [
+            { kind: "positive", expected: "OS XTEST ctrl+i arrives as CSI 105;5u", ...(observed ? { observed } : {}) },
+          ],
+        },
+      } as never)
+    const csiUNo = (reply: string, observed: string) =>
+      buildCardModel({
+        status: "unsupported",
+        featureId: "input.csi-u",
+        featureName: "CSI u",
+        subjectKind: "term",
+        assertionType: "input_bytes",
+        declaredSequence: "ESC [ > 1 u",
+        exchange: {
+          decidingReply: reply,
+          storedReport: reply,
+          events,
+          assertions: [{ kind: "negative", expected: "OS XTEST ctrl+i arrives as CSI 105;5u", observed }],
+        },
+      } as never)
+    const xterm = csiU(
+      JSON.stringify({ command: "xterm's", key: "ctrl+i", control: "a", report: "\x1b[105;5u", kittyReport: "\t" }),
+    )
+    expect(xterm.expected?.words).toBe("Ctrl+I sends its own code after xterm’s commands")
+    expect(xterm.received?.words).toBe("Ctrl+I sends its own code after xterm’s commands")
+    expect(xterm.steps.map((step) => `${step.code} ${step.words}`)).toEqual([
+      "ESC [ >1 u Turn on Kitty keyboard flags",
+      "ESC [ >4;1 f Turn on the CSI u key format",
+      "ESC [ >4;2 m Turn on modified key reports (level 2)",
+      " Key ctrl+i, injected by the OS",
+    ])
+    const kitty = csiU(JSON.stringify({ command: "Kitty's", key: "ctrl+i", control: "a", report: "\x1b[105;5u" }))
+    expect(kitty.received?.words).toBe("Ctrl+I sends its own code after Kitty’s command")
+    expect(csiU().received?.words).toBe("Ctrl+I sends its own code")
+    // xterm with modifyOtherKeys but without the key format answers in the older 27;5;105~ form: that is not Tab.
+    const xtermOld = csiUNo(
+      "\x1b[27;5;105~",
+      JSON.stringify({ command: null, key: "ctrl+i", control: "a", report: "\x1b[27;5;105~", kittyReport: "\t" }),
+    )
+    expect(xtermOld.received?.words).toBe("Ctrl+I arrives in xterm’s older form, not as CSI u")
+    expect(xtermOld.verdict?.text).toBe("Ctrl+I arrives in xterm’s older form, not as CSI u.")
+    expect(xtermOld.closing).toBe("Ctrl+I arrives in xterm’s older form, not as CSI u.")
+    const plainTab = csiUNo(
+      "\t",
+      JSON.stringify({ command: null, key: "ctrl+i", control: "a", report: "\t", kittyReport: "\t" }),
+    )
+    expect(plainTab.received?.words).toBe("Ctrl+I sends the same code as Tab")
+    expect(plainTab.verdict?.text).toBe("Ctrl+I sends the same code as Tab.")
+    expect(csiUNamesItsCommand(csiU(), "input.csi-u", JSON.stringify({ command: "xterm's" })).received?.words).toBe(
+      "Ctrl+I sends its own code after xterm’s commands",
+    )
   })
 
   // The wiring, not only the functions: a cell holds the assertions of its whole probe, so `assertions[0]` is not
@@ -2560,9 +2638,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     [
       "extensions.osc7501-silent",
       "lib",
-      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
-      '{"label":"working report (ST)","shown":"text \\"7501;X\\", cursor row 0 col 6"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"}',
-      "A long report appears on the screen",
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"largest-legal report (~3300 bytes, ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"largest-legal report (~3300 bytes, ST)","shown":"text \\"bW1t\\", cursor row 0 col 40"}',
+      "Only the longest report appears on the screen",
       2,
     ],
   ] as const)("%s (%s) says what that run saw on the screen", (test, kind, own, other, said, step) => {
@@ -3229,7 +3307,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "sgr.underline-color-reset",
     )
     expect(cell.status).toBe("untestable")
-    expect(card.closing).toContain("The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.")
+    expect(card.closing).toContain("We couldn’t set a color here first, so there was nothing to reset or save.")
   })
 
   // #45920 (@cpo/term 09:27Z): the clear-on-exit card blamed our screenshots. The pictures were good — DECSET47 kept no

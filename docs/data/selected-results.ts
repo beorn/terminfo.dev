@@ -1717,7 +1717,7 @@ function applySupplements(
     const declaredDefault = supplement.declaredDefaults[run.subject.id]
     const marker = {
       name: supplement.name,
-      qualifier: supplement.qualifiers?.[run.subject.id] ?? supplement.qualifier,
+      qualifier: supplement.rowQualifiers?.[id] ?? supplement.qualifiers?.[run.subject.id] ?? supplement.qualifier,
       runId: run.runId,
       ...(declaredDefault && { declaredDefault }),
     }

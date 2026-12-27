@@ -44,6 +44,7 @@ import { siteAnalysisPath, siteProbesPath, siteWorkingHistoryPath } from "./site
 import { createBuildMetadata } from "./build-metadata.ts"
 import { selectedSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { publicFeatures } from "../docs/data/public-features.ts"
+import { offByDefaultProblems } from "../docs/data/off-by-default.ts"
 import { createAnalysisProgress, type AnalysisProgressReporter } from "../docs/data/analysis-progress.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -1344,6 +1345,9 @@ export async function writeAnalysisSnapshots(
   }
   const { loadClientProbesWithHistory } = await import("../docs/data/probes.data.ts")
   const { client, workingHistoryPayload } = await loadClientProbesWithHistory(progress)
+  const offByDefault = offByDefaultProblems(client)
+  if (offByDefault.length > 0)
+    throw new Error(`docs/data/off-by-default.json doesn't fit the site's data:\n${offByDefault.join("\n")}`)
   progress.phase("write-snapshots", workingHistoryPayload !== null ? 3 : 2)
   const probesPath = siteProbesPath(targetRoot)
   const workingRunId = selectedSiteWorkingRun()?.id ?? null

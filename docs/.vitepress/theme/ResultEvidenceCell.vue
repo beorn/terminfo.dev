@@ -1179,7 +1179,7 @@ onBeforeUnmount(() => {
         rel="noopener"
         :title="`Documentation read on ${offByDefault.readOn}`"
         >{{ offByDefault.setting }}</a
-      >.
+      >. We haven’t tested it with that setting.
     </p>
 
     <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
