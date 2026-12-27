@@ -621,6 +621,7 @@ function osc5522WriteFailure(reply: Osc5522WriteReply): ProbeCallbackResult {
   const note = `the terminal answered the OSC 5522 write with status=${code}`
   if (code === "EINVAL") return osc5522ProbeInvalid(`${note}; the probe's own write frames are invalid`)
   if (code === "EBUSY" || code === "EIO") return osc5522ProbeTodo(`${note}; the terminal reported a temporary failure`)
+  if (code === "EPERM") return osc5522ProbeTodo(`${note}; refused by permission`)
   return osc5522Unsupported(note, `status=${code}`)
 }
 
@@ -698,10 +699,7 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
         return osc5522ProbeTodo("the OSC 52 reply is not canonical base64")
       }
       if (settled.outcome.reason === "sentinel" && onlySentinelAnswered(settled.outcome.raw)) {
-        return osc5522Unsupported(
-          "OSC 52 returned no clipboard text after the OSC 5522 write",
-          "control=answered; osc52=none",
-        )
+        return osc5522ProbeTodo("the text came back through OSC 5522; OSC 52 gave no second look")
       }
       return osc5522ProbeTodo("the OSC 52 read got no complete reply after the OSC 5522 write")
     }
@@ -731,6 +729,8 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
       if (reply.kind === "error") {
         if (reply.error === "EBUSY")
           return osc5522ProbeTodo("the terminal answered the OSC 5522 read with status=EBUSY (busy)")
+        if (reply.error === "EPERM")
+          return osc5522ProbeTodo("the terminal answered the OSC 5522 read with status=EPERM; refused by permission")
         return osc5522Unsupported(
           `the terminal answered the OSC 5522 read with status=${String(reply.error)}`,
           `osc5522=status=${String(reply.error)}`,
@@ -749,10 +749,10 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
     const firstNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     const firstWrite = await writeThrough5522(firstNonce)
     if (firstWrite.kind !== "done") return osc5522WriteFailure(firstWrite)
-    const firstOsc52 = await readThroughOsc52(firstNonce, undefined)
-    if (firstOsc52) return firstOsc52
     const firstOsc5522 = await readThroughOsc5522(firstNonce, undefined)
     if (firstOsc5522) return firstOsc5522
+    const firstOsc52 = await readThroughOsc52(firstNonce, undefined)
+    if (firstOsc52) return firstOsc52
 
     const controlNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     if (controlNonce === firstNonce) {
@@ -762,10 +762,10 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
     }
     const controlWrite = await writeThrough5522(controlNonce)
     if (controlWrite.kind !== "done") return osc5522WriteFailure(controlWrite)
-    const controlOsc52 = await readThroughOsc52(controlNonce, firstNonce)
-    if (controlOsc52) return controlOsc52
     const controlOsc5522 = await readThroughOsc5522(controlNonce, firstNonce)
     if (controlOsc5522) return controlOsc5522
+    const controlOsc52 = await readThroughOsc52(controlNonce, firstNonce)
+    if (controlOsc52) return controlOsc52
 
     return {
       pass: true,

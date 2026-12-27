@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest"
 import {
-  OSC5522_MAX_CHUNK_BYTES,
   OSC5522_READ_REPLY_PATTERN,
   OSC5522_WRITE_REPLY_PATTERN,
   decodeOsc5522Base64,
@@ -79,30 +78,8 @@ describe("OSC 5522 write frames", () => {
     )
   })
 
-  test("a text past the chunk size splits at 4096 bytes and parses back whole", () => {
-    const text = "0123456789".repeat(900)
-    const frames = osc5522WriteFrames(text)
-    const scan = scanOsc5522(frames)
-    expect(scan.invalid).toEqual([])
-    expect(scan.frames.map((entry) => entry.metadata.get("type"))).toEqual([
-      "write",
-      "wdata",
-      "wdata",
-      "wdata",
-      "wdata",
-    ])
-    const chunks = scan.frames
-      .filter((entry) => entry.metadata.get("mime") !== undefined)
-      .map((entry) => decodeOsc5522Base64(entry.payload ?? ""))
-    expect(Math.max(...chunks.map((chunk) => chunk?.length ?? 0))).toBe(OSC5522_MAX_CHUNK_BYTES)
-    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk ?? []))).toString()).toBe(text)
-  })
-
-  test("read request carries the base64 MIME list", () => {
+  test("read request asks for text/plain", () => {
     expect(osc5522ReadRequest()).toBe(`\x1b]5522;type=read;${b64("text/plain")}${ST}`)
-    expect(osc5522ReadRequest("text/plain image/png", "primary")).toBe(
-      `\x1b]5522;type=read:loc=primary;${b64("text/plain image/png")}${ST}`,
-    )
   })
 })
 
@@ -138,21 +115,6 @@ describe("OSC 5522 read replies", () => {
     const reply = decodeOsc5522ReadReply(okData("terminfo-nonce"))
     expect(reply.kind).toBe("ok")
     expect(reply.text).toBe("terminfo-nonce")
-    expect(reply.dataChunks).toBe(1)
-  })
-
-  test("DATA chunks concatenate before UTF-8 decoding", () => {
-    const bytes = Buffer.from("héllo wörld")
-    const split = bytes.length - 1
-    const reply = decodeOsc5522ReadReply(
-      frame("type=read:status=OK") +
-        frame(`type=read:status=DATA:mime=${b64("text/plain")};${bytes.subarray(0, split).toString("base64")}`) +
-        frame(`type=read:status=DATA:mime=${b64("text/plain")};${bytes.subarray(split).toString("base64")}`) +
-        frame("type=read:status=DONE"),
-    )
-    expect(reply.kind).toBe("ok")
-    expect(reply.text).toBe("héllo wörld")
-    expect(reply.dataChunks).toBe(2)
   })
 
   test("each read error code is reported as itself", () => {
@@ -179,15 +141,14 @@ describe("OSC 5522 read replies", () => {
     ).toBe("invalid")
   })
 
-  test("another MIME type is counted but not decoded as text", () => {
+  test("a DATA frame of another MIME type is refused by name", () => {
     const reply = decodeOsc5522ReadReply(
       frame("type=read:status=OK") +
         frame(`type=read:status=DATA:mime=${b64("text/html")};${b64("<b>x</b>")}`) +
         frame("type=read:status=DONE"),
     )
-    expect(reply.kind).toBe("ok")
-    expect(reply.text).toBeUndefined()
-    expect(reply.bytes).toBe(8)
+    expect(reply.kind).toBe("invalid")
+    expect(reply.reason).toBe("DATA mime is not text/plain")
   })
 })
 

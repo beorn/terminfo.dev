@@ -9,7 +9,6 @@
 export const OSC5522_ST = "\x1b\\"
 export const OSC5522_PREFIX = "\x1b]5522;"
 export const OSC5522_TEXT_MIME = "text/plain"
-export const OSC5522_MAX_CHUNK_BYTES = 4096
 
 export const OSC5522_WRITE_ERRORS = ["EIO", "EINVAL", "ENOSYS", "EPERM", "EBUSY", "EFBIG"] as const
 export const OSC5522_READ_ERRORS = ["ENOSYS", "EPERM", "EBUSY"] as const
@@ -108,26 +107,20 @@ export function decodeOsc5522Utf8(bytes: Uint8Array): string | undefined {
   }
 }
 
-function validMime(mime: string): boolean {
-  return mime.length > 0 && mime.length <= 255 && mime.includes("/") && !/[\s\x00-\x1f\x7f]/.test(mime)
+/** The write frames for one text payload: type=write, one text/plain wdata chunk, and the empty end packet. */
+export function osc5522WriteFrames(text: string): string {
+  const mime = encodeOsc5522Base64(OSC5522_TEXT_MIME)
+  const chunk = Buffer.from(text, "utf8").toString("base64")
+  return (
+    `${OSC5522_PREFIX}type=write${OSC5522_ST}` +
+    `${OSC5522_PREFIX}type=wdata:mime=${mime};${chunk}${OSC5522_ST}` +
+    `${OSC5522_PREFIX}type=wdata${OSC5522_ST}`
+  )
 }
 
-/** The write frames for one text payload: type=write, wdata chunk(s), and the empty end packet. */
-export function osc5522WriteFrames(text: string, mime: string = OSC5522_TEXT_MIME): string {
-  const bytes = Buffer.from(text, "utf8")
-  const mimeEncoded = encodeOsc5522Base64(mime)
-  let frames = `${OSC5522_PREFIX}type=write${OSC5522_ST}`
-  for (let offset = 0; offset < bytes.length; offset += OSC5522_MAX_CHUNK_BYTES) {
-    const chunk = bytes.subarray(offset, offset + OSC5522_MAX_CHUNK_BYTES).toString("base64")
-    frames += `${OSC5522_PREFIX}type=wdata:mime=${mimeEncoded};${chunk}${OSC5522_ST}`
-  }
-  return `${frames}${OSC5522_PREFIX}type=wdata${OSC5522_ST}`
-}
-
-/** The read request for a base64-encoded space-separated MIME list, text/plain by default. */
-export function osc5522ReadRequest(mimeList: string = OSC5522_TEXT_MIME, location?: "primary"): string {
-  const metadata = location === undefined ? "type=read" : `type=read:loc=${location}`
-  return `${OSC5522_PREFIX}${metadata};${encodeOsc5522Base64(mimeList)}${OSC5522_ST}`
+/** The read request for text/plain. */
+export function osc5522ReadRequest(): string {
+  return `${OSC5522_PREFIX}type=read;${encodeOsc5522Base64(OSC5522_TEXT_MIME)}${OSC5522_ST}`
 }
 
 /** Wait patterns: the frame that closes a write, and the frame that closes a read. */
@@ -139,37 +132,35 @@ export interface Osc5522WriteReply {
   readonly kind: "done" | "error" | "incomplete" | "invalid"
   readonly error?: Osc5522WriteError
   readonly reason?: string
-  readonly frames: number
 }
 
 /** Read the terminal's reply to one OSC 5522 write: DONE, one error code, or nothing usable. */
 export function decodeOsc5522WriteReply(raw: string): Osc5522WriteReply {
   const scan = scanOsc5522(raw)
-  const base = { frames: scan.frames.length }
   if (scan.invalid.length > 0) {
-    return { ...base, kind: "invalid", reason: scan.invalid[0]?.reason ?? "invalid 5522 frame" }
+    return { kind: "invalid", reason: scan.invalid[0]?.reason ?? "invalid 5522 frame" }
   }
   let reply: Osc5522WriteReply | undefined
   for (const frame of scan.frames) {
     if (frame.metadata.get("type") !== "write") {
-      return { ...base, kind: "invalid", reason: "non-write 5522 frame in a write reply" }
+      return { kind: "invalid", reason: "non-write 5522 frame in a write reply" }
     }
     const status = frame.metadata.get("status")
-    if (status === undefined) return { ...base, kind: "invalid", reason: "write reply without a status" }
-    if (frame.payload !== undefined) return { ...base, kind: "invalid", reason: "write reply carrying a payload" }
+    if (status === undefined) return { kind: "invalid", reason: "write reply without a status" }
+    if (frame.payload !== undefined) return { kind: "invalid", reason: "write reply carrying a payload" }
     if (status === "DONE") {
-      if (reply) return { ...base, kind: "invalid", reason: "write reply after its status" }
-      reply = { ...base, kind: "done" }
+      if (reply) return { kind: "invalid", reason: "write reply after its status" }
+      reply = { kind: "done" }
       continue
     }
     if ((OSC5522_WRITE_ERRORS as readonly string[]).includes(status)) {
-      if (reply) return { ...base, kind: "invalid", reason: "write reply after its status" }
-      reply = { ...base, kind: "error", error: status as Osc5522WriteError }
+      if (reply) return { kind: "invalid", reason: "write reply after its status" }
+      reply = { kind: "error", error: status as Osc5522WriteError }
       continue
     }
-    return { ...base, kind: "invalid", reason: "unknown 5522 write status" }
+    return { kind: "invalid", reason: "unknown 5522 write status" }
   }
-  return reply ?? { ...base, kind: "incomplete" }
+  return reply ?? { kind: "incomplete" }
 }
 
 export interface Osc5522ReadReply {
@@ -177,74 +168,60 @@ export interface Osc5522ReadReply {
   readonly error?: Osc5522ReadError
   readonly reason?: string
   readonly text?: string
-  readonly dataChunks: number
-  readonly bytes: number
-  readonly frames: number
 }
 
-/** Read the terminal's reply to one OSC 5522 read: OK, DATA chunks, DONE; or one error code. */
+/** Read the terminal's reply to one OSC 5522 read: OK, one text/plain DATA frame, DONE; or one error code. */
 export function decodeOsc5522ReadReply(raw: string): Osc5522ReadReply {
   const scan = scanOsc5522(raw)
-  const base = { frames: scan.frames.length, dataChunks: 0, bytes: 0 }
   if (scan.invalid.length > 0) {
-    return { ...base, kind: "invalid", reason: scan.invalid[0]?.reason ?? "invalid 5522 frame" }
+    return { kind: "invalid", reason: scan.invalid[0]?.reason ?? "invalid 5522 frame" }
   }
   let sawOk = false
   let sawDone = false
-  let dataChunks = 0
-  let bytes = 0
-  const chunks = new Map<string, Uint8Array[]>()
+  let payload: Uint8Array | undefined
   for (const frame of scan.frames) {
     if (frame.metadata.get("type") !== "read") {
-      return { ...base, kind: "invalid", reason: "non-read 5522 frame in a read reply" }
+      return { kind: "invalid", reason: "non-read 5522 frame in a read reply" }
     }
-    if (sawDone) return { ...base, kind: "invalid", reason: "read reply after DONE" }
+    if (sawDone) return { kind: "invalid", reason: "read reply after DONE" }
     const status = frame.metadata.get("status")
-    if (status === undefined) return { ...base, kind: "invalid", reason: "read reply without a status" }
+    if (status === undefined) return { kind: "invalid", reason: "read reply without a status" }
     if (status === "OK") {
-      if (sawOk) return { ...base, kind: "invalid", reason: "second OK in a read reply" }
-      if (frame.payload !== undefined) return { ...base, kind: "invalid", reason: "OK carrying a payload" }
+      if (sawOk) return { kind: "invalid", reason: "second OK in a read reply" }
+      if (frame.payload !== undefined) return { kind: "invalid", reason: "OK carrying a payload" }
       sawOk = true
       continue
     }
     if ((OSC5522_READ_ERRORS as readonly string[]).includes(status)) {
-      if (sawOk || dataChunks > 0) return { ...base, kind: "invalid", reason: "error status after data" }
-      if (frame.payload !== undefined) return { ...base, kind: "invalid", reason: "error status carrying a payload" }
-      return { ...base, kind: "error", error: status as Osc5522ReadError }
+      if (sawOk || payload !== undefined) return { kind: "invalid", reason: "error status after data" }
+      if (frame.payload !== undefined) return { kind: "invalid", reason: "error status carrying a payload" }
+      return { kind: "error", error: status as Osc5522ReadError }
     }
     if (status === "DATA") {
-      if (!sawOk) return { ...base, kind: "invalid", reason: "DATA before OK" }
+      if (!sawOk) return { kind: "invalid", reason: "DATA before OK" }
+      if (payload !== undefined) return { kind: "invalid", reason: "second DATA in a read reply" }
       const mimeEncoded = frame.metadata.get("mime")
-      if (mimeEncoded === undefined) return { ...base, kind: "invalid", reason: "DATA without a mime" }
+      if (mimeEncoded === undefined) return { kind: "invalid", reason: "DATA without a mime" }
       const mimeBytes = decodeOsc5522Base64(mimeEncoded)
       const mime = mimeBytes === undefined ? undefined : decodeOsc5522Utf8(mimeBytes)
-      if (mime === undefined || !validMime(mime))
-        return { ...base, kind: "invalid", reason: "DATA mime is not valid base64 MIME" }
-      if (frame.payload === undefined) return { ...base, kind: "invalid", reason: "DATA without a payload" }
+      if (mime !== OSC5522_TEXT_MIME) return { kind: "invalid", reason: "DATA mime is not text/plain" }
+      if (frame.payload === undefined) return { kind: "invalid", reason: "DATA without a payload" }
       const chunk = decodeOsc5522Base64(frame.payload)
-      if (chunk === undefined) return { ...base, kind: "invalid", reason: "DATA payload is not canonical base64" }
-      const list = chunks.get(mime) ?? []
-      list.push(chunk)
-      chunks.set(mime, list)
-      dataChunks += 1
-      bytes += chunk.length
+      if (chunk === undefined) return { kind: "invalid", reason: "DATA payload is not canonical base64" }
+      payload = chunk
       continue
     }
     if (status === "DONE") {
-      if (!sawOk) return { ...base, kind: "invalid", reason: "DONE before OK" }
-      if (frame.payload !== undefined) return { ...base, kind: "invalid", reason: "DONE carrying a payload" }
+      if (!sawOk) return { kind: "invalid", reason: "DONE before OK" }
+      if (frame.payload !== undefined) return { kind: "invalid", reason: "DONE carrying a payload" }
       sawDone = true
       continue
     }
-    return { ...base, kind: "invalid", reason: "unknown 5522 read status" }
+    return { kind: "invalid", reason: "unknown 5522 read status" }
   }
-  if (!sawOk) return { ...base, kind: "incomplete" }
-  if (!sawDone) return { ...base, dataChunks, bytes, kind: "incomplete" }
-  const textChunks = chunks.get(OSC5522_TEXT_MIME)
-  if (!textChunks) return { ...base, dataChunks, bytes, kind: "ok" }
-  const joined = Buffer.concat(textChunks.map((chunk) => Buffer.from(chunk)))
-  const text = decodeOsc5522Utf8(joined)
-  if (text === undefined)
-    return { ...base, dataChunks, bytes, kind: "invalid", reason: "text/plain DATA is not valid UTF-8" }
-  return { ...base, dataChunks, bytes, text, kind: "ok" }
+  if (!sawOk || !sawDone) return { kind: "incomplete" }
+  if (payload === undefined) return { kind: "ok" }
+  const text = decodeOsc5522Utf8(payload)
+  if (text === undefined) return { kind: "invalid", reason: "text/plain DATA is not valid UTF-8" }
+  return { kind: "ok", text }
 }

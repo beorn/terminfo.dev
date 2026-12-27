@@ -23,6 +23,7 @@ interface FakeOptions {
   readonly lateReply?: boolean
   readonly writeError?: string
   readonly readError?: string
+  readonly osc52Silent?: boolean
   readonly osc52Override?: string
   readonly uuids?: readonly string[]
   readonly withFixture?: boolean
@@ -102,6 +103,10 @@ function harness(options: FakeOptions = {}) {
       }
       if (sequence.startsWith("\x1b]52;c;?")) {
         osc52Reads += 1
+        if (options.osc52Silent) {
+          const raw = "\x1b[?62;c"
+          return { raw, rawBase64: btoa(raw), match: null, reason: "sentinel" }
+        }
         const text = options.osc52Override ?? (options.onOsc52 ? options.onOsc52(clipboard, osc52Reads) : clipboard)
         return outcome(`\x1b]52;c;${encodeOsc5522Base64(text)}\x07`, pattern)
       }
@@ -171,23 +176,43 @@ test("a deny-read run says its own profile refused the read", async () => {
   expect(result.tests?.[0]?.reason).toContain("deny-read")
 })
 
-test("an invalid write is probe-invalid and a refused write is unsupported", async () => {
+test("an invalid write is probe-invalid, a refused write is no result, and ENOSYS stays unsupported", async () => {
   const invalid = await probe.term!(harness({ ...allow, writeError: "EINVAL" }).ctx)
   expect(invalid.tests?.[0]).toMatchObject({ status: "probe-invalid" })
   expect(invalid.tests?.[0]?.reason).toContain("status=EINVAL")
   const refused = await probe.term!(harness({ ...allow, writeError: "EPERM" }).ctx)
-  expect(refused.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
+  expect(refused.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(refused.tests?.[0]?.reason).toContain("status=EPERM")
+  expect(refused.tests?.[0]?.reason).toContain("refused by permission")
+  expect(refused.observation).toBeUndefined()
+  const unsupported = await probe.term!(harness({ ...allow, writeError: "ENOSYS" }).ctx)
+  expect(unsupported.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
 })
 
-test("a refused OSC 5522 read is unsupported and a foreign clipboard value is never printed", async () => {
+test("an ENOSYS OSC 5522 read is unsupported, a refused read is no result, and a foreign clipboard value is never printed", async () => {
+  const unsupported = await probe.term!(harness({ ...allow, readError: "ENOSYS" }).ctx)
+  expect(unsupported.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
+  expect(unsupported.note).toContain("status=ENOSYS")
   const refused = await probe.term!(harness({ ...allow, readError: "EPERM" }).ctx)
-  expect(refused.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
+  expect(refused.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(refused.tests?.[0]?.reason).toContain("status=EPERM")
+  expect(refused.tests?.[0]?.reason).toContain("refused by permission")
+  expect(refused.observation).toBeUndefined()
 
   const foreign = "the user's own clipboard text"
   const mismatch = await probe.term!(harness({ ...allow, osc52Override: foreign }).ctx)
   expect(mismatch.tests?.[0]).toMatchObject({ status: "probe-todo" })
   expect(mismatch.tests?.[0]?.reason).toContain("length=")
   expect(mismatch.tests?.[0]?.reason).not.toContain(foreign)
+})
+
+test("an OSC 52 silence after the OSC 5522 read returned the text is no result, not a No", async () => {
+  const { ctx } = harness({ ...allow, osc52Silent: true })
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("came back through OSC 5522")
+  expect(result.tests?.[0]?.reason).toContain("OSC 52 gave no second look")
+  expect(result.observation).toBeUndefined()
 })
 
 test("the control text must be different from the first", async () => {

@@ -1407,6 +1407,75 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(vendorExtensionOrigin("extensions.iterm2-images", undefined, "iTerm2")).toBe("iTerm2 extension")
     expect(vendorExtensionOrigin("sgr.overline")).toBeUndefined()
   })
+
+  it("#48560: the OSC 5522 clipboard card names ENOSYS, not an empty clipboard, and marks the read that answered it", () => {
+    const nonce = "terminfo-osc52-11111111-1111-4111-8111-111111111111"
+    const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64")
+    const writeFrames = `\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=${b64("text/plain")};${b64(nonce)}\x1b\\\x1b]5522;type=wdata\x1b\\`
+    const readRequest = `\x1b]5522;type=read;${b64("text/plain")}\x1b\\`
+    const card = (status: "supported" | "unsupported", events: unknown[], clipboardRead?: string) =>
+      buildCardModel({
+        status,
+        featureId: "extensions.osc5522-clipboard",
+        featureName: "OSC 5522 advanced clipboard",
+        assertionType: "clipboard",
+        declaredSequence: "ESC ] 5522 ; type=write ST … ESC ] 5522 ; type=read ; <base64 MIME> ST",
+        clipboardRead,
+        exchange: { events } as never,
+      })
+    const decrpm = { kind: "query", sequence: "\x1b[?5522$p", match: ["\x1b[?5522;2$y"] }
+    const done = { kind: "query", sequence: "", match: ["\x1b]5522;type=write:status=DONE\x1b\\"] }
+    const supported = card(
+      "supported",
+      [
+        decrpm,
+        { kind: "write", sequence: writeFrames },
+        done,
+        { kind: "write", sequence: readRequest },
+        { kind: "query", sequence: "", match: ["\x1b]5522;type=read:status=DONE\x1b\\"] },
+        { kind: "query", sequence: "\x1b]52;c;?\x07\x1b[c", match: [`\x1b]52;c;${b64(nonce)}\x07`] },
+      ],
+      nonce,
+    )
+    expect(supported.expected).toEqual({ words: "The clipboard holds the test text" })
+    expect(supported.received).toMatchObject({ words: "The clipboard holds the test text" })
+    expect(supported.received?.value).toContain("terminfo-osc52-11111111")
+    expect(supported.verdict).toEqual({ tone: "ok", text: "The terminal answered with the text." })
+    expect(supported.steps.find((step) => step.result === "pass")?.words).toBe("Read the clipboard")
+    expect(
+      validateMeasuredCard(supported, "osc5522-clipboard", {
+        featureId: "extensions.osc5522-clipboard",
+        assertionType: "clipboard",
+      }),
+    ).toEqual([])
+
+    const enosys = card("unsupported", [
+      decrpm,
+      { kind: "write", sequence: writeFrames },
+      done,
+      { kind: "write", sequence: readRequest },
+      { kind: "query", sequence: "", match: ["\x1b]5522;type=read:status=ENOSYS\x1b\\"] },
+    ])
+    expect(enosys.expected).toEqual({ words: "The clipboard holds the test text" })
+    expect(enosys.received).toEqual({ words: "The terminal can’t be asked for it through OSC 5522" })
+    expect(enosys.verdict).toEqual({ tone: "no", text: "The terminal answered the OSC 5522 read with ENOSYS." })
+    expect(enosys.topLine).toBe("The terminal can’t be asked for it through OSC 5522")
+    expect(enosys.steps.find((step) => step.result === "fail")?.words).toBe("Ask to read the clipboard (OSC 5522)")
+    expect(
+      validateMeasuredCard(enosys, "osc5522-enosys", {
+        featureId: "extensions.osc5522-clipboard",
+        assertionType: "clipboard",
+      }),
+    ).toEqual([])
+
+    const writeEnosys = card("unsupported", [
+      decrpm,
+      { kind: "write", sequence: writeFrames },
+      { kind: "query", sequence: "", match: ["\x1b]5522;type=write:status=ENOSYS\x1b\\"] },
+    ])
+    expect(writeEnosys.verdict).toEqual({ tone: "no", text: "The terminal answered the OSC 5522 write with ENOSYS." })
+    expect(writeEnosys.steps.find((step) => step.result === "fail")?.words).toBe("Write to the clipboard (OSC 5522)")
+  })
 })
 
 describe("run-trace captures (pixel + real expected frames + text-cells) & check-private-leak capture guard (#38269 item 5)", () => {

@@ -7537,15 +7537,28 @@ function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): C
   )
 }
 
+function osc5522EnosysReply(exchange: ExchangeInput | undefined): "read" | "write" | undefined {
+  const queries = exchange?.events?.length
+    ? exchange.events.filter((event) => event.kind === "query")
+    : (exchange?.queries ?? [])
+  for (const query of queries) {
+    const reply = query.match?.[0] ?? ""
+    if (/\x1b\]5522;type=read:status=ENOSYS\x1b\\/.test(reply)) return "read"
+    if (/\x1b\]5522;type=write:status=ENOSYS\x1b\\/.test(reply)) return "write"
+  }
+  return undefined
+}
+
 /**
  * #48560 slice (c): the OSC 5522 clipboard effect writes a nonce through OSC 5522 and reads it back through
- * OSC 52 and OSC 5522. The shared mode wording describes the recognition check and the generic clipboard row
+ * OSC 5522 and OSC 52. The shared mode wording describes the recognition check and the generic clipboard row
  * repeats the read steps, so this card says what the clipboard held. Recognition cards are left untouched.
  */
 function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
   if (input.featureId !== "extensions.osc5522-clipboard" || input.assertionType !== "clipboard") return model
   if (!model.measured || !model.verdict) return model
   const ok = model.verdict.tone === "ok"
+  const enosys = ok ? undefined : osc5522EnosysReply(input.exchange)
   const nonce = ok ? (input.clipboardRead ?? decodeOsc5522NonceFromWrites(input.exchange?.writes ?? [])) : undefined
   const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...expectedPlain } = model.expected ?? {}
   const expected: CardExpectedRow = { ...expectedPlain, words: "The clipboard holds the test text" }
@@ -7557,12 +7570,30 @@ function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput)
           ownSentence: true,
         }
       : { words: "The clipboard holds the test text", ownSentence: true }
-    : { words: "The clipboard doesn’t hold the test text" }
-  const text = ok ? "The terminal answered with the text." : "The clipboard doesn’t hold the test text."
-  const steps = model.steps.filter(
+    : enosys !== undefined
+      ? { words: "The terminal can’t be asked for it through OSC 5522" }
+      : { words: "The clipboard doesn’t hold the test text" }
+  const text = ok
+    ? "The terminal answered with the text."
+    : enosys !== undefined
+      ? `The terminal answered the OSC 5522 ${enosys} with ENOSYS.`
+      : "The clipboard doesn’t hold the test text."
+  const kept = model.steps.filter(
     (step, index) =>
       !(index === model.steps.length - 1 && step.setup === true && !step.code && step.words === "Read the clipboard"),
   )
+  const readStep =
+    enosys === "read" ? kept.findIndex((step) => step.words === "Ask to read the clipboard (OSC 5522)") : -1
+  const failStep = kept.findIndex((step) => step.result === "fail")
+  const steps =
+    readStep >= 0 && failStep >= 0 && failStep !== readStep
+      ? kept.map((step, index) => {
+          if (index === readStep) return { ...step, result: "fail" as const }
+          if (index !== failStep) return step
+          const { result: _result, ...rest } = step
+          return rest
+        })
+      : kept
   return {
     ...model,
     steps,
@@ -7570,7 +7601,11 @@ function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput)
     received,
     verdict: { tone: model.verdict.tone, text },
     closing: text,
-    topLine: ok ? "The clipboard holds the test text" : "The clipboard doesn’t hold the test text",
+    topLine: ok
+      ? "The clipboard holds the test text"
+      : enosys !== undefined
+        ? "The terminal can’t be asked for it through OSC 5522"
+        : "The clipboard doesn’t hold the test text",
   }
 }
 
