@@ -1667,8 +1667,8 @@ describe("audited OSC interface absence", () => {
 
   // A generic all-zero DECRQM responder must not establish an engine negative.
   // Existing input tests measure encoder bytes, not this same-reader control.
-  describe.each(["pixel", "urxvt"] as const)("NR-D %s mouse", (kind) => {
-    const mode = kind === "pixel" ? 1016 : 1015
+  describe.each(["pixel", "urxvt", "x10"] as const)("NR-D %s mouse", (kind) => {
+    const mode = { pixel: 1016, urxvt: 1015, x10: 9 }[kind]
     test.each([
       ["controlled negative", true, 0, 0, "unsupported"],
       ["constant-zero control", false, 0, 0, "probe-todo"],

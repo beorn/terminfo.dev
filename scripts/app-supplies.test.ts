@@ -15,6 +15,10 @@ describe("what the app supplies to a library", () => {
     expect(appSuppliesNote({ kind: "lib", id: "libvterm" }, "charsets.utf8", "supported")).toBe(
       "the app switches UTF-8 on",
     )
+    for (const id of ["kitty", "wezterm"])
+      expect(appSuppliesNote({ kind: "lib", id }, "device.xtwinops-16", "supported")).toBe(
+        "the app supplies the cell size",
+      )
     expect(appSuppliesNote(library, "extensions.osc4-palette", "unsupported")).toBeUndefined()
     expect(appSuppliesNote({ kind: "term", id: "alacritty" }, "extensions.osc4-palette", "supported")).toBeUndefined()
     expect(appSuppliesNote({ kind: "lib", id: "xtermjs" }, "extensions.osc4-palette", "supported")).toBeUndefined()

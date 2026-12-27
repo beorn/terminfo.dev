@@ -1724,9 +1724,9 @@ function mouseEncodingLib(
   ctx: LibProbeSource,
   kind: "pixel" | "urxvt" | "x10" | "button" | "click" | "wheel",
 ): ProbeCallbackResult {
-  if ((kind === "pixel" || kind === "urxvt") && ctx.backendName === "alacritty") {
+  if ((kind === "pixel" || kind === "urxvt" || kind === "x10") && ctx.backendName === "alacritty") {
     // NR-D: qualify the engine's DECRQM reader, independently of Termless's shared encoder.
-    const target = kind === "pixel" ? 1016 : 1015
+    const target = kind === "pixel" ? 1016 : kind === "urxvt" ? 1015 : 9
     const read = (mode: number) => ctx.feedCapture(`\x1b[?${mode}$p`)
     try {
       ctx.feed("\x1b[?1006l")
@@ -1762,7 +1762,9 @@ function mouseEncodingLib(
             expected:
               kind === "pixel"
                 ? "pixel-coordinate mode 1016 recognized after set"
-                : "urxvt mouse mode 1015 recognized after set",
+                : kind === "urxvt"
+                  ? "urxvt mouse mode 1015 recognized after set"
+                  : "X10 mouse mode 9 recognized after set",
             observed: response,
           },
         ],

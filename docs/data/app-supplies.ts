@@ -36,7 +36,19 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
       ],
     },
   ],
-  wezterm: [{ value: "the name", ids: ["device.xtversion", "device.xtgettcap"] }],
+  kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
+  wezterm: [
+    { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
+    {
+      value: "the cell size",
+      ids: [
+        "device.xtwinops-14",
+        "device.xtwinops-16",
+        "extensions.osc1337-cellsize",
+        "extensions.sixel-geometry-report",
+      ],
+    },
+  ],
 }
 
 /** "the app supplies the color", for a library's Supported row; nothing for any other row. */
