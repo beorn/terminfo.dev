@@ -48,8 +48,12 @@ export function secondProfileNote(
   status: string | undefined,
   supplement: { readonly filled: boolean; readonly noted?: string; readonly qualifier: string } | undefined,
 ): string | undefined {
-  if (!supplement || supplement.filled || supplement.noted !== "supported" || status === "supported") return undefined
-  return `Supported ${supplement.qualifier}`
+  if (!supplement || supplement.filled || status === "supported") return undefined
+  if (supplement.noted === "supported") return `Supported ${supplement.qualifier}`
+  // Screen's mode 1047 stood plain red beside rows that name altscreen, as if it failed with the option on too (#45888).
+  return status === "unsupported" && supplement.noted === "untestable"
+    ? `Untestable ${supplement.qualifier}`
+    : undefined
 }
 
 const OFF = "off by default"

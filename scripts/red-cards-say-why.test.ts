@@ -11,7 +11,12 @@ import { describe, expect, it } from "vitest"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { outerDependentNote } from "../docs/data/mux-outer-demotion.ts"
 import { evenWithSettingNote } from "../docs/data/non-default-setting.ts"
-import { cornerSaysWhatWorked, graphicsRefusalIsQuoted, runSentence } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  cornerSaysWhatWorked,
+  graphicsRefusalIsQuoted,
+  onlyLongReportsPrint,
+  runSentence,
+} from "../docs/.vitepress/theme/card-explain.ts"
 
 const red = (words: string) => ({
   measured: true,
@@ -68,6 +73,29 @@ describe("a red card says what decided it", () => {
       const kept = runSentence(line, test, "term", `${compared}kept the plain underline with no color change.`)
       expect(kept, test).toBe(line)
     }
+  })
+
+  // GNU Screen 5.0.3, run 64ab7114: four status reports of 47, 50, 3,220 and 4,168 characters, the cursor read after each.
+  it("says only long reports print when the cursor stayed after the short ones", () => {
+    const report = (length: number, row: number, col: number) => [
+      write("\x1b[1;1H\x1b[2K"),
+      write("\x1b]7501;".padEnd(length, "a")),
+      place(row, col),
+    ]
+    const some = red("Something appears on the screen")
+    const screen = [...report(47, 1, 1), ...report(50, 1, 1), ...report(3220, 20, 9), ...report(4168, 20, 42)]
+    const said = onlyLongReportsPrint(some, "extensions.osc7501-silent", screen)
+    expect(said.received?.words).toBe("Long reports appear on the screen, short ones don’t")
+    expect(said.verdict?.text).toBe("Long reports appear on the screen, short ones don’t.")
+    // Its OSC 7577 test ends with a second round read by a device check: that answer says nothing about the cursor.
+    const round = { kind: "query", sequence: "\x1b[c", reason: "reply", match: ["\x1b[?1;2c"] }
+    const resume = [...report(158, 1, 1), ...report(2048, 20, 57), write("\x1b]7577;".padEnd(65, "a")), round]
+    expect(onlyLongReportsPrint(some, "extensions.osc7577-silent", resume)).not.toBe(some)
+    // A short report that prints, or no report that stays silent: the plain sentence.
+    const short = [...report(47, 1, 9), ...report(50, 1, 1), ...report(3220, 20, 9)]
+    expect(onlyLongReportsPrint(some, "extensions.osc7501-silent", short)).toBe(some)
+    expect(onlyLongReportsPrint(some, "extensions.osc7501-silent", report(47, 1, 9))).toBe(some)
+    expect(onlyLongReportsPrint(some, "extensions.osc88-silent", screen)).toBe(some)
   })
 
   // Zellij 0.46.1, run 584e7058: the assertion's own words, its digests shortened to one repeated value.

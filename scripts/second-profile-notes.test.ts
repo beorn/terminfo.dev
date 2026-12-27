@@ -181,7 +181,7 @@ test("under Screen's second profile every default result stays the main one, the
     expect(cell?.result, id).toEqual(before.cells[id]?.result)
     expect(cell?.supplement, id).toEqual({
       name: "altscreen-truecolor-on",
-      qualifier: "with altscreen on and truecolor on",
+      qualifier: "with altscreen on",
       runId: PROFILE_RUN,
       declaredDefault: ALTSCREEN_TRUECOLOR_ON.declaredDefaults.screen,
       filled: false,
@@ -208,7 +208,7 @@ test("the stored truecolor-only run keeps its own words, until a run of the seco
     expect(later.cells[id]?.origin.runId, id).toBe(SCREEN_DEFAULT)
     expect(later.cells[id]?.supplement, id).toMatchObject({
       name: "altscreen-truecolor-on",
-      qualifier: "with altscreen on and truecolor on",
+      qualifier: (COLOUR as readonly string[]).includes(id) ? "with truecolor on" : "with altscreen on",
       runId: PROFILE_RUN,
       filled: false,
       noted: "supported",
@@ -418,7 +418,10 @@ test("the page says beside each of the eight what the profile answered, in the p
     Object.fromEntries(
       EIGHT.map((id) => [
         id,
-        [id === EXIT ? "untestable" : "unsupported", "Supported with altscreen on and truecolor on"],
+        [
+          id === EXIT ? "untestable" : "unsupported",
+          (COLOUR as readonly string[]).includes(id) ? "Supported with truecolor on" : "Supported with altscreen on",
+        ],
       ]),
     ),
   )

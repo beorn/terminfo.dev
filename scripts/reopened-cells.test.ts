@@ -373,21 +373,18 @@ describe("loadReopenedCells", () => {
   // osc776 row is out - the placed ghostty-native run d033a9c6 answers that query with a set, so the row was deleted in
   // the commit that placed it.
   // vt100-rust's clipboard row is new on Dec 25 (#45920, @cto da06f1c1): its runs asked only whether the mode is known.
-  // 67 = 7 multiplexer + 60 remeasured.
-  it("the committed file holds the 7 remaining multiplexer rows and 60 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Five screen rows (Kitty graphics query, OSC 701, 702, 776, 7770) left on Dec 26 (#45888, @cto f907c213): run 64ab7114
+  // holds the same-run record of what was passed on, and a reading by hand found Screen itself silent.
+  // 62 = 2 multiplexer + 60 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 60 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(67)
+    expect(rows).toHaveLength(62)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
       "mux/screen/linux/editing.decrqcra",
-      "mux/screen/linux/extensions.kitty-graphics",
-      "mux/screen/linux/extensions.osc702-version",
-      "mux/screen/linux/extensions.osc701-locale",
-      "mux/screen/linux/extensions.osc776-cell-size",
-      "mux/screen/linux/extensions.osc7770-font-size",
       "mux/screen/linux/sgr.underline-color-reset",
       "term/iterm2/macos/sgr.blink",
       "term/ghostty/linux/sgr.overline",
@@ -451,12 +448,12 @@ describe("loadReopenedCells", () => {
       "term/xterm/linux/input.csi-u",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
-    expect(criterion).toHaveLength(7)
+    expect(criterion).toHaveLength(2)
     expect(new Set(criterion.map((row) => row.kind))).toEqual(new Set(["mux"]))
     expect(new Set(criterion.map((row) => row.reason))).toEqual(
       new Set([
         "The multiplexer may have blocked the question or the answer; it gets measured again",
-        "The pink underline never reached the outer terminal, so the reset had nothing to clear: no result.",
+        "The colored underline didn’t get through the multiplexer, so there was nothing to reset",
       ]),
     )
     expect(rows.filter((row) => row.exit.kind === "remeasured").map((row) => `${row.id}/${row.featureId}`)).toEqual([

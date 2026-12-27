@@ -2562,7 +2562,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
       '{"label":"working report (ST)","shown":"text \\"7501;X\\", cursor row 0 col 6"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"}',
-      "A long report appears on the screen",
+      "Long reports appear on the screen, short ones don’t",
       2,
     ],
   ] as const)("%s (%s) says what that run saw on the screen", (test, kind, own, other, said, step) => {
@@ -3229,7 +3229,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "sgr.underline-color-reset",
     )
     expect(cell.status).toBe("untestable")
-    expect(card.closing).toContain("The terminal doesn’t color underlines (SGR 58), so there’s no color to reset.")
+    expect(card.closing).toContain("We couldn’t set a color here first, so there was nothing to reset or save.")
   })
 
   // #45920 (@cpo/term 09:27Z): the clear-on-exit card blamed our screenshots. The pictures were good — DECSET47 kept no

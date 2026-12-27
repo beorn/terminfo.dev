@@ -113,10 +113,17 @@ describe("second profile wording", () => {
     )
   })
 
+  // @failure Screen's mode 1047 stood plain red beside rows that name altscreen (page review of Dec 26, #45888).
+  it("says that a No turns untestable with the setting on", () => {
+    expect(secondProfileNote("unsupported", { ...noted, qualifier: "with altscreen on", noted: "untestable" })).toBe(
+      "Untestable with altscreen on",
+    )
+  })
+
   it("stays quiet when the profile agrees, did not say yes, was not in force, or is itself the main result", () => {
     expect(secondProfileNote("supported", noted)).toBeUndefined()
     expect(secondProfileNote("unsupported", { ...noted, noted: "unsupported" })).toBeUndefined()
-    expect(secondProfileNote("unsupported", { ...noted, noted: "untestable" })).toBeUndefined()
+    expect(secondProfileNote("untestable", { ...noted, noted: "untestable" })).toBeUndefined()
     expect(
       secondProfileNote("unsupported", { ...noted, noted: undefined, open: "not proved in force" }),
     ).toBeUndefined()
