@@ -37,7 +37,7 @@ import { saveDaemonProbeRun } from "../terminfo.dev/src/capture-writer.ts"
 import { unauditedAdapterSourceDiagnostic } from "../probe-defs/src/helpers.ts"
 import { loadFeatures } from "../catalog/src/index.ts"
 import { collectBatch, errorMessage, finalizeHeadlessAttempt } from "./headless-batch.ts"
-import { HEADLESS_TERMINAL, declaredHostInputs } from "./headless-terminal.ts"
+import { declaredHostInputs, startAsShipped } from "./headless-terminal.ts"
 import { adapterSource } from "./termless-root.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -218,25 +218,23 @@ async function collectOne(name: string, directory: string): Promise<string> {
       result: "started",
       startedAt: collectionStartedAt,
       ids,
-      hostInputs: declaredHostInputs(),
+      hostInputs: declaredHostInputs("not started"),
     })
     checkpoint()
     const loaded = loadedBackend(await resolveBackend(), entry.package)
     backend = loaded
-    loaded.init(HEADLESS_TERMINAL)
+    const asShipped = startAsShipped(loaded)
     loaded.getCell(0, 0)
     // An engine that reports its own clipboard_control (Termless kitty) declares the read permission it runs under.
     const clipboardControl =
       typeof loaded.getClipboardState === "function" ? loaded.getClipboardState().control : undefined
-    if (clipboardControl !== undefined) {
-      recordCollectorAttempt(draft, {
-        result: "started",
-        startedAt: collectionStartedAt,
-        ids,
-        hostInputs: declaredHostInputs(clipboardControl),
-      })
-      checkpoint()
-    }
+    recordCollectorAttempt(draft, {
+      result: "started",
+      startedAt: collectionStartedAt,
+      ids,
+      hostInputs: declaredHostInputs(asShipped, clipboardControl),
+    })
+    checkpoint()
     const runtimeIdentity = await headlessRuntimeIdentity(name, entry.package, entry.type)
     runtimeIdentity.adapterSources = readAdapterSources(name, loaded)
     verifyAdapterSources(name, {

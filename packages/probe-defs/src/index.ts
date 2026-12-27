@@ -249,6 +249,7 @@ import { editingProbes } from "./editing.ts"
 import { modesProbes } from "./modes.ts"
 import { deviceProbes } from "./device.ts"
 import { extensionsProbes, withD2LibraryObservation } from "./extensions.ts"
+import { withLibraryAppRows } from "./library-app-rows.ts"
 import { termFootprintFor } from "./term-footprints.ts"
 export {
   basisScopeAdmits,
@@ -288,6 +289,7 @@ export const PROBE_FAMILIES = [
 export const ALL_PROBES = PROBE_FAMILIES.flatMap(({ probes }) => probes)
   .map(withTermFootprint)
   .map(withD2LibraryObservation)
+  .map(withLibraryAppRows)
 
 /** Carry each probe's declared mutation footprint onto the definition (#34148).
  * The declaration itself lives in `term-footprints.ts` so the 27 cells stay one reviewable table;

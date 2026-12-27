@@ -53,7 +53,7 @@ import { validateHostRecipeCauses } from "@terminfo/run-parser"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import { headlessRuntimeIdentity, readAdapterSources, type HeadlessProbeRuntime } from "./headless-identity.ts"
 import { isDeepStrictEqual } from "node:util"
-import { HEADLESS_TERMINAL } from "./headless-terminal.ts"
+import { startAsShipped } from "./headless-terminal.ts"
 import {
   DECLARED_UNTESTABLE_TEST,
   HEADLESS_OBSERVABLE_REVIEW,
@@ -950,7 +950,7 @@ async function collectPass(
     let callLogFinished = false
     try {
       backend = await createBackend()
-      backend.init(HEADLESS_TERMINAL)
+      startAsShipped(backend)
       const initializedRuntime = runtime
         ? {
             ...runtime,
@@ -1212,7 +1212,7 @@ export async function collectBatch(
   const controlBackend = await createBackend()
   let control: boolean
   try {
-    controlBackend.init(HEADLESS_TERMINAL)
+    startAsShipped(controlBackend)
     control = cprCapture(controlBackend, CPR_SPOTS[0], captures)
   } finally {
     controlBackend.destroy()

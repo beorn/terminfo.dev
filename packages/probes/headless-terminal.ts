@@ -1,4 +1,4 @@
-import type { TerminalOptions } from "@termless/core"
+import type { TerminalBackend, TerminalOptions } from "@termless/core"
 import { HOST_INPUT_NAMES, type HostInputName } from "@terminfo/probe-defs"
 
 /**
@@ -12,18 +12,37 @@ export const HEADLESS_TERMINAL = {
 } as const satisfies TerminalOptions
 
 /**
+ * Start a library as it ships (#48916): our adapter then adds nothing to it. An adapter that can't leave its additions
+ * out refuses, and starts as before; the run records which of the two it was, and library-app-rows.ts names the rows
+ * where that adapter would answer in the library's place.
+ */
+export function startAsShipped(backend: Pick<TerminalBackend, "init">): "yes" | "refused by the adapter" {
+  try {
+    backend.init({ ...HEADLESS_TERMINAL, asShipped: true } as TerminalOptions)
+    return "yes"
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes("asShipped is not supported")) throw error
+    backend.init(HEADLESS_TERMINAL)
+    return "refused by the adapter"
+  }
+}
+
+/**
  * The host inputs collector.collectionAttempt declares supplied, read from the same object every engine is initialized
  * with, so the record and the engine's input cannot disagree. A clipboard read permission is supplied only when the
  * loaded engine itself reports an option that grants it (Kitty clipboard_control or Alacritty osc52); the collector passes that
  * engine-reported control, never a value of its own.
  */
-export function declaredHostInputs(clipboardControl?: readonly string[]): Record<HostInputName, string> {
+export function declaredHostInputs(
+  asShipped: "not started" | ReturnType<typeof startAsShipped>,
+  clipboardControl?: readonly string[],
+): Record<HostInputName | "as-shipped", string> {
   const readPermission = clipboardControl?.includes("osc52=CopyPaste")
     ? "osc52=CopyPaste"
     : clipboardControl?.includes("read-clipboard")
       ? `clipboard_control ${clipboardControl.join(" ")}`
       : "not-supplied"
-  return Object.fromEntries(
+  const inputs = Object.fromEntries(
     HOST_INPUT_NAMES.map((name) => [
       name,
       name === "pixel-geometry"
@@ -33,4 +52,5 @@ export function declaredHostInputs(clipboardControl?: readonly string[]): Record
           : "not-supplied",
     ]),
   ) as Record<HostInputName, string>
+  return { ...inputs, "as-shipped": asShipped }
 }
