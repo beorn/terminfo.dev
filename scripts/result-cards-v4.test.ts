@@ -4734,13 +4734,13 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       featureName: "OSC 52 clipboard",
       subjectKind: "term",
       reason:
-        "Graded from OSC 52 write and OSC 52 read in this context: copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read.",
+        "Graded from OSC 52 write and OSC 52 read in this context: copy works (OSC 52 write); reading gets no answer, see OSC 52 read.",
       derivedParts: {
         parts: [
           { feature: "extensions.osc52-write", name: "OSC 52 write", status: "supported" },
           { feature: "extensions.osc52-read", name: "OSC 52 read", status: "unsupported" },
         ],
-        words: "copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read",
+        words: "copy works (OSC 52 write); reading gets no answer, see OSC 52 read",
       },
     })
     expect(unsupported.measured).toBe(false)
@@ -4750,7 +4750,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "fail" },
     ])
     // Rule 8: the sentence under the steps never says "graded" or "in this context", and names no half twice.
-    expect(unsupported.closing).toBe("Copy works; reading does not answer at default settings.")
+    expect(unsupported.closing).toBe("Copy works; reading gets no answer.")
 
     // A library that leaves a half to its app: the same card, never the grade's own "Graded from … in this context".
     for (const [write, words, closing] of [

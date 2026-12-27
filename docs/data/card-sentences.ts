@@ -334,9 +334,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc52-clipboard": {
     asked: "the text that was written",
-    expected: "The clipboard holds the test text",
+    expected: "The test text comes back",
     yes: "The terminal answered with the text.",
-    no: "The clipboard doesn’t hold the test text",
+    no: "The test text doesn’t come back",
   },
   "input.kitty-click-events": {
     expected: "The click is reported",

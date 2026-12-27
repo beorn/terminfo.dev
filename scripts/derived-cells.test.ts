@@ -591,9 +591,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
         "terminal.osc52 = CopyPaste",
       ).words
     expect(read(NO_READ_AT_ALL)).toBe("copy works (OSC 52 write); this terminal has no clipboard read, see OSC 52 read")
-    expect(read(SILENCE)).toBe(
-      "copy works (OSC 52 write); reading does not answer at default settings, see OSC 52 read",
-    )
+    expect(read(SILENCE)).toBe("copy works (OSC 52 write); reading gets no answer, see OSC 52 read")
   })
 
   it("a refused write is Unsupported; an unmeasured half leaves it To do whatever its own probe read", () => {
@@ -647,7 +645,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(refusedRead.featureResult!.status).toBe("unsupported")
     expect(refusedRead.derived).toMatchObject({
       cites: R,
-      words: "reading does not answer at default settings (OSC 52 read)",
+      words: "reading gets no answer (OSC 52 read)",
     })
   })
 

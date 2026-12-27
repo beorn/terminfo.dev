@@ -143,7 +143,7 @@ export function gradeOsc52Clipboard(
         ? "this terminal has no clipboard read"
         : cited === "deny"
           ? "reading is off by default"
-          : "reading does not answer at default settings"
+          : "reading gets no answer"
     const setting = cited === "deny" && turnsOn ? `. ${turnsOn} turns it on` : ""
     return {
       status: "unsupported",
