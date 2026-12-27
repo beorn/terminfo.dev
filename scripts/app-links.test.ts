@@ -88,10 +88,11 @@ describe("the page draws the first line and the linked prose (#45920 item 4)", (
     expect(page).toContain("const libraryApp = appOfLibrary(p.id)")
   })
 
-  it("draws every page's prose through the one helper, in both places the body stands", () => {
+  it("draws every page's prose through the one helper, in the one place the body stands", () => {
     expect(page).toContain("linkAppWords(p.terminalBody ?? '', p.id)")
-    expect(page.match(/v-html="bodyHtml"/g)?.length).toBe(2)
-    expect(page.match(/v-html="analysisHtml"/g)?.length).toBe(1)
+    expect(page.match(/v-html="bodyHtml"/g)?.length).toBe(1)
+    // The Analysis fold left the page on 2026-12-25 (#45920 B7).
+    expect(page).not.toContain("p.analysis")
     expect(page).not.toContain(`v-html="p.terminalBody"`)
   })
 })

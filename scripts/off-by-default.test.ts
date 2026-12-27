@@ -10,39 +10,13 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { OFF_BY_DEFAULT, offByDefaultFor, offByDefaultOf, profileNoteOf } from "../docs/data/off-by-default.ts"
+import { loadClientProbes } from "../docs/data/probes.data.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
-const probes = (
-  JSON.parse(read("content/probes.json")) as {
-    data: {
-      features: readonly { id: string }[]
-      backends: readonly { name: string }[]
-      meta: Readonly<Record<string, { label?: string }>>
-      selectedByBackend: Readonly<
-        Record<
-          string,
-          {
-            selected: {
-              sources?: Readonly<
-                Record<
-                  string,
-                  {
-                    nonDefaultSetting?: { features?: readonly string[] }
-                    subject?: { version?: string; os?: string }
-                  }
-                >
-              >
-              featureResults?: Readonly<
-                Record<string, { supplement?: unknown; origin?: { runId: string; resultId?: string } }>
-              >
-            }
-          }
-        >
-      >
-    }
-  }
-).data
+/** What the browser gets, built from the stored runs in Git: content/probes.json exists only after a build. */
+let site: ReturnType<typeof loadClientProbes> | undefined
+const loadSite = () => (site ??= loadClientProbes())
 const labels = JSON.parse(read("content/terminals.json")) as Readonly<Record<string, { label?: string }>>
 const platforms = new Set(Object.keys(JSON.parse(read("content/platforms.json")) as Record<string, unknown>))
 
@@ -255,7 +229,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     }
   })
 
-  it("names a page, a program and a feature the site still has", () => {
+  it("names a page, a program and a feature the site still has", { timeout: 120_000 }, async () => {
+    const probes = await loadSite()
     const backends = new Set(probes.backends.map((one) => one.name))
     const features = new Set(probes.features.map((one) => one.id))
     for (const entry of OFF_BY_DEFAULT) {
@@ -269,7 +244,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     }
   })
 
-  it("lists no row whose own result already shows the setting on", () => {
+  it("lists no row whose own result already shows the setting on", { timeout: 120_000 }, async () => {
+    const probes = await loadSite()
     for (const entry of OFF_BY_DEFAULT) {
       for (const [page, backend] of Object.entries(probes.selectedByBackend)) {
         if (page !== entry.page && !page.startsWith(entry.page + "@")) continue
