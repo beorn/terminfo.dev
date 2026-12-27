@@ -11384,7 +11384,7 @@ export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were
 // measured on the audited real addon. Delivery effects and OSC52 read are not negatives.
-const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, { readonly feed: string; readonly code: UnhandledSequence }>> = {
+const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, Parameters<typeof unhandledSequenceVerdict>[1]>> = {
   "cursor.position-report": { feed: "\u001b[6n", code: { kind: "csi", code: "6n" } },
   "device.decrpm": { feed: "\u001b[?7$p", code: { kind: "csi", code: "?$7p" } },
   "device.dsr-996-color-scheme": { feed: "\u001b[?996n", code: { kind: "csi", code: "?996n" } },
@@ -11443,7 +11443,15 @@ const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, { readonly feed: string; 
   "extensions.kitty-keyboard.report-alternate": { feed: "\u001b[>5u", code: { kind: "csi", code: ">5u" } },
   "extensions.kitty-keyboard.report-all-keys": { feed: "\u001b[>9u", code: { kind: "csi", code: ">9u" } },
   "extensions.kitty-keyboard.report-text": { feed: "\u001b[>25u", code: { kind: "csi", code: ">25u" } },
-  "input.csi-u": { feed: "\u001b[>1u", code: { kind: "csi", code: ">1u" } },
+  // #45888: the probe asks Kitty's flags push and then xterm's own pair, and the library reports all three.
+  "input.csi-u": {
+    feed: "\u001b[>1u\u001b[>4;1f\u001b[>4;2m",
+    codes: [
+      { kind: "csi", code: ">1u" },
+      { kind: "csi", code: ">4;1f" },
+      { kind: "csi", code: ">4;2m" },
+    ],
+  },
   "input.pixel-mouse": { feed: "\u001b[?1016h", code: { kind: "csi", code: "?1016h" } },
   "input.urxvt-mouse": { feed: "\u001b[?1015h", code: { kind: "csi", code: "?1015h" } },
   "input.kitty-click-events": { feed: "\u001b]133;A;click_events=1\u0007", code: { kind: "osc", code: "133" } },
@@ -12526,7 +12534,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         unhandledSequenceVerdict(
           ctx,
           target,
-          target.code.kind === "osc" || r1Report
+          (target.code ?? target.codes[0])?.kind === "osc" || r1Report
             ? {
                 feed: "\x1b]2;" + UNHANDLED_OSC_CONTROL_TITLE + "\x07",
                 applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,

@@ -257,6 +257,14 @@ pressed." and the host gap `no-owned-input-route`. A library records the same re
 without a host gap, because it has no keyboard. A flag the terminal does not store stays
 Unsupported without a key.
 
+`input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
+sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
+(XTFMTKEYS formatOtherKeys 1) with `CSI > 4 ; 2 m` (modifyOtherKeys 2) and presses Ctrl+I
+again. A key that does not arrive ends the row with no result, and xterm's commands are not
+sent under Kitty's flags. The result names the command that brought the answer, Kitty's or
+xterm's, and a terminal that still sends only `CSI 27 ; 5 ; 105 ~` stays
+Unsupported. The other Kitty keyboard rows keep Kitty's command only.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

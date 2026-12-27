@@ -402,6 +402,21 @@
   "quote": "When set to on, the program inside the pane can request one of two modes: mode 1 which changes the sequence for only keys which lack an existing well-known representation; or mode 2 which changes the sequence for all keys."
  },
  {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "input.csi-u",
+  "setting": "set -s extended-keys on, and set -s extended-keys-format csi-u",
+  "url": "https://man.openbsd.org/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "When set to on, the program inside the pane can request one of two modes: mode 1 which changes the sequence for only keys which lack an existing well-known representation; or mode 2 which changes the sequence for all keys. […] Selects one of the two possible formats for reporting modified keys to applications. This is the equivalent of the formatOtherKeys xterm(1) resource. For example, C-S-a will be reported as ‘^[[27;6;65~’ when set to xterm, and as ‘^[[65;6u’ when set to csi-u."
+ },
+ {
   "page": "app-alacritty",
   "program": "Alacritty",
   "feature": "extensions.osc52-read",

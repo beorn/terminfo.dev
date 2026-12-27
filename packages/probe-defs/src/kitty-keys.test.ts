@@ -180,17 +180,32 @@ test.each(ROWS)(
   },
 )
 
-test("the protocol, its disambiguate setting and input.csi-u press the same keys and agree", async () => {
+test("the protocol and its disambiguate setting press the same keys and agree", async () => {
   for (const acts of [ALL, 0]) {
     const outcomes: unknown[] = []
-    for (const id of ["extensions.kitty-keyboard", "extensions.kitty-keyboard.disambiguate", "input.csi-u"]) {
+    for (const id of ["extensions.kitty-keyboard", "extensions.kitty-keyboard.disambiguate"]) {
       const { result, pressed, writes } = await run(id, { acts })
       expect(pressed, id).toEqual(["a", "ctrl+i"])
       expect(writes.slice(-2), id).toEqual(["\x1b[>1u", "\x1b[<u"])
       outcomes.push(result.observation?.outcome)
     }
-    expect(outcomes).toEqual(Array(3).fill(acts === ALL ? "supported" : "unsupported"))
+    expect(outcomes).toEqual(Array(2).fill(acts === ALL ? "supported" : "unsupported"))
   }
+})
+
+// #45888 (@cto 48e073eb): input.csi-u presses the same key and, when Kitty's flags push brings only the old form,
+// asks xterm's own pair too.
+test("input.csi-u presses the same key and falls back to xterm's two commands", async () => {
+  const kitty = await run("input.csi-u", { acts: ALL })
+  expect(kitty.pressed).toEqual(["a", "ctrl+i"])
+  expect(kitty.writes.slice(-2)).toEqual(["\x1b[>1u", "\x1b[<u"])
+  expect(kitty.result.observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
+  expect(JSON.parse(kitty.result.response!).command).toBe("Kitty's")
+
+  const old = await run("input.csi-u", { acts: 0 })
+  expect(old.pressed).toEqual(["a", "ctrl+i", "ctrl+i"])
+  expect(old.writes.slice(-6)).toEqual(["\x1b[>1u", "\x1b[>4;1f", "\x1b[>4;2m", "\x1b[>4;0m", "\x1b[>4;0f", "\x1b[<u"])
+  expect(old.result.observation).toMatchObject({ outcome: "unsupported", assertionType: "input_bytes" })
 })
 
 test.each([
