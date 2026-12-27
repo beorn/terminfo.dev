@@ -4768,7 +4768,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   }
 
   // Non-measured: Untestable (Rule 7: every Untestable card MUST give a specific reason)
-  if (status === "untestable") {
+  // A row graded from its two halves names them below; its own stored words are the grade's, not a reader's.
+  if (status === "untestable" && !derivedParts?.parts.length) {
     const cleanReview = reason
       ?.replace(/^untestable by review \d{4}-\d{2}-\d{2}:\s*/i, "")
       .replace(/^Untestable(?:\s*\([^)]+\))?:\s*/i, "")

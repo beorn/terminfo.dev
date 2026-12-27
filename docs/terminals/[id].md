@@ -317,7 +317,7 @@ function featureTooltip(f) {
 const libraryApp = appOfLibrary(p.id)
 const libraryRun = libraryRunNote(p.backendId)
 // The About text of these pages describes the app around the library (page review of Dec 27); libghostty has its own.
-const aboutApp = p.id === 'ghostty-native' ? undefined : libraryApp?.word
+const aboutApp = p.id === 'headless-ghostty-native' ? undefined : libraryApp?.word
 const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
 
 const isHistorical = p.historical === 'true'

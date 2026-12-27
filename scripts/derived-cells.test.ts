@@ -658,7 +658,9 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       [C]: { status: "supported" },
     })
     expect(ctx.cells[C]!.featureResult!.status).toBe("untestable")
-    expect(ctx.cells[C]!.derived).toMatchObject({ words: "OSC 52 read is untestable here" })
+    expect(ctx.cells[C]!.derived).toMatchObject({
+      words: "copy works (OSC 52 write); reading is untestable here, see OSC 52 read",
+    })
   })
 
   // #44175 row 8 (@cpo/term 825a7fff a, d): xterm's allow launch turns writing on too (SetSelection leaves the
