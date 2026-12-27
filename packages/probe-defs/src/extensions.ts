@@ -1,4 +1,14 @@
 import { sourceNow, sourceRandomUUID } from "./source-clock.ts"
+import {
+  OSC5522_READ_REPLY_PATTERN,
+  OSC5522_WRITE_REPLY_PATTERN,
+  decodeOsc5522ReadReply,
+  decodeOsc5522WriteReply,
+  osc5522ReadRequest,
+  osc5522WriteFrames,
+  type Osc5522ReadReply,
+  type Osc5522WriteReply,
+} from "./osc5522.ts"
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { createHash } from "node:crypto"
@@ -470,7 +480,7 @@ function queryOnly(definition: ProbeDefinition): ProbeDefinition {
   return { ...definition, termWrites: "query" }
 }
 
-/** Q16: this ID detects OSC5522 protocol recognition; it does not test clipboard effects. */
+/** Q16: the recognition reading, used where the live clipboard effect does not run. */
 function osc5522DetectionResult(raw: string, replyMatched: boolean, afterSentinel = false): ProbeCallbackResult {
   const window = readSentinelReply(raw, decrpmReplyPattern(5522))
   const ps = replyMatched ? decrpmPs(window.match?.[1]) : null
@@ -481,10 +491,10 @@ function osc5522DetectionResult(raw: string, replyMatched: boolean, afterSentine
     return { pass: false, note, tests: [{ id: "criterion", status: "probe-invalid", reason: note }] }
   }
   // #38800 (ruling 56269cef, @cto 0bd4d1a5): a reply alone is not the effect. Set, reset or permanently set is
-  // recognition; the clipboard effect needs an OSC 5522 write read back through OSC 52.
+  // recognition; the clipboard effect needs an OSC 5522 write read back through OSC 52 and OSC 5522.
   if (ps === 1 || ps === 2 || ps === 3) {
     return {
-      ...noEffectRoute(ps, 5522, "the clipboard effect needs an OSC 5522 write read back through OSC 52"),
+      ...noEffectRoute(ps, 5522, "the clipboard effect needs an OSC 5522 write read back through OSC 52 and OSC 5522"),
       response: decrpmReading(ps),
     }
   }
@@ -569,11 +579,217 @@ function osc5522AfterSiblings(
         ? ""
         : `; ${String(other.length)} of ${String(controls.length)} controls neither answered nor were measured silent (timeout or unreadable bytes: ${other.join(", ")}) and say nothing`
     return notTestedResult(
-      `This probe sends only the mode query CSI ? 5522 $ p; it writes nothing through OSC 5522 and reads nothing back, and no probe in this suite reads the clipboard for this mode. The mode reporter answered ${answered.length === 0 ? "nothing" : answered.join(", ")}; CSI ? 5522 $ p and ${String(silent.length)} of ${String(controls.length)} controls were a measured silence with the fence answered${unreadable}; that silence decides nothing. The observer that would decide it writes a payload through OSC 5522 and reads it back through the OSC 52 read path, which a terminal may gate behind clipboard-read permission.`,
+      `CSI ? 5522 $ p and ${String(silent.length)} of ${String(controls.length)} controls were a measured silence with the fence answered${unreadable}; that silence decides nothing, so the mode's recognition is unknown and the OSC 5522 write with its OSC 52 and OSC 5522 read-back wait on a recognizing reply. The mode reporter answered ${answered.length === 0 ? "nothing" : answered.join(", ")}.`,
       evidence,
     )
   }
   return { ...osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined), response }
+}
+
+/** How long one OSC 5522 reply read waits on the PTY before the row is left open (ms). */
+const OSC5522_REPLY_TIMEOUT_MS = 2000
+
+function osc5522ProbeTodo(reason: string): ProbeCallbackResult {
+  return { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
+}
+
+function osc5522ProbeInvalid(reason: string): ProbeCallbackResult {
+  return { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-invalid", reason }] }
+}
+
+function osc5522Unsupported(note: string, observed: string): ProbeCallbackResult {
+  return {
+    pass: false,
+    note,
+    observation: { outcome: "unsupported", assertionType: "clipboard", note },
+    assertions: [
+      {
+        assertionType: "clipboard" as const,
+        kind: "negative" as const,
+        expected: "OSC 5522 write is read back equal through OSC 52 and OSC 5522",
+        observed,
+      },
+    ],
+  }
+}
+
+function osc5522WriteFailure(reply: Osc5522WriteReply): ProbeCallbackResult {
+  if (reply.kind === "invalid") return osc5522ProbeInvalid(`OSC 5522 write reply is not a valid reply: ${reply.reason}`)
+  if (reply.kind === "incomplete")
+    return osc5522ProbeTodo("no OSC 5522 write status reply came back inside the read window")
+  const code = reply.error ?? "EIO"
+  const note = `the terminal answered the OSC 5522 write with status=${code}`
+  if (code === "EINVAL") return osc5522ProbeInvalid(`${note}; the probe's own write frames are invalid`)
+  if (code === "EBUSY" || code === "EIO") return osc5522ProbeTodo(`${note}; the terminal reported a temporary failure`)
+  return osc5522Unsupported(note, `status=${code}`)
+}
+
+function clipboardMismatchNote(replyName: string, text: string): string {
+  const sha256 = createHash("sha256").update(text).digest("hex")
+  return `${replyName} returned a value other than the nonce written through OSC 5522 (length=${Buffer.byteLength(text)}, sha256=${sha256})`
+}
+
+/**
+ * #48560 slice (c): write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522. The
+ * control writes a second, different nonce and reads it back through both. Only a read-granting (allow) run
+ * reaches the effect; a default or deny-read run says so rather than guessing what a read would have answered.
+ */
+async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): Promise<ProbeCallbackResult> {
+  if (!ctx.withClipboardFixture) {
+    return noEffectRoute(ps, 5522, "the clipboard effect needs an OSC 5522 write read back through OSC 52 and OSC 5522")
+  }
+  const readInjected = ctx.readInjected
+  if (!readInjected) {
+    return osc5522ProbeTodo(
+      "OSC 5522 clipboard effect needs the PTY read that waits for the terminal's answer; this source has none",
+    )
+  }
+  return ctx.withClipboardFixture(async (fixture) => {
+    if (fixture.readProfile?.profile !== "allow") {
+      const applied =
+        fixture.readProfile !== undefined
+          ? `this run applied the ${fixture.readProfile.profile} profile (${fixture.readProfile.setting})`
+          : fixture.launchProfile === "allow"
+            ? "this run's allow profile sets no clipboard read setting for this terminal"
+            : "this run applied no clipboard read setting (default profile)"
+      return osc5522ProbeTodo(
+        `OSC 5522 clipboard effect needs a clipboard read grant; ${applied}, so a read can wait on a person or stay refused`,
+      )
+    }
+    if (fixture.realKeyEvent) {
+      const refused = await realKeyEventBeforeWrite(ctx, fixture.realKeyEvent, "OSC 5522")
+      if (refused) return refused
+    }
+    const deadlineMs = Math.min(Math.max(fixture.writeDeadlineMs ?? 1000, 0), 2000)
+    const pollMs = Math.max(fixture.writePollMs ?? 25, 1)
+    const pause = (ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms)
+      })
+
+    const writeThrough5522 = async (text: string): Promise<Osc5522WriteReply> => {
+      const outcome = await readInjected(OSC5522_WRITE_REPLY_PATTERN, OSC5522_REPLY_TIMEOUT_MS, async () => {
+        ctx.write(osc5522WriteFrames(text))
+      })
+      return decodeOsc5522WriteReply(outcome.raw)
+    }
+
+    const readThrough5522 = async (): Promise<Osc5522ReadReply> => {
+      const outcome = await readInjected(OSC5522_READ_REPLY_PATTERN, OSC5522_REPLY_TIMEOUT_MS, async () => {
+        ctx.write(osc5522ReadRequest())
+      })
+      return decodeOsc5522ReadReply(outcome.raw)
+    }
+
+    const readThroughOsc52 = async (
+      nonce: string,
+      earlier: string | undefined,
+    ): Promise<ProbeCallbackResult | undefined> => {
+      const settled = await settledClipboardReply(() => ctx.queryWithSentinelOutcome("\x1b]52;c;?\x07", osc52Reply), {
+        ownEarlierNonce: earlier,
+        deadlineMs,
+        pollMs,
+        now: () => sourceNow(ctx),
+      })
+      const decoded = decodedOsc52Reply(settled.outcome)
+      if (decoded === nonce) return undefined
+      if (decoded !== undefined) return osc5522ProbeTodo(clipboardMismatchNote("OSC 52 read", decoded))
+      if (osc52Frame(settled.outcome) !== undefined) {
+        return osc5522ProbeTodo("the OSC 52 reply is not canonical base64")
+      }
+      if (settled.outcome.reason === "sentinel" && onlySentinelAnswered(settled.outcome.raw)) {
+        return osc5522Unsupported(
+          "OSC 52 returned no clipboard text after the OSC 5522 write",
+          "control=answered; osc52=none",
+        )
+      }
+      return osc5522ProbeTodo("the OSC 52 read got no complete reply after the OSC 5522 write")
+    }
+
+    const readThroughOsc5522 = async (
+      nonce: string,
+      earlier: string | undefined,
+    ): Promise<ProbeCallbackResult | undefined> => {
+      const startedAt = sourceNow(ctx)
+      let reply = await readThrough5522()
+      let requeries = 0
+      while (
+        earlier !== undefined &&
+        reply.kind === "ok" &&
+        reply.text === earlier &&
+        sourceNow(ctx) - startedAt < deadlineMs
+      ) {
+        await pause(pollMs)
+        reply = await readThrough5522()
+        requeries += 1
+      }
+      if (reply.kind === "ok") {
+        if (reply.text === nonce) return undefined
+        if (reply.text === undefined) return osc5522ProbeTodo("the OSC 5522 read reply carried no text/plain data")
+        return osc5522ProbeTodo(clipboardMismatchNote("OSC 5522 read", reply.text))
+      }
+      if (reply.kind === "error") {
+        if (reply.error === "EBUSY")
+          return osc5522ProbeTodo("the terminal answered the OSC 5522 read with status=EBUSY (busy)")
+        return osc5522Unsupported(
+          `the terminal answered the OSC 5522 read with status=${String(reply.error)}`,
+          `osc5522=status=${String(reply.error)}`,
+        )
+      }
+      if (reply.kind === "invalid") {
+        return osc5522ProbeInvalid(`the OSC 5522 read reply is not valid: ${String(reply.reason)}`)
+      }
+      return osc5522ProbeTodo(
+        requeries > 0
+          ? `the OSC 5522 read reply still carried the earlier nonce after ${requeries} re-queries and did not reach status=DONE`
+          : "the OSC 5522 read reply did not reach status=DONE",
+      )
+    }
+
+    const firstNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+    const firstWrite = await writeThrough5522(firstNonce)
+    if (firstWrite.kind !== "done") return osc5522WriteFailure(firstWrite)
+    const firstOsc52 = await readThroughOsc52(firstNonce, undefined)
+    if (firstOsc52) return firstOsc52
+    const firstOsc5522 = await readThroughOsc5522(firstNonce, undefined)
+    if (firstOsc5522) return firstOsc5522
+
+    const controlNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+    if (controlNonce === firstNonce) {
+      return osc5522ProbeInvalid(
+        "the control text is not different from the first text; the source returned the same identifier twice",
+      )
+    }
+    const controlWrite = await writeThrough5522(controlNonce)
+    if (controlWrite.kind !== "done") return osc5522WriteFailure(controlWrite)
+    const controlOsc52 = await readThroughOsc52(controlNonce, firstNonce)
+    if (controlOsc52) return controlOsc52
+    const controlOsc5522 = await readThroughOsc5522(controlNonce, firstNonce)
+    if (controlOsc5522) return controlOsc5522
+
+    return {
+      pass: true,
+      observation: {
+        outcome: "supported",
+        assertionType: "clipboard",
+        note: "OSC 5522 write is read back equal through OSC 52 and OSC 5522; a second, different nonce is too",
+      },
+      assertions: [
+        {
+          assertionType: "clipboard" as const,
+          kind: "positive" as const,
+          expected: "OSC 5522 write is read back equal through OSC 52 and OSC 5522",
+          observed: firstNonce,
+        },
+        {
+          assertionType: "clipboard" as const,
+          kind: "positive" as const,
+          expected: "a second, different OSC 5522 write is read back equal through OSC 52 and OSC 5522",
+          observed: controlNonce,
+        },
+      ],
+    }
+  })
 }
 
 /**
@@ -6166,6 +6382,7 @@ const REAL_KEY_SILENCE_MS = 200
 async function realKeyEventBeforeWrite(
   ctx: TermProbeSource,
   press: () => Promise<void>,
+  label: "OSC 52" | "OSC 5522" = "OSC 52",
 ): Promise<ProbeCallbackResult | undefined> {
   const invalid = (note: string): ProbeCallbackResult => ({
     pass: false,
@@ -6174,7 +6391,7 @@ async function realKeyEventBeforeWrite(
   })
   if (!ctx.readInjected) {
     return invalid(
-      "Real key event before the OSC 52 write needs the PTY read that proves it sent the application no bytes; this source has none",
+      `Real key event before the ${label} write needs the PTY read that proves it sent the application no bytes; this source has none`,
     )
   }
   let outcome: TerminalQueryOutcome
@@ -6185,7 +6402,7 @@ async function realKeyEventBeforeWrite(
   }
   if (outcome.match || outcome.raw.length > 0) {
     return invalid(
-      `Real key event before the OSC 52 write put ${Buffer.byteLength(outcome.raw)} bytes into the application (base64 ${outcome.rawBase64}); sample refused`,
+      `Real key event before the ${label} write put ${Buffer.byteLength(outcome.raw)} bytes into the application (base64 ${outcome.rawBase64}); sample refused`,
     )
   }
   return undefined
@@ -6743,7 +6960,8 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   // #31741's argument, one line further: when the gate refused for a named reason, the row says that reason rather
   // than "no fixture" — the run's own artifact records the fixture as present. #44175 11 is such a case: a mux over a
   // terminal that does not bind Kitty's paste key.
-  if (!ctx.withClipboardFixture) return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
+  if (!ctx.withClipboardFixture)
+    return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })
@@ -10527,57 +10745,64 @@ const extensionDefinitions: ProbeDefinition[] = [
 
   // OSC 5522 — advanced clipboard (Kitty protocol, MIME-aware paste events)
   {
-    ...queryOnly(
-      probe(
-        "extensions.osc5522-clipboard",
-        (ctx) => {
-          const pattern = decrpmReplyPattern(5522)
-          if (ctx.queryWithSentinelOutcome) {
-            const reply = ctx.queryWithSentinelOutcome("\x1b[?5522$p", pattern)
-            if (sentinelSilenceResult(reply, "OSC5522 detection reply") !== null) {
-              const controls = []
-              let allSilent = true
-              for (const mode of OSC5522_DECRPM_SIBLINGS) {
-                const control = ctx.queryWithSentinelOutcome(`\x1b[?${mode}$p`, decrpmReplyPattern(mode))
-                const outcome = osc5522ControlOutcome(control)
-                controls.push({ mode, raw: control.raw, outcome })
-                if (outcome !== "fenced-silence") {
-                  allSilent = false
-                  break
-                }
-              }
-              return osc5522AfterSiblings("library", reply, controls, allSilent)
-            }
-            return {
-              ...osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined),
-              response: reply.raw,
-            }
-          }
-          const raw = ctx.feedCapture("\x1b[?5522$p")
-          return { ...osc5522DetectionResult(raw, true), response: raw }
-        },
-        async (ctx) => {
-          const reply = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
-          // #32569 (@cto third-table ruling 2026-11-06): the same silent-sibling control as the library arm.
+    ...probe(
+      "extensions.osc5522-clipboard",
+      (ctx) => {
+        const pattern = decrpmReplyPattern(5522)
+        if (ctx.queryWithSentinelOutcome) {
+          const reply = ctx.queryWithSentinelOutcome("\x1b[?5522$p", pattern)
           if (sentinelSilenceResult(reply, "OSC5522 detection reply") !== null) {
             const controls = []
             let allSilent = true
             for (const mode of OSC5522_DECRPM_SIBLINGS) {
-              const control = await ctx.queryWithSentinelOutcome(`\x1b[?${mode}$p`, decrpmReplyPattern(mode))
+              const control = ctx.queryWithSentinelOutcome(`\x1b[?${mode}$p`, decrpmReplyPattern(mode))
               const outcome = osc5522ControlOutcome(control)
               controls.push({ mode, raw: control.raw, outcome })
-              // The terminal arm asks every control so the note can count what was actually asked;
-              // stopping at the first answer would report silence over a partial list.
               if (outcome !== "fenced-silence") {
                 allSilent = false
+                break
               }
             }
-            return osc5522AfterSiblings("terminal", reply, controls, allSilent)
+            return osc5522AfterSiblings("library", reply, controls, allSilent)
           }
-          return osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined)
-        },
-        "query_reply",
-      ),
+          return {
+            ...osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined),
+            response: reply.raw,
+          }
+        }
+        const raw = ctx.feedCapture("\x1b[?5522$p")
+        return { ...osc5522DetectionResult(raw, true), response: raw }
+      },
+      async (ctx) => {
+        const reply = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
+        // #32569 (@cto third-table ruling 2026-11-06): the same silent-sibling control as the library arm.
+        if (sentinelSilenceResult(reply, "OSC5522 detection reply") !== null) {
+          const controls = []
+          let allSilent = true
+          for (const mode of OSC5522_DECRPM_SIBLINGS) {
+            const control = await ctx.queryWithSentinelOutcome(`\x1b[?${mode}$p`, decrpmReplyPattern(mode))
+            const outcome = osc5522ControlOutcome(control)
+            controls.push({ mode, raw: control.raw, outcome })
+            // The terminal arm asks every control so the note can count what was actually asked;
+            // stopping at the first answer would report silence over a partial list.
+            if (outcome !== "fenced-silence") {
+              allSilent = false
+            }
+          }
+          return osc5522AfterSiblings("terminal", reply, controls, allSilent)
+        }
+        const matched = replyFrame(reply) !== null
+        const window = readSentinelReply(reply.raw, decrpmReplyPattern(5522))
+        const ps = matched ? decrpmPs(window.match?.[1]) : null
+        // #48560 slice (c): a recognized mode 5522 (Ps 1, 2 or 3, on time) is read for its clipboard effect.
+        // A late reply (`sentinel` set, or the frame after the DA1 answer) is graded by the recognition rule only.
+        const onTimeReply = reply.sentinel === undefined && window.kind !== "answered" && window.kind !== "unmatched"
+        if ((ps === 1 || ps === 2 || ps === 3) && onTimeReply) {
+          return liveOsc5522ClipboardEffect(ctx, ps)
+        }
+        return osc5522DetectionResult(reply.raw, matched, reply.sentinel !== undefined)
+      },
+      "query_reply",
     ),
     libAssertionType: "query_reply",
   },
@@ -10854,10 +11079,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       async (ctx) => {
         const id = sourceRandomUUID(ctx)
-        const reply = await ctx.queryWithSentinelOutcome(
-          `\x1b]99;i=${id}:p=?;\x1b\\`,
-          osc99Reply(id),
-        )
+        const reply = await ctx.queryWithSentinelOutcome(`\x1b]99;i=${id}:p=?;\x1b\\`, osc99Reply(id))
         if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
         // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
@@ -11209,7 +11431,12 @@ const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, { readonly feed: string; 
   "extensions.osc99-kitty-notify": { feed: "\u001b]99;i=dev4-census:p=?;\u001b\\", code: { kind: "osc", code: "99" } },
   // @cto routes ruling 947dcd40, slice A. Own probe payloads; the SGR 1 control passes where `?7l` cannot.
   "editing.decsace": { feed: "\u001b[2*x", code: { kind: "csi", code: "*2x" } },
-  "extensions.osc5522-clipboard": { feed: "\u001b[?5522$p", code: { kind: "csi", code: "?$5522p" } },
+  // #48560 (@cto da06f1c1): this library answers no mode question at all, so the test sends the OSC 5522
+  // command itself; the library reports that command as unhandled, and the mode question is never the decider.
+  "extensions.osc5522-clipboard": {
+    feed: "\u001b]5522;type=write;dGVybWluZm8=\u001b\\",
+    code: { kind: "osc", code: "5522" },
+  },
   "extensions.kitty-keyboard": { feed: "\u001b[>1u", code: { kind: "csi", code: ">1u" } },
   "extensions.kitty-keyboard.disambiguate": { feed: "\u001b[>1u", code: { kind: "csi", code: ">1u" } },
   "extensions.kitty-keyboard.report-events": { feed: "\u001b[>3u", code: { kind: "csi", code: ">3u" } },
@@ -11853,7 +12080,7 @@ const DEC_COLOUR_REPORTS: Readonly<Record<string, Parameters<typeof unhandledSeq
   // add nothing for the mode query, so the command's own code is the deciding entry. The payload is a
   // representative write; the report carries the code, not the payload.
   "extensions.osc5522-clipboard": {
-    feed: "\x1b]5522;type=write;dGVybWluZm8=\x07",
+    feed: "\x1b]5522;type=write;dGVybWluZm8=\x1b\\",
     code: { kind: "osc", code: "5522" },
   },
   "sgr.fg.256": {

@@ -1,0 +1,231 @@
+/**
+ * @failure OSC 5522 recognition is graded without ever writing a text through OSC 5522 or reading it back
+ *   through OSC 52 and OSC 5522 (#48560 slice c), or a foreign clipboard value is printed in the reason.
+ * @level l1
+ * @consumer extensions.osc5522-clipboard term callback, over a fake terminal that speaks OSC 5522 and OSC 52.
+ * @testonly none
+ */
+import { expect, test } from "vitest"
+import { ALL_PROBES } from "./index.ts"
+import { decodeOsc5522Base64, encodeOsc5522Base64, scanOsc5522 } from "./osc5522.ts"
+import type { TermProbeSource, TerminalQueryOutcome } from "./types.ts"
+
+const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5522-clipboard")
+if (!probe?.term) throw new Error("missing extensions.osc5522-clipboard term arm")
+
+const UUID_A = "11111111-1111-4111-8111-111111111111"
+const UUID_B = "22222222-2222-4222-8222-222222222222"
+
+interface FakeOptions {
+  readonly ps?: "0" | "1" | "2" | "4"
+  readonly readProfile?: { readonly profile: string; readonly setting: string }
+  readonly launchProfile?: "default" | "allow" | "deny-read"
+  readonly lateReply?: boolean
+  readonly writeError?: string
+  readonly readError?: string
+  readonly osc52Override?: string
+  readonly uuids?: readonly string[]
+  readonly withFixture?: boolean
+  readonly onOsc52?: (clipboard: string, count: number) => string
+  readonly onOsc5522Read?: (clipboard: string, count: number) => string
+}
+
+function outcome(raw: string, pattern: RegExp): TerminalQueryOutcome {
+  const match = pattern.exec(raw)
+  return { raw, rawBase64: atob(btoa(raw)) && btoa(raw), match, reason: match ? "reply" : "timeout" }
+}
+
+function harness(options: FakeOptions = {}) {
+  let clipboard = ""
+  const writes: string[] = []
+  let pending: string[] = []
+  let uuidIndex = 0
+  let clock = 0
+  let osc52Reads = 0
+  let osc5522Reads = 0
+  const uuids = options.uuids ?? [UUID_A, UUID_B]
+  let staged = ""
+
+  const respond = (sequence: string): string => {
+    const scan = scanOsc5522(sequence)
+    if (scan.frames.length === 0) return ""
+    let out = ""
+    for (const frame of scan.frames) {
+      const type = frame.metadata.get("type")
+      if (type === "write") {
+        staged = ""
+      } else if (type === "wdata" && frame.metadata.get("mime") !== undefined) {
+        const chunk = decodeOsc5522Base64(frame.payload ?? "")
+        staged += Buffer.from(chunk ?? new Uint8Array(0)).toString("utf8")
+      } else if (type === "wdata") {
+        if (options.writeError) {
+          out += `\x1b]5522;type=write:status=${options.writeError}\x1b\\`
+        } else {
+          clipboard = staged
+          out += "\x1b]5522;type=write:status=DONE\x1b\\"
+        }
+      } else if (type === "read") {
+        const reply = options.readError
+          ? `\x1b]5522;type=read:status=${options.readError}\x1b\\`
+          : `${"\x1b]5522;type=read:status=OK\x1b\\"}${`\x1b]5522;type=read:status=DATA:mime=${encodeOsc5522Base64("text/plain")};${encodeOsc5522Base64(clipboard)}\x1b\\`}\x1b]5522;type=read:status=DONE\x1b\\`
+        out += reply
+        osc5522Reads += 1
+      }
+    }
+    return out
+  }
+
+  const ctx = {
+    rows: 24,
+    cols: 80,
+    now: () => clock,
+    randomUUID: () => uuids[Math.min(uuidIndex++, uuids.length - 1)]!,
+    write(sequence: string) {
+      writes.push(sequence)
+      pending.push(respond(sequence))
+    },
+    queryCursorPosition: async () => ({ row: 1, col: 1 }),
+    queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+      if (sequence.startsWith("\x1b[?5522$p")) {
+        const raw = `\x1b[?5522;${options.ps ?? "2"}$y`
+        if (options.lateReply) {
+          const late = `\x1b[?1;2c${raw}`
+          return {
+            raw: late,
+            rawBase64: btoa(late),
+            match: pattern.exec(late),
+            reason: "reply",
+            sentinel: { atMs: 1, graceMs: 250 },
+          }
+        }
+        return outcome(raw, pattern)
+      }
+      if (sequence.startsWith("\x1b]52;c;?")) {
+        osc52Reads += 1
+        const text = options.osc52Override ?? (options.onOsc52 ? options.onOsc52(clipboard, osc52Reads) : clipboard)
+        return outcome(`\x1b]52;c;${encodeOsc5522Base64(text)}\x07`, pattern)
+      }
+      return outcome("", pattern)
+    },
+    readInjected: async (pattern: RegExp, _timeout: number, inject: () => Promise<void>) => {
+      pending = []
+      await inject()
+      const raw = pending.join("")
+      pending = []
+      return outcome(raw, pattern)
+    },
+    ...(options.withFixture === false
+      ? {}
+      : {
+          withClipboardFixture: async (work: (fixture: unknown) => Promise<unknown>) =>
+            work({
+              readText: async () => clipboard,
+              writeText: async (text: string) => {
+                clipboard = text
+              },
+              ...(options.readProfile ? { readProfile: options.readProfile } : {}),
+              ...(options.launchProfile ? { launchProfile: options.launchProfile } : {}),
+              writeDeadlineMs: 50,
+              writePollMs: 1,
+            }),
+        }),
+  } as unknown as TermProbeSource
+
+  return { ctx, writes, uuids: () => [UUID_A, UUID_B], reads: () => ({ osc52Reads, osc5522Reads }) }
+}
+
+const allow = {
+  readProfile: { profile: "allow", setting: "kitty -o clipboard_control=write-clipboard read-clipboard" },
+}
+
+test("a text written through OSC 5522 is read back equal through OSC 52 and OSC 5522, and so is a second text", async () => {
+  const { ctx, writes } = harness({ ...allow })
+  const result = await probe.term!(ctx)
+  expect(result.pass).toBe(true)
+  expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "clipboard" })
+  const observed = (result.assertions ?? []).map((assertion) => assertion.observed)
+  expect(observed).toEqual([`terminfo-osc52-${UUID_A}`, `terminfo-osc52-${UUID_B}`])
+  for (const nonce of observed) expect(writes.some((write) => write.includes(btoa(nonce)))).toBe(true)
+})
+
+test("without a clipboard fixture the probe still reports recognition only", async () => {
+  const { ctx } = harness({ withFixture: false })
+  const result = await probe.term!(ctx)
+  expect(result.note).toMatch(/^Recognized; effect not tested: /u)
+  expect(result.observation).toBeUndefined()
+})
+
+test("a default-profile run says a read grant is missing", async () => {
+  const { ctx } = harness()
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("default profile")
+})
+
+test("a deny-read run says its own profile refused the read", async () => {
+  const { ctx } = harness({
+    readProfile: { profile: "deny-read", setting: "kitty -o clipboard_control=write-clipboard" },
+  })
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("deny-read")
+})
+
+test("an invalid write is probe-invalid and a refused write is unsupported", async () => {
+  const invalid = await probe.term!(harness({ ...allow, writeError: "EINVAL" }).ctx)
+  expect(invalid.tests?.[0]).toMatchObject({ status: "probe-invalid" })
+  expect(invalid.tests?.[0]?.reason).toContain("status=EINVAL")
+  const refused = await probe.term!(harness({ ...allow, writeError: "EPERM" }).ctx)
+  expect(refused.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
+})
+
+test("a refused OSC 5522 read is unsupported and a foreign clipboard value is never printed", async () => {
+  const refused = await probe.term!(harness({ ...allow, readError: "EPERM" }).ctx)
+  expect(refused.observation).toMatchObject({ outcome: "unsupported", assertionType: "clipboard" })
+
+  const foreign = "the user's own clipboard text"
+  const mismatch = await probe.term!(harness({ ...allow, osc52Override: foreign }).ctx)
+  expect(mismatch.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(mismatch.tests?.[0]?.reason).toContain("length=")
+  expect(mismatch.tests?.[0]?.reason).not.toContain(foreign)
+})
+
+test("the control text must be different from the first", async () => {
+  const { ctx } = harness({ ...allow, uuids: [UUID_A, UUID_A] })
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-invalid" })
+  expect(result.tests?.[0]?.reason).toContain("control text is not different")
+})
+
+test("a reply still carrying the earlier nonce is re-queried before it decides", async () => {
+  const { ctx } = harness({
+    ...allow,
+    onOsc52: (clipboard, count) => (count === 3 ? `terminfo-osc52-${UUID_A}` : clipboard),
+  })
+  const result = await probe.term!(ctx)
+  expect(result.pass).toBe(true)
+  expect(result.observation).toMatchObject({ outcome: "supported" })
+})
+
+test("a late Ps 2 reply is graded by the recognition rule and never writes through OSC 5522", async () => {
+  const { ctx, writes } = harness({ ...allow, lateReply: true })
+  const result = await probe.term!(ctx)
+  expect(result.note).toMatch(/^Recognized; effect not tested: /u)
+  expect(result.observation).toBeUndefined()
+  expect(writes.some((write) => write.includes("]5522;"))).toBe(false)
+})
+
+test("an allow launch that applies no read setting says so rather than naming the default profile", async () => {
+  const { ctx } = harness({ launchProfile: "allow" })
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("allow profile sets no clipboard read setting")
+  expect(result.tests?.[0]?.reason).not.toContain("default profile")
+})
+
+test("a default launch with no read setting still names the default profile", async () => {
+  const { ctx } = harness({ launchProfile: "default" })
+  const result = await probe.term!(ctx)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("default profile")
+})

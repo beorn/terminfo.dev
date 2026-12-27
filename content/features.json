@@ -2378,10 +2378,10 @@
     "slug": "osc5522-clipboard",
     "url": "https://sw.kovidgoyal.net/kitty/clipboard/",
     "tags": ["osc", "kitty-extensions"],
-    "body": "OSC 5522 is the Kitty advanced clipboard protocol, extending OSC 52 with MIME type support, rich content handling, and authorization tokens. It can carry multiple MIME types, such as text/plain, text/html and image/png, in a clipboard operation.\n\nA DECRPM response for mode 5522 establishes protocol recognition. It does not establish clipboard read or write permission, MIME transfer, or paste-event behavior.",
-    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. This test can't show support yet. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode, there is no result.",
+    "body": "OSC 5522 is the Kitty advanced clipboard protocol, extending OSC 52 with MIME type support, rich content handling, and authorization tokens. It can carry multiple MIME types, such as text/plain, text/html and image/png, in a clipboard operation.\n\nA DECRPM response for mode 5522 establishes protocol recognition. The clipboard itself is tested with an OSC 5522 write: a terminal that knows the mode is asked to store a text through OSC 5522 and return it through both OSC 52 and OSC 5522. Reading back can depend on clipboard-read permission.",
+    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
     "baseline": "rich",
-    "sequence": "ESC [ ? 5522 $ p → ESC [ ? 5522 ; Ps $ y"
+    "sequence": "ESC ] 5522 ; type=write ST … ESC ] 5522 ; type=read ; <base64 MIME> ST"
   },
   "modes.color-scheme-reporting": {
     "name": "Mode 2031 color scheme reporting",

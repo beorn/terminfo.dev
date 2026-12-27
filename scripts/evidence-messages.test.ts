@@ -439,6 +439,50 @@ describe("what a card may show: positive per-feature shapes (@cto 0e2bbcf6)", ()
     expect(edited.observed).toContain(described(reply.length))
   })
 
+  test("OSC 5522: the probe's own status frames and its nonce are shown; any other clipboard value is withheld", () => {
+    const NONCE = "terminfo-osc52-11111111-1111-4111-8111-111111111111"
+    const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64")
+    const write = `\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=${b64("text/plain")};${b64(NONCE)}\x1b\\\x1b]5522;type=wdata\x1b\\`
+    const stored = (over: Partial<StoredEvidence> = {}): StoredEvidence => ({
+      runId: "48560",
+      featureId: "extensions.osc5522-clipboard",
+      subjectKind: "term",
+      os: "linux",
+      status: "supported",
+      assertionType: "clipboard",
+      frameKinds: [],
+      writes: [write],
+      queries: [],
+      exchangeExtra: {},
+      assertions: [],
+      ...over,
+    })
+    const shown = (reply: string, over: Partial<StoredEvidence> = {}) => {
+      const value = replyValue(stored(over), reply)
+      return "shown" in value ? value.shown : undefined
+    }
+    expect(shown("\x1b]5522;type=write:status=DONE\x1b\\")).toBe("ESC ]5522;type=write:status=DONE ESC \\")
+    expect(shown("\x1b]5522;type=write:status=EIO\x1b\\")).toBe("ESC ]5522;type=write:status=EIO ESC \\")
+    expect(shown("\x1b]5522;type=read:status=OK\x1b\\")).toBe("ESC ]5522;type=read:status=OK ESC \\")
+    expect(shown("\x1b]5522;type=read:status=DONE\x1b\\")).toBe("ESC ]5522;type=read:status=DONE ESC \\")
+    expect(shown("\x1b]5522;type=read:status=ENOSYS\x1b\\")).toBe("ESC ]5522;type=read:status=ENOSYS ESC \\")
+    const data = `\x1b]5522;type=read:status=DATA:mime=${b64("text/plain")};${b64(NONCE)}\x1b\\`
+    expect(shown(data)).toBe(NONCE)
+    expect(shown(`\x1b]52;c;${b64(NONCE)}\x07`)).toBe(NONCE)
+    expect(shown(`\x1b]52;c;${b64(NONCE)}\x1b\\`)).toBe(NONCE)
+    const theirs = "someone's clipboard"
+    for (const reply of [
+      `\x1b]5522;type=read:status=DATA:mime=${b64("text/plain")};${b64(theirs)}\x1b\\`,
+      `\x1b]5522;type=read:status=DATA:mime=${b64("text/html")};${b64(NONCE)}\x1b\\`,
+      `\x1b]52;c;${b64(theirs)}\x07`,
+    ]) {
+      expect(shown(reply)).toBeUndefined()
+      expect(JSON.stringify(replyValue(stored(), reply))).not.toContain(b64(theirs))
+    }
+    const unwritten = "terminfo-osc52-99999999-9999-4999-8999-999999999999"
+    expect(shown(`\x1b]5522;type=read:status=DATA:mime=${b64("text/plain")};${b64(unwritten)}\x1b\\`)).toBeUndefined()
+  })
+
   test("a paste: our own clipboard nonce is shown; other pasted text is described", () => {
     const own = card("probes-apps", ALACRITTY, "extensions.clipboard-paste")
     expect(own.observed).toContain("terminfo-paste-e6f64d7b-2756-44f2-82f9-f2fbabd1720d")

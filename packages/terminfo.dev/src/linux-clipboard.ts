@@ -368,6 +368,8 @@ export function createClipboardTransaction(
     readonly writePollMs?: number
     /** @cto 2026-11-13: the clipboard-read setting this run applied, so a profile reading names itself. */
     readonly readProfile?: { readonly profile: string; readonly setting: string }
+    /** The launch profile itself, so an allow launch that applied no read setting (WezTerm) is not read as default. */
+    readonly launchProfile?: ClipboardReceipt["profile"]
     /** @cto 2026-11-13: the app's pinned default for a clipboard read, so a silent read grades what it means. */
     readonly readDefault?: { readonly posture: "ask" | "deny" | "absent"; readonly source: string }
     /** The citation this tree holds is for another version: name both, never grade from the other version's. */
@@ -445,6 +447,7 @@ export function createClipboardTransaction(
       const fixture: ClipboardFixture = {
         baseline,
         ...(options?.readProfile && { readProfile: options.readProfile }),
+        ...(options?.launchProfile && { launchProfile: options.launchProfile }),
         ...(options?.readDefault && { readDefault: options.readDefault }),
         ...(options?.readDefaultRefusal && { readDefaultRefusal: options.readDefaultRefusal }),
         ...(muxSnapshot?.tmuxSetClipboard !== undefined && { tmuxSetClipboard: muxSnapshot.tmuxSetClipboard }),
@@ -1696,6 +1699,7 @@ export async function createLinuxClipboardAdapter(
       // @cto 2026-11-13: a profile reading names its profile and its exact setting; a default-configuration reading
       // names nothing, and that absence is what tells the two apart downstream.
       ...(readProfile && { readProfile }),
+      launchProfile: receipt.profile,
       ...readDefaultChoice,
       ...(tmuxTarget && {
         muxState: {

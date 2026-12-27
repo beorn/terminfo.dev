@@ -801,7 +801,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     ["extensions.osc22-pointer", "\x1b]22;pointer\x07", "osc", "22"],
     // NR-A, @cto 947dcd40 slice A.
     ["editing.decsace", "\u001b[2*x", "csi", "*2x"],
-    ["extensions.osc5522-clipboard", "\u001b[?5522$p", "csi", "?$5522p"],
+    ["extensions.osc5522-clipboard", "\u001b]5522;type=write;dGVybWluZm8=\u001b\\", "osc", "5522"],
     ["extensions.kitty-keyboard", "\u001b[>1u", "csi", ">1u"],
     ["extensions.kitty-keyboard.disambiguate", "\u001b[>1u", "csi", ">1u"],
     ["extensions.kitty-keyboard.report-events", "\u001b[>3u", "csi", ">3u"],
