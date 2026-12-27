@@ -55,6 +55,7 @@ interface CatalogKeys {
   kinds: Map<string, Set<SubjectKind>>
   released: Map<string, { key: string; kind: SubjectKind }>
   /** #45920 F20: declared targets kept off the public site until they have results. */
+  /** `kind:id` of every subject kept off the public site. */
   unlisted: Set<string>
 }
 
@@ -91,7 +92,8 @@ function loadCatalogKeys(contentDir: string): CatalogKeys {
     if (!isIdList(backends)) {
       throw new Error(`${catalogPath}: ${id}.headlessBackends must contain IDs`)
     }
-    if (value.unlisted === true) unlisted.add(id)
+    if (value.unlisted === true) unlisted.add(`${value.kind}:${id}`)
+    for (const backend of value.unlistedBackends ?? []) unlisted.add(`lib:${backend}`)
     catalog.set(id, { kind: value.kind, slug: value.slug, headlessBackends: backends })
     declare(id, value.kind)
     for (const backend of backends) declare(backend, "lib")
@@ -254,8 +256,8 @@ export function compatibilitySubjects(
   for (const [contextKey, selected] of Object.entries(projection.contexts)) {
     if (selected.contributingRunIds.length === 0) continue
     if (!selected.subject) throw new Error(`Context ${contextKey} has evidence without physical subject facts`)
-    // #45920 F20: a declared target marked unlisted leaves the public site until it has results.
-    if (catalog.unlisted.has(selected.subject.id)) continue
+    // #45920 F20: a declared target marked unlisted leaves the public site until it has results; #48916: a library we patched never shows.
+    if (catalog.unlisted.has(`${selected.subject.kind}:${selected.subject.id}`)) continue
     const routeKey = compatibilityKey(selected.subject.kind, selected.subject.id, catalog)
     const os = selected.subject.os ?? null
     const systems = groups.get(routeKey) ?? new Map<string | null, SubjectResult[]>()

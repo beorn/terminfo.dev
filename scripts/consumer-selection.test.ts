@@ -685,6 +685,18 @@ describe("consumer selection", () => {
     }
   })
 
+  it("leaves a library we patched off the site, and keeps the app that shares its id (#48916)", () => {
+    const app = { subject: { kind: "term", id: "ghostty", os: "linux" } }
+    const patched = { subject: { kind: "lib", id: "ghostty" } }
+    const native = { subject: { kind: "lib", id: "ghostty-native" } }
+    const projection = stubProjection(
+      { "term:ghostty": app, "lib:ghostty": patched, "lib:ghostty-native": native },
+      { "term:ghostty": [app], "lib:ghostty": [patched], "lib:ghostty-native": [native] },
+    )
+    const shown = [...compatibilitySubjects(projection, join(import.meta.dirname, "..", "content")).values()]
+    expect(shown.map((row) => row.contextKey).sort()).toEqual(["lib:ghostty-native", "term:ghostty"])
+  })
+
   it("keeps released headless keys when same-id app runs arrive", () => {
     const headlessWezterm = { subject: { kind: "lib", id: "wezterm" } }
     const appWezterm = { subject: { kind: "term", id: "wezterm" } }

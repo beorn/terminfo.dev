@@ -5,9 +5,10 @@
     "kind": "term",
     "url": "https://ghostty.org",
     "description": "GPU-accelerated terminal by Mitchell Hashimoto. Metal on macOS and OpenGL on Linux.",
-    "body": "<p><strong>Ghostty</strong> is a GPU-accelerated terminal created by <strong>Mitchell Hashimoto</strong>. Written in Zig, it renders with Metal on macOS and OpenGL on Linux.</p>\n<p>Its terminal emulation core is available through <strong>libghostty</strong>, which other applications can embed. cmux is a separate app built on that library. Termless measures separate native libghostty and ghostty-web WebAssembly backends; neither is an app-rendering test.</p>\n<p>Ghostty documents support for the Kitty keyboard and graphics protocols, OSC 8 hyperlinks, and Unicode grapheme clustering. Individual features on this site are reported from selected app or parser runs.</p>",
+    "body": "<p><strong>Ghostty</strong> is a GPU-accelerated terminal created by <strong>Mitchell Hashimoto</strong>. Written in Zig, it renders with Metal on macOS and OpenGL on Linux.</p>\n<p>Its terminal emulation core is available through <strong>libghostty</strong>, which other applications can embed. cmux is a separate app built on that library. This site also measures that library on its own, without the app, as <a href=\"/terminals/headless-ghostty-native\" class=\"hover-link\">libghostty-vt</a>.</p>\n<p>Ghostty documents support for the Kitty keyboard and graphics protocols, OSC 8 hyperlinks, and Unicode grapheme clustering. Individual features on this site are reported from selected app or parser runs.</p>",
     "headlessBackends": ["ghostty-native", "ghostty"],
     "headlessLabel": "libghostty-vt (WASM)",
+    "unlistedBackends": ["ghostty"],
     "manifestBackend": "ghostty",
     "platforms": ["macos", "linux"]
   },
@@ -18,7 +19,7 @@
     "url": "https://ghostty.org",
     "repo": "https://github.com/ghostty-org/ghostty",
     "description": "libghostty-vt, Ghostty's terminal emulation core, built natively and measured headlessly by Termless. Not the app renderer.",
-    "body": "<p><strong>libghostty-vt (native)</strong> is libghostty's terminal emulation core, exposed to Termless through Zig N-API bindings (<code>@termless/ghostty-native</code>). It is the engine the <a href=\"/terminals/ghostty\" class=\"hover-link\">Ghostty application</a> embeds, measured without a renderer: escape sequences are fed to the parser and its replies and programmatic state are checked. It is not an app-rendering test.</p>\n<p>Ghostty also ships a WebAssembly build of the same core, measured separately as libghostty-vt (WASM).</p>\n<p>Version numbers are the library’s own since December 2026; earlier runs show the Ghostty app’s.</p>",
+    "body": "<p><strong>libghostty-vt (native)</strong> is libghostty's terminal emulation core, exposed to Termless through Zig N-API bindings (<code>@termless/ghostty-native</code>). It is the engine the <a href=\"/terminals/ghostty\" class=\"hover-link\">Ghostty application</a> embeds, measured without a renderer: escape sequences are fed to the parser and its replies and programmatic state are checked. It is not an app-rendering test.</p>\n<p>Version numbers are the library’s own since December 2026; earlier runs show the Ghostty app’s.</p>",
     "headlessBackends": ["ghostty-native"],
     "platforms": ["linux"]
   },

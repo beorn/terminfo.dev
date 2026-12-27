@@ -2,6 +2,9 @@
 /terminal     /terminals     301
 /terminal/*   /terminals/:splat   301
 
+# This page showed our own patched copy of ghostty-web, not the library as shipped (#48916)
+/terminals/headless-ghostty   /terminals/headless-ghostty-native   301
+
 # The nine environment feature pages are not built (2.7.4); old links land on the device category page
 /device/env-term           /device   301
 /device/env-colorterm      /device   301

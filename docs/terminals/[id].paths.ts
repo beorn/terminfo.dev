@@ -337,7 +337,8 @@ export default {
           ? [{ engine: id, kind: terminal.kind }]
           : []
       if (terminal && !terminal.historical && selected?.kind !== "lib") {
-        for (const engine of terminal.headlessBackends ?? []) subjects.push({ engine, kind: "lib" })
+        for (const engine of terminal.headlessBackends ?? [])
+          if (!terminal.unlistedBackends?.includes(engine)) subjects.push({ engine, kind: "lib" })
       }
       page.params.historySubjects = JSON.stringify([
         ...new Map(subjects.map((subject) => [`${subject.kind}:${subject.engine}`, subject])).values(),
