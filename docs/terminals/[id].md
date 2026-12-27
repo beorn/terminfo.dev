@@ -19,6 +19,7 @@ import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
+import { appSuppliesNote } from '../data/app-supplies.ts'
 import { outerDependentNote } from '../data/mux-outer-demotion.ts'
 import { OFF_BY_DEFAULT_NOTE, offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
@@ -114,7 +115,8 @@ function smallTypeUnder(featureId, subject) {
   // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
   const own = status === 'unsupported'
     ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
-    : setting ?? rowSettingQualifier(result) ?? outerDependentNote(run?.subject?.kind, featureId, status)
+    : setting ?? rowSettingQualifier(result) ?? appSuppliesNote(run?.subject, featureId, status)
+      ?? outerDependentNote(run?.subject?.kind, featureId, status)
   return own ?? filledSupportNote(result.status, result.supplement)
     ?? profileNoteOf(featureId, result.status, result, subject)
     ?? (offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)

@@ -10,6 +10,7 @@ import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-
 import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
 import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
+import { appSuppliesNote } from "../../data/app-supplies.ts"
 import { OFF_BY_DEFAULT_NOTE, offByDefaultOf } from "../../data/off-by-default.ts"
 
 type RowData = Pick<
@@ -107,6 +108,11 @@ export function rowFacts(data: RowData) {
           return (
             setting ??
             rowSettingQualifier(results[featureId]) ??
+            appSuppliesNote(
+              origin && selected?.sources[origin.runId]?.subject,
+              featureId,
+              results[featureId]?.status,
+            ) ??
             filledSupportNote(results[featureId]?.status, results[featureId]?.supplement)
           )
         }

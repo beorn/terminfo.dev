@@ -23,6 +23,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
+import { appSuppliesNote } from "../../data/app-supplies.ts"
 import { OFF_BY_DEFAULT_NOTE, profileNoteOf } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
@@ -223,6 +224,7 @@ const settingQualifier = computed(
   () =>
     nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
     rowSettingQualifier(currentResult.value) ??
+    appSuppliesNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value) ??
     filledSupportNote(effectiveStatus.value, currentResult.value?.supplement),
 )
 const shortLabel = computed(() => {
