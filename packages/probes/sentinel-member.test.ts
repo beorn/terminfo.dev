@@ -504,7 +504,7 @@ const ARM_CASES: ArmCase[] = [
     replies: { "\x1bP$qm\x1b\\": "\x1bP0$r\x1b\\" },
     outcome: "inconclusive",
   },
-  { id: "extensions.osc10-fg-color", when: "silent", replies: {}, outcome: "unsupported" },
+  { id: "extensions.osc17-highlight-bg", when: "silent", replies: {}, outcome: "unsupported" },
   { id: "extensions.osc1337-cellsize", when: "silent", replies: {}, outcome: "unsupported" },
   { id: "extensions.sixel-geometry-report", when: "silent", replies: {}, outcome: "unsupported" },
   { id: "extensions.osc21-kitty-color", when: "silent", replies: {}, outcome: "unsupported" },
@@ -591,26 +591,25 @@ test.each(["", "\x1b]5;0;rgb:1234/5678/abcd\x07"])("OSC 5 separates the colour r
   expect(await term(replayingLive(outcomes))).toStrictEqual(result)
 })
 
-test.each([
-  ["\x1b[?62;4c"],
-  ["\x1b[?62;1c"],
-  [""],
-])("Sixel geometry reads status 3 as Unsupported whichever way DA1 answers (#44175 14): %j", async (da1) => {
-  const { lib, term } = armsOf("extensions.sixel-geometry-report")
-  const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? da1 : "\x1b[?2;3S"))
-  const result = lib(ctx)
-  expect(result.note).toContain("terminal refused the geometry read")
-  expect(result.observation?.outcome).toBe("unsupported")
-  expect(
-    await term({
-      ...replayingLive(outcomes),
-      async queryOutcome(query, pattern) {
-        expect(query).toBe(DA1_QUERY)
-        return { raw: da1, rawBase64: base64(da1), match: pattern.exec(da1), reason: "reply" }
-      },
-    }),
-  ).toStrictEqual(result)
-})
+test.each([["\x1b[?62;4c"], ["\x1b[?62;1c"], [""]])(
+  "Sixel geometry reads status 3 as Unsupported whichever way DA1 answers (#44175 14): %j",
+  async (da1) => {
+    const { lib, term } = armsOf("extensions.sixel-geometry-report")
+    const { ctx, outcomes } = recordingSource((text) => (text === DA1_QUERY ? da1 : "\x1b[?2;3S"))
+    const result = lib(ctx)
+    expect(result.note).toContain("terminal refused the geometry read")
+    expect(result.observation?.outcome).toBe("unsupported")
+    expect(
+      await term({
+        ...replayingLive(outcomes),
+        async queryOutcome(query, pattern) {
+          expect(query).toBe(DA1_QUERY)
+          return { raw: da1, rawBase64: base64(da1), match: pattern.exec(da1), reason: "reply" }
+        },
+      }),
+    ).toStrictEqual(result)
+  },
+)
 
 test.each([
   { id: "device.xtversion", query: "\x1b[>0q", reply: "\x1b]11;rgb:0000/0000/0000\x1b\\" },
