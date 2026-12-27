@@ -514,7 +514,6 @@ export async function createWindowsCapture(
     os,
     assertTerminalOwned,
     ensureVtOutput,
-    pictureComesLate = false,
     onRetained,
   }: {
     appPid: number
@@ -526,8 +525,6 @@ export async function createWindowsCapture(
     assertTerminalOwned?: () => Promise<void>
     /** Ensures CONOUT$ has VT output processing enabled; defaults to production FFI when `os` is omitted. */
     ensureVtOutput?: () => Promise<{ readonly before: number; readonly after: number; readonly changed: boolean }>
-    /** Windows Terminal: the first picture after a write still shows the screen before it (#45872, run 51941726529). */
-    pictureComesLate?: boolean
     onRetained: Parameters<typeof finishCapture>[0]["onRetained"]
   },
 ) {
@@ -579,10 +576,10 @@ export async function createWindowsCapture(
 
   const acquire = async (_featureId: string) => {
     await assertTerminalOwned?.()
-    if (pictureComesLate) {
-      winOs.captureClientBgra(target.hwnd, target.client.width, target.client.height)
-      await sleep(LATE_PICTURE_GAP_MS)
-    }
+    // The first picture after a write can still show the screen before it: Windows Terminal (run 51941726529) and the
+    // console host (run 52031022502, where the read then wiped a character). So one picture is thrown away.
+    winOs.captureClientBgra(target.hwnd, target.client.width, target.client.height)
+    await sleep(LATE_PICTURE_GAP_MS)
     const censusStart = performance.now()
     const preCapture = assertOwned("window census")
     const censusMs = Math.round(performance.now() - censusStart)

@@ -1,0 +1,74 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { expect, test } from "vitest"
+import type { CaptureCells } from "@terminfo/probe-defs"
+import { decodePngBytes } from "./png-decode.ts"
+import { readThroughSentinel } from "./sentinel-read.ts"
+
+// Real pictures of Windows Console, run 52031022502 (#45872). The console had been sent "Aé世Z" before each of them.
+const picture = (name: string) =>
+  decodePngBytes(readFileSync(join(import.meta.dirname, "fixtures/console-late-picture", `${name}.png`)))
+const TOO_EARLY = picture("before-too-early")
+const TEXT_ROW: CaptureCells = { top: 1, left: 1, bottom: 1, right: 5 }
+const WITNESS_CELL: CaptureCells = { top: 3, left: 1, bottom: 3, right: 1 }
+
+function read(frame: typeof TOO_EARLY, regions: CaptureCells[]) {
+  const writes: string[] = []
+  const result = readThroughSentinel({
+    source: { rows: 30, cols: 120, write: (text: string) => void writes.push(text) },
+    prePaint: async () => TOO_EARLY,
+    capture: async (resolve) =>
+      resolve({ frame, pixelGeometry: { cellWidth: 8, cellHeight: 16, textWidth: 960, textHeight: 480 } }),
+    label: "charsets.utf8",
+    sentinel: { form: "basic", rgb: [136, 23, 152] },
+    regions,
+    reading: { x: 0, y: 0 },
+    cell: { width: 8, height: 16 },
+    deadline: Date.now() + 5_000,
+  })
+  return { result, writes }
+}
+
+test("refuses the read whose sentinel lies on text the earlier picture did not show yet (#45872)", async () => {
+  const { result, writes } = read(picture("sentinel-on-text"), [WITNESS_CELL])
+  await expect(result).rejects.toMatchObject({
+    name: "SentinelFrameMoved",
+    message: expect.stringContaining("cell 1,2 looked empty, but text appeared beside it"),
+    changedOutside: 134,
+  })
+  // Painted and cleared once: a second try would only measure the screen the first one damaged.
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toContain("\x1b[1;2H")
+})
+
+/** The same picture with the cells of one row, from `left` to `right`, emptied. */
+function emptied(frame: typeof TOO_EARLY, left: number, right: number) {
+  const rgba = new Uint8Array(frame.rgba)
+  for (let y = 0; y < 16; y++) {
+    for (let x = (left - 1) * 8; x < right * 8; x++) rgba.set([12, 12, 12, 255], (y * frame.width + x) * 4)
+  }
+  return { ...frame, rgba }
+}
+
+test.each([
+  { side: "left", from: 3, to: 5 },
+  { side: "right", from: 1, to: 1 },
+])("one side is enough: refuses with text only on the $side of the sentinel (#45872)", async ({ from, to }) => {
+  const { result } = read(emptied(picture("sentinel-on-text"), from, to), [WITNESS_CELL])
+  await expect(result).rejects.toThrow("cell 1,2 looked empty")
+})
+
+test("keeps the read when the text beside the sentinel is the compared text itself (#45872)", async () => {
+  // The compared cell is the "A" in 1,1, beside the sentinel in 1,2: WezTerm's reverse-video reads look like this.
+  const { result, writes } = read(emptied(picture("sentinel-on-text"), 3, 5), [
+    { top: 1, left: 1, bottom: 1, right: 1 },
+  ])
+  await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
+  expect(writes[0]).toContain("\x1b[1;2H")
+})
+
+test("keeps the read whose sentinel lies on empty cells, although the earlier picture was late too (#45872)", async () => {
+  const { result, writes } = read(picture("sentinel-on-empty"), [TEXT_ROW])
+  await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 }, changedOutside: 174 })
+  expect(writes[0]).toContain("\x1b[2;1H")
+})

@@ -2016,7 +2016,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         assertTerminalOwned: async () => {
           await terminal.readGeometry()
         },
-        pictureComesLate: terminal.hostedAppId === "windows-terminal",
         onRetained,
       })
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
