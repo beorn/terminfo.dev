@@ -6568,7 +6568,7 @@ test.each([["libvterm", resolveLibvterm]] as const)(
 // these cells unreadable, rejects buffer_state, or lets an old source-absence
 // cohort shadow the rebuilt adapter's working retained-history reader.
 test.runIf(OWNED_LAYOUT)(
-  "libvterm R1 reports decide its cells, and its history stays with the app measured retained history",
+  "libvterm R1 reports decide its cells, and its history stays with the app",
   async () => {
     const historyIds = ["erase.screen.scrollback", "scrollback.accumulate", "scrollback.total-lines"]
     const ids = [
