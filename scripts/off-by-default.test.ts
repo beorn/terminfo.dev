@@ -222,7 +222,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(27)
+    expect(OFF_BY_DEFAULT.length).toBe(28)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(8)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
@@ -295,6 +295,16 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         ).toBe(false)
       }
     }
+  })
+
+  // #45888 (@cto 48e073eb): tmux reaches CSI u only with extended-keys on and its format set to csi-u, both off by
+  // default; a red csi-u card names both settings.
+  it("names tmux's two CSI u settings at the measured version", () => {
+    expect(offByDefaultFor({ page: "tmux", feature: "input.csi-u", version: "3.8a", os: "linux" })).toMatchObject({
+      program: "tmux",
+      setting: "set -s extended-keys on, and set -s extended-keys-format csi-u",
+      readOn: "2026-12-27",
+    })
   })
 
   it("leaves Screen out until its quote is read on the measured version's own page", () => {

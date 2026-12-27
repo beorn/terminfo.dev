@@ -90,6 +90,9 @@ const SGR_MOUSE = /\x1b\[<\d+;\d+;\d+[Mm]/
 const MODIFY_OTHER_KEYS_2 = "\x1b[>4;2m"
 const MODIFY_OTHER_KEYS_3 = "\x1b[>4;3m"
 const MODIFY_OTHER_KEYS_RESET = "\x1b[>4;0m"
+/** xterm's own commands for CSI u (#45888): XTFMTKEYS formatOtherKeys 1 beside modifyOtherKeys 2. */
+const FORMAT_OTHER_KEYS_1 = "\x1b[>4;1f"
+const FORMAT_OTHER_KEYS_RESET = "\x1b[>4;0f"
 const MODIFY_OTHER_KEYS_REPORT = /\t|\x1b\[(?:27;\d+;\d+~|\d+;\d+u)/
 const MODIFY_OTHER_KEYS_3_REPORT = /\x1b\[(?:27;\d+;\d+~|\d+;\d+u)|i/
 const MODIFY_OTHER_KEYS_2_ENCODING = /^\x1b\[(?:27;5;105~|105;5u)$/
@@ -608,6 +611,96 @@ export async function keyUnderKittyFlags(
 }
 
 /**
+ * #45888 (@cto 48e073eb): a terminal may answer CSI u only when asked in xterm's own way — formatOtherKeys 1
+ * (CSI > 4 ; 1 f, XTFMTKEYS) with modifyOtherKeys 2 (CSI > 4 ; 2 m),
+ * https://invisible-island.net/xterm/ctlseqs/ctlseqs.html. Kitty's flags push is asked first; a key that does not
+ * arrive ends the row with no result rather than asking xterm's commands under Kitty's flags, and a form other than
+ * CSI u goes on to the xterm pair and a second Ctrl+I. The result names the command that brought the answer, and a
+ * terminal that still sends ESC [ 27 ; 5 ; 105 ~ is Unsupported.
+ */
+async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const input = ctx.input
+  const readInput = ctx.readInput
+  if (!input || !readInput) return xtestCoverage(undefined, inputMechanism(ctx))
+  const control = await deliveryControl(
+    () => input.injectKey("a"),
+    readInput,
+    PLAIN_A,
+    "XTEST delivery control failed: plain a did not reach the app",
+  )
+  const check = KITTY_KEY_CHECKS[1]
+  const mechanism = inputMechanism(ctx)
+  const until = new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
+  const press = () => pressedKey(ctx, until, () => input.injectKey(check.key))
+  const action = "csi-u:ctrl+i"
+  const expected = (asked: string) => `OS ${mechanism} ${check.key} arrives as ${check.changedForm} after ${asked}`
+  const kittyCommand = `Kitty's command CSI > ${check.flags} u`
+  const xtermCommand = "xterm's commands CSI > 4 ; 1 f and CSI > 4 ; 2 m"
+  ctx.write("\x1b[>" + check.flags + "u")
+  let sentXterm = false
+  try {
+    const kitty = await press()
+    if (kitty.report === undefined) {
+      const missing = kitty.other
+        ? `The key pressed after the setting arrived as ${JSON.stringify(kitty.other)}, a form this test does not read`
+        : KEY_AFTER_SETTING_MISSING
+      const observed = {
+        command: null,
+        key: check.key,
+        control,
+        report: null,
+        ...(kitty.other && { other: kitty.other }),
+      }
+      return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
+    }
+    if (check.changed.test(kitty.report)) {
+      return interactionResult(action, expected(`${kittyCommand} and a plain-a delivery control`), {
+        command: "Kitty's",
+        key: check.key,
+        control,
+        report: kitty.report,
+      })
+    }
+    sentXterm = true
+    ctx.write(FORMAT_OTHER_KEYS_1)
+    ctx.write(MODIFY_OTHER_KEYS_2)
+    const xterm = await press()
+    const observed = {
+      command: xterm.report !== undefined && check.changed.test(xterm.report) ? "xterm's" : null,
+      key: check.key,
+      control,
+      report: xterm.report ?? null,
+      kittyReport: kitty.report ?? null,
+    }
+    if (xterm.report === undefined) {
+      const missing = xterm.other
+        ? `The key pressed after the setting arrived as ${JSON.stringify(xterm.other)}, a form this test does not read`
+        : KEY_AFTER_SETTING_MISSING
+      return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
+    }
+    if (check.changed.test(xterm.report))
+      return interactionResult(action, expected(`${xtermCommand} and a plain-a delivery control`), observed)
+    if (check.old.test(xterm.report)) {
+      return unsupportedInteraction(
+        action,
+        expected(`${kittyCommand}, then ${xtermCommand}, and a plain-a delivery control`),
+        observed,
+      )
+    }
+    return invalidInteraction(
+      `${check.key} arrived as ${JSON.stringify(xterm.report)}, which is neither its old form nor its changed form, ${check.changedForm}`,
+      observed,
+    )
+  } finally {
+    if (sentXterm) {
+      ctx.write(MODIFY_OTHER_KEYS_RESET)
+      ctx.write(FORMAT_OTHER_KEYS_RESET)
+    }
+    ctx.write("\x1b[<u")
+  }
+}
+
+/**
  * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
  * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
  * A library row needs a controlled key press with a state-coupled encoder. This callback leaves that
@@ -622,8 +715,7 @@ function csiUProbe(): ProbeDefinition {
           "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
           { keyEncoderAvailable: ctx.encodeKey !== undefined },
         ),
-      async (ctx) =>
-        (await keyUnderKittyFlags(ctx, KITTY_KEY_CHECKS[1])) ?? xtestCoverage(undefined, inputMechanism(ctx)),
+      csiUByFlagsOrXterm,
       "input_bytes",
     ),
     libAssertionType: "input_bytes",
