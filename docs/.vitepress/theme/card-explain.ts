@@ -7461,8 +7461,6 @@ interface RunSentence {
   readonly step?: RegExp
 }
 
-const ONLY_LONG_REPORTS = "Long reports appear on the screen, short ones don’t"
-
 export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
@@ -7499,14 +7497,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc7501-silent",
     kind: "lib",
-    when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: ONLY_LONG_REPORTS,
+    when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*largest-legal report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "Only the longest report appears on the screen",
   },
   {
     test: "extensions.osc7577-silent",
     kind: "lib",
-    when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: ONLY_LONG_REPORTS,
+    when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*2048-byte[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
+    no: "Only the longest report appears on the screen",
   },
   {
     test: "device.decrpm",
@@ -7648,6 +7646,8 @@ export function x10MouseShowsItsCommand(
   const steps = [...model.steps.slice(0, click), ...added, ...model.steps.slice(click)]
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
 }
+
+const ONLY_LONG_REPORTS = "Long reports appear on the screen, short ones don’t"
 
 /**
  * GNU Screen 5.0.3 prints program reports of 2,000 characters and more, and swallows those of 10 to 158. "Something
