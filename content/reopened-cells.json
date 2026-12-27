@@ -1945,7 +1945,7 @@
       "os": "linux",
       "featureId": "input.csi-u",
       "graded": "unsupported",
-      "reason": "We asked only with Kitty’s command. xterm has its own for this, ESC [ > 4 ; 1 f, and the next version of our test sends that one too",
+      "reason": "We asked only with Kitty’s command. xterm needs two of its own for this, ESC [ > 4 ; 2 m and ESC [ > 4 ; 1 f, and the next version of our test sends those too",
       "reopenedOn": "2026-12-26",
       "ruling": "@cto 2026-12-26 19:40 PST (48e073eb-87da-40d4-b5c8-4cae3ab0300a), issue 45888; requested by @cpo/term (e06890eb-53a8-44af-9ad9-d7f0fb6ee5c7)",
       "evidence": "xterm 414 at default settings, a real Ctrl+I press: Tab after CSI > 1 u, the only command the probe sends, and CSI 105;5u after CSI > 4 ; 1 f with CSI > 4 ; 2 m (xterm-csiu/out.txt); documented as XTFMTKEYS, formatOtherKeys, at https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",

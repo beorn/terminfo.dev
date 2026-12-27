@@ -47,8 +47,8 @@ describe("a red card says what decided it", () => {
 
   it("says the cursor reached the corner when the terminal's own reply does", () => {
     const said = cornerSaysWhatWorked(old, "cursor.cup-boundaries", corner(place(24, 80)))
-    expect(said.received?.words).toBe("The cursor gets there, but an X printed there doesn’t show")
-    expect(said.verdict?.text).toBe("The cursor gets there, but an X printed there doesn’t show.")
+    expect(said.received?.words).toBe("The cursor gets there, but an X printed there isn’t in that cell")
+    expect(said.verdict?.text).toBe("The cursor gets there, but an X printed there isn’t in that cell.")
   })
 
   it("keeps the plain sentence when the reply names another place, is missing, or belongs to another test", () => {
@@ -84,7 +84,7 @@ describe("a red card says what decided it", () => {
   it("quotes the terminal's own refusal, in the evidence and on the card", () => {
     const line = first(placeholders(refusal("i=144", "ENOTSUPPORTED:unicode placeholders are not supported")))
     expect(line).toBe(
-      "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without it.",
+      "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without the image.",
     )
     const card = graphicsRefusalIsQuoted(
       red("The image doesn’t show through the placeholders"),

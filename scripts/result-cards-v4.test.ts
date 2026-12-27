@@ -3299,7 +3299,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         subjectKind: "mux",
         received: {
           words:
-            "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without it",
+            "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without the image",
         },
       },
       {
