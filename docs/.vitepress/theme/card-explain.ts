@@ -7239,13 +7239,12 @@ export function graphicsRefusalIsQuoted(
   model: CardModel,
   featureId: string | undefined,
   evidence: readonly string[] = [],
-  subjectKind?: string,
 ): CardModel {
   const { received } = model
   if (!featureId?.startsWith("extensions.kitty-graphics.") || model.verdict?.tone !== "no" || !received) return model
   const answer = evidence.map((line) => /^The terminal answered “([^”]+)”/u.exec(line)?.[1]).find(Boolean)
-  const who = subjectKind === "mux" ? "The multiplexer" : "The terminal"
-  return answer ? { ...model, received: { ...received, value: `${who} answers “${answer}”` } } : model
+  // Short on purpose: this line holds three rows of half a card, and the end of the answer is what counts.
+  return answer ? { ...model, received: { ...received, value: `It answers “${answer}”` } } : model
 }
 
 /** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
@@ -7520,6 +7519,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library doesn’t answer",
     step: /^ESC \[ \?7 \$ p$/,
   },
+  // Terminal.app draws a plain underline, but none once the color command comes: "The line doesn’t have the chosen
+  // color" spoke of a line that isn’t in the picture (page review of Dec 26, #45888). Warp keeps the line.
+  ...["sgr.underline-color-rgb", "sgr.underline.color"].map((test) => ({
+    test,
+    when: /Those cells looked the same as plain text with no attribute set\./,
+    no: "The underline is gone",
+  })),
   // VS Code and Cursor: the set color goes, but the line turns white, not the text's color. Both pictures look alike.
   {
     test: "sgr.underline-color-reset",
@@ -9114,7 +9120,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => osc0IconTitleNamesItsFailure(m, input.featureId, pick('"titleAfter"')),
     (m) => cornerSaysWhatWorked(m, input.featureId, input.exchange?.events),
-    (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence, input.subjectKind),
+    (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence),
     (m) => decorateStrips(m, input.featureId),
     (m) => showRealReply(m, input),
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),

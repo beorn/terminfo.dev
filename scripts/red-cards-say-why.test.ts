@@ -2,7 +2,7 @@
  * @failure A right result reads as wrong because its card leaves out what decided it (page review of Dec 26, #45888):
  *   WezTerm's corner test hid that the move itself works, Zellij's graphics cards showed only the OK replies of earlier
  *   steps, WezTerm's keyboard flags looked as if the setting had been off, and Zellij's Sixel rows promised a picture in
- *   any terminal.
+ *   any terminal. Terminal.app's underline color card spoke of a line while its picture has none.
  * @level l1
  * @consumer the terminal pages' rows and cards
  * @testonly none
@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { outerDependentNote } from "../docs/data/mux-outer-demotion.ts"
 import { evenWithSettingNote } from "../docs/data/non-default-setting.ts"
-import { cornerSaysWhatWorked, graphicsRefusalIsQuoted } from "../docs/.vitepress/theme/card-explain.ts"
+import { cornerSaysWhatWorked, graphicsRefusalIsQuoted, runSentence } from "../docs/.vitepress/theme/card-explain.ts"
 
 const red = (words: string) => ({
   measured: true,
@@ -57,6 +57,19 @@ describe("a red card says what decided it", () => {
     expect(cornerSaysWhatWorked(old, "cursor.hpa", corner(place(24, 80)))).toBe(old)
   })
 
+  // Terminal.app 2.15, run ea72141b, and Warp, run af5975fa: the outcome sentence each run stores.
+  it("says the underline is gone when the run saw plain text, and keeps the line where it stays", () => {
+    const compared = "Compared row 3, columns 3–6 of the screen with the expected result. Those cells "
+    const line = red("The line doesn’t have the chosen color")
+    for (const test of ["sgr.underline-color-rgb", "sgr.underline.color"]) {
+      const gone = runSentence(line, test, "term", `${compared}looked the same as plain text with no attribute set.`)
+      expect(gone.received?.words, test).toBe("The underline is gone")
+      expect(gone.verdict?.text, test).toBe("The underline is gone.")
+      const kept = runSentence(line, test, "term", `${compared}kept the plain underline with no color change.`)
+      expect(kept, test).toBe(line)
+    }
+  })
+
   // Zellij 0.46.1, run 584e7058: the assertion's own words, its digests shortened to one repeated value.
   const same = `sha256:${"a".repeat(64)}`
   const refusal = (id: string, words: string) => [`\x1b_G${id};${words}\x1b\\`, id, words]
@@ -90,11 +103,10 @@ describe("a red card says what decided it", () => {
       red("The image doesn’t show through the placeholders"),
       "extensions.kitty-graphics.unicode-placeholders",
       [line!],
-      "mux",
     )
     expect(card.received).toMatchObject({
       words: "The image doesn’t show through the placeholders",
-      value: "The multiplexer answers “unicode placeholders are not supported”",
+      value: "It answers “unicode placeholders are not supported”",
     })
   })
 

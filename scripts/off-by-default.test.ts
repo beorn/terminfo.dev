@@ -311,6 +311,8 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(card).toContain("documentation names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
     expect(card).toContain("{{ offByDefault.setting }}")
+    // WezTerm's keyboard rows were tested with their setting on, its window title was not (page review, #45888).
+    expect(card).toContain("We haven’t tested it with that setting.")
   })
 
   it("carries the day the quote was read, on the link that opens it", () => {
