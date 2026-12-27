@@ -39,6 +39,17 @@ const OUTER_DEPENDENT_ROWS: ReadonlySet<string> = new Set([
   "extensions.sixel-geometry-report",
 ])
 
+/** What a multiplexer's green Sixel row owes its reader: it draws nothing itself. No terminal is named (#37631). */
+export function outerDependentNote(
+  kind: string | undefined,
+  featureId: string,
+  status: string | undefined,
+): string | undefined {
+  return kind === "mux" && status === "supported" && OUTER_DEPENDENT_ROWS.has(featureId)
+    ? "only in a terminal that shows Sixel images itself"
+    : undefined
+}
+
 /**
  * @cto 1323b615 and e8a77a1d (replacing fa07833c, #33304): a multiplexer re-encodes the input encodings it passes
  * through, so a negative there cannot be attributed to it while its outer terminal shows the same absence. Where the

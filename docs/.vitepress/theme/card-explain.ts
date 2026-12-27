@@ -2021,28 +2021,28 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "The terminal doesn’t answer prompt marks (OSC 133), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer prompt marks (OSC 133), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "The terminal doesn’t answer app ID updates (OSC 176), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer app ID updates (OSC 176), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "The terminal doesn’t answer shell context tags (OSC 3008), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer shell context tags (OSC 3008), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc440-audio") {
-    return "The terminal doesn’t answer sound requests (OSC 440), and it gives us no other way to see whether it played them."
+    return "The terminal doesn’t answer sound requests (OSC 440), and nothing we can read shows whether it played them."
   }
   if (featureId === "extensions.osc666-termprop") {
-    return "The terminal doesn’t answer property changes (OSC 666), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer property changes (OSC 666), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc710-font-normal") {
-    return "The terminal doesn’t answer font changes (OSC 710), and it gives us no other way to see whether it made them."
+    return "The terminal doesn’t answer font changes (OSC 710), and nothing we can read shows whether it made them."
   }
   if (featureId === "extensions.osc7-cwd") {
-    return "The terminal doesn’t answer folder updates (OSC 7), and it gives us no other way to see whether it stored them."
+    return "The terminal doesn’t answer folder updates (OSC 7), and nothing we can read shows whether it stored them."
   }
   if (featureId === "extensions.osc1-icon" || featureId === "extensions.osc0-icon-title") {
     return "With default settings, the terminal gives us no way to read its icon name."
@@ -2061,7 +2061,7 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
-  return "The terminal doesn’t answer this command, and it gives us no other way to see whether it worked."
+  return "The terminal doesn’t answer this command, and nothing we can read shows whether it worked."
 }
 
 function modeRecognizedEffectUntestedWords(featureId: string): string {
@@ -7204,6 +7204,48 @@ export function osc0IconTitleNamesItsFailure(
   }
 }
 
+/**
+ * WezTerm answers that the cursor stands in the last cell and then shows no X printed there. "The X isn't in the last
+ * row and column" alone read as "the move is broken", beside a reply that says it worked (page review of Dec 26,
+ * #45888). Only a run whose own reply gives the far move the same place as the last cell itself says it this way.
+ */
+export function cornerSaysWhatWorked(
+  model: CardModel,
+  featureId: string | undefined,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  const { received } = model
+  if (featureId !== "cursor.cup-boundaries" || model.verdict?.tone !== "no" || !received) return model
+  const placeAfter = (move: RegExp) => {
+    const at = events.findIndex((event) => event.kind === "write" && move.test(event.sequence ?? ""))
+    return at < 0 ? undefined : events.slice(at + 1).find((event) => event.kind === "query")?.match?.[0]
+  }
+  const far = placeAfter(/^\x1b\[999;999H$/)
+  if (!far || far !== placeAfter(/^\x1b\[(?!1;1H|999;)\d+;\d+H$/)) return model
+  const words = "The cursor gets there, but an X printed there doesn’t show"
+  return {
+    ...model,
+    received: { ...received, words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * Zellij refuses a graphics command in words ("animation is not supported"). The replies its card shows are the OK
+ * ones of the steps before, so without this line the card looked as if it said the opposite of its result (#45888).
+ */
+export function graphicsRefusalIsQuoted(
+  model: CardModel,
+  featureId: string | undefined,
+  evidence: readonly string[] = [],
+): CardModel {
+  const { received } = model
+  if (!featureId?.startsWith("extensions.kitty-graphics.") || model.verdict?.tone !== "no" || !received) return model
+  const answer = evidence.map((line) => /^The terminal answered “([^”]+)”/u.exec(line)?.[1]).find(Boolean)
+  return answer ? { ...model, received: { ...received, value: `The terminal answers “${answer}”` } } : model
+}
+
 /** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
 const ALT_SCROLL_DECRPM_NOT_RECOGNIZED = /^\x1b\[\?1007;0\$y/
 
@@ -9069,6 +9111,8 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         pick('"iconAfter"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
     (m) => osc0IconTitleNamesItsFailure(m, input.featureId, pick('"titleAfter"')),
+    (m) => cornerSaysWhatWorked(m, input.featureId, input.exchange?.events),
+    (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence),
     (m) => decorateStrips(m, input.featureId),
     (m) => showRealReply(m, input),
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),

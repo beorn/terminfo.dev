@@ -16,6 +16,20 @@ export function nonDefaultSettingQualifier(
     : `asks first (${setting.setting})`
 }
 
+/**
+ * A red row measured with the setting switched on: "even with enable_kitty_keyboard = true". WezTerm's keyboard flags 8
+ * and 16 stood plain red beside flags 1, 2 and 4, which name the setting, as if ours had been off (#45888). "Even with"
+ * keeps it from sounding as if the setting helped.
+ */
+export function evenWithSettingNote(
+  status: string | undefined,
+  setting: Parameters<typeof nonDefaultSettingQualifier>[0],
+  featureId: string,
+): string | undefined {
+  if (status !== "unsupported" || setting?.default !== "off" || !setting.features.includes(featureId)) return undefined
+  return `even with ${setting.setting} = ${setting.value}`
+}
+
 /** "Supported · off by default (enable_kitty_keyboard = true)": only a Supported row carries the qualifier. */
 export function qualifiedStatusLabel(label: string, status: string | undefined, qualifier: string | undefined): string {
   return status === "supported" && qualifier ? `${label} · ${qualifier}` : label

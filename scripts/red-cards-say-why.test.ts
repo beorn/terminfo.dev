@@ -1,0 +1,131 @@
+/**
+ * @failure A right result reads as wrong because its card leaves out what decided it (page review of Dec 26, #45888):
+ *   WezTerm's corner test hid that the move itself works, Zellij's graphics cards showed only the OK replies of earlier
+ *   steps, WezTerm's keyboard flags looked as if the setting had been off, and Zellij's Sixel rows promised a picture in
+ *   any terminal.
+ * @level l1
+ * @consumer the terminal pages' rows and cards
+ * @testonly none
+ */
+import { describe, expect, it } from "vitest"
+import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
+import { outerDependentNote } from "../docs/data/mux-outer-demotion.ts"
+import { evenWithSettingNote } from "../docs/data/non-default-setting.ts"
+import { cornerSaysWhatWorked, graphicsRefusalIsQuoted } from "../docs/.vitepress/theme/card-explain.ts"
+
+const red = (words: string) => ({
+  measured: true,
+  steps: [],
+  readouts: [],
+  closing: `${words}.`,
+  truncated: false,
+  verdict: { tone: "no" as const, text: `${words}.` },
+  expected: { code: "", words: "what we expect" },
+  received: { code: "", words },
+})
+const write = (sequence: string) => ({ kind: "write" as const, sequence })
+const place = (row: number, col: number) => ({
+  kind: "query" as const,
+  sequence: "\x1b[6n",
+  reason: "reply",
+  match: [`\x1b[${row};${col}R`, String(row), String(col)],
+})
+
+describe("a red card says what decided it", () => {
+  // WezTerm 11a8ef30, 2026-12-10 build: its own replies, then the picture without the X.
+  const corner = (far: ReturnType<typeof place>) => [
+    write("\x1b[1;1H"),
+    place(1, 1),
+    write("\x1b[24;80H"),
+    place(24, 80),
+    write("\x1b[1;1H"),
+    place(1, 1),
+    write("\x1b[999;999H"),
+    far,
+  ]
+  const old = red("The X isn’t in the last row and column")
+
+  it("says the cursor reached the corner when the terminal's own reply does", () => {
+    const said = cornerSaysWhatWorked(old, "cursor.cup-boundaries", corner(place(24, 80)))
+    expect(said.received?.words).toBe("The cursor gets there, but an X printed there doesn’t show")
+    expect(said.verdict?.text).toBe("The cursor gets there, but an X printed there doesn’t show.")
+  })
+
+  it("keeps the plain sentence when the reply names another place, is missing, or belongs to another test", () => {
+    expect(cornerSaysWhatWorked(old, "cursor.cup-boundaries", corner(place(1, 1)))).toBe(old)
+    expect(cornerSaysWhatWorked(old, "cursor.cup-boundaries", [])).toBe(old)
+    expect(cornerSaysWhatWorked(old, "cursor.hpa", corner(place(24, 80)))).toBe(old)
+  })
+
+  // Zellij 0.46.1, run 584e7058: the assertion's own words, its digests shortened to one repeated value.
+  const same = `sha256:${"a".repeat(64)}`
+  const refusal = (id: string, words: string) => [`\x1b_G${id};${words}\x1b\\`, id, words]
+  const stored = (featureId: string, observed: unknown): StoredEvidence => ({
+    runId: "584e70581492cf02c2cfbce8e1aa8d24",
+    featureId,
+    subjectKind: "mux",
+    os: "linux",
+    status: "unsupported",
+    assertionType: "query_reply",
+    frameKinds: ["pixels"],
+    writes: [],
+    queries: [],
+    exchangeExtra: { captures: {} },
+    assertions: [{ kind: "negative", expected: "", observed: JSON.stringify(observed) }],
+  })
+  const placeholders = (match: unknown) =>
+    stored("extensions.kitty-graphics.unicode-placeholders", {
+      region: { top: 3, left: 3, bottom: 4, right: 4 },
+      virtualPlacement: { match },
+      digests: { withImage: [same, same], withoutImage: same, blank: same },
+    })
+  const first = (one: StoredEvidence) => evidenceSentences(one.featureId, evidenceFacts(one))[0]
+
+  it("quotes the terminal's own refusal, in the evidence and on the card", () => {
+    const line = first(placeholders(refusal("i=144", "ENOTSUPPORTED:unicode placeholders are not supported")))
+    expect(line).toBe(
+      "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without it.",
+    )
+    const card = graphicsRefusalIsQuoted(
+      red("The image doesn’t show through the placeholders"),
+      "extensions.kitty-graphics.unicode-placeholders",
+      [line!],
+    )
+    expect(card.received).toMatchObject({
+      words: "The image doesn’t show through the placeholders",
+      value: "The terminal answers “unicode placeholders are not supported”",
+    })
+  })
+
+  it("quotes nothing when the terminal said OK or nothing", () => {
+    const line = first(placeholders(refusal("i=144", "OK")))
+    expect(line).toBe("The placeholder cells look the same with the image in place and without it.")
+    const plain = red("The image doesn’t show through the placeholders")
+    expect(graphicsRefusalIsQuoted(plain, "extensions.kitty-graphics.unicode-placeholders", [line!])).toBe(plain)
+  })
+})
+
+describe("a row says under which condition it was measured", () => {
+  const setting = {
+    setting: "enable_kitty_keyboard",
+    value: "true",
+    default: "off" as const,
+    features: ["extensions.kitty-keyboard.report-text"],
+  }
+  it("names a setting that was on and did not help, on red rows only", () => {
+    const flag16 = "extensions.kitty-keyboard.report-text"
+    expect(evenWithSettingNote("unsupported", setting, flag16)).toBe("even with enable_kitty_keyboard = true")
+    expect(evenWithSettingNote("supported", setting, flag16)).toBeUndefined()
+    expect(evenWithSettingNote("unsupported", setting, "sgr.bold")).toBeUndefined()
+    expect(evenWithSettingNote("unsupported", undefined, flag16)).toBeUndefined()
+  })
+
+  it("says a multiplexer's Sixel needs a terminal that draws it, and names no terminal", () => {
+    expect(outerDependentNote("mux", "extensions.sixel", "supported")).toBe(
+      "only in a terminal that shows Sixel images itself",
+    )
+    expect(outerDependentNote("term", "extensions.sixel", "supported")).toBeUndefined()
+    expect(outerDependentNote("mux", "extensions.sixel", "unsupported")).toBeUndefined()
+    expect(outerDependentNote("mux", "sgr.bold", "supported")).toBeUndefined()
+  })
+})
