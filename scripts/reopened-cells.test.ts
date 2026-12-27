@@ -373,12 +373,12 @@ describe("loadReopenedCells", () => {
   // osc776 row is out - the placed ghostty-native run d033a9c6 answers that query with a set, so the row was deleted in
   // the commit that placed it.
   // vt100-rust's clipboard row is new on Dec 25 (#45920, @cto da06f1c1): its runs asked only whether the mode is known.
-  // 66 = 7 multiplexer + 59 remeasured.
-  it("the committed file holds the 7 remaining multiplexer rows and 59 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // 67 = 7 multiplexer + 60 remeasured.
+  it("the committed file holds the 7 remaining multiplexer rows and 60 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(66)
+    expect(rows).toHaveLength(67)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([

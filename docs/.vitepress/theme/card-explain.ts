@@ -7239,11 +7239,13 @@ export function graphicsRefusalIsQuoted(
   model: CardModel,
   featureId: string | undefined,
   evidence: readonly string[] = [],
+  subjectKind?: string,
 ): CardModel {
   const { received } = model
   if (!featureId?.startsWith("extensions.kitty-graphics.") || model.verdict?.tone !== "no" || !received) return model
   const answer = evidence.map((line) => /^The terminal answered “([^”]+)”/u.exec(line)?.[1]).find(Boolean)
-  return answer ? { ...model, received: { ...received, value: `The terminal answers “${answer}”` } } : model
+  const who = subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  return answer ? { ...model, received: { ...received, value: `${who} answers “${answer}”` } } : model
 }
 
 /** DECRPM's answer for mode 1007 with Ps 0 — "not recognized" (`packages/probe-defs`, stored as the reply bytes). */
@@ -9112,7 +9114,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => osc0IconTitleNamesItsFailure(m, input.featureId, pick('"titleAfter"')),
     (m) => cornerSaysWhatWorked(m, input.featureId, input.exchange?.events),
-    (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence),
+    (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence, input.subjectKind),
     (m) => decorateStrips(m, input.featureId),
     (m) => showRealReply(m, input),
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
