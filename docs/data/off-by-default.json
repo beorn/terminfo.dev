@@ -415,5 +415,335 @@
   ],
   "readOn": "2026-12-25",
   "quote": "osc52 = \"Disabled\" | \"OnlyCopy\" | \"OnlyPaste\" | \"CopyPaste\"\nControls the ability to write to the system clipboard with the OSC 52 escape sequence. While this escape sequence is useful to copy contents from the remote server, allowing any application to read from the clipboard can be easily abused while not providing significant benefits over explicitly pasting text.\nDefault: \"OnlyCopy\""
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "device.xtwinops-18",
+  "setting": "windowOptions: { getWinSizeChars: true }",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Enable various window manipulation and report features. All features are disabled by default for security reasons."
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "device.xtwinops-22",
+  "setting": "windowOptions: { pushTitle: true }",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Enable various window manipulation and report features. All features are disabled by default for security reasons."
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "device.xtwinops-23",
+  "setting": "windowOptions: { popTitle: true }",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Enable various window manipulation and report features. All features are disabled by default for security reasons."
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "text.wide.emoji",
+  "setting": "unicode.activeVersion = '11'",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode11/README.md",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "An addon providing Unicode version 11 rules for xterm.js. […] // activate the new version terminal.unicode.activeVersion = '11';"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard.disambiguate",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard.report-events",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard.report-alternate",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard.report-all-keys",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.kitty-keyboard.report-text",
+  "setting": "kitty_keyboard: true",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether to enable kitty keyboard protocol. pub kitty_keyboard: bool, […] kitty_keyboard: Default::default(),"
+ },
+ {
+  "page": "alacritty",
+  "program": "Alacritty",
+  "feature": "extensions.osc52-read",
+  "setting": "osc52: Osc52::CopyPaste",
+  "url": "https://docs.rs/alacritty_terminal/0.26.0/src/alacritty_terminal/term/mod.rs.html",
+  "versions": [
+   {
+    "version": "0.26.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Only copy sequence is accepted. This option is the default as a compromise between entirely disabling it (the most secure) and allowing `paste` (the less secure). #[default] OnlyCopy,"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard.disambiguate",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard.report-events",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard.report-alternate",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard.report-all-keys",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-keyboard.report-text",
+  "setting": "enable_kitty_keyboard() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_keyboard(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-graphics",
+  "setting": "enable_kitty_graphics() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_graphics(&self) -> bool { false }"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "enable_kitty_graphics() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "fn enable_kitty_graphics(&self) -> bool { false }"
+ },
+ {
+  "page": "libvterm",
+  "program": "libvterm",
+  "feature": "modes.alt-screen.enter",
+  "setting": "vterm_screen_enable_altscreen(screen, 1)",
+  "url": "https://github.com/neovim/libvterm/blob/v0.3.3/src/screen.c",
+  "versions": [
+   {
+    "version": "0.3.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "if(val->boolean && !screen->buffers[BUFIDX_ALTSCREEN]) return 0;"
+ },
+ {
+  "page": "libvterm",
+  "program": "libvterm",
+  "feature": "modes.altscreen-1047",
+  "setting": "vterm_screen_enable_altscreen(screen, 1)",
+  "url": "https://github.com/neovim/libvterm/blob/v0.3.3/src/screen.c",
+  "versions": [
+   {
+    "version": "0.3.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "if(val->boolean && !screen->buffers[BUFIDX_ALTSCREEN]) return 0;"
+ },
+ {
+  "page": "libvterm",
+  "program": "libvterm",
+  "feature": "extensions.reflow",
+  "setting": "vterm_screen_enable_reflow(screen, true)",
+  "url": "https://github.com/neovim/libvterm/blob/v0.3.3/src/screen.c",
+  "versions": [
+   {
+    "version": "0.3.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "screen->reflow = false;"
  }
 ]

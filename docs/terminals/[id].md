@@ -117,7 +117,7 @@ function smallTypeUnder(featureId, subject) {
     : setting ?? rowSettingQualifier(result) ?? outerDependentNote(run?.subject?.kind, featureId, status)
   return own ?? filledSupportNote(result.status, result.supplement)
     ?? profileNoteOf(featureId, result.status, result, subject)
-    ?? (offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
+    ?? (offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
 }
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.
@@ -269,7 +269,7 @@ function featureRows(features) {
       systemInHead: namesSystem ? systemWord(leading) : undefined,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
-      offByDefault: offByDefaultOf(p.id, f.id, subject, publicResultFor(subject, f.id)),
+      offByDefault: offByDefaultOf(p.backendId, f.id, subject, publicResultFor(subject, f.id)),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
       // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
       // row count and the header's test count can be read together. Only the marks that say what the line says count:

@@ -451,7 +451,11 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
     ghosttyNativeVt110R0151: {
       "packages/ghostty-native/src/backend.ts": "7a39fa81be7774521379eecfbe87f891d8fc5440",
     },
-    kitty0152: { "packages/kitty/src/backend.ts": "c9d4ae885143f2ae57f0b0b6fcaab1f11fbf6552" },
+    // The bridge refuses pictures from this machine's files and shared memory; everything else reads as before.
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "c9d4ae885143f2ae57f0b0b6fcaab1f11fbf6552",
+      "packages/kitty/build/bridge.py": "fed68cdca68397d054faaac16f04eb9b3d80b93b",
+    },
     vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "5427515b25fc6fe4d858d4f905cff763bfe49337" },
     alacritty0150: {
       "packages/alacritty/src/backend.ts": "53a5a00e024a9250be4b6b4b0ee9caf9f230a794",

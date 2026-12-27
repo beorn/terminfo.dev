@@ -197,8 +197,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(27)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(8)
+    expect(OFF_BY_DEFAULT.length).toBe(49)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(12)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -217,6 +217,17 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         ).not.toMatch(/[(),]/u)
       }
     }
+  })
+
+  // #48916: xterm.js's page address (xterm-js) isn't its name in the data (xtermjs), and the page asked with its address.
+  it("a library's page asks by the name the data uses", () => {
+    const run = { subject: { version: "6.0.0", os: "linux" } }
+    const red = { status: "unsupported", origin: { runId: "r" } }
+    expect(offByDefaultOf("xtermjs", "device.xtwinops-18", { sources: { r: run } }, red)).toMatchObject({
+      setting: "windowOptions: { getWinSizeChars: true }",
+    })
+    const page = readFileSync(join(import.meta.dirname, "../docs/terminals/[id].md"), "utf8")
+    expect(page).not.toContain("offByDefaultOf(p.id")
   })
 
   it("answers for every version and system it names", () => {
@@ -327,7 +338,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     })
 
     it("is asked by all three pages", () => {
-      expect(page).toContain("offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE")
+      expect(page).toContain("offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE")
       // A red row never carries the setting as if it helped; it says "even with" it (#45888).
       expect(page).toMatch(/const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: setting \?\?/)
       expect(read("docs/[category]/[id].md").split(":off-by-default=").length).toBe(4)
