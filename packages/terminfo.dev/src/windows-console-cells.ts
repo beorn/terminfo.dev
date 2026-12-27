@@ -38,6 +38,7 @@ import {
 } from "./windows-console-ffi.ts"
 import { loadKernel32, type Kernel32 } from "./windows-kernel32.ts"
 import { windowsCommBase, type WindowsProcessRow } from "./windows-process-ancestry.ts"
+import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
 /** A CHAR_INFO: `WCHAR UnicodeChar` then `WORD Attributes`, both little-endian u16. */
 export const CHAR_INFO_BYTES = 4
@@ -225,6 +226,47 @@ export function resolveConsoleHostIdentity(
     options.cache.set(key, digest)
   }
   return { status: "named", host: { ...process, executablePath: resolved.path, executableSha256: digest } }
+}
+
+/** What a run records of the console host between it and the terminal: the files both PROCESSES run (#45872). */
+export type ConsolePassThrough =
+  | {
+      readonly status: "named"
+      readonly terminalPath: string
+      readonly hostPath: string
+      readonly hostVersion: string
+      readonly hostSha256: string
+    }
+  | { readonly status: "refused"; readonly reason: string }
+
+export function readConsolePassThrough(
+  terminalPid: number | undefined,
+  lookup: ConsoleHostLookup | undefined,
+  options: Parameters<typeof resolveConsoleHostIdentity>[1] & {
+    readonly run?: (script: string) => PowerShellReply
+  },
+): ConsolePassThrough {
+  const selected = consoleBufferOwner(lookup)
+  if (selected.status === "refused") return selected
+  const host = resolveConsoleHostIdentity(selected.host, options)
+  if (host.status === "refused") return host
+  if (terminalPid === undefined) return { status: "refused", reason: "the run's ancestry named no terminal process" }
+  const terminal = readProcessImagePath(terminalPid, options.kernel)
+  if (terminal.status === "refused") return terminal
+  const { executablePath: hostPath, executableSha256: hostSha256 } = host.host
+  const script = `$version = (Get-Item -LiteralPath '${hostPath.replaceAll("'", "''")}').VersionInfo.ProductVersion
+@{ status = 'read'; version = [string]$version } | ConvertTo-Json -Compress`
+  const reply = classifyPowerShellReply((options.run ?? ((text) => runPowerShell(text, 15_000)))(script), {
+    subject: `the version of ${hostPath}`,
+    read: "the file version read",
+    noun: "version",
+  })
+  if (reply.status === "refused") return reply
+  const hostVersion = "version" in reply.value ? reply.value.version : undefined
+  if (typeof hostVersion !== "string" || hostVersion === "") {
+    return { status: "refused", reason: `${hostPath} states no product version` }
+  }
+  return { status: "named", terminalPath: terminal.path, hostPath, hostVersion, hostSha256 }
 }
 
 /** The console a read saw must be the console this run bound to: a read on another console is not

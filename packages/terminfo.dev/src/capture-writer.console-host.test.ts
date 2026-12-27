@@ -12,7 +12,8 @@
 import type { CapturedRunDraft, ProbeResult } from "@terminfo/probe-defs"
 import { expect, test } from "vitest"
 import { finalizeCollectedDraft } from "./capture-writer.ts"
-import { consoleHostFromTable } from "./windows-console-cells.ts"
+import { consoleHostFromTable, readConsolePassThrough } from "./windows-console-cells.ts"
+import type { Kernel32 } from "./windows-kernel32.ts"
 
 const declaredUntestable = {
   status: "untestable",
@@ -180,4 +181,126 @@ test.each([
     draft("wezterm", "windows", { ...observed, assertionType: "query_reply", rawReplyRef: "r1" }, { r1: stored }),
   )
   expect(result.status).toBe(expected)
+})
+
+/** @failure A Windows Terminal row counts without the proof, in the same run, that its console host hands commands on (#45872). */
+const files = {
+  status: "named",
+  terminalPath: "D:\\a\\_temp\\windows-terminal\\WindowsTerminal.exe",
+  hostPath: "D:\\a\\_temp\\windows-terminal\\OpenConsole.exe",
+  hostVersion: "1.25.261109001",
+  hostSha256: `sha256:${"b".repeat(64)}`,
+}
+function passThroughRun(
+  change: {
+    files?: object
+    version?: string
+    app?: string
+    sixel?: Partial<ProbeResult>
+    row?: Partial<ProbeResult>
+    writes?: string[]
+  } = {},
+): ProbeResult {
+  const run = draft(
+    change.app ?? "windows-terminal",
+    "windows",
+    { ...supported, featureId: "text.overwrite", assertionType: "buffer_state", rawReplyRef: "row", ...change.row },
+    {
+      row: JSON.stringify({ writes: change.writes ?? ["AB", "\u001b[1;2HX"] }),
+      "collector.terminalOwnership": JSON.stringify({ windowsHosted: { passThrough: { ...files, ...change.files } } }),
+    },
+  )
+  run.subject.version = change.version ?? files.hostVersion
+  const frame = { kind: "pixels", role: "target", label: "sixel" } as NonNullable<ProbeResult["frames"]>[number]
+  run.results.push({
+    featureId: "extensions.sixel",
+    status: "supported",
+    attempt: { scope: "none" },
+    tests: [{ id: "criterion", status: "supported", attempt: { scope: "none" } }],
+    assertionType: "screenshot",
+    frames: [frame],
+    ...change.sixel,
+  } as ProbeResult)
+  return settled(run)
+}
+
+test("a Windows Terminal row counts when its own run shows the console host hands commands on", () => {
+  expect(passThroughRun().status).toBe("supported")
+})
+
+test.each([
+  ["a version before the new console layer", { version: "1.21.240823001", files: { hostVersion: "1.21.240823001" } }],
+  ["no version", { version: "unknown", files: { hostVersion: "unknown" } }],
+  ["a console host of another version", { files: { hostVersion: "10.0.26100.1" } }],
+  ["Windows' own console host", { files: { hostPath: "C:\\Windows\\System32\\OpenConsole.exe" } }],
+  ["no digest", { files: { hostSha256: "" } }],
+  ["a refused read of the files", { files: { status: "refused", reason: "error 5" } }],
+  ["no Sixel yes", { sixel: { tests: [{ id: "criterion", status: "unsupported", attempt: { scope: "none" } }] } }],
+  ["no Sixel picture", { sixel: { frames: [] } }],
+  ["no Sixel row", { sixel: { featureId: "extensions.osc8" } }],
+  ["an Unsupported row", { row: unsupported }],
+  ["an Untestable row", { row: declaredUntestable }],
+  ["a failed test under a Supported status", { row: { ...unsupported, status: "supported" } }],
+  ["another terminal", { app: "wezterm" }],
+  ["a bare line feed", { writes: ["A\n"] }],
+  ["focus events", { writes: ["\u001b[?1004h"] }],
+  ["no stored commands", { writes: [] }],
+] as const)("the same row stays To do with %s", (_name, change) => {
+  const row = passThroughRun(change as Parameters<typeof passThroughRun>[0])
+  expect(row.status).toBe("probe-todo")
+  expect(row.reason).toMatch(/passed the commands on unchanged/u)
+})
+
+test("a line feed sent in column 1 may count", () => {
+  expect(passThroughRun({ writes: ["\u001b[6;1H\n"], row: { featureId: "scrollback.decstbm" } }).status).toBe(
+    "supported",
+  )
+})
+
+test("the files recorded are those the two processes run, not files that lie in a folder", () => {
+  const images: Record<number, string> = { 100: "D:\\wt\\WindowsTerminal.exe", 7: "C:\\elsewhere\\OpenConsole.exe" }
+  const symbols = {
+    OpenProcess: (_access: number, _inherit: number, pid: number) => BigInt(pid),
+    QueryFullProcessImageNameW: (handle: bigint, _flags: number, name: Buffer, size: Buffer) => {
+      const path = images[Number(handle)]!
+      name.write(path, "utf16le")
+      size.writeUInt32LE(path.length, 0)
+      return 1
+    },
+    GetProcessTimes: () => 1,
+    GetLastError: () => 0,
+    CloseHandle: () => 1,
+  }
+  const kernel = { symbols, ptr: (buffer: Buffer) => buffer } as unknown as Kernel32
+  const lookup = consoleHostFromTable(100, [
+    { pid: 100, ppid: 1, comm: "WindowsTerminal.exe" },
+    { pid: 7, ppid: 100, comm: "OpenConsole.exe" },
+    { pid: 8, ppid: 1, comm: "OpenConsole.exe" },
+  ])
+  const scripts: string[] = []
+  const read = (version: string) =>
+    readConsolePassThrough(100, lookup, {
+      kernel,
+      cache: new Map(),
+      hash: (path) => `sha256 of ${path}`,
+      run: (script) => {
+        scripts.push(script)
+        return {
+          status: 0,
+          signal: null,
+          stdout: JSON.stringify({ status: "read", version }),
+          stderr: "",
+          timedOut: false,
+        }
+      },
+    })
+  expect(read("1.25.261109001")).toEqual({
+    status: "named",
+    terminalPath: images[100],
+    hostPath: images[7],
+    hostVersion: "1.25.261109001",
+    hostSha256: `sha256 of ${images[7]}`,
+  })
+  expect(scripts[0]).toContain(images[7])
+  expect(read("")).toEqual({ status: "refused", reason: `${images[7]} states no product version` })
 })

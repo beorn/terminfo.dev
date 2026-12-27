@@ -13,6 +13,7 @@
  *   `serve.ts`'s ONE existing `ProbeCapture` + `calibrateRaster` seam through `finishCapture`.
  */
 import { mkdirSync } from "node:fs"
+import { setTimeout as sleep } from "node:timers/promises"
 import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
@@ -35,6 +36,8 @@ const DIB_RGB_COLORS = 0
 const BI_RGB = 0
 const ERROR_ACCESS_DENIED = 5
 const MAX_TOP_LEVEL_WINDOWS = 4096
+/** With the picture's own 30 ms this keeps the 38 to 63 ms after which every second picture was right. */
+const LATE_PICTURE_GAP_MS = 30
 
 export interface Win32CaptureWindow {
   readonly hwnd: bigint
@@ -511,6 +514,7 @@ export async function createWindowsCapture(
     os,
     assertTerminalOwned,
     ensureVtOutput,
+    pictureComesLate = false,
     onRetained,
   }: {
     appPid: number
@@ -522,6 +526,8 @@ export async function createWindowsCapture(
     assertTerminalOwned?: () => Promise<void>
     /** Ensures CONOUT$ has VT output processing enabled; defaults to production FFI when `os` is omitted. */
     ensureVtOutput?: () => Promise<{ readonly before: number; readonly after: number; readonly changed: boolean }>
+    /** Windows Terminal: the first picture after a write still shows the screen before it (#45872, run 51941726529). */
+    pictureComesLate?: boolean
     onRetained: Parameters<typeof finishCapture>[0]["onRetained"]
   },
 ) {
@@ -573,6 +579,10 @@ export async function createWindowsCapture(
 
   const acquire = async (_featureId: string) => {
     await assertTerminalOwned?.()
+    if (pictureComesLate) {
+      winOs.captureClientBgra(target.hwnd, target.client.width, target.client.height)
+      await sleep(LATE_PICTURE_GAP_MS)
+    }
     const censusStart = performance.now()
     const preCapture = assertOwned("window census")
     const censusMs = Math.round(performance.now() - censusStart)

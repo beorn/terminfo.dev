@@ -1,6 +1,6 @@
 /** Shared immutable capture finalization and persistence for every collector. */
 import { mkdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, win32 } from "node:path"
 import {
   finalizeProbeResult,
   relativizeHostPathsInPlace,
@@ -8,6 +8,7 @@ import {
   type ProbeResult,
   type ProbeSubject,
 } from "@terminfo/probe-defs"
+import type { ConsolePassThrough } from "./windows-console-cells.ts"
 
 const DA1_QUERY = "\u001b[c"
 const DA1_REPLY = /\u001b\[\?[0-9;]*c/u
@@ -42,9 +43,40 @@ function consoleHostBinary(run: ConsoleHostRun): string {
   return typeof image === "string" && image !== "" ? image : "(console host binary not recorded)"
 }
 
+/** These three send their bare line feed in column 1, where the carriage return the console may add changes nothing. */
+const COLUMN_ONE_LINE_FEEDS = new Set(["modes.origin", "scrollback.set-region", "scrollback.decstbm"])
+
+/**
+ * Windows Terminal 1.22 replaced the console layer that redrew the screen with one that hands commands on
+ * (github.com/microsoft/terminal/pull/17510). A Supported row read from its screen counts when this same run shows that:
+ * the version, the console host's own file beside the terminal's, and a Sixel picture, which the old layer never let
+ * through (#45872, @cto ce203dae, 72a3c51e, 7345e55b). An Unsupported row stays held until a person has seen its picture.
+ */
+function consolePassedCommandsOn(run: ConsoleHostRun, cell: Parameters<typeof consoleHostHold>[1]): boolean {
+  if (run.subject.id !== "windows-terminal" || cell.status !== "supported") return false
+  if (cell.tests?.some((item) => item.status === "unsupported")) return false
+  const [, major, minor] = /^(\d+)\.(\d+)\./u.exec(run.subject.version) ?? []
+  if (Number(major) * 1000 + Number(minor) < 1022 || major === undefined) return false
+  const owner = JSON.parse(run.rawReplies["collector.terminalOwnership"] ?? "{}") as {
+    windowsHosted?: { passThrough?: ConsolePassThrough }
+  }
+  const files = owner.windowsHosted?.passThrough
+  if (files?.status !== "named" || !/^sha256:[0-9a-f]{64}$/u.test(files.hostSha256)) return false
+  if (files.hostVersion !== run.subject.version) return false
+  if (win32.dirname(files.hostPath).toLowerCase() !== win32.dirname(files.terminalPath).toLowerCase()) return false
+  const sixel = run.results?.find((result) => result.featureId === "extensions.sixel")
+  if (sixel?.tests.find((item) => item.id === "criterion")?.status !== "supported") return false
+  if (!sixel.frames?.some((frame) => frame.kind === "pixels" && frame.role === "target")) return false
+  const stored = cell.rawReplyRef === undefined ? undefined : run.rawReplies[cell.rawReplyRef]
+  if (!stored?.startsWith("{")) return false
+  const writes = ((JSON.parse(stored) as { writes?: string[] }).writes ?? []).join("")
+  if (writes === "" || writes.includes("\u001b[?1004")) return false
+  return !writes.includes("\n") || COLUMN_ONE_LINE_FEEDS.has(cell.featureId)
+}
+
 export function consoleHostHold(
   run: ConsoleHostRun,
-  cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef">,
+  cell: Pick<ProbeResult, "featureId" | "status" | "assertionType" | "rawReplyRef"> & { tests?: ProbeResult["tests"] },
   { missingReply = "throw" }: { missingReply?: "throw" | "hold" } = {},
 ): string | undefined {
   const { kind, id, os } = run.subject
@@ -56,6 +88,7 @@ export function consoleHostHold(
   // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
   if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
+    if (consolePassedCommandsOn(run, cell)) return undefined
     return `This run doesn't show that the Windows console host ${consoleHostBinary(run)} passed the commands on unchanged, so the result can't be pinned to the terminal.`
   }
   const noReply = "no stored reply identifies the terminal after the console host's DA1"
