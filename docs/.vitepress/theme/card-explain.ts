@@ -9283,7 +9283,8 @@ const LIBRARY_MOUSE_MODE: Readonly<Record<string, readonly [name: string, mode: 
 
 /**
  * A library whose app sends the clicks was only asked whether it knows the mode, beside a made-up mode (#48916). No
- * click was made, so the card says that and marks the question asked while the mode was on.
+ * click was made, so the card says that and marks the question asked while the mode was on. Alacritty's runs from
+ * before keep that question under "targetAfter".
  */
 export function libraryMouseModeIsSaid(
   model: CardModel,
@@ -9292,7 +9293,7 @@ export function libraryMouseModeIsSaid(
   stored: string,
 ): CardModel {
   const [name, mode] = LIBRARY_MOUSE_MODE[featureId] ?? []
-  if (kind !== "lib" || !mode || !model.verdict || !/"madeUp":/.test(stored)) return model
+  if (kind !== "lib" || !mode || !model.verdict || !/"(?:madeUp|targetAfter)":/.test(stored)) return model
   const ok = model.verdict.tone === "ok"
   const what = `${name} (mode ${mode})`
   const words = `The library ${ok ? "knows" : "doesn’t know"} ${what}`

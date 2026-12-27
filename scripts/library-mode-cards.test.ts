@@ -83,6 +83,41 @@ describe("a library asked whether it knows a mouse mode", () => {
     expect(model.steps.filter((step) => step.result).map((step) => step.code)).toEqual(["ESC [ ?9 h"])
   })
 
+  it.each([
+    ["input.pixel-mouse", 1016, "pixel mouse mode"],
+    ["input.urxvt-mouse", 1015, "urxvt mouse mode"],
+  ] as const)("says the same for a stored run from before the made-up mode: %s", (featureId, mode, name) => {
+    // Alacritty's stored run c47f35e8 of Dec 27, 12:35 PST; the page still lets a reader pick it.
+    const observed = {
+      controlReset: reply(1006, 2),
+      controlSet: reply(1006, 1),
+      unknown: reply(9999, 0),
+      targetBefore: reply(mode, 0),
+      targetAfter: reply(mode, 0),
+    }
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId,
+      featureName: featureId,
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      parserState: observed,
+      exchange: {
+        writes: [`\x1b[?${mode}l`, `\x1b[?${mode}$p`, `\x1b[?${mode}h`, `\x1b[?${mode}$p`],
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "negative",
+            expected: `mode ${mode} recognized after set`,
+            observed: JSON.stringify(observed),
+          },
+        ],
+      },
+    } as never)
+    expect(model.verdict).toEqual({ tone: "no", text: `The library doesn’t know ${name} (mode ${mode}).` })
+    expect(JSON.stringify([model.expected, model.received, model.topLine])).not.toMatch(/comes in|come in|arrived/)
+  })
+
   it("leaves a card alone whose click was really read", () => {
     const observed = { tracking: true, negativeControl: null, report: "\x1b[<32;5;3M" }
     const model = buildCardModel({
