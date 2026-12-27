@@ -1810,7 +1810,7 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         detail.stayedBlank
           ? detail.refused
-            ? `The terminal answered “${detail.refused}”, and the cells look the same with and without it.`
+            ? `The terminal answered “${detail.refused}”, and the cells look the same with and without the image.`
             : "The placeholder cells look the same with the image in place and without it."
           : "The placeholder cells changed when the image was placed.",
         "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",

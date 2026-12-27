@@ -7222,7 +7222,7 @@ export function cornerSaysWhatWorked(
   }
   const far = placeAfter(/^\x1b\[999;999H$/)
   if (!far || far !== placeAfter(/^\x1b\[(?!1;1H|999;)\d+;\d+H$/)) return model
-  const words = "The cursor gets there, but an X printed there doesn’t show"
+  const words = "The cursor gets there, but an X printed there isn’t in that cell"
   return {
     ...model,
     received: { ...received, words },
