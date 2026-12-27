@@ -951,6 +951,11 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("decset47") || r.includes("alternate content")) return "prereq-alt-screen-capture"
   if (subjectKind === "lib") {
     if (r.includes("reported its setup sequence as unhandled")) return "lib-prereq-setup-unhandled"
+    // #48916: rows a library leaves to its app (probe-defs library-app-rows.ts).
+    if (r.includes("(headless package, once the app allows it)")) return "lib-headless-package-allowed"
+    if (r.includes("(headless package)")) return "lib-headless-package"
+    if (r.includes("keeps no history of its own")) return "lib-no-history"
+    if (r.includes("keeps no title stack")) return "lib-no-title-stack"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"
     if (featureId === "device.xtwinops-14" || r.includes("no pixel dimensions")) return "lib-no-window-pixels"
     if (r.includes("has no font metrics") || r.includes("has no physical cell")) return "lib-no-font-metrics"

@@ -5658,12 +5658,45 @@ function withClipboardControlNote(ctx: LibProbeSource, result: ProbeCallbackResu
   const control = typeof ctx.getClipboardState === "function" ? ctx.getClipboardState().control : undefined
   // Only a measured observation carries the note; a not-tested result keeps its own reason.
   const observation = result.observation
-  if (control === undefined || observation === undefined) return result
+  if (control === undefined || observation === undefined || control.includes("osc52=OnlyCopy")) return result
   const note = control.includes("osc52=CopyPaste")
     ? "read under harness-supplied osc52=CopyPaste; Alacritty's default OnlyCopy disables clipboard reads"
     : `read under harness-supplied clipboard_control ${control.join(" ")}; kitty's default read-clipboard-ask asks a human before answering a read`
   const join = (prior: string | undefined) => (prior ? `${prior}; ${note}` : note)
   return { ...result, note: join(result.note), observation: { ...observation, note: join(observation.note) } }
+}
+
+/**
+ * A library that ships with clipboard reads off (#48916): Alacritty's default OnlyCopy. Its silence is a no only with
+ * the controls of this same run beside it: the engine reports that setting, stored the text just written, and still
+ * answers DA1.
+ */
+function clipboardReadsOffAsShipped(
+  ctx: LibProbeSource,
+  nonce: string,
+  query: string,
+  raw: string,
+): ProbeCallbackResult | null {
+  const clipboard = ctx.getClipboardState?.()
+  if (raw !== "" || !clipboard?.control?.includes("osc52=OnlyCopy")) return null
+  const stored = clipboard.writes?.some((write) => write.selector === "c" && write.text === nonce) === true
+  const da1 = ctx.feedCapture("\x1b[c")
+  if (!stored || !/\x1b\[\?[\d;]+c/.test(da1)) return null
+  return observedHostCause(
+    ctx,
+    parserStateResult(
+      false,
+      "OSC 52 c query returns the exact written nonce",
+      { query, response: raw, setting: clipboard.control, stored, da1 },
+      "The library ships with osc52=OnlyCopy: it stored the text written in this run and answered DA1, and sent nothing for the clipboard read",
+      undefined,
+      "query_reply",
+    ),
+    "clipboard-load",
+    "clipboard-read-permission",
+    query,
+    true,
+  )
 }
 
 function headlessClipboardRoundtrip(ctx: LibProbeSource): ProbeCallbackResult {
@@ -5688,6 +5721,8 @@ function headlessClipboardRoundtrip(ctx: LibProbeSource): ProbeCallbackResult {
     : headlessClipboardResult(empty ? "" : raw, nonce)
   const handoff = empty ? clipboardPasteHandoff(ctx, pasteBefore) : null
   if (handoff) return handoff
+  const off = clipboardReadsOffAsShipped(ctx, nonce, query, raw)
+  if (off) return off
   return withClipboardControlNote(ctx, emptyNativeHostReply(ctx, { ...result, response: raw }, query, empty))
 }
 
@@ -5718,6 +5753,8 @@ function headlessClipboardRead(ctx: LibProbeSource): ProbeCallbackResult {
     const empty = measuredSilence(outcome, expected)
     const handoff = empty ? clipboardPasteHandoff(ctx, pasteBefore) : null
     if (handoff) return handoff
+    const off = clipboardReadsOffAsShipped(ctx, nonce, "\x1b]52;c;?\x07", outcome.raw)
+    if (off) return off
     return withClipboardControlNote(
       ctx,
       emptyNativeHostReply(
@@ -5731,6 +5768,8 @@ function headlessClipboardRead(ctx: LibProbeSource): ProbeCallbackResult {
   const raw = ctx.feedCapture("\x1b]52;c;?\x07")
   const handoff = raw === "" ? clipboardPasteHandoff(ctx, pasteBefore) : null
   if (handoff) return handoff
+  const off = clipboardReadsOffAsShipped(ctx, nonce, "\x1b]52;c;?\x07", raw)
+  if (off) return off
   return withClipboardControlNote(
     ctx,
     emptyNativeHostReply(ctx, headlessClipboardResult(raw, nonce), "\x1b]52;c;?\x07", raw === ""),

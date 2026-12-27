@@ -48,7 +48,9 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       stands: "yes",
     },
     {
-      reason: "Untestable (no setup): the library keeps no palette, so there are no colors to save or restore.",
+      // The same words as noSetupResult writes for OSC 30001 and 30101.
+      reason:
+        "Untestable (no setup): OSC 4 colour setup does not work on this library, so this command has nothing to act on.",
       ids: ["modes.xtpushcolors", "modes.xtpopcolors"],
       stands: "yes or no",
     },

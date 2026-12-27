@@ -2196,6 +2196,14 @@ function untestableCauseExplanation(
       return "This headless library starts with no default theme colors until a host app sets them."
     case "lib-no-viewport":
       return "The library has no view that could scroll or stay in place."
+    case "lib-headless-package":
+      return "The headless package leaves this to the app. xterm.js in a browser answers by itself."
+    case "lib-headless-package-allowed":
+      return "The headless package leaves this to the app. xterm.js in a browser answers by itself once the app allows it."
+    case "lib-no-history":
+      return "The library keeps no lines that scroll off the top; it hands them to the app that uses it."
+    case "lib-no-title-stack":
+      return "The library doesn’t remember earlier titles; the app that uses it does."
     case "lib-delegated-to-app":
       return "The library hands this command to the app that uses it, so there’s no result of its own to check."
     case "lib-wasm-omits-reply":

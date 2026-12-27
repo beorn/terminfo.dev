@@ -4344,6 +4344,48 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /doesn’t handle a command this test needs first/,
     },
     {
+      label: "xterm.js headless: color answered only in a browser",
+      featureId: "extensions.osc11-bg-color",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (headless package): @xterm/headless 6.0.0 raises a color event and answers nothing itself.",
+      expectedCause: "lib-headless-package",
+      expectedText: /leaves this to the app\. xterm\.js in a browser answers by itself\./,
+    },
+    {
+      label: "xterm.js headless: size answered in a browser once allowed",
+      featureId: "device.xtwinops-14",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (headless package, once the app allows it): @xterm/headless 6.0.0 only raises an event for this size.",
+      expectedCause: "lib-headless-package-allowed",
+      expectedText: /answers by itself once the app allows it/,
+    },
+    {
+      label: "library without a scrollback of its own",
+      featureId: "scrollback.accumulate",
+      subjectKind: "lib",
+      rawReason: "Untestable: libvterm hands lines that scroll off to the app and keeps no history of its own.",
+      expectedCause: "lib-no-history",
+      expectedText: /keeps no lines that scroll off the top/,
+    },
+    {
+      label: "library without a title stack",
+      featureId: "device.xtwinops-22",
+      subjectKind: "lib",
+      rawReason: "Untestable: Kitty's library keeps no title stack; its app does.",
+      expectedCause: "lib-no-title-stack",
+      expectedText: /doesn’t remember earlier titles/,
+    },
+    {
+      label: "library without a mouse encoder",
+      featureId: "input.x10-mouse",
+      subjectKind: "lib",
+      rawReason: "Untestable: the library keeps the mouse setting and has no mouse encoder; the app writes the report.",
+      expectedCause: "lib-no-input-encoder",
+      expectedText: /doesn’t turn keys, pastes or clicks into codes/,
+    },
+    {
       label: "library passes sequence to app via generic hook",
       featureId: "extensions.osc176-app-id",
       subjectKind: "lib",
