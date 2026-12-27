@@ -1689,6 +1689,12 @@ export interface ClipboardFixture {
    */
   readonly readProfile?: { readonly profile: string; readonly setting: string }
   /**
+   * The clipboard profile this run launched under ("default", "allow" or "deny-read"), when the collector knows it.
+   * An allow launch whose app has no clipboard-read setting (WezTerm) applies no setting and so carries no
+   * `readProfile`; this field still tells it apart from a default launch (#48560).
+   */
+  readonly launchProfile?: "default" | "allow" | "deny-read"
+  /**
    * The app's pinned default for a clipboard read at this run's version, with its source (@cto 2026-11-13): "ask"
    * means a read waits on a person, so a silent query cannot tell "no" from "waiting" and grades nothing; "deny" or
    * "absent" means the silence is the default answer, so it grades unsupported. Absent when the default is not pinned

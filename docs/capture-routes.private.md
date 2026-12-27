@@ -44,7 +44,7 @@ for verified owned Linux runs matching one of these routes:
 - **Direct Linux apps (`term/<id>/linux` with matching `app/<id>/linux` disposable target and no `muxAttachmentProof`)**:
   - `extensions.osc52-write` on all five apps (`kitty`, `ghostty`, `alacritty`, `wezterm`, `xterm`).
   - `extensions.clipboard-paste` through each app's default paste action, from the selection that action reads (`LINUX_PASTE_ROUTES` in `unified.ts`, each entry citing its source binding at the pinned version): `Ctrl+Shift+V` from `CLIPBOARD` on `kitty`, `ghostty`, `alacritty` and `wezterm`; `Shift+Insert` from `PRIMARY` on `xterm` 411 (`charproc.c:15024`), whose run alone also owns, restores and verifies a `PRIMARY` baseline. The launch refuses any resource that could rebind it.
-  - `extensions.osc52-read` and `extensions.osc52-clipboard` stay outside the default profile, so an unattended default run never meets an ask-first read prompt. They run under the read-allowed route below.
+  - `extensions.osc52-read`, `extensions.osc52-clipboard` and `extensions.osc5522-clipboard` stay outside the default profile, so an unattended default run never meets an ask-first read prompt. They run under the read-allowed route below.
 - **Verified Linux multiplexers (`mux/{tmux,screen}/linux` with matching `mux/<id>/linux` disposable target and matching `muxAttachmentProof`)**:
   - `extensions.clipboard-paste`, `modes.bracketed-paste`, `extensions.osc52-write`, `extensions.osc52-read`, and `extensions.osc52-clipboard`.
   - On verified disposable `screen` 5.0.2 (`ansi.c:1186-1188` implements `2004` without `DECRQM`), `extensions.clipboard-paste` sets and restores `CSI ? 2004 l` blind in `finally` and records that blind setup in the observation.
@@ -72,8 +72,9 @@ read from the App's pinned version (`CLIPBOARD_ALLOW_ARGS` in `linux-clipboard.t
 these args, and `clipboard-allow-args.test.ts` keeps the launcher equal to the table. The receipt records
 `clipboard: read=allow,write=allow` (WezTerm: `read=no-setting,write=allow`). A `deny-read` profile exists
 for Kitty only. Under any profile other than `default`, the collector installs the clipboard transaction for
-every clipboard probe, including `extensions.osc52-read` and `extensions.osc52-clipboard`. Those results
-describe that non-default context, never the default one.
+every clipboard probe, including `extensions.osc52-read`, `extensions.osc52-clipboard` and
+`extensions.osc5522-clipboard` (a recognized mode 5522 is written through OSC 5522 and read back through
+OSC 52 and OSC 5522). Those results describe that non-default context, never the default one.
 
 The allow launch also measures `extensions.osc52-write` (#44175 row 8). The selection reads that answer for xterm
 alone, as a note only: xterm's allow resource takes `SetSelection` off the disallowed list together with

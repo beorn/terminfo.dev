@@ -1027,7 +1027,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "modern",
     "body": "The fixterms/CSI u encoding reports keypresses as CSI codepoint ; modifiers u sequences. This was the precursor to the Kitty keyboard protocol and provides unambiguous key identification for terminal applications.\n\nCSI u came from the 'fixterms' effort to repair ambiguous keyboard input without replacing the whole terminal protocol. It reports Unicode code points plus modifiers, making Ctrl-I distinguishable from Tab and Ctrl-M from Enter. Kitty's keyboard protocol is the richer successor, but CSI u remains an important compatibility step.",
-    "probe": "App: verify delivery with a plain a key, enable keyboard flag 1, then press Ctrl+I. CSI 105;5u is Supported. TAB and the legacy modifyOtherKeys encoding are Unsupported. If Ctrl+I does not arrive after the flag was enabled, there is no result. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push.",
+    "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
     "sequence": "ESC [ > 1 u"
   },
   "input.pixel-mouse": {
@@ -2378,10 +2378,10 @@
     "slug": "osc5522-clipboard",
     "url": "https://sw.kovidgoyal.net/kitty/clipboard/",
     "tags": ["osc", "kitty-extensions"],
-    "body": "OSC 5522 is the Kitty advanced clipboard protocol, extending OSC 52 with MIME type support, rich content handling, and authorization tokens. It can carry multiple MIME types, such as text/plain, text/html and image/png, in a clipboard operation.\n\nA DECRPM response for mode 5522 establishes protocol recognition. It does not establish clipboard read or write permission, MIME transfer, or paste-event behavior.",
-    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. This test can't show support yet. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode, there is no result.",
+    "body": "OSC 5522 is the Kitty advanced clipboard protocol, extending OSC 52 with MIME type support, rich content handling, and authorization tokens. It can carry multiple MIME types, such as text/plain, text/html and image/png, in a clipboard operation.\n\nA DECRPM response for mode 5522 establishes protocol recognition. The clipboard itself is tested with an OSC 5522 write: a terminal that knows the mode is asked to store a text through OSC 5522 and return it through both OSC 52 and OSC 5522. Reading back can depend on clipboard-read permission.",
+    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
     "baseline": "rich",
-    "sequence": "ESC [ ? 5522 $ p → ESC [ ? 5522 ; Ps $ y"
+    "sequence": "ESC ] 5522 ; type=write ST … ESC ] 5522 ; type=read ; <base64 MIME> ST"
   },
   "modes.color-scheme-reporting": {
     "name": "Mode 2031 color scheme reporting",

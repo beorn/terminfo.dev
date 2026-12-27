@@ -293,6 +293,27 @@ const SHAPES = {
     const text = Buffer.from(payload, "base64").toString("utf8")
     return isOurClipboardNonce(text, stored, /^terminfo-osc52-[0-9a-f-]{36}$/) ? { shown: text } : undefined
   },
+  /** OSC 5522: the probe's own status frames, and the test nonce it wrote, never another clipboard value. */
+  osc5522: (reply, stored) => {
+    if (/^\x1b\]5522;type=write:status=(?:DONE|EIO|EINVAL|ENOSYS|EPERM|EBUSY|EFBIG)\x1b\\$/.test(reply)) {
+      return { shown: formatControlBytes(reply) }
+    }
+    if (/^\x1b\]5522;type=read:status=(?:DONE|ENOSYS|EPERM|EBUSY|OK)\x1b\\$/.test(reply)) {
+      return { shown: formatControlBytes(reply) }
+    }
+    const data = /^\x1b\]5522;type=read:status=DATA:mime=([A-Za-z0-9+/=]+);([A-Za-z0-9+/=]+)\x1b\\$/.exec(reply)
+    if (data) {
+      const mime = Buffer.from(data[1]!, "base64").toString("utf8")
+      const text = Buffer.from(data[2]!, "base64").toString("utf8")
+      return mime === "text/plain" && /^terminfo-osc52-[0-9a-f-]{36}$/.test(text) && wroteIt(data[2]!, stored)
+        ? { shown: text }
+        : undefined
+    }
+    const osc52 = /^\x1b\]52;[cps0-7]*;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)$/.exec(reply)?.[1]
+    if (osc52 === undefined) return undefined
+    const text = Buffer.from(osc52, "base64").toString("utf8")
+    return /^terminfo-osc52-[0-9a-f-]{36}$/.test(text) && wroteIt(osc52, stored) ? { shown: text } : undefined
+  },
   /** Kitty graphics: an OK acknowledgement with numeric ids only; error text is never shown. */
   "kitty-graphics": (reply) =>
     /^\x1b_G(?:[a-zA-Z]=[0-9]+,?)*;OK\x1b\\$/.test(reply) ? { shown: formatControlBytes(reply) } : undefined,
@@ -563,7 +584,6 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "unicode.wrap-boundary",
       // The cursor-position and device-attribute controls these probes send before or after their target.
       "extensions.osc52-write",
-      "extensions.osc5522-clipboard",
       "extensions.osc666-termprop",
       "extensions.reflow",
       "scrollback.viewport-hold-output",
@@ -584,6 +604,7 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
   "device.xtgetxres": ["xtgetxres"],
   "extensions.osc52-read": ["osc52", "control"],
   "extensions.osc52-clipboard": ["osc52", "control"],
+  "extensions.osc5522-clipboard": ["osc5522", "control"],
   ...group(
     ["kitty-graphics"],
     [

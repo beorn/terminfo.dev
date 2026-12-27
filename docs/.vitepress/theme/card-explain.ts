@@ -137,7 +137,6 @@ const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = 
   "702": "Ask for the version (OSC 702)",
   "710": "Set the normal font (OSC 710)",
   "720": "Scroll the view up (OSC 720)",
-  "5522": "Write to the clipboard (OSC 5522)",
   "7577": ["Ask for program status (OSC 7577)", "Send program status (OSC 7577)"],
   "7770": "Ask for the font size (OSC 7770)",
   "7777": "Ask for the font size (OSC 7777)",
@@ -1231,6 +1230,17 @@ export function explainSentCommand(
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
     }
+    if (code === "5522") {
+      if (arg.startsWith("type=write")) return { words: "Write to the clipboard (OSC 5522)", fallback: false }
+      if (arg.startsWith("type=wdata")) {
+        return {
+          words: arg.includes(";") ? "Send clipboard text (OSC 5522)" : "Finish sending clipboard text (OSC 5522)",
+          fallback: false,
+        }
+      }
+      if (arg.startsWith("type=read")) return { words: "Ask to read the clipboard (OSC 5522)", fallback: false }
+      return { words: "Write to the clipboard (OSC 5522)", fallback: false }
+    }
     if (code === "99") {
       const asks = /(?:^|[;:])p=\?(?:[;:]|$)/.test(arg)
       return { words: asks ? "Ask what notifications it can show" : "Send Kitty notification", fallback: false }
@@ -1406,6 +1416,23 @@ export function explainReplyCommand(raw: string): { words: string; fallback: boo
   if (/^\x1b\]99;/.test(raw)) return { words: "reported notification capabilities", fallback: false }
   if (/^\x1b\]776;/.test(raw)) return { words: "reported cell size", fallback: false }
   if (/^\x1b\]1337;/.test(raw)) return { words: "reported capability", fallback: false }
+  const osc5522Body = /^\x1b\]5522;([^;]*)(?:;[\s\S]*)?\x1b\\$/.exec(raw)?.[1]
+  if (osc5522Body !== undefined) {
+    const fields = new Map(
+      osc5522Body.split(":").flatMap((part) => {
+        const at = part.indexOf("=")
+        return at > 0 ? [[part.slice(0, at), part.slice(at + 1)] as const] : []
+      }),
+    )
+    const kind = fields.get("type")
+    const status = fields.get("status")
+    if (kind !== undefined && status !== undefined) {
+      if (status === "DONE") return { words: "“Done”", fallback: false }
+      if (status === "OK") return { words: "“OK”", fallback: false }
+      if (status === "DATA") return { words: "returned clipboard text (OSC 5522)", fallback: false }
+      return { words: `${kind} error: ${status}`, fallback: false }
+    }
+  }
   if (/^\x1b\]52;/.test(raw)) return { words: "returned clipboard text", fallback: false }
   if (/^\x1b\]7501;\?/.test(raw)) {
     const summary = describeOsc7501DetectionReply(raw)
@@ -2003,6 +2030,20 @@ function decodeOsc52NonceFromWrites(writes: readonly string[]): string | undefin
   return undefined
 }
 
+function decodeOsc5522NonceFromWrites(writes: readonly string[]): string | undefined {
+  for (const raw of writes) {
+    for (const m of raw.matchAll(/\x1b\]5522;type=wdata:mime=[A-Za-z0-9+/=]+;([A-Za-z0-9+/=]+)\x1b\\/g)) {
+      try {
+        const decoded = typeof Buffer !== "undefined" ? Buffer.from(m[1]!, "base64").toString("utf8") : atob(m[1]!)
+        if (/^terminfo-osc52-[0-9a-f-]{36}$/.test(decoded)) return decoded
+      } catch {
+        continue
+      }
+    }
+  }
+  return undefined
+}
+
 function formatShortNonce(nonce: string): string {
   return nonce.length > 24 ? `${nonce.slice(0, 23)}…` : nonce
 }
@@ -2087,7 +2128,7 @@ function modeRecognizedEffectUntestedWords(featureId: string): string {
     case "modes.mouse-tracking":
       return "The terminal recognized mode 1000 in its DECRPM reply, but verifying mouse tracking requires owned click injection."
     case "extensions.osc5522-clipboard":
-      return "The terminal recognized mode 5522 in its DECRPM reply, but verifying its clipboard effect requires an OSC 5522 write read back through OSC 52."
+      return "The terminal recognized mode 5522 in its DECRPM reply, but verifying its clipboard effect requires an OSC 5522 write read back through OSC 52 and OSC 5522."
     case "modes.alt-screen.enter":
       return "The terminal recognized the alternate-screen mode in its DECRPM reply, but verifying the screen switch requires owned marker readback."
     case "modes.insert-replace":
@@ -7488,17 +7529,92 @@ export function mouseClickNamesItsOwnClick(
 
 /** The E items of repairs-1225-3 that read the stored run rather than the card: applied last, in one place. */
 function storedRunSaysWhatItMeasured(model: CardModel, input: BuildCardInput): CardModel {
-  return modeQuestionSaysWhatItNeeded(
-    mouseClickNamesItsOwnClick(
-      imageQueryExpectedHasNoReplyCode(
-        reverseWrapNamesItsWidth(model, input.featureId, input.exchange),
+  return osc5522ClipboardSaysWhatItHeld(
+    modeQuestionSaysWhatItNeeded(
+      mouseClickNamesItsOwnClick(
+        imageQueryExpectedHasNoReplyCode(
+          reverseWrapNamesItsWidth(model, input.featureId, input.exchange),
+          input.featureId,
+        ),
         input.featureId,
+        input.exchange?.assertions?.[0]?.observed,
       ),
       input.featureId,
-      input.exchange?.assertions?.[0]?.observed,
     ),
-    input.featureId,
+    input,
   )
+}
+
+function osc5522EnosysReply(exchange: ExchangeInput | undefined): "read" | "write" | undefined {
+  const queries = exchange?.events?.length
+    ? exchange.events.filter((event) => event.kind === "query")
+    : (exchange?.queries ?? [])
+  for (const query of queries) {
+    const reply = query.match?.[0] ?? ""
+    if (/\x1b\]5522;type=read:status=ENOSYS\x1b\\/.test(reply)) return "read"
+    if (/\x1b\]5522;type=write:status=ENOSYS\x1b\\/.test(reply)) return "write"
+  }
+  return undefined
+}
+
+/**
+ * #48560 slice (c): the OSC 5522 clipboard effect writes a nonce through OSC 5522 and reads it back through
+ * OSC 5522 and OSC 52. The shared mode wording describes the recognition check and the generic clipboard row
+ * repeats the read steps, so this card says what the clipboard held. Recognition cards are left untouched.
+ */
+function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
+  if (input.featureId !== "extensions.osc5522-clipboard" || input.assertionType !== "clipboard") return model
+  if (!model.measured || !model.verdict) return model
+  const ok = model.verdict.tone === "ok"
+  const enosys = ok ? undefined : osc5522EnosysReply(input.exchange)
+  const nonce = ok ? (input.clipboardRead ?? decodeOsc5522NonceFromWrites(input.exchange?.writes ?? [])) : undefined
+  const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...expectedPlain } = model.expected ?? {}
+  const expected: CardExpectedRow = { ...expectedPlain, words: "The clipboard holds the test text" }
+  const received: CardReceivedRow = ok
+    ? nonce
+      ? {
+          words: "The clipboard holds the test text",
+          value: `Clipboard: ${formatShortNonce(nonce)}`,
+          ownSentence: true,
+        }
+      : { words: "The clipboard holds the test text", ownSentence: true }
+    : enosys !== undefined
+      ? { words: "The terminal can’t be asked for it through OSC 5522" }
+      : { words: "The clipboard doesn’t hold the test text" }
+  const text = ok
+    ? "The terminal answered with the text."
+    : enosys !== undefined
+      ? `The terminal answered the OSC 5522 ${enosys} with ENOSYS.`
+      : "The clipboard doesn’t hold the test text."
+  const kept = model.steps.filter(
+    (step, index) =>
+      !(index === model.steps.length - 1 && step.setup === true && !step.code && step.words === "Read the clipboard"),
+  )
+  const readStep =
+    enosys === "read" ? kept.findIndex((step) => step.words === "Ask to read the clipboard (OSC 5522)") : -1
+  const failStep = kept.findIndex((step) => step.result === "fail")
+  const steps =
+    readStep >= 0 && failStep >= 0 && failStep !== readStep
+      ? kept.map((step, index) => {
+          if (index === readStep) return { ...step, result: "fail" as const }
+          if (index !== failStep) return step
+          const { result: _result, ...rest } = step
+          return rest
+        })
+      : kept
+  return {
+    ...model,
+    steps,
+    expected,
+    received,
+    verdict: { tone: model.verdict.tone, text },
+    closing: text,
+    topLine: ok
+      ? "The clipboard holds the test text"
+      : enosys !== undefined
+        ? "The terminal can’t be asked for it through OSC 5522"
+        : "The clipboard doesn’t hold the test text",
+  }
 }
 
 /**
@@ -7829,6 +7945,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "extensions.osc30101-color-stack-pop": [{ path: [/^Ask for the text color/] }],
   "extensions.osc5-special-color": PRINTED,
   "extensions.osc52-write": [{ path: [/^Read the clipboard/] }],
+  "extensions.osc5522-clipboard": [{ path: [/^Ask to read the clipboard/] }],
   "extensions.osc8": PRINTED,
   "extensions.truecolor": [...SECOND_LETTER, ...PRINTED],
   "input.pixel-mouse": [{ path: [/^Ask: do you know mode 1016/] }],

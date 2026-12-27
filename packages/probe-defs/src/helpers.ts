@@ -1005,7 +1005,7 @@ export function unhandledSequenceVerdict(
     if (cleanup !== undefined) ctx.feed(cleanup)
   }
   const label = codes
-    .map((code) => `${code.kind === "osc" ? "OSC" : code.code.endsWith("m") ? "SGR" : "CSI"} ${code.code}`)
+    .map((code) => `${code.kind === "osc" ? "OSC" : /^[\d:;]+m$/.test(code.code) ? "SGR" : "CSI"} ${code.code}`)
     .join(", ")
   const graded = (added: readonly UnhandledSequence[], controlFeed: string): ProbeCallbackResult | undefined => {
     const matches =

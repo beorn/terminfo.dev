@@ -801,14 +801,14 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     ["extensions.osc22-pointer", "\x1b]22;pointer\x07", "osc", "22"],
     // NR-A, @cto 947dcd40 slice A.
     ["editing.decsace", "\u001b[2*x", "csi", "*2x"],
-    ["extensions.osc5522-clipboard", "\u001b[?5522$p", "csi", "?$5522p"],
+    ["extensions.osc5522-clipboard", "\u001b]5522;type=write;dGVybWluZm8=\u001b\\", "osc", "5522"],
     ["extensions.kitty-keyboard", "\u001b[>1u", "csi", ">1u"],
     ["extensions.kitty-keyboard.disambiguate", "\u001b[>1u", "csi", ">1u"],
     ["extensions.kitty-keyboard.report-events", "\u001b[>3u", "csi", ">3u"],
     ["extensions.kitty-keyboard.report-alternate", "\u001b[>5u", "csi", ">5u"],
     ["extensions.kitty-keyboard.report-all-keys", "\u001b[>9u", "csi", ">9u"],
     ["extensions.kitty-keyboard.report-text", "\u001b[>25u", "csi", ">25u"],
-    ["input.csi-u", "\u001b[>1u", "csi", ">1u"],
+    ["input.csi-u", "\u001b[>1u\u001b[>4;1f\u001b[>4;2m", "csi", [">1u", ">4;1f", ">4;2m"]],
     ["input.pixel-mouse", "\u001b[?1016h", "csi", "?1016h"],
     ["input.urxvt-mouse", "\u001b[?1015h", "csi", "?1015h"],
     ["input.kitty-click-events", "\u001b]133;A;click_events=1\u0007", "osc", "133"],
@@ -821,9 +821,17 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     "extensions.kitty-graphics.display",
   ] as const
   const definition = (id: string) => ALL_PROBES.find((p) => p.id === id)!
-  const source = (feed: string, kind: "osc" | "csi", code: string, overrides: Partial<LibProbeSource> = {}) => ({
+  const source = (
+    feed: string,
+    kind: "osc" | "csi",
+    code: string | readonly string[],
+    overrides: Partial<LibProbeSource> = {},
+  ) => ({
     ...reportingSource({
-      records: [{ match: new RegExp(feed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), code: { kind, code } }],
+      records: (typeof code === "string" ? [code] : code).map((one) => ({
+        match: new RegExp(feed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+        code: { kind, code: one },
+      })),
     }),
     backendName: "vt100-rust",
     runtimeIdentity: identity,
@@ -835,8 +843,10 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     expect(result.observation?.outcome).toBe("unsupported")
     expect(JSON.stringify(result)).toContain(REASON)
     if (kind === "csi") {
-      expect(JSON.stringify(result)).toContain("CSI " + code)
-      expect(JSON.stringify(result)).not.toContain("SGR " + code)
+      for (const one of typeof code === "string" ? [code] : code) {
+        expect(JSON.stringify(result)).toContain("CSI " + one)
+        expect(JSON.stringify(result)).not.toContain("SGR " + one)
+      }
     }
   })
 
