@@ -400,6 +400,7 @@ export async function loadFullProbes(
     const contextMeta: BackendMeta = {
       ...original,
       shortLabel: original.label ?? id,
+      ...(kind === "lib" && catalog[id]?.variant && { variant: catalog[id].variant }),
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
     // #45920 B4 (@cpo/term 2026-12-25): every setting a shown tmux result was measured under stands in the header,
@@ -449,7 +450,9 @@ export async function loadFullProbes(
     backends.push({
       name: key,
       // #45920 B1: a header names only the runs that supply a shown result, never one whose cells were superseded.
-      versions: displayVersions(measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))),
+      versions: displayVersions(
+        measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
+      ),
       engine: "",
       type: kind,
       ...(os && { platforms: [os] }),

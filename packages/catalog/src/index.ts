@@ -91,6 +91,8 @@ export interface TerminalRecord {
   description: string
   body: string
   kind?: string
+  /** Which build of a library was measured, where its authors ship several: printed beside the version (#48916). */
+  variant?: string
   headlessBackends?: string[]
   /** Label of the headless backend that shares this entry's id: the app's own core, measured without the app. */
   headlessLabel?: string
@@ -276,6 +278,7 @@ function parseTerminal(path: string, id: string, raw: Record<string, unknown>): 
     description: requireString(path, id, "description", raw.description),
     body: requireString(path, id, "body", raw.body),
     kind: optionalString(path, id, "kind", raw.kind),
+    variant: optionalString(path, id, "variant", raw.variant),
     headlessBackends,
     headlessLabel: optionalHeadlessLabel(path, id, raw.headlessLabel, headlessBackends),
     unlistedBackends: optionalStringArray(path, id, "unlistedBackends", raw.unlistedBackends),

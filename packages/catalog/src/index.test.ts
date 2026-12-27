@@ -78,6 +78,8 @@ test("reads the live terminal catalog: every entry has the five required fields"
   expect(required(terminals, "ghostty").label).toBe("Ghostty")
   expect(required(terminals, "ghostty").platforms).toEqual(["macos", "linux"])
   expect(required(terminals, "xterm").manifestBackend).toBeUndefined()
+  // xterm.js ships a browser package and one without a window, and they answer differently (#48916).
+  expect(required(terminals, "xtermjs").variant).toBe("headless package")
   // Operator 2026-10-21: the headless Ghostty cores carry the library's name; "Ghostty" is the app only.
   expect(required(terminals, "ghostty-native").label).toBe("libghostty-vt (native)")
   expect(required(terminals, "ghostty").headlessLabel).toBe("libghostty-vt (WASM)")
