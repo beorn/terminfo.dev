@@ -383,7 +383,7 @@ const breadcrumbParent = (() => {
   <span>{{ pageName }}</span>
 </nav>
 
-# {{ pageName }}
+<h1>{{ pageName }}</h1>
 
 <p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
 

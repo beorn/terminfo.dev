@@ -91,7 +91,7 @@
     "kind": "term",
     "url": "https://cmux.com/",
     "description": "macOS terminal workspace built on libghostty.",
-    "body": "<p><strong>cmux</strong> is a separate macOS terminal workspace built on <strong>libghostty</strong>, the terminal library from Ghostty.</p>\n<p>Sharing that library does not establish identical app-level behavior. cmux is tracked as its own terminal context when results are available.</p>",
+    "body": "<p><strong>cmux</strong> is a separate macOS terminal workspace built on <strong>libghostty</strong>, the terminal library from Ghostty.</p>\n<p>Sharing that library doesn’t make the two apps behave the same, so cmux is tested separately.</p>",
     "headlessBackends": [],
     "manifestBackend": "ghostty",
     "platforms": ["macos"]

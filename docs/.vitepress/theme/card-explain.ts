@@ -2153,9 +2153,6 @@ function untestableCauseExplanation(
     case "prereq-kitty-transmit-absent":
       return "The terminal didn’t accept our test image, so there was nothing to show or animate."
     case "prereq-color-setup-absent":
-      if (featureId === "sgr.underline-color-reset") {
-        return "The terminal doesn’t color underlines (SGR 58), so there’s no color to reset."
-      }
       return "We couldn’t set a color here first, so there was nothing to reset or save."
     case "prereq-alt-screen-absent":
       return "The second screen never appeared, so we couldn’t test leaving it."
@@ -7464,6 +7461,8 @@ interface RunSentence {
   readonly step?: RegExp
 }
 
+const ONLY_LONG_REPORTS = "Long reports appear on the screen, short ones don’t"
+
 export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
@@ -7501,13 +7500,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.osc7501-silent",
     kind: "lib",
     when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: "A long report appears on the screen",
+    no: ONLY_LONG_REPORTS,
   },
   {
     test: "extensions.osc7577-silent",
     kind: "lib",
     when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: "A long report appears on the screen",
+    no: ONLY_LONG_REPORTS,
   },
   {
     test: "device.decrpm",
@@ -7648,6 +7647,40 @@ export function x10MouseShowsItsCommand(
   ]
   const steps = [...model.steps.slice(0, click), ...added, ...model.steps.slice(click)]
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/**
+ * GNU Screen 5.0.3 prints program reports of 2,000 characters and more, and swallows those of 10 to 158. "Something
+ * appears on the screen" sounded as if every status report did (page review of Dec 26, #45888). Read from the cursor
+ * after each report: at 1;1 nothing was printed.
+ */
+export function onlyLongReportsPrint(
+  model: CardModel,
+  featureId: string,
+  events: readonly {
+    readonly kind?: string
+    readonly sequence?: string
+    readonly match?: readonly string[] | null
+  }[] = [],
+): CardModel {
+  if (!/^extensions\.osc7(?:501|577)-silent$/.test(featureId) || model.verdict?.tone !== "no" || !model.received) {
+    return model
+  }
+  const reports = events.flatMap((event, index) => {
+    const at = event.sequence?.startsWith("\x1b]7") ? events[index + 1]?.match?.[0] : undefined
+    if (!at || !/^\x1b\[\d+;\d+R$/.test(at)) return []
+    return [{ length: event.sequence!.length, printed: at !== "\x1b[1;1R" }]
+  })
+  const printed = reports.filter((one) => one.printed).map((one) => one.length)
+  const silent = reports.filter((one) => !one.printed).map((one) => one.length)
+  if (!printed.length || !silent.length || Math.min(...printed) <= Math.max(...silent)) return model
+  const received = { ...model.received, words: ONLY_LONG_REPORTS }
+  return {
+    ...model,
+    received,
+    verdict: { tone: "no", text: `${ONLY_LONG_REPORTS}.` },
+    closing: `${ONLY_LONG_REPORTS}.`,
+  }
 }
 
 /** What a passed Kitty-keyboard test saw when the card shows the key that arrived, not the terminal's flags answer. */
@@ -9140,6 +9173,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
     (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
+    (m) => onlyLongReportsPrint(m, input.featureId, input.exchange?.events),
     (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
     (m) => modeStateNamesItsMode(m, input.featureId),
     (m) => kittyKeyArrived(m, input.featureId),

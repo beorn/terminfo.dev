@@ -82,7 +82,7 @@ function differenceRows(pair) {
   <span>{{ multipleSystems ? p.pairTitle : p.termALabel + ' vs ' + p.termBLabel }}</span>
 </nav>
 
-# {{ multipleSystems ? p.pairTitle : p.termALabel + ' vs ' + p.termBLabel }}
+<h1>{{ multipleSystems ? p.pairTitle : p.termALabel + ' vs ' + p.termBLabel }}</h1>
 
 <p v-if="multipleSystems" class="compare-scope">Each column shows results for one operating system. We count differences only when both tests used the same setup and method.</p>
 <p v-else-if="p.comparableScope === 'true'" class="compare-scope">
