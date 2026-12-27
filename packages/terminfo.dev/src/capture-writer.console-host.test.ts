@@ -251,6 +251,28 @@ test.each([
   expect(row.reason).toMatch(/passed the commands on unchanged/u)
 })
 
+const READ_ROWS = ["editing.sl", "editing.sr", "modes.altscreen-1047"]
+
+test.each(READ_ROWS)("an Unsupported %s counts in the version a person has read (#45872)", (featureId) => {
+  const row = passThroughRun({ row: { ...unsupported, featureId } })
+  expect(row.status).toBe("unsupported")
+  expect(row.tests.map((item) => item.id)).not.toContain("console-host")
+})
+
+test.each([
+  ["no Sixel yes", { sixel: { tests: [{ id: "criterion", status: "unsupported", attempt: { scope: "none" } }] } }],
+  ["no Sixel picture", { sixel: { frames: [] } }],
+  ["no Sixel row", { sixel: { featureId: "extensions.osc8" } }],
+  ["a newer version nobody has read", { version: "1.26.1.0", files: { hostVersion: "1.26.1.0" } }],
+  ["another terminal", { app: "wezterm" }],
+  ["a bare line feed", { writes: ["A\n"] }],
+] as const)("the same Unsupported rows stay To do with %s", (_name, change) => {
+  for (const featureId of READ_ROWS) {
+    const row = passThroughRun({ ...(change as object), row: { ...unsupported, featureId } })
+    expect(row.status).toBe("probe-todo")
+  }
+})
+
 test("a line feed sent in column 1 may count", () => {
   expect(passThroughRun({ writes: ["\u001b[6;1H\n"], row: { featureId: "scrollback.decstbm" } }).status).toBe(
     "supported",
