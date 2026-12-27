@@ -265,6 +265,20 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(decided).not.toContain(REPLY_FAILURE_REASON)
   })
 
+  // GNU Screen's "Sixel support in DA1" said only "the result was unclear", beside the answer it was read from.
+  it("says why a multiplexer's no doesn't count when the terminal around it says no too (#45888)", () => {
+    const [key, one] = Object.entries(projection.contexts)[0]!
+    const cell = one.cells["capability.5"]!
+    const outerAbsent = { terminalId: "kitty", version: "0.51.1", runId: "r", measured: "unsupported", reason: "raw" }
+    const mux = { ...one, cells: { ...one.cells, "capability.5": { ...cell, outerAbsent } } }
+    const shown = publicResults({ ...projection, contexts: { ...projection.contexts, [key]: mux } }, subjects)
+    const version = shown.projection.contexts[key]!
+    expect(version.noResult!["capability.5"]).toBe("unclear")
+    expect(blankResultSentence(version, "capability.5")).toBe(
+      "Tested on Nov 20, 2026. We can't tell yet whether this came from the multiplexer or from the terminal around it.",
+    )
+  })
+
   it("explains missing, withdrawn and undecided results on the matrix (#45920)", () => {
     const version = { ...context, reopened: { old: "We asked in the wrong form" } }
     for (const [featureId, reason] of [

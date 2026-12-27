@@ -47,6 +47,13 @@ import { currentTrace, type CurrentTraceDocument } from "./run-trace.ts"
 import type { ReflowHistory } from "./reflow-history.ts"
 
 type PublicReview = SelectedVersion["reviews"][number]
+
+/**
+ * Why a cell has no result. For a multiplexer's "no" that its surrounding terminal shares, that is why the "no" doesn't
+ * count, and not what the run read: the card said only "the result was unclear" (page review of Dec 27, #45888).
+ */
+const blankReason = (cell: SelectedContextCell): string =>
+  (cell.outerAbsent ? publicOuterAbsentReason(cell.outerAbsent) : (cell.result.reason ?? "")).trim()
 /** Missing kind retains the historical PNG shape byte for byte. */
 export type PublicFrame = {
   kind?: "text-cells"
@@ -637,7 +644,7 @@ export function publicResults(
           const status = cell.featureResult?.status ?? cell.result.status
           if (isPublishedStatus(status) || status === APP_ONLY) return []
           if (cell.reopened ?? cell.priorDecision?.reopened) return []
-          return [[id, noResultClass(status, cell.result.reason ?? "")] as const]
+          return [[id, noResultClass(status, blankReason(cell))] as const]
         }),
       )
       // #45920 A2: an unclear cell's own reason and the day its run measured it, so that card can name both.
@@ -646,7 +653,7 @@ export function publicResults(
           const status = cell.featureResult?.status ?? cell.result.status
           if (isPublishedStatus(status) || status === APP_ONLY) return []
           if (cell.reopened ?? cell.priorDecision?.reopened) return []
-          const reason = (cell.result.reason ?? "").trim()
+          const reason = blankReason(cell)
           if (!noResultDetailEligible(noResultClass(status, reason), reason)) return []
           return [[id, { reason, at: cell.run.measuredAt }] as const]
         }),

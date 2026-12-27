@@ -44,7 +44,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "mux-or-around",
     pattern:
-      "cannot separate the multiplexer|whether the multiplexer forwarded|came from the terminal around it|would grade the outer terminal|the mux and its outer",
+      "cannot separate the multiplexer|whether the multiplexer forwarded|came from the terminal around it|multiplexer’s own handling could not be isolated|would grade the outer terminal|the mux and its outer",
     text: "We can't tell yet whether this came from the multiplexer or from the terminal around it.",
   },
   {
@@ -163,6 +163,12 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "folder-not-in-title",
     pattern: "carried neither OSC 7 path",
     text: "We looked for the folder in the window title, and it wasn't there.",
+  },
+  {
+    // The same page can hold titles read by another run, so the sentence speaks of this run (page review, Dec 27).
+    id: "mac-whole-title",
+    pattern: "can only read the whole window title",
+    text: "This run could read only the whole window title, not the part a program sets.",
   },
   {
     id: "mac-title",
