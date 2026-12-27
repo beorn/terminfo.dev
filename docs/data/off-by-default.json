@@ -87,7 +87,7 @@
    }
   ],
   "readOn": "2026-12-26",
-  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature. […] The default is \"0\"."
  },
  {
   "page": "xterm",
@@ -102,7 +102,7 @@
    }
   ],
   "readOn": "2026-12-26",
-  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature. […] The default is \"0\"."
  },
  {
   "page": "xterm",
@@ -117,7 +117,7 @@
    }
   ],
   "readOn": "2026-12-26",
-  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature. […] The default is \"0\"."
  },
  {
   "page": "app-wezterm",

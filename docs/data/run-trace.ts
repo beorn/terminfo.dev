@@ -657,16 +657,6 @@ export function colorResetPictures(
 }
 
 /**
- * Item 5 (#38269): crop read-cell and terminal-grid-only PNGs from a decided screen-capture cell,
- * or extract the captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS).
- * Strict zero-leak rule:
- *   - When `cellCrop` calibration is recorded: emit `observed` (read cells clamped strictly inside the grid)
- *     and `full` (whole terminal cell grid ONLY — never window titlebar or desktop).
- *   - When `cellCrop` is absent on Linux Xvfb (no window chrome): emit `observed` from `regionRectangle` only,
- *     never `full`.
- *   - Never emit any uncropped screenshot, and never emit macOS/Windows captures without `cellCrop`.
- */
-/**
  * Two tests whose first picture doesn't show what the card says (page review of Dec 26, #45888). Blinking text is
  * sampled over seconds, and the first sample may catch it hidden: the one that shows it is the same picture as the
  * unstyled text. Ligatures are read letter by letter: the same screenshot is also stored with the whole row marked.
@@ -686,6 +676,16 @@ export function tellingPicture(
   return undefined
 }
 
+/**
+ * Item 5 (#38269): crop read-cell and terminal-grid-only PNGs from a decided screen-capture cell,
+ * or extract the captured text-cell slice for terminals captured as text snapshots (e.g. Terminal.app macOS).
+ * Strict zero-leak rule:
+ *   - When `cellCrop` calibration is recorded: emit `observed` (read cells clamped strictly inside the grid)
+ *     and `full` (whole terminal cell grid ONLY — never window titlebar or desktop).
+ *   - When `cellCrop` is absent on Linux Xvfb (no window chrome): emit `observed` from `regionRectangle` only,
+ *     never `full`.
+ *   - Never emit any uncropped screenshot, and never emit macOS/Windows captures without `cellCrop`.
+ */
 function extractCellCaptures(
   version: Pick<CurrentSelectedVersion, "runId" | "subject" | "readArtifact" | "readTextArtifact">,
   result: ProbeResult,
