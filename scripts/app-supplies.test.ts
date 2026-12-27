@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
-import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+import { appSuppliesNote, libraryRunNote } from "../docs/data/app-supplies.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
 
@@ -41,5 +41,18 @@ describe("what the app supplies to a library", () => {
       "docs/.vitepress/theme/ResultEvidenceCell.vue",
     ])
       expect(read(file), file).toContain("appSuppliesNote(")
+  })
+})
+
+describe("how we ran a library, at the top of its page (#48916)", () => {
+  it("speaks for the libraries that didn't start as they ship, and for our own build", () => {
+    for (const id of ["headless-kitty", "vt100-rust", "ghostty-native"])
+      expect(libraryRunNote(id)).toBe("We ran this library with our own settings, not the ones it ships with.")
+    expect(libraryRunNote("wezterm")).toBe("We measured our own build of this library, with a few small changes.")
+  })
+
+  it("says nothing for a library run as it ships, or for an app", () => {
+    for (const id of ["xtermjs", "vterm", "alacritty", "libvterm", "kitty", "app-wezterm"])
+      expect(libraryRunNote(id)).toBeUndefined()
   })
 })

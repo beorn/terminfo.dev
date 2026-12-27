@@ -87,7 +87,7 @@ const props = withDefaults(
      */
     plainPill?: boolean
     /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
-    offByDefault?: { program: string; setting: string; url: string; readOn: string }
+    offByDefault?: { program: string; setting: string; url: string; readOn: string; tried: string }
     /**
      * #45920 (@cpo/term 24 Dec, point 4): how many tests a combined line holds — its own and the shell marks standing
      * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
@@ -1181,7 +1181,7 @@ onBeforeUnmount(() => {
         rel="noopener"
         :title="`Documentation read on ${offByDefault.readOn}`"
         >{{ offByDefault.setting }}</a
-      >. We haven’t tested it with that setting.
+      >. {{ offByDefault.tried }}
     </p>
 
     <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->

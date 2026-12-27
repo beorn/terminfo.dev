@@ -28,6 +28,11 @@ export interface OffByDefaultEntry {
   readonly readOn: string
   /** The sentence the documentation prints, kept so the list can be read back without the original file. */
   readonly quote: string
+  /**
+   * #48916: a library we ran with the setting on before we measured it as it ships. The day of the run in which the
+   * feature then worked, or "no result" when that run gave none. Without it the setting was never on in a run of ours.
+   */
+  readonly withSetting?: string
 }
 
 export interface OffByDefault {
@@ -36,6 +41,16 @@ export interface OffByDefault {
   readonly url: string
   /** The day the quote was read, so a reader can see how old the claim is. */
   readonly readOn: string
+  /** What a run of ours with the setting on showed, as the card's last sentence. */
+  readonly tried: string
+}
+
+function triedWithSetting(withSetting: string | undefined): string {
+  if (withSetting === undefined) return "We haven’t tested it with that setting."
+  if (withSetting === "no result") return "We have no result with that setting."
+  const day = new Date(`${withSetting}T00:00:00Z`)
+  const words = day.toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" })
+  return `With that setting it worked in our run of ${words}.`
 }
 
 export const OFF_BY_DEFAULT: readonly OffByDefaultEntry[] = entries as readonly OffByDefaultEntry[]
@@ -116,7 +131,13 @@ export function offByDefaultFor(ask: {
   )
   return entry === undefined
     ? undefined
-    : { program: entry.program, setting: entry.setting, url: entry.url, readOn: entry.readOn }
+    : {
+        program: entry.program,
+        setting: entry.setting,
+        url: entry.url,
+        readOn: entry.readOn,
+        tried: triedWithSetting(entry.withSetting),
+      }
 }
 
 /** The words a red row carries beside its status, on every page (#45888). */

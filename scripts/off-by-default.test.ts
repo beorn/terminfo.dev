@@ -21,6 +21,8 @@ const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
 const platforms = new Set(Object.keys(JSON.parse(read("content/platforms.json")) as Record<string, unknown>))
 
+const NOT_TESTED = "We haven’t tested it with that setting."
+
 describe("a red result names the setting its program ships off (#45920 item 5)", () => {
   it("answers at the measured version and system, and nowhere else", () => {
     expect(
@@ -35,6 +37,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       setting: "enable_checksum_rectangular_area = true",
       url: expect.stringContaining("wezterm"),
       readOn: "2026-12-23",
+      tried: NOT_TESTED,
     })
     expect(
       offByDefaultFor({
@@ -135,6 +138,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       setting: 'terminal.osc52 = "CopyPaste"',
       url: "https://alacritty.org/config-alacritty.html",
       readOn: "2026-12-25",
+      tried: NOT_TESTED,
     })
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-clipboard", version: "0.17.0", os: "macos" }),
@@ -161,6 +165,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
       readOn: "2026-12-25",
+      tried: NOT_TESTED,
     })
     const entry = OFF_BY_DEFAULT.find((one) => one.page === "iterm2" && one.feature === "extensions.osc52-write")!
     expect(entry.quote).toContain("clipboard access will be granted via escape code")
@@ -178,6 +183,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
       readOn: "2026-12-25",
+      tried: NOT_TESTED,
     })
     expect(
       offByDefaultFor({ page: "tmux", feature: "extensions.osc52-clipboard", version: "3.8a", os: "linux" }),
@@ -294,6 +300,31 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 })
 
+describe("what our own run with the setting on showed (#48916)", () => {
+  const tried = (page: string, feature: string, version: string) =>
+    offByDefaultFor({ page, feature, version, os: "linux" })?.tried
+
+  it("names the run in which a library's feature worked with the setting on", () => {
+    expect(tried("xtermjs", "device.xtwinops-22", "6.0.0")).toBe(
+      "With that setting it worked in our run of December 25, 2026.",
+    )
+    expect(tried("alacritty", "extensions.osc52-clipboard", "0.26.0")).toContain("December 25, 2026")
+  })
+
+  it("claims neither a result nor an untested setting where that run gave none", () => {
+    expect(tried("alacritty", "extensions.kitty-keyboard", "0.26.0")).toBe("We have no result with that setting.")
+  })
+
+  it("still says an app's setting wasn't tested", () => {
+    expect(tried("tmux", "input.csi-u", "3.8a")).toBe(NOT_TESTED)
+  })
+
+  it("names the add-on xterm.js needs before its emoji setting does anything", () => {
+    const entry = offByDefaultFor({ page: "xtermjs", feature: "text.wide.emoji", version: "6.0.0", os: "linux" })
+    expect(entry?.setting).toContain("@xterm/addon-unicode11")
+  })
+})
+
 describe("the card draws the sentence (#45920 item 5)", () => {
   const card = read("docs/.vitepress/theme/ResultEvidenceCell.vue")
   const page = read("docs/terminals/[id].md")
@@ -303,8 +334,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(card).toContain("documentation names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
     expect(card).toContain("{{ offByDefault.setting }}")
-    // WezTerm's keyboard rows were tested with their setting on, its window title was not (page review, #45888).
-    expect(card).toContain("We haven’t tested it with that setting.")
+    expect(card).toContain("{{ offByDefault.tried }}")
   })
 
   it("carries the day the quote was read, on the link that opens it", () => {

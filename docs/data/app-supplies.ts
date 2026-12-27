@@ -62,3 +62,15 @@ export function appSuppliesNote(
   if (!row) return undefined
   return row.value === "UTF-8 mode" ? "the app switches UTF-8 on" : `the app supplies ${row.value}`
 }
+
+/**
+ * #48916 (@cto 98d1ad3b7d): what a reader has to know about how we ran a library, said once at the top of its page.
+ * Take a library out of OWN_SETTINGS as soon as its Termless adapter starts it as it ships.
+ */
+const OWN_SETTINGS: readonly string[] = ["headless-kitty", "vt100-rust", "ghostty-native"]
+
+export function libraryRunNote(backendId: string): string | undefined {
+  if (OWN_SETTINGS.includes(backendId)) return "We ran this library with our own settings, not the ones it ships with."
+  if (backendId === "wezterm") return "We measured our own build of this library, with a few small changes."
+  return undefined
+}

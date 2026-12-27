@@ -19,7 +19,7 @@ import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
-import { appSuppliesNote } from '../data/app-supplies.ts'
+import { appSuppliesNote, libraryRunNote } from '../data/app-supplies.ts'
 import { outerDependentNote } from '../data/mux-outer-demotion.ts'
 import { OFF_BY_DEFAULT_NOTE, offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
@@ -312,6 +312,7 @@ function featureTooltip(f) {
 // #45920 item 4: a headless library's page says whose library it is, and the app's name in any page's prose opens
 // the app's results. Only the two apps with a page of their own are named; every other page is left as it was.
 const libraryApp = appOfLibrary(p.id)
+const libraryRun = libraryRunNote(p.backendId)
 const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
 
 const isHistorical = p.historical === 'true'
@@ -388,6 +389,8 @@ const breadcrumbParent = (() => {
 <h1>{{ pageName }}</h1>
 
 <p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
+
+<p v-if="libraryRun" class="library-app">{{ libraryRun }}</p>
 
 <span :class="['terminal-type-badge', typeBadge.cls]">{{ typeBadge.label }}</span>
 
