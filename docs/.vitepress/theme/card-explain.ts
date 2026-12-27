@@ -2202,7 +2202,7 @@ function untestableCauseExplanation(
     case "prereq-deccara-absent":
       return "DECSACE changes how DECCARA works, and DECCARA doesn’t work here."
     case "prereq-kitty-transmit-absent":
-      return "The terminal didn’t accept our test image, so there was nothing to show or animate."
+      return `The ${subjectKind === "lib" ? "library" : "terminal"} didn’t accept our test image, so there was nothing to show or animate.`
     case "prereq-color-setup-absent":
       return "We couldn’t set a color here first, so there was nothing to reset or save."
     case "prereq-alt-screen-absent":
@@ -4622,7 +4622,7 @@ function derivedPartStepWords(feature: string, name: string): string {
 }
 
 interface BuildCardInput {
-  /** The library gives every OSC command it doesn't handle to the app that uses it (app-supplies.ts). */
+  /** The library gives every command it doesn't handle to the app that uses it (app-supplies.ts). */
   readonly handsUnhandledToApp?: boolean
   readonly status: AppCellStatus | undefined
   readonly featureId: string
@@ -4724,7 +4724,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   const unknownCommand: CardModel["unknownCommand"] =
     (subjectKind === "lib" || subjectKind === "mux") &&
     (typeof unhandledState?.target?.code === "string" || /reported this sequence as unhandled/i.test(reason ?? ""))
-      ? handsUnhandledToApp && unhandledState?.target?.kind === "osc"
+      ? handsUnhandledToApp
         ? "library-to-app"
         : "library"
       : /multiplexer[^.]{0,100}(?:did not|does not|didn[’']t|doesn[’']t)[^.]{0,60}(?:forward|pass)/i.test(recordText)

@@ -129,4 +129,32 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     )
     expect(card(false)).toBe("The library doesn’t handle OSC 8")
   })
+
+  // The vt100 crate 0.18.1, run of Dec 27: both kinds come from its Callbacks, so both rows say the same (#48916).
+  it("says it on a CSI row too", () => {
+    const words = buildCardModel({
+      status: "unsupported",
+      featureId: "device.primary-da",
+      featureName: "Primary device attributes",
+      subjectKind: "lib",
+      assertionType: "buffer_state",
+      reason: "library reported this sequence as unhandled",
+      parserState: { unhandled: { target: { kind: "csi", code: "0c" }, added: [{ kind: "csi", code: "0c" }] } },
+      handsUnhandledToApp: true,
+    } as never).received?.words
+    expect(words).toMatch(/It passes unknown commands on, so an app can handle it itself$/)
+  })
+
+  it("calls a library a library where a test image was refused", () => {
+    const why = (subjectKind: string) =>
+      buildCardModel({
+        status: "untestable",
+        featureId: "extensions.kitty-graphics.display",
+        featureName: "Kitty graphics: display",
+        subjectKind,
+        untestableCause: "prereq-kitty-transmit-absent",
+      } as never).closing
+    expect(why("lib")).toMatch(/^The library didn’t accept our test image/)
+    expect(why("term")).toMatch(/^The terminal didn’t accept our test image/)
+  })
 })

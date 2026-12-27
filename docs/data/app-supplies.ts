@@ -140,8 +140,8 @@ export function noteFromSource(
 }
 
 /**
- * Libraries that give every OSC command they don't handle to the app through one public callback (libvterm's fallback,
- * the vt100 crate's Callbacks). Their red card says so: the app can still do it (page review of Dec 27, #45888).
+ * Libraries that give every command they don't handle to the app through one public callback per kind (libvterm's
+ * fallbacks, the vt100 crate's Callbacks: `unhandled_osc`, `unhandled_csi`). Their red card says so: the app can still do it (page review of Dec 27, #45888).
  */
 export function handsUnhandledToApp(
   subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
