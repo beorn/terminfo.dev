@@ -50,7 +50,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "stored-no-key",
     pattern: "stored the setting; no key was pressed",
-    text: "The terminal stored the setting, but no key was pressed.",
+    text: "The setting was stored, but no key was pressed.",
   },
   {
     id: "clipboard-silent",
@@ -212,7 +212,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "library-newer-report",
     pattern: "The library can report this since",
-    text: "The library can report this, but our test doesn't read that report yet.",
+    text: "Our test can't read yet what the library does with this command.",
   },
   {
     id: "library-log",
@@ -223,6 +223,22 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "library-cursor-shape",
     pattern: "Cursor style readback is unavailable",
     text: "The library doesn't tell us which cursor shape is set.",
+  },
+  // Page review of Dec 27: three xterm.js cards still said only "the result was unclear".
+  {
+    id: "library-no-picture",
+    pattern: "presentation \\(inverted frame\\) unmeasured",
+    text: "The library gives us no picture, so we couldn't check whether the colors swap.",
+  },
+  {
+    id: "library-width-switch",
+    pattern: "leaves windowOptions.setWinLines off",
+    text: "The library changes its width only when the app allows it, and our test didn't.",
+  },
+  {
+    id: "second-screen-gone",
+    pattern: "was gone after leaving and re-entering it with mode 47",
+    text: "The second screen was already empty when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
   },
   {
     id: "held-picture",

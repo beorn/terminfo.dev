@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
-import { appSuppliesNote, libraryRunNote } from "../docs/data/app-supplies.ts"
+import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { appSuppliesNote, handsUnhandledToApp, libraryDoesPart, libraryRunNote } from "../docs/data/app-supplies.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
 
@@ -46,14 +47,74 @@ describe("what the app supplies to a library", () => {
 
 describe("how we ran a library, at the top of its page (#48916)", () => {
   it("speaks for the libraries that didn't start as they ship, and for our own build", () => {
-    for (const id of ["headless-kitty", "vt100-rust", "ghostty-native"])
-      expect(libraryRunNote(id)).toBe("We ran this library with our own settings, not the ones it ships with.")
-    for (const id of ["wezterm", "libvterm"])
-      expect(libraryRunNote(id)).toBe("We measured our own build of this library, with a few small changes.")
+    expect(libraryRunNote("headless-kitty")).toBe(
+      "We changed one setting of this library: programs may read the clipboard without asking first.",
+    )
+    for (const id of ["vt100-rust", "ghostty-native"])
+      expect(libraryRunNote(id)).toBe(
+        "We chose the size of this library’s history ourselves and changed no other setting.",
+      )
+    expect(libraryRunNote("wezterm")).toBe(
+      "We measured tattoy-wezterm-term, the Tattoy project’s copy of WezTerm’s library, with a few small changes of our own.",
+    )
+    expect(libraryRunNote("libvterm")).toBe(
+      "We measured our own build of this library, with one small repair for clipboard text.",
+    )
   })
 
   it("says nothing for a library run as it ships, or for an app", () => {
     for (const id of ["xtermjs", "vterm", "alacritty", "kitty", "app-wezterm"])
       expect(libraryRunNote(id)).toBeUndefined()
+  })
+})
+
+describe("what a library leaves to its app, in the words of its cards (page review of Dec 27, #45888)", () => {
+  it("says the app sends the clicks where the library only keeps the mouse mode", () => {
+    for (const id of ["alacritty", "vterm", "vt100-rust"])
+      expect(appSuppliesNote({ kind: "lib", id }, "modes.mouse-tracking", "supported")).toBe("the app sends the clicks")
+    for (const id of ["kitty", "xtermjs", "wezterm", "libvterm", "ghostty-native"])
+      expect(appSuppliesNote({ kind: "lib", id }, "modes.mouse-tracking", "supported")).toBeUndefined()
+  })
+
+  it("names the libraries that hand every command they don't handle to the app", () => {
+    expect(handsUnhandledToApp({ kind: "lib", id: "libvterm" })).toBe(true)
+    expect(handsUnhandledToApp({ kind: "lib", id: "vt100-rust" })).toBe(true)
+    for (const id of ["kitty", "xtermjs", "wezterm", "vt100"])
+      expect(handsUnhandledToApp({ kind: "lib", id })).toBe(false)
+    expect(handsUnhandledToApp({ kind: "term", id: "libvterm" })).toBe(false)
+  })
+
+  it("says what libvterm does do with margins, on its red row only", () => {
+    const libvterm = { kind: "lib", id: "libvterm" }
+    expect(libraryDoesPart(libvterm, "modes.left-right-margin", "unsupported")).toMatch(/scrolls inside them/)
+    expect(libraryDoesPart(libvterm, "modes.left-right-margin", "supported")).toBeUndefined()
+    expect(libraryDoesPart({ kind: "lib", id: "kitty" }, "modes.left-right-margin", "unsupported")).toBeUndefined()
+  })
+
+  // libvterm 0.3.3's stored record of Dec 27, run e73e2b413686.
+  it("says on the red card that the library hands the command on, and doesn't say it of a library that drops it", () => {
+    const sent = "\u001b]8;;https://example.com/osc8-proof\u0007"
+    const card = (handsOn: boolean) =>
+      buildCardModel({
+        status: "unsupported",
+        featureId: "extensions.osc8",
+        featureName: "Hyperlinks (OSC 8)",
+        shortSubjectName: "libvterm",
+        subjectKind: "lib",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 8 ; params ; URI BEL",
+        reason: "library reported this sequence as unhandled",
+        parserState: {
+          evidence: { sequence: sent },
+          unhandled: {
+            control: "\u001b]2;terminfo-unhandled-report-control\u0007",
+            target: { kind: "osc", code: "8" },
+            added: [{ code: "8", kind: "osc" }],
+          },
+        },
+        handsUnhandledToApp: handsOn,
+      }).received?.words
+    expect(card(true)).toBe("The library doesn’t handle OSC 8 itself; it hands it to the app")
+    expect(card(false)).toBe("The library doesn’t handle OSC 8")
   })
 })

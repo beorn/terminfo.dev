@@ -19,9 +19,19 @@ export const APP_PAGES: readonly AppPage[] = [
   { library: "wezterm", page: "app-wezterm", word: "WezTerm" },
 ]
 
+/**
+ * Two more libraries whose app has a page. They stay out of APP_PAGES: its words are linked wherever prose says them,
+ * and "Kitty" and "Ghostty" stand in the names of protocols too.
+ */
+const LIBRARY_APPS: readonly AppPage[] = [
+  ...APP_PAGES,
+  { library: "headless-kitty", page: "kitty", word: "Kitty" },
+  { library: "ghostty-native", page: "ghostty", word: "Ghostty" },
+]
+
 /** The app whose library this page is, for the sentence a library page opens with. */
 export function appOfLibrary(id: string): AppPage | undefined {
-  return APP_PAGES.find((app) => app.library === id)
+  return LIBRARY_APPS.find((app) => app.library === id)
 }
 
 const OPENS = /^<(a|code|pre|h[1-6])\b/iu

@@ -315,7 +315,7 @@ export interface CardModel {
   /** The sentence the card prints at the top: the test's own words where it has them, otherwise the verdict. */
   readonly topLine?: string
   /** The run's own report that the command was unknown: a library's unhandled state, a mux's no-pass, or its log. */
-  readonly unknownCommand?: "library" | "multiplexer" | "terminal-unknown" | "terminal-ignored"
+  readonly unknownCommand?: "library" | "library-to-app" | "multiplexer" | "terminal-unknown" | "terminal-ignored"
   /** True for reply-family cards (query_reply & input_bytes) where Received must use bytes | words columns. */
   readonly replyFamily?: boolean
   readonly steps: readonly CardStepRow[]
@@ -2214,7 +2214,7 @@ function untestableCauseExplanation(
     case "lib-prereq-setup-unhandled":
       return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":
-      return "A headless library does not launch a shell process, so it exports no environment variables."
+      return "The app passes this to the programs it starts; the library starts none."
     case "lib-no-window-pixels":
       return "A headless library has no window, so it has no pixel dimensions to report."
     case "lib-no-font-metrics":
@@ -2227,8 +2227,18 @@ function untestableCauseExplanation(
       return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
     case "lib-no-os-surface":
       return "A library has no window, so it can’t receive keys or clicks from the system."
-    case "lib-no-input-encoder":
-      return "The library doesn’t turn keys, pastes or clicks into codes; the app that uses it does."
+    case "lib-no-mouse-encoder":
+      return "The library doesn’t turn clicks into codes; the app that uses it does."
+    case "lib-no-paste-encoder":
+      return "The library doesn’t turn pastes into codes; the app that uses it does."
+    case "lib-no-key-encoder":
+      return "The library doesn’t turn keys into codes; the app that uses it does."
+    case "lib-key-encoder-no-mode":
+      return "The library can turn keys into codes, but its function for that has no option for this mode."
+    case "lib-marks-no-end":
+      return featureId === "extensions.osc-633-vscode"
+        ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
+        : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
     case "lib-no-clipboard":
       return "Clipboard access is handled by the host app; this headless library has no clipboard."
     case "lib-no-notifications":
@@ -2316,7 +2326,9 @@ function inferUntestableCauseFallback(featureId: string, subjectKind?: string): 
     if (featureId.startsWith("sgr.")) return "lib-no-cell-attr"
     if (featureId.includes("osc52")) return "lib-no-clipboard"
     if (featureId.includes("notif")) return "lib-no-notifications"
-    if (featureId.startsWith("input.") || featureId === "extensions.clipboard-paste") return "lib-no-input-encoder"
+    if (featureId === "extensions.clipboard-paste") return "lib-no-paste-encoder"
+    if (featureId.startsWith("input."))
+      return featureId.includes("mouse") ? "lib-no-mouse-encoder" : "lib-no-key-encoder"
     return "lib-no-readback"
   }
   return undefined
@@ -4605,6 +4617,8 @@ function derivedPartStepWords(feature: string, name: string): string {
 }
 
 interface BuildCardInput {
+  /** The library gives every OSC command it doesn't handle to the app that uses it (app-supplies.ts). */
+  readonly handsUnhandledToApp?: boolean
   readonly status: AppCellStatus | undefined
   readonly featureId: string
   readonly featureName: string
@@ -4694,17 +4708,20 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     parserState,
     captures,
     joinedFrom,
+    handsUnhandledToApp,
   } = input
 
   const unhandledState =
     parserState && typeof parserState === "object" && !Array.isArray(parserState)
-      ? (parserState as { unhandled?: { target?: { code?: unknown } } }).unhandled
+      ? (parserState as { unhandled?: { target?: { code?: unknown; kind?: unknown } } }).unhandled
       : undefined
   const recordText = [traceEvidence?.[0], traceEvidence?.[1], reason].filter(Boolean).join(" ")
   const unknownCommand: CardModel["unknownCommand"] =
     (subjectKind === "lib" || subjectKind === "mux") &&
     (typeof unhandledState?.target?.code === "string" || /reported this sequence as unhandled/i.test(reason ?? ""))
-      ? "library"
+      ? handsUnhandledToApp && unhandledState?.target?.kind === "osc"
+        ? "library-to-app"
+        : "library"
       : /multiplexer[^.]{0,100}(?:did not|does not|didn[’']t|doesn[’']t)[^.]{0,60}(?:forward|pass)/i.test(recordText)
         ? "multiplexer"
         : logLine && /unknown|unhandled|not (?:recognized|supported|handled|implemented)/i.test(logLine)

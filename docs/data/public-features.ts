@@ -19,6 +19,8 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "extensions.osc12-cursor-color": "Cursor color query (OSC 12)",
   "extensions.osc17-highlight-bg": "Highlight background query (OSC 17)",
   "extensions.osc19-highlight-fg": "Highlight foreground query (OSC 19)",
+  // Its test sends OSC 9 only; OSC 777 has a row of its own (page review of Dec 27, #45888).
+  "extensions.notifications": "Desktop notifications (OSC 9)",
 }
 
 /** A catalogue entry under the name a reader sees. */

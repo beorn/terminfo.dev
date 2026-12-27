@@ -4451,8 +4451,62 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       featureId: "input.x10-mouse",
       subjectKind: "lib",
       rawReason: "Untestable: the library keeps the mouse setting and has no mouse encoder; the app writes the report.",
-      expectedCause: "lib-no-input-encoder",
-      expectedText: /doesn’t turn keys, pastes or clicks into codes/,
+      expectedCause: "lib-no-mouse-encoder",
+      expectedText: /^The library doesn’t turn clicks into codes; the app that uses it does\.$/,
+    },
+    {
+      label: "library without a key encoder",
+      featureId: "input.modify-other-keys",
+      subjectKind: "lib",
+      rawReason:
+        "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
+      expectedCause: "lib-no-key-encoder",
+      expectedText: /^The library doesn’t turn keys into codes; the app that uses it does\.$/,
+    },
+    {
+      label: "library without a paste encoder",
+      featureId: "extensions.clipboard-paste",
+      subjectKind: "lib",
+      rawReason:
+        "alacritty_terminal 0.26.0 exports Term and public TermMode::BRACKETED_PASTE state, but no paste or bracketed-paste encoder; application paste wrapping is outside this library",
+      expectedCause: "lib-no-paste-encoder",
+      expectedText: /^The library doesn’t turn pastes into codes; the app that uses it does\.$/,
+    },
+    {
+      label: "Kitty's key function without this mode",
+      featureId: "input.modify-other-keys",
+      subjectKind: "lib",
+      rawReason:
+        "Kitty 0.49.2 (b2cb8712) public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
+      expectedCause: "lib-key-encoder-no-mode",
+      expectedText: /can turn keys into codes, but its function for that has no option for this mode/,
+    },
+    {
+      label: "Kitty's keypad mode, which only the app handles",
+      featureId: "modes.application-keypad",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (no way): Kitty 0.51.1 handles DECKPAM/DECKPNM only in the GUI; its public Screen has no keypad-state reader, and encode_key_for_tty has no keypad input.",
+      expectedCause: "lib-delegated-to-app",
+      expectedText: /hands this command to the app/,
+    },
+    {
+      label: "library that keeps marks A, B and C but not D",
+      featureId: "extensions.semantic-prompts",
+      subjectKind: "lib",
+      rawReason:
+        "WezTerm tattoy-wezterm-term 0.1.0-fork.5: OSC 133 D retains no command-exit status, so the public semantic marks cannot expose a complete prompt-command cycle.",
+      expectedCause: "lib-marks-no-end",
+      expectedText: /keeps the marks for prompt, command and output, but not the end of a command \(D\)\.$/,
+    },
+    {
+      label: "library whose text color starts unset",
+      featureId: "extensions.osc10-fg-color",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (app): the headless libghostty-vt 1.1.0 foreground starts unset. A later set-and-query succeeds and does not reveal the app's default.",
+      expectedCause: "lib-no-default-color",
+      expectedText: /starts with no default theme colors until a host app sets them/,
     },
     {
       label: "library passes sequence to app via generic hook",
@@ -4505,8 +4559,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       subjectKind: "lib",
       rawReason:
         "Untestable: Ghostty 1.3.1 libghostty-vt exposes encodeMouse, but @termless/ghostty-native does not wire a mouse-encoding reader yet.",
-      expectedCause: "lib-no-input-encoder",
-      expectedText: /doesn’t turn keys, pastes or clicks into codes/,
+      expectedCause: "lib-no-mouse-encoder",
+      expectedText: /^The library doesn’t turn clicks into codes; the app that uses it does\.$/,
     },
     {
       label: "library font ligatures draws no glyphs",

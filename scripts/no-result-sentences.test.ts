@@ -101,6 +101,19 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     )
   })
 
+  // xterm.js 6.0.0's stored reasons of Dec 27: its cards said only "the result was unclear" (page review of Dec 27).
+  it("gives the reason of three open xterm.js rows in words", () => {
+    const open = {
+      "DECRPM mode 5: set Ps 0, reset Ps 0; adapter binding xterm reverseVideo; presentation (inverted frame) unmeasured; protocol measured":
+        "The library gives us no picture, so we couldn't check whether the colors swap.",
+      "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557":
+        "The library changes its width only when the app allows it, and our test didn't.",
+      "Open: text written to the alternate screen was gone after leaving and re-entering it with mode 47, so we cannot tell whether leaving 1047 cleared it.":
+        "The second screen was already empty when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
+    }
+    for (const [reason, words] of Object.entries(open)) expect(card(reason)).toBe(`Tested on Dec 23, 2026. ${words}`)
+  })
+
   // #45920 D13 (@cpo/term 25 Dec): a stored "Recognized; effect not tested" row says the terminal answered the
   // question and only our own test did not check the effect, so that card names the day and that sentence — and it is
   // the one reason outside the unclear class whose card may name a day at all.
@@ -174,7 +187,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(52)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(55)
     expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(NO_RESULT_SENTENCE_TABLE.length)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()

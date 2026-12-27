@@ -39,10 +39,17 @@ export interface OffByDefault {
   readonly program: string
   readonly setting: string
   readonly url: string
+  /** What the link opens, so the card doesn't call a source file documentation. */
+  readonly where: "documentation" | "source code"
   /** The day the quote was read, so a reader can see how old the claim is. */
   readonly readOn: string
   /** What a run of ours with the setting on showed, as the card's last sentence. */
   readonly tried: string
+}
+
+/** A typings file is where xterm.js documents its options, so only a program's own code counts as source. */
+function linkOpens(url: string): OffByDefault["where"] {
+  return /\.(?:c|h|rs|m|py|go|zig|(?<!\.d\.)ts)(?:\.html)?$/.test(url) ? "source code" : "documentation"
 }
 
 function triedWithSetting(withSetting: string | undefined): string {
@@ -135,6 +142,7 @@ export function offByDefaultFor(ask: {
         program: entry.program,
         setting: entry.setting,
         url: entry.url,
+        where: linkOpens(entry.url),
         readOn: entry.readOn,
         tried: triedWithSetting(entry.withSetting),
       }

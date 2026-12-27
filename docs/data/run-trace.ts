@@ -990,12 +990,26 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       r.includes("keyencoder") ||
       r.includes("keyencodeoptions")
     ) {
-      return "lib-no-input-encoder"
+      // #45888 (page review of Dec 27): one sentence said "keys, pastes or clicks" on all of them, also where the same
+      // library had just sent a click or has a function for keys.
+      if (featureId.includes("mouse") || featureId === "input.kitty-click-events") return "lib-no-mouse-encoder"
+      if (featureId === "extensions.clipboard-paste") return "lib-no-paste-encoder"
+      if (r.includes("deckpam/deckpnm only in the gui")) return "lib-delegated-to-app"
+      if (r.includes("encode_key_for_tty has no") || r.includes("keyencodeoptions")) return "lib-key-encoder-no-mode"
+      return "lib-no-key-encoder"
+    }
+    // The library keeps some of the marks this row is about; the reason names the ones it doesn't.
+    if (r.includes("getsemanticzones()") || r.includes("public semantic marks cannot expose")) {
+      if (featureId === "extensions.semantic-prompts" || featureId === "extensions.osc-633-vscode") {
+        return "lib-marks-no-end"
+      }
     }
     if (featureId.includes("osc52") || r.includes("clipboard")) return "lib-no-clipboard"
     if (featureId.includes("notif")) return "lib-no-notifications"
     if (
       r.includes("starting colour") ||
+      r.includes("starts unset") ||
+      r.includes("start unset") ||
       r.includes("initial foreground") ||
       r.includes("initial background") ||
       r.includes("initial cursor")

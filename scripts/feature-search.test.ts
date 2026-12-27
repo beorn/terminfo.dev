@@ -60,9 +60,11 @@ describe("a test that only asks says so in its name", () => {
       expect(shown[id]?.name, id).toBe(name)
       expect(shown[id]?.slug, id).toBe(catalog[id]?.slug)
       expect(catalog[id]?.name, `${id}: the catalogue has its new name, so this list can go`).toBe(
-        name.replace(" query", ""),
+        id === "extensions.notifications" ? "Desktop Notifications (OSC 9/777)" : name.replace(" query", ""),
       )
     }
+    // The notification test sends OSC 9 alone: vterm.js handles 9 and not 777, and its card was green for both.
+    expect(shown["extensions.notifications"]?.name).toBe("Desktop notifications (OSC 9)")
     expect(shown["sgr.bold"]).toEqual(catalog["sgr.bold"])
   })
 })

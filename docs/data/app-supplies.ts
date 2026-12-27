@@ -11,8 +11,19 @@ const COLORS = [
   "extensions.osc112-reset-cursor",
 ] as const
 
+/** The library knows the mode and tells the app; the app turns a click into the code (page review of Dec 27, #45888). */
+const MOUSE_MODES = ["modes.mouse-tracking", "modes.mouse-all", "modes.mouse-sgr", "modes.utf8-mouse-1005"] as const
+
+/** The rows whose words aren't "the app supplies …". */
+const OWN_WORDS: Readonly<Record<string, string>> = {
+  "UTF-8 mode": "the app switches UTF-8 on",
+  "the clicks": "the app sends the clicks",
+  permission: "the app allows reading",
+}
+
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
   alacritty: [
+    { value: "the clicks", ids: MOUSE_MODES },
     { value: "the color", ids: COLORS },
     { value: "the cell size", ids: ["device.xtwinops-14"] },
   ],
@@ -25,6 +36,7 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     },
   ],
   vterm: [
+    { value: "the clicks", ids: MOUSE_MODES },
     {
       value: "the cell size",
       ids: [
@@ -36,7 +48,11 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
       ],
     },
   ],
-  kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
+  "vt100-rust": [{ value: "the clicks", ids: ["modes.mouse-tracking", "modes.mouse-all"] }],
+  kitty: [
+    { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
+    { value: "permission", ids: ["extensions.osc52-read"] },
+  ],
   wezterm: [
     { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
     {
@@ -60,18 +76,50 @@ export function appSuppliesNote(
   if (status !== "supported" || subject?.kind !== "lib" || !subject.id) return undefined
   const row = APP_SUPPLIES[subject.id]?.find(({ ids }) => ids.includes(featureId))
   if (!row) return undefined
-  return row.value === "UTF-8 mode" ? "the app switches UTF-8 on" : `the app supplies ${row.value}`
+  return OWN_WORDS[row.value] ?? `the app supplies ${row.value}`
 }
 
 /**
  * #48916 (@cto 98d1ad3b7d): what a reader has to know about how we ran a library, said once at the top of its page.
- * Take a library out of OWN_SETTINGS as soon as its Termless adapter starts it as it ships.
+ * Each line names what differs, because "our own settings" made readers doubt every row (page review of Dec 27). Take a
+ * library out as soon as its Termless adapter starts it as it ships.
  */
-const OWN_SETTINGS: readonly string[] = ["headless-kitty", "vt100-rust", "ghostty-native"]
-const OWN_BUILD: readonly string[] = ["wezterm", "libvterm"]
+const RUN_NOTES: Readonly<Record<string, string>> = {
+  "headless-kitty": "We changed one setting of this library: programs may read the clipboard without asking first.",
+  "vt100-rust": "We chose the size of this library’s history ourselves and changed no other setting.",
+  "ghostty-native": "We chose the size of this library’s history ourselves and changed no other setting.",
+  wezterm:
+    "We measured tattoy-wezterm-term, the Tattoy project’s copy of WezTerm’s library, with a few small changes of our own.",
+  libvterm: "We measured our own build of this library, with one small repair for clipboard text.",
+}
 
 export function libraryRunNote(backendId: string): string | undefined {
-  if (OWN_SETTINGS.includes(backendId)) return "We ran this library with our own settings, not the ones it ships with."
-  if (OWN_BUILD.includes(backendId)) return "We measured our own build of this library, with a few small changes."
-  return undefined
+  return RUN_NOTES[backendId]
+}
+
+/**
+ * What a library does do of a feature whose test it fails, read in its source at the measured version. libvterm 0.3.3,
+ * src/state.c: SCROLLREGION_LEFT/RIGHT bound scrolling (508), the text loop wraps at THISROWWIDTH (387).
+ */
+export function libraryDoesPart(
+  subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
+  featureId: string,
+  status: string | undefined,
+): string | undefined {
+  return subject?.kind === "lib" &&
+    subject.id === "libvterm" &&
+    featureId === "modes.left-right-margin" &&
+    status === "unsupported"
+    ? "libvterm keeps the margins and scrolls inside them, but its text runs past the right one."
+    : undefined
+}
+
+/**
+ * Libraries that give every OSC command they don't handle to the app through one public callback (libvterm's fallback,
+ * the vt100 crate's Callbacks). Their red card says so: the app can still do it (page review of Dec 27, #45888).
+ */
+export function handsUnhandledToApp(
+  subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
+) {
+  return subject?.kind === "lib" && (subject.id === "libvterm" || subject.id === "vt100-rust")
 }

@@ -36,6 +36,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       program: "WezTerm",
       setting: "enable_checksum_rectangular_area = true",
       url: expect.stringContaining("wezterm"),
+      where: "documentation",
       readOn: "2026-12-23",
       tried: NOT_TESTED,
     })
@@ -137,6 +138,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       program: "Alacritty",
       setting: 'terminal.osc52 = "CopyPaste"',
       url: "https://alacritty.org/config-alacritty.html",
+      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
@@ -164,6 +166,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       program: "iTerm2",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
+      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
@@ -182,6 +185,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       program: "iTerm2",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
+      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
@@ -331,14 +335,14 @@ describe("the card draws the sentence (#45920 item 5)", () => {
 
   it("says the three parts in Design's words, with the documentation as the link", () => {
     expect(card).toContain("Off by default. {{ offByDefault.program }}")
-    expect(card).toContain("documentation names the setting:")
+    expect(card).toContain("{{ offByDefault.where }} names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
-    expect(card).toContain("{{ offByDefault.setting }}")
+    expect(card).toMatch(/\{\{\s*offByDefault\.setting\s*\}\}/)
     expect(card).toContain("{{ offByDefault.tried }}")
   })
 
   it("carries the day the quote was read, on the link that opens it", () => {
-    expect(card).toContain("Documentation read on ${offByDefault.readOn}")
+    expect(card).toContain("Read on ${offByDefault.readOn}")
   })
 
   it("hands the sentence to the card the popover draws, not only the pill's", () => {

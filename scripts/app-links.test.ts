@@ -12,14 +12,17 @@ import { describe, expect, it } from "vitest"
 import { APP_PAGES, appOfLibrary, linkAppWords } from "../docs/.vitepress/theme/app-links.ts"
 
 describe("a library page says whose library it is (#45920 item 4)", () => {
-  it("names the app for the two libraries whose app has its own page", () => {
+  it("names the app for the libraries whose app has its own page", () => {
     expect(appOfLibrary("alacritty")).toEqual({ library: "alacritty", page: "app-alacritty", word: "Alacritty" })
     expect(appOfLibrary("wezterm")?.page).toBe("app-wezterm")
-    expect(APP_PAGES).toHaveLength(2)
+    expect(appOfLibrary("headless-kitty")?.page).toBe("kitty")
+    expect(appOfLibrary("ghostty-native")?.page).toBe("ghostty")
+    // Only these two words are linked in prose: "Kitty" and "Ghostty" stand in the names of protocols too.
+    expect(APP_PAGES.map(({ word }) => word)).toEqual(["Alacritty", "WezTerm"])
   })
 
   it("leaves every other library, and every app page, without that sentence", () => {
-    for (const id of ["headless-kitty", "ghostty-native", "vterm", "libvterm", "xtermjs", "kitty", "app-alacritty"]) {
+    for (const id of ["vterm", "libvterm", "xtermjs", "kitty", "app-alacritty"]) {
       expect(appOfLibrary(id), id).toBeUndefined()
     }
   })
