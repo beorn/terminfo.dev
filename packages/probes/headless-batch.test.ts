@@ -293,10 +293,27 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each(["real", "other c
         return declaredUntestableResult("Untestable (app): another reason.", { response: result.response })
       },
     }))
-    const batch = await collectBatch(async () => createGhosttyNativeBackend(), "ghostty-native", definitions)
+    // The control question belongs to a known library only, as in the real run.
+    const identity = {
+      ...(await headlessIdentity.headlessRuntimeIdentity("ghostty-native", "@termless/ghostty-native", "native")),
+      adapterSources: headlessIdentity.readAdapterSources("ghostty-native", createGhosttyNativeBackend()),
+    }
+    const batch = await collectBatch(
+      async () => createGhosttyNativeBackend(),
+      "ghostty-native",
+      definitions,
+      undefined,
+      undefined,
+      {
+        identity,
+        adapterPath: Bun.resolveSync("@termless/ghostty-native", fileURLToPath(import.meta.url)),
+        adapterPackage: "@termless/ghostty-native",
+        adapterType: "native",
+      },
+    )
     const row = (id: string) => batch.results.find((result) => result.featureId === id)!
     for (const id of silent) {
-      expect(row(id).status, id).toBe(mode === "real" ? "untestable" : "probe-todo")
+      expect(row(id).status, JSON.stringify(row(id))).toBe(mode === "real" ? "untestable" : "probe-todo")
       if (mode === "real") {
         expect(row(id).reason, id).toMatch(/^Untestable \(app, no reply\):/)
         expect(row(id).rawReplyRef, id).toBe(`collector.repeatResponse.${id}`)
