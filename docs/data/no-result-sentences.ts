@@ -16,6 +16,8 @@ export interface NoResultSentenceGroup {
   readonly pattern: string
   /** The one plain sentence a card shows for a reason of this group. */
   readonly text: string
+  /** Nothing was sent or pressed, so the card names no test day: "Tested on Dec 24. Our test can't …" contradicts itself. */
+  readonly untried?: true
 }
 
 export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
@@ -66,11 +68,13 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "no-mouse",
     pattern: "pointer route not yet qualified|click injection|owned buttonless movement",
     text: "Our test can't click or move the mouse here yet.",
+    untried: true,
   },
   {
     id: "no-input",
     pattern: "no installed input route|key injection|needs a controlled key press",
     text: "Our test can't make this key press, click or paste here yet.",
+    untried: true,
   },
   {
     id: "reply-only",

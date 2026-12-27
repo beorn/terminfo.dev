@@ -8339,7 +8339,17 @@ function passedRunSaysWhatItCompared(
   }
   const other = model.steps.map((step) => /^Send an (unknown (?:command|mark)),/.exec(step.words)?.[1]).find(Boolean)
   if (!other || !evidence.includes("It changed to what the command sets.")) return model
-  return { ...model, received: { ...received, value: `It was stored; an ${other}, sent for comparison, wasn’t` } }
+  const value = `It was stored; an ${other}, sent for comparison, wasn’t`
+  // An editor shows a command's end and exit code, not where the prompt began: its own marks A and B stay open.
+  if (featureId === "extensions.semantic-prompts" && model.steps.some((step) => step.code === "ESC ]133;D;1 BEL")) {
+    const words = "The command’s end and exit code are recorded"
+    return {
+      ...model,
+      ...(model.expected ? { expected: { ...model.expected, words } } : {}),
+      received: { ...received, words, value },
+    }
+  }
+  return { ...model, received: { ...received, value } }
 }
 
 /** "On after setting it" only when the run did set it: some runs just ask, and then the library's answer is the whole proof. */
@@ -8538,7 +8548,11 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
   // An app's test ends by clearing the bar; the last one with a number is the tested one.
   "extensions.osc9-progress": (steps) =>
     steps.some(isPrint) ? steps.findLastIndex((step) => /^ESC \]9;4;1;/.test(step.code ?? "")) : -1,
-  "extensions.semantic-prompts": firstAfterComparison,
+  // An editor shows only that a command ended and with which exit code: the second one, sent with 1, decides (#45888).
+  "extensions.semantic-prompts": (steps, same, from) => {
+    const ended = steps.findIndex((step) => step.code === "ESC ]133;D;1 BEL")
+    return ended >= 0 ? ended : firstAfterComparison(steps, same, from)
+  },
   "modes.altscreen-1047": lastAfterText,
   "modes.altscreen-47": lastAfterText,
   // Some libraries' tests turn it on once more after the text that shows it.
@@ -8566,8 +8580,11 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
 function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
   const { steps } = model
   const from = steps.findIndex((step) => step.result && step.underTest)
-  if (from < 0 || !(featureId in TESTED_STEP) || steps[from]!.words.startsWith("Ask")) return model
-  const to = TESTED_STEP[featureId]!(steps, (step) => step.words === steps[from]!.words, from)
+  if (from < 0 || steps[from]!.words.startsWith("Ask")) return model
+  // An editor's test names what it judges: a command line or a folder called "terminfo-target-…" (#45888).
+  const named = steps.findLastIndex((step) => /^ESC \]633;(?:E;|P;Cwd=\/)terminfo-target-/.test(step.code ?? ""))
+  if (named < 0 && !(featureId in TESTED_STEP)) return model
+  const to = named >= 0 ? named : TESTED_STEP[featureId]!(steps, (step) => step.words === steps[from]!.words, from)
   if (to < 0 || to === from) return model
   const { result, underTest: _underTest, ...plain } = steps[from]!
   return {

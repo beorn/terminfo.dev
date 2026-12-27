@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { measuredSourceRuns, shownResultRunIds } from "../docs/data/measured-sources.ts"
+import { listedSourceRuns, measuredSourceRuns, shownResultRunIds } from "../docs/data/measured-sources.ts"
 import { displayMeasuredRange, displayVersion, displayVersions } from "../docs/.vitepress/theme/display-version.ts"
 import { checkHeaderVersions } from "./site-probes-check.ts"
 
@@ -38,6 +38,14 @@ describe("measuredSourceRuns", () => {
     const cells = [{ origin: { runId: "a" } }, { origin: { runId: "b" } }]
     expect(measuredSourceRuns(sources, cells).map((source) => source.runId)).toEqual(["b", "a"])
     expect([...shownResultRunIds(cells)].sort()).toEqual(["a", "b"])
+  })
+
+  it("lists the runs behind a result or the words beside one, and no replaced run (#45888)", () => {
+    const sources = [{ runId: "old" }, { runId: "new" }, { runId: "setting" }]
+    const cells = [{ origin: { runId: "new" }, supplement: { runId: "setting" } }, { origin: { runId: "new" } }]
+    expect(listedSourceRuns(sources, cells).map((run) => run.runId)).toEqual(["new", "setting"])
+    expect(listedSourceRuns(sources, [])).toEqual(sources)
+    expect(listedSourceRuns(sources, undefined)).toEqual(sources)
   })
 
   it("keeps iTerm2's own case: the version and the range are the shown runs'", () => {
@@ -70,8 +78,14 @@ describe("a header names no version a shown result was not measured on", () => {
         iterm2: {
           selected: {
             sources: {
-              old: { ...run("old", "3.7.9", "2026-11-24T09:44:30.521Z"), subject: { id: "iterm2", kind: "term", version: "3.7.9" } },
-              new: { ...run("new", "3.7.10", "2026-12-23T17:35:02.089Z"), subject: { id: "iterm2", kind: "term", version: "3.7.10" } },
+              old: {
+                ...run("old", "3.7.9", "2026-11-24T09:44:30.521Z"),
+                subject: { id: "iterm2", kind: "term", version: "3.7.9" },
+              },
+              new: {
+                ...run("new", "3.7.10", "2026-12-23T17:35:02.089Z"),
+                subject: { id: "iterm2", kind: "term", version: "3.7.10" },
+              },
             },
             featureResults: { "cursor.reverse-wrap": { origin: { runId: shown } } },
           },

@@ -116,7 +116,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       supplement: {
         filled: false,
         noted: "supported",
-        qualifier: "with clipboard access allowed (disallowedWindowOps)",
+        qualifier:
+          "with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)",
       },
     }
     const refused = { status: "unsupported" }
@@ -124,7 +125,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       profileNoteOf(group, status, refused, {
         featureResults: { "extensions.osc52-write": write, "extensions.osc52-read": read },
       })
-    const words = "Supported with clipboard access allowed (disallowedWindowOps)"
+    const words =
+      "Supported with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)"
     expect(note(noted, noted)).toBe(words)
     expect(note({ status: "supported" }, noted), "Alacritty: writing works as shipped").toBe(words)
     expect(note(noted, refused), "one half stays refused with the setting on").toBeUndefined()
@@ -220,7 +222,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(24)
+    expect(OFF_BY_DEFAULT.length).toBe(27)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(8)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)

@@ -680,7 +680,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
         { currentProbeHash: "suite", reopened: [] },
         [],
       ).contexts[`term:${app.id}`]!.cells
-    const xterm = "with clipboard access allowed (disallowedWindowOps)"
+    const xterm = "with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)"
     const decided = cells(XTERM_LINUX, { [W]: { status: "unsupported", note: NO_WRITE } })
     expect(decided[W]).toMatchObject({
       origin: { runId: "default", resultId: W },

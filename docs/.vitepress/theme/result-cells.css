@@ -1448,6 +1448,7 @@
   overflow-wrap: anywhere;
 }
 .rc-card--inline .rc-run-size {
+  margin-left: 8px;
   font-family: var(--vp-font-family-base);
   font-size: 13px;
 }

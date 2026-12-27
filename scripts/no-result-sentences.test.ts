@@ -40,11 +40,11 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
       "Tested on Dec 23, 2026. On Windows, the system's own console answered instead of the terminal.",
     )
     expect(card("no installed input route for this context (#30723)")).toBe(
-      "Tested on Dec 23, 2026. Our test can't make this key press, click or paste here yet.",
+      "Our test can't make this key press, click or paste here yet.",
     )
     // iTerm2's page has keys pressed by the test, so a mouse row speaks of the mouse only (#45888).
     expect(card("pointer route not yet qualified for this context (#30723): scope failed")).toBe(
-      "Tested on Dec 23, 2026. Our test can't click or move the mouse here yet.",
+      "Our test can't click or move the mouse here yet.",
     )
     expect(
       card("iTerm2 inline images need rendered pixels; this run refused capture geometry: the picture differs"),
