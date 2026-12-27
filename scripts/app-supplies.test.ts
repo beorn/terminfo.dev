@@ -48,11 +48,12 @@ describe("how we ran a library, at the top of its page (#48916)", () => {
   it("speaks for the libraries that didn't start as they ship, and for our own build", () => {
     for (const id of ["headless-kitty", "vt100-rust", "ghostty-native"])
       expect(libraryRunNote(id)).toBe("We ran this library with our own settings, not the ones it ships with.")
-    expect(libraryRunNote("wezterm")).toBe("We measured our own build of this library, with a few small changes.")
+    for (const id of ["wezterm", "libvterm"])
+      expect(libraryRunNote(id)).toBe("We measured our own build of this library, with a few small changes.")
   })
 
   it("says nothing for a library run as it ships, or for an app", () => {
-    for (const id of ["xtermjs", "vterm", "alacritty", "libvterm", "kitty", "app-wezterm"])
+    for (const id of ["xtermjs", "vterm", "alacritty", "kitty", "app-wezterm"])
       expect(libraryRunNote(id)).toBeUndefined()
   })
 })

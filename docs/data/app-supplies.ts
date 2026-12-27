@@ -68,9 +68,10 @@ export function appSuppliesNote(
  * Take a library out of OWN_SETTINGS as soon as its Termless adapter starts it as it ships.
  */
 const OWN_SETTINGS: readonly string[] = ["headless-kitty", "vt100-rust", "ghostty-native"]
+const OWN_BUILD: readonly string[] = ["wezterm", "libvterm"]
 
 export function libraryRunNote(backendId: string): string | undefined {
   if (OWN_SETTINGS.includes(backendId)) return "We ran this library with our own settings, not the ones it ships with."
-  if (backendId === "wezterm") return "We measured our own build of this library, with a few small changes."
+  if (OWN_BUILD.includes(backendId)) return "We measured our own build of this library, with a few small changes."
   return undefined
 }
