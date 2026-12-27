@@ -782,5 +782,133 @@
   "readOn": "2026-12-27",
   "quote": "screen->reflow = false;",
   "withSetting": "2026-12-25"
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "text.wide.emoji-flags",
+  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "This addon is currently experimental and may introduce unexpected and non-standard behavior […] An addon providing enhanced Unicode support (include grapheme clustering) for xterm.js.",
+  "withSetting": "no result"
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "text.wide.emoji-vs16",
+  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "This addon is currently experimental and may introduce unexpected and non-standard behavior […] An addon providing enhanced Unicode support (include grapheme clustering) for xterm.js.",
+  "withSetting": "no result"
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "text.wide.emoji-zwj",
+  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "This addon is currently experimental and may introduce unexpected and non-standard behavior […] An addon providing enhanced Unicode support (include grapheme clustering) for xterm.js.",
+  "withSetting": "no result"
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "unicode.grapheme-cursor",
+  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "This addon is currently experimental and may introduce unexpected and non-standard behavior […] An addon providing enhanced Unicode support (include grapheme clustering) for xterm.js.",
+  "withSetting": "no result"
+ },
+ {
+  "page": "vterm",
+  "program": "vterm.js",
+  "feature": "extensions.kitty-graphics",
+  "setting": "kittyGraphicsImages: true",
+  "url": "https://unpkg.com/vterm.js@0.17.1/dist/index.d.mts",
+  "versions": [
+   {
+    "version": "0.17.1",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "The embedder renders or relays kitty graphics images, so this screen may claim them: graphics queries answer OK and the kittyGraphics mode is true. Default false — this screen stores no image, so it refuses queries and reports no capability",
+  "withSetting": "no result"
+ },
+ {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "device.xtwinops-21",
+  "setting": "enable_title_reporting() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Disabled by default per: <https://marc.info/?l=bugtraq&m=104612710031920&w=2> fn enable_title_reporting(&self) -> bool { false }",
+  "withSetting": "no result"
+ },
+ {
+  "page": "ghostty-native",
+  "program": "libghostty-vt",
+  "feature": "device.xtwinops-21",
+  "setting": "title_report = true",
+  "url": "https://github.com/ghostty-org/ghostty/blob/58deb5fb92503433c9da25047f9e7932b0ef1a2c/src/terminal/stream_terminal.zig",
+  "versions": [
+   {
+    "version": "1.1.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether CSI 21 t may report the terminal title. This is disabled by default because reporting an attacker-controlled title to the pty can inject text into the input stream of the foreground process. title_report: bool = false,",
+  "withSetting": "no result"
+ },
+ {
+  "page": "ghostty-native",
+  "program": "libghostty-vt",
+  "feature": "editing.decrqcra",
+  "setting": "xt_checksum_report = true",
+  "url": "https://github.com/ghostty-org/ghostty/blob/58deb5fb92503433c9da25047f9e7932b0ef1a2c/src/terminal/stream_terminal.zig",
+  "versions": [
+   {
+    "version": "1.1.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "Whether DECRQCRA may report the checksum of an area of the screen, and XTCHECKSUM may change how it's calculated. This is disabled by default because a program can checksum one cell at a time and so read back everything on the screen, including output from other programs. xt_checksum_report: bool = false,",
+  "withSetting": "no result"
  }
 ]

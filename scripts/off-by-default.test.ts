@@ -207,7 +207,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(50)
+    expect(OFF_BY_DEFAULT.length).toBe(58)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(12)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
