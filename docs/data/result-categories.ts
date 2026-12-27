@@ -39,8 +39,9 @@ export function rowCountsLine(sizes: RowBucketSizes, showTotal = false): string 
   return [
     `${yes} ${bucketWord("supported")}`,
     `${unsupported} ${bucketWord("unsupported")}`,
-    `${noResult} ${bucketWord("no-result")}`,
+    // The bar's own order (RESULT_CATEGORIES), because the order is all that ties a word to its color (@cpo/design).
     `${untestable} ${bucketWord("untestable")}`,
+    `${noResult} ${bucketWord("no-result")}`,
   ].join(" · ")
 }
 

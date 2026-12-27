@@ -511,7 +511,7 @@ export function scanRendered(distDir: string): Violation[] {
  * prints it is caught rather than silently skipped.
  */
 const READOUTS: readonly RegExp[] = [
-  /(\d+)(?: of (\d+))? supported \u00B7 (\d+) unsupported \u00B7 (\d+) no result yet \u00B7 (\d+) untestable/g,
+  /(\d+)(?: of (\d+))? supported \u00B7 (\d+) unsupported \u00B7 (\d+) untestable \u00B7 (\d+) no result yet/g,
   /(\d+)(?: of (\d+))? supported \u00B7 (\d+) not supported \u00B7 (\d+) without a clear result/g,
 ]
 
