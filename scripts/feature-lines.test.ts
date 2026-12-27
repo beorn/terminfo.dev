@@ -55,23 +55,17 @@ describe("the lines a several-system page draws", () => {
 })
 
 describe("the system the opened card puts in front (#45920)", () => {
-  const reading = (system: string, status: string | undefined, measuredAt?: string) => ({ system, status, measuredAt })
+  const reading = (system: string, status: string | undefined) => ({ system, status })
 
   it("follows the line: a split line's own system leads, not the other one", () => {
-    const rows = [
-      reading("Linux", "unsupported", "2026-12-20T00:00:00Z"),
-      reading("macOS", "supported", "2026-12-23T00:00:00Z"),
-    ]
+    const rows = [reading("Linux", "unsupported"), reading("macOS", "supported")]
     expect(leadingSystem(rows, "unsupported")).toBe("Linux")
     expect(leadingSystem(rows, "supported")).toBe("macOS")
   })
 
-  it("where they agree, the page's first system leads, however late another was tested (#45888)", () => {
-    // Ghostty: 212 of 264 cards showed the Mac run of Dec 24 under "Results on Linux".
-    const rows = [
-      reading("Linux", "supported", "2026-12-10T00:00:00Z"),
-      reading("macOS", "supported", "2026-12-20T00:00:00Z"),
-    ]
+  it("where they agree, the page's first system leads, whichever was tested last (#45888)", () => {
+    // Ghostty: 212 of 264 cards showed the later Mac run under "Results on Linux".
+    const rows = [reading("Linux", "supported"), reading("macOS", "supported")]
     expect(leadingSystem(rows, "supported")).toBe("Linux")
     expect(leadingSystem([...rows].reverse(), "supported")).toBe("macOS")
   })

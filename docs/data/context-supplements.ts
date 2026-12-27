@@ -133,7 +133,8 @@ export const READ_ALLOWED: ContextSupplement = {
   launcherArgs: ["--clipboard-profile", "allow"],
   featureIds: ["extensions.osc52-read", "extensions.osc52-clipboard", "extensions.osc52-write"],
   // Where the default launch was refused the read, this launch's yes stands beside that no (#44175). The sum row
-  // gets no line: it is graded from its parts (@cpo/term 825a7fff b).
+  // is graded from its parts and takes its line from them too: profileNoteOf in off-by-default.ts (#45888). That one
+  // reads "noted" only: a second clipboard profile here has to teach it a half that is Supported through a setting.
   notesDecided: ["extensions.osc52-read"],
   notesOnly: ["extensions.osc52-write"],
   onlyOn: { "extensions.osc52-write": ["xterm"] },

@@ -61,8 +61,6 @@ export function featureLines<F extends { readonly id: string }, C>(
 export interface SystemReading<C> {
   readonly system: C
   readonly status: LineStatus
-  /** When the run that says this was measured, ISO 8601; absent when the page records no date. */
-  readonly measuredAt?: string
 }
 
 const decided = (status: LineStatus): boolean => status === YES || status === NO

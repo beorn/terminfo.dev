@@ -123,7 +123,7 @@ function statusOfResult(result) {
 function readingsOf(featureId) {
   return osColumns.map(column => {
     const result = publicResultFor(column.selected, featureId)
-    return { system: column, status: statusOfResult(result), measuredAt: result?.measuredAt }
+    return { system: column, status: statusOfResult(result) }
   })
 }
 // #45920 (@cpo/term 2026-12-25): the card names only the systems it does NOT draw — "On other systems:" — so the line's
@@ -232,8 +232,8 @@ function featureRows(features) {
   return featureLines(features.filter(f => !absorbed.has(f.id)), osColumns, (column, f) => statusOfResult(publicResultFor(column.selected, f.id))).map(({ feature: f, system, split, anchor }) => {
     // A page with several systems draws the line of the system that answered it; one system reads exactly as before.
     const bySystem = multipleSystems && system !== undefined
-    // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the one
-    // tested last; the outer cell is that system's, so pill and card always describe the same run.
+    // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the
+    // page's first one (#45888); the outer cell is that system's, so pill and card always describe the same run.
     const leading = bySystem && !split ? leadingSystem(readingsOf(f.id), statusOfResult(publicResultFor(system.selected, f.id))) ?? system : system
     const subject = bySystem ? leading.selected : selectedRun.value
     const category = categoryOf(bySystem ? leading.bar : measuredBar.value, f.id)
