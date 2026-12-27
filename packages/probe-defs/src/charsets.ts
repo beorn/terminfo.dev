@@ -121,6 +121,16 @@ const DEC_REPERTOIRE_UTF8_LIMITS: Readonly<Record<string, { readonly frame: stri
     frame: JSON.stringify([["A", "x", "y", " ", "Z"]]),
     reason: DEC_REPERTOIRE_UTF8_REASON,
   },
+  // vt100.js 0.17.1 caps the numbers of a control sequence (#48690) and prints the same characters.
+  "9c50019802c9662a0178b6f32c74f56abd7b8dc7": {
+    frame: JSON.stringify([["A", "x", "y", " ", "Z"]]),
+    reason: DEC_REPERTOIRE_UTF8_REASON,
+  },
+  // vt220.js 0.17.1, likewise
+  "7195720d6b2adca146a8f8b735c56031f2de1ff1": {
+    frame: JSON.stringify([["A", "é", "y", " ", "Z"]]),
+    reason: DEC_REPERTOIRE_UTF8_REASON,
+  },
   // vt220.js 0.17.0
   "210825efc543075a62ebab58bae338a76ea2d0af": {
     frame: JSON.stringify([["A", "é", "y", " ", "Z"]]),
@@ -141,7 +151,7 @@ export function decRepertoireUtf8Result(ctx: LibProbeSource, result: ProbeCallba
     identity.integrity.kind !== "source" ||
     !identity.integrity.cleanTree ||
     identity.integrity.repository !== "git@github.com:beorn/vterm.git" ||
-    identity.engineVersion !== "0.17.0"
+    (identity.engineVersion !== "0.17.0" && identity.engineVersion !== "0.17.1")
   ) {
     return result
   }

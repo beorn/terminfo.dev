@@ -431,16 +431,48 @@ export const ADAPTER_SOURCE_AUDITS = {
   },
 } as const
 
+/**
+ * The next version of an audited adapter, read against it: only these files changed, and every reading the entry
+ * stands for still holds. One line here instead of a new entry in every check, where a forgotten one silently costs
+ * results (#48888).
+ *
+ * Termless 3dcc6dce, read 2026-12-27 (#48916): the backends take or refuse asShipped, which leaves out what the
+ * adapter adds. Besides, Alacritty answers clipboard questions up to 8 MiB per feed, WezTerm caps the size of a picture
+ * and takes none from a file, and vt100.js and vt220.js name
+ * version 0.17.1.
+ */
+const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "9b74928b1bf49050d74a11efb72205268631fc46" },
+    vtermClipboardWrites: { "packages/vterm/src/backend.ts": "a2d8ba73693b7fe99e4959fc018df6ff3fc9c759" },
+    vt100R0151: { "packages/vt100/src/backend.ts": "51eb7e8fac77fb61691358260992ed839aa69efc" },
+    vt220R0151: { "packages/vt220/src/backend.ts": "b4f2b13acef8a0fca56481a43009b50931372b67" },
+    libvtermClipboardWrites: { "packages/libvterm/src/backend.ts": "554e8b013bb7666f1923730ac4791c7aabe8c5a9" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "7a39fa81be7774521379eecfbe87f891d8fc5440",
+    },
+    kitty0152: { "packages/kitty/src/backend.ts": "c9d4ae885143f2ae57f0b0b6fcaab1f11fbf6552" },
+    vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "5427515b25fc6fe4d858d4f905cff763bfe49337" },
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "53a5a00e024a9250be4b6b4b0ee9caf9f230a794",
+      "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "d9f0672d0e1bb1771d9465f70d8098e82a948daa",
+      "packages/wezterm/native/src/lib.rs": "67deaf12f63fd9bd937d5621f669d7a48b698e38",
+    },
+  }
+
 export function auditedAdapterSources(
   identity: LibProbeSource["runtimeIdentity"],
   engine: keyof typeof ADAPTER_SOURCE_AUDITS,
 ): boolean {
-  const expected = Object.entries(ADAPTER_SOURCE_AUDITS[engine])
+  const audited: Readonly<Record<string, string>> = ADAPTER_SOURCE_AUDITS[engine]
+  const successor = ADAPTER_SOURCE_SUCCESSORS[engine]
   const sources = evidenceRuntimeIdentity(identity)?.adapterSources
-  return (
-    sources?.length === expected.length &&
-    expected.every(([path, blobOid]) => sources.some((source) => source.path === path && source.blobOid === blobOid))
-  )
+  const matches = (blobs: Readonly<Record<string, string>>) =>
+    sources?.length === Object.keys(blobs).length && sources.every((source) => blobs[source.path] === source.blobOid)
+  return matches(audited) || (successor !== undefined && matches({ ...audited, ...successor }))
 }
 
 /**
@@ -2173,7 +2205,9 @@ export function sgrProbe(
                 // #41591: 0.16.0 adds only HTS/TBC tab stops; SGR parsing is unchanged.
                 ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
                 // #41643: 0.17.0 drops host history and prints only the DEC repertoire; SGR parsing is unchanged.
-                ctx.runtimeIdentity?.engineVersion === "0.17.0") &&
+                ctx.runtimeIdentity?.engineVersion === "0.17.0" ||
+                // #48690: 0.17.1 caps numbers and ignores a non-SGR sequence with ":"; SGR parsing is unchanged.
+                ctx.runtimeIdentity?.engineVersion === "0.17.1") &&
               cell.underline === false &&
               styleControl.char === "D" &&
               styleControl.underline === false

@@ -160,6 +160,9 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 // shared/ tree vterm's history carries beside it. 936076a1 holds shared/paste.ts, 21e7fd29 an earlier paste.ts,
 // and 1d91d20d adds shared/tab-stops.ts (0.16.0; 0.17.0 keeps it).
 const AUDITED_SHARED_TREES: Readonly<Record<string, readonly string[]>> = {
+  "9101c7b098d0901231720524b979b99d591a4edc": ["946dd90f916da9221c00ba3428d9e34dacb16725"], // vterm/vterm 0.17.1
+  "9c50019802c9662a0178b6f32c74f56abd7b8dc7": ["946dd90f916da9221c00ba3428d9e34dacb16725"], // vterm/vt100 0.17.1
+  "7195720d6b2adca146a8f8b735c56031f2de1ff1": ["946dd90f916da9221c00ba3428d9e34dacb16725"], // vterm/vt220 0.17.1
   "077db6829a322150b5ec197eec028b7ec6f01791": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vterm
   "0db06083bfe1f65e53f556469c45983789e0d272": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt220
   "12283b14668a92872f97bd8eecffe5307fc1cab8": ["936076a1588a519e4d9e2cd625b80b2d6a92cfe9"], // vterm/vt100
@@ -372,6 +375,10 @@ export function hasAuditedOscInterfaceAbsence(
         // and shared/ is the same tree, so each audited absence holds.
         (identity.engineVersion === "0.17.0" &&
           identity.integrity.treeOid === "2be318e95259ec0a116eb8869a4264a5f8fe8787") ||
+        // #48690: 0.17.1 caps the numbers of a control sequence and ignores one with other characters in it. No OSC
+        // path and no public function changed, so each audited absence holds.
+        (identity.engineVersion === "0.17.1" &&
+          identity.integrity.treeOid === "9101c7b098d0901231720524b979b99d591a4edc") ||
         (identity.engineVersion === "0.13.1" &&
           (identity.integrity.treeOid === "3d58d29a8265aafd928e0736dde6723e2bac2007" ||
             identity.integrity.treeOid === "656da900d83e7c41af13b7ca679f8e1e31481537")) ||
@@ -391,7 +398,9 @@ export function hasAuditedOscInterfaceAbsence(
         auditedAdapterSources(identity, "alacrittyKittyKeyboard") ||
         (auditedAdapterSources(identity, "alacritty0150") &&
           // The 0.15.1 adapter's addon; the rows were measured on these bytes.
-          identity.loadedBinary.sha256 === "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995"))
+          (identity.loadedBinary.sha256 === "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995" ||
+            // Termless 3dcc6dce, with asShipped (#48916).
+            identity.loadedBinary.sha256 === "476f881e715618c4680261d57eedd0778685d3563a6cbb2af97201bd6a076cd5")))
     )
   }
   if (
@@ -444,7 +453,11 @@ export function hasAuditedOscInterfaceAbsence(
       // #41643: the vt100 and vt220 package trees only. 0.17.0 keeps no host history and ignores characters outside
       // the DEC repertoire in ground state; the OSC parser and the public surface are unchanged, so the audited
       // absence carries over.
-      (tree === "b65220f6ad55a2ff5c1cb94b73bf2c701980c097" || tree === "210825efc543075a62ebab58bae338a76ea2d0af"))
+      (tree === "b65220f6ad55a2ff5c1cb94b73bf2c701980c097" || tree === "210825efc543075a62ebab58bae338a76ea2d0af")) ||
+    (identity.engineVersion === "0.17.1" &&
+      // #48690: the vt100 and vt220 package trees only. 0.17.1 caps the numbers of a control sequence; the OSC parser
+      // and the public surface are unchanged, so the audited absence carries over.
+      (tree === "9c50019802c9662a0178b6f32c74f56abd7b8dc7" || tree === "7195720d6b2adca146a8f8b735c56031f2de1ff1"))
   )
 }
 
@@ -6743,7 +6756,8 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   // #31741's argument, one line further: when the gate refused for a named reason, the row says that reason rather
   // than "no fixture" — the run's own artifact records the fixture as present. #44175 11 is such a case: a mux over a
   // terminal that does not bind Kitty's paste key.
-  if (!ctx.withClipboardFixture) return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
+  if (!ctx.withClipboardFixture)
+    return notTestedResult(ctx.clipboardFixtureRefusal ?? "owned disposable clipboard paste", { clipboard: false })
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })
@@ -10854,10 +10868,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       async (ctx) => {
         const id = sourceRandomUUID(ctx)
-        const reply = await ctx.queryWithSentinelOutcome(
-          `\x1b]99;i=${id}:p=?;\x1b\\`,
-          osc99Reply(id),
-        )
+        const reply = await ctx.queryWithSentinelOutcome(`\x1b]99;i=${id}:p=?;\x1b\\`, osc99Reply(id))
         if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
         // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
@@ -11808,7 +11819,9 @@ function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): b
     identity.engineVersion === "0.1.0-fork.5" &&
     identity.adapterVersion !== undefined &&
     adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
-    identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" &&
+    (identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" ||
+      // Termless 3dcc6dce, with asShipped (#48916).
+      identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6") &&
     auditedAdapterSources(identity, "wezterm0150")
   )
 }
@@ -11992,7 +12005,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
             // #41591: 0.16.0 adds only HTS/TBC tab stops; no DECSACE state or reader.
             ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
             // #41643: 0.17.0 drops host history and prints only the DEC repertoire; no DECSACE state or reader.
-            ctx.runtimeIdentity?.engineVersion === "0.17.0"
+            ctx.runtimeIdentity?.engineVersion === "0.17.0" ||
+            // #48690: 0.17.1 only caps the numbers of a control sequence; no DECSACE state or reader.
+            ctx.runtimeIdentity?.engineVersion === "0.17.1"
             ? declaredUntestableResult(
                 `${ctx.backendName} exposes no DECSACE extent state or effect reader through its public Screen API.`,
                 { backend: ctx.backendName, engineVersion: ctx.runtimeIdentity.engineVersion },

@@ -3565,7 +3565,9 @@ const modeDefinitions: ProbeDefinition[] = [
             // #41591: 0.16.0 adds only HTS/TBC tab stops; no speed state or observer.
             ctx.runtimeIdentity?.engineVersion === "0.16.0" ||
             // #41643: 0.17.0 drops host history and prints only the DEC repertoire; no speed state or observer.
-            ctx.runtimeIdentity?.engineVersion === "0.17.0")
+            ctx.runtimeIdentity?.engineVersion === "0.17.0" ||
+            // #48690: 0.17.1 only caps the numbers of a control sequence; no speed state or observer.
+            ctx.runtimeIdentity?.engineVersion === "0.17.1")
         ) {
           return declaredUntestableResult(
             `${ctx.backendName === "vt100" ? "VT100.js" : "VT220.js"} exposes no scroll-speed state or presentation-speed observer through its public Screen API.`,
