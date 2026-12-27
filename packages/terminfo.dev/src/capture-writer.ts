@@ -47,14 +47,27 @@ function consoleHostBinary(run: ConsoleHostRun): string {
 const COLUMN_ONE_LINE_FEEDS = new Set(["modes.origin", "scrollback.set-region", "scrollback.decstbm"])
 
 /**
+ * Unsupported rows of Windows Terminal that count, each only in the version whose text before, after and expected a
+ * person has read (#45872, @cpo/term 6c426525, @cto 95cc6808 and fd398c7e). In another version they are held again.
+ */
+const READ_UNSUPPORTED: Readonly<Record<string, string>> = {
+  "editing.sl": "1.25.261109001",
+  "editing.sr": "1.25.261109001",
+  "modes.altscreen-1047": "1.25.261109001",
+}
+
+/**
  * Windows Terminal 1.22 replaced the console layer that redrew the screen with one that hands commands on
  * (github.com/microsoft/terminal/pull/17510). A Supported row read from its screen counts when this same run shows that:
  * the version, the console host's own file beside the terminal's, and a Sixel picture, which the old layer never let
- * through (#45872, @cto ce203dae, 72a3c51e, 7345e55b). An Unsupported row stays held until a person has seen its picture.
+ * through (#45872, @cto ce203dae, 72a3c51e, 7345e55b). An Unsupported row stays held, except those a
+ * person has read: READ_UNSUPPORTED.
  */
 function consolePassedCommandsOn(run: ConsoleHostRun, cell: Parameters<typeof consoleHostHold>[1]): boolean {
-  if (run.subject.id !== "windows-terminal" || cell.status !== "supported") return false
-  if (cell.tests?.some((item) => item.status === "unsupported")) return false
+  if (run.subject.id !== "windows-terminal") return false
+  const readUnsupported = cell.status === "unsupported" && READ_UNSUPPORTED[cell.featureId] === run.subject.version
+  if (cell.status !== "supported" && !readUnsupported) return false
+  if (cell.status === "supported" && cell.tests?.some((item) => item.status === "unsupported")) return false
   const [, major, minor] = /^(\d+)\.(\d+)\./u.exec(run.subject.version) ?? []
   if (Number(major) * 1000 + Number(minor) < 1022 || major === undefined) return false
   const owner = JSON.parse(run.rawReplies["collector.terminalOwnership"] ?? "{}") as {
