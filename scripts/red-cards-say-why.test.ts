@@ -90,11 +90,10 @@ describe("a red card says what decided it", () => {
       red("The image doesn’t show through the placeholders"),
       "extensions.kitty-graphics.unicode-placeholders",
       [line!],
-      "mux",
     )
     expect(card.received).toMatchObject({
       words: "The image doesn’t show through the placeholders",
-      value: "The multiplexer answers “unicode placeholders are not supported”",
+      value: "It answers “unicode placeholders are not supported”",
     })
   })
 
