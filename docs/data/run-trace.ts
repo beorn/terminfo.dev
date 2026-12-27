@@ -666,6 +666,26 @@ export function colorResetPictures(
  *     never `full`.
  *   - Never emit any uncropped screenshot, and never emit macOS/Windows captures without `cellCrop`.
  */
+/**
+ * Two tests whose first picture doesn't show what the card says (page review of Dec 26, #45888). Blinking text is
+ * sampled over seconds, and the first sample may catch it hidden: the one that shows it is the same picture as the
+ * unstyled text. Ligatures are read letter by letter: the same screenshot is also stored with the whole row marked.
+ */
+export function tellingPicture(
+  featureId: string | undefined,
+  pixels: readonly PixelObservationFrame[],
+): PixelObservationFrame | undefined {
+  const targets = pixels.filter((f) => f.role === "target" && f.regionRectangle !== undefined)
+  if (featureId === "sgr.blink") {
+    const unstyled = pixels.find((f) => f.role === "control" && f.label === "Unstyled text sample")
+    return unstyled && targets.find((f) => f.ref === unstyled.ref)
+  }
+  if (featureId === "extensions.font-ligatures") {
+    return pixels.find((f) => /: target stability$/.test(f.label) && f.ref === targets[0]?.ref)
+  }
+  return undefined
+}
+
 function extractCellCaptures(
   version: Pick<CurrentSelectedVersion, "runId" | "subject" | "readArtifact" | "readTextArtifact">,
   result: ProbeResult,
@@ -680,6 +700,7 @@ function extractCellCaptures(
   const reset = colorResetPictures(result)
   const target =
     reset?.target ??
+    tellingPicture(result.featureId, nonWitnessPixels) ??
     nonWitnessPixels.find((f) => f.role === "target" && f.regionRectangle !== undefined) ??
     nonWitnessPixels.find((f) => f.regionRectangle !== undefined)
   if (target && target.regionRectangle && version.readArtifact) {

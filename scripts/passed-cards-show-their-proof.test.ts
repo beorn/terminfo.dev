@@ -968,6 +968,9 @@ describe("the seventh reading's last places (#45888)", () => {
     "extensions.osc112-reset-cursor": "ESC ] 112 BEL",
     "reset.decaln": "ESC # 8",
     "extensions.osc104-reset-palette": "ESC ] 104 ; c BEL",
+    "extensions.osc-633-vscode": "ESC ] 633 ; A BEL",
+    "extensions.osc633-e": "ESC ] 633 ; E ; commandline [ ; nonce ] BEL",
+    "extensions.semantic-prompts": "ESC ] 133 ; A BEL",
   }
   // Real records, drawn as the page does: a failed card passes the proof program first.
   const drawn = (featureId: string, subjectKind: string, status: string, record: Record<string, unknown>) => {
@@ -1169,6 +1172,40 @@ describe("the seventh reading's last places (#45888)", () => {
       })
       expect(tmux.received?.value).toBe("It was stored; an unknown mark, sent for comparison, wasn’t")
       expect(kitty("It did not change.", unknown, link) ?? "").not.toContain("unknown command")
+    })
+
+    it("an editor's shell marks: ticks what the test judges, never mark A, whose own result is open", () => {
+      // VS Code 1.151.0, run b1903f4a: its events, with shorter names.
+      const round = (osc: string, d: string, e = "", c = "C") => [
+        write(`\x1b]${osc};A\x07$ \x1b]${osc};B\x07true${e}`),
+        write(`\x1b]${osc};${c}\x07\r\nok`),
+        write(`\x1b]${osc};D;${d}\x07\r\n`),
+      ]
+      const line = (name: string) => `\x1b]633;E;terminfo-${name}-ecd7b395-49db-4b06-a2b3-794b8dfa4ff3;066857b7\x07`
+      const editor = (featureId: string, events: unknown[]) => {
+        const model = card({
+          featureId,
+          assertionType: "buffer_state",
+          declaredSequence: commands[featureId],
+          traceEvidence: [
+            "Read the app's own record of the command before and after it.",
+            "It changed to what the command sets.",
+          ],
+          exchange: { events },
+        })
+        const ticked = model.steps.filter((step) => step.result).map((step) => step.code)
+        return { ticked, words: [model.expected?.words, model.received?.words] }
+      }
+      const prompts = [...round("133", "0"), ...round("133", "1"), ...round("133", "0", "", "Y")]
+      const said = "The command’s end and exit code are recorded"
+      expect(editor("extensions.semantic-prompts", prompts)).toEqual({
+        ticked: ["ESC ]133;D;1 BEL"],
+        words: [said, said],
+      })
+      const lines = [...round("633", "0"), ...round("633", "0", line("control")), ...round("633", "0", line("target"))]
+      for (const id of ["extensions.osc-633-vscode", "extensions.osc633-e"]) {
+        expect(editor(id, lines).ticked, id).toEqual([expect.stringMatching(/^ESC \]633;E;terminfo-target-/)])
+      }
     })
 
     const lib = (featureId: string, writes: string[], parserState: unknown, assertionType: string) => {
