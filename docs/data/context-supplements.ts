@@ -141,7 +141,7 @@ export const READ_ALLOWED: ContextSupplement = {
   qualifier: "with clipboard read allowed",
   qualifiers: {
     alacritty: `with clipboard read allowed (${ALACRITTY_READ_SETTING})`,
-    xterm: "with clipboard access allowed (disallowedWindowOps)",
+    xterm: "with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)",
   },
   permissions: {
     kitty: allowed,

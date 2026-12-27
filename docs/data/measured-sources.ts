@@ -11,6 +11,23 @@ export interface MeasuredSourceRun {
 
 interface ShownCell {
   readonly origin?: { readonly runId: string }
+  /** What a second launch answered beside this result, such as "Supported with clipboard access allowed". */
+  readonly supplement?: { readonly runId?: string }
+}
+
+/**
+ * The runs "Technical details" lists: every run that supplies a shown result or the words beside one. An older run
+ * whose results were all replaced stood there under a newer date and made that date look false (page reviews of
+ * Dec 26, #45888); it is still in the page's own picker of original runs and in the public data.
+ */
+export function listedSourceRuns<Run extends MeasuredSourceRun>(
+  sources: readonly Run[],
+  cells: Iterable<ShownCell> | undefined,
+): Run[] {
+  const all = [...(cells ?? [])]
+  const measured = new Set(measuredSourceRuns(sources, all).map((run) => run.runId))
+  const beside = new Set(all.map((cell) => cell.supplement?.runId))
+  return sources.filter((run) => measured.has(run.runId) || beside.has(run.runId))
 }
 
 export function shownResultRunIds(cells: Iterable<ShownCell>): Set<string> {

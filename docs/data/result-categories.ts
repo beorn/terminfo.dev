@@ -234,6 +234,7 @@ export function blankResultSentence(
     if (classId !== "unclear") return noResultSentence(classId)
     return day === undefined ? noResultSentence(classId) : `Tested on ${day}, but the result was unclear.`
   }
+  if (noResultSentenceGroup(detail.reason)?.untried) return plain
   return day === undefined ? `Tested. ${plain}` : `Tested on ${day}. ${plain}`
 }
 

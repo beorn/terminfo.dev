@@ -75,6 +75,51 @@
   "quote": "Specifies whether to interpret Unicode variation selectors VS15 and  VS16.   Those  override  the  character   width   of   the immediately  preceding  character, if it is an Emoji, to one or two cells, respectively.  The default is \"false\"."
  },
  {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "extensions.sixel",
+  "setting": "XTerm*decGraphicsID: vt340",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-26",
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "extensions.sixel-da1",
+  "setting": "XTerm*decGraphicsID: vt340",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-26",
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+ },
+ {
+  "page": "xterm",
+  "program": "xterm",
+  "feature": "extensions.sixel-geometry-report",
+  "setting": "XTerm*decGraphicsID: vt340",
+  "url": "https://invisible-island.net/xterm/manpage/xterm.html",
+  "versions": [
+   {
+    "version": "414",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-26",
+  "quote": "Allows a way to combine the graphics feature from certain DEC terminals (125, 240, 241, 330, 340 or 382) with other emulation levels which did not provide the graphics feature."
+ },
+ {
   "page": "app-wezterm",
   "program": "WezTerm",
   "feature": "device.xtwinops-21",

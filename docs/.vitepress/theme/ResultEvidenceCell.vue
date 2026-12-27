@@ -91,6 +91,8 @@ const props = withDefaults(
      * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
      */
     testsInLine?: number
+    /** #45888: the system whose result this is, where the row names it because the list stands under another one's name. */
+    systemInHead?: string
   }>(),
   { display: "compact", inline: false, closable: false, plainPill: false },
 )
@@ -556,6 +558,7 @@ const listeningStep = computed(() =>
 )
 const listeningNote = computed(() => listeningStep.value?.note ?? "")
 const whoDetails = computed(() => [
+  ...(props.systemInHead ? [props.systemInHead] : []),
   ...who.value.details
     .filter((detail) => !detail.startsWith("tested "))
     .map((detail) => (detail === "library (no window)" ? "library" : detail)),
@@ -1624,6 +1627,7 @@ onBeforeUnmount(() => {
           :version="version"
           :cell="cell"
           :off-by-default="offByDefault"
+          :system-in-head="systemInHead"
           @close="closePreview"
         />
         <!-- #45920 (@cpo/term 2026-12-25): the systems whose result the line does not show stand below the card, after

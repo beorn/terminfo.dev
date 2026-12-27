@@ -32,7 +32,15 @@ describe("the terminal page top", () => {
     expect(source).not.toContain('class="analysis"')
     // K18 revised (@cpo/term 2026-12-25): "Results on Linux" stands once, above the first group. The counts it used to
     // repeat ("Results on Linux: 263 and 2 on macOS") are gone, and each system keeps its own count line.
-    expect(source).toContain("Results on ${displayOs(osColumns[0].measured.os)}")
+    expect(source).toContain("The results below are from ${displayOs(osColumns[0].measured.os)}")
+    // #45888: it stands after the box with every system's counts and before the first group, or it heads the wrong ones.
+    const line = source.indexOf('class="systems-line"')
+    expect(line).toBeGreaterThan(
+      source.indexOf("</section>", source.indexOf('v-if="multipleSystems" class="score-card"')),
+    )
+    expect(line).toBeLessThan(source.indexOf('class="category-section"'))
+    // The page data carries no runtime, so this line could only ever say "unknown".
+    expect(source).not.toContain("Collector runtime")
     expect(source).not.toContain("measuredSystems")
     // A small system's count is a link into the rows that count it, inside Technical details.
     expect(source).toContain("'#system-results-' + column.name")
@@ -50,7 +58,11 @@ describe("the terminal page top", () => {
   it("takes every header version and date from the runs a page shows", () => {
     // B1: both header paths read measuredSourceRuns, so a superseded run cannot name a version.
     expect(source).toContain("measuredSourceRuns(")
-    expect(source).toContain("measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))")
-    expect(source).toContain("measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {}))")
+    expect(source).toContain(
+      "measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))",
+    )
+    expect(source).toContain(
+      "measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {}))",
+    )
   })
 })

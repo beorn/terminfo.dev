@@ -24,7 +24,7 @@ import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/th
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
 import { reflowHistoryWords } from '../data/reflow-history.ts'
-import { measuredSourceRuns } from '../data/measured-sources.ts'
+import { listedSourceRuns, measuredSourceRuns } from '../data/measured-sources.ts'
 import { appOfLibrary, linkAppWords } from '../.vitepress/theme/app-links.ts'
 import PlatformIcon from '../.vitepress/theme/PlatformIcon.vue'
 const { params } = useData()
@@ -38,7 +38,7 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
     // #38806: the release bar, folded over the live public catalogue like every other current readout.
     bar: data.releaseBars[name],
     summary: terminalSummary(data.releaseBars[name], data.releaseCatalogIds),
-    sources: Object.values(selected.sources),
+    sources: listedSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults)),
     // #45920 B1 (@cpo/term 2026-12-25): the header names the runs that supply a shown result, never one whose cells
     // were superseded; iTerm2 said "3.7.9, 3.7.10 · Nov 24 – Dec 24" over 216 results that are all 3.7.10, Dec 23 – 24.
     measured: measurementLine(
@@ -57,8 +57,10 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => {
 const multipleSystems = osColumns.length > 1
 // #45920 (@cpo/term 2026-12-25, K18 revised): one short line above the first group says which system the rows below it
 // are. The counts the page used to repeat here stand in each system's own count line, where a small system's count
-// opens the rows it counts.
-const resultsOnSystem = osColumns[0] ? `Results on ${displayOs(osColumns[0].measured.os)}` : ''
+// opens the rows it counts. It stands below the box: inside, it headed the macOS counts as well (#45888).
+const resultsOnSystem = osColumns[0]
+  ? `The results below are from ${displayOs(osColumns[0].measured.os)}, unless a row names another system. Open a row to see the others.`
+  : ''
 // #45920 A4 (@cpo/term 2026-12-25): the count line's "no result yet" bucket is the stopgap, so a page that carries one
 // says the mark there, in the same red the cell wears, and keeps the number. Zero keeps the plain words: a page with
 // nothing to flag must not carry a mark that refuses its own publish.
@@ -161,6 +163,7 @@ const runSha = ref('')
 const selectedRun = computed(() => runSha.value ? recordedRuns.find(run => run.sha256 === runSha.value) : defaultRun)
 const selectedTerminalName = computed(() => selectedRun.value?.terminalName ?? p.terminalName)
 const sourceRuns = computed(() => !selectedRun.value ? [] : 'sources' in selectedRun.value ? Object.values(selectedRun.value.sources) : [selectedRun.value])
+const listedRuns = computed(() => listedSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})))
 // #37761 (@cto e81def55): observer-only switches sit beside the configuration, never in it.
 const observerSwitches = computed(() => [...new Set(sourceRuns.value.flatMap(run => data.observers[run.runId] ?? []))].join(', '))
 // #38806: the current selection reads its release bar over the live catalogue; an older run picked below keeps the
@@ -237,14 +240,15 @@ function featureRows(features) {
     const leading = bySystem && !split ? leadingSystem(readingsOf(f.id), statusOfResult(publicResultFor(system.selected, f.id))) ?? system : system
     const subject = bySystem ? leading.selected : selectedRun.value
     const category = categoryOf(bySystem ? leading.bar : measuredBar.value, f.id)
+    // The list stands under the first system's name, so a line that shows another system's result names that system
+    // (Ghostty's OSC 633;P is Untestable on Linux; its red is the Mac's), and its card says the same word in its head.
+    const namesSystem = bySystem && (split || (leading !== osColumns[0] && publicResultFor(subject, f.id) !== undefined))
     return {
       id: split && system !== undefined ? f.id + '@' + system.name : f.id,
       featureId: f.id,
       anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
-      // The list stands under the first system's name, so a line that shows another system's result names that system
-      // (Ghostty's OSC 633;P is Untestable on Linux; its red is the Mac's).
-      under: bySystem && (split || (leading !== osColumns[0] && publicResultFor(subject, f.id)))
+      under: namesSystem
         ? [underOf(leading, f.id), smallTypeUnder(f.id, subject)].filter(Boolean).join(' · ')
         : smallTypeUnder(f.id, subject),
       href: '/' + f.category + '/' + f.slug,
@@ -253,6 +257,7 @@ function featureRows(features) {
       note: featureNote(f.id, subject) || undefined,
       subject,
       subjectName: bySystem ? leading.label : pageName,
+      systemInHead: namesSystem ? systemWord(leading) : undefined,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
       offByDefault: offByDefaultOf(p.id, f.id, subject, publicResultFor(subject, f.id)),
@@ -267,8 +272,6 @@ function featureRows(features) {
     }
   })
 }
-const sourceCells = computed(() => Object.values(selectedRun.value?.featureResults ?? {}))
-const runtimeDetails = computed(() => [...new Set(sourceCells.value.map(cell => cell.runtimeComparison?.detail ?? 'Collector runtime: unknown (not recorded)'))])
 // #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
 function measurementLine(runs, os) {
   return {
@@ -401,7 +404,6 @@ const breadcrumbParent = (() => {
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="systems-line">{{ resultsOnSystem }}</p>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
     <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
     <p class="result-share-label"><template v-if="column.summary.results"><a :href="'#system-results-' + column.name" @click="openSystemResults('system-results-' + column.name)">{{ column.summary.results }}</a>{{ column.summary.rest }}</template><template v-else><template v-for="(segment, at) in countSegments(column.summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></template></p>
@@ -409,6 +411,7 @@ const breadcrumbParent = (() => {
       :readout="column.summary.text" />
   </div>
 </section>
+<p v-if="multipleSystems" class="systems-line">{{ resultsOnSystem }}</p>
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
@@ -427,7 +430,7 @@ const breadcrumbParent = (() => {
 <ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" display="label" plain-pill>
+      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" :system-in-head="item.systemInHead" display="label" plain-pill>
       <template v-if="item.systems?.length" #below-card>
         <SystemResults :rows="item.systems" />
       </template>
@@ -452,7 +455,6 @@ const breadcrumbParent = (() => {
   <summary>Technical details</summary>
 
   <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
-  <p v-for="detail in runtimeDetails" :key="detail">{{ detail }}</p>
   <div v-if="recordedRuns.length" class="run-picker">
     <label for="reviewed-run">Composed context or original run</label>
     <select id="reviewed-run" v-model="runSha">
@@ -463,7 +465,7 @@ const breadcrumbParent = (() => {
   </div>
 
   <ul>
-    <li v-for="run in sourceRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
+    <li v-for="run in listedRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
   </ul>
   <div v-for="column in multipleSystems ? osColumns : []" :key="'runs-' + column.name" class="run-context-system">
     <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
