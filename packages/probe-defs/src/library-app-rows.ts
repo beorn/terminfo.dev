@@ -1,4 +1,4 @@
-import { declaredUntestableResult, reportsDecidedOutcome } from "./helpers.ts"
+import { declaredUntestableResult, isFencedSilence, reportsDecidedOutcome } from "./helpers.ts"
 import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
 
 /**
@@ -7,13 +7,14 @@ import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./typ
  * size) is no such row.
  *
  * `stands` says which measured results are the library's own all the same: a yes; a yes or a no, where only the
- * library's own mode report can decide; or neither, where the adapter can't run its library as shipped yet and
- * answers in its place.
+ * library's own mode report can decide; all but silence, where only a question that got no reply between two
+ * answered ones is the app's, so a wrong reply or a broken test stays what it is; or neither, where the adapter
+ * can't run its library as shipped yet and answers in its place.
  */
 type AppRows = {
   readonly reason: string
   readonly ids: readonly string[]
-  readonly stands: "yes" | "yes or no" | "neither"
+  readonly stands: "yes" | "yes or no" | "all but silence" | "neither"
   /** Where the row is the app's only in one kind of run; a broken test there stays open. */
   readonly when?: (ctx: LibProbeSource) => boolean
 }
@@ -58,22 +59,22 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       // Like the write, which the package hands to the app: it has no clipboard to read from (page review of Dec 27).
       reason: "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       ids: ["extensions.osc52-read"],
-      stands: "yes",
+      stands: "all but silence",
     },
   ],
   "ghostty-native": [
+    // stream_terminal.zig, Effects: functions of the app's, null by default; our adapter gives reply delivery and the
+    // size only, as DA1's row already says. OSC 5522 is no such row: the library answers its mode question itself.
     {
-      // stream_terminal.zig, Effects: each of these is a function of the app's, null by default, and the library writes
-      // the reply from what it returns. Our adapter gives reply delivery and the size only, as DA1's row already says.
       reason: "Untestable (app): libghostty-vt asks the app for this answer, and our test's app gives it none.",
-      ids: [
-        "device.secondary-da",
-        "device.tertiary-da",
-        "device.dsr-996-color-scheme",
-        "extensions.osc7501-query",
-        "extensions.osc5522-clipboard",
-      ],
-      stands: "yes",
+      ids: ["device.secondary-da", "device.tertiary-da", "device.dsr-996-color-scheme"],
+      stands: "all but silence",
+    },
+    {
+      reason:
+        "Untestable (app): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
+      ids: ["extensions.osc7501-query"],
+      stands: "all but silence",
     },
   ],
   vterm: [MOUSE],
@@ -123,6 +124,7 @@ export function withLibraryAppRows(definition: ProbeDefinition): ProbeDefinition
       const row = appRow(ctx.backendName, definition.id)
       if (!row || row.when?.(ctx) === false || (row.stands !== "neither" && result.pass === true)) return result
       if (row.stands === "yes or no" && reportsDecidedOutcome(result)) return result
+      if (row.stands === "all but silence" && !isFencedSilence(result.observation)) return result
       const declared = declaredUntestableResult(row.reason, { backend: ctx.backendName, featureId: definition.id })
       return result.hostRecipeCauses ? { ...declared, hostRecipeCauses: result.hostRecipeCauses } : declared
     },

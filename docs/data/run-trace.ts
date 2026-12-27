@@ -955,6 +955,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     if (r.includes("(headless package, once the app allows it)")) return "lib-headless-package-allowed"
     if (r.includes("(headless package)")) return "lib-headless-package"
     if (r.includes("asks the app for this answer")) return "lib-asks-app"
+    if (r.includes("only when the app takes the reports")) return "lib-app-takes-reports"
     if (r.includes("keeps no history of its own")) return "lib-no-history"
     if (r.includes("keeps no title stack")) return "lib-no-title-stack"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"

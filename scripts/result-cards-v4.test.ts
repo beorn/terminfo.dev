@@ -4508,6 +4508,16 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /asks the app for this answer, and the app in our test gives it none/,
     },
     {
+      label: "library that answers only when its app takes the reports",
+      featureId: "extensions.osc7501-query",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (app): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
+      expectedCause: "lib-app-takes-reports",
+      expectedText:
+        /^The library answers this only when the app takes the status reports. The app in our test doesn’t.$/,
+    },
+    {
       label: "xterm.js without a clipboard to read",
       featureId: "extensions.osc52-read",
       subjectKind: "lib",

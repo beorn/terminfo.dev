@@ -1,7 +1,7 @@
 // @failure A page credits a library with what our adapter or the app that uses it does (#48916).
 // @level l1
 import { describe, expect, test } from "vitest"
-import { notTestedResult, parserStateResult } from "./helpers.ts"
+import { fencedSilenceResult, notTestedResult, parserStateResult } from "./helpers.ts"
 import { ALL_PROBES, isDeclaredUntestable } from "./index.ts"
 import { LIBRARY_APP_ROWS, withLibraryAppRows } from "./library-app-rows.ts"
 import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
@@ -48,17 +48,25 @@ describe("rows a library leaves to its app", () => {
     expect(isDeclaredUntestable(graded("vt100-rust", "input.button-event-mouse", yes))).toBe(true)
   })
 
-  test("a question the library passes to its app is no answer of its own; a real answer stands", () => {
-    for (const id of ["device.secondary-da", "device.tertiary-da", "device.dsr-996-color-scheme"]) {
-      expect(isDeclaredUntestable(graded("ghostty-native", id, no)), id).toBe(true)
-      expect(graded("ghostty-native", id, yes), id).toBe(yes)
-      expect(graded("wezterm", id, no), id).toBe(no)
+  test("only a question that got no reply at all is the app's; every other result stands", () => {
+    const silent = fencedSilenceResult("\x1b[1;1R\x1b[1;1R", "no reply", "a reply", "no reply")
+    // A reply our reader can't use, as the shared reader records it (an answer, but not the one the row asks for).
+    const wrong = parserStateResult(false, "a reply", { value: 0 })
+    const rows = [
+      ["ghostty-native", "device.secondary-da"],
+      ["ghostty-native", "device.tertiary-da"],
+      ["ghostty-native", "device.dsr-996-color-scheme"],
+      ["ghostty-native", "extensions.osc7501-query"],
+      ["xterm", "extensions.osc52-read"],
+    ] as const
+    for (const [backend, id] of rows) {
+      expect(isDeclaredUntestable(graded(backend, id, silent)), id).toBe(true)
+      for (const result of [yes, wrong, open]) expect(graded(backend, id, result), id).toBe(result)
     }
-    expect(isDeclaredUntestable(graded("ghostty-native", "extensions.osc7501-query", no))).toBe(true)
-    expect(isDeclaredUntestable(graded("ghostty-native", "extensions.osc5522-clipboard", no))).toBe(true)
-    expect(isDeclaredUntestable(graded("xterm", "extensions.osc52-read", no))).toBe(true)
-    // Alacritty makes the reply itself and ships with reading off, so its "no" is its own.
-    expect(graded("alacritty", "extensions.osc52-read", no)).toBe(no)
+    // Ghostty's library answers this mode question itself, with "not recognized"; Alacritty ships with reading off.
+    expect(graded("ghostty-native", "extensions.osc5522-clipboard", no)).toBe(no)
+    expect(graded("alacritty", "extensions.osc52-read", silent)).toBe(silent)
+    expect(graded("wezterm", "device.secondary-da", silent)).toBe(silent)
   })
 
   test("other libraries and other rows keep their result", () => {

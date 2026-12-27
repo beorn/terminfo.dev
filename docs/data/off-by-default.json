@@ -910,5 +910,21 @@
   "readOn": "2026-12-27",
   "quote": "Whether DECRQCRA may report the checksum of an area of the screen, and XTCHECKSUM may change how it's calculated. This is disabled by default because a program can checksum one cell at a time and so read back everything on the screen, including output from other programs. xt_checksum_report: bool = false,",
   "withSetting": "no result"
+ },
+ {
+  "page": "ghostty-native",
+  "program": "libghostty-vt",
+  "feature": "extensions.osc5522-clipboard",
+  "setting": "effects.clipboard_read (a function of the app's that reads the clipboard)",
+  "url": "https://github.com/ghostty-org/ghostty/blob/58deb5fb92503433c9da25047f9e7932b0ef1a2c/src/terminal/stream_terminal.zig",
+  "versions": [
+   {
+    "version": "1.1.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "If this is null, OSC 52 reads are ignored and OSC 5522 reads are refused with EPERM. […] Installing this also enables Kitty paste events (mode 5522)",
+  "withSetting": "no result"
  }
 ]

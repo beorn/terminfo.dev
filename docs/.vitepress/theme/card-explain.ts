@@ -2255,6 +2255,8 @@ function untestableCauseExplanation(
       return "The headless package leaves this to the app. xterm.js in a browser answers by itself once the app allows it."
     case "lib-asks-app":
       return "The library asks the app for this answer, and the app in our test gives it none."
+    case "lib-app-takes-reports":
+      return "The library answers this only when the app takes the status reports. The app in our test doesn’t."
     case "lib-no-history":
       return "The library keeps no lines that scroll off the top; it hands them to the app that uses it."
     case "lib-no-title-stack":
