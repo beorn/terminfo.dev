@@ -26,7 +26,8 @@ export function displayShortMeasuredDate(value: string): string {
 
 export function displayMeasuredRange(values: readonly string[]): string {
   const dates = values.map((value) => Date.parse(value))
-  return measuredDate.formatRange(Math.min(...dates), Math.max(...dates))
+  // "Dec 23–24, 2026": days of one month join without the spaces Intl puts around the dash; "Dec 31 – Jan 2" keeps them.
+  return measuredDate.formatRange(Math.min(...dates), Math.max(...dates)).replace(/(\d)\s–\s(\d)/g, "$1–$2")
 }
 
 export function displayOs(os?: string | null): string {

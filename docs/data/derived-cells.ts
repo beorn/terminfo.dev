@@ -164,11 +164,14 @@ export function gradeOsc52Clipboard(
   }
   const untestable = parts.find((part) => part.status === "untestable")
   if (untestable) {
-    return {
-      status: "untestable",
-      words: `${untestable.name} is untestable here`,
-      decidedBy: [parts.indexOf(untestable)],
-    }
+    // The half's own card gives the reason, and the two steps name the halves.
+    const words =
+      write.status === "supported"
+        ? `copy works (${write.name}); reading is untestable here, see ${read.name}`
+        : write.status === "untestable" && read.status === "untestable"
+          ? "copying and reading are both untestable here"
+          : `${untestable.name} is untestable here`
+    return { status: "untestable", words, decidedBy: [parts.indexOf(untestable)] }
   }
   const setting = readSetting(read.reason)
   if (setting && kind === "lib") {

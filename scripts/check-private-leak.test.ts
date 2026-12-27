@@ -443,15 +443,15 @@ describe("check-private-leak — public catalogue", () => {
 
   it("reads the row words of #45920 the same way: four buckets that must add up", () => {
     api(PUBLIC)
-    home("1 supported · 1 unsupported · 0 no result yet · 1 untestable")
+    home("1 supported · 1 unsupported · 1 untestable · 0 no result yet")
     writeFileSync(
       join(dist, "terminals", "x.html"),
-      "<html><body><td>1 of 2 supported · 1 unsupported · 0 no result yet · 0 untestable</td></body></html>",
+      "<html><body><td>1 of 2 supported · 1 unsupported · 0 untestable · 0 no result yet</td></body></html>",
     )
     expect(scanPublicCatalogue(dist, PUBLIC)).toEqual([])
     writeFileSync(
       join(dist, "terminals", "y.html"),
-      "<html><body><td>1 supported · 1 unsupported · 0 no result yet · 2 untestable</td></body></html>",
+      "<html><body><td>1 supported · 1 unsupported · 2 untestable · 0 no result yet</td></body></html>",
     )
     expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.path)).toEqual(["dist/terminals/y.html"])
   })

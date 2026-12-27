@@ -284,13 +284,16 @@ function featureRows(features) {
     }
   })
 }
-// #38757: the line names the terminal as the home list does (name, platform icon, version in mono), then the date.
+// The page's title is the terminal, so the line names the system instead: icon, system, version, date (@cpo/design).
+// "version" stands before the number, or "Linux 0.17.0" reads as a version of Linux. A library runs in our own test
+// program, so its system says nothing, and its line keeps the name.
+const namesSystemOfRun = computed(() => Boolean(measured.value.os) && selectedRun.value?.subject?.kind !== 'lib')
 function measurementLine(runs, os) {
   return {
     os,
     platform: displayOs(os),
     versions: displayVersions(runs).join(', '),
-    when: runs.length ? `measured ${displayMeasuredRange(runs.map(run => run.measuredAt))}` : 'measurement date not recorded',
+    when: runs.length ? displayMeasuredRange(runs.map(run => run.measuredAt)) : 'measurement date not recorded',
   }
 }
 // #45920 B1: the same rule for the page's own header, so a chosen run's date range counts only runs a row shows.
@@ -314,7 +317,7 @@ function featureTooltip(f) {
 const libraryApp = appOfLibrary(p.id)
 const libraryRun = libraryRunNote(p.backendId)
 // The About text of these pages describes the app around the library (page review of Dec 27); libghostty has its own.
-const aboutApp = p.id === 'ghostty-native' ? undefined : libraryApp?.word
+const aboutApp = p.id === 'headless-ghostty-native' ? undefined : libraryApp?.word
 const bodyHtml = computed(() => linkAppWords(p.terminalBody ?? '', p.id))
 
 const isHistorical = p.historical === 'true'
@@ -422,7 +425,7 @@ const breadcrumbParent = (() => {
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
   <div v-for="column in osColumns" :key="column.name" class="measurement-system">
-    <p class="selected-run">{{ pageName }} <PlatformIcon :os="column.measured.os" :platform="column.measured.platform">({{ column.measured.platform }})</PlatformIcon> <span v-if="column.measured.versions" class="term-version">{{ column.measured.versions }}</span> · {{ column.measured.when }}</p>
+    <p class="selected-run"><PlatformIcon :os="column.measured.os" aria-hidden="true" /> <strong class="run-system">{{ column.measured.platform }}</strong><template v-if="column.measured.versions"> · version <span class="term-version">{{ column.measured.versions }}</span></template> · {{ column.measured.when }}</p>
     <p class="result-share-label"><template v-if="column.summary.results"><a :href="'#system-results-' + column.name" @click="openSystemResults('system-results-' + column.name)">{{ column.summary.results }}</a>{{ column.summary.rest }}</template><template v-else><template v-for="(segment, at) in countSegments(column.summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></template></p>
     <SupportBar v-if="column.summary.showBar" :label="facts.name(column.name)" :ids="categoryIds(column.bar)" :describe="describeIn(column.selected)" :version="column.selected" :term-slug="p.id"
       :readout="column.summary.text" />
@@ -432,7 +435,7 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="selected-run">{{ pageName }} <PlatformIcon :os="measured.os" :platform="measured.platform">({{ measured.platform }})</PlatformIcon> <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
+  <p class="selected-run"><template v-if="namesSystemOfRun"><PlatformIcon :os="measured.os" aria-hidden="true" /> <strong class="run-system">{{ measured.platform }}</strong><template v-if="measured.versions"> · version <span class="term-version">{{ measured.versions }}</span></template></template><template v-else>{{ pageName }} <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span></template><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
   <p class="result-share-label"><template v-for="(segment, at) in countSegments(summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
@@ -674,6 +677,11 @@ const breadcrumbParent = (() => {
 .tier-line { margin: 0.75em 0 0.25em; font-weight: 600; }
 .unmeasured { margin: 1em 0; }
 .selected-run { margin: 0.5em 0 1em; color: var(--vp-c-text-2); }
+.run-system { font-weight: 600; color: var(--vp-c-text-1); }
+/* One system's name, count and bar stand together; the space is between the systems. */
+.score-card .selected-run { margin: 12px 0 4px; line-height: 1.5; }
+.score-card .result-share-label { margin: 0 0 8px; line-height: 1.5; }
+.measurement-system + .measurement-system { margin-top: 24px; }
 /* #45920 (@cpo/term 2026-12-25): a page that measured two versions says both, and the line may wrap between them; the
    page never scrolls sideways for it. The mono span is nowrap everywhere else, so this is the one place it may break. */
 .selected-run .term-version { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }

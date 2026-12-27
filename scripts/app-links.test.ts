@@ -16,9 +16,17 @@ describe("a library page says whose library it is (#45920 item 4)", () => {
     expect(appOfLibrary("alacritty")).toEqual({ library: "alacritty", page: "app-alacritty", word: "Alacritty" })
     expect(appOfLibrary("wezterm")?.page).toBe("app-wezterm")
     expect(appOfLibrary("headless-kitty")?.page).toBe("kitty")
-    expect(appOfLibrary("ghostty-native")?.page).toBe("ghostty")
+    expect(appOfLibrary("headless-ghostty-native")?.page).toBe("ghostty")
     // Only these two words are linked in prose: "Kitty" and "Ghostty" stand in the names of protocols too.
     expect(APP_PAGES.map(({ word }) => word)).toEqual(["Alacritty", "WezTerm"])
+  })
+
+  it("knows each library by the address of its page, or the sentence never shows", () => {
+    const terminals = JSON.parse(readFileSync(join(import.meta.dirname, "../content/terminals.json"), "utf8"))
+    const slugs = Object.values<{ slug?: string }>(terminals).map(({ slug }) => slug)
+    const named = slugs.filter((slug) => slug !== undefined && appOfLibrary(slug))
+    // Kitty's library has no text of its own there; its page takes its address from the library's name.
+    expect(named.toSorted()).toEqual(["alacritty", "headless-ghostty-native", "wezterm"])
   })
 
   it("leaves every other library, and every app page, without that sentence", () => {

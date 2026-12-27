@@ -4766,6 +4766,36 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     // Rule 8: the sentence under the steps never says "graded" or "in this context", and names no half twice.
     expect(unsupported.closing).toBe("Copy works; reading does not answer at default settings.")
 
+    // A library that leaves a half to its app: the same card, never the grade's own "Graded from … in this context".
+    for (const [write, words, closing] of [
+      [
+        "supported",
+        "copy works (OSC 52 write); reading is untestable here, see OSC 52 read",
+        "Copy works; reading is untestable here.",
+      ],
+      ["untestable", "copying and reading are both untestable here", "Copying and reading are both untestable here."],
+    ] as const) {
+      const untestable = buildCardModel({
+        status: "untestable",
+        featureId: "extensions.osc52-clipboard",
+        featureName: "OSC 52 clipboard",
+        subjectKind: "lib",
+        reason: `Graded from OSC 52 write and OSC 52 read in this context: ${words}.`,
+        derivedParts: {
+          parts: [
+            { feature: "extensions.osc52-write", name: "OSC 52 write", status: write },
+            { feature: "extensions.osc52-read", name: "OSC 52 read", status: "untestable" },
+          ],
+          words,
+        },
+      })
+      expect(untestable.closing).toBe(closing)
+      expect(untestable.steps.map(({ result }) => result)).toEqual([
+        write === "supported" ? "pass" : undefined,
+        undefined,
+      ])
+    }
+
     const supported = buildCardModel({
       status: "supported",
       featureId: "extensions.osc52-clipboard",

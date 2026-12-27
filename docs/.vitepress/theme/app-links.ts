@@ -26,7 +26,7 @@ export const APP_PAGES: readonly AppPage[] = [
 const LIBRARY_APPS: readonly AppPage[] = [
   ...APP_PAGES,
   { library: "headless-kitty", page: "kitty", word: "Kitty" },
-  { library: "ghostty-native", page: "ghostty", word: "Ghostty" },
+  { library: "headless-ghostty-native", page: "ghostty", word: "Ghostty" },
 ]
 
 /** The app whose library this page is, for the sentence a library page opens with. */
