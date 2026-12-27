@@ -29,9 +29,9 @@ const setting = {
 
 describe("non-default setting wording", () => {
   it("qualifies a listed feature with the setting and its value", () => {
-    expect(nonDefaultSettingQualifier(setting, "input.csi-u")).toBe("off by default (enable_kitty_keyboard = true)")
+    expect(nonDefaultSettingQualifier(setting, "input.csi-u")).toBe("only with enable_kitty_keyboard = true")
     expect(qualifiedStatusLabel("Supported", "supported", nonDefaultSettingQualifier(setting, "input.csi-u"))).toBe(
-      "Supported · off by default (enable_kitty_keyboard = true)",
+      "Supported · only with enable_kitty_keyboard = true",
     )
   })
 
@@ -51,9 +51,9 @@ describe("non-default setting wording", () => {
     // The stored reason is exactly today's wording, spelled out here on purpose: if the probe's wording changes,
     // this test fails until the shared helper also knows the old text, so a stored run cannot lose its qualifier.
     const row = { status: "supported", reason: "off by default (CSI ? 2027 h)" }
-    expect(rowSettingQualifier(row)).toBe("off by default (CSI ? 2027 h)")
+    expect(rowSettingQualifier(row)).toBe("only after CSI ? 2027 h")
     expect(qualifiedStatusLabel("Supported", "supported", rowSettingQualifier(row))).toBe(
-      "Supported · off by default (CSI ? 2027 h)",
+      "Supported · only after CSI ? 2027 h",
     )
     // An older record with no reason reads plain Supported, and any other reason is not a setting qualifier.
     expect(rowSettingQualifier({ status: "supported" })).toBeUndefined()
@@ -86,7 +86,7 @@ describe("rowFacts Supported note", () => {
   const describe_ = rowFacts(data).describe("wezterm")
 
   it("keeps the setting note on a qualified Supported row", () => {
-    expect(describe_("input.csi-u", "supported").note).toBe("off by default (enable_kitty_keyboard = true)")
+    expect(describe_("input.csi-u", "supported").note).toBe("only with enable_kitty_keyboard = true")
   })
 
   it("keeps every other Supported row quiet, as before", () => {
@@ -154,7 +154,8 @@ describe("second profile wording", () => {
     expect(testedWithSentence("supported", kitty)).toBe(
       "Tested with clipboard read allowed. Reading asks first by default.",
     )
-    expect(filledSupportNote("supported", filled)).toBe("off by default")
+    // Green says "only with"; "off by default" alone stands on red rows nobody tested with the setting on.
+    expect(filledSupportNote("supported", filled)).toBe(`only ${filled.qualifier}`)
     // Red even with the setting on, noted beside a default result, or no stated default: no such words.
     expect(filledSupportNote("unsupported", kitty)).toBeUndefined()
     expect(filledSupportNote("supported", { ...kitty, filled: false })).toBeUndefined()

@@ -5,14 +5,18 @@
 import type { RunNonDefaultSetting } from "@terminfo/probe-defs"
 import { graphemeModeQualifier } from "@terminfo/probe-defs/grapheme-mode-qualifier"
 
-/** The qualifier for this feature's row, or undefined when the run's setting does not list the feature. */
+/**
+ * The qualifier for this feature's row, or undefined when the run's setting does not list the feature. A green row says
+ * "only with", never "off by default": those words stand on red rows we haven't tested with the setting on, and one page
+ * gave them green and red (page review of Dec 26, #45888).
+ */
 export function nonDefaultSettingQualifier(
   setting: Pick<RunNonDefaultSetting, "setting" | "value" | "default" | "features"> | undefined,
   featureId: string,
 ): string | undefined {
   if (!setting?.features.includes(featureId)) return undefined
   return setting.default === "off"
-    ? `off by default (${setting.setting} = ${setting.value})`
+    ? `only with ${setting.setting} = ${setting.value}`
     : `asks first (${setting.setting})`
 }
 
@@ -30,7 +34,7 @@ export function evenWithSettingNote(
   return `even with ${setting.setting} = ${setting.value}`
 }
 
-/** "Supported · off by default (enable_kitty_keyboard = true)": only a Supported row carries the qualifier. */
+/** "Supported · only with enable_kitty_keyboard = true": only a Supported row carries the qualifier. */
 export function qualifiedStatusLabel(label: string, status: string | undefined, qualifier: string | undefined): string {
   return status === "supported" && qualifier ? `${label} · ${qualifier}` : label
 }
@@ -48,10 +52,12 @@ export function secondProfileNote(
   return `Supported ${supplement.qualifier}`
 }
 
+const OFF = "off by default"
+
 /** What a program does as delivered, in the row's few words, from a profile's own declared default. */
 function asDelivered(declaredDefault: string | undefined): string | undefined {
   if (!declaredDefault) return undefined
-  return /asks first/i.test(declaredDefault) ? "reading asks first by default" : "off by default"
+  return /asks first/i.test(declaredDefault) ? "reading asks first by default" : OFF
 }
 
 /**
@@ -61,9 +67,11 @@ function asDelivered(declaredDefault: string | undefined): string | undefined {
  */
 export function filledSupportNote(
   status: string | undefined,
-  supplement: { readonly filled: boolean; readonly declaredDefault?: string } | undefined,
+  supplement: { readonly filled: boolean; readonly qualifier?: string; readonly declaredDefault?: string } | undefined,
 ): string | undefined {
-  return status === "supported" && supplement?.filled ? asDelivered(supplement.declaredDefault) : undefined
+  if (status !== "supported" || !supplement?.filled) return undefined
+  const delivered = asDelivered(supplement.declaredDefault)
+  return delivered === OFF && supplement.qualifier ? `only ${supplement.qualifier}` : delivered
 }
 
 /**
@@ -79,7 +87,7 @@ export function testedWithSentence(
 ): string | undefined {
   if (!supplement?.filled || !supplement.declaredDefault || !status) return undefined
   const tested = `Tested ${supplement.qualifier}.`
-  const note = filledSupportNote(status, supplement)
+  const note = status === "supported" ? asDelivered(supplement.declaredDefault) : undefined
   return note ? `${tested} ${note[0]!.toUpperCase()}${note.slice(1)}.` : tested
 }
 
@@ -92,5 +100,6 @@ export function rowSettingQualifier(
   result: { readonly status?: string; readonly reason?: string } | undefined,
 ): string | undefined {
   if (result?.status !== "supported") return undefined
-  return graphemeModeQualifier.fromReason(result.reason)
+  // The stored words are "off by default (CSI ? 2027 h)": a program switches it on itself, with that command.
+  return graphemeModeQualifier.fromReason(result.reason)?.replace(/^off by default \((.+)\)$/, "only after $1")
 }

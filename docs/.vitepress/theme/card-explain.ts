@@ -7519,6 +7519,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library doesn’t answer",
     step: /^ESC \[ \?7 \$ p$/,
   },
+  // Terminal.app draws a plain underline, but none once the color command comes: "The line doesn’t have the chosen
+  // color" spoke of a line that isn’t in the picture (page review of Dec 26, #45888). Warp keeps the line.
+  ...["sgr.underline-color-rgb", "sgr.underline.color"].map((test) => ({
+    test,
+    when: /Those cells looked the same as plain text with no attribute set\./,
+    no: "The underline is gone",
+  })),
   // VS Code and Cursor: the set color goes, but the line turns white, not the text's color. Both pictures look alike.
   {
     test: "sgr.underline-color-reset",
