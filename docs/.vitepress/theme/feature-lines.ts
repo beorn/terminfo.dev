@@ -67,18 +67,12 @@ export interface SystemReading<C> {
 
 const decided = (status: LineStatus): boolean => status === YES || status === NO
 
-/** The later of two readings; a reading with no date never displaces one with a date. */
-function latest<C>(left: SystemReading<C>, right: SystemReading<C>): SystemReading<C> {
-  if (!right.measuredAt) return left
-  if (!left.measuredAt) return right
-  return Date.parse(right.measuredAt) > Date.parse(left.measuredAt) ? right : left
-}
-
 /**
  * The system whose card stands in front in the opened card: the one the line draws, and where the systems agree, the
- * one tested last (@dev/36's point 3, answered yes by @cpo/term). The line's own status is preferred, so a card never
- * puts a system in front whose result the line does not show; with nothing decided the order falls back to yes or no,
- * then Untestable, then the page's own order.
+ * page's first, because the list stands under that system's name. (Until Dec 26 the one tested last stood in front, and
+ * 212 of Ghostty's 264 cards showed the Mac run under "Results on Linux".) The line's own status is preferred, so a card
+ * never puts a system in front whose result the line does not show; with nothing decided the order falls back to yes or
+ * no, then Untestable, then the page's own order.
  */
 export function leadingSystem<C>(readings: readonly SystemReading<C>[], lineStatus: LineStatus): C | undefined {
   const withStatus = (status: LineStatus) => readings.filter((one) => one.status === status)
@@ -90,8 +84,7 @@ export function leadingSystem<C>(readings: readonly SystemReading<C>[], lineStat
         : withStatus("untestable").length
           ? withStatus("untestable")
           : readings
-  if (candidate.length === 0) return undefined
-  return candidate.reduce(latest).system
+  return candidate[0]?.system
 }
 
 /** The card's rows in the order it draws them: the system in front first, then the rest as the page lists them. */

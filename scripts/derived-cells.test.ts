@@ -462,7 +462,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(ctx.cells[C]!.derived).toMatchObject({
       // Rule 12: with no declared default in the run, there is no default sentence.
       words:
-        "copy and paste-back both work; reading needs a setting this run turned on (ghostty --clipboard-read=allow)",
+        "copy and paste-back both work; reading needs a setting this run turned on (tested with ghostty --clipboard-read=allow)",
     })
   })
 
@@ -502,9 +502,13 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       { feature: R, name: "OSC 52 read", runId: "r1", status: "supported", reason: "allow: clipboard: read=allow" },
     ] as const
     const asks = gradeOsc52Clipboard(parts, "term", "by default: asks first (kitty clipboard_control default, 0.49.2)")
-    expect(asks.words).toBe("copy and paste-back both work; reading asks first (clipboard: read=allow)")
+    expect(asks.words).toBe(
+      "copy and paste-back both work; reading asks first by default (tested with clipboard: read=allow)",
+    )
     const off = gradeOsc52Clipboard(parts, "term", "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)")
-    expect(off.words).toBe("copy and paste-back both work; reading is off until you allow it (clipboard: read=allow)")
+    expect(off.words).toBe(
+      "copy and paste-back both work; reading is off until you allow it (tested with clipboard: read=allow)",
+    )
     for (const grade of [asks, off, gradeOsc52Clipboard(parts, "term")]) {
       expect(grade.words).not.toContain("off by default")
     }
@@ -560,7 +564,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       READ_ALLOWED.declaredDefaults.alacritty,
     )
     expect(underLaunch.words).toBe(
-      'copy and paste-back both work; reading is off until you allow it (alacritty -o terminal.osc52="CopyPaste")',
+      'copy and paste-back both work; reading is off until you allow it (tested with alacritty -o terminal.osc52="CopyPaste")',
     )
   })
 

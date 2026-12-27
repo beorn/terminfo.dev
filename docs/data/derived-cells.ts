@@ -182,13 +182,13 @@ export function gradeOsc52Clipboard(
     // Rule 12: the default sentence comes only from the run's declared defaults, in its own words; with no
     // declared default there is no default sentence. Kitty and Ghostty ask first; they are never "off by default".
     const how = /asks first/i.test(declaredDefault ?? "")
-      ? "asks first"
+      ? "asks first by default"
       : /read off|off by default/i.test(declaredDefault ?? "")
         ? "is off until you allow it"
         : undefined
     return {
       status: "supported",
-      words: `copy and paste-back both work; reading ${how ?? "needs a setting this run turned on"} (${setting.setting})`,
+      words: `copy and paste-back both work; reading ${how ?? "needs a setting this run turned on"} (tested with ${setting.setting})`,
       decidedBy: [0, 1],
     }
   }

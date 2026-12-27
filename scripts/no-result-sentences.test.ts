@@ -40,7 +40,19 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
       "Tested on Dec 23, 2026. On Windows, the system's own console answered instead of the terminal.",
     )
     expect(card("no installed input route for this context (#30723)")).toBe(
-      "Tested on Dec 23, 2026. Our test can't press keys or move the mouse here yet.",
+      "Tested on Dec 23, 2026. Our test can't make this key press, click or paste here yet.",
+    )
+    // iTerm2's page has keys pressed by the test, so a mouse row speaks of the mouse only (#45888).
+    expect(card("pointer route not yet qualified for this context (#30723): scope failed")).toBe(
+      "Tested on Dec 23, 2026. Our test can't click or move the mouse here yet.",
+    )
+    expect(
+      card("iTerm2 inline images need rendered pixels; this run refused capture geometry: the picture differs"),
+    ).toBe(
+      "Tested on Dec 23, 2026. This needs a picture of the screen, and the pictures of this run weren't reliable enough.",
+    )
+    expect(card("OSC 12 did not report the seeded colour, and this run did not observe the painted cursor")).toBe(
+      "Tested on Dec 23, 2026. The terminal didn't tell us its color, and we haven't seen yet whether it draws a new one.",
     )
     expect(card("graded from a status reply only; this row is decided by what is painted")).toBe(
       "Tested on Dec 23, 2026. We only have the terminal's reply. We haven't checked what it draws.",
@@ -158,8 +170,8 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(48)
-    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(48)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(51)
+    expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(51)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
       expect(group.text.endsWith("."), group.id).toBe(true)

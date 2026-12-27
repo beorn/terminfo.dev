@@ -1231,7 +1231,9 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(untestable.measured).toBe(false)
     expect(untestable.expected).toBeUndefined()
     expect(untestable.verdict).toBeUndefined()
-    expect(untestable.closing).toBe("A screen flash lasts ~100 ms; our screenshots can’t catch it.")
+    expect(untestable.closing).toBe(
+      "The terminal doesn’t answer this command, and we couldn’t see whether the screen flashed.",
+    )
     expect(validateUntestableCard(untestable, "osc555-untestable")).toEqual([])
 
     const untestableMissingReason = buildCardModel({

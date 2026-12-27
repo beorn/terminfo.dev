@@ -140,7 +140,7 @@ const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = 
   "5522": "Write to the clipboard (OSC 5522)",
   "7577": ["Ask for program status (OSC 7577)", "Send program status (OSC 7577)"],
   "7770": "Ask for the font size (OSC 7770)",
-  "7777": "Ask for the font and window size (OSC 7777)",
+  "7777": "Ask for the font size (OSC 7777)",
   "888": "Send an unknown command, to compare",
   "7110": "Send an unknown command, to compare",
   "7207": "Send an unknown command, to compare",
@@ -162,6 +162,8 @@ const ALT_SCREEN_1049_LEAVE: Readonly<Record<string, RegExp>> = {
   "modes.alt-screen.enter": /^ESC \[ \?1049 l(?: ×\d+)?$/,
   "modes.alt-screen.exit": /^ESC \[ \?1049 l(?: ×\d+)?$/,
 }
+/** The pointer test's first command names a shape nobody knows, to see that it changes nothing. */
+const MADE_UP_SHAPE_WORDS = "Set a made-up shape, to compare"
 /** Steps that send nothing, where the result was seen: they stand on the card and carry its mark. */
 const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> = {
   "extensions.reflow": { after: /./, words: "Change the window's width" },
@@ -1217,7 +1219,14 @@ export function explainSentCommand(
         fallback: false,
       }
     if (code === "22")
-      return { words: arg.startsWith("?") ? "Ask for the pointer shape" : "Set pointer shape", fallback: false }
+      return {
+        words: arg.startsWith("?")
+          ? "Ask for the pointer shape"
+          : arg === "terminfo-unknown-shape"
+            ? MADE_UP_SHAPE_WORDS
+            : "Set pointer shape",
+        fallback: false,
+      }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
     if (code === "52") {
       return { words: arg.endsWith("?") ? "Read the clipboard" : "Put test text on the clipboard", fallback: false }
@@ -2048,7 +2057,7 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
   }
   if (featureId === "extensions.osc555-flash") {
-    return "A screen flash lasts ~100 ms; our screenshots can’t catch it."
+    return "The terminal doesn’t answer this command, and we couldn’t see whether the screen flashed."
   }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
@@ -2094,7 +2103,7 @@ function untestableCauseExplanation(
     case "policy-refused":
       return "This run’s security settings did not allow the test."
     case "brief-flash":
-      return "A screen flash lasts ~100 ms; our screenshots can’t catch it."
+      return "The terminal doesn’t answer this command, and we couldn’t see whether the screen flashed."
     case "lib-no-window-flash":
       return "A headless library has no window to flash and exposes no flash callback."
     case "no-pointer-route":
@@ -3079,8 +3088,10 @@ function buildInputBytesModel(opts: {
       continue
     }
     if (!ev.sequence) continue
-    if (enableIdx >= 0 && i > enableIdx && isInputBytesTeardownWrite(ev.sequence)) continue
-    if (enableIdx >= 0 && i < enableIdx && isInputBytesTeardownWrite(ev.sequence)) continue
+    // The click-events test first proves its click with mouse tracking on, then turns tracking off: that is part of the
+    // test, not its clean-up. Without the step the card says "tracking on, click, nothing reported" (#45888).
+    const turnsControlOff = featureId === "input.kitty-click-events" && i < enableIdx
+    if (enableIdx >= 0 && !turnsControlOff && isInputBytesTeardownWrite(ev.sequence)) continue
     const isPrimary = enableIdx === i || (enableIdx < 0 && !isInputBytesTeardownWrite(ev.sequence))
     for (const cmd of splitRawCommands(ev.sequence)) {
       if (isDa1Fence(cmd.raw) || isResetOrClearCommand(cmd.raw) || cmd.raw === "\x1b[2K") continue
@@ -8402,12 +8413,24 @@ function theLinesCarryTheMark(model: CardModel): CardModel {
 function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardModel {
   const last = model.steps.length - 1
   const asked = last - 1
+  if (featureId === "extensions.osc22-pointer" && model.verdict?.tone === "no") {
+    // The ✕ says which command failed, and that is never the made-up shape, which has to change nothing.
+    const madeUp = model.steps.findIndex((step) => step.result && step.words === MADE_UP_SHAPE_WORDS)
+    const real = model.steps.findIndex((step) => step.words === "Set pointer shape")
+    if (madeUp < 0 || real < 0) return model
+    const { result, underTest, ...plain } = model.steps[madeUp]!
+    const marked = { ...model.steps[real]!, result, ...(underTest ? { underTest } : {}) }
+    return { ...model, steps: model.steps.map((step, i) => (i === madeUp ? plain : i === real ? marked : step)) }
+  }
   if (model.verdict?.tone !== "ok") return model
   if (featureId === "extensions.osc22-pointer") {
     // The same for the pointer: a command sets the shape the card names, and the next question, if any, reads it back.
+    // A run judged by its picture reads no shape back: there the first real shape it sets is the one on the picture.
     const shape =
       /^“(.+)”$/.exec(model.received?.value ?? "")?.[1] ?? /\]22;([\w-]+)/.exec(model.received?.code ?? "")?.[1]
-    const set = model.steps.findIndex((step) => step.code?.startsWith(`ESC ]22;${shape} `))
+    const set = model.steps.findIndex((step) =>
+      shape === undefined ? step.words === "Set pointer shape" : step.code?.startsWith(`ESC ]22;${shape} `),
+    )
     if (set < 0) return model
     const at = model.steps[set + 1]?.words.startsWith("Ask for the pointer shape") ? set + 1 : set
     const steps = model.steps.map((step, i) => {

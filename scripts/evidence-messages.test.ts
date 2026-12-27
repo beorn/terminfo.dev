@@ -1119,6 +1119,30 @@ describe("the trace reader refuses an unreadable measuredAt by name (#45464, @ct
   })
 })
 
+test("a flash that wasn't seen says how soon the first picture was taken (#45888)", () => {
+  // Windows Console 10.0.26100.34029: 37 ms. "Checked the screen after the test" read as if we had looked too late.
+  const record = (callback: unknown): StoredEvidence => ({
+    runId: "713f41901c50bccf6d87fd715fc80545",
+    featureId: "extensions.osc555-flash",
+    subjectKind: "term",
+    os: "windows",
+    status: "unsupported",
+    assertionType: "screenshot",
+    frameKinds: ["pixels"],
+    writes: [],
+    queries: [],
+    exchangeExtra: {},
+    callback,
+    assertions: [{ kind: "negative", expected: "OSC 555 changes more than half the window pixels", observed: "{}" }],
+  })
+  const words = (callback: unknown) => evidenceSentences("extensions.osc555-flash", evidenceFacts(record(callback)))
+  expect(words({ tolerance: 0, firstSampleMs: 37, changedFraction: 0, restoreMs: null })).toEqual([
+    "Took pictures for two seconds after the command, the first one 37 ms after it.",
+    "None of them showed a flash.",
+  ])
+  expect(words({ tolerance: 0 })).toEqual(["Checked the screen after the test."])
+})
+
 describe("the OSC 5 bold-colour row words its same-run frames", () => {
   const digest = (hex: string) => `sha256:${hex.repeat(64)}`
   const frames = {
