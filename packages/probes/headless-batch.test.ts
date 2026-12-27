@@ -2416,7 +2416,9 @@ test.runIf(OWNED_LAYOUT)("WezTerm native mouse callbacks decide all seven cells"
     const value = createWeztermBackend({ cols: 80, rows: 24, pixelGeometry: { cellWidth: 10, cellHeight: 20 } })
     try {
       const result = registryDefinitions([id])[0]!.lib!(createLibProbeSource(value, undefined, undefined, undefined))
-      expect(result.observation, id).toMatchObject({ outcome, assertionType: "input_bytes" })
+      // WezTerm answers "unknown mode" for these two and sends no click in their format (#48916).
+      const asked = id === "input.x10-mouse" || id === "input.urxvt-mouse"
+      expect(result.observation, id).toMatchObject({ outcome, assertionType: asked ? "query_reply" : "input_bytes" })
       if (id === "input.pixel-mouse") {
         expect(JSON.parse(result.response!)).toMatchObject({ negativeControl: null, report: "\x1b[<0;41;25M" })
       }
@@ -3350,7 +3352,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
       name !== "xtermjs"
         ? { featureId, status: "unsupported", assertionType: "buffer_state" }
         : featureId === "modes.color-scheme-reporting"
-          ? { featureId, status: "probe-todo", reason: expect.stringContaining("scheme-change report") }
+          ? { featureId, status: "unsupported", reason: expect.stringContaining("calls mode 2031 unknown") }
           : {
               featureId,
               status: "supported",
@@ -3374,7 +3376,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
           id,
         ).toMatchObject(
           id === "modes.color-scheme-reporting"
-            ? []
+            ? [{ assertionType: "query_reply", kind: "negative" }]
             : [{ assertionType: id === "input.pixel-mouse" ? "input_bytes" : "query_reply", kind: "positive" }],
         )
         expect(JSON.parse(batch.rawReplies[id]!), id).toMatchObject(
@@ -3383,7 +3385,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
                 report: "\x1b[<0;41;25M",
               }
             : {
-                setReply: (id === "modes.synchronized-output" ? "\x1b[?2026;1$y" : "\x1b[?2031;0$y") + "\x1b[?1;2c",
+                setReply: id === "modes.synchronized-output" ? "\x1b[?2026;1$y\x1b[?1;2c" : "\x1b[?2031;0$y",
               },
         )
       } else if (id === "input.pixel-mouse") {
@@ -4872,9 +4874,9 @@ function definition(
 
 // AC3: independent feature results cannot depend on a previous probe's state.
 // Existing cases check one callback or trust RIS; libvterm retains reverse-screen state after RIS.
-for (const [name, create, reverseVideoOutcome] of [
-  ["libvterm", resolveLibvterm, "supported"],
-  ["xtermjs", async () => createXtermBackend(), "inconclusive"],
+for (const [name, create, reverseVideoOutcome, reverseVideoNote] of [
+  ["libvterm", resolveLibvterm, "supported", /presentation .* unmeasured; protocol measured/],
+  ["xtermjs", async () => createXtermBackend(), "unsupported", /calls mode 5 unknown, as it does the made-up mode/],
 ] as const) {
   test(`${name} isolates independent mode and SGR probes in either order`, async () => {
     const definitions = ["modes.reverse-video", "sgr.inverse"].map((id) => {
@@ -4891,7 +4893,7 @@ for (const [name, create, reverseVideoOutcome] of [
       expect(batch.observations.find((item) => item.featureId === "modes.reverse-video")).toMatchObject({
         outcome: reverseVideoOutcome,
         assertionType: "query_reply",
-        note: expect.stringMatching(/presentation .* unmeasured; protocol measured/),
+        note: expect.stringMatching(reverseVideoNote),
       })
       expect(batch.notTested.find((item) => item.featureId === "modes.reverse-video")).toBeUndefined()
     }
@@ -6485,11 +6487,11 @@ test.runIf(OWNED_LAYOUT)("real Alacritty reads urxvt mouse Unsupported from its 
   const batch = await collectBatch(async () => createAlacrittyBackend(), "alacritty", registryDefinitions([id]))
   expect(batch.results).toMatchObject([{ featureId: id, status: "unsupported", assertionType: "query_reply" }])
   expect(JSON.parse(batch.rawReplies[id]!)).toEqual({
-    controlReset: "\x1b[?1006;2$y",
-    controlSet: "\x1b[?1006;1$y",
-    unknown: "\x1b[?9999;0$y",
-    targetBefore: "\x1b[?1015;0$y",
-    targetAfter: "\x1b[?1015;0$y",
+    before: "\x1b[?1015;0$y",
+    setReply: "\x1b[?1015;0$y",
+    resetReply: "\x1b[?1015;0$y",
+    control: ["\x1b[?1006;2$y", "\x1b[?1006;1$y", "\x1b[?1006;2$y"],
+    madeUp: Array(3).fill("\x1b[?9999;0$y"),
   })
   expect(batch.assertions).toMatchObject([{ featureId: id, kind: "negative", assertionType: "query_reply" }])
 })
