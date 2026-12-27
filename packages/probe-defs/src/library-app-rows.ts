@@ -54,6 +54,27 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       ids: ["modes.xtpushcolors", "modes.xtpopcolors"],
       stands: "yes or no",
     },
+    {
+      // Like the write, which the package hands to the app: it has no clipboard to read from (page review of Dec 27).
+      reason: "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
+      ids: ["extensions.osc52-read"],
+      stands: "yes",
+    },
+  ],
+  "ghostty-native": [
+    {
+      // stream_terminal.zig, Effects: each of these is a function of the app's, null by default, and the library writes
+      // the reply from what it returns. Our adapter gives reply delivery and the size only, as DA1's row already says.
+      reason: "Untestable (app): libghostty-vt asks the app for this answer, and our test's app gives it none.",
+      ids: [
+        "device.secondary-da",
+        "device.tertiary-da",
+        "device.dsr-996-color-scheme",
+        "extensions.osc7501-query",
+        "extensions.osc5522-clipboard",
+      ],
+      stands: "yes",
+    },
   ],
   vterm: [MOUSE],
   alacritty: [MOUSE],

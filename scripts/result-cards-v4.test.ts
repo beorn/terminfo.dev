@@ -4500,6 +4500,32 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /keeps the marks for prompt, command and output, but not the end of a command \(D\)\.$/,
     },
     {
+      label: "library that asks its app for the answer",
+      featureId: "device.secondary-da",
+      subjectKind: "lib",
+      rawReason: "Untestable (app): libghostty-vt asks the app for this answer, and our test's app gives it none.",
+      expectedCause: "lib-asks-app",
+      expectedText: /asks the app for this answer, and the app in our test gives it none/,
+    },
+    {
+      label: "xterm.js without a clipboard to read",
+      featureId: "extensions.osc52-read",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
+      expectedCause: "lib-no-clipboard-add-on",
+      expectedText: /^The package has no clipboard; an add-on or the app brings one\.$/,
+    },
+    {
+      label: "xterm.js without a clipboard to write",
+      featureId: "extensions.osc52-write",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
+      expectedCause: "lib-no-clipboard-add-on",
+      expectedText: /^The package has no clipboard; an add-on or the app brings one\.$/,
+    },
+    {
       label: "library whose text color starts unset",
       featureId: "extensions.osc10-fg-color",
       subjectKind: "lib",

@@ -2239,6 +2239,8 @@ function untestableCauseExplanation(
       return featureId === "extensions.osc-633-vscode"
         ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
         : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
+    case "lib-no-clipboard-add-on":
+      return "The package has no clipboard; an add-on or the app brings one."
     case "lib-no-clipboard":
       return "Clipboard access is handled by the host app; this headless library has no clipboard."
     case "lib-no-notifications":
@@ -2251,6 +2253,8 @@ function untestableCauseExplanation(
       return "The headless package leaves this to the app. xterm.js in a browser answers by itself."
     case "lib-headless-package-allowed":
       return "The headless package leaves this to the app. xterm.js in a browser answers by itself once the app allows it."
+    case "lib-asks-app":
+      return "The library asks the app for this answer, and the app in our test gives it none."
     case "lib-no-history":
       return "The library keeps no lines that scroll off the top; it hands them to the app that uses it."
     case "lib-no-title-stack":

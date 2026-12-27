@@ -954,6 +954,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     // #48916: rows a library leaves to its app (probe-defs library-app-rows.ts).
     if (r.includes("(headless package, once the app allows it)")) return "lib-headless-package-allowed"
     if (r.includes("(headless package)")) return "lib-headless-package"
+    if (r.includes("asks the app for this answer")) return "lib-asks-app"
     if (r.includes("keeps no history of its own")) return "lib-no-history"
     if (r.includes("keeps no title stack")) return "lib-no-title-stack"
     if (featureId === "device.term-features" || r.includes("spawns no application child")) return "lib-no-child-env"
@@ -1004,7 +1005,12 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
         return "lib-marks-no-end"
       }
     }
-    if (featureId.includes("osc52") || r.includes("clipboard")) return "lib-no-clipboard"
+    if (featureId.includes("osc52") || r.includes("clipboard")) {
+      // Only xterm.js's write and read carry these reasons (probe-defs appJobHandoff, library-app-rows.ts).
+      return r.includes("hook that receives every osc command") || r.includes("@xterm/headless 6.0.0 has no clipboard")
+        ? "lib-no-clipboard-add-on"
+        : "lib-no-clipboard"
+    }
     if (featureId.includes("notif")) return "lib-no-notifications"
     if (
       r.includes("starting colour") ||
