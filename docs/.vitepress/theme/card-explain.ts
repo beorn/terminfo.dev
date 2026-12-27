@@ -2223,8 +2223,6 @@ function untestableCauseExplanation(
       return "The library delegates terminal ID (DA1) replies to the host app."
     case "lib-no-pixel-renderer":
       return "The library draws nothing itself, so there’s no picture to check."
-    case "lib-mouse-cells-only":
-      return "This library’s mouse API accepts cell coordinates only, not pixel coordinates."
     case "lib-no-os-surface":
       return "A library has no window, so it can’t receive keys or clicks from the system."
     case "lib-no-mouse-encoder":
@@ -2243,8 +2241,10 @@ function untestableCauseExplanation(
       return "The package has no clipboard; an add-on or the app brings one."
     case "lib-no-clipboard":
       return "Clipboard access is handled by the host app; this headless library has no clipboard."
-    case "lib-no-notifications":
-      return "Desktop notifications are handled by the host app, not the headless parser."
+    case "lib-no-sign":
+      return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
+    case "lib-empty-keypad":
+      return "The library does nothing with this command. In the Kitty app, the window handles it."
     case "lib-no-default-color":
       return "This headless library starts with no default theme colors until a host app sets them."
     case "lib-no-viewport":
@@ -2331,7 +2331,6 @@ function inferUntestableCauseFallback(featureId: string, subjectKind?: string): 
     if (featureId === "device.primary-da" || featureId === "extensions.sixel-da1") return "lib-delegates-da1"
     if (featureId.startsWith("sgr.")) return "lib-no-cell-attr"
     if (featureId.includes("osc52")) return "lib-no-clipboard"
-    if (featureId.includes("notif")) return "lib-no-notifications"
     if (featureId === "extensions.clipboard-paste") return "lib-no-paste-encoder"
     if (featureId.startsWith("input."))
       return featureId.includes("mouse") ? "lib-no-mouse-encoder" : "lib-no-key-encoder"
@@ -7745,18 +7744,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library keeps no scroll history",
   },
   {
-    test: "input.urxvt-mouse",
-    when: /"targetAfter":"\\u001b\[\?1015;0\$y"/,
-    expected: "The library knows mode 1015",
-    no: "The library doesn’t know mode 1015",
-  },
-  {
-    test: "input.pixel-mouse",
-    when: /"targetAfter":"\\u001b\[\?1016;0\$y"/,
-    expected: "The library knows mode 1016",
-    no: "The library doesn’t know mode 1016",
-  },
-  {
     test: "modes.alt-screen.enter",
     when: /failed: modes\.alt-screen\.enter \(primary-marker-restored/,
     expected: "The original screen is back",
@@ -9287,6 +9274,49 @@ export function runSentence(model: CardModel, featureId: string, kind: string | 
   }
 }
 
+const LIBRARY_MOUSE_MODE: Readonly<Record<string, readonly [name: string, mode: number]>> = {
+  "input.button-event-mouse": ["mouse drag reporting", 1002],
+  "input.pixel-mouse": ["pixel mouse mode", 1016],
+  "input.urxvt-mouse": ["urxvt mouse mode", 1015],
+  "input.x10-mouse": ["X10 mouse reporting", 9],
+}
+
+/**
+ * A library whose app sends the clicks was only asked whether it knows the mode, beside a made-up mode (#48916). No
+ * click was made, so the card says that and marks the question asked while the mode was on.
+ */
+export function libraryMouseModeIsSaid(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  stored: string,
+): CardModel {
+  const [name, mode] = LIBRARY_MOUSE_MODE[featureId] ?? []
+  if (kind !== "lib" || !mode || !model.verdict || !/"madeUp":/.test(stored)) return model
+  const ok = model.verdict.tone === "ok"
+  const what = `${name} (mode ${mode})`
+  const words = `The library ${ok ? "knows" : "doesn’t know"} ${what}`
+  const asks = model.steps.some((step) => step.result && step.code === `ESC [ ?${mode} $ p`)
+  const on = model.steps.findIndex((step) => step.code === `ESC [ ?${mode} h`)
+  const at = asks ? model.steps.findIndex((step, index) => index > on && step.code === `ESC [ ?${mode} $ p`) : on
+  const { value: _value, ...received } = model.received ?? {}
+  return {
+    ...model,
+    steps:
+      on < 0 || at < 0
+        ? model.steps
+        : model.steps.map((step, index) => {
+            const { result: _result, underTest: _underTest, ...rest } = step
+            return index === at ? { ...rest, underTest: true, result: ok ? "pass" : "fail" } : rest
+          }),
+    expected: { words: `The library knows ${what}` },
+    received: { ...received, words, ownSentence: true },
+    verdict: { tone: model.verdict.tone, text: `${words}.` },
+    closing: `${words}.`,
+    topLine: words,
+  }
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -9427,6 +9457,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => bothExtentsAreExpected(m, input.featureId, input.subjectKind),
     (m) => anUnsetModeOnlyAnswered(m, input.subjectKind, input.parserState, input.exchange),
+    (m) => libraryMouseModeIsSaid(m, input.featureId, input.subjectKind, joined),
   ]
   const landed = steps.reduce((m, step) => step(m), model)
   return storedRunSaysWhatItMeasured(landed, input)

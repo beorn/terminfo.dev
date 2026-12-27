@@ -12,7 +12,16 @@ const COLORS = [
 ] as const
 
 /** The library knows the mode and tells the app; the app turns a click into the code (page review of Dec 27, #45888). */
-const MOUSE_MODES = ["modes.mouse-tracking", "modes.mouse-all", "modes.mouse-sgr", "modes.utf8-mouse-1005"] as const
+const MOUSE_MODES = [
+  "modes.mouse-tracking",
+  "modes.mouse-all",
+  "modes.mouse-sgr",
+  "modes.utf8-mouse-1005",
+  "input.button-event-mouse",
+  "input.x10-mouse",
+  "input.urxvt-mouse",
+  "input.pixel-mouse",
+] as const
 
 /** The rows whose words aren't "the app supplies …". */
 const OWN_WORDS: Readonly<Record<string, string>> = {
@@ -48,7 +57,7 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
       ],
     },
   ],
-  "vt100-rust": [{ value: "the clicks", ids: ["modes.mouse-tracking", "modes.mouse-all"] }],
+  "vt100-rust": [{ value: "the clicks", ids: MOUSE_MODES }],
   kitty: [
     { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
     { value: "permission", ids: ["extensions.osc52-read"] },
@@ -98,20 +107,36 @@ export function libraryRunNote(backendId: string): string | undefined {
 }
 
 /**
- * What a library does do of a feature whose test it fails, read in its source at the measured version. libvterm 0.3.3,
- * src/state.c: SCROLLREGION_LEFT/RIGHT bound scrolling (508), the text loop wraps at THISROWWIDTH (387).
+ * What a red card owes its reader beside our measurement, read in the program's source at the measured version.
+ * libvterm 0.3.3, src/state.c: SCROLLREGION_LEFT/RIGHT bound scrolling (508), the text loop wraps at THISROWWIDTH (387).
+ * WezTerm's library: terminalstate/performer.rs:788. tmux 3.8a: input.c:2503 and tty.c:3115 (SGR 59, terminfo's "ol"),
+ * input.c:342 and tmux.1 extended-keys (a program has to ask).
  */
-export function libraryDoesPart(
+const WEZTERM_DROPS_THE_READ =
+  "The library drops a request to read the clipboard (terminalstate/performer.rs, line 788), so an app that uses it can’t answer it either."
+
+const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "lib libvterm": {
+    "modes.left-right-margin":
+      "libvterm keeps the margins and scrolls inside them, but its text runs past the right one.",
+  },
+  "lib wezterm": {
+    "extensions.osc52-read": WEZTERM_DROPS_THE_READ,
+    "extensions.osc52-clipboard": WEZTERM_DROPS_THE_READ,
+  },
+  "mux tmux": {
+    "sgr.underline-color-reset":
+      "tmux knows this command. It passes it on only to a terminal whose terminfo entry has the code “ol”; the terminal in our test has none.",
+    "input.csi-u": "With both settings on, a program still has to ask for these codes, with ESC [ >4;2m.",
+  },
+}
+
+export function noteFromSource(
   subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
   featureId: string,
   status: string | undefined,
 ): string | undefined {
-  return subject?.kind === "lib" &&
-    subject.id === "libvterm" &&
-    featureId === "modes.left-right-margin" &&
-    status === "unsupported"
-    ? "libvterm keeps the margins and scrolls inside them, but its text runs past the right one."
-    : undefined
+  return status === "unsupported" ? FROM_SOURCE[`${subject?.kind} ${subject?.id}`]?.[featureId] : undefined
 }
 
 /**

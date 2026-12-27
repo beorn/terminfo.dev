@@ -96,6 +96,7 @@ import {
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
 } from "./helpers.ts"
+import { XTERM_NO_CLIPBOARD } from "./library-app-rows.ts"
 import { measureAlternateReflow } from "./modes.ts"
 import { sgrTermReadback } from "./sgr.ts"
 import { unavailableScrollbackReading } from "./scrollback.ts"
@@ -11639,8 +11640,9 @@ function alacrittyUnreadReportResult(
 }
 
 // NR-H library-job declarations retain their separately reviewed xterm parser-hook reasons.
-const OSC_PASS_THROUGH_REASON =
-  "Untestable: the library hands this command to the app, as it does any OSC it does not handle itself, and does nothing with it."
+// The tap sees known and unknown commands alike, so neither "it hands it over" nor "it doesn't know it" is measured.
+const TAP_SHOWS_NO_DIFFERENCE =
+  "Untestable (no way to tell): the library gives no sign whether it knows this command; its hook receives known and unknown commands alike."
 const OSC_PASS_THROUGH_DECLARATIONS: Readonly<
   Record<string, string | { readonly backend: string; readonly reason: string }>
 > = {
@@ -11653,28 +11655,26 @@ const OSC_PASS_THROUGH_DECLARATIONS: Readonly<
   },
   "editing.decsace": {
     backend: "xterm",
-    reason:
-      "Untestable: the library hands this command to the app through registerCsiHandler, as it does any CSI it does not handle itself, and does nothing with it.",
+    reason: TAP_SHOWS_NO_DIFFERENCE,
   },
   // xterm.js 6.0.0 registers only " " A and " " q for the " " intermediate, so CSI 9 SP p takes the same tap.
   "modes.decsscls": {
     backend: "xterm",
-    reason:
-      "Untestable: the library hands this command to the app through registerCsiHandler, registering only DECSCUSR's two space handlers, and does nothing with it.",
+    reason: TAP_SHOWS_NO_DIFFERENCE,
   },
-  "extensions.osc9-progress": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc133-a": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc133-b": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc133-c": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc133-d": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc133-p": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.semantic-prompts": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc633-a": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc633-b": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc633-c": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc633-d": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc633-e": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
-  "extensions.osc-633-vscode": { backend: "xterm", reason: OSC_PASS_THROUGH_REASON },
+  "extensions.osc9-progress": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc133-a": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc133-b": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc133-c": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc133-d": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc133-p": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.semantic-prompts": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc633-a": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc633-b": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc633-c": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc633-d": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc633-e": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
+  "extensions.osc-633-vscode": { backend: "xterm", reason: TAP_SHOWS_NO_DIFFERENCE },
 }
 
 const OSC3008_CONTEXT_START = "3008;start=terminfo-probe;type=command"
@@ -11767,8 +11767,11 @@ function appJobHandoff(
     if (!hasAuditedOscInterfaceAbsence(ctx, "osc-tap")) {
       return notTestedResult("Generic OSC tap: this engine identity has no passed-to-the-app declaration", state)
     }
+    // Its clipboard lives in an add-on: the same words as the read's (library-app-rows.ts).
     return declaredUntestableResult(
-      "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
+      featureId === "extensions.osc52-clipboard" || featureId === "extensions.osc52-write"
+        ? XTERM_NO_CLIPBOARD
+        : TAP_SHOWS_NO_DIFFERENCE,
       state,
     )
   }
@@ -11800,10 +11803,8 @@ function appJobHandoff(
       state,
     )
   }
-  return declaredUntestableResult(
-    "Untestable (passed to the app): this command is the app's job. The library reports that it does not handle it and hands its text to the app.",
-    { ...state, report: reported.response, madeUp: madeUp.response },
-  )
+  // The library has the same word for this command as for a made-up one: it doesn't know it (@cto 38ce2aac).
+  return reported
 }
 
 const VT100_RUST_D2_DECLARATIONS: Readonly<Record<string, string>> = {
@@ -12083,10 +12084,6 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
     "OSC 710 has no host route through the public library API; the opt-in log-facade line is off in this embedding",
   "modes.decsscls": "DECSSCLS has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "editing.decsace": "DECSACE has no handler; its only trace is an opt-in log-facade line, off in this embedding",
-  "extensions.osc52-read":
-    "OSC 52 QuerySelection has a recognized empty handler arm and emits no clipboard query reply",
-  "extensions.osc52-clipboard":
-    "The library ignores clipboard queries, so what was written can't be read back. The write itself is checked by the separate write test",
   "extensions.osc133-d": "OSC 133 D has a recognized empty handler arm and retains no command-exit status",
   "extensions.semantic-prompts":
     "OSC 133 D retains no command-exit status, so the public semantic marks cannot expose a complete prompt-command cycle",
@@ -12097,6 +12094,33 @@ const WEZTERM_D2_ABSENCES: Readonly<Record<string, string>> = {
   "extensions.osc633-e": "OSC 633 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
   "extensions.osc-633-vscode":
     "OSC 633 has no handler; its only trace is an opt-in log-facade line, off in this embedding",
+}
+
+/**
+ * tattoy-wezterm-term 0.1.0-fork.5, terminalstate/performer.rs:788: `QuerySelection(_) => {}`. The library drops the
+ * request, so no app can answer it either. Silence alone never decides; the source at the measured version does, and
+ * the row names the place (@cto 38ce2aac).
+ */
+function weztermDropsClipboardRead(
+  ctx: LibProbeSource,
+  id: string,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+): ProbeCallbackResult | undefined {
+  if (id !== "extensions.osc52-read" && id !== "extensions.osc52-clipboard") return undefined
+  if (ctx.backendName !== "wezterm" || !hasAuditedOscInterfaceAbsence(ctx, "wezterm-d2")) return undefined
+  const result = lib(ctx)
+  const deviceAttributes = ctx.feedCapture("\x1b[c")
+  // The shared wrapper's mark for "every answer was empty"; any other result stands.
+  if (result.notTested?.noObservable !== NO_SAME_PATH_CONTROL || deviceAttributes === "") return result
+  const dropped = parserStateResult(
+    false,
+    "an answer to the request to read the clipboard",
+    { empty: result.response, deviceAttributes, source: "terminalstate/performer.rs:788" },
+    "The library drops a request to read the clipboard (terminalstate/performer.rs:788) and answered the next question",
+    undefined,
+    "query_reply",
+  )
+  return result.hostRecipeCauses ? { ...dropped, hostRecipeCauses: result.hostRecipeCauses } : dropped
 }
 
 /** Every gate that trusts the Termless 0.15 WezTerm adapter goes through here. */
@@ -12239,6 +12263,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
   if (
     !lib ||
     (!decClipboard &&
+      definition.id !== "extensions.osc52-read" &&
       !decTarget &&
       !decSetup &&
       !decsace &&
@@ -12529,6 +12554,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         })
         return result.hostRecipeCauses ? { ...unread, hostRecipeCauses: result.hostRecipeCauses } : unread
       }
+      const dropped = weztermDropsClipboardRead(ctx, definition.id, lib)
+      if (dropped) return dropped
       const weztermDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,

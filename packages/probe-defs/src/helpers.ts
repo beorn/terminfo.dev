@@ -3301,6 +3301,94 @@ export function decrpmModeProbe(
 }
 
 /**
+ * What a library itself says about a private mode, beside a made-up one in the same run (#48916, @cto 38ce2aac).
+ * "keeps": off, on and off again can be read, while the made-up mode stays unknown. "unknown": the library has the same
+ * words for this mode as for the made-up one. Neither, or no words at all: undefined, and silence never decides.
+ */
+export function libraryModeAnswer(
+  ctx: LibProbeSource,
+  modeNum: number,
+):
+  | { readonly says: "keeps" | "unknown"; readonly how: "query_reply" | "buffer_state"; readonly observed: object }
+  | undefined {
+  /** Off, on and off again, one reading each. */
+  const turn = <T>(mode: number, read: () => T): readonly [T, T, T] => {
+    const set = (to: "h" | "l") => ctx.feed(`\x1b[?${mode}${to}`)
+    try {
+      set("l")
+      const before = read()
+      set("h")
+      const on = read()
+      set("l")
+      return [before, on, read()]
+    } catch (error) {
+      set("l")
+      throw error
+    }
+  }
+  // The vt100 crate answers no mode question. It names each command it doesn't handle, and it keeps the mouse mode.
+  if (ctx.getUnhandledSequences) {
+    const read = ctx.getUnhandledSequences.bind(ctx)
+    const named = (mode: number) => {
+      const count = read().length
+      const state = turn(mode, () => ctx.getMode("mouseTracking"))
+      const unhandled = read()
+        .slice(count)
+        .some(({ kind, code }) => kind === "csi" && code === `?${mode}h`)
+      return { state, unhandled }
+    }
+    const target = named(modeNum)
+    // Named as unhandled: the library's own report decides (withUnhandledModeReport).
+    if (target.unhandled) return undefined
+    if (target.state.join() === "false,true,false") {
+      const madeUp = named(9999)
+      const [initial, setMode, resetMode] = target.state
+      if (madeUp.unhandled)
+        return { says: "keeps", how: "buffer_state", observed: { initial, setMode, resetMode, madeUp } }
+    }
+  }
+  const ask = (mode: number) => turn(mode, () => ctx.feedCapture(`\x1b[?${mode}$p`))
+  const says = (mode: number, replies: readonly string[]) => {
+    const values = replies.map((reply) => decrpmPs(decrpmReplyPattern(mode).exec(reply)?.[1])).join()
+    return values === "2,1,2" ? "keeps" : values === "0,0,0" ? "unknown" : undefined
+  }
+  const known = modeNum === 1006 ? 1000 : 1006
+  const target = ask(modeNum)
+  const verdict = says(modeNum, target)
+  if (!verdict) return undefined
+  const control = ask(known)
+  const madeUp = ask(9999)
+  if (says(known, control) !== "keeps" || says(9999, madeUp) !== "unknown") return undefined
+  // The whole answers, under the names a mode card reads them by.
+  return {
+    says: verdict,
+    how: "query_reply",
+    observed: { before: target[0], setReply: target[1], resetReply: target[2], control, madeUp },
+  }
+}
+
+/**
+ * A mode whose effect we can't see in a library: red once the library itself calls it unknown and nothing we can read
+ * changed (@cto 38ce2aac). An effect beside that answer (WezTerm's reverse video) keeps the row as measured.
+ */
+function modeUnknownToLibrary(ctx: LibProbeSource, modeNum: number, setMode: unknown): ProbeCallbackResult | undefined {
+  if (setMode === true) return undefined
+  const answer = libraryModeAnswer(ctx, modeNum)
+  if (answer?.says !== "unknown") return undefined
+  // VS Code calls mode 2031 unknown and still answers the extension's own question (@cto 301a89be).
+  const scheme = modeNum === 2031 ? ctx.feedCapture(COLOR_SCHEME_QUERY) : undefined
+  if (scheme) return undefined
+  return parserStateResult(
+    false,
+    `mode ${modeNum} known to the library`,
+    { ...answer.observed, ...(scheme !== undefined && { scheme }) },
+    `The library calls mode ${modeNum} unknown, as it does the made-up mode 9999; it knows mode 1006`,
+    undefined,
+    answer.how,
+  )
+}
+
+/**
  * The headless arm of a DECRQM mode criterion (#30543): the engine's own DECRPM reply, read by the same parser and
  * graded by the same decrpmResult as the app arm, whenever the adapter delivers one.
  * Default callers retain getMode as context only. The six-mode requireReadback opt-in requires the
@@ -3406,7 +3494,7 @@ export function headlessDecrpmArm(
                 undefined,
                 "query_reply",
               )
-            : notTestedResult(effectGap, state)
+            : (modeUnknownToLibrary(ctx, modeNum, setMode) ?? notTestedResult(effectGap, state))
         }
         const facet = modeUnmeasuredFacet(modeNum)
         const presentation = facet === undefined ? "" : `; ${facet}`
@@ -3454,6 +3542,8 @@ export function headlessDecrpmArm(
           }
           return readback
         }
+        const unknown = psZeroPair ? modeUnknownToLibrary(ctx, modeNum, setMode) : undefined
+        if (unknown) return unknown
         if (bindingGap || setPs !== 1 || resetPs !== 2) {
           const reply =
             psZeroPair && args[2]?.psZeroStateFallback === true ? `DECRPM mode ${modeNum}: set Ps 0, reset Ps 0; ` : ""

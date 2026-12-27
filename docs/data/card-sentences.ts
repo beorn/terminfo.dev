@@ -1597,7 +1597,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "library-hands-on",
     facts: [{ path: "unknown", equals: "library-to-app" }],
-    sentence: "The library doesn’t handle {command} itself; it hands it to the app",
+    sentence: "The library doesn’t know {command}. It passes unknown commands on, so an app can handle it itself",
     expected: "The library handles {command}",
     expectedWins: true,
     note: "Reported by the library itself",

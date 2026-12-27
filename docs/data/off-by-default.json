@@ -360,7 +360,7 @@
   "page": "tmux",
   "program": "tmux",
   "feature": "extensions.osc52-read",
-  "setting": "set -s get-clipboard request",
+  "setting": "set -s set-clipboard on, and set -s get-clipboard request",
   "url": "https://man.openbsd.org/tmux.1",
   "versions": [
    {

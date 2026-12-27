@@ -2521,20 +2521,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
       '{"hostHistory":{"available":true}}',
     ],
     [
-      "input.urxvt-mouse",
-      "lib",
-      "The library doesn’t know mode 1015",
-      '{"targetAfter":"\\u001b[?1015;0$y"}',
-      '{"report":"\\u001b[M %#"}',
-    ],
-    [
-      "input.pixel-mouse",
-      "lib",
-      "The library doesn’t know mode 1016",
-      '{"targetAfter":"\\u001b[?1016;0$y"}',
-      '{"targetAfter":"\\u001b[?1016;1$y"}',
-    ],
-    [
       "modes.alt-screen.enter",
       "mux",
       "The original screen isn’t back",
@@ -4455,6 +4441,15 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /^The library doesn’t turn clicks into codes; the app that uses it does\.$/,
     },
     {
+      label: "library whose hook gets known and unknown commands alike",
+      featureId: "extensions.osc7-cwd",
+      subjectKind: "lib",
+      rawReason:
+        "Untestable (no way to tell): the library gives no sign whether it knows this command; its hook receives known and unknown commands alike.",
+      expectedCause: "lib-no-sign",
+      expectedText: /^The library doesn’t say whether it knows this command\. An app can catch the command/,
+    },
+    {
       label: "library without a key encoder",
       featureId: "input.modify-other-keys",
       subjectKind: "lib",
@@ -4487,8 +4482,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       subjectKind: "lib",
       rawReason:
         "Untestable (no way): Kitty 0.51.1 handles DECKPAM/DECKPNM only in the GUI; its public Screen has no keypad-state reader, and encode_key_for_tty has no keypad input.",
-      expectedCause: "lib-delegated-to-app",
-      expectedText: /hands this command to the app/,
+      expectedCause: "lib-empty-keypad",
+      expectedText: /^The library does nothing with this command\. In the Kitty app, the window handles it\.$/,
     },
     {
       label: "library that keeps marks A, B and C but not D",
@@ -4532,7 +4527,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       featureId: "extensions.osc52-write",
       subjectKind: "lib",
       rawReason:
-        "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
+        "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
       expectedText: /^The package has no clipboard; an add-on or the app brings one\.$/,
     },
@@ -4544,15 +4539,6 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
         "Untestable (app): the headless libghostty-vt 1.1.0 foreground starts unset. A later set-and-query succeeds and does not reveal the app's default.",
       expectedCause: "lib-no-default-color",
       expectedText: /starts with no default theme colors until a host app sets them/,
-    },
-    {
-      label: "library passes sequence to app via generic hook",
-      featureId: "extensions.osc176-app-id",
-      subjectKind: "lib",
-      rawReason:
-        "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command.",
-      expectedCause: "lib-delegated-to-app",
-      expectedText: /hands this command to the app that uses it/,
     },
     {
       label: "library sixel has no raster and no cell pixel geometry",

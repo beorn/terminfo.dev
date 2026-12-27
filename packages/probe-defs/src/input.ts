@@ -10,10 +10,7 @@ import type {
 } from "./types.ts"
 import {
   HEADLESS_OBSERVABLE_REVIEW,
-  auditedLibvtermR1Sources,
   declaredUntestableResult,
-  decrpmPs,
-  decrpmReplyPattern,
   decrpmResult,
   noEffectRoute,
   queryDecrpm,
@@ -27,6 +24,8 @@ import {
   validSize,
   withUnhandledModeReport,
   NO_INPUT_ROUTE,
+  libraryModeAnswer,
+  parserStateResult,
 } from "./helpers.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
 import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
@@ -1719,60 +1718,40 @@ function decodeMouseReport(bytes: Uint8Array | null): string | null {
   return bytes === null ? null : new TextDecoder().decode(bytes)
 }
 
+/** The private mode each mouse test turns on; a plain click and the wheel have no mode of their own. */
+const MOUSE_MODE: Readonly<Partial<Record<string, number>>> = { pixel: 1016, urxvt: 1015, x10: 9, button: 1002 }
+
+type LibraryMouseKind = "pixel" | "urxvt" | "x10" | "button" | "click" | "wheel"
+
+/**
+ * What a library does with a mouse mode (@cto 38ce2aac). Where it writes the report itself, the report decides. Where
+ * the app writes it, the library's part is to keep the mode. "Unknown mode" is a no only without a report: Kitty calls
+ * mode 1015 unknown and still writes clicks in urxvt's format.
+ */
+function mouseEncodingLib(ctx: LibProbeSource, kind: LibraryMouseKind): ProbeCallbackResult {
+  // As shipped, a library without the extension has no encoder; the vt100 crate's would be ours.
+  const appWrites = !ctx.capabilities.extensions.has("mouse-encoding") || ctx.backendName === "vt100-rust"
+  const click = appWrites ? undefined : mouseReportLib(ctx, kind)
+  if (click?.pass) return click
+  const mode = MOUSE_MODE[kind]
+  const answer = mode === undefined ? undefined : libraryModeAnswer(ctx, mode)
+  if (!answer) return click ?? mouseReportLib(ctx, kind)
+  if (click && answer.says === "keeps") return click
+  const keeps = answer.says === "keeps"
+  return parserStateResult(
+    keeps,
+    `mouse mode ${mode} kept by the library`,
+    { ...answer.observed, ...(click?.response && { click: click.response }) },
+    keeps
+      ? `The library keeps mouse mode ${mode}: off, on and off again; the app sends the clicks`
+      : `The library calls mouse mode ${mode} unknown, as it does the made-up mode 9999; it knows mode 1006`,
+    undefined,
+    answer.how,
+  )
+}
+
 /** Library criteria measure the same event's report encoding; OS injection stays in the terminal arm. */
-function mouseEncodingLib(
-  ctx: LibProbeSource,
-  kind: "pixel" | "urxvt" | "x10" | "button" | "click" | "wheel",
-): ProbeCallbackResult {
-  if ((kind === "pixel" || kind === "urxvt" || kind === "x10") && ctx.backendName === "alacritty") {
-    // NR-D: qualify the engine's DECRQM reader, independently of Termless's shared encoder.
-    const target = kind === "pixel" ? 1016 : kind === "urxvt" ? 1015 : 9
-    const read = (mode: number) => ctx.feedCapture(`\x1b[?${mode}$p`)
-    try {
-      ctx.feed("\x1b[?1006l")
-      const controlReset = read(1006)
-      ctx.feed("\x1b[?1006h")
-      const controlSet = read(1006)
-      const unknown = read(9999)
-      const targetBefore = read(target)
-      ctx.feed(`\x1b[?${target}h`)
-      const targetAfter = read(target)
-      const observed = { controlReset, controlSet, unknown, targetBefore, targetAfter }
-      const ps = (mode: number, reply: string) => decrpmPs(decrpmReplyPattern(mode).exec(reply)?.[1])
-      if (
-        ps(1006, controlReset) !== 2 ||
-        ps(1006, controlSet) !== 1 ||
-        ps(9999, unknown) !== 0 ||
-        ps(target, targetBefore) !== 0 ||
-        ps(target, targetAfter) !== 0
-      ) {
-        return notTestedResult(NO_SAME_PATH_CONTROL, observed)
-      }
-      const note = `DECRQM ${target} stays unrecognized after set; the same reader moves mode 1006 from reset to set and reports unknown 9999 as unrecognized`
-      const response = JSON.stringify(observed)
-      return {
-        pass: false,
-        response,
-        note,
-        observation: { outcome: "unsupported", assertionType: "query_reply", note },
-        assertions: [
-          {
-            assertionType: "query_reply",
-            kind: "negative",
-            expected:
-              kind === "pixel"
-                ? "pixel-coordinate mode 1016 recognized after set"
-                : kind === "urxvt"
-                  ? "urxvt mouse mode 1015 recognized after set"
-                  : "X10 mouse mode 9 recognized after set",
-            observed: response,
-          },
-        ],
-      }
-    } finally {
-      ctx.feed(`\x1b[?1006;${target}l`)
-    }
-  }
+function mouseReportLib(ctx: LibProbeSource, kind: LibraryMouseKind): ProbeCallbackResult {
   if (!ctx.capabilities.extensions.has("mouse-encoding") || typeof ctx.encodeMouse !== "function") {
     return notTestedResult(
       ctx.backendName === "ghostty-native"
@@ -1848,26 +1827,12 @@ function mouseEncodingLib(
   } catch (error) {
     failed = true
     primary = error
-    // Termless packages/libvterm/src/backend.ts rejects pixel coordinates before native input.
-    if (error instanceof Error && error.message === "libvterm mouse API has no native encoding for pixel coordinates") {
-      held = undefined
-      const identity = ctx.runtimeIdentity
-      if (
-        kind === "pixel" &&
-        ctx.backendName === "libvterm" &&
-        identity?.kind === "js" &&
-        identity.runtimeFormat === "wasm" &&
-        identity.engineVersion === "0.3.3" &&
-        (identity.loadedBinary.sha256 === "3b7c02322357c00adb8addea05240d1d348d901cf6d6300c10401eb62b945fe0" ||
-          auditedLibvtermR1Sources(identity))
-      ) {
-        return declaredUntestableResult(
-          "Untestable: libvterm's mouse functions take cell positions only, so pixel coordinates have no way in.",
-          { backend: ctx.backendName, engineVersion: identity.engineVersion, wasmSha256: identity.loadedBinary.sha256 },
-        )
-      }
-    }
-    if (error instanceof Error && error.message.startsWith("mouse encoding unavailable:")) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("mouse encoding unavailable:") ||
+        // Termless packages/libvterm/src/backend.ts rejects pixel coordinates before native input.
+        error.message === "libvterm mouse API has no native encoding for pixel coordinates")
+    ) {
       // Named binding refusals reject the gesture before native button input is accepted.
       held = undefined
       return notTestedResult(

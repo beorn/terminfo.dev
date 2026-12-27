@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
-import { appSuppliesNote, handsUnhandledToApp, libraryDoesPart, libraryRunNote } from "../docs/data/app-supplies.ts"
+import { appSuppliesNote, handsUnhandledToApp, libraryRunNote, noteFromSource } from "../docs/data/app-supplies.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
 
@@ -71,7 +71,8 @@ describe("how we ran a library, at the top of its page (#48916)", () => {
 describe("what a library leaves to its app, in the words of its cards (page review of Dec 27, #45888)", () => {
   it("says the app sends the clicks where the library only keeps the mouse mode", () => {
     for (const id of ["alacritty", "vterm", "vt100-rust"])
-      expect(appSuppliesNote({ kind: "lib", id }, "modes.mouse-tracking", "supported")).toBe("the app sends the clicks")
+      for (const row of ["modes.mouse-tracking", "input.button-event-mouse", "modes.mouse-sgr"])
+        expect(appSuppliesNote({ kind: "lib", id }, row, "supported")).toBe("the app sends the clicks")
     for (const id of ["kitty", "xtermjs", "wezterm", "libvterm", "ghostty-native"])
       expect(appSuppliesNote({ kind: "lib", id }, "modes.mouse-tracking", "supported")).toBeUndefined()
   })
@@ -86,9 +87,18 @@ describe("what a library leaves to its app, in the words of its cards (page revi
 
   it("says what libvterm does do with margins, on its red row only", () => {
     const libvterm = { kind: "lib", id: "libvterm" }
-    expect(libraryDoesPart(libvterm, "modes.left-right-margin", "unsupported")).toMatch(/scrolls inside them/)
-    expect(libraryDoesPart(libvterm, "modes.left-right-margin", "supported")).toBeUndefined()
-    expect(libraryDoesPart({ kind: "lib", id: "kitty" }, "modes.left-right-margin", "unsupported")).toBeUndefined()
+    expect(noteFromSource(libvterm, "modes.left-right-margin", "unsupported")).toMatch(/scrolls inside them/)
+    expect(noteFromSource(libvterm, "modes.left-right-margin", "supported")).toBeUndefined()
+    expect(noteFromSource({ kind: "lib", id: "kitty" }, "modes.left-right-margin", "unsupported")).toBeUndefined()
+  })
+
+  it("says what tmux needs besides its settings, and never names the terminal around it (#37631)", () => {
+    const tmux = { kind: "mux", id: "tmux" }
+    expect(noteFromSource(tmux, "input.csi-u", "unsupported")).toContain("ESC [ >4;2m")
+    const underline = noteFromSource(tmux, "sgr.underline-color-reset", "unsupported")
+    expect(underline).toContain("“ol”")
+    expect(underline).not.toMatch(/kitty/i)
+    expect(noteFromSource({ kind: "term", id: "tmux" }, "input.csi-u", "unsupported")).toBeUndefined()
   })
 
   // libvterm 0.3.3's stored record of Dec 27, run e73e2b413686.
@@ -114,7 +124,9 @@ describe("what a library leaves to its app, in the words of its cards (page revi
         },
         handsUnhandledToApp: handsOn,
       }).received?.words
-    expect(card(true)).toBe("The library doesn’t handle OSC 8 itself; it hands it to the app")
+    expect(card(true)).toBe(
+      "The library doesn’t know OSC 8. It passes unknown commands on, so an app can handle it itself",
+    )
     expect(card(false)).toBe("The library doesn’t handle OSC 8")
   })
 })

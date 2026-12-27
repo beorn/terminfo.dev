@@ -306,6 +306,10 @@ function loadBackendMeta(): Record<string, BackendMeta> {
   if (meta.xtermjs?.caveat === "Headless mode doesn't expose cursor visibility or underline variants") {
     delete meta.xtermjs.caveat
   }
+  // The vt100 crate 0.18.1 has set_scrollback and scrollback_len (src/screen.rs:154-178), and its history rows pass.
+  if (meta["vt100-rust"]?.caveat === "Doesn't expose scrollback beyond screen height") {
+    delete meta["vt100-rust"].caveat
+  }
   return meta
 }
 

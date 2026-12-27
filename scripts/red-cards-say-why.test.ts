@@ -165,6 +165,11 @@ describe("a row says under which condition it was measured", () => {
     expect(outerDependentNote("mux", "extensions.sixel", "supported")).toBe(
       "only in a terminal that shows Sixel images itself",
     )
+    // tmux lists Sixel in its ID in every terminal, so that row can't promise pictures.
+    expect(outerDependentNote("mux", "extensions.sixel-da1", "supported", "tmux")).toBe(
+      "also in a terminal without Sixel",
+    )
+    expect(outerDependentNote("mux", "extensions.sixel-da1", "supported", "zellij")).toContain("only in a terminal")
     expect(outerDependentNote("term", "extensions.sixel", "supported")).toBeUndefined()
     expect(outerDependentNote("mux", "extensions.sixel", "unsupported")).toBeUndefined()
     expect(outerDependentNote("mux", "sgr.bold", "supported")).toBeUndefined()

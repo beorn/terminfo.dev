@@ -200,8 +200,9 @@ library path records [`NO_SAME_PATH_CONTROL`](src/helpers.ts). A probe leaves th
 feature's implementation to the subject.
 
 A declared Untestable result uses [`declaredUntestableResult`](src/helpers.ts) and retains
-the callback's required evidence. The reason names the cause using **passed to the app**,
-**no way**, **no setup** or **no observer**. A step blocked by an Unsupported prerequisite in
+the callback's required evidence. The reason names the cause using **no way**, **no way to
+tell**, **app**, **no setup** or **no observer**. A library that reports a command as unknown,
+as it does the made-up one in the same run, is Unsupported, not Untestable. A step blocked by an Unsupported prerequisite in
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
 
