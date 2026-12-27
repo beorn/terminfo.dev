@@ -353,31 +353,44 @@ export async function readThroughSentinel<T>(input: {
   ) =>
     one.x < two.x + two.width && two.x < one.x + one.width && one.y < two.y + two.height && two.y < one.y + one.height
   /**
-   * Whether the cell left or right of a painted one changed since `before` (45872). `choose` takes a cell only
+   * Refuses when the cell left or right of a painted one changed since `before` (45872). `choose` takes a cell only
    * when both are empty, so a change there is text `before` did not show yet, and the paint may lie on more of it.
-   * The clearing blank then wipes that text for good, so the read refuses. A change inside the compared cells is the
-   * text this read waits for (often one counter digit) and says nothing about the painted cell outside them. A lone
-   * character with nothing beside it stays unseen. The sentinel's own blended edge reaches CELL_EDGE_TOLERANCE_PX into the neighbour.
+   * The clearing blank then wipes that text for good, so no retry can repair the read.
+   *
+   * A change inside the compared cells is the text this read waits for (often one counter digit) and does not count.
+   * Unseen are a lone character with nothing beside it, and a wiped character whose only neighbour is compared: this
+   * read is right then, a later one that compares the wiped cell may not be. The sentinel's own blended edge reaches
+   * CELL_EDGE_TOLERANCE_PX into the neighbour.
    */
-  const besideChanged = (frame: CapturedFrame, cell: { row: number; col: number }): boolean => {
-    const { x, y, width, height } = cellRect(cell)
-    const outside = (col: number) =>
-      col >= 1 &&
-      col <= grid.cols &&
-      !input.regions.some((r) => cell.row >= r.top && cell.row <= r.bottom && col >= r.left && col <= r.right)
-    const sides = [
-      ...(outside(cell.col - 1) ? [{ from: x - width, to: x - CELL_EDGE_TOLERANCE_PX }] : []),
-      ...(outside(cell.col + 1) ? [{ from: x + width + CELL_EDGE_TOLERANCE_PX, to: x + 2 * width }] : []),
-    ]
-    for (const { from, to } of sides) {
-      for (let py = Math.round(y); py < Math.min(frame.height, Math.round(y + height)); py++) {
-        for (let px = Math.round(from); px < Math.min(frame.width, Math.round(to)); px++) {
-          const at = (py * frame.width + px) * 4
-          if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) return true
+  const refuseIfTextWasCovered = (frame: CapturedFrame) => {
+    const { a, b } = pair()
+    const covered = [a, b].filter((cell) => {
+      const { x, y, width, height } = cellRect(cell)
+      const outside = (col: number) =>
+        col >= 1 &&
+        col <= grid.cols &&
+        !input.regions.some((r) => cell.row >= r.top && cell.row <= r.bottom && col >= r.left && col <= r.right)
+      const sides = [
+        ...(outside(cell.col - 1) ? [{ from: x - width, to: x - CELL_EDGE_TOLERANCE_PX }] : []),
+        ...(outside(cell.col + 1) ? [{ from: x + width + CELL_EDGE_TOLERANCE_PX, to: x + 2 * width }] : []),
+      ]
+      for (const { from, to } of sides) {
+        for (let py = Math.round(y); py < Math.min(frame.height, Math.round(y + height)); py++) {
+          for (let px = Math.round(from); px < Math.min(frame.width, Math.round(to)); px++) {
+            const at = (py * frame.width + px) * 4
+            if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) return true
+          }
         }
       }
-    }
-    return false
+      return false
+    })
+    if (covered.length === 0) return
+    const { rgb } = input.sentinel
+    const changedOutside = locateChangedColour(before, frame, rgb, paintClasses?.sentinel.members).ignoredPixels
+    throw new SentinelFrameMoved(
+      `${input.label}: ${covered.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872; ${changedOutside} other changed px)`,
+      { changedOutside },
+    )
   }
   // One projected copy per pre-paint capture, reused by selection (`choose`) and landing-pose (`pairClearBeforePaint`).
   let beforeProjected = paintClasses
@@ -549,13 +562,7 @@ export async function readThroughSentinel<T>(input: {
           noiseBound: input.noiseBound,
         })
       }
-      const coveredText = [a, b].filter((cell) => besideChanged(frame, cell))
-      if (coveredText.length > 0) {
-        throw new SentinelFrameMoved(
-          `${input.label}: ${coveredText.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872)${noise}`,
-          { changedOutside: ignoredPixels },
-        )
-      }
+      refuseIfTextWasCovered(frame)
       if (input.settled !== undefined) {
         return onSettledOrigin({
           label: input.label,
@@ -615,7 +622,10 @@ export async function readThroughSentinel<T>(input: {
         // Restart the read (33981, @dev/10): clear this read's paint, so the fresh frame below is
         // truly a frame BEFORE the paint, then repaint and capture again.
         clearCells()
-        before = await input.prePaint()
+        const cleared = await input.prePaint()
+        // The first paint may have wiped text although no picture showed that paint (45872).
+        refuseIfTextWasCovered(cleared)
+        before = cleared
         beforeProjected = paintClasses
           ? projectCalibratedBackground(before, paintClasses.background, input.label)
           : before

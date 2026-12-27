@@ -12,13 +12,23 @@ const TOO_EARLY = picture("before-too-early")
 const TEXT_ROW: CaptureCells = { top: 1, left: 1, bottom: 1, right: 5 }
 const WITNESS_CELL: CaptureCells = { top: 3, left: 1, bottom: 3, right: 1 }
 
-function read(frame: typeof TOO_EARLY, regions: CaptureCells[]) {
+/** `before` and `after` are the pictures before and after each paint, in order; the last of each repeats. */
+function read(
+  after: typeof TOO_EARLY | (typeof TOO_EARLY)[],
+  regions: CaptureCells[],
+  before: (typeof TOO_EARLY)[] = [TOO_EARLY],
+) {
   const writes: string[] = []
+  const afters = [after].flat()
+  const next = (pictures: (typeof TOO_EARLY)[]) => (pictures.length > 1 ? pictures.shift()! : pictures[0]!)
   const result = readThroughSentinel({
     source: { rows: 30, cols: 120, write: (text: string) => void writes.push(text) },
-    prePaint: async () => TOO_EARLY,
+    prePaint: async () => next(before),
     capture: async (resolve) =>
-      resolve({ frame, pixelGeometry: { cellWidth: 8, cellHeight: 16, textWidth: 960, textHeight: 480 } }),
+      resolve({
+        frame: next(afters),
+        pixelGeometry: { cellWidth: 8, cellHeight: 16, textWidth: 960, textHeight: 480 },
+      }),
     label: "charsets.utf8",
     sentinel: { form: "basic", rgb: [136, 23, 152] },
     regions,
@@ -39,6 +49,18 @@ test("refuses the read whose sentinel lies on text the earlier picture did not s
   // Painted and cleared once: a second try would only measure the screen the first one damaged.
   expect(writes).toHaveLength(2)
   expect(writes[0]).toContain("\x1b[1;2H")
+})
+
+const TEXT_WITHOUT_E = picture("text-wiped")
+test.each([
+  { name: "the next picture shows the text", before: [TOO_EARLY, TEXT_WITHOUT_E], then: "sentinel-on-empty" },
+  { name: "the next picture is late as well", before: [TOO_EARLY, TOO_EARLY], then: "sentinel-on-text" },
+])("refuses after a first try whose paint no picture showed: $name (#45872)", async ({ before, then }) => {
+  const { result } = read([TOO_EARLY, picture(then)], [WITNESS_CELL], before)
+  await expect(result).rejects.toMatchObject({
+    name: "SentinelFrameMoved",
+    message: expect.stringContaining("cell 1,2 looked empty, but text appeared beside it"),
+  })
 })
 
 /** The same picture with the cells of one row, from `left` to `right`, emptied. */
