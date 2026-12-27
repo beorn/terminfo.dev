@@ -1288,6 +1288,16 @@ export function explainSentCommand(
       otherKeys[1] === "0" ? "Turn off modified key reports" : `Turn on modified key reports (level ${otherKeys[1]})`
     return { words, fallback: false }
   }
+  const keyFormat = /^\x1b\[>4;(\d+)f$/.exec(raw)
+  if (keyFormat) {
+    const words =
+      keyFormat[1] === "0"
+        ? "Turn off the CSI u key format"
+        : keyFormat[1] === "1"
+          ? "Turn on the CSI u key format"
+          : `Set the key format option ${keyFormat[1]}`
+    return { words, fallback: false }
+  }
   if (raw === "\x1b#8") return { words: "Fill the screen with E", fallback: false }
   if (raw === "\r\n") return { words: "Start a new line", fallback: false }
   if (/^\x1bP[\d;]*q/.test(raw)) return { words: "Draw a Sixel image", fallback: false }
@@ -6905,6 +6915,45 @@ export function modifyOtherKeysNamesItsPlainKey(
 }
 
 /**
+ * #45888 (@cto 48e073eb, @dev/4 e01e5e8e, ebfecb0d): the CSI u result stores which command brought the answer — Kitty’s
+ * `CSI > 1 u`, or xterm’s `CSI > 4 ; 1 f` and `CSI > 4 ; 2 m` — and "Supported" alone leaves a reader unable to tell
+ * which to send. The sentence beside the answer names whose command it was; a run without a stored command keeps its
+ * own words. A red card whose answer is xterm’s older `CSI 27 ; 5 ; 105 ~` form says so, not that it is Tab.
+ */
+export function csiUNamesItsCommand(
+  model: CardModel,
+  featureId: string | undefined,
+  observed: string | undefined,
+): CardModel {
+  if (featureId !== "input.csi-u" || typeof observed !== "string") return model
+  let seen: { command?: unknown; report?: unknown }
+  try {
+    seen = JSON.parse(observed) as typeof seen
+  } catch {
+    return model
+  }
+  if (model.verdict?.tone === "no" && seen.report === "\x1b[27;5;105~") {
+    const said = "Ctrl+I arrives in xterm’s older form, not as CSI u"
+    return {
+      ...model,
+      ...(model.received === undefined ? {} : { received: { ...model.received, words: said } }),
+      verdict: { ...model.verdict, text: `${said}.` },
+      closing: `${said}.`,
+    }
+  }
+  if (model.verdict?.tone !== "ok") return model
+  const by =
+    seen.command === "Kitty's" ? "Kitty’s command" : seen.command === "xterm's" ? "xterm’s commands" : undefined
+  if (by === undefined) return model
+  const words = `Ctrl+I sends its own code after ${by}`
+  return {
+    ...model,
+    ...(model.expected === undefined ? {} : { expected: { ...model.expected, words } }),
+    ...(model.received === undefined ? {} : { received: { ...model.received, words } }),
+  }
+}
+
+/**
  * F15 (@cpo/term, repairs-1225-3): vt100-rust `91fb28f6` answered text.tab with one cell read and no landing column,
  * and the card printed that cell's style ("Cell “” has plain style") as the Actual. The run shows the tab never
  * reached the stop the test set, and the sentence says that. A stored landing column keeps the card's own words.
@@ -9117,6 +9166,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => graphicsRefusalIsQuoted(m, input.featureId, input.traceEvidence, input.subjectKind),
     (m) => decorateStrips(m, input.featureId),
     (m) => showRealReply(m, input),
+    (m) => csiUNamesItsCommand(m, input.featureId, pick('"command"')),
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
     (m) => saidOsc99OtherForm(m, input),
     (m) => marginPrintCarriesTheMark(m, input.featureId),
