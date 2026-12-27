@@ -2560,9 +2560,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     [
       "extensions.osc7501-silent",
       "lib",
-      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
-      '{"label":"working report (ST)","shown":"text \\"7501;X\\", cursor row 0 col 6"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"}',
-      "Long reports appear on the screen, short ones don’t",
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"largest-legal report (~3300 bytes, ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"over-cap report","shown":"text \\"Hh4e\\", cursor row 0 col 68"}',
+      '{"label":"working report (ST)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"blocked report (BEL)","shown":"text \\"X\\", cursor row 0 col 1"},{"label":"largest-legal report (~3300 bytes, ST)","shown":"text \\"bW1t\\", cursor row 0 col 40"}',
+      "Only the longest report appears on the screen",
       2,
     ],
   ] as const)("%s (%s) says what that run saw on the screen", (test, kind, own, other, said, step) => {
