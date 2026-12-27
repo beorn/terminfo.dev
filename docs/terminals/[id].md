@@ -18,7 +18,8 @@ import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
-import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
+import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
+import { outerDependentNote } from '../data/mux-outer-demotion.ts'
 import { OFF_BY_DEFAULT_NOTE, offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
@@ -107,11 +108,13 @@ function smallTypeUnder(featureId, subject) {
   const result = publicResultFor(subject, featureId)
   if (!result) return undefined
   const origin = result.origin
-  const setting = origin
-    ? nonDefaultSettingQualifier(subject?.sources?.[origin.runId]?.nonDefaultSetting, origin.resultId ?? featureId)
-    : undefined
-  // Red with the setting on is plainly Unsupported: the setting's name there would sound as if it helped (@cto, #45888).
-  const own = statusOfResult(result) === 'unsupported' ? undefined : setting ?? rowSettingQualifier(result)
+  const status = statusOfResult(result)
+  const run = origin ? subject?.sources?.[origin.runId] : undefined
+  const setting = origin ? nonDefaultSettingQualifier(run?.nonDefaultSetting, origin.resultId ?? featureId) : undefined
+  // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
+  const own = status === 'unsupported'
+    ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
+    : setting ?? rowSettingQualifier(result) ?? outerDependentNote(run?.subject?.kind, featureId, status)
   return own ?? filledSupportNote(result.status, result.supplement)
     ?? profileNoteOf(featureId, result.status, result, subject)
     ?? (offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
@@ -224,6 +227,12 @@ function clipboardWords(subject) {
   const read = statusOfResult(publicResultFor(subject, 'extensions.osc52-read'))
   return write === 'supported' && read === 'unsupported' ? 'Write works, read doesn’t' : undefined
 }
+// #45888: OSC 0 names two things. A terminal that sets the title and not the icon name says so on the line, as the
+// clipboard does; a plain "Unsupported" read as "OSC 0 can't set the title".
+function titleWords(subject) {
+  const [both, title] = ['extensions.osc0-icon-title', 'extensions.osc2-title'].map(id => statusOfResult(publicResultFor(subject, id)))
+  return both === 'unsupported' && title === 'supported' ? 'Title works, icon name doesn’t' : undefined
+}
 // The marks a category folds into its lines, read through the page's first system: one decision for the whole list, so
 // a mark is drawn once — inside its line or on a line of its own, never both.
 function foldedMarks(features) {
@@ -268,7 +277,8 @@ function featureRows(features) {
       testsInLine: !split && folding.inside.has(f.id)
         ? 1 + (folding.inside.get(f.id) ?? []).filter(one => one.status === (category.id === 'unsupported' ? 'unsupported' : 'supported')).length
         : undefined,
-      comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject) : undefined,
+      comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject)
+        : f.id === 'extensions.osc0-icon-title' ? titleWords(subject) : undefined,
     }
   })
 }

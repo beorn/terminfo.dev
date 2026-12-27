@@ -48,13 +48,13 @@ export type ScreenDetail =
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
   | { kind: "ligatures" }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
-  | { kind: "animation"; elapsedMs: number; refused: boolean; samplesEqual: boolean }
+  | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
   | { kind: "viewport-hold" }
   | { kind: "pointer"; unchanged: boolean }
   /** How long after the command the first picture was taken: a flash is over in about 100 ms. */
   | { kind: "flash"; firstSampleMs: number }
-  | { kind: "placeholder"; stayedBlank: boolean; refused: boolean }
+  | { kind: "placeholder"; stayedBlank: boolean; refused: string | false }
   | {
       kind: "bold-colour"
       /** What the bold sample showed after the set, beside plain text and a made-up command. */
@@ -162,6 +162,13 @@ export interface StoredEvidence {
 
 function fail(stored: Pick<StoredEvidence, "featureId" | "runId">, kind: string, what: string): never {
   throw new Error(`evidence for ${stored.featureId} (kind ${kind}) in run ${stored.runId}: ${what}`)
+}
+
+/** The words a terminal refused a Kitty graphics command with: "ENOTSUPPORTED:animation is not supported". */
+function refusalWords(match: unknown): string | false {
+  const parts = Array.isArray(match) ? match.filter((part): part is string => typeof part === "string") : []
+  const words = parts.map((part) => /ENOTSUPPORTED(?::([^\x1b]+))?/.exec(part)).find(Boolean)
+  return words ? words[1]?.trim() || "ENOTSUPPORTED" : false
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1153,9 +1160,7 @@ function screenSpecializedDetail(
     if (withImage.length > 0 && withoutImage && blank) {
       const stayedBlank = withImage.every((digest) => digest === blank) && withoutImage === blank
       const placement = isRecord(parsed) && isRecord(parsed.virtualPlacement) ? parsed.virtualPlacement : undefined
-      const refused =
-        Array.isArray(placement?.match) &&
-        placement.match.some((part) => typeof part === "string" && part.includes("ENOTSUPPORTED"))
+      const refused = refusalWords(placement?.match)
       return {
         region: isRecord(parsed)
           ? (readRegion((parsed as { region?: unknown }).region) ?? regionOf(stored))
@@ -1201,13 +1206,12 @@ function screenSpecializedDetail(
           })
         : []
       // Each command the probe sent for the animation left a readback; a refusal there is the read the verdict
-      // rests on, and the bytes are never shown on a kitty-graphics card, so the card says it in words.
+      // rests on, and the bytes are never shown on a kitty-graphics card, so the card quotes its words.
       const readbacks = Array.isArray(cb.replies) ? cb.replies : []
-      const refused = readbacks.some((reply) => {
-        const readback = isRecord(reply) ? reply.readback : undefined
-        const match = isRecord(readback) ? readback.match : undefined
-        return Array.isArray(match) && match.some((part) => typeof part === "string" && part.includes("ENOTSUPPORTED"))
-      })
+      const refused =
+        readbacks
+          .map((reply) => (isRecord(reply) && isRecord(reply.readback) ? refusalWords(reply.readback.match) : false))
+          .find(Boolean) || false
       return {
         region: readRegion(cb.region) ?? regionOf(stored),
         outcome: samples.length > 1 && samples.every((digest) => digest === samples[0]) ? "unchanged" : "changed",
@@ -1784,7 +1788,7 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
     case "animation":
       return [
         detail.refused
-          ? "The terminal refused the animation command, and the frames look the same throughout playback."
+          ? `The terminal answered “${detail.refused}”, and the frames look the same throughout playback.`
           : detail.samplesEqual
             ? "The frames look the same throughout playback, and neither timed playback nor frame selection changed them."
             : "The second frame appeared, but neither timed playback nor frame selection restored the first frame.",
@@ -1806,7 +1810,7 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         detail.stayedBlank
           ? detail.refused
-            ? "The terminal refused the placeholder image, and the cells look the same with and without it."
+            ? `The terminal answered “${detail.refused}”, and the cells look the same with and without it.`
             : "The placeholder cells look the same with the image in place and without it."
           : "The placeholder cells changed when the image was placed.",
         "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",

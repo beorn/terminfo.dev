@@ -448,6 +448,7 @@ describe("loadReopenedCells", () => {
       "term/xterm/linux/extensions.osc776-cell-size",
       "mux/zellij/linux/extensions.osc776-cell-size",
       "lib/vt100-rust/linux/extensions.osc5522-clipboard",
+      "term/xterm/linux/input.csi-u",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(7)
@@ -518,6 +519,7 @@ describe("loadReopenedCells", () => {
       "xterm/extensions.osc776-cell-size",
       "zellij/extensions.osc776-cell-size",
       "vt100-rust/extensions.osc5522-clipboard",
+      "xterm/input.csi-u",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

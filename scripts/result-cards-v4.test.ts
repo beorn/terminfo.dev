@@ -3298,7 +3298,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         featureId: "extensions.kitty-graphics.unicode-placeholders",
         subjectKind: "mux",
         received: {
-          words: "The terminal refused the placeholder image, and the cells look the same with and without it",
+          words:
+            "The terminal answered “unicode placeholders are not supported”, and the cells look the same with and without it",
         },
       },
       {
@@ -3321,7 +3322,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         featureId: "extensions.kitty-graphics.animation",
         subjectKind: "mux",
         received: {
-          words: "The terminal refused the animation command, and the frames look the same throughout playback",
+          words: "The terminal answered “animation is not supported”, and the frames look the same throughout playback",
         },
       },
       {

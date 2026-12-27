@@ -13,6 +13,7 @@ import { data } from "../../data/probes.data"
 import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
 import { contextLine } from "./context-label"
 import {
+  evenWithSettingNote,
   filledSupportNote,
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
@@ -244,12 +245,21 @@ const profileNote = computed(() =>
 )
 /** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
 const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
+// #45888: a red result whose run had the setting on says so, or the reader thinks we left it off.
+const settingThatWasOn = computed(() => {
+  const note = evenWithSettingNote(
+    effectiveStatus.value,
+    sourceRun.value?.nonDefaultSetting,
+    sourceFeatureId.value ?? props.featureId,
+  )
+  return note === undefined ? undefined : `Tested ${note.replace("even ", "")}.`
+})
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
   derivedPartsInfo.value && effectiveStatus.value === "supported"
     ? undefined
-    : testedWithSentence(effectiveStatus.value, currentResult.value?.supplement),
+    : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ?? settingThatWasOn.value),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
