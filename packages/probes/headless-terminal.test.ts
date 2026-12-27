@@ -1,7 +1,10 @@
 // @failure A run measures our adapter's additions as the library's, or doesn't say which of the two it measured (#48916).
 // @level l1
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expect, test } from "vitest"
-import { declaredHostInputs, HEADLESS_TERMINAL, startAsShipped } from "./headless-terminal.ts"
+import { declaredHostInputs, HEADLESS_TERMINAL, requireAsShippedOption, startAsShipped } from "./headless-terminal.ts"
 
 function recorder(refusal?: string) {
   const starts: unknown[] = []
@@ -32,4 +35,14 @@ test("any other failure at the start stays a failure", () => {
   const backend = recorder("alacritty native build is missing")
   expect(() => startAsShipped(backend)).toThrow("native build is missing")
   expect(backend.starts).toHaveLength(1)
+})
+
+test("an older Termless, which would ignore the option, is refused before the run", () => {
+  const checkout = mkdtempSync(join(tmpdir(), "termless-options-"))
+  mkdirSync(join(checkout, "src/terminal"), { recursive: true })
+  const types = join(checkout, "src/terminal/types.ts")
+  writeFileSync(types, "export interface TerminalOptions {\n  cols: number\n}\n")
+  expect(() => requireAsShippedOption(checkout)).toThrow("Update vendor/termless")
+  writeFileSync(types, "export interface TerminalOptions {\n  cols: number\n  asShipped?: boolean\n}\n")
+  expect(() => requireAsShippedOption(checkout)).not.toThrow()
 })

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { TerminalBackend, TerminalOptions } from "@termless/core"
 import { HOST_INPUT_NAMES, type HostInputName } from "@terminfo/probe-defs"
 
@@ -24,6 +26,16 @@ export function startAsShipped(backend: Pick<TerminalBackend, "init">): "yes" | 
     if (!(error instanceof Error) || !error.message.includes("asShipped is not supported")) throw error
     backend.init(HEADLESS_TERMINAL)
     return "refused by the adapter"
+  }
+}
+
+/** A Termless from before `asShipped` ignores the option without a word, and the run would claim what it didn't do. */
+export function requireAsShippedOption(checkout: string): void {
+  const file = join(checkout, "src/terminal/types.ts")
+  if (!/\basShipped\?: boolean\b/.test(readFileSync(file, "utf8"))) {
+    throw new Error(
+      `This Termless can't start a library as it ships: ${file} has no asShipped. Update vendor/termless.`,
+    )
   }
 }
 

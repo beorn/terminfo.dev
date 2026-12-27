@@ -281,7 +281,9 @@ export function hasAuditedOscInterfaceAbsence(
           ((identity.loadedBinary.sha256 === "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc" &&
             auditedAdapterSources(identity, "ghosttyNativeVt110")) ||
             // Termless 0.15.1 wires libghostty's unknown-sequence report, which names OSC numbers only.
-            (identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" &&
+            // The rebuild of Termless 0.15.4 (000ac885) frees the text of a read and reads the same text.
+            ((identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" ||
+              identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9") &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
@@ -5245,7 +5247,16 @@ function kittyUnobservableResult(id: string, note: string): ProbeCallbackResult 
   }
 }
 
-const LIBRARY_GRAPHICS_REPLY_PROBES = new Set(["alacritty", "ghostty", "vt100", "vt100-rust", "vt220", "xterm"])
+// WezTerm's library acknowledged both a=t and a=q in the runs with graphics switched on, and ships them off (#48916).
+const LIBRARY_GRAPHICS_REPLY_PROBES = new Set([
+  "alacritty",
+  "ghostty",
+  "vt100",
+  "vt100-rust",
+  "vt220",
+  "wezterm",
+  "xterm",
+])
 
 function quietGraphicsTransfer(
   transfer: TerminalQueryOutcome,
@@ -5291,9 +5302,9 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
                   ? kittyDisplayWithoutTransmit(refusal, imageNumber)
                   : kittyGraphicsRefused(graphics.raw, refusal)
               }
-              if (!display && LIBRARY_GRAPHICS_REPLY_PROBES.has(ctx.backendName)) {
+              if (LIBRARY_GRAPHICS_REPLY_PROBES.has(ctx.backendName)) {
                 const negative = quietGraphicsTransfer(transfer, graphics)
-                if (negative) return negative
+                if (negative) return display ? kittyDisplayWithoutTransmit(null, imageNumber) : negative
               }
             }
             if (uploaded.refusal && display) {

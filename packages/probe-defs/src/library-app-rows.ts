@@ -67,7 +67,14 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
   libvterm: [
     {
       reason: "Untestable: libvterm hands lines that scroll off to the app and keeps no history of its own.",
-      ids: ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"],
+      ids: ["scrollback.accumulate", "scrollback.total-lines", "scrollback.alt-screen", "erase.screen.scrollback"],
+      stands: "yes",
+    },
+    {
+      // modes.alt-screen.enter measures the missing second screen itself, in the same run.
+      reason:
+        "Untestable (no setup): libvterm ships with its alternate screen off, so modes.alt-screen.enter shows no second screen to leave.",
+      ids: ["modes.alt-screen.exit"],
       stands: "yes",
     },
   ],

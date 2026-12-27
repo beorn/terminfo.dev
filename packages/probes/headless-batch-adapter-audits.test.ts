@@ -56,6 +56,16 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
       } as LibProbeSource["runtimeIdentity"]
       expect(unauditedAdapterSourceDiagnostic(name, runtimeIdentity)).toBeUndefined()
       expect(hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity } as LibProbeSource, rule)).toBe(true)
+      if (name === "ghostty-native") {
+        // Termless 0.15.4 (000ac885) frees the text of a read; engine, lock and the text itself are the same.
+        const rebuilt = {
+          ...runtimeIdentity,
+          loadedBinary: { sha256: "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" },
+        } as LibProbeSource["runtimeIdentity"]
+        expect(
+          hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity: rebuilt } as LibProbeSource, rule),
+        ).toBe(true)
+      }
       const otherBinary = { ...runtimeIdentity, loadedBinary: { sha256: "f".repeat(64) } }
       const otherSources = { ...runtimeIdentity, adapterSources: [{ path: "src/backend.ts", blobOid: "0".repeat(40) }] }
       for (const changed of [otherBinary, otherSources] as LibProbeSource["runtimeIdentity"][]) {

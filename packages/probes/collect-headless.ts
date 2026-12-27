@@ -37,7 +37,7 @@ import { saveDaemonProbeRun } from "../terminfo.dev/src/capture-writer.ts"
 import { unauditedAdapterSourceDiagnostic } from "../probe-defs/src/helpers.ts"
 import { loadFeatures } from "../catalog/src/index.ts"
 import { collectBatch, errorMessage, finalizeHeadlessAttempt } from "./headless-batch.ts"
-import { declaredHostInputs, startAsShipped } from "./headless-terminal.ts"
+import { declaredHostInputs, requireAsShippedOption, startAsShipped } from "./headless-terminal.ts"
 import { adapterSource } from "./termless-root.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -207,7 +207,7 @@ async function collectOne(name: string, directory: string): Promise<string> {
     }
     // The loaded adapter must belong to the checkout that tracks it, or be a source-siblings.json sibling whose bytes
     // match its pack; the call refuses otherwise.
-    adapterSource(adapterPath, entry.package)
+    requireAsShippedOption(adapterSource(adapterPath, entry.package).checkout)
     const mod: unknown = await import(pathToFileURL(adapterPath).href)
     if (!record(mod) || typeof mod.resolve !== "function") {
       throw new Error(`${entry.package} does not export resolve()`)
