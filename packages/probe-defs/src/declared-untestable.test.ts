@@ -23,6 +23,7 @@ import {
 } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import { hasAuditedOscInterfaceAbsence, withD2LibraryObservation } from "./extensions.ts"
+import { XTERM_NO_CLIPBOARD } from "./library-app-rows.ts"
 import { libProbeSource, inertLibProbeSource } from "./testing/group-harness.ts"
 import { createSemanticSurface } from "./testing/semantic-surface.ts"
 import type { HeadlessRuntimeIdentity, LibProbeSource, NotTestedCoverageResult, ProbeCallbackResult } from "./types.ts"
@@ -165,10 +166,9 @@ describe("app-job handoffs", () => {
     "extensions.osc777-notify",
     "extensions.osc633-p",
   ] as const
+  // #48916 (@cto 38ce2aac): a hook that receives every command shows no difference between known and unknown ones.
   const tapReason =
-    "Untestable (passed to the app): this command is the app's job, and the library hands it to the app through a hook that receives every OSC command."
-  const reportReason =
-    "Untestable (passed to the app): this command is the app's job. The library reports that it does not handle it and hands its text to the app."
+    "Untestable (no way to tell): the library gives no sign whether it knows this command; its hook receives known and unknown commands alike."
   // NR-H: the existing six-OSC cases do not cover these fourteen xterm.js cells.
   const xtermIds = [
     "editing.decsace",
@@ -186,10 +186,6 @@ describe("app-job handoffs", () => {
     "extensions.osc633-e",
     "extensions.osc-633-vscode",
   ] as const
-  const csiReason =
-    "Untestable: the library hands this command to the app through registerCsiHandler, as it does any CSI it does not handle itself, and does nothing with it."
-  const nrHReason =
-    "Untestable: the library hands this command to the app, as it does any OSC it does not handle itself, and does nothing with it."
   // Engine identities from the 20:34 natural run, also measured directly by CTO at 21:01.
   const subjects = [
     [
@@ -265,7 +261,7 @@ describe("app-job handoffs", () => {
     const result = definition.lib!(source("xterm", identity))
     expect(fold(id, result)).toMatchObject({
       status: "untestable",
-      reason: id === "editing.decsace" ? csiReason : nrHReason,
+      reason: tapReason,
     })
     expect(result.observation).toBeUndefined()
     for (const unknown of [undefined, { ...identity, engineVersion: "unreviewed" }]) {
@@ -281,7 +277,7 @@ describe("app-job handoffs", () => {
     for (const [backend, otherIdentity] of subjects.slice(1)) {
       const other = definition.lib!(source(backend, otherIdentity))
       // Five pre-existing vterm D2 declarations remain; none gains the NR-H pass-through reason.
-      expect(fold(id, other).reason).not.toBe(id === "editing.decsace" ? csiReason : nrHReason)
+      expect(fold(id, other).reason).not.toBe(tapReason)
     }
   })
 
@@ -325,7 +321,10 @@ describe("app-job handoffs", () => {
       for (const id of [...hosts, ...metadata]) {
         const lib = ALL_PROBES.find((probe) => probe.id === id)!.lib!
         const result = lib(reporting(backend))
-        expect(fold(id, result), id).toMatchObject({ status: "untestable", reason: reportReason })
+        expect(result.observation, id).toMatchObject({
+          outcome: "unsupported",
+          note: "library reported this sequence as unhandled",
+        })
         for (const ctx of [
           reporting(backend, false),
           reporting(backend, true, false),
@@ -368,7 +367,7 @@ describe("app-job handoffs", () => {
       const definition = ALL_PROBES.find((probe) => probe.id === id)!
       const identity = subjects[0][1]
       const result = definition.lib!(source("xterm", identity))
-      expect(fold(id, result)).toMatchObject({ status: "untestable", reason: tapReason })
+      expect(fold(id, result)).toMatchObject({ status: "untestable", reason: XTERM_NO_CLIPBOARD })
       expect(result.observation).toBeUndefined()
       for (const unknown of [undefined, { ...identity, engineVersion: "unreviewed" }]) {
         expect(isDeclaredUntestable(definition.lib!(source("xterm", unknown)))).toBe(false)
@@ -932,7 +931,6 @@ describe("WezTerm D2 audited interface absence", () => {
     ["extensions.osc666-termprop", /OSC 666.*no host route/],
     ["extensions.osc710-font-normal", /OSC 710.*no host route/],
     ["editing.decsace", /DECSACE.*no handler.*opt-in log.*off/],
-    ["extensions.osc52-read", /OSC 52.*QuerySelection.*empty.*reply/],
     ["extensions.osc133-d", /OSC 133 D.*empty.*status/],
     ["extensions.semantic-prompts", /OSC 133 D.*complete.*cycle/],
     ["extensions.osc633-a", /OSC 633.*no handler.*opt-in log.*off/],
@@ -986,9 +984,7 @@ describe("WezTerm D2 audited interface absence", () => {
     ]) {
       for (const [id] of targets) {
         const result = ALL_PROBES.find((probe) => probe.id === id)!.lib!(source({ runtimeIdentity }))
-        expect(fold(id, result).status, id).toBe(
-          id === "extensions.osc52-read" && runtimeIdentity === undefined ? "probe-invalid" : "probe-todo",
-        )
+        expect(fold(id, result).status, id).toBe("probe-todo")
       }
     }
   })
@@ -996,7 +992,7 @@ describe("WezTerm D2 audited interface absence", () => {
   // @failure The rebuilt semantic-cell addon loses delivered absences or borrows the old binary's audit.
   // @level l1
   // @consumer Exact native identity qualification before shipping WezTerm D2 declarations.
-  test("the semantic-cell build retains all twenty absences only with its coupled source audit", () => {
+  test("the semantic-cell build retains all nineteen absences only with its coupled source audit", () => {
     const runtimeIdentity = {
       ...identity,
       loadedBinary: {
@@ -1045,13 +1041,23 @@ describe("WezTerm D2 audited interface absence", () => {
     }
   })
 
-  // @failure Replacing an undecided read with a declaration drops its measured host cause and invalidates collection.
+  // @failure Silence alone turns the clipboard read red, or the verdict drops the empty read's measured host cause and
+  //   the collector refuses the run.
   // @level l1
-  // @consumer The declaration callback metadata retained by the headless host-recipe recorder.
-  test("an interface absence retains the measured empty-read host cause", () => {
+  // @consumer #48916 (@cto 38ce2aac): the library's empty handler (terminalstate/performer.rs:788) decides, by name.
+  test("the clipboard read is red by the library's empty handler, and only while the library answers at all", () => {
     const definition = ALL_PROBES.find((probe) => probe.id === "extensions.osc52-read")!
-    const result = definition.lib!(source())
-    expect(isDeclaredUntestable(result)).toBe(true)
+    const answers = (sequence: string) => (sequence === "\x1b[c" ? "\x1b[?65;4;6;18;22;52c" : "")
+    expect(fold("extensions.osc52-read", definition.lib!(source())).status).toBe("probe-todo")
+    expect(
+      fold("extensions.osc52-read", definition.lib!(source({ feedCapture: answers, runtimeIdentity: undefined })))
+        .status,
+    ).not.toBe("unsupported")
+    const result = definition.lib!(source({ feedCapture: answers }))
+    expect(result.observation).toMatchObject({
+      outcome: "unsupported",
+      note: expect.stringContaining("performer.rs:788"),
+    })
     expect(result.hostRecipeCauses).toEqual([
       {
         recipe: "clipboard-load",
@@ -1684,6 +1690,7 @@ describe("audited OSC interface absence", () => {
           if (sequence === "\x1b[?1006h") sgr = true
           if (sequence === "\x1b[?1006l") sgr = false
           if (sequence === `\x1b[?${mode}h`) targetSet = true
+          if (sequence === `\x1b[?${mode}l`) targetSet = false
         },
         feedCapture(sequence) {
           writes.push(sequence)
@@ -1712,10 +1719,13 @@ describe("audited OSC interface absence", () => {
         expect(result.observation?.outcome).not.toBe("unsupported")
         expect(result.notTested).toBeDefined()
       }
-      expect(writes).toContain("\x1b[?1006$p")
-      expect(writes).toContain("\x1b[?9999$p")
-      expect(writes.filter((write) => write === `\x1b[?${mode}$p`)).toHaveLength(2)
-      expect(writes.at(-1)).toBe(`\x1b[?1006;${mode}l`)
+      // An answer that settles nothing by itself (known, but off, on and off can't be read) needs no control.
+      if (target === 0) {
+        expect(writes).toContain("\x1b[?1006$p")
+        expect(writes).toContain("\x1b[?9999$p")
+      }
+      // Off, on and off again: one reading each.
+      expect(writes.filter((write) => write === `\x1b[?${mode}$p`)).toHaveLength(3)
     })
   })
   // The starting-colour exception needs this probe's seed, not only an audited identity.

@@ -971,7 +971,6 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     ) {
       return "lib-no-pixel-renderer"
     }
-    if (r.includes("cell positions only") && featureId.includes("pixel-mouse")) return "lib-mouse-cells-only"
     if (
       r.includes("os-level xtest") ||
       r.includes("os input reaches only an app window") ||
@@ -996,7 +995,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       // library had just sent a click or has a function for keys.
       if (featureId.includes("mouse") || featureId === "input.kitty-click-events") return "lib-no-mouse-encoder"
       if (featureId === "extensions.clipboard-paste") return "lib-no-paste-encoder"
-      if (r.includes("deckpam/deckpnm only in the gui")) return "lib-delegated-to-app"
+      if (r.includes("deckpam/deckpnm only in the gui")) return "lib-empty-keypad"
       if (r.includes("encode_key_for_tty has no") || r.includes("keyencodeoptions")) return "lib-key-encoder-no-mode"
       return "lib-no-key-encoder"
     }
@@ -1007,12 +1006,10 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       }
     }
     if (featureId.includes("osc52") || r.includes("clipboard")) {
-      // Only xterm.js's write and read carry these reasons (probe-defs appJobHandoff, library-app-rows.ts).
-      return r.includes("hook that receives every osc command") || r.includes("@xterm/headless 6.0.0 has no clipboard")
-        ? "lib-no-clipboard-add-on"
-        : "lib-no-clipboard"
+      // Only xterm.js's write and read carry this reason (probe-defs appJobHandoff, library-app-rows.ts).
+      return r.includes("@xterm/headless 6.0.0 has no clipboard") ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
     }
-    if (featureId.includes("notif")) return "lib-no-notifications"
+    if (r.includes("no way to tell")) return "lib-no-sign"
     if (
       r.includes("starting colour") ||
       r.includes("starts unset") ||
@@ -1024,11 +1021,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       return "lib-no-default-color"
     }
     if (r.includes("application viewport") || r.includes("no user viewport")) return "lib-no-viewport"
-    if (
-      r.includes("untestable (passed to the app)") ||
-      r.includes("hands this command to the app") ||
-      (r.includes("hands the ") && r.includes(" to the app"))
-    ) {
+    if (r.includes("hands the ") && r.includes(" to the app")) {
       return "lib-delegated-to-app"
     }
     if (r.includes("ghostty-wasm-api.patch") || r.includes("not supported in wasm context")) {

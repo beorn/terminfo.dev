@@ -44,10 +44,13 @@ export function outerDependentNote(
   kind: string | undefined,
   featureId: string,
   status: string | undefined,
+  id?: string | null,
 ): string | undefined {
-  return kind === "mux" && status === "supported" && OUTER_DEPENDENT_ROWS.has(featureId)
-    ? "only in a terminal that shows Sixel images itself"
-    : undefined
+  if (kind !== "mux" || status !== "supported" || !OUTER_DEPENDENT_ROWS.has(featureId)) return undefined
+  // tmux 3.8a, input.c:1586: built with Sixel, it lists 4 in every terminal, so its ID doesn't promise pictures.
+  return id === "tmux" && featureId === "extensions.sixel-da1"
+    ? "also in a terminal without Sixel"
+    : "only in a terminal that shows Sixel images itself"
 }
 
 /**

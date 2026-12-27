@@ -116,7 +116,7 @@ function smallTypeUnder(featureId, subject) {
   const own = status === 'unsupported'
     ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
     : setting ?? rowSettingQualifier(result) ?? appSuppliesNote(run?.subject, featureId, status)
-      ?? outerDependentNote(run?.subject?.kind, featureId, status)
+      ?? outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id)
   return own ?? filledSupportNote(result.status, result.supplement)
     ?? profileNoteOf(featureId, result.status, result, subject)
     ?? (offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)

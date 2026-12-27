@@ -15,16 +15,11 @@ type AppRows = {
   readonly reason: string
   readonly ids: readonly string[]
   readonly stands: "yes" | "yes or no" | "all but silence" | "neither"
-  /** Where the row is the app's only in one kind of run; a broken test there stays open. */
-  readonly when?: (ctx: LibProbeSource) => boolean
 }
 
-const MOUSE: AppRows = {
-  reason: "Untestable: the library keeps the mouse setting and has no mouse encoder; the app writes the report.",
-  ids: ["input.button-event-mouse", "input.pixel-mouse", "input.urxvt-mouse", "input.x10-mouse"],
-  stands: "yes or no",
-  when: (ctx) => !ctx.capabilities.extensions.has("mouse-encoding"),
-}
+/** Said by the write too (extensions.ts appJobHandoff). */
+export const XTERM_NO_CLIPBOARD =
+  "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app."
 
 export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
   xterm: [
@@ -57,7 +52,7 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
     },
     {
       // Like the write, which the package hands to the app: it has no clipboard to read from (page review of Dec 27).
-      reason: "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
+      reason: XTERM_NO_CLIPBOARD,
       ids: ["extensions.osc52-read"],
       stands: "all but silence",
     },
@@ -77,15 +72,6 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
         "Untestable (app, no reply): libghostty-vt answers this only when the app takes the reports, and our test's doesn't.",
       ids: ["extensions.osc7501-query"],
       stands: "all but silence",
-    },
-  ],
-  vterm: [MOUSE],
-  alacritty: [MOUSE],
-  "vt100-rust": [
-    {
-      reason: MOUSE.reason,
-      ids: ["input.button-event-mouse", "input.x10-mouse", "modes.mouse-sgr", "modes.utf8-mouse-1005"],
-      stands: "neither",
     },
   ],
   libvterm: [
@@ -124,7 +110,7 @@ export function withLibraryAppRows(definition: ProbeDefinition): ProbeDefinition
     lib(ctx: LibProbeSource): ProbeCallbackResult {
       const result = lib(ctx)
       const row = appRow(ctx.backendName, definition.id)
-      if (!row || row.when?.(ctx) === false || (row.stands !== "neither" && result.pass === true)) return result
+      if (!row || (row.stands !== "neither" && result.pass === true)) return result
       if (row.stands === "yes or no" && reportsDecidedOutcome(result)) return result
       if (row.stands === "all but silence" && !isFencedSilence(result.observation)) return result
       const declared = declaredUntestableResult(row.reason, { backend: ctx.backendName, featureId: definition.id })

@@ -111,12 +111,21 @@ test.runIf(OWNED_LAYOUT).each(["healthy", "seed", "reset", "unknown"] as const)(
       runtime,
     )
     expect(batch.results).toHaveLength(ids.length)
+    const unread = ["extensions.osc1-icon", "extensions.osc633-p"]
     for (const result of batch.results) {
       const reset = ids.indexOf(result.featureId) < 3
       expect
         .soft(result.status, JSON.stringify(result))
         .toBe(
-          fault === "healthy" ? (reset ? "supported" : "untestable") : fault === "reset" ? "unsupported" : "probe-todo",
+          fault === "healthy"
+            ? reset
+              ? "supported"
+              : unread.includes(result.featureId)
+                ? "probe-todo"
+                : "untestable"
+            : fault === "reset"
+              ? "unsupported"
+              : "probe-todo",
         )
       if (fault === "healthy" && reset) {
         expect
@@ -126,7 +135,9 @@ test.runIf(OWNED_LAYOUT).each(["healthy", "seed", "reset", "unknown"] as const)(
           controls: expect.arrayContaining([{ write: "\x1b]7110\x07", response: "" }]),
         })
       }
-      if (fault === "healthy" && !reset) {
+      if (fault === "healthy" && unread.includes(result.featureId)) {
+        expect.soft(result.reason).toContain("our adapter doesn't read it yet")
+      } else if (fault === "healthy" && !reset) {
         expect.soft(JSON.stringify(result)).toContain("Alacritty")
         expect.soft(JSON.stringify(result)).toMatch(/no public|no .*flag|no .*label/)
       }
@@ -207,8 +218,8 @@ test.runIf(OWNED_LAYOUT)(
       ["extensions.osc133-p", "supported"],
       ["extensions.semantic-prompts", "supported"],
       ["extensions.osc22-pointer", "supported"],
-      ["extensions.kitty-graphics.display", "untestable"],
-      ["extensions.kitty-graphics.transmit", "untestable"],
+      ["extensions.kitty-graphics.display", "supported"],
+      ["extensions.kitty-graphics.transmit", "supported"],
       ["extensions.osc52-write", "supported"],
       ["extensions.osc52-read", "untestable"],
       ["extensions.osc52-clipboard", "untestable"],
@@ -216,9 +227,9 @@ test.runIf(OWNED_LAYOUT)(
       ["extensions.osc633-b", "unsupported"],
       ["extensions.osc633-c", "unsupported"],
       ["extensions.osc633-d", "unsupported"],
-      ["extensions.osc633-e", "untestable"],
+      ["extensions.osc633-e", "probe-todo"],
       ["extensions.osc633-p", "unsupported"],
-      ["extensions.osc-633-vscode", "untestable"],
+      ["extensions.osc-633-vscode", "unsupported"],
     ] as const
     const backend = createGhosttyNativeBackend()
     const runtimeIdentity = {
@@ -258,14 +269,14 @@ test.runIf(OWNED_LAYOUT)(
     ).toEqual(rows)
     expect(batch.results.filter((row) => row.status === "supported").map((row) => row.assertionType)).toEqual([
       ...Array.from({ length: 7 }, () => "buffer_state"),
-      "query_reply",
+      ...Array.from({ length: 3 }, () => "query_reply"),
     ])
     for (const id of ["extensions.osc52-read", "extensions.osc52-clipboard"]) {
       expect(batch.results.find((row) => row.featureId === id)?.reason).toContain("passed to the app")
     }
     for (const id of ["extensions.kitty-graphics.display", "extensions.kitty-graphics.transmit"]) {
       expect(batch.results.find((row) => row.featureId === id)?.reason).toContain(
-        "Ghostty 1.4.0 libghostty-vt compiles kitty_graphics on",
+        id.endsWith("display") ? "Image placement acknowledged" : "RGB image transmission acknowledged",
       )
     }
   },
@@ -765,12 +776,14 @@ for (const scenario of [
         const slot =
           featureId === "extensions.osc10-fg-color" ? 10 : featureId === "extensions.osc11-bg-color" ? 11 : 12
         const nativeDeclaration = scenario.name === "ghostty-native"
-        const colour = slot === 10 ? "foreground" : slot === 11 ? "background" : "cursor"
+        const colour = slot === 10 ? "foreground" : "background"
         const status = nativeDeclaration ? "untestable" : scenario.name === "alacritty" ? "supported" : "probe-todo"
         const reason = nativeDeclaration
           ? featureId === "extensions.osc0-icon-title"
-            ? "Untestable (no way): the library offers no reading or input our test could use for this feature: Ghostty 1.4.0 updates the window title but ignores icon names and keeps no icon label."
-            : `Untestable (app): the app supplies Ghostty's initial ${colour} colour. This headless library starts without one; a colour set later can be read, but it does not reveal the app's default.`
+            ? "Untestable (no way): libghostty-vt 1.1.0 sends OSC 0 to window-title handling. The bridge exposes the title and has no icon label to read."
+            : slot === 12
+              ? "Untestable (app): the headless libghostty-vt 1.1.0 cursor and fallback foreground start unset. A later configured cursor reply does not reveal the app's default."
+              : `Untestable (app): the headless libghostty-vt 1.1.0 ${colour} starts unset. A later set-and-query succeeds and does not reveal the app's default.`
           : scenario.name === "alacritty"
             ? "buffered effect measured; rendered tearing unmeasured"
             : "Open: asking for the icon name (CSI 20 t, a short window name) got no answer within our wait, and no reply control worked in this test. With these readings, our test cannot tell whether OSC 0 set both names."
@@ -805,10 +818,10 @@ for (const scenario of [
   )
 }
 
-// @failure A non-native engine's ordinary silent queries lose their controlled negatives merely because a native host recipe exists.
+// @failure The headless package's color, size and clipboard questions read as "no", though it hands them to its app (#48916).
 // @level l1
 // @consumer Production collectBatch with the six real xterm.js host-recipe registry rows
-test.runIf(OWNED_LAYOUT)("keeps non-native host-recipe queries on the measured reply path", async () => {
+test.runIf(OWNED_LAYOUT)("xterm.js as shipped leaves its color, size and clipboard questions to the app", async () => {
   const ids = [
     "device.xtwinops-14",
     "extensions.osc10-fg-color",
@@ -850,7 +863,7 @@ test.runIf(OWNED_LAYOUT)("keeps non-native host-recipe queries on the measured r
   expect(batch.results.map(({ featureId, status }) => ({ featureId, status }))).toEqual(
     ids.map((featureId) => ({
       featureId,
-      status: featureId === "extensions.osc104-reset-palette" ? "supported" : "unsupported",
+      status: "untestable",
     })),
   )
   const manifest = {
@@ -895,7 +908,7 @@ test.runIf(OWNED_LAYOUT)("keeps non-native host-recipe queries on the measured r
 // @level l1
 // @consumer Existing device.secondary-da probe through the production headless collector
 test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each([
-  ["healthy", "unsupported"],
+  ["healthy", "untestable"],
   ["missing", "probe-todo"],
   ["wrong-coordinate", "probe-todo"],
   ["disagree", "probe-invalid"],
@@ -965,17 +978,8 @@ test.skipIf(!OWNED_LAYOUT || !isGhosttyNativeAvailable()).each([
   expect(batch.results).toHaveLength(1)
   expect(batch.results[0]).toMatchObject({ featureId: "device.secondary-da", status: expected })
   if (fault === "healthy") {
-    // A no-wait repeat must not describe the configured third-pass window as elapsed evidence.
-    const repeats = JSON.parse(batch.rawReplies["collector.repeatPasses"] ?? "") as {
-      secondAssertions: { observed: string }[]
-      thirdAssertions: { observed: string }[]
-    }
-    expect(repeats.secondAssertions.map((assertion: { observed: string }) => assertion.observed)).toEqual([
-      expect.stringContaining("no grace wait"),
-    ])
-    expect(repeats.thirdAssertions.map((assertion: { observed: string }) => assertion.observed)).toEqual([
-      expect.stringContaining(" ms window"),
-    ])
+    expect(batch.results[0]!.reason).toMatch(/^Untestable \(app, no reply\):/)
+    expect(batch.results[0]!.rawReplyRef).toBe(`collector.repeatResponse.${id}`)
   }
   for (const cleanup of cleanups) expect(cleanup).toHaveBeenCalledTimes(1)
 })
@@ -1331,12 +1335,12 @@ test.each([
   expect(batch.results).toMatchObject([
     {
       featureId: "extensions.reflow",
-      // The combined libvterm artifact enables native main reflow; its retained physical history is a note, not the status.
-      status: name === "libvterm" ? "supported" : "unsupported",
+      // libvterm can rewrap, but ships with it off (#48916).
+      status: "unsupported",
       reason: expect.stringContaining("main-grow"),
       tests: [
-        expect.objectContaining({ id: "main-grow", status: name === "libvterm" ? "supported" : "unsupported" }),
-        expect.objectContaining({ id: "main-shrink", status: name === "libvterm" ? "supported" : "unsupported" }),
+        expect.objectContaining({ id: "main-grow", status: "unsupported" }),
+        expect.objectContaining({ id: "main-shrink", status: "unsupported" }),
       ],
     },
   ])
@@ -1344,22 +1348,18 @@ test.each([
   expect(reflowEvidence(batch)).toMatchObject({
     // #45557 (@cpo/term cf8bec6a): libvterm hands its rows to the host, so the note says so; vt100 declares the same.
     history: "left-to-the-host",
-    phases:
-      name === "libvterm"
-        ? [{ outcome: "reflow" }, { outcome: "reflow" }]
-        : [{ outcome: "preserved-wraps" }, { outcome: "truncated" }],
+    phases: [{ outcome: "preserved-wraps" }, { outcome: "truncated" }],
   })
   expect(
     batch.assertions.filter((assertion) => assertion.expected.startsWith("main-")).map((assertion) => assertion.kind),
-  ).toEqual(name === "libvterm" ? ["positive", "positive"] : ["negative", "negative"])
+  ).toEqual(["negative", "negative"])
   const history = reflowEvidence(batch).historyPhases
   if (name === "libvterm") {
     expect(history).toMatchObject([
-      { outcome: "preserved-wraps", status: "unsupported" },
-      { outcome: "truncated", status: "unsupported" },
+      { outcome: "not-retained", status: "probe-todo" },
+      { outcome: "not-retained", status: "probe-todo" },
     ])
-    expect(mainAndHistoryAssertions(batch)).toHaveLength(4)
-    expect(reflowEvidence(batch).reflowSetting).toEqual({ enabled: true })
+    expect(mainAndHistoryAssertions(batch)).toHaveLength(2)
   } else if ((await producer()).capabilities.hostHistory !== undefined) {
     // vt100.js from 0.17.0 keeps no host history (#34453) and its adapter declares that, so the measured empty
     // history is the engine's own limit and grades unsupported without a buffer assertion (@cto f5c8857d, #41708).
@@ -2416,7 +2416,9 @@ test.runIf(OWNED_LAYOUT)("WezTerm native mouse callbacks decide all seven cells"
     const value = createWeztermBackend({ cols: 80, rows: 24, pixelGeometry: { cellWidth: 10, cellHeight: 20 } })
     try {
       const result = registryDefinitions([id])[0]!.lib!(createLibProbeSource(value, undefined, undefined, undefined))
-      expect(result.observation, id).toMatchObject({ outcome, assertionType: "input_bytes" })
+      // WezTerm answers "unknown mode" for these two and sends no click in their format (#48916).
+      const asked = id === "input.x10-mouse" || id === "input.urxvt-mouse"
+      expect(result.observation, id).toMatchObject({ outcome, assertionType: asked ? "query_reply" : "input_bytes" })
       if (id === "input.pixel-mouse") {
         expect(JSON.parse(result.response!)).toMatchObject({ negativeControl: null, report: "\x1b[<0;41;25M" })
       }
@@ -3350,7 +3352,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
       name !== "xtermjs"
         ? { featureId, status: "unsupported", assertionType: "buffer_state" }
         : featureId === "modes.color-scheme-reporting"
-          ? { featureId, status: "probe-todo", reason: expect.stringContaining("scheme-change report") }
+          ? { featureId, status: "unsupported", reason: expect.stringContaining("calls mode 2031 unknown") }
           : {
               featureId,
               status: "supported",
@@ -3374,7 +3376,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
           id,
         ).toMatchObject(
           id === "modes.color-scheme-reporting"
-            ? []
+            ? [{ assertionType: "query_reply", kind: "negative" }]
             : [{ assertionType: id === "input.pixel-mouse" ? "input_bytes" : "query_reply", kind: "positive" }],
         )
         expect(JSON.parse(batch.rawReplies[id]!), id).toMatchObject(
@@ -3383,7 +3385,7 @@ test("measured mode and mouse criteria survive collection and capture parsing", 
                 report: "\x1b[<0;41;25M",
               }
             : {
-                setReply: (id === "modes.synchronized-output" ? "\x1b[?2026;1$y" : "\x1b[?2031;0$y") + "\x1b[?1;2c",
+                setReply: id === "modes.synchronized-output" ? "\x1b[?2026;1$y\x1b[?1;2c" : "\x1b[?2031;0$y",
               },
         )
       } else if (id === "input.pixel-mouse") {
@@ -3956,18 +3958,17 @@ test("separates mode readback from headless OS-input review without fabricating 
   }
 })
 
-// @failure A library mouse criterion borrows OS-input review instead of observing the real Vterm encoder.
+// @failure A library mouse criterion borrows OS-input review instead of observing the library's own encoder.
 // @level l1
 // @consumer The production library collector and canonical capture parser.
 test.each([
   ["input.pixel-mouse", "\x1b[<0;41;25M"],
   ["input.x10-mouse", "\x1b[M %#"],
-  ["input.urxvt-mouse", "\x1b[32;5;3M"],
   ["input.button-event-mouse", "\x1b[<32;5;3M"],
   ["input.xtest-click", "\x1b[<0;5;3M"],
   ["input.xtest-wheel", "\x1b[<64;5;3M"],
-])("Vterm %s mouse report survives real collector and canonical parser", async (id, report) => {
-  const batch = await collectBatch(async () => createVtermBackend(), "vterm", registryDefinitions([id]))
+])("xterm.js %s mouse report survives real collector and canonical parser", async (id, report) => {
+  const batch = await collectBatch(backend, "xtermjs", registryDefinitions([id]))
   expect(batch.results).toMatchObject([{ featureId: id, status: "supported", assertionType: "input_bytes" }])
   expect((JSON.parse(batch.rawReplies[id]!) as { report: string }).report).toBe(report)
   expect(batch.assertions).toMatchObject([{ featureId: id, kind: "positive", assertionType: "input_bytes" }])
@@ -4185,7 +4186,7 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
     { state: true, error: "broken encoder invariant", expected: "probe-invalid" },
   ]
   for (const { state, error, expected } of cases) {
-    const backend = createVtermBackend()
+    const backend = createXtermBackend()
     const feed = vi.spyOn(backend, "feed")
     vi.spyOn(backend, "getMode").mockReturnValue(state)
     vi.spyOn(backend, "encodeMouse")
@@ -4196,7 +4197,7 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
         if (error) throw new Error(error)
         return null
       })
-    const batch = await collectBatch(async () => backend, "vterm", registryDefinitions([id]))
+    const batch = await collectBatch(async () => backend, "xtermjs", registryDefinitions([id]))
     expect(batch.results).toMatchObject([{ featureId: id, status: expected }])
     if (expected === "unsupported") {
       expect(batch.assertions).toMatchObject([{ featureId: id, kind: "negative", assertionType: "input_bytes" }])
@@ -4204,13 +4205,19 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
     } else expect(batch.assertions).toEqual([])
     if (error) expect(batch.results[0]!.reason).toContain(error)
     const writes = feed.mock.calls.map(([bytes]) => new TextDecoder().decode(bytes))
-    expect(writes.at(-1)).toBe(reset)
+    // An undecided click is followed by the mode question, so the reset is no longer the last write; nothing stays on.
+    expect(writes).toContain(reset)
+    const on = new Set<string>()
+    for (const [, modes, end] of writes.join("").matchAll(/\x1b\[\?([\d;]+)([hl])/g)) {
+      for (const mode of modes!.split(";")) end === "h" ? on.add(mode) : on.delete(mode)
+    }
+    expect([...on]).toEqual([])
     expect(writes).toContain("\x1b[?1000h\x1b[?1016h")
   }
-  const backend = createVtermBackend()
+  const backend = createXtermBackend()
   const feed = vi.spyOn(backend, "feed")
   vi.spyOn(backend, "encodeMouse").mockReturnValue(new TextEncoder().encode("\x1b[<0;41;25M"))
-  const broken = await collectBatch(async () => backend, "vterm", registryDefinitions([id]))
+  const broken = await collectBatch(async () => backend, "xtermjs", registryDefinitions([id]))
   expect(broken.results).toMatchObject([
     { featureId: id, status: "probe-invalid", reason: expect.stringContaining("tracking reset") },
   ])
@@ -4221,13 +4228,13 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
 // @level l1
 // @consumer The production pixel library criterion with explicit cell and pixel coordinates.
 test("pixel library arm never uses a cell-coordinate encoder report to decide a probe result", async () => {
-  const backend = createVtermBackend()
+  const backend = createXtermBackend()
   const encode = vi
     .spyOn(backend, "encodeMouse")
     .mockReturnValueOnce(null)
     .mockReturnValueOnce(null)
     .mockReturnValue(new TextEncoder().encode("\x1b[<0;5;3M"))
-  const batch = await collectBatch(async () => backend, "vterm", registryDefinitions(["input.pixel-mouse"]))
+  const batch = await collectBatch(async () => backend, "xtermjs", registryDefinitions(["input.pixel-mouse"]))
   expect(batch.results).toMatchObject([{ status: "unsupported", assertionType: "input_bytes" }])
   expect(JSON.parse(batch.rawReplies["input.pixel-mouse"]!)).toMatchObject({
     tracking: true,
@@ -4492,9 +4499,9 @@ function registryDefinitions(ids: readonly string[]): ProbeDefinition[] {
 }
 
 // @failure Real CSI warnings never reach registered, canonical collector decisions.
-// @consumer Owned Ghostty web palette-stack, DECSACE and DECSSCLS collector; hosted resolves an older adapter.
+// @consumer Owned Ghostty web palette-stack collector; hosted resolves an older adapter.
 test.runIf(OWNED_LAYOUT)("real Ghostty CSI reports decide exactly the registered cells", async () => {
-  const ids = ["modes.xtpushcolors", "modes.xtpopcolors", "editing.decsace", "modes.decsscls"]
+  const ids = ["modes.xtpushcolors", "modes.xtpopcolors"]
   const measured = await resolveGhosttyWasm()
   measured.init({ cols: 80, rows: 24 })
   const identity = await headlessIdentity.headlessRuntimeIdentity("ghostty", "@termless/ghostty", "wasm")
@@ -4521,12 +4528,10 @@ test.runIf(OWNED_LAYOUT)("real Ghostty CSI reports decide exactly the registered
   for (const [featureId, code] of [
     [ids[0]!, "#P"],
     [ids[1]!, "#Q"],
-    [ids[2]!, "*2x"],
-    [ids[3]!, " p"],
   ] as const) {
     expect(JSON.parse(batch.rawReplies[featureId]!)).toMatchObject({
       unhandled: {
-        control: featureId.startsWith("modes.xt") ? "\x1b[?7l" : "\x1b[0m\x1b[1mC",
+        control: "\x1b[?7l",
         target: { kind: "csi", code },
         added: [{ kind: "csi", code }],
       },
@@ -4585,105 +4590,38 @@ test.each([
   ["libvterm", resolveLibvterm],
   ["vt100", resolveVt100],
   ["vt220", resolveVt220],
-] as const)(
-  "grades measured headless colour readbacks on %s and retains silent queries for review",
-  async (engine, factory) => {
-    const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
-    expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
-    const witnesses =
-      engine === "libvterm" || engine === "vt100" || engine === "vt220"
-        ? COLOR_READBACK_IDS.map((id) => [id, "unsupported", "buffer_state"] as const)
-        : ([
-            ["extensions.osc104-reset-palette", "supported", "query_reply"],
-            ["extensions.osc110-reset-fg", "supported", "query_reply"],
-            ["extensions.osc111-reset-bg", "supported", "query_reply"],
-            ["extensions.osc112-reset-cursor", "supported", "query_reply"],
-            ["extensions.osc30001-color-stack-push", "unsupported", "query_reply"],
-            ["extensions.osc30101-color-stack-pop", "unsupported", "query_reply"],
-          ] as const)
-    expect(batch.observations).toEqual(
-      witnesses.map(([featureId, outcome, assertionType]) =>
-        expect.objectContaining({ featureId, outcome, assertionType }),
-      ),
-    )
-    expect(batch.assertions).toEqual(
-      witnesses.map(([featureId, outcome, assertionType]) =>
-        expect.objectContaining({ featureId, kind: outcome === "supported" ? "positive" : "negative", assertionType }),
-      ),
-    )
-    for (const result of batch.results) {
-      const witness = witnesses.find(([featureId]) => featureId === result.featureId)
-      if (witness) {
-        expect(result.status, result.featureId).toBe(witness[1])
-        expect(result.criterionBranch, result.featureId).toBeUndefined()
-        continue
-      }
-      const noSetup = engine === "xtermjs"
-      expect(result.status, result.featureId).toBe(noSetup ? "untestable" : "probe-todo")
-      expect(result.criterionBranch, result.featureId).toBe(
-        noSetup ? "headless-observable-review" : "color-readback-review",
-      )
-      expect(result.rawReplyRef, result.featureId).toBe(result.featureId)
-      const retained = JSON.parse(batch.rawReplies[result.featureId]!) as { body: string }
-      const raw = (noSetup ? JSON.parse(retained.body) : retained) as {
-        query: string
-        originalRaw?: string
-        initialSentinel?: unknown
-        initialReadback?: unknown
-      }
-      expect(raw.query, result.featureId).toMatch(/^\x1b\]1?\d;/)
-      if (Object.hasOwn(raw, "originalRaw")) expect(raw.originalRaw, result.featureId).toBe("")
-      else {
-        expect(raw.initialSentinel ?? raw.initialReadback, result.featureId).toMatchObject({
-          match: null,
-          reason: "sentinel",
-          raw: expect.stringMatching(/^\x1b\[\?[0-9;]+c$/),
-        })
-      }
-      const noObservableByFeature: Record<string, string> = {
-        "extensions.osc104-reset-palette":
-          "Open: the colour query (OSC 4) did not confirm the colour we set, leaving the reset (OSC 104) with no verified setup",
-        "extensions.osc110-reset-fg":
-          "Open: the colour query (OSC 10) did not confirm the colour we set, leaving the reset (OSC 110) with no verified setup",
-        "extensions.osc111-reset-bg":
-          "Open: the colour query (OSC 11) did not confirm the colour we set, leaving the reset (OSC 111) with no verified setup",
-        "extensions.osc112-reset-cursor":
-          "Open: the colour query (OSC 12) did not confirm the colour we set, leaving the reset (OSC 112) with no verified setup",
-        "extensions.osc113-reset-pointer-fg":
-          "Open: the colour query (OSC 13) got no answer, though the reply control came back. The query is silent and the reset itself stays unseen",
-        "extensions.osc114-reset-pointer-bg":
-          "Open: the colour query (OSC 14) got no answer, though the reply control came back. The query is silent and the reset itself stays unseen",
-        "extensions.osc30001-color-stack-push":
-          "Open: the text-colour query (OSC 10) got no answer, leaving saving and restoring colours unseen",
-        "extensions.osc30101-color-stack-pop":
-          "Open: the text-colour query (OSC 10) got no answer, leaving saving and restoring colours unseen",
-      }
-      expect(batch.notTested, result.featureId).toContainEqual({
-        featureId: result.featureId,
-        reason: "no-semantic-observable",
-        noObservable: noSetup
-          ? expect.stringMatching(/Untestable \(no setup\):/)
-          : noObservableByFeature[result.featureId],
-        rawReplyRef: result.featureId,
-      })
-      expect(result.tests, result.featureId).toContainEqual(
-        expect.objectContaining({
-          id: noSetup ? "declared-untestable" : "review",
-          status: noSetup ? "untestable" : "probe-todo",
-          rawReplyRef: result.featureId,
-        }),
-      )
+] as const)("color readbacks on %s are the library's own no, or stay with its app", async (engine, factory) => {
+  const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
+  expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
+  // Each red one comes from the library's own report; xterm.js decides none.
+  const refused = engine === "xtermjs" ? [] : COLOR_READBACK_IDS
+  expect(batch.observations).toEqual(
+    refused.map((featureId) =>
+      expect.objectContaining({ featureId, outcome: "unsupported", assertionType: "buffer_state" }),
+    ),
+  )
+  expect(batch.assertions).toEqual(
+    refused.map((featureId) => expect.objectContaining({ featureId, kind: "negative", assertionType: "buffer_state" })),
+  )
+  for (const result of batch.results) {
+    if (refused.includes(result.featureId)) {
+      expect(result.status, result.featureId).toBe("unsupported")
+      expect(result.criterionBranch, result.featureId).toBeUndefined()
+      continue
     }
-  },
-)
+    // @xterm/headless raises an event for the four resets; the others have no color to act on (#48916).
+    expect(engine, result.featureId).toBe("xtermjs")
+    expect(result.status, result.featureId).toBe("untestable")
+    expect(result.reason, result.featureId).toMatch(/^Untestable \((?:headless package|no setup)\):/)
+  }
+})
 
 // @failure @cto's DEC Case 2 ruling R3 (09:00) corrected this test's own claim: a fake that records only
 //   OSC says nothing about the SGR ids it lists. A VT100-shaped report - OSC entries for every terminated
 //   OSC, one numeric SGR entry per operand the engine drops, nothing for a colon group - must move exactly
-//   the twelve shell cells, the four named colour resets, OSC 777 notify, OSC 9 progress and four numeric SGR cells (faint 2m, italic
+//   the twelve shell cells, the four named colour resets, OSC 7, OSC 777 notify, OSC 9 progress and four numeric SGR cells (faint 2m, italic
 //   3m, strikethrough 9m, double underline 21m), and nothing else: blink (5) is in the engine's handled
-//   list, the three colon underline forms record nothing, and the two delivery cells are never decided by
-//   the report. @dev/8 Case 2 consumer: 32369.
+//   list, the three colon underline forms record nothing. @dev/8 Case 2 consumer: 32369.
 //   Owned layout only: this boundary needs the linked @termless/vt100 generation. Hosted unit packs
 //   @termless/core from source-siblings.json but takes registry @termless/vt100 0.10.2, whose vt100.js
 //   0.7.0 applies the OSC 2 title, so the Case 2 fallback is unreachable.
@@ -4795,6 +4733,7 @@ test.runIf(OWNED_LAYOUT)("a VT100-shaped report moves the claimed OSC and SGR ce
     "extensions.osc633-d",
     "extensions.osc633-e",
     "extensions.osc633-p",
+    "extensions.osc7-cwd",
     "extensions.osc777-notify",
     "extensions.osc9-progress",
     "extensions.semantic-prompts",
@@ -4808,7 +4747,7 @@ test.runIf(OWNED_LAYOUT)("a VT100-shaped report moves the claimed OSC and SGR ce
     expect(row.status, row.featureId).toBe("unsupported")
     expect(JSON.stringify(row), row.featureId).toContain("library reported this sequence as unhandled")
   }
-  // Blink, the three colon underline forms and the remaining delivery cell keep the baseline result exactly.
+  // Blink and the three colon underline forms keep the baseline result exactly.
   const still = (batch: Awaited<ReturnType<typeof collectBatch>>, keep: (id: string) => boolean) =>
     rows(batch).filter((row) => keep(row.featureId))
   const unchanged = (id: string) => !expectedMoves.includes(id)
@@ -4817,7 +4756,7 @@ test.runIf(OWNED_LAYOUT)("a VT100-shaped report moves the claimed OSC and SGR ce
     still(variant, unchanged)
       .map((row) => row.featureId)
       .sort(),
-  ).toEqual(["extensions.osc7-cwd", "sgr.blink", "sgr.underline.curly", "sgr.underline.dashed", "sgr.underline.dotted"])
+  ).toEqual(["sgr.blink", "sgr.underline.curly", "sgr.underline.dashed", "sgr.underline.dotted"])
   expect(JSON.stringify(still(variant, unchanged))).not.toContain("library reported this sequence as unhandled")
 })
 
@@ -4872,9 +4811,9 @@ function definition(
 
 // AC3: independent feature results cannot depend on a previous probe's state.
 // Existing cases check one callback or trust RIS; libvterm retains reverse-screen state after RIS.
-for (const [name, create, reverseVideoOutcome] of [
-  ["libvterm", resolveLibvterm, "supported"],
-  ["xtermjs", async () => createXtermBackend(), "inconclusive"],
+for (const [name, create, reverseVideoOutcome, reverseVideoNote] of [
+  ["libvterm", resolveLibvterm, "supported", /presentation .* unmeasured; protocol measured/],
+  ["xtermjs", async () => createXtermBackend(), "unsupported", /calls mode 5 unknown, as it does the made-up mode/],
 ] as const) {
   test(`${name} isolates independent mode and SGR probes in either order`, async () => {
     const definitions = ["modes.reverse-video", "sgr.inverse"].map((id) => {
@@ -4891,7 +4830,7 @@ for (const [name, create, reverseVideoOutcome] of [
       expect(batch.observations.find((item) => item.featureId === "modes.reverse-video")).toMatchObject({
         outcome: reverseVideoOutcome,
         assertionType: "query_reply",
-        note: expect.stringMatching(/presentation .* unmeasured; protocol measured/),
+        note: expect.stringMatching(reverseVideoNote),
       })
       expect(batch.notTested.find((item) => item.featureId === "modes.reverse-video")).toBeUndefined()
     }
@@ -6485,11 +6424,11 @@ test.runIf(OWNED_LAYOUT)("real Alacritty reads urxvt mouse Unsupported from its 
   const batch = await collectBatch(async () => createAlacrittyBackend(), "alacritty", registryDefinitions([id]))
   expect(batch.results).toMatchObject([{ featureId: id, status: "unsupported", assertionType: "query_reply" }])
   expect(JSON.parse(batch.rawReplies[id]!)).toEqual({
-    controlReset: "\x1b[?1006;2$y",
-    controlSet: "\x1b[?1006;1$y",
-    unknown: "\x1b[?9999;0$y",
-    targetBefore: "\x1b[?1015;0$y",
-    targetAfter: "\x1b[?1015;0$y",
+    before: "\x1b[?1015;0$y",
+    setReply: "\x1b[?1015;0$y",
+    resetReply: "\x1b[?1015;0$y",
+    control: ["\x1b[?1006;2$y", "\x1b[?1006;1$y", "\x1b[?1006;2$y"],
+    madeUp: Array(3).fill("\x1b[?9999;0$y"),
   })
   expect(batch.assertions).toMatchObject([{ featureId: id, kind: "negative", assertionType: "query_reply" }])
 })
@@ -6629,7 +6568,7 @@ test.each([["libvterm", resolveLibvterm]] as const)(
 // these cells unreadable, rejects buffer_state, or lets an old source-absence
 // cohort shadow the rebuilt adapter's working retained-history reader.
 test.runIf(OWNED_LAYOUT)(
-  "libvterm R1 reports decide six cells while preserving measured retained history",
+  "libvterm R1 reports decide its cells, and its history stays with the app",
   async () => {
     const historyIds = ["erase.screen.scrollback", "scrollback.accumulate", "scrollback.total-lines"]
     const ids = [
@@ -6663,7 +6602,10 @@ test.runIf(OWNED_LAYOUT)(
     expect(batch.results).toHaveLength(ids.length)
     for (const result of batch.results) {
       if (historyIds.includes(result.featureId)) {
-        expect(result.status, result.featureId).toBe("supported")
+        expect(result.status, result.featureId).toBe("untestable")
+        expect(result.reason).toBe(
+          "Untestable: libvterm hands lines that scroll off to the app and keeps no history of its own.",
+        )
         continue
       }
       const noWay = ["modes.xtpushcolors", "modes.xtpopcolors", "editing.decsace"].includes(result.featureId)
@@ -6676,10 +6618,10 @@ test.runIf(OWNED_LAYOUT)(
         expect(result.reason, result.featureId).toBe("library reported this sequence as unhandled")
       }
     }
-    expect(batch.observations).toHaveLength(6)
+    expect(batch.observations).toHaveLength(3)
     for (const observation of batch.observations) {
       expect(observation.assertionType).toBe("buffer_state")
-      expect(observation.outcome).toBe(historyIds.includes(observation.featureId) ? "supported" : "unsupported")
+      expect(observation.outcome).toBe("unsupported")
     }
   },
 )

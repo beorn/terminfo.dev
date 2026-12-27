@@ -26,6 +26,7 @@ import {
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-writer.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
+import { graphemeModeQualifier } from "@terminfo/probe-defs/grapheme-mode-qualifier"
 import { publicResults } from "../docs/data/public-results.ts"
 import { projectResults } from "../docs/data/selected-results.ts"
 import { aggregateCurrentResults, currentCoverageSentence, rollupInputs } from "../docs/data/release-scope.ts"
@@ -95,6 +96,7 @@ function run(name: string, hour: number, rows: Row[], selected?: string[]) {
         assertionType: row.method,
         rawReplyRef: row.id,
         tests: [{ id: "criterion", status: row.status, attempt, assertionRefs: [ref] }],
+        ...(row.reason !== undefined && { reason: row.reason }),
       }
     } else if (row.reason !== undefined) {
       // A probe's own Untestable is the declared-untestable test the probe package emits (declaredUntestableResult);
@@ -263,6 +265,23 @@ describe("publicResults publishes decided results only (Q4)", () => {
     })
     const decided = JSON.stringify(context.featureResults)
     expect(decided).not.toContain(REPLY_FAILURE_REASON)
+  })
+
+  it("publishes the setting a green row needs first, and no other reason of a green row (#45888)", () => {
+    const setting = graphemeModeQualifier.weztermUnicodeVersion
+    const rows = run("setting-run", 7, [
+      { id: "capability.0", status: "supported", method: "query_reply", reason: setting },
+      { id: "capability.1", status: "unsupported", method: "query_reply", reason: setting },
+      { id: "capability.3", status: "supported", method: "query_reply", reason: `${setting}, as the run saw it` },
+    ])
+    const own = projectResults([rows], ids, { currentProbeHash: suite.probeHash }, [])
+    const selected = own.contexts["term:kitty"]!
+    const shown = publicResults(
+      own,
+      new Map([["kitty", { routeKey: "kitty", os: "macos", contextKey: "term:kitty", selected }]]),
+    ).projection.contexts["term:kitty"]!.featureResults
+    expect(shown["capability.0"]).toMatchObject({ reason: setting })
+    expect(JSON.stringify([shown["capability.1"], shown["capability.3"]])).not.toContain("UnicodeVersion")
   })
 
   // GNU Screen's "Sixel support in DA1" said only "the result was unclear", beside the answer it was read from.

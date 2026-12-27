@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest"
 import { fencedSilenceResult, notTestedResult, parserStateResult } from "./helpers.ts"
 import { ALL_PROBES, isDeclaredUntestable } from "./index.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { LIBRARY_APP_ROWS, withLibraryAppRows } from "./library-app-rows.ts"
 import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
 
@@ -36,16 +37,8 @@ describe("rows a library leaves to its app", () => {
     expect(graded("xterm", "extensions.osc11-bg-color", yes)).toBe(yes)
   })
 
-  test("a library without a mouse encoder is Untestable, unless its own mode report says no", () => {
-    expect(isDeclaredUntestable(graded("alacritty", "input.x10-mouse", open))).toBe(true)
-    expect(graded("alacritty", "input.x10-mouse", no)).toBe(no)
-    // With an encoder in the run, an open result means our test failed, and stays open.
-    expect(graded("alacritty", "input.x10-mouse", open, ["mouse-encoding"])).toBe(open)
-  })
-
   test("an adapter that answers in its library's place never decides the row", () => {
     expect(isDeclaredUntestable(graded("kitty", "device.xtwinops-22", yes))).toBe(true)
-    expect(isDeclaredUntestable(graded("vt100-rust", "input.button-event-mouse", yes))).toBe(true)
   })
 
   test("only a question that got no reply at all is the app's; every other result stands", () => {
@@ -67,6 +60,105 @@ describe("rows a library leaves to its app", () => {
     expect(graded("ghostty-native", "extensions.osc5522-clipboard", no)).toBe(no)
     expect(graded("alacritty", "extensions.osc52-read", silent)).toBe(silent)
     expect(graded("wezterm", "device.secondary-da", silent)).toBe(silent)
+  })
+
+  // Answers of the real libraries, asked on Dec 27 (library-rule-1227/modes-try.txt).
+  describe("what a library says about a mode, beside a made-up one (@cto 38ce2aac)", () => {
+    /** `knows`: modes it answers 2, 1, 2 for; every other mode gets 0. `effect`: a readable change on set. */
+    const library = (knows: readonly number[], extra: Partial<LibProbeSource> = {}, effect?: string) => {
+      const on = new Set<number>()
+      return {
+        ...inertLibProbeSource(),
+        capabilities: { extensions: new Set<string>() },
+        backendName: "alacritty",
+        feed: (text: string) => {
+          for (const [, mode, set] of text.matchAll(/\x1b\[\?(\d+)([hl])/g))
+            if (set === "h") on.add(Number(mode))
+            else on.delete(Number(mode))
+        },
+        feedCapture: (text: string) => {
+          const mode = Number(/^\x1b\[\?(\d+)\$p$/.exec(text)?.[1])
+          return mode ? `\x1b[?${mode};${knows.includes(mode) ? (on.has(mode) ? 1 : 2) : 0}$y` : ""
+        },
+        getMode: (name: string) => (name === effect ? on.has(5) : null),
+        ...extra,
+      } as unknown as LibProbeSource
+    }
+    const run = (id: string, ctx: LibProbeSource) => ALL_PROBES.find((probe) => probe.id === id)!.lib!(ctx).observation
+
+    test("a mouse mode the library keeps is its own yes; one it calls unknown is a no", () => {
+      const ctx = () => library([1000, 1002, 1006])
+      expect(run("input.button-event-mouse", ctx())?.outcome).toBe("supported")
+      expect(run("input.x10-mouse", ctx())?.outcome).toBe("unsupported")
+    })
+
+    test("an unknown mode whose click still comes out right stays a yes (Kitty's mode 1015)", () => {
+      const kitty = (writes: boolean) => {
+        const plain = library([1000, 1006])
+        const on = new Set<string>()
+        return {
+          ...plain,
+          capabilities: { extensions: new Set(["mouse-encoding"]) },
+          backendName: "kitty",
+          feed: (text: string) => {
+            plain.feed(text)
+            for (const [, modes, set] of text.matchAll(/\x1b\[\?([\d;]+)([hl])/g))
+              for (const mode of modes!.split(";")) set === "h" ? on.add(mode) : on.delete(mode)
+          },
+          getMode: (name: string) => (name === "mouseTracking" ? on.has("1000") : null),
+          encodeMouse: ({ action }: { action: string }) => {
+            const report = on.has("1006") ? "\x1b[<0;5;3M" : on.has("1015") && writes ? "\x1b[32;5;3M" : null
+            return on.has("1000") && action === "press" && report ? new TextEncoder().encode(report) : null
+          },
+        } as unknown as LibProbeSource
+      }
+      expect(run("input.urxvt-mouse", kitty(true))?.outcome).toBe("supported")
+      expect(run("input.urxvt-mouse", kitty(false))).toMatchObject({
+        outcome: "unsupported",
+        note: expect.stringContaining("calls mouse mode 1015 unknown"),
+      })
+    })
+
+    test("without a known mode that works, or with a made-up mode that works, nothing is decided", () => {
+      expect(run("input.x10-mouse", library([]))?.outcome).not.toBe("unsupported")
+      expect(run("input.button-event-mouse", library([1002, 1006, 9999]))?.outcome).not.toBe("supported")
+    })
+
+    test("the vt100 crate answers no question: its mouse mode counts only while its report names the made-up one", () => {
+      const crate = (names: boolean) => {
+        const report: { kind: "csi"; code: string }[] = []
+        let tracking = false
+        return library([], {
+          backendName: "vt100-rust",
+          feedCapture: () => "",
+          getUnhandledSequences: () => [...report],
+          getMode: (name: string) => (name === "mouseTracking" ? tracking : null),
+          feed: (text: string) => {
+            if (text === "\x1b[?1002h") tracking = true
+            else if (text === "\x1b[?1002l") tracking = false
+            else if (names && text === "\x1b[?9999h") report.push({ kind: "csi", code: "?9999h" })
+          },
+        } as Partial<LibProbeSource>)
+      }
+      expect(run("input.button-event-mouse", crate(true))?.outcome).toBe("supported")
+      expect(run("input.button-event-mouse", crate(false))?.outcome).not.toBe("supported")
+    })
+
+    test("a picture mode called unknown is red, unless the screen changed all the same (WezTerm)", () => {
+      for (const id of ["modes.reverse-video", "modes.decsclm", "modes.color-scheme-reporting"])
+        expect(run(id, library([1000, 1006])), id).toMatchObject({
+          outcome: "unsupported",
+          assertionType: "query_reply",
+        })
+      expect(run("modes.reverse-video", library([1000, 1006], {}, "reverseVideo"))?.outcome).not.toBe("unsupported")
+    })
+
+    test("mode 2031 called unknown stays open where the library answers the color question (@cto 301a89be)", () => {
+      const ctx = library([1000, 1006])
+      const plain = ctx.feedCapture.bind(ctx)
+      const answers = { ...ctx, feedCapture: (text: string) => (text === "\x1b[?996n" ? "\x1b[?997;1n" : plain(text)) }
+      expect(run("modes.color-scheme-reporting", answers as LibProbeSource)?.outcome).not.toBe("unsupported")
+    })
   })
 
   test("other libraries and other rows keep their result", () => {

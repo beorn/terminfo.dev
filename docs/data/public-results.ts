@@ -1,6 +1,7 @@
 /** The sole site/API mapping. Presentation decisions are not repository privacy controls. */
 import { createHash } from "node:crypto"
 import { isEnvironmentGroup } from "@terminfo/probe-defs"
+import { graphemeModeQualifier } from "@terminfo/probe-defs/grapheme-mode-qualifier"
 import type {
   ProbeResult,
   FeatureResultStatus,
@@ -582,6 +583,13 @@ export function publicResults(
           // #37341 D5: a derived card cites the parent entry its derivation read, never the child's own undecided one.
           const origin = cell.derived ? derivedOrigin(key, id, cell.derived, context.cells, cell.origin) : cell.origin
           const original = origin === cell.origin ? own : originalRunFor(projection, key, origin.runId)
+          // One of our own fixed texts, never a run's free words (@cto 760e9219): the setting a green row needs first.
+          const qualifier =
+            result.status === "supported"
+              ? graphemeModeQualifier.fromReason(
+                  own.results.find((row) => row.featureId === cell.origin.resultId)?.reason,
+                )
+              : undefined
           const featureResult = isEnvironmentGroup(id)
             ? { status: result.status, strength: null, conflictingProbes: [] }
             : cell.featureResult
@@ -590,6 +598,7 @@ export function publicResults(
             id,
             {
               ...result,
+              ...(qualifier && { reason: qualifier }),
               status: featureResult.status,
               strength: featureResult.strength,
               conflictingProbes: featureResult.conflictingProbes,

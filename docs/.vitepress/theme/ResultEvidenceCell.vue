@@ -23,7 +23,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
-import { appSuppliesNote, handsUnhandledToApp, libraryDoesPart } from "../../data/app-supplies.ts"
+import { appSuppliesNote, handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
 import { OFF_BY_DEFAULT_NOTE, profileNoteOf } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
@@ -748,7 +748,7 @@ const hasDetails = computed(() =>
  * form. It stands under the result word, in the same place as the off-by-default line, and not in Technical details —
  * said once, where a reader sees it without opening anything.
  */
-const libraryPart = computed(() => libraryDoesPart(sourceRun.value?.subject, props.featureId, effectiveStatus.value))
+const sourceNote = computed(() => noteFromSource(sourceRun.value?.subject, props.featureId, effectiveStatus.value))
 const osc99OtherForm = computed(() =>
   props.featureId === "extensions.osc99-kitty-notify" &&
   Boolean(cardModel.value.closing?.includes(OSC99_OTHER_FORM_SENTENCE))
@@ -1174,7 +1174,7 @@ onBeforeUnmount(() => {
     <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
          documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
     <p v-if="osc99OtherForm" class="rc-said">{{ osc99OtherForm }}</p>
-    <p v-if="libraryPart" class="rc-said">{{ libraryPart }}</p>
+    <p v-if="sourceNote" class="rc-said">{{ sourceNote }}</p>
 
     <p v-if="offByDefault" class="rc-off-by-default">
       Off by default. {{ offByDefault.program }}’s {{ offByDefault.where }} names the setting:
