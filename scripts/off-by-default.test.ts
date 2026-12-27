@@ -9,41 +9,16 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { OFF_BY_DEFAULT, offByDefaultFor, offByDefaultOf, profileNoteOf } from "../docs/data/off-by-default.ts"
+import {
+  OFF_BY_DEFAULT,
+  offByDefaultFor,
+  offByDefaultOf,
+  offByDefaultProblems,
+  profileNoteOf,
+} from "../docs/data/off-by-default.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
-const probes = (
-  JSON.parse(read("content/probes.json")) as {
-    data: {
-      features: readonly { id: string }[]
-      backends: readonly { name: string }[]
-      meta: Readonly<Record<string, { label?: string }>>
-      selectedByBackend: Readonly<
-        Record<
-          string,
-          {
-            selected: {
-              sources?: Readonly<
-                Record<
-                  string,
-                  {
-                    nonDefaultSetting?: { features?: readonly string[] }
-                    subject?: { version?: string; os?: string }
-                  }
-                >
-              >
-              featureResults?: Readonly<
-                Record<string, { supplement?: unknown; origin?: { runId: string; resultId?: string } }>
-              >
-            }
-          }
-        >
-      >
-    }
-  }
-).data
-const labels = JSON.parse(read("content/terminals.json")) as Readonly<Record<string, { label?: string }>>
 const platforms = new Set(Object.keys(JSON.parse(read("content/platforms.json")) as Record<string, unknown>))
 
 describe("a red result names the setting its program ships off (#45920 item 5)", () => {
@@ -255,46 +230,42 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     }
   })
 
-  it("names a page, a program and a feature the site still has", () => {
-    const backends = new Set(probes.backends.map((one) => one.name))
-    const features = new Set(probes.features.map((one) => one.id))
-    for (const entry of OFF_BY_DEFAULT) {
-      const siteName = labels[entry.page]?.label ?? probes.meta[entry.page]?.label ?? entry.page
-      expect(backends.has(entry.page), `${entry.page}: the site has no such page`).toBe(true)
-      expect(
-        siteName.startsWith(entry.program) || entry.program.startsWith(siteName),
-        `${entry.page}: the site calls it ${JSON.stringify(siteName)}, the list ${JSON.stringify(entry.program)}`,
-      ).toBe(true)
-      expect(features.has(entry.feature), `${entry.feature}: the site has no such feature`).toBe(true)
-    }
-  })
-
-  it("lists no row whose own result already shows the setting on", () => {
-    for (const entry of OFF_BY_DEFAULT) {
-      for (const [page, backend] of Object.entries(probes.selectedByBackend)) {
-        if (page !== entry.page && !page.startsWith(entry.page + "@")) continue
-        const result = backend.selected.featureResults?.[entry.feature]
-        if (result === undefined) continue
-        const run = result.origin === undefined ? undefined : backend.selected.sources?.[result.origin.runId]
-        // #45920 E10 (@cpo/term, 2026-12-25): the row is weighed against the card it stands on — the same system and
-        // build — not against another system's run. Alacritty's Linux run switched OSC 52 reading on; the Mac card,
-        // whose own run did not, still owes the setting's name.
-        const onThisCard = entry.versions.some(
-          (one) =>
-            one.os !== null &&
-            one.os.toLowerCase() === (run?.subject?.os ?? "").toLowerCase() &&
-            (one.version === run?.subject?.version ||
-              (/(\d{4}-\d{2}-\d{2})/u.exec(one.version)?.[1] ?? "-") ===
-                (/(\d{4}-\d{2}-\d{2})/u.exec(run?.subject?.version ?? "")?.[1] ?? "+")),
-        )
-        if (!onThisCard) continue
-        const named = run?.nonDefaultSetting?.features?.includes(result.origin?.resultId ?? entry.feature) === true
-        expect(
-          Boolean(result.supplement) || named,
-          `${page} ${entry.feature}: this card's own run already shows it with the setting on, so the row belongs out of the list`,
-        ).toBe(false)
+  it("the build stops at a row that doesn't fit the site's data", () => {
+    const entry = OFF_BY_DEFAULT.find((one) => one.page === "alacritty" || one.page === "xterm")!
+    const { version, os } = entry.versions[0]!
+    const site = (change: { page?: string; label?: string; feature?: string; os?: string; named?: boolean } = {}) => {
+      const page = change.page ?? entry.page
+      return {
+        features: [{ id: change.feature ?? entry.feature }],
+        backends: [{ name: page }],
+        meta: { [page]: { label: change.label ?? entry.program } },
+        selectedByBackend: {
+          [page]: {
+            selected: {
+              sources: {
+                run: {
+                  subject: { version, os: change.os ?? os! },
+                  ...(change.named ? { nonDefaultSetting: { features: [entry.feature] } } : {}),
+                },
+              },
+              featureResults: { [entry.feature]: { origin: { runId: "run" } } },
+            },
+          },
+        },
       }
     }
+    expect(offByDefaultProblems(site(), [entry])).toEqual([])
+    expect(offByDefaultProblems(site({ page: "gone" }), [entry])).toEqual([`${entry.page}: the site has no such page`])
+    expect(offByDefaultProblems(site({ label: "Other" }), [entry])[0]).toContain('the site calls it "Other"')
+    expect(offByDefaultProblems(site({ feature: "gone" }), [entry])).toEqual([
+      `${entry.feature}: the site has no such feature`,
+    ])
+    expect(offByDefaultProblems(site({ named: true }), [entry])[0]).toContain("belongs out of the list")
+    // Another system's run with the setting on says nothing about this card (#45920 E10).
+    expect(offByDefaultProblems(site({ named: true, os: "other" }), [entry])).toEqual([])
+    // The build asks it while it holds the site's data, and stops on any answer.
+    const build = read("scripts/generate-analysis.ts")
+    expect(build).toMatch(/offByDefaultProblems\(client\)\s+if \(offByDefault\.length > 0\)\s+throw/u)
   })
 
   it("leaves Screen out until its quote is read on the measured version's own page", () => {
@@ -311,6 +282,8 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(card).toContain("documentation names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
     expect(card).toContain("{{ offByDefault.setting }}")
+    // WezTerm's keyboard rows were tested with their setting on, its window title was not (page review, #45888).
+    expect(card).toContain("We haven’t tested it with that setting.")
   })
 
   it("carries the day the quote was read, on the link that opens it", () => {

@@ -173,7 +173,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     id: "title",
     pattern:
       "icon-name readback|icon-label query|icon label \\(CSI 20 t\\)|title read|title controls|public title carried",
-    text: "We couldn't read the title or the icon name here.",
+    text: "This test couldn't read the title or the icon name back.",
   },
   {
     id: "kept-working",

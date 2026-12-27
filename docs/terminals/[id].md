@@ -60,7 +60,7 @@ const multipleSystems = osColumns.length > 1
 // are. The counts the page used to repeat here stand in each system's own count line, where a small system's count
 // opens the rows it counts. It stands below the box: inside, it headed the macOS counts as well (#45888).
 const resultsOnSystem = osColumns[0]
-  ? `The results below are from ${displayOs(osColumns[0].measured.os)}, unless a row names another system. Open a row to see the others.`
+  ? `The results below are from ${displayOs(osColumns[0].measured.os)}, unless a row names another system. Click a row’s name to see the others.`
   : ''
 // #45920 A4 (@cpo/term 2026-12-25): the count line's "no result yet" bucket is the stopgap, so a page that carries one
 // says the mark there, in the same red the cell wears, and keeps the number. Zero keeps the plain words: a page with
@@ -383,7 +383,7 @@ const breadcrumbParent = (() => {
   <span>{{ pageName }}</span>
 </nav>
 
-# {{ pageName }}
+<h1>{{ pageName }}</h1>
 
 <p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
 

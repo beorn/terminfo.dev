@@ -94,7 +94,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
       "Tested on Dec 23, 2026. We read the window title, but couldn't read the icon name.",
     )
     expect(noResultPlainSentence("No icon-name readback for OSC 1")).toBe(
-      "We couldn't read the title or the icon name here.",
+      "This test couldn't read the title or the icon name back.",
     )
     expect(noResultPlainSentence("the title carried neither OSC 7 path for the folder")).toBe(
       "We looked for the folder in the window title, and it wasn't there.",

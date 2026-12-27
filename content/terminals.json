@@ -49,7 +49,7 @@
     "kind": "term",
     "url": "https://support.apple.com/guide/terminal/welcome/mac",
     "description": "Apple's built-in macOS terminal. Ships with every Mac.",
-    "body": "<p><strong>Terminal.app</strong> is Apple's built-in terminal emulator, shipping with every Mac since <strong>Mac OS X 10.0</strong> (March 2001). Evolved from the NeXTSTEP Terminal application that Steve Jobs brought back to Apple, it has been maintained by Apple's developer tools team for over two decades.</p>\n<p>Terminal.app takes a deliberately <strong>conservative approach</strong> to feature adoption. It has no kitty keyboard protocol, kitty graphics or sixel. It does have UTF-8 support, 256-color mode, mouse tracking, bracketed paste, and deep integration with macOS — Profiles for appearance management, Services menu integration, Touch Bar support, and Secure Keyboard Entry to prevent keystroke logging.</p>\n<p>Apple added <strong>shell integration</strong> (marks and bookmarks) to Terminal.app, allowing users to navigate between command prompts and fold/unfold command output.</p>",
+    "body": "<p><strong>Terminal.app</strong> is Apple's built-in terminal emulator, shipping with every Mac since <strong>Mac OS X 10.0</strong> (March 2001). Evolved from the NeXTSTEP Terminal application that Steve Jobs brought back to Apple, it has been maintained by Apple's developer tools team for over two decades.</p>\n<p>Terminal.app takes a deliberately <strong>conservative approach</strong> to feature adoption. It has no kitty keyboard protocol, kitty graphics or sixel. It does have UTF-8 support, 256 colors, 24-bit color, and deep integration with macOS — Profiles for appearance management, Services menu integration, Touch Bar support, and Secure Keyboard Entry to prevent keystroke logging.</p>\n<p>Apple added <strong>shell integration</strong> (marks and bookmarks) to Terminal.app, allowing users to navigate between command prompts and fold/unfold command output.</p>",
     "headlessBackends": [],
     "platforms": ["macos"]
   },
@@ -91,7 +91,7 @@
     "kind": "term",
     "url": "https://cmux.com/",
     "description": "macOS terminal workspace built on libghostty.",
-    "body": "<p><strong>cmux</strong> is a separate macOS terminal workspace built on <strong>libghostty</strong>, the terminal library from Ghostty.</p>\n<p>Sharing that library does not establish identical app-level behavior. cmux is tracked as its own terminal context when results are available.</p>",
+    "body": "<p><strong>cmux</strong> is a separate macOS terminal workspace built on <strong>libghostty</strong>, the terminal library from Ghostty.</p>\n<p>Sharing that library doesn’t make the two apps behave the same, so cmux is tested separately.</p>",
     "headlessBackends": [],
     "manifestBackend": "ghostty",
     "platforms": ["macos"]

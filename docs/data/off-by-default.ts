@@ -163,3 +163,82 @@ export function offByDefaultOf(
     ),
   })
 }
+
+/** The part of the site's data the list is held against. */
+export interface OffByDefaultSite {
+  readonly features: readonly { readonly id: string }[]
+  readonly backends: readonly { readonly name: string }[]
+  readonly meta: Readonly<Record<string, { readonly label?: string } | undefined>>
+  readonly selectedByBackend: Readonly<
+    Record<
+      string,
+      {
+        readonly selected: {
+          readonly sources?: Readonly<
+            Record<
+              string,
+              {
+                readonly nonDefaultSetting?: { readonly features?: readonly string[] } | null
+                readonly subject?: { readonly version?: string | null; readonly os?: string | null }
+              }
+            >
+          >
+          readonly featureResults?: Readonly<
+            Record<
+              string,
+              {
+                readonly supplement?: unknown
+                readonly origin?: { readonly runId: string; readonly resultId?: string }
+              }
+            >
+          >
+        }
+      }
+    >
+  >
+}
+
+/**
+ * What's wrong with the list, measured against the data the site is built from. The build asks this while it holds that
+ * data (scripts/generate-analysis.ts) and stops on any answer: loading every stored run a second time for it took a test
+ * three minutes.
+ */
+export function offByDefaultProblems(
+  site: OffByDefaultSite,
+  entries: readonly OffByDefaultEntry[] = OFF_BY_DEFAULT,
+): string[] {
+  const problems: string[] = []
+  const pages = new Set(site.backends.map((one) => one.name))
+  const features = new Set(site.features.map((one) => one.id))
+  for (const entry of entries) {
+    const siteName = site.meta[entry.page]?.label ?? entry.page
+    if (!pages.has(entry.page)) problems.push(`${entry.page}: the site has no such page`)
+    else if (!siteName.startsWith(entry.program) && !entry.program.startsWith(siteName))
+      problems.push(
+        `${entry.page}: the site calls it ${JSON.stringify(siteName)}, the list ${JSON.stringify(entry.program)}`,
+      )
+    if (!features.has(entry.feature)) problems.push(`${entry.feature}: the site has no such feature`)
+    for (const [page, { selected }] of Object.entries(site.selectedByBackend)) {
+      if (page !== entry.page && !page.startsWith(entry.page + "@")) continue
+      const result = selected.featureResults?.[entry.feature]
+      if (result === undefined) continue
+      const run = result.origin === undefined ? undefined : selected.sources?.[result.origin.runId]
+      // #45920 E10 (@cpo/term, 2026-12-25): the row is weighed against the card it stands on — the same system and
+      // build — not against another system's run. Alacritty's Linux run switched OSC 52 reading on; the Mac card,
+      // whose own run did not, still owes the setting's name.
+      const measured = run?.subject?.version ?? ""
+      const onThisCard = entry.versions.some(
+        (one) =>
+          one.os !== null &&
+          one.os.toLowerCase() === (run?.subject?.os ?? "").toLowerCase() &&
+          (one.version === measured || (dateOf(one.version) ?? "-") === (dateOf(measured) ?? "+")),
+      )
+      const named = run?.nonDefaultSetting?.features?.includes(result.origin?.resultId ?? entry.feature) === true
+      if (onThisCard && (Boolean(result.supplement) || named))
+        problems.push(
+          `${page} ${entry.feature}: this card's own run already shows it with the setting on, so the row belongs out of the list`,
+        )
+    }
+  }
+  return problems
+}

@@ -137,7 +137,7 @@ function resolveMatrixCell(featureId, backendName) {
   <span>{{ p.categoryName }}</span>
 </nav>
 
-# {{ p.categoryName }}
+<h1>{{ p.categoryName }}</h1>
 
 <div v-if="p.categoryDescription" class="category-desc" v-html="p.categoryDescription"></div>
 
