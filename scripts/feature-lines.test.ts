@@ -58,22 +58,22 @@ describe("the system the opened card puts in front (#45920)", () => {
   const reading = (system: string, status: string | undefined, measuredAt?: string) => ({ system, status, measuredAt })
 
   it("follows the line: a split line's own system leads, not the other one", () => {
-    const rows = [reading("Linux", "unsupported", "2026-12-20T00:00:00Z"), reading("macOS", "supported", "2026-12-23T00:00:00Z")]
+    const rows = [
+      reading("Linux", "unsupported", "2026-12-20T00:00:00Z"),
+      reading("macOS", "supported", "2026-12-23T00:00:00Z"),
+    ]
     expect(leadingSystem(rows, "unsupported")).toBe("Linux")
     expect(leadingSystem(rows, "supported")).toBe("macOS")
   })
 
-  it("where they agree, the one tested last leads", () => {
-    const rows = [reading("Linux", "supported", "2026-12-10T00:00:00Z"), reading("macOS", "supported", "2026-12-20T00:00:00Z")]
-    expect(leadingSystem(rows, "supported")).toBe("macOS")
+  it("where they agree, the page's first system leads, however late another was tested (#45888)", () => {
+    // Ghostty: 212 of 264 cards showed the Mac run of Dec 24 under "Results on Linux".
+    const rows = [
+      reading("Linux", "supported", "2026-12-10T00:00:00Z"),
+      reading("macOS", "supported", "2026-12-20T00:00:00Z"),
+    ]
+    expect(leadingSystem(rows, "supported")).toBe("Linux")
     expect(leadingSystem([...rows].reverse(), "supported")).toBe("macOS")
-  })
-
-  it("never puts a system with no date ahead of one with a date, and falls back to the page's order", () => {
-    expect(leadingSystem([reading("Linux", "supported", "2026-12-10T00:00:00Z"), reading("macOS", "supported")], "supported")).toBe(
-      "Linux",
-    )
-    expect(leadingSystem([reading("Linux", "supported"), reading("macOS", "supported")], "supported")).toBe("Linux")
   })
 
   it("with nothing decided, a yes or no leads over Untestable, which leads over no result", () => {

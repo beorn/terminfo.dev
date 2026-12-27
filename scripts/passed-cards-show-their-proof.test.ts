@@ -369,6 +369,51 @@ describe("a passed card says what its picture can't show", () => {
     expect(steps.filter((step) => step.result).map((step) => step.code)).toEqual(["ESC ]22;pointer BEL"])
   })
 
+  it("marks the real shape on a card judged by its picture, not the made-up one sent first (#45888)", () => {
+    // Ghostty 1.4.0, Linux: the ✓ stood on "terminfo-unknown-shape" beside "The pointer has the chosen shape".
+    const set = (shape: string) => ({ kind: "write", sequence: `\x1b]22;${shape}\x07` })
+    for (const [status, result] of [
+      ["supported", "pass"],
+      ["unsupported", "fail"],
+    ]) {
+      const { steps } = card({
+        status,
+        featureId: "extensions.osc22-pointer",
+        assertionType: "screenshot",
+        declaredSequence: "ESC ] 22 ; shape BEL",
+        exchange: { events: ["terminfo-unknown-shape", "crosshair", "xterm"].map(set) },
+      })
+      const marked = steps.filter((step) => step.result)
+      expect(marked.map((step) => [step.code, step.result])).toEqual([["ESC ]22;crosshair BEL", result]])
+      expect(steps.find((step) => step.code?.includes("unknown-shape"))?.words).toBe("Set a made-up shape, to compare")
+    }
+  })
+
+  it("shows that mouse tracking is off again before the click that decides Kitty's click events (#45888)", () => {
+    // xterm 414 reports the first click, with tracking on; the test is about the second one, with tracking off.
+    const write = (sequence: string) => ({ kind: "write", sequence })
+    const { steps } = card({
+      status: "unsupported",
+      featureId: "input.kitty-click-events",
+      assertionType: "input_bytes",
+      exchange: {
+        events: [
+          write("\x1b[?1000h\x1b[?1006h"),
+          { kind: "query", sequence: "", reason: "reply", match: ["\x1b[<0;31;12M"] },
+          write("\x1b[?1000l\x1b[?1006l"),
+          { kind: "query", sequence: "", reason: "timeout", match: null },
+          write("\x1b[12;1H\x1b]133;A;click_events=1\x07$          "),
+          { kind: "query", sequence: "", reason: "timeout", match: null },
+          write("\x1b]133;B\x07\x1b[12;1H\x1b[2K\x1b[H"),
+        ],
+      },
+    })
+    const at = (code: string) => steps.findIndex((step) => step.code === code)
+    expect(at("ESC [ ?1000 l")).toBeGreaterThan(at("ESC [ ?1000 h"))
+    expect(at("ESC [ ?1006 l")).toBeGreaterThan(at("ESC [ ?1000 l"))
+    expect(at("ESC ]133;A;click_events=1 BEL")).toBeGreaterThan(at("ESC [ ?1006 l"))
+  })
+
   it("marks a library's question about the set pointer, not the one after the reset (#45888)", () => {
     const ask = "\x1b]22;?__current__\x07"
     const set = (shape: string) => `\x1b]22;${shape}\x07`

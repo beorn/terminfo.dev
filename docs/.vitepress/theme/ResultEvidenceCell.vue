@@ -17,13 +17,12 @@ import {
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
   rowSettingQualifier,
-  secondProfileNote,
   testedWithSentence,
 } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
-import { OFF_BY_DEFAULT_NOTE } from "../../data/off-by-default.ts"
+import { OFF_BY_DEFAULT_NOTE, profileNoteOf } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -233,7 +232,14 @@ const shortLabel = computed(() => {
   return tests > 1 ? `${label} · ${tests} tests` : label
 })
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
-const profileNote = computed(() => secondProfileNote(effectiveStatus.value, currentResult.value?.supplement))
+const profileNote = computed(() =>
+  profileNoteOf(
+    props.featureId,
+    effectiveStatus.value,
+    currentResult.value,
+    props.version && "featureResults" in props.version ? props.version : undefined,
+  ),
+)
 /** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
 const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.

@@ -7,7 +7,7 @@
  * the card that says it is built from it. Only an entry whose quote was read on the measured version's own page is on
  * the page — Screen's three were not, so Screen's card says nothing yet.
  */
-import { nonDefaultSettingQualifier } from "./non-default-setting.ts"
+import { nonDefaultSettingQualifier, secondProfileNote } from "./non-default-setting.ts"
 import entries from "./off-by-default.json"
 
 export interface OffByDefaultVersion {
@@ -70,6 +70,28 @@ function sameBuild(checked: string, measured: string): boolean {
  */
 const FEATURE_GROUPS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc52-clipboard": ["extensions.osc52-write", "extensions.osc52-read"],
+}
+
+type Noted = { readonly status?: string; readonly supplement?: Parameters<typeof secondProfileNote>[1] }
+
+/**
+ * What a second profile answered, for a row and its card. A group row has no run of its own with the setting on, so it
+ * reads its members: xterm's "Clipboard access" said a flat "Unsupported · Copy does not work" above two rows that are
+ * "Supported with clipboard access allowed" (page review of Dec 26, #45888). Every red member has to say it, and in the
+ * same words; otherwise the group says nothing.
+ */
+export function profileNoteOf(
+  featureId: string,
+  status: string | undefined,
+  result: Noted | undefined,
+  subject: { readonly featureResults?: Readonly<Record<string, Noted>> } | undefined,
+): string | undefined {
+  const own = secondProfileNote(status, result?.supplement)
+  const members = FEATURE_GROUPS[featureId]
+  if (own !== undefined || members === undefined || status !== "unsupported") return own
+  const red = members.map((id) => subject?.featureResults?.[id]).filter((one) => one?.status !== "supported")
+  const notes = new Set(red.map((one) => secondProfileNote(one?.status, one?.supplement)))
+  return notes.size === 1 ? [...notes][0] : undefined
 }
 
 export function offByDefaultFor(ask: {

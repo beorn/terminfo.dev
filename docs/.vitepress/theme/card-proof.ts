@@ -335,15 +335,16 @@ export function proveRedCard(
     const theirs = options.oracle?.(example, featureId)
     const lastReply = theirs?.answered.at(-1)?.reply
     // Not proven — that terminal has no run for this test, its run stored a different reply, or this build cannot read
-    // the reply it stored — so the example goes (@cpo/term 25 Dec: the 714 unconfirmed examples go).
+    // the reply it stored — so the terminal's name goes (@cpo/term 25 Dec: the 714 unconfirmed examples go). The reply
+    // stays as the shape of an answer and says so: bare, "ESC P>|kitty(0.49.2)" read as if Windows Console had to call
+    // itself Kitty (page review of Dec 26, #45888).
     const proven =
       theirs !== undefined &&
       theirs.status === "supported" &&
       lastReply !== undefined &&
       NORMAL(formatControlBytes(lastReply)) === NORMAL(next.expected.code)
     if (!proven) {
-      const { codeNote: _note, ...expected } = next.expected
-      next = { ...next, expected }
+      next = { ...next, expected: { ...next.expected, codeNote: "For example" } }
       applied.push(theirs === undefined || lastReply === undefined ? "C2-unread-taken" : "C2-example")
     }
   }

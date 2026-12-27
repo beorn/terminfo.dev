@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { OFF_BY_DEFAULT, offByDefaultFor, offByDefaultOf } from "../docs/data/off-by-default.ts"
+import { OFF_BY_DEFAULT, offByDefaultFor, offByDefaultOf, profileNoteOf } from "../docs/data/off-by-default.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -106,6 +106,31 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     const ask = { page: "tmux", feature: "extensions.osc52-write", version: "3.8a", os: "linux" } as const
     expect(offByDefaultFor(ask)).toMatchObject({ program: "tmux" })
     expect(offByDefaultFor({ ...ask, alreadyShownWithSetting: true })).toBeUndefined()
+  })
+
+  it("says on the clipboard row what its read and write rows say from their run with the setting on (#45888)", () => {
+    // xterm 414: the row above the two said a flat "Unsupported · Copy does not work".
+    const group = "extensions.osc52-clipboard"
+    const noted = {
+      status: "unsupported",
+      supplement: {
+        filled: false,
+        noted: "supported",
+        qualifier: "with clipboard access allowed (disallowedWindowOps)",
+      },
+    }
+    const refused = { status: "unsupported" }
+    const note = (write: object, read: object, status = "unsupported") =>
+      profileNoteOf(group, status, refused, {
+        featureResults: { "extensions.osc52-write": write, "extensions.osc52-read": read },
+      })
+    const words = "Supported with clipboard access allowed (disallowedWindowOps)"
+    expect(note(noted, noted)).toBe(words)
+    expect(note({ status: "supported" }, noted), "Alacritty: writing works as shipped").toBe(words)
+    expect(note(noted, refused), "one half stays refused with the setting on").toBeUndefined()
+    expect(note(noted, {}), "one half has no result").toBeUndefined()
+    expect(note(noted, noted, "supported")).toBeUndefined()
+    expect(profileNoteOf("extensions.sixel", "unsupported", refused, undefined)).toBeUndefined()
   })
 
   it("leaves the system out where a run with the setting on already shows the result", () => {

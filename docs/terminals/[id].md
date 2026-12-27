@@ -18,8 +18,8 @@ import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
-import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier, secondProfileNote } from '../data/non-default-setting.ts'
-import { OFF_BY_DEFAULT_NOTE, offByDefaultOf } from '../data/off-by-default.ts'
+import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
+import { OFF_BY_DEFAULT_NOTE, offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
@@ -111,7 +111,7 @@ function smallTypeUnder(featureId, subject) {
   // Red with the setting on is plainly Unsupported: the setting's name there would sound as if it helped (@cto, #45888).
   const own = statusOfResult(result) === 'unsupported' ? undefined : setting ?? rowSettingQualifier(result)
   return own ?? filledSupportNote(result.status, result.supplement)
-    ?? secondProfileNote(result.status, result.supplement)
+    ?? profileNoteOf(featureId, result.status, result, subject)
     ?? (offByDefaultOf(p.id, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
 }
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
@@ -242,8 +242,10 @@ function featureRows(features) {
       featureId: f.id,
       anchor: anchor ? featureAnchorId(f.id) : undefined,
       name: f.name,
-      under: split && system !== undefined
-        ? [underOf(system, f.id), smallTypeUnder(f.id, subject)].filter(Boolean).join(' · ')
+      // The list stands under the first system's name, so a line that shows another system's result names that system
+      // (Ghostty's OSC 633;P is Untestable on Linux; its red is the Mac's).
+      under: bySystem && (split || (leading !== osColumns[0] && publicResultFor(subject, f.id)))
+        ? [underOf(leading, f.id), smallTypeUnder(f.id, subject)].filter(Boolean).join(' · ')
         : smallTypeUnder(f.id, subject),
       href: '/' + f.category + '/' + f.slug,
       mark: category.mark,

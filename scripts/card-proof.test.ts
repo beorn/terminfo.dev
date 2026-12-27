@@ -239,7 +239,8 @@ describe("C2 an example stands only where the credited run proves it", () => {
       oracle: () => answered("ESC [ 6 n", "\x1b[3;3R"),
     })
     expect(report.applied).toContain("C2-example")
-    expect(report.model.expected?.codeNote).toBeUndefined()
+    // The terminal's name goes; the reply stays an example. Bare, it read as the one right answer (#45888).
+    expect(report.model.expected).toMatchObject({ code: "ESC [ 1;1 R", codeNote: "For example" })
   })
 
   test("takes it away, and says so, when no run of that terminal can be read", () => {

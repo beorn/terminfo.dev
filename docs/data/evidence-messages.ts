@@ -52,6 +52,8 @@ export type ScreenDetail =
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
   | { kind: "viewport-hold" }
   | { kind: "pointer"; unchanged: boolean }
+  /** How long after the command the first picture was taken: a flash is over in about 100 ms. */
+  | { kind: "flash"; firstSampleMs: number }
   | { kind: "placeholder"; stayedBlank: boolean; refused: boolean }
   | {
       kind: "bold-colour"
@@ -1237,6 +1239,10 @@ function screenSpecializedDetail(
       return { outcome: "changed", detail: { kind: "viewport-hold" } }
     }
   }
+  if (stored.featureId === "extensions.osc555-flash" && stored.status === "unsupported") {
+    const firstSampleMs = at(stored.callback, "firstSampleMs")
+    if (typeof firstSampleMs === "number") return { outcome: "unchanged", detail: { kind: "flash", firstSampleMs } }
+  }
   if (stored.featureId === "extensions.osc22-pointer") {
     const parsed = parseEmbeddedJson(stored.assertions[0]?.observed)
     const frames = isRecord(parsed) && Array.isArray(parsed.frames) ? parsed.frames : []
@@ -1757,6 +1763,11 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         `Checked row ${detail.settledRow} of the screen during a throttled scroll.`,
         `The content was already settled after ${detail.firstElapsedMs} ms, inside the ${detail.throttledMs} ms throttled window.`,
+      ]
+    case "flash":
+      return [
+        `Took pictures for two seconds after the command, the first one ${detail.firstSampleMs} ms after it.`,
+        "None of them showed a flash.",
       ]
     case "ligatures":
       return [

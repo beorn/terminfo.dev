@@ -61,10 +61,16 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "Our test couldn't use the clipboard here.",
   },
   {
+    // A page that has key presses made by the test may not also say it can't press keys (#45888): the mouse has a
+    // sentence of its own, and the other one speaks of this test's own input.
+    id: "no-mouse",
+    pattern: "pointer route not yet qualified|click injection|owned buttonless movement",
+    text: "Our test can't click or move the mouse here yet.",
+  },
+  {
     id: "no-input",
-    pattern:
-      "no installed input route|pointer route not yet qualified|key injection|click injection|owned buttonless movement|needs a controlled key press",
-    text: "Our test can't press keys or move the mouse here yet.",
+    pattern: "no installed input route|key injection|needs a controlled key press",
+    text: "Our test can't make this key press, click or paste here yet.",
   },
   {
     id: "reply-only",
@@ -118,15 +124,25 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "We couldn't get a clear picture of the second screen.",
   },
   {
+    id: "picture-refused",
+    pattern: "refused capture geometry",
+    text: "This needs a picture of the screen, and the pictures of this run weren't reliable enough.",
+  },
+  {
     id: "needs-picture",
     pattern:
-      "no owned capture adapter|no pixel capture|need rendered pixels|needs rendered|fixture needs capture|whole-window pixel capture|has no picture that shows|refused capture geometry",
+      "no owned capture adapter|no pixel capture|need rendered pixels|needs rendered|fixture needs capture|whole-window pixel capture|has no picture that shows",
     text: "This needs a picture of the screen, and we don't have a usable one.",
+  },
+  {
+    id: "color-not-read",
+    pattern: "did not report the seeded colour",
+    text: "The terminal didn't tell us its color, and we haven't seen yet whether it draws a new one.",
   },
   {
     id: "color-first",
     pattern:
-      "colour query .* got no answer|text-colour query|OSC 5 query was silent|couldn't change the color first|colour setup does not work|colour setup was not proved|did not report the seeded colour",
+      "colour query .* got no answer|text-colour query|OSC 5 query was silent|couldn't change the color first|colour setup does not work|colour setup was not proved",
     text: "The test couldn't read or set the color first, so it can't show whether this works.",
   },
   {
