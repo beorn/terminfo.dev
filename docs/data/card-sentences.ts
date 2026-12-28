@@ -120,12 +120,12 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: {
         expected: "The width goes from 80 to 132 columns",
-        yes: "The terminal reported the new width each time.",
+        yes: "The width went from 80 to 132 columns.",
         no: "The width doesn’t go to 132 columns",
       },
       lib: {
         expected: "The width goes from 80 to 132 columns",
-        yes: "The terminal reported the new width each time.",
+        yes: "The width went from 80 to 132 columns.",
         no: "The width stays at 80 columns",
       },
     },
@@ -246,7 +246,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "modes.left-right-margin": {
     expected: "The text wraps at the right margin",
-    yes: "Only the columns between the margins moved.",
+    yes: "The text wrapped at the right margin.",
     no: "The text doesn’t wrap at the right margin",
   },
   "text.wide.emoji-zwj": {
@@ -659,7 +659,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "cursor.shape": {
     expected: "The cursor has the chosen shape",
-    yes: "The cursor changed its shape.",
+    yes: "The cursor has the chosen shape.",
     no: "The cursor doesn’t have the chosen shape",
   },
   "device.decrpm": {
@@ -824,14 +824,32 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.underline-color-rgb": {
-    expected: "The line has the chosen color",
-    yes: "The underline was drawn in the chosen color.",
-    no: "The line doesn’t have the chosen color",
+    sides: {
+      app: {
+        expected: "The line has the chosen color",
+        yes: "The line has the chosen color.",
+        no: "The line doesn’t have the chosen color",
+      },
+      lib: {
+        expected: "The library stores the chosen line color",
+        yes: "The library stores the chosen line color.",
+        no: "The library doesn’t store the line color",
+      },
+    },
   },
   "sgr.underline.color": {
-    expected: "The line has the chosen color",
-    yes: "The underline was drawn in the chosen color.",
-    no: "The line doesn’t have the chosen color",
+    sides: {
+      app: {
+        expected: "The line has the chosen color",
+        yes: "The line has the chosen color.",
+        no: "The line doesn’t have the chosen color",
+      },
+      lib: {
+        expected: "The library stores the chosen line color",
+        yes: "The library stores the chosen line color.",
+        no: "The library doesn’t store the line color",
+      },
+    },
   },
   "text.cht": { expected: "The cursor is in row 1, column 17", yes: "The cursor moved to the column." },
   "device.xtwinops-18": { asked: "the window size in cells", yes: "The terminal answered with the window size." },
@@ -937,9 +955,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.underline-color-indexed": {
-    expected: "The line has the chosen color",
-    yes: "The underline was drawn in the indexed color.",
-    no: "The line doesn’t have the chosen color",
+    sides: {
+      app: {
+        expected: "The line has the chosen color",
+        yes: "The line has the chosen color.",
+        no: "The line doesn’t have the chosen color",
+      },
+      lib: {
+        expected: "The library stores the chosen line color",
+        yes: "The library stores the chosen line color.",
+        no: "The library doesn’t store the line color",
+      },
+    },
   },
   "text.combining": {
     sides: {
@@ -1029,7 +1056,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: {
         expected: "The rows we check are full of E",
-        yes: "The screen was filled with E.",
+        yes: "The rows we check were full of E.",
         no: "The rows we check aren’t full of E",
       },
       lib: {
@@ -1042,7 +1069,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "scrollback.alt-screen": {
     expected: "The second screen’s lines stay out of the history",
     yes: "The history kept only the main screen’s lines.",
-    no: "The first screen’s lines don’t come back",
+    no: "The second screen’s lines end up in the history",
   },
   "scrollback.viewport-hold-output": {
     expected: "The view stays in place",
@@ -1073,7 +1100,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       app: { expected: "The text is dimmer", yes: "The text was drawn dimmer.", no: "The text isn’t dimmer" },
       lib: {
         expected: "The library marks the text as faint",
-        yes: "The cell was drawn faint.",
+        yes: "The library marks the text as faint.",
         no: "The library doesn’t mark the text as faint",
       },
     },
@@ -1567,9 +1594,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: {
         expected: "The cursor is right after “Hello”",
-        yes: "Hello was drawn and the cursor followed it.",
+        yes: "The cursor was right after “Hello”.",
       },
-      lib: { expected: "Hello is on the screen", yes: "Hello was drawn." },
+      lib: { expected: "Hello is on the screen", yes: "Hello is on the screen." },
     },
   },
   "text.cr": {
