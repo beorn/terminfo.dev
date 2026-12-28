@@ -9,7 +9,7 @@
 import { scoredFeatureIds } from "../../packages/probe-defs/src/environment-groups.ts"
 
 /**
- * #45888 (@cto 068cd4a9): four tests only ask for a color, but their names promised the whole feature, so Windows
+ * Names the catalogue has wrong. #45888 (@cto 068cd4a9): four tests only ask for a color, but their names promised the whole feature, so Windows
  * Console read "Color palette: Unsupported" although setting it works there. The catalogue's own name is part of a
  * test's fingerprint (boundFeatureEntry), so changing it there would drop every result measured before. The next test
  * version takes these names over; the test then asks for this list to go.
@@ -21,6 +21,10 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "extensions.osc19-highlight-fg": "Highlight foreground query (OSC 19)",
   // Its test sends OSC 9 only; OSC 777 has a row of its own (page review of Dec 27, #45888).
   "extensions.notifications": "Desktop notifications (OSC 9)",
+  // XTEST is the way on X11 only; on macOS and Windows the test uses the system's own (page review of Dec 28, #45888).
+  "input.xtest-click": "Left mouse click, real input",
+  "input.xtest-key": "Ctrl+E key press, real input",
+  "input.xtest-wheel": "Mouse wheel, real input",
 }
 
 /** No standard defines ligatures; the catalogue's link leads to an opinion on them. It's part of the test's fingerprint. */

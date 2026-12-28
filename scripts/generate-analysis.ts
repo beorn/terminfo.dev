@@ -550,7 +550,7 @@ function groupSentences(ids: string[], allStats: Map<string, TerminalStats>, fea
     all.length > 0
       ? `${what} Supported in: ${namesByKind(all)}${all.length < stats.length ? `. In each of the others ${open}` : ""}`
       : `In every terminal and library ${open}`,
-    ...(unsupported.length > 0 ? [`Most often Unsupported: ${unsupported.join(", ")}`] : []),
+    ...(unsupported.length > 0 ? [`Among the most often Unsupported: ${unsupported.join(", ")}`] : []),
   ]
 }
 

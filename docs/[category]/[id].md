@@ -138,6 +138,7 @@ function termTooltip(r) {
 <p v-else class="feature-score">{{ p.summary }}</p>
 
 <nav v-if="appVerdictGroups.length > 0" class="feature-verdict-summary" aria-label="Terminal application verdict summary">
+  <span class="feature-verdict-chip-scope">Applications</span>
   <a
     v-for="group in appVerdictGroups"
     :key="group.id"
@@ -438,6 +439,12 @@ function termTooltip(r) {
   flex-wrap: wrap;
   gap: 8px;
   margin: 0.6em 0 1.2em;
+}
+
+.feature-verdict-chip-scope {
+  align-self: center;
+  color: var(--vp-c-text-2);
+  font-size: 0.85em;
 }
 
 .feature-verdict-chip,

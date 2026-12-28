@@ -169,7 +169,7 @@ describe("a page about a group of features never turns a missing result into a N
       expect(said[key], key).not.toMatch(/Lowest|Less than full|\b0 of \d/)
     }
     expect(said.text).toMatch(/are Supported in: library WezTerm\. In each of the others/)
-    expect(said.text).toMatch(/Most often Unsupported: .+ \(once\)/)
+    expect(said.text).toMatch(/Among the most often Unsupported: .+ \(once\)/)
     expect(said["baseline/legacy"]).toMatch(/are Supported in: app WezTerm; library WezTerm\./)
     // Each name opens its own page: the app's results, not its library's.
     expect(links["baseline/legacy"]).toMatch(
@@ -182,7 +182,7 @@ describe("a page about a group of features never turns a missing result into a N
     const said = await analyse()
     for (const key of GROUPS) {
       expect(said[key], key).toContain("In every terminal and library at least one result is")
-      expect(said[key], key).not.toContain("Most often Unsupported")
+      expect(said[key], key).not.toContain("most often Unsupported")
     }
   })
 

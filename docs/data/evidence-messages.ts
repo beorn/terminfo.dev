@@ -2050,10 +2050,10 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     const why = reasonCode === undefined ? undefined : UNTESTABLE_REASON[reasonCode]
     if (reasonCode !== undefined && why === undefined) throw new Error(`no wording for reason code ${reasonCode}`)
     if (why) return [`Not run: ${why}.`]
-    if (sent === 0) return ["This terminal could not be tested for this feature, so nothing was sent."]
+    if (sent === 0) return ["We have no way to test this feature here, so nothing was sent."]
     return [
       `The test sent ${plural(sent, "sequence")} and got ${plural(replies, "reply", "replies")}.`,
-      "On this terminal, that cannot show whether the feature works.",
+      "That can't show whether the feature works here.",
     ]
   },
   "library-state": ({ state }) => [

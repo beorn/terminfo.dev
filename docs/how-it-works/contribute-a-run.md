@@ -15,7 +15,7 @@ We run the probes ourselves on everything our lab can hold ([How we measure](/ho
 
 ## Run the probes
 
-You need Node.js. Check `npx terminfo.dev --help` first. The example requires a version with `test --output` and `submit --draft`.
+You need Node.js 24 or newer, on Linux or macOS. Use the same version of `terminfo.dev` for `test` and `submit`; another one can refuse the file.
 
 ```bash
 npx terminfo.dev --version                              # record the CLI version
@@ -24,13 +24,13 @@ npx terminfo.dev test --output /tmp/terminfo-run.json   # one raw run, saved to 
 npx terminfo.dev submit /tmp/terminfo-run.json --draft /tmp/terminfo-draft.md
 ```
 
-`test` sends the probes to your terminal and records the replies. In an ordinary terminal it skips probes that would change terminal state. Skipped tests appear blank. The raw file keeps the original fields. Leave your terminal's permissions as they are; clipboard access stays off.
+`test` sends the probes to your terminal and records the replies. In an ordinary terminal it runs only tests that ask a question, and skips those that would change the terminal. The file names each skipped test with the reason. Leave your terminal's permissions as they are; clipboard access stays off.
 
-`submit --draft` writes two files and posts nothing: the draft issue at the path you gave, and next to it an exact copy of the raw run named `<sha256>.json`.
+`submit --draft` writes the text of an issue to the path you gave, and an exact copy of the run, `<sha256>.json`, next to it. It posts nothing. It doesn't take runs with pictures.
 
 ## Send it
 
-Read both files. Then open an issue yourself at [github.com/beorn/terminfo.dev/issues](https://github.com/beorn/terminfo.dev/issues): paste the draft as the issue text, attach the `<sha256>.json` file (not the `--output` file), and keep the consent line the draft contains:
+Read both files. Then open an issue yourself at [github.com/beorn/terminfo.dev/issues](https://github.com/beorn/terminfo.dev/issues): paste the draft as the issue text and attach the `<sha256>.json` file (not the `--output` file). The draft's link to that file works only on your computer, so put the link of the attachment in its place. Keep the consent line the draft contains:
 
 > I dedicate these results to the public domain (CC0 1.0) so terminfo.dev can publish them under any license.
 
@@ -43,9 +43,9 @@ We publish a contributed run only with that line. Add to the issue:
 
 ## What happens next
 
-1. **Identity.** The terminal's own reply inside the run, and its version, must match the terminal you name.
-2. **Scope.** A partial run is kept as history, not shown as current support. Missing probes are not failures.
+1. **Identity.** The terminal and version in the run must match the ones you name.
+2. **Scope.** A partial run can give results for the features it tested. Missing tests are not failures.
 3. **Evidence.** Each probe result is determined from its evidence, with the same rules as a lab run. A screenshot claim needs the original image.
 4. **Probe result.** Each probe result comes from the same-run checks recorded in your raw file; no reviewer changes it. Your raw file stays unchanged.
 
-If your run is published, the result shows its run ID and measurement time. Earlier runs remain available through the API as history.
+If your run is published, **Technical details** on the result shows the date and the start of the run's number. The [API](/api) has both in full, and earlier runs.

@@ -214,7 +214,7 @@ describe("one real record per evidence kind (#37341)", () => {
       "probes-apps",
       KITTY,
       "extensions.osc133-b",
-      "This terminal could not be tested for this feature, so nothing was sent.",
+      "We have no way to test this feature here, so nothing was sent.",
     ],
     ["library state", "probes-libs", ALACRITTY_LIB, "device.tertiary-da", "The library sent back ESC [ ?6 c."],
     [

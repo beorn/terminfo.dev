@@ -303,6 +303,10 @@ function readerSafeExplanation(value?: string): string | undefined {
 }
 
 const featureMeta = computed(() => data.featureDescriptions[props.featureId])
+// The public command skips every test that changes the terminal, and it can't run a library (reviews of Dec 28, #45888).
+const selfRun = computed(
+  () => featureMeta.value?.selfRun === true && (sourceRun.value ?? props.version)?.subject?.kind !== "lib",
+)
 const shortName = computed(() => shortTerminalName(props.subjectName, sourceRun.value?.subject.kind))
 const vendorTag = computed(() => vendorExtensionOrigin(props.featureId, undefined, shortName.value))
 
@@ -1396,7 +1400,8 @@ onBeforeUnmount(() => {
         </button>
         <span class="rc-end-links">
           <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
-          <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+          <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+          <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
         </span>
       </div>
 
@@ -1450,7 +1455,8 @@ onBeforeUnmount(() => {
          stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
     <div v-if="blank" class="rc-end rc-end--blank">
       <span class="rc-end-links">
-        <a class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+        <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+          <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
       </span>
     </div>
 

@@ -13,11 +13,11 @@ next:
 
 # How we measure
 
-A test sends a command to a terminal and looks at what happens: the answer, the cursor, the screen, or the bytes a key sends. A program does the comparing, in the same run. If we doubt a result, we take it back; nobody sets one by hand.
+Most tests send a command to a terminal and look at what happens: the answer, the cursor, the screen, or the bytes a key sends. A few read something the terminal sets for its programs, such as a variable. A program does the comparing. If we doubt a result, we take it back; nobody sets one by hand.
 
 ## Apps
 
-We start the real app and test inside its window. On Linux it runs on a virtual display, on macOS and Windows on a machine with that system. If a feature is about how something looks, we take pictures before and after the command and compare their pixels.
+We start the real app and test inside its window. On Linux it runs on a virtual display, on macOS and Windows on a machine with that system. If a feature is about how something looks, we take pictures of the window and compare their pixels. In a few apps we can only read the text on the screen; the card shows that text instead of a picture.
 
 ## Libraries
 
@@ -33,7 +33,7 @@ On Windows the system's own console sits between a program and its terminal. It 
 
 ## What a result covers
 
-One version, one system and one configuration, at the time of the test. With another setting, font or version the result can differ. If our run had a setting on that isn't on by default, the result says so.
+One version on one system, at the time of the test. A terminal's page can bring together tests from several runs of the same version; if two of them disagree, there is no result. With another setting, font or version the result can differ. If our run had a setting on that isn't on by default, the result says so.
 
 If a terminal stays silent, that alone isn't a No. We count it as one only if the same run showed that the terminal was still answering.
 

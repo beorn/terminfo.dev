@@ -1087,6 +1087,9 @@ function traceRecord(
   }
   const reasonCode = result.reason !== undefined && REASON_CODE.test(result.reason) ? result.reason : undefined
   const replyFailure = result.tests.find((test) => test.replyFailure !== undefined)?.replyFailure
+  // A library cell publishes what the probe fed it, from the call log, as its writes (#38788).
+  const fedWrites =
+    headless && DECIDED.has(result.status) ? libraryFedWrites(raw.rawReplies, featureId, where) : undefined
   const evidence: StoredEvidence = {
     runId: version.runId,
     featureId,
@@ -1098,7 +1101,10 @@ function traceRecord(
     ...(replyFailure !== undefined && { replyFailure }),
     frameKinds: (result.frames ?? []).flatMap((frame) => (frame.kind ? [frame.kind] : [])),
     writes:
-      stored?.writes ?? stored?.events?.flatMap((e) => (e.kind === "write" && e.sequence ? [e.sequence] : [])) ?? [],
+      stored?.writes ??
+      stored?.events?.flatMap((e) => (e.kind === "write" && e.sequence ? [e.sequence] : [])) ??
+      // Without these an Untestable library row said "nothing was sent" beside the bytes it was sent (#45888, Dec 28).
+      (result.status === "untestable" ? (fedWrites ?? []) : []),
     queries:
       stored?.queries ??
       stored?.events?.flatMap((e) =>
@@ -1134,9 +1140,6 @@ function traceRecord(
       ...(published && { observed: publishedText(assertion.observed, `${where}.assertions[${index}].observed`) }),
     }
   })
-  // A library cell publishes what the probe fed it, from the call log, as its writes (#38788).
-  const fedWrites =
-    headless && DECIDED.has(result.status) ? libraryFedWrites(raw.rawReplies, featureId, where) : undefined
   const cellCaptures = DECIDED.has(result.status) ? extractCellCaptures(version, result, captureImages) : undefined
   const part = cellCaptures && decidingPart(result)
   const captures = cellCaptures && {

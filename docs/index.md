@@ -284,7 +284,7 @@ function resolveMatrixCell(featureId, backendName) {
 }
 </script>
 
-<p class="trust-line">Each result comes from a test run in that terminal version, with its evidence and date. <a href="/how-it-works/how-we-measure">How we measure</a><span class="trust-arrow" aria-hidden="true">&nbsp;→</span></p>
+<p class="trust-line">Open a result to see how we tested it, or why we can't tell. <a href="/how-it-works/how-we-measure">How we measure</a><span class="trust-arrow" aria-hidden="true">&nbsp;→</span></p>
 
 <main v-if="sortedBackends.length === 0" class="no-data">
   <p>No current or historical measurements are available yet.</p>
@@ -371,10 +371,10 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## Headless Backends {#headless-backends}
 
-<p class="section-subtitle">Parser correctness tested via <a href="https://termless.dev">Termless</a> — headless libraries may not expose all features through their API</p>
+<p class="section-subtitle">The part of a terminal that reads commands, tested without a window through <a href="https://termless.dev">Termless</a></p>
 
 <div class="headless-note">
-  Headless backends test parser correctness, not rendering. A <span class="cell-yes-inline">✓</span> means the parser accepts the sequence, not that it renders correctly.
+  A <span class="cell-yes-inline">✓</span> means that the library passed the test: a cell changed, an answer came, or a key gave the right bytes. An app built on it can show it differently.
 </div>
 
 <div class="term-rows term-rows-muted">
@@ -453,7 +453,7 @@ function resolveMatrixCell(featureId, backendName) {
 </div>
 
 <p class="footer-note">
-  Select any result for recorded evidence.<br/>
+  Select a result to see how we tested it.<br/>
   Data from <a href="https://termless.dev">Termless</a> probes and <a href="https://www.npmjs.com/package/terminfo.dev">community submissions</a>.
   {{ data.generated ? 'Latest selected measurement: ' + displayMeasuredDate(data.generated) : '' }}
 </p>
@@ -485,22 +485,13 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## How This Works
 
-Data comes from three complementary sources:
+**Terminal applications**: we start the real app and test inside its window.
 
-**Terminal Applications** — measured in a particular app and environment. On an ordinary terminal,
-the community CLI runs reviewed queries; tests that change terminal state are left blank
-until a verified disposable test environment is available. Rendering and interaction require
-their own evidence, such as screenshots and input tests; a reply alone proves neither.
+**Headless backends**: we run the library without a window, through [Termless](https://termless.dev), and read its cells, cursor, modes and answers.
 
-**Headless Backends** — tested via [Termless](https://termless.dev) against headless terminal
-emulator libraries. These test parser correctness — whether the library correctly parses and
-stores the escape sequence. A headless pass means "the parser accepts this," not "this renders
-correctly." Some features (like blink, cursor shape) may parse correctly but are not exposed
-through the library's API.
+**Multiplexers**: we test in a pane, inside another terminal. The result is for the two together.
 
-**Multiplexers** — each test runs inside a multiplexer connected to an outer terminal.
-A pass describes that combination. The multiplexer can answer a query itself or forward it
-to the terminal. A failure alone cannot tell you which layer was responsible.
+[How we measure](/how-it-works/how-we-measure) has more.
 
 </main>
 

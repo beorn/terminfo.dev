@@ -466,7 +466,7 @@ export async function generateApi(
   const stepsUnnamed = new Map<string, number>()
   const stripsOpen = new Map<string, number>()
   const GENERIC_UNTESTABLE =
-    /^(?:This terminal could not be tested for this feature, so nothing was sent\.|On this terminal, that cannot show whether the feature works\.)$/
+    /^(?:We have no way to test this feature here, so nothing was sent\.|That can't show whether the feature works here\.)$/
   const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
   for (const context of Object.values(published.projection.contexts)) {
     for (const source of Object.values(context.sources)) {

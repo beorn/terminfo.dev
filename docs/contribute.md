@@ -11,7 +11,7 @@ Run our tests in your own terminal, or tell us that a result is wrong.
 npx terminfo.dev
 ```
 
-This lists the commands. `npx` comes with [Node.js](https://nodejs.org/en/download). It downloads the program the first time. No result is sent anywhere: `test --output` writes a file, and `submit … --draft` writes a text you can post yourself.
+This lists the commands. You need [Node.js](https://nodejs.org/en/download) 24 or newer, and Linux or macOS: on Windows, `test` writes no file. `npx` downloads the program the first time. No result is sent anywhere: `test --output` writes a file, and `submit … --draft` writes a text you can post yourself.
 
 ## Commands
 
@@ -56,7 +56,7 @@ Look through both files first: they must not contain anything private.
 
 Everything is [open source](https://github.com/beorn/terminfo.dev). The repository is under CC BY 4.0, the CLI package under MIT:
 
-- [CLI source](https://github.com/beorn/terminfo.dev/tree/main/packages/terminfo.dev) — what `npx` runs
+- [CLI source](https://github.com/beorn/terminfo.dev/tree/main/packages/terminfo.dev) — the version we're working on; `npx` runs the [last release](https://www.npmjs.com/package/terminfo.dev), which can have fewer options
 - [Probe definitions](https://github.com/beorn/terminfo.dev/tree/main/packages/probe-defs) — the shared feature tests
 - [npm package](https://www.npmjs.com/package/terminfo.dev) — `terminfo.dev` on npm
 

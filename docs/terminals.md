@@ -78,10 +78,10 @@ Each page shows results from runs of the app itself. Some of these apps have a l
 
 <a class="term-card" href="/terminals/cursor">
   <div class="term-header">
-    <span class="term-name">Cursor</span>
+    <span class="term-name">Grok Build (formerly Cursor)</span>
     <span class="term-tag">xterm.js</span>
   </div>
-  <p class="term-desc">AI code editor with integrated terminal. Based on VS Code, uses xterm.js.</p>
+  <p class="term-desc">AI coding app. Its editor is based on VS Code and has a terminal that uses xterm.js.</p>
 </a>
 
 </div>

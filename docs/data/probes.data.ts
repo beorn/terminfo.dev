@@ -31,7 +31,7 @@ import { displayVersions } from "../.vitepress/theme/display-version.ts"
 import { measuredSourceRuns } from "./measured-sources.ts"
 import { contextLabel } from "../.vitepress/theme/context-label.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
-import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
+import { ALL_PROBES, scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
 import { reflowHistoryWords } from "./reflow-history.ts"
 import { tmuxVariant } from "./tmux-settings.ts"
 import {
@@ -337,7 +337,16 @@ export async function loadFullProbes(
   // Q2 (@cpo/term f16a5a52): pages list the public catalogue, so the nine environment positions leave features,
   // categories, the client payload, results, notes and baselines here. No count moves: the folds grade the graded
   // ids only, and the stats and bars below still read each run's full recorded catalogIds.
-  const featureDescriptions = publicFeatures(loadFeatureDescriptions())
+  // `npx terminfo.dev test` runs only tests that ask a question; a card offers "Run it yourself" only for those.
+  const asksOnly = new Set(
+    ALL_PROBES.filter((probe) => probe.termWrites === "query" && !probe.termNeedsDisposable).map((probe) => probe.id),
+  )
+  const featureDescriptions = Object.fromEntries(
+    Object.entries(publicFeatures(loadFeatureDescriptions())).map(([id, entry]) => [
+      id,
+      asksOnly.has(id) ? { ...entry, selfRun: true } : entry,
+    ]),
+  )
   // #38806: the live public catalogue every terminal's current readout folds over, and the declared App only ids.
   const releaseCatalogIds = Object.keys(featureDescriptions)
   const declaredAppOnly = new Set(catalogAppOnly(contentDir).keys())

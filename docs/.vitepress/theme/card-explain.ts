@@ -401,6 +401,7 @@ const DEC_PRIVATE_MODES: Readonly<Record<string, string>> = {
   "5": "reverse video",
   "6": "origin mode",
   "7": "auto-wrap",
+  "9": "X10 mouse mode",
   "12": "blinking cursor",
   "25": "visible cursor",
   "45": "reverse wrap",
@@ -417,12 +418,12 @@ const DEC_PRIVATE_MODES: Readonly<Record<string, string>> = {
   "1015": "urxvt mouse mode",
   "1016": "pixel mouse mode",
   "1047": "alternate screen",
-  "1048": "save/restore cursor",
   "1049": "alternate screen with saved cursor",
   "2004": "bracketed paste",
   "2026": "synchronized output",
   "2027": "grapheme cluster mode",
   "2031": "color scheme reporting",
+  "9999": "the made-up mode 9999",
 }
 
 const SGR_NAMES: Readonly<Record<string, string>> = {
@@ -565,6 +566,8 @@ export function vendorExtensionOrigin(
     else if (tags?.includes("kitty-extensions") && !tags.includes("ecma-48")) origin = "Kitty extension"
   }
   if (!origin) return undefined
+  // Nothing is sent here: the test reads a variable that the terminal gives its programs at the start.
+  if (featureId === "device.term-features") return "iTerm2's feature list"
   const target = testedTerminal?.trim()
   if (target) {
     const vendor = origin.replace(/\s+extension$/iu, "").trim()
@@ -991,6 +994,11 @@ export function explainSentCommand(
   if (decset) {
     const mode = decset[1]!
     if (mode === "25") return { words: decset[2] === "h" ? "Show the cursor" : "Hide the cursor", fallback: false }
+    // Not a switch: each command acts once, and a second "h" saves again (page review of Dec 28, #45888).
+    if (mode === "1048")
+      return { words: decset[2] === "h" ? "Save the cursor" : "Restore the saved cursor", fallback: false }
+    if (mode === "40")
+      return { words: decset[2] === "h" ? "Allow 132 columns" : "Don’t allow 132 columns", fallback: false }
     const label = DEC_PRIVATE_MODES[mode]
     const verb = decset[2] === "h" ? "Turn on" : "Turn off"
     return { words: label ? `${verb} ${label}` : `${verb} mode ${mode}`, fallback: false }
@@ -1313,7 +1321,13 @@ export function explainSentCommand(
   if (modes) {
     const list = modes[1]!.split(";")
     const which =
-      list.length === 1 ? (list[0] === "7" ? "mode 7 (wrap at the edge)" : `mode ${list[0]}`) : "all mouse modes"
+      list.length === 1
+        ? list[0] === "7"
+          ? "mode 7 (wrap at the edge)"
+          : `mode ${list[0]}`
+        : list.some((mode) => /^(?:9|1000|1002|1003)$/.test(mode))
+          ? "all mouse modes"
+          : "the mouse formats"
     const verb = { s: "Save", r: "Restore", l: "Turn off" }[modes[2] as "s" | "r" | "l"]
     return { words: `${verb} ${which}`, fallback: false }
   }
@@ -6986,7 +7000,7 @@ export function alwaysOffModeNamesItsAnswer(
     ...model,
     // H4 (repairs-1225-4): the library does know the mode; what it can't do is turn it on.
     steps: markLastStep(model.steps, /^ESC \[ \?1005 \$ p$/),
-    expected: { words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" },
+    expected: { words: "The mode can be turned on", codeNote: "1 = on" },
     received: { ...model.received, code: "ESC [ ?1005;4 $ y", words: said },
     verdict: { tone: "no", text: `${said}.` },
     closing: `${said}.`,
@@ -7505,9 +7519,13 @@ export function modeQuestionSaysWhatItNeeded(model: CardModel, featureId: string
   if (featureId === undefined || !MODE_QUESTION_NEEDED.includes(featureId)) return model
   if (model.verdict?.tone !== "no" || model.received?.modeValue === undefined || !model.expected) return model
   const { code: _code, fullCode: _fullCode, codeNote: _codeNote, ...plain } = model.expected
-  // No one reply passes: 1 (on), 2 (known, off now) and 3 (always on) all prove the mode can be turned on, so the
-  // column says what was compared instead of printing one of them (rule 20).
-  const expected = { ...plain, words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" }
+  // What has to come back differs by test: an app says "on" (1 or 3) after the command, a library has to say off, on and
+  // off again. Only the clipboard question is about knowing the mode (1 to 3). So the column names the number for "on"
+  // and no list of numbers that pass (page review of Dec 28, #45888).
+  const known = featureId === "extensions.osc5522-clipboard" && String(model.received.modeValue) !== "4"
+  const expected = known
+    ? { ...plain, codeNote: "1, 2 or 3 = known mode" }
+    : { ...plain, words: "The mode can be turned on", codeNote: "1 = on" }
   // F10 (@cpo/term, repairs-1225-3): Ps 4 is "permanently reset" — xterm-js `0cf2ede2` answered `?1005;4$y`, the mode
   // cannot be turned on at all, and the card said the library "doesn't know" a mode it had just answered for. The strip
   // carries the reply and the sentence says the mode is always off.
@@ -8831,7 +8849,20 @@ const LATER_COMMAND_PROVES: Readonly<Record<string, { from: string; to: string; 
 
 function theProvingCommandCarriesTheMark(model: CardModel, featureId: string, hasPicture: boolean): CardModel {
   const rule = LATER_COMMAND_PROVES[featureId]
-  if (!rule || (rule.needsPicture && !hasPicture)) return model
+  if (!rule) return model
+  // A library's run ends on the switch back to 80, and that carried the mark of "from 80 to 132" (#45888, Dec 28).
+  if (rule.needsPicture && !hasPicture) {
+    const last = model.steps.findIndex((step) => step.result === "pass" && step.words === rule.from)
+    const on = model.steps.findLastIndex((step, i) => i < last && step.words === rule.to)
+    if (last < 0 || on < 0) return model
+    const { result, underTest: _tested, ...plain } = model.steps[last]!
+    return {
+      ...model,
+      steps: model.steps.map((step, i) =>
+        i === on ? { ...step, underTest: true, result } : i === last ? plain : step,
+      ),
+    }
+  }
   const from = model.steps.findIndex((step) => step.result && step.words === rule.from)
   const to = model.steps.findIndex((step, i) => i > from && step.words === rule.to)
   if (from < 0 || to < 0) return model

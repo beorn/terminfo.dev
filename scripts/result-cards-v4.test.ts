@@ -338,7 +338,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       modeValue: 4,
       code: "ESC [ ?1005;4 $ y",
     })
-    expect(answered.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    expect(answered.expected).toEqual({ words: "The mode can be turned on", codeNote: "1 = on" })
     const other = modeQuestionSaysWhatItNeeded(
       { ...mode, received: { words: "x", modeValue: 2 } },
       "modes.utf8-mouse-1005",
@@ -2308,7 +2308,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       },
     }
     const read = modeQuestionSaysWhatItNeeded(fail, "input.x10-mouse")
-    expect(read.expected).toEqual({ words: "The mode can be turned on", codeNote: "Any of 1 to 3 passes" })
+    expect(read.expected).toEqual({ words: "The mode can be turned on", codeNote: "1 = on" })
     // The Actual keeps its own reply and its meaning.
     expect(read.received).toEqual(fail.received)
     // An unknown mode answers the same way, and so does the pixel mouse, whose sentence named pixels the run never read.
@@ -2324,7 +2324,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     }
     expect(modeQuestionSaysWhatItNeeded(unknown, "modes.color-scheme-reporting").expected).toEqual({
       words: "The mode can be turned on",
-      codeNote: "Any of 1 to 3 passes",
+      codeNote: "1 = on",
     })
     // A card whose run stored no mode value, a passing card, and another feature keep the rows they have.
     const noValue = { ...fail, received: { words: "No reply" } }
@@ -4200,7 +4200,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       // E6 (@cpo/term, repairs-1225-3): the Expected says what the question needed and names no single passing reply.
       expect(modeNine.expected?.words).toBe("The mode can be turned on")
       expect(modeNine.expected?.code).toBeUndefined()
-      expect(modeNine.expected?.codeNote).toBe("Any of 1 to 3 passes")
+      expect(modeNine.expected?.codeNote).toBe("1 = on")
       expect(modeNine.topLine).toBe("X10 mouse reporting (mode 9) is always off")
       expect(modeNine.steps.map((step) => step.words)).toEqual([
         "Ask: do you know mode 9?",
