@@ -3820,9 +3820,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "sgr.bg.truecolor",
         "lib",
       ).card
-      expect(cells.expected?.words).toBe("Both cells have the exact color we sent")
-      expect(cells.received?.words).toBe("They don’t both have the exact color")
-      expect(cells.closing).toBe("They don’t both have the exact color.")
+      expect(cells.expected?.words).toBe("The library handles CSI 48;2;R;G;B m")
+      expect(cells.received?.words).toBe("The library doesn’t handle CSI 48;2;R;G;B m")
+      expect(cells.closing).toBe("The library doesn’t handle CSI 48;2;R;G;B m.")
     })
 
     it("library branches with no nameable demand fall back instead of copying Received into Expected", () => {
@@ -3840,8 +3840,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "sgr.underline.double",
         "lib",
       ).card
-      expect(cell.expected?.words).toBe("A double line under the text")
-      expect(cell.received?.words).toBe("No double line under the text")
+      expect(cell.expected?.words).toBe("The library marks the text with a double underline")
+      expect(cell.received?.words).toBe("The library doesn’t mark the text with a double underline")
       const named = cardFor(
         "probes-libs/alacritty-0.26.0-linux-30aa57b2-f889-4188-85f1-6ebab56568a2.json",
         "input.x10-mouse",
