@@ -6991,6 +6991,21 @@ export function modifyOtherKeysNamesItsPlainKey(
   }
 }
 
+/** What a passed card's answer says, where the test's own sentence names an effect that no answer shows. */
+const ANSWER_SAYS: Readonly<Record<string, { readonly answer: RegExp; readonly says: string }>> = {
+  "extensions.osc5-special-color": { answer: /^ESC \]5;0;rgb:/, says: "answers with the special color for bold text" },
+  "input.csi-u": { answer: /^ESC \[ \?\d+ u$/, says: "answers that the Kitty keyboard protocol is on" },
+}
+
+function theAnswerSpeaksForItself(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
+  const rule = ANSWER_SAYS[featureId]
+  if (!rule || model.verdict?.tone !== "ok" || !model.expected || !rule.answer.test(model.received?.code ?? ""))
+    return model
+  const who = subjectKind === "lib" ? "The library" : subjectKind === "mux" ? "The multiplexer" : "The terminal"
+  const words = `${who} ${rule.says}`
+  return { ...model, expected: { ...model.expected, words }, received: { ...model.received!, words } }
+}
+
 /**
  * #45888 (@cto 48e073eb, @dev/4 e01e5e8e, ebfecb0d): the CSI u result stores which command brought the answer — Kitty’s
  * `CSI > 1 u`, or xterm’s `CSI > 4 ; 1 f` and `CSI > 4 ; 2 m` — and "Supported" alone leaves a reader unable to tell
@@ -9447,6 +9462,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => theAnsweredQuestionIsMarked(m, input.featureId),
     (m) => theProvingCommandCarriesTheMark(m, input.featureId, input.hasPicture === true),
     (m) => theLibraryHandsTheCopyOver(m, input.featureId, input.subjectKind),
+    (m) => theAnswerSpeaksForItself(m, input.featureId, input.subjectKind),
     (m) => theTestedCommandCarriesTheMark(m, input.featureId),
     (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),

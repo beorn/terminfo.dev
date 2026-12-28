@@ -413,14 +413,32 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "Application cursor keys (mode 1) are still on after the reset",
   },
   "sgr.overline": {
-    expected: "A line above the text",
-    yes: "The line was drawn above the text.",
-    no: "No line above the text",
+    sides: {
+      app: {
+        expected: "A line above the text",
+        yes: "The line was drawn above the text.",
+        no: "No line above the text",
+      },
+      lib: {
+        expected: "The library marks the text with a line above",
+        yes: "The text was marked with a line above.",
+        no: "The library doesn’t mark the text with a line above",
+      },
+    },
   },
   "sgr.underline.double": {
-    expected: "A double line under the text",
-    yes: "The double underline was drawn.",
-    no: "No double line under the text",
+    sides: {
+      app: {
+        expected: "A double line under the text",
+        yes: "The double underline was drawn.",
+        no: "No double line under the text",
+      },
+      lib: {
+        expected: "The library marks the text with a double underline",
+        yes: "The text was marked with a double underline.",
+        no: "The library doesn’t mark the text with a double underline",
+      },
+    },
   },
   "cursor.reverse-wrap": {
     expected: "The cursor is at the end of the row above",
@@ -606,14 +624,32 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.underline.dashed": {
-    expected: "A dashed line under the text",
-    yes: "The dashed underline was drawn.",
-    no: "No dashed line under the text",
+    sides: {
+      app: {
+        expected: "A dashed line under the text",
+        yes: "The dashed underline was drawn.",
+        no: "No dashed line under the text",
+      },
+      lib: {
+        expected: "The library marks the text with a dashed underline",
+        yes: "The text was marked with a dashed underline.",
+        no: "The library doesn’t mark the text with a dashed underline",
+      },
+    },
   },
   "sgr.underline.dotted": {
-    expected: "A dotted line under the text",
-    yes: "The dotted underline was drawn.",
-    no: "No dotted line under the text",
+    sides: {
+      app: {
+        expected: "A dotted line under the text",
+        yes: "The dotted underline was drawn.",
+        no: "No dotted line under the text",
+      },
+      lib: {
+        expected: "The library marks the text with a dotted underline",
+        yes: "The text was marked with a dotted underline.",
+        no: "The library doesn’t mark the text with a dotted underline",
+      },
+    },
   },
   // F14 (@cpo/term, repairs-1225-3): the run stored each scalar in its own cell, so the card names the split.
   "text.wide.emoji-flags": {
@@ -660,9 +696,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The line doesn’t have its default color",
   },
   "sgr.underline.curly": {
-    expected: "A curly line under the text",
-    yes: "The curly underline was drawn.",
-    no: "No curly line under the text",
+    sides: {
+      app: {
+        expected: "A curly line under the text",
+        yes: "The curly underline was drawn.",
+        no: "No curly line under the text",
+      },
+      lib: {
+        expected: "The library marks the text with a curly underline",
+        yes: "The text was marked with a curly underline.",
+        no: "The library doesn’t mark the text with a curly underline",
+      },
+    },
   },
   "extensions.osc1-icon": {
     expected: "Only the icon name changes",
@@ -751,9 +796,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.strikethrough": {
-    expected: "A line through the text",
-    yes: "The line was drawn through the text.",
-    no: "No line through the text",
+    sides: {
+      app: {
+        expected: "A line through the text",
+        yes: "The line was drawn through the text.",
+        no: "No line through the text",
+      },
+      lib: {
+        expected: "The library marks the text as struck through",
+        yes: "The text was marked as struck through.",
+        no: "The library doesn’t mark the text as struck through",
+      },
+    },
   },
   "sgr.underline-color-rgb": {
     expected: "The line has the chosen color",
@@ -1205,7 +1259,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
       lib: { expected: "The cell has the standard text color", yes: "The cell got the color." },
     },
   },
-  "sgr.italic": { expected: "The text is italic", yes: "The text was drawn italic." },
+  "sgr.italic": {
+    sides: {
+      app: { expected: "The text is italic", yes: "The text was drawn italic." },
+      lib: {
+        expected: "The library marks the text as italic",
+        yes: "The text was marked as italic.",
+        no: "The library doesn’t mark the text as italic",
+      },
+    },
+  },
   "text.wide.cjk": {
     expected: "The character is two columns wide",
     yes: "The letter took two columns.",
@@ -1456,7 +1519,16 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "The new text is bold and no longer italic",
     yes: "Italic was turned off and bold stayed.",
   },
-  "sgr.underline.single": { expected: "The text has one underline", yes: "The text was underlined once." },
+  "sgr.underline.single": {
+    sides: {
+      app: { expected: "The text has one underline", yes: "The text was underlined once." },
+      lib: {
+        expected: "The library marks the text with one underline",
+        yes: "The text was marked with one underline.",
+        no: "The library doesn’t mark the text with one underline",
+      },
+    },
+  },
   "text.backspace": {
     sides: {
       app: { expected: "The cursor moves back one cell", yes: "The cursor moved back." },

@@ -14,10 +14,11 @@ interface Stored {
   readonly parserState: unknown
   readonly writes: readonly string[]
   readonly observed?: string
+  readonly evidence?: string
 }
 
 function card(featureId: string, stored: Stored, more: Readonly<Record<string, unknown>> = {}) {
-  const evidence = ["The library's state after the test is shown below."]
+  const evidence = [stored.evidence ?? "The library's state after the test is shown below."]
   const assertions = [
     { kind: "positive", expected: "", observed: stored.observed ?? JSON.stringify(stored.parserState) },
   ]
@@ -76,6 +77,20 @@ describe("a card says what its run saw", () => {
     expect(model.received?.words).toBe("The library hands the test text to the app")
     expect(model.steps.map((step) => step.result)).toEqual([undefined, "pass", undefined])
     expect(model.steps[2]?.words).toBe("Ask for the clipboard’s text")
+  })
+
+  it("lets a color answer say only that a color was answered", () => {
+    const model = card("extensions.osc5-special-color", {
+      status: "supported",
+      assertionType: "query_reply",
+      declaredSequence: "ESC ] 5 ; c ; spec BEL",
+      parserState: "\x1b]5;0;rgb:0000/0000/0000\x1b\\\x1b[?62;4c",
+      evidence: "The library sent back ESC ]5;0;rgb:0000/0000/0000 ESC \\ ESC [ ?62;4 c.",
+      writes: ["\x1b]5;0;?\x07"],
+      observed: "\x1b]5;0;rgb:0000/0000/0000\x1b\\",
+    })
+    expect(model.received?.words).toBe("The library answers with the special color for bold text")
+    expect(model.expected?.words).toBe(model.received?.words)
   })
 
   it("names the one shell mark a card is about", () => {
