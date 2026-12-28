@@ -54,6 +54,11 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     expect(card("OSC 12 did not report the seeded colour, and this run did not observe the painted cursor")).toBe(
       "Tested on Dec 23, 2026. The terminal didn't tell us its color, and we haven't seen yet whether it draws a new one.",
     )
+    expect(
+      card(
+        "Open: OSC 4 colour setup was not proved absent; the reset or colour-stack effect still needs its own readback",
+      ),
+    ).toBe("Tested on Dec 23, 2026. We haven't read the color again after this command yet.")
     // The run told the two apart: the multiplexer's own answer came first (page review of Dec 28, #45888).
     expect(
       card(
@@ -198,7 +203,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(57)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(58)
     expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(NO_RESULT_SENTENCE_TABLE.length)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()

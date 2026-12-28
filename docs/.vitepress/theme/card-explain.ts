@@ -4534,7 +4534,7 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
       // The reply is width, height and baseline in pixels, never columns and rows.
       "extensions.osc1337-cellsize": "Cell width and height, in pixels",
       "extensions.osc776-cell-size": "Cell width and height, in pixels",
-      "extensions.sixel-geometry-report": "Image width and height, in pixels",
+      "extensions.sixel-geometry-report": "Largest image width and height, in pixels",
     }
     const { code: dropped, ...rest } = expected
     // Rule 4: the whole code stays in Technical details; rule 7: never <w>;<h> on the card; rule 20: the strip says

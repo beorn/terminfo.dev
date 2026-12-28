@@ -155,9 +155,14 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "The terminal didn't tell us its color, and we haven't seen yet whether it draws a new one.",
   },
   {
+    id: "color-after-reset",
+    pattern: "the reset or colour-stack effect still needs its own readback",
+    text: "We haven't read the color again after this command yet.",
+  },
+  {
     id: "color-first",
     pattern:
-      "colour query .* got no answer|text-colour query|OSC 5 query was silent|couldn't change the color first|colour setup does not work|colour setup was not proved",
+      "colour query .* got no answer|text-colour query|OSC 5 query was silent|couldn't change the color first|colour setup does not work",
     text: "The test couldn't read or set the color first, so it can't show whether this works.",
   },
   {

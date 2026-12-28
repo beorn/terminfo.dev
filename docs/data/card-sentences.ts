@@ -106,8 +106,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {
-    asked: "the image’s size",
-    expected: "The terminal answers with the image size",
+    asked: "the largest image size",
+    expected: "The terminal answers with the largest image size",
     no: "The terminal answers with an error",
   },
   "editing.deccara": {
@@ -1389,7 +1389,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.kitty-graphics.display": {
     expected: "The terminal answers that the image arrived",
-    yes: "The terminal placed the image.",
+    yes: "The terminal answered that the image arrived.",
     no: "The terminal answers with an error",
   },
   "extensions.kitty-graphics.unicode-placeholders": {
