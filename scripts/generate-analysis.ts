@@ -112,7 +112,7 @@ interface TerminalStats {
   aggregate: CurrentAggregate
   catalogIds: string[]
   results: Record<string, AnalysisStatus>
-  baselineCompliance: Record<string, { total: number; yes: number; complete: boolean }>
+  baselineCompliance: Record<string, { total: number; yes: number }>
   uniquelySupported: string[]
   uniquelyMissing: string[]
   missingFeatures: string[]
@@ -353,7 +353,6 @@ function computeTerminalStats(
     baselineCompliance[baselineName] = {
       total: baselineTotal,
       yes: baselineYes,
-      complete: aggregate?.complete ?? false,
     }
   }
 
@@ -415,16 +414,6 @@ function buildBaselineFeatureMap(features: Record<string, FeatureMeta>): Record<
 }
 
 // --- Ranking ---
-
-/** A baseline (or other feature set) every one of whose graded positions reads Supported; 0/0 is never full. */
-function fullySupported(score: { total: number; yes: number }): boolean {
-  return score.total > 0 && score.yes === score.total
-}
-
-/** Some graded positions recorded, not every one of them Supported. */
-function partlySupported(score: { total: number; yes: number }): boolean {
-  return score.total > 0 && score.yes < score.total
-}
 
 /** Words for a target with no graded catalogue position: "0 of 0 tested" would read as a measurement. */
 const NO_GRADED_POSITIONS = "has no graded catalog features recorded"
@@ -522,6 +511,48 @@ function generateHistoricalAnalysis(termId: string, meta: TerminalMeta): Analysi
   }
 }
 
+const KINDS = [
+  ["term", "app", "apps"],
+  ["mux", "multiplexer", "multiplexers"],
+  ["lib", "library", "libraries"],
+] as const
+
+/** Names by kind: an app and a library can share a name, such as WezTerm and Alacritty. */
+function namesByKind(stats: TerminalStats[]): string {
+  return KINDS.flatMap(([type, one, many]) => {
+    // Linked here, by page: the linker knows names only, and would open the library's page for the app.
+    const names = stats
+      .filter((s) => s.type === type)
+      .map((s) => `<a href="/terminals/${s.slug}" class="hover-link">${s.name}</a>`)
+    if (names.length === 0) return []
+    const more = names.length > 5 ? ` and ${names.length - 5} more` : ""
+    return `${names.length === 1 ? one : many} ${names.slice(0, 5).join(", ")}${more}`
+  }).join("; ")
+}
+
+/**
+ * What a page about a group of features says of all terminals together (#45888). Nobody is named as the lowest: a
+ * terminal whose results are still open would stand there with "0 supported", which reads as a No we never measured.
+ */
+function groupSentences(ids: string[], allStats: Map<string, TerminalStats>, features: Record<string, FeatureMeta>) {
+  const stats = [...allStats.values()]
+  const all = stats.filter((s) => ids.length > 0 && ids.every((id) => s.results[id] === "supported"))
+  const open = "at least one result is Unsupported, Untestable, App only or still open"
+  const what = ids.length === 1 ? "The one feature is" : `All ${ids.length} are`
+  const unsupported = ids
+    .map((id) => ({ id, times: stats.filter((s) => s.results[id] === "unsupported").length }))
+    .filter(({ times }) => times > 0)
+    .sort((a, b) => b.times - a.times)
+    .slice(0, 3)
+    .map(({ id, times }) => `${featureName(features, id)} (${times === 1 ? "once" : `${times} times`})`)
+  return [
+    all.length > 0
+      ? `${what} Supported in: ${namesByKind(all)}${all.length < stats.length ? `. In each of the others ${open}` : ""}`
+      : `In every terminal and library ${open}`,
+    ...(unsupported.length > 0 ? [`Most often Unsupported: ${unsupported.join(", ")}`] : []),
+  ]
+}
+
 function generateBaselineAnalysis(
   baselineName: string,
   baselineMeta: BaselineMeta,
@@ -531,43 +562,11 @@ function generateBaselineAnalysis(
   const parts: string[] = []
   const terminals = [...allStats.values()]
 
-  const score = (s: TerminalStats) => s.baselineCompliance[baselineName] ?? { total: 0, yes: 0, complete: false }
-  const perfect = terminals.filter((s) => score(s).complete && fullySupported(score(s)))
-  // #37341 D2: fewest Supported first, never ordered by a share.
-  const imperfect = terminals.filter((s) => partlySupported(score(s))).sort((a, b) => score(a).yes - score(b).yes)
-
   if (terminals.some((s) => (s.baselineCompliance[baselineName]?.total ?? 0) > 0)) {
-    parts.push(
-      `<strong>${perfect.length}</strong> of ${terminals.length} selected targets have recorded support for every ${baselineMeta.label} feature`,
-    )
+    const ids = Object.keys(features).filter((id) => features[id]?.baseline === baselineName)
+    parts.push(...groupSentences(ids, allStats, features))
   } else {
     parts.push(`Analysis awaiting verified measurements for the ${baselineMeta.label} baseline`)
-  }
-
-  if (imperfect.length > 0) {
-    const laggards = imperfect
-      .slice(0, 3)
-      .map((s) => `${s.name} (${score(s).yes} of ${score(s).total} recorded baseline positions supported)`)
-    parts.push(`Less than full recorded support: ${laggards.join(", ")}`)
-
-    // Find what features the laggards are missing
-    const missingCounts = new Map<string, number>()
-    for (const s of imperfect) {
-      const bl = s.baselineCompliance[baselineName]
-      if (!bl) continue
-      for (const [fid, supported] of Object.entries(s.results)) {
-        if (supported === "unsupported" && features[fid]?.baseline === baselineName) {
-          missingCounts.set(fid, (missingCounts.get(fid) ?? 0) + 1)
-        }
-      }
-    }
-    const commonMissing = [...missingCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([id]) => featureName(features, id))
-    if (commonMissing.length > 0) {
-      parts.push(`Most commonly unsupported: ${commonMissing.join(", ")}`)
-    }
   }
 
   return {
@@ -590,53 +589,11 @@ function generateCategoryAnalysis(
 
   parts.push(`The <strong>${catMeta.label}</strong> category covers ${categoryFeatures.length} features`)
 
-  // Find best and worst terminals for this category
-  const catScores: { name: string; yes: number; total: number; complete: boolean }[] = []
-  for (const [, stats] of allStats) {
-    const relevant = categoryFeatures.filter((id) => id in stats.results)
-    const yes = relevant.filter((id) => stats.results[id] === "supported").length
-    const total = relevant.length
-    if (total > 0) {
-      catScores.push({ name: stats.name, yes, total, complete: total === categoryFeatures.length })
-    }
-  }
-  // #37341 D2: order by the Supported count, never by a share.
-  catScores.sort((a, b) => b.yes - a.yes)
+  const measured = [...allStats.values()].some((stats) => categoryFeatures.some((id) => id in stats.results))
+  if (measured) parts.push(...groupSentences(categoryFeatures, allStats, features))
+  else parts.push("Analysis awaiting verified measurements for this category")
 
-  if (catScores.length === 0) parts.push("Analysis awaiting verified measurements for this category")
-
-  const perfect = catScores.filter((s) => s.complete && fullySupported(s))
-  if (perfect.length > 0) {
-    const names = perfect.map((s) => s.name)
-    if (perfect.length === catScores.length) {
-      parts.push(`All ${catScores.length} measured targets have support for every category check`)
-    } else {
-      parts.push(
-        `Targets with support for every category check: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`,
-      )
-    }
-  }
-
-  // Common gaps
-  const gapCounts = new Map<string, number>()
-  for (const [, stats] of allStats) {
-    for (const fid of categoryFeatures) {
-      if (stats.results[fid] === "unsupported") {
-        gapCounts.set(fid, (gapCounts.get(fid) ?? 0) + 1)
-      }
-    }
-  }
-  const commonGaps = [...gapCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
-  if (commonGaps.length > 0) {
-    const gapNames = commonGaps.map(
-      ([id, count]) => `${featureName(features, id)} (${count} terminal${count === 1 ? " fails" : "s fail"})`,
-    )
-    parts.push(`Common gaps: ${gapNames.join(", ")}`)
-  }
-
-  parts.push(
-    "App and headless tests establish different evidence scopes; open individual results for their method and evidence",
-  )
+  parts.push("Apps and libraries are tested in different ways; each result says how")
 
   return {
     analysis: `<p>${parts.join(". ")}.</p>`,
@@ -657,42 +614,12 @@ function generateStandardAnalysis(
     .map(([id]) => id)
 
   parts.push(
-    `<strong>${stdMeta.label}</strong> defines ${taggedFeatures.length} feature${taggedFeatures.length === 1 ? "" : "s"} in the terminfo.dev matrix`,
+    `We test ${taggedFeatures.length} <strong>${stdMeta.label}</strong> feature${taggedFeatures.length === 1 ? "" : "s"}`,
   )
 
-  // Adoption: how many terminals support all features in this standard?
-  const stdScores: { name: string; yes: number; total: number; complete: boolean }[] = []
-  for (const [, stats] of allStats) {
-    const relevant = taggedFeatures.filter((id) => id in stats.results)
-    const yes = relevant.filter((id) => stats.results[id] === "supported").length
-    const total = relevant.length
-    if (total > 0) {
-      stdScores.push({ name: stats.name, yes, total, complete: total === taggedFeatures.length })
-    }
-  }
-  // #37341 D2: order by the Supported count, never by a share.
-  stdScores.sort((a, b) => b.yes - a.yes)
-
-  if (stdScores.length === 0) parts.push("Analysis awaiting verified measurements for this standard")
-
-  // #37341 D2: the former average of per-target percentages has no count form, so the page states how many
-  // targets support every tagged feature instead.
-  const perfect = stdScores.filter((s) => s.complete && fullySupported(s))
-  if (stdScores.length > 0) {
-    const names = perfect.map((s) => s.name)
-    const listed =
-      names.length > 0
-        ? `: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`
-        : ""
-    parts.push(
-      `<strong>${perfect.length}</strong> of ${stdScores.length} measured targets have recorded support for every ${stdMeta.label} feature${listed}`,
-    )
-  }
-
-  const worst = stdScores.at(-1)
-  if (worst && partlySupported(worst)) {
-    parts.push(`Lowest: ${worst.name}, with ${worst.yes} of ${worst.total} ${stdMeta.label} features supported`)
-  }
+  const measured = [...allStats.values()].some((stats) => taggedFeatures.some((id) => id in stats.results))
+  if (measured) parts.push(...groupSentences(taggedFeatures, allStats, features))
+  else parts.push("Analysis awaiting verified measurements for this standard")
 
   return {
     analysis: `<p>${parts.join(". ")}.</p>`,
@@ -736,48 +663,20 @@ function generateFeatureAnalysis(
 function generateFrameworkAnalysis(
   fwId: string,
   fw: FrameworkMeta,
-  allStats: Map<string, TerminalStats>,
-  features: Record<string, FeatureMeta>,
   baselines: Record<string, BaselineMeta>,
   allFrameworks: Record<string, FrameworkMeta>,
 ): AnalysisEntry {
   const parts: string[] = []
-  const terminals = [...allStats.values()]
 
   const baselineName = fw.baseline
   const baselineMeta = baselines[baselineName]
   const baselineLabel = baselineMeta?.label ?? baselineName
 
-  // Count terminals that support every graded position of the required baseline
-  const score = (s: TerminalStats) => s.baselineCompliance[baselineName] ?? { total: 0, yes: 0, complete: false }
-  const compatible = terminals.filter((s) => score(s).complete && fullySupported(score(s)))
-  const incompatible = terminals.filter((s) => partlySupported(score(s)))
-
-  if (terminals.some((s) => (s.baselineCompliance[baselineName]?.total ?? 0) > 0)) {
-    parts.push(
-      `${fw.label} requires the ${baselineLabel} baseline — <strong>${compatible.length}</strong> of ${terminals.length} selected targets have recorded support for every required feature`,
-    )
-  } else {
-    parts.push(`${fw.label} requires the ${baselineLabel} baseline — support analysis awaiting verified measurements`)
-  }
-
-  if (compatible.length > 0 && compatible.length <= 8) {
-    const names = compatible.map((s) => s.name)
-    parts.push(`Verified against the listed baseline features: ${names.join(", ")}`)
-  }
-
-  if (incompatible.length > 0 && incompatible.length <= 5) {
-    const laggards = incompatible.map(
-      (s) => `${s.name} (${score(s).yes} of ${score(s).total} recorded baseline positions supported)`,
-    )
-    parts.push(`Less than full recorded support: ${laggards.join(", ")}`)
-  }
-
   // Compare with other frameworks in the same baseline tier
   const sameTier = Object.entries(allFrameworks).filter(([id, f]) => id !== fwId && f.baseline === baselineName)
   if (sameTier.length > 0) {
     const names = sameTier.map(([, f]) => f.label)
-    parts.push(`Same baseline tier (${baselineLabel}) as ${names.join(", ")}`)
+    parts.push(`We recommend the ${baselineLabel} baseline for ${[fw.label, ...names].join(", ")}`)
   }
 
   // Mention frameworks with different baselines for context
@@ -791,7 +690,7 @@ function generateFrameworkAnalysis(
       grouped.set(bl, group)
     }
     const descriptions = [...grouped.entries()].map(([bl, names]) => `${names.join(", ")} (${bl})`)
-    parts.push(`Other frameworks target: ${descriptions.join("; ")}`)
+    parts.push(`Other frameworks: ${descriptions.join("; ")}`)
   }
 
   return {
@@ -943,6 +842,7 @@ function linkify(
   // Terminals (by label)
   for (const [, t] of Object.entries(terminals)) {
     if (!t.label || !t.slug) continue
+    if (t.historical && Object.values(terminals).some((other) => !other.historical && other.label === t.label)) continue
     entities.push({
       pattern: new RegExp(`\\b${escapeRegex(t.label)}\\b`, "g"),
       href: `/terminals/${t.slug}`,
@@ -1151,7 +1051,7 @@ export async function generateAnalysis(progress?: AnalysisProgressReporter): Pro
         : { ...source, slug: data.routeKey, label: subjectLabel(terminals, data.sourceId, data.type, source.label) }
     const label =
       (systemCounts.get(data.routeKey) ?? 0) > 1
-        ? `${meta.label} (${data.os === "macos" ? "macOS" : data.os === "linux" ? "Linux" : (data.os ?? "OS not recorded")})`
+        ? `${meta.label} (${data.os === "macos" ? "macOS" : data.os === "linux" ? "Linux" : data.os === "windows" ? "Windows" : (data.os ?? "OS not recorded")})`
         : meta.label
     const stats = computeTerminalStats(termId, { ...meta, label }, data, features, baselineFeatures, resultMap)
     allStats.set(termId, stats)
@@ -1243,7 +1143,7 @@ export async function generateAnalysis(progress?: AnalysisProgressReporter): Pro
   // 6. Framework pages
   for (const [fwId, fw] of Object.entries(frameworks)) {
     const key = `framework/${fwId}`
-    const entry = generateFrameworkAnalysis(fwId, fw, allStats, features, baselines, frameworks)
+    const entry = generateFrameworkAnalysis(fwId, fw, baselines, frameworks)
     if (entry.analysis) {
       validateHtml(entry.analysis, key)
       output[key] = entry

@@ -68,7 +68,7 @@ const p = params.value
   <span class="baseline-tagline-text">{{ p.baselineTagline }}</span>
 </div>
 
-<p class="baseline-note">For {{ p.label }}, we recommend the <a :href="'/baseline/' + p.baseline" class="hover-link">{{ p.baselineLabel }}</a> baseline ({{ p.featureCount }} features). The table scores terminals against this feature list. We haven’t tested whether your app runs on each terminal.</p>
+<p class="baseline-note">For {{ p.label }}, we recommend the <a :href="'/baseline/' + p.baseline" class="hover-link">{{ p.baselineLabel }}</a> baseline ({{ p.featureCount }} features). Its page counts each terminal's results. We haven’t tested whether your app runs on each terminal.</p>
 
 <p class="back-link">
   <a href="/">&#8592; Back to matrix</a>

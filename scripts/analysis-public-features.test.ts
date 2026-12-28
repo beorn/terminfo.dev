@@ -34,45 +34,54 @@ const catalog = loadFeatures(join(root, "content"))
 const catalogIds = Object.keys(catalog)
 const shownIds = catalogIds.filter((id) => !isEnvironmentGroup(id))
 const TERMINAL = "ghostty"
-const CONTEXT = "term:ghostty"
+
+type Subject = { key: string; id: string; kind: string; os: string; routeKey?: string; status: (id: string) => string }
+
+function storeContexts(list: Subject[]): void {
+  const history: Record<string, unknown> = {}
+  const subjects = new Map<string, unknown>()
+  const joined = new Map<string, unknown>()
+  for (const { key, id, kind, os, routeKey = key, status } of list) {
+    const context = `${kind}:${key}`
+    const cells = Object.fromEntries(
+      catalogIds.map((featureId) => [
+        featureId,
+        isEnvironmentGroup(featureId)
+          ? { result: { featureId, status: "probe-todo" } }
+          : {
+              result: { featureId, status: status(featureId) },
+              featureResult: { featureId, status: status(featureId) },
+            },
+      ]),
+    )
+    const joinedCells = Object.fromEntries(
+      shownIds.map((featureId) => [
+        featureId,
+        { status: status(featureId), from: [{ context, status: status(featureId) }] },
+      ]),
+    )
+    history[context] = [
+      {
+        runId: `run-${key}`,
+        sha256: "a".repeat(64),
+        measuredAt: "2026-11-08T00:00:00Z",
+        suiteId: "fixture",
+        subject: { version: "1.2.0" },
+      },
+    ]
+    subjects.set(key, {
+      contextKey: context,
+      routeKey,
+      os,
+      selected: { subject: { id, kind }, cells, contributingRunIds: [`run-${key}`], catalogIds },
+    })
+    joined.set(key, { contexts: [context], cells: joinedCells, counts: {} })
+  }
+  corpus.context = { projection: { history }, subjects, joined }
+}
 
 function storeOneContext(): void {
-  const cells = Object.fromEntries(
-    catalogIds.map((featureId) => [
-      featureId,
-      isEnvironmentGroup(featureId)
-        ? { result: { featureId, status: "probe-todo" } }
-        : { result: { featureId, status: "supported" }, featureResult: { featureId, status: "supported" } },
-    ]),
-  )
-  const joinedCells = Object.fromEntries(
-    shownIds.map((featureId) => [
-      featureId,
-      { status: "supported", from: [{ context: CONTEXT, status: "supported" }] },
-    ]),
-  )
-  const run = {
-    runId: "run-1",
-    sha256: "a".repeat(64),
-    measuredAt: "2026-11-08T00:00:00Z",
-    suiteId: "fixture",
-    subject: { version: "1.2.0" },
-  }
-  corpus.context = {
-    projection: { history: { [CONTEXT]: [run] } },
-    subjects: new Map([
-      [
-        TERMINAL,
-        {
-          contextKey: CONTEXT,
-          routeKey: TERMINAL,
-          os: "macos",
-          selected: { subject: { id: TERMINAL, kind: "term" }, cells, contributingRunIds: ["run-1"], catalogIds },
-        },
-      ],
-    ]),
-    joined: new Map([[TERMINAL, { contexts: [CONTEXT], cells: joinedCells, counts: {} }]]),
-  }
+  storeContexts([{ key: TERMINAL, id: TERMINAL, kind: "term", os: "macos", status: () => "supported" }])
 }
 
 describe("the generated analysis covers the public catalogue only", () => {
@@ -114,7 +123,7 @@ describe("the generated analysis covers the public catalogue only", () => {
     // Every graded id is Supported here, so a feature with no support could only be an environment position.
     expect.soft(analysis["features-index"]?.analysis).not.toContain("no recorded support")
     const tagged = (tag: string) => shownIds.filter((id) => catalog[id]?.tags?.includes(tag)).length
-    expect.soft(analysis.iterm2?.analysis).toContain(`defines ${tagged("iterm2")} features`)
+    expect.soft(analysis.iterm2?.analysis).toContain(`We test ${tagged("iterm2")} `)
     for (const [key, entry] of Object.entries(analysis)) {
       expect
         .soft(
@@ -123,6 +132,65 @@ describe("the generated analysis covers the public catalogue only", () => {
         )
         .toEqual([])
     }
+  })
+})
+
+describe("a page about a group of features never turns a missing result into a No (#45888)", () => {
+  const GROUPS = ["text", "vt100", "baseline/core", "baseline/legacy", "dec-private-modes"]
+  let links: Record<string, string> = {}
+  const analyse = async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const analysis = await generateAnalysis()
+    warning.mockRestore()
+    links = Object.fromEntries(Object.entries(analysis).map(([key, entry]) => [key, entry.analysis]))
+    return Object.fromEntries(
+      Object.entries(analysis).map(([key, entry]) => [key, entry.analysis.replace(/<[^>]+>/g, "")]),
+    )
+  }
+
+  it("names nobody as the lowest, and an app and a library of the same name stay apart", async () => {
+    storeContexts([
+      {
+        key: "app-wezterm",
+        id: "wezterm",
+        kind: "term",
+        os: "linux",
+        status: (id) => (id === "text.basic" ? "unsupported" : "supported"),
+      },
+      { key: "wezterm", id: "wezterm", kind: "lib", os: "linux", status: () => "supported" },
+      { key: "kitty", id: "kitty", kind: "term", os: "macos", status: () => "probe-todo" },
+    ])
+    const said = await analyse()
+    for (const key of GROUPS) {
+      expect(said[key], key).toContain("Supported in:")
+      expect(said[key], key).toContain("library WezTerm")
+      // Kitty has no result here at all. The old box said "Lowest: Kitty, with 0 of 57 VT100 features supported".
+      expect(said[key], key).not.toMatch(/Kitty/)
+      expect(said[key], key).not.toMatch(/Lowest|Less than full|\b0 of \d/)
+    }
+    expect(said.text).toMatch(/are Supported in: library WezTerm\. In each of the others/)
+    expect(said.text).toMatch(/Most often Unsupported: .+ \(once\)/)
+    expect(said["baseline/legacy"]).toMatch(/are Supported in: app WezTerm; library WezTerm\./)
+    // Each name opens its own page: the app's results, not its library's.
+    expect(links["baseline/legacy"]).toMatch(
+      /app <a href="\/terminals\/app-wezterm"[^>]*>WezTerm<\/a>; library <a href="\/terminals\/wezterm"[^>]*>WezTerm<\/a>/,
+    )
+  })
+
+  it("says so when nobody has all of them", async () => {
+    storeContexts([{ key: "kitty", id: "kitty", kind: "term", os: "macos", status: () => "probe-todo" }])
+    const said = await analyse()
+    for (const key of GROUPS) {
+      expect(said[key], key).toContain("In every terminal and library at least one result is")
+      expect(said[key], key).not.toContain("Most often Unsupported")
+    }
+  })
+
+  it("recommends a baseline for a framework and doesn't say the framework requires it", async () => {
+    storeOneContext()
+    const said = (await analyse())["framework/textual"]
+    expect(said).toContain("We recommend the Modern TUI baseline for Textual, ")
+    expect(said).not.toMatch(/requires|\b\d+ of \d+/)
   })
 })
 

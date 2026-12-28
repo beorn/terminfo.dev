@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { unlinkPartOfName } from "../docs/data/linkify-content.ts"
+import { linkifyContentExcluding, unlinkPartOfName } from "../docs/data/linkify-content.ts"
 
 const ROOT = join(import.meta.dirname, "..")
 const CATALOGS = ["features", "terminals", "standards", "categories", "glossary", "frameworks", "baselines"]
@@ -75,4 +75,12 @@ test("a link never covers only the first part of a name", () => {
   const link = '<a href="/terminals/xterm-historical" class="hover-link">xterm</a>'
   expect(unlinkPartOfName(`${link}.js draws in the browser`)).toBe("xterm.js draws in the browser")
   expect(unlinkPartOfName(`like ${link}. It draws`)).toBe(`like ${link}. It draws`)
+})
+
+test("a terminal's name opens the results of the app, not its library or its early years", () => {
+  const link = (name: string) =>
+    /href="([^"]+)"/.exec(linkifyContentExcluding(`It works in ${name} too.`, new Set()))?.[1]
+  expect(link("xterm")).toBe("/terminals/xterm")
+  expect(link("Alacritty")).toBe("/terminals/app-alacritty")
+  expect(link("WezTerm")).toBe("/terminals/app-wezterm")
 })

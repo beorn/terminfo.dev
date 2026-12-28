@@ -16,11 +16,11 @@ const categoryLabels = data.categoryLabels ?? {}
 const categoryMeta = {
   sgr: {
     icon: '🎨',
-    tagline: '35 ways to style text, and terminals disagree on at least 5 of them',
+    tagline: 'Bold, italic, underlines and colors',
   },
   cursor: {
     icon: '▮',
-    tagline: '15 sequences for moving a blinking rectangle around a grid',
+    tagline: 'Move the cursor, save its place, change its shape',
   },
   text: {
     icon: '📝',
@@ -32,7 +32,7 @@ const categoryMeta = {
   },
   editing: {
     icon: '✂️',
-    tagline: 'Insert and delete — the sequences that make vim possible',
+    tagline: 'Insert and delete characters and lines',
   },
   modes: {
     icon: '⚙️',
@@ -40,7 +40,7 @@ const categoryMeta = {
   },
   scrollback: {
     icon: '📜',
-    tagline: 'The least standardized area of terminal emulation',
+    tagline: 'Lines that have scrolled off the screen, and scroll regions',
   },
   reset: {
     icon: '🔄',

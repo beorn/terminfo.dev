@@ -62,14 +62,14 @@ Embeddable terminal emulator libraries -- these **are** the terminal. They don't
     <span class="backend-name">vt100.js</span>
     <span class="backend-lang">TypeScript</span>
   </div>
-  <p class="backend-desc">Lightweight VT100/VT220-era emulator. Covers the core terminal baseline without modern extensions.</p>
+  <p class="backend-desc">A small emulator for VT100-style output.</p>
 </a>
 
 </div>
 
 ## App Parser Backends
 
-Full terminal applications whose VT parser can be tested headlessly. These are the same parsers that run inside the GUI app, but exercised without the renderer, font stack, or window system. Headless testing isolates parser correctness from rendering behavior.
+The part of a terminal application that reads commands, tested without its window, fonts and drawing. Each page names the package and version we tested, which isn't always the one inside the app.
 
 <div class="backend-grid">
 
@@ -78,7 +78,7 @@ Full terminal applications whose VT parser can be tested headlessly. These are t
     <span class="backend-name">Alacritty</span>
     <span class="backend-lang">Rust</span>
   </div>
-  <p class="backend-desc">The parser (built on the Rust <code>vte</code> crate) from the minimal, GPU-accelerated Rust terminal.</p>
+  <p class="backend-desc">The terminal library inside Alacritty.</p>
 </a>
 
 <a class="backend-card" href="/terminals/wezterm">
@@ -86,7 +86,23 @@ Full terminal applications whose VT parser can be tested headlessly. These are t
     <span class="backend-name">WezTerm</span>
     <span class="backend-lang">Rust</span>
   </div>
-  <p class="backend-desc">The termwiz parser from WezTerm's terminal + multiplexer.</p>
+  <p class="backend-desc">WezTerm's terminal library, tested from a published copy.</p>
+</a>
+
+<a class="backend-card" href="/terminals/headless-ghostty-native">
+  <div class="backend-header">
+    <span class="backend-name">Ghostty</span>
+    <span class="backend-lang">Zig</span>
+  </div>
+  <p class="backend-desc">Ghostty's terminal library, libghostty-vt.</p>
+</a>
+
+<a class="backend-card" href="/terminals/headless-kitty">
+  <div class="backend-header">
+    <span class="backend-name">Kitty</span>
+    <span class="backend-lang">C, Python</span>
+  </div>
+  <p class="backend-desc">The part of Kitty that reads commands, run without a window.</p>
 </a>
 
 </div>

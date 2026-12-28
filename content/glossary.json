@@ -157,7 +157,7 @@
   "xterm": {
     "expansion": "X Terminal Emulator",
     "description": "The X Window System's terminal emulator, begun in 1984 and maintained by Thomas Dickey since 1996. Its control sequence reference describes mouse tracking, bracketed paste and many other extensions.",
-    "link": "/terminals/xterm-historical"
+    "link": "/terminals/xterm"
   },
   "TEA": {
     "expansion": "The Elm Architecture",
@@ -562,12 +562,12 @@
   "WezTerm": {
     "expansion": "WezTerm Terminal Emulator",
     "description": "Rust terminal emulator and multiplexer by Wez Furlong with Lua configuration and SSH domain support.",
-    "link": "/terminals/wezterm"
+    "link": "/terminals/app-wezterm"
   },
   "Alacritty": {
     "expansion": "Alacritty Terminal Emulator",
     "description": "GPU-accelerated minimal terminal written in Rust.",
-    "link": "/terminals/alacritty"
+    "link": "/terminals/app-alacritty"
   },
   "xterm.js": {
     "expansion": "xterm.js Terminal Emulator",

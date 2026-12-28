@@ -12,7 +12,7 @@ outline: deep
 
 ## App Terminals
 
-These are terminal applications, but a product card does not mean its app has an admitted measurement. Check the badge on each linked result page: **App Terminal** means an app run; **Headless Backend** means only its parser was measured. Kitty and Ghostty link to app results; Alacritty and WezTerm currently link to headless parser results.
+Each page shows results from runs of the app itself. Some of these apps have a library that we test separately; see [Parser Backends](/backends).
 
 <div class="term-grid">
 
@@ -21,7 +21,7 @@ These are terminal applications, but a product card does not mean its app has an
     <span class="term-name">Ghostty</span>
     <span class="term-tag">Zig</span>
   </div>
-  <p class="term-desc">GPU-accelerated terminal by Mitchell Hashimoto. See app results for Linux and macOS. We test its parsers separately.</p>
+  <p class="term-desc">GPU-accelerated terminal by Mitchell Hashimoto.</p>
 </a>
 
 <a class="term-card" href="/terminals/kitty">
@@ -29,7 +29,7 @@ These are terminal applications, but a product card does not mean its app has an
     <span class="term-name">Kitty</span>
     <span class="term-tag">C / Python</span>
   </div>
-  <p class="term-desc">GPU-accelerated terminal by Kovid Goyal. The linked result is an app measurement; its parser has a separate headless result.</p>
+  <p class="term-desc">GPU-accelerated terminal by Kovid Goyal.</p>
 </a>
 
 <a class="term-card" href="/terminals/iterm2">
@@ -56,20 +56,20 @@ These are terminal applications, but a product card does not mean its app has an
   <p class="term-desc">AI-powered terminal with blocks-based UI. Rust-based, GPU-accelerated.</p>
 </a>
 
-<a class="term-card" href="/terminals/alacritty">
+<a class="term-card" href="/terminals/app-alacritty">
   <div class="term-header">
     <span class="term-name">Alacritty</span>
     <span class="term-tag">Rust</span>
   </div>
-  <p class="term-desc">Minimal GPU-accelerated terminal written in Rust. The linked result measures its headless parser.</p>
+  <p class="term-desc">Minimal GPU-accelerated terminal written in Rust.</p>
 </a>
 
-<a class="term-card" href="/terminals/wezterm">
+<a class="term-card" href="/terminals/app-wezterm">
   <div class="term-header">
     <span class="term-name">WezTerm</span>
     <span class="term-tag">Rust</span>
   </div>
-  <p class="term-desc">Terminal emulator with built-in multiplexer, Lua configuration, and SSH domain support. The linked result measures its headless parser.</p>
+  <p class="term-desc">Terminal emulator with built-in multiplexer, Lua configuration, and SSH domain support.</p>
 </a>
 
 <a class="term-card" href="/terminals/vs-code">
