@@ -1737,6 +1737,8 @@ export function summarizeLibraryState(
       // row that moved is a change even when the visible glyphs read the same.
       if (JSON.stringify(rec.before) === JSON.stringify(rec.after)) {
         const same = describeLibraryValue(rec.before, 1)
+        // Moved away in between and back again is not "unchanged" (#45888, Dec 28).
+        if (same && "displaced" in rec) return `back again: ${same}`
         return same ? `unchanged: ${same}` : "unchanged"
       }
       const rowsBefore = cellRows(rec.before)
@@ -7761,7 +7763,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "input.urxvt-mouse",
     kind: "lib",
     when: /"report":"\\u001b\[0;\d+;\d+M"/,
-    no: "The click comes in urxvt’s format, but with the wrong button",
+    no: "The click comes in urxvt’s format, but its first number is 0 instead of 32",
   },
   {
     test: "extensions.osc7501-silent",

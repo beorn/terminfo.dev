@@ -358,7 +358,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
     "group": "colors",
-    "body": "SGR 90-97 set the text to one of 8 bright colors, in the same order as SGR 30-37. The terminal's color scheme decides the exact shade.",
+    "body": "SGR 90-97 set the text to one of 8 bright colors, in the same order as SGR 30-37. Send one number, for example <code>CSI 91 m</code> for bright red. The terminal's color scheme decides the exact shade.",
     "probe": "Library: we send <code>CSI 91 m</code>X and <code>CSI 94 m</code>Y and read the text colors; it is Supported when X differs from plain text and Y differs from X, and Unsupported when both keep a default color we can read. App: we screenshot text with <code>CSI 91 m</code> twice; it is Supported when both look the same and differ from plain text and from the normal color SGR 31. If not, the app gets no result, because the pictures alone cannot prove the color was ignored.",
     "baseline": "modern",
     "sequence": "ESC [ 90–97 m"
@@ -657,7 +657,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUP.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "If CUP names a row or column outside the screen, the cursor goes to the nearest edge, so <code>CSI 999 ; 999 H</code> reaches the bottom right corner of any smaller screen. In origin mode the margins are the limit instead.",
+    "body": "If CUP names a row or column outside the screen, the cursor goes to the nearest edge, so <code>CSI 999 ; 999 H</code> reaches the bottom right corner of any smaller screen. Our test also prints a letter there, and it has to appear in the corner. In origin mode the margins are the limit instead.",
     "probe": "Move the cursor beyond the last row and column. A library reads the cursor position directly. An app checks the reported position and compares a character written there with the same character written at the known bottom-right cell.",
     "sequence": "ESC [ 999 ; 999 H"
   },
@@ -813,7 +813,7 @@
     "slug": "selective-decsed",
     "tags": ["vt220"],
     "baseline": "rich",
-    "body": "DECSED (<code>CSI ? Ps J</code>) erases unprotected characters.",
+    "body": "DECSED (<code>CSI ? Ps J</code>) erases unprotected characters: with 0 from the cursor to the end of the screen, with 1 from the start to the cursor, with 2 everywhere.",
     "probe": "Protect P with DECSCA, then write unprotected ABCDE. The archived Kitty 0.51.1 Linux run sent <code>CSI ? 2 J</code> to erase across the display. The current probe sends <code>CSI ? 0 J</code> from the home position to erase through the end of the display. Both check that P remains and ABCDE disappears.",
     "url": "https://vt100.net/docs/vt510-rm/DECSED.html",
     "sequence": "ESC [ ? Ps J"
@@ -1177,7 +1177,7 @@
     "slug": "left-right-margin-69",
     "tags": ["vt510"],
     "baseline": "rich",
-    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Some commands, such as EL, still reach past them.",
+    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Our test checks that text wraps at the right margin. Some commands, such as EL, still reach past them.",
     "probe": "We enable left and right margins with <code>CSI ? 69 h</code>, set them to columns 3 and 6 and write ABCDE from column 3. Supported means E wraps to column 3 on the next row. If it continues past the right margin after we checked the setup, the result is Unsupported.",
     "url": "https://vt100.net/docs/vt510-rm/DECLRMM.html",
     "sequence": "ESC [ ? 69 h / ESC [ left ; right s"
