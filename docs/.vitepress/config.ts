@@ -429,49 +429,47 @@ export default async () => {
 
       // Fundamentals pages
       if (rel === "fundamentals.md") {
-        pageData.title = "How Terminals Work: Architecture, Control Characters, Detection"
+        pageData.title = "How Terminals Work"
         pageData.description =
-          "The architecture behind every terminal session — control characters, PTY, kernel TTY discipline, raw mode, and runtime feature detection. Foundational concepts for understanding terminal emulators."
+          "What happens between a key press and the screen: control characters, the kernel's part, the shell, and how a program finds out what the terminal can do."
       }
       if (rel === "fundamentals/control-characters.md") {
-        pageData.title = "C0 Control Characters: ASCII Control Codes in Terminals"
+        pageData.title = "Control Characters in Terminals"
         pageData.description =
-          "All 33 ASCII control characters (0x00\u20130x1F, 0x7F) and their terminal behavior. ESC, BS, TAB, LF, CR, BEL \u2014 the bytes that predate escape sequences."
+          "The 33 ASCII control characters: what a terminal does with BEL, BS, TAB, LF, CR and ESC, and what Ctrl+C, Ctrl+D and Ctrl+Z do."
       }
       if (rel === "fundamentals/tty-architecture.md") {
-        pageData.title = "TTY Architecture: PTY, Line Discipline, Shell, and Terminal"
+        pageData.title = "TTY Architecture: Terminal, PTY, Shell"
         pageData.description =
-          "How pseudo-terminals connect terminal emulators to shells. The kernel TTY line discipline, PTY master/slave pairs, and why SSH and tmux work."
+          "The parts between your keyboard and a program: the terminal, the pseudo-terminal in the kernel, the shell, SSH and multiplexers."
       }
       if (rel === "fundamentals/stty.md") {
-        pageData.title = "stty & Terminal Modes: Raw Mode, Canonical Mode, Signals"
+        pageData.title = "stty & Terminal Modes: Raw Mode, Echo, Signals"
         pageData.description =
-          "Raw mode vs canonical mode, echo, signal characters, input/output processing flags. How stty controls the kernel TTY line discipline and why TUI apps bypass it."
+          "What the kernel does between the terminal and a program: line by line or key by key, echo, signals, and how to repair a terminal with stty sane."
       }
       if (rel === "fundamentals/term-detection.md") {
-        pageData.title = "Terminal Detection: $TERM, DA1, DECRPM, Runtime Probing"
+        pageData.title = "Terminal Detection: TERM, DA1, DECRQM, XTVERSION"
         pageData.description =
-          "How applications discover terminal features \u2014 $TERM (unreliable), $COLORTERM, DA1, DECRPM mode reports, XTVERSION, and runtime behavioral probing."
+          "How a program finds out what a terminal can do: what TERM and terminfo say, and which questions a terminal answers."
       }
       if (rel === "fundamentals/security.md") {
-        pageData.title = "Terminal Security: Clipboard, Paste Injection, Escape Attacks"
-        pageData.description =
-          "Terminal attack surfaces \u2014 OSC 52 clipboard exfiltration, OSC 8 hyperlink spoofing, paste injection without bracketed paste, escape sequence injection in logs, and title bar spoofing."
+        pageData.title = "Terminal Security: Pasted Text, Clipboard, Links"
+        pageData.description = "What text on the screen can do, and what to remove before you print text from outside."
       }
       if (rel === "fundamentals/color-fundamentals.md") {
-        pageData.title = "Terminal Color Fundamentals: ANSI 16, 256-Color, Truecolor"
-        pageData.description =
-          "Terminal colors \u2014 ANSI 16 named slots, 256-color indexed cube, 24-bit truecolor hex. SGR vs OSC escape families, the SGR attrs (bold, dim, italic, underline, inverse), and how a TUI picks one."
+        pageData.title = "Terminal Colors: 16 Colors, 256 Colors, Truecolor"
+        pageData.description = "Three ways to name a color in a terminal, with the commands for each."
       }
       if (rel === "fundamentals/color-schemes.md") {
-        pageData.title = "Terminal Color Schemes: The 22-Slot User-Configurable Palette"
+        pageData.title = "Terminal Color Schemes: How an App Reads the User's Colors"
         pageData.description =
-          "The 22 colors of a terminal's color scheme: 16 ANSI + foreground, background, cursor (\u00d7 2), selection (\u00d7 2). How applications adopt the user's theme via OSC 10/11/4/12/17/19 queries."
+          "The colors a user can set in a terminal, the OSC commands that ask for them, and how an app finds out whether the scheme is dark or light."
       }
       if (rel === "fundamentals/color-detection.md") {
-        pageData.title = "Terminal Color Detection: NO_COLOR, COLORTERM, OSC Probes"
+        pageData.title = "Terminal Color Detection: NO_COLOR, COLORTERM, TERM"
         pageData.description =
-          "The detection stack TUIs use to pick truecolor, 256-color, ANSI 16, or monochrome \u2014 NO_COLOR, COLORTERM, $TERM, OSC 10/11/4 probing, and graceful tier degradation."
+          "How an app finds out which colors it can use: NO_COLOR, COLORTERM, TERM and terminfo, and asking the terminal."
       }
 
       // Static index pages

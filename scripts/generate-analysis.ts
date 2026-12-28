@@ -535,7 +535,8 @@ function namesByKind(stats: TerminalStats[]): string {
  * terminal whose results are still open would stand there with "0 supported", which reads as a No we never measured.
  */
 function groupSentences(ids: string[], allStats: Map<string, TerminalStats>, features: Record<string, FeatureMeta>) {
-  const stats = [...allStats.values()]
+  // The tables on these pages list terminals and libraries, no multiplexer, so the box counts none either (#45888).
+  const stats = [...allStats.values()].filter((s) => s.type !== "mux")
   const all = stats.filter((s) => ids.length > 0 && ids.every((id) => s.results[id] === "supported"))
   const open = "at least one result is Unsupported, Untestable, App only or still open"
   const what = ids.length === 1 ? "The one feature is" : `All ${ids.length} are`

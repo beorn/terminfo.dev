@@ -6,38 +6,13 @@ outline: deep
 
 <p class="page-tagline">Standalone terminal libraries and app parser engines, tested without a GUI</p>
 
-<div class="beginner-intro">
-<p>Parser backends are terminal emulator cores tested in isolation — no window, no renderer, just the escape sequence parser and state machine. They come in two forms: <strong>standalone libraries</strong> are embeddable terminal emulators (xterm.js powers VS Code), while <strong>app parser backends</strong> are the VT parsers extracted from full terminal applications like Ghostty and Kitty, tested in headless mode. Both are probed through <a href="https://termless.dev">Termless</a>, our headless terminal testing framework.</p>
-</div>
+The part of a terminal that reads commands and keeps the screen, tested without a window through [Termless](https://termless.dev). Some are libraries that other programs build in, such as xterm.js in VS Code. Others are the inside of a terminal application, such as Kitty's.
 
-## Parser Testing vs Real Terminal Testing
-
-Parser backend probes test whether the **library correctly parses and processes escape sequences**. When a probe sends `ESC[1m` (bold) and the parser's internal state reflects "bold is active," that's a pass. This differs from app terminal testing, which also verifies visual rendering, font support, and OS integration.
-
-A parser pass means **"the parser understands this sequence"** — not "it renders correctly on screen." An app probe can measure more of the full stack when its recorded behavior or reviewed pixels establish that effect; a query alone does not prove rendering.
-
-This distinction matters in practice. A library might correctly parse Kitty keyboard protocol sequences but the app embedding it might not wire up the key events. Or a library might handle Sixel parsing but the host application has no image rendering pipeline.
-
-| Dimension       | Parser Backend Test                  | App Terminal Test                                |
-| --------------- | ------------------------------------ | ------------------------------------------------ |
-| What runs       | Library parser + state machine       | Full terminal application                        |
-| What's verified | Internal state changes               | The recorded query, behavior, or pixels          |
-| A "pass" means  | Measured parser behavior             | The specific observed app effect works           |
-| Example         | Bold is recorded in a cell attribute | A captured fixture shows a visibly heavier glyph |
-
-## Why This Matters
-
-An embedded terminal's features depend on the library version, its configuration and the host application's integration. For example, [xterm.js added Kitty keyboard support upstream](https://github.com/xtermjs/xterm.js/pull/5600); its [optional `vtExtensions.kittyKeyboard` setting](https://github.com/xtermjs/xterm.js/blob/master/typings/xterm.d.ts) defaults to off. An embedding application must use a supporting version and enable the feature. This does not establish support in any particular VS Code or Cursor release.
-
-Backend testing reveals these constraints:
-
-- **Framework authors** can check whether their terminal library supports the features they need before committing to it.
-- **Library authors** can verify their parser against the full feature matrix and identify gaps.
-- **App developers** embedding a terminal (Electron apps, web IDEs, VS Code extensions) can see exactly which escape sequences their chosen library handles.
+A **Supported** here means that the library understood the command: the cell is bold, the cursor moved, the answer came back. Whether an application shows it depends on the application. So a library and its application can have different results, and each has a page of its own.
 
 ## Standalone Libraries
 
-Embeddable terminal emulator libraries -- these **are** the terminal. They don't have a GUI; applications embed them to provide terminal functionality. xterm.js, for example, is the terminal inside VS Code.
+Other programs build these in.
 
 <div class="backend-grid">
 
@@ -107,35 +82,14 @@ The part of a terminal application that reads commands, tested without its windo
 
 </div>
 
-## How Testing Works
+## How a test runs
 
-Parser probes run through [Termless](https://termless.dev), a headless terminal testing framework (think Playwright, but for terminals). Each probe:
+1. Start the library with an empty screen.
+2. Send the command.
+3. Read the screen, the cursor, the mode or the answer.
+4. Compare it with what the command should do.
 
-1. **Creates a headless terminal instance** from the backend library
-2. **Writes escape sequences** to the terminal's input stream
-3. **Reads back terminal state** — cursor position, cell attributes, mode flags, response strings
-4. **Asserts correctness** — did the parser interpret the sequence as specified?
-
-These tests inspect backend state without an app window. Execution time and process isolation depend on the backend.
-
-```
-Probe: "SGR bold"
-  → Write: \x1b[1mHello\x1b[0m
-  → Read cell(0,0): text="H", bold=true
-  → Read cell(0,5): text=" ", bold=false
-  → Result: pass
-```
-
-## App Terminal Overlap
-
-A terminal can have separate results for its parser and its desktop app. Check the badge on the result page to see which one the probe tested.
-
-The two test types answer different questions:
-
-- **Headless results** report what the backend exposes: cell attributes, state or protocol replies. They do not establish the app's pixels or user interaction.
-- **App results** report what the specific probe observed in a running terminal. Query replies establish response behavior; controlled screenshots can establish the visible property they show. Input and permission behavior need their own tests.
-
-When results differ, compare the terminal version, configuration, probe method and evidence before attributing a cause. A difference can come from the adapter or probe as well as the terminal. The [result definitions](/contribute#reading-results) separate Unsupported from Untestable, and explain why a result we haven't decided is left blank.
+[How we measure](/how-it-works/how-we-measure) has the details.
 
 ---
 

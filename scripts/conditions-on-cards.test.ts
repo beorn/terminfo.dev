@@ -1,0 +1,96 @@
+/**
+ * @failure A page says less than the run: xterm's clipboard card says "no reply" although the clipboard text came
+ *   back, mixed with the answer to the device check; a green card or a comparison leaves out the setting or the
+ *   terminal its result depends on (page review of Dec 28, #45888).
+ * @level l1
+ * @consumer the result cards, the terminal pages' rows and the comparison pages
+ * @testonly none
+ */
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { runTraceFacts } from "@terminfo/run-parser"
+import { supportNote } from "../docs/data/row-note.ts"
+import { currentTrace } from "../docs/data/run-trace.ts"
+import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
+
+const ROOT = join(import.meta.dirname, "..")
+const RUNS = join(ROOT, "content/probes-apps")
+const XTERM_CLIPBOARD = "62a02801ed7b039880ec4827f5cc57c2"
+
+function clipboardQuery(edit?: (query: Record<string, unknown>) => void) {
+  const name = readdirSync(RUNS).find((file) => file.endsWith(`-${XTERM_CLIPBOARD}.json`))
+  if (!name) throw new Error(`no stored run ${XTERM_CLIPBOARD}`)
+  const raw = JSON.parse(readFileSync(join(RUNS, name), "utf8"))
+  const exchange = JSON.parse(raw.rawReplies["extensions.osc52-read"])
+  for (const one of [...exchange.queries, ...(exchange.events ?? [])])
+    if (one.sequence?.includes("]52;c;?")) edit?.(one)
+  raw.rawReplies["extensions.osc52-read"] = JSON.stringify(exchange)
+  const trace = currentTrace({
+    ...raw,
+    sha256: "0".repeat(64),
+    readRaw: () => runTraceFacts(raw),
+  } as CurrentSelectedVersion)
+  const cell = trace!.document.featureResults["extensions.osc52-read"]!
+  const queries = cell.queries ?? cell.events?.filter((event) => event.kind === "query") ?? []
+  return { evidence: cell.evidence!.join(" "), query: queries.find((one) => one.sequence?.includes("]52;c;?")) }
+}
+
+describe("a reply with the device check's answer in the middle", () => {
+  it("is shown as the reply it is", () => {
+    const { evidence, query } = clipboardQuery()
+    expect(query?.reason).toBe("reply")
+    expect(query?.match?.[0]).toMatch(/^\x1b\]52;c;[A-Za-z0-9+/=]+\x07$/)
+    expect(evidence).not.toMatch(/no reply/i)
+  })
+
+  it("stays without a reply when the rest isn't one whole reply to this question", () => {
+    for (const raw of ["\x1b[?64;1;2c", "\x1b]52;c;\x1b[?64;1;2cabc", "\x1b]11;\x1b[?64;1;2crgb:0/0/0\x07"])
+      expect(clipboardQuery((query) => (query.raw = raw)).query?.reason, JSON.stringify(raw)).toBe("sentinel")
+  })
+})
+
+describe("the condition of a Supported result", () => {
+  const keyboard = {
+    setting: "enable_kitty_keyboard",
+    value: "true",
+    default: "off" as const,
+    features: ["extensions.kitty-keyboard"],
+  }
+  const note = (kind: string, id: string, featureId: string, status = "supported") =>
+    supportNote({ run: { subject: { kind, id } }, featureId, status, result: { status } })
+
+  it("names the setting the run turned on", () => {
+    const run = { subject: { kind: "term", id: "wezterm" }, nonDefaultSetting: keyboard }
+    const featureId = "extensions.kitty-keyboard"
+    expect(supportNote({ run, featureId, status: "supported", result: { status: "supported" } })).toContain(
+      "enable_kitty_keyboard = true",
+    )
+    expect(supportNote({ run, featureId: "sgr.bold", status: "supported", result: { status: "supported" } })).toBe(
+      undefined,
+    )
+  })
+
+  it("says when a multiplexer needs the terminal around it", () => {
+    expect(note("mux", "zellij", "extensions.kitty-graphics.display")).toContain("only in a terminal")
+    expect(note("mux", "herdr", "extensions.kitty-graphics")).toContain("only in a terminal")
+    expect(note("mux", "zellij", "extensions.kitty-keyboard.disambiguate")).toContain("only in a terminal")
+    expect(note("mux", "zellij", "input.csi-u")).toContain("only in a terminal")
+    expect(note("mux", "herdr", "extensions.kitty-keyboard")).toBeUndefined()
+    expect(note("mux", "zellij", "extensions.kitty-graphics.animation", "unsupported")).toBeUndefined()
+    expect(note("term", "kitty", "extensions.kitty-graphics")).toBeUndefined()
+  })
+
+  it("stands on the card, the terminal page and the comparison from the same function", () => {
+    const read = (file: string) => readFileSync(join(ROOT, "docs", file), "utf8")
+    for (const file of [
+      ".vitepress/theme/ResultEvidenceCell.vue",
+      ".vitepress/theme/row-facts.ts",
+      "terminals/[id].md",
+    ])
+      expect(read(file), file).toContain("supportNote({")
+    const cells = read("compare/[id].md").match(/<ResultEvidenceCell[^>]*/g) ?? []
+    expect(cells.length).toBeGreaterThan(0)
+    for (const cell of cells) expect(cell).toContain("note-below")
+  })
+})

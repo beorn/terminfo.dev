@@ -7,7 +7,7 @@
     "tagline": "The common operations",
     "description": "Core groups common terminal operations such as styling text, setting standard foreground and background colors, moving or hiding the cursor, erasing text, scrolling and switching to the alternate screen.",
     "forDevelopers": "Use Core as a starting point for broad compatibility. Check the individual features your application uses on the terminals you plan to support.",
-    "forTerminalAuthors": "Start with these. For general-purpose terminals, Core failures will usually surface as interoperability bugs."
+    "forTerminalAuthors": "Start with these: most full-screen programs use them."
   },
   "modern": {
     "label": "Modern TUI",
@@ -44,9 +44,9 @@
     "emoji": "🌐",
     "color": "#f59e0b",
     "order": 3,
-    "tagline": "Unicode correctness — wide chars, combining, emoji",
-    "description": "Correct handling of Unicode text: East Asian wide characters (CJK ideographs occupying two terminal columns), emoji with zero-width joiners (family emoji, skin tone modifiers), regional indicator flags, variation selectors (VS16 forcing emoji presentation), combining characters, and grapheme cluster cursor movement. These features determine whether a terminal can correctly display and navigate international text and modern emoji.",
-    "forDevelopers": "Unicode bugs cause cursor misalignment and broken layouts. If your app displays user-generated text, emoji, or CJK characters, test against the Unicode baseline. Use libraries that implement UAX #11 width calculation.",
-    "forTerminalAuthors": "Unicode correctness is the hardest baseline to achieve. The width of a character depends on Unicode version, grapheme cluster rules, variation selectors, and font metrics — and terminals must agree with each other for TUI layouts to work."
+    "tagline": "Wide characters, combining marks, emoji",
+    "description": "How the terminal counts and draws wide characters, combining marks, flags and joined emoji.",
+    "forDevelopers": "If your app shows text from users, test it with emoji and CJK characters. A width that the terminal counts differently moves the rest of the line.",
+    "forTerminalAuthors": "Test sequences, not only single characters: a flag, a family emoji, a letter with a combining mark."
   }
 }

@@ -284,7 +284,7 @@ function resolveMatrixCell(featureId, backendName) {
 }
 </script>
 
-<p class="trust-line">Each result comes from a test run in that terminal version, with its evidence and date. <a href="/about#evidence-and-corrections">How we measure</a><span class="trust-arrow" aria-hidden="true">&nbsp;→</span></p>
+<p class="trust-line">Each result comes from a test run in that terminal version, with its evidence and date. <a href="/how-it-works/how-we-measure">How we measure</a><span class="trust-arrow" aria-hidden="true">&nbsp;→</span></p>
 
 <main v-if="sortedBackends.length === 0" class="no-data">
   <p>No current or historical measurements are available yet.</p>

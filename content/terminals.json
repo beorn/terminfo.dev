@@ -143,7 +143,7 @@
     "kind": "mux",
     "url": "https://zellij.dev",
     "description": "Terminal workspace with persistent sessions, layouts, panes, tabs and a plugin system.",
-    "body": "<p><strong>Zellij</strong> is a terminal workspace written in Rust. A client attaches to a session that a background server keeps alive, and the session's layout decides its tabs and panes; plugins add to the interface.</p>\n<p>Zellij emulates each pane itself and answers a program's queries as Zellij. Sixel images are the exception: Zellij offers them only when the terminal around it can show them.</p>",
+    "body": "<p><strong>Zellij</strong> is a terminal workspace written in Rust. A client attaches to a session that a background server keeps alive, and the session's layout decides its tabs and panes; plugins add to the interface.</p>\n<p>Zellij emulates each pane itself and answers a program's queries as Zellij. Sixel images, Kitty graphics and the Kitty keyboard protocol are the exception: Zellij offers them only when the terminal around it has them too.</p>",
     "platforms": ["linux"],
     "intermediary": true
   },
@@ -189,7 +189,7 @@
     "slug": "xterm-historical",
     "url": "https://invisible-island.net/xterm/",
     "description": "The X Window System's terminal emulator. Maintained by Thomas Dickey since 1996.",
-    "body": "<p><strong>xterm</strong> began as a terminal emulator for the X Window System in 1984. Thomas Dickey maintains its <a href=\"https://invisible-island.net/xterm/ctlseqs/ctlseqs.html\" class=\"hover-link\">control sequence reference</a>, which describes features such as mouse tracking, focus reporting and bracketed paste.</p><p>Other terminals also shaped the protocols in use today. GNOME Terminal and iTerm2 introduced OSC 8 hyperlinks in 2017.</p>",
+    "body": "<p><strong>xterm</strong> began in the summer of 1984 as a program of its own for the VAXStation 100 display; the X Window System came to it afterwards. Thomas Dickey maintains it and its <a href=\"https://invisible-island.net/xterm/ctlseqs/ctlseqs.html\" class=\"hover-link\">control sequence reference</a>.</p>",
     "platforms": ["linux"],
     "historical": true,
     "year": 1984,
@@ -279,7 +279,7 @@
     "url": "https://wezfurlong.org/wezterm/",
     "repo": "https://github.com/wez/wezterm",
     "description": "Rust terminal emulator with built-in multiplexer, Lua configuration, and SSH domain support.",
-    "body": "<p><strong>WezTerm</strong> is a cross-platform terminal emulator and multiplexer written in Rust by <strong>Wez Furlong</strong>. It has tabs, splits and remote sessions built in.</p>\n<p>WezTerm is <strong>configured in Lua</strong>. An <strong>SSH domain</strong> connects to a WezTerm on another machine and shows the tabs that run there.</p>\n<p>WezTerm supports the kitty keyboard protocol (once <code>enable_kitty_keyboard</code> is switched on), kitty graphics protocol, sixel, OSC 8 hyperlinks and Unicode grapheme clustering. The <code>wezterm-term</code> Rust crate provides the terminal emulation core, which Termless uses as a headless backend for cross-terminal testing.</p>",
+    "body": "<p><strong>WezTerm</strong> is a cross-platform terminal emulator and multiplexer written in Rust by <strong>Wez Furlong</strong>. It has tabs, splits and remote sessions built in.</p>\n<p>WezTerm is <strong>configured in Lua</strong>. An <strong>SSH domain</strong> opens tabs on another machine.</p>\n<p>WezTerm supports the kitty keyboard protocol (once <code>enable_kitty_keyboard</code> is switched on), kitty graphics protocol, sixel, OSC 8 hyperlinks and Unicode grapheme clustering.</p>",
     "headlessBackends": ["wezterm"],
     "platforms": ["macos", "linux", "windows"]
   },

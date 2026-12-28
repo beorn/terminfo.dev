@@ -3,78 +3,78 @@
     "label": "SGR (Text Styling)",
     "order": 1,
     "slice": "classics",
-    "description": "Select Graphic Rendition (SGR) controls text styling: bold, italic, underline variants, colors, strikethrough, and other visual attributes.\n\nECMA-48 defines the basic ones. Later extensions add more, such as Kitty's 4:3 for a curly underline. The numbers 30 to 37 only name a color, for example blue; the terminal's color scheme decides which blue you see."
+    "description": "How text looks: bold, italic, underline styles, colors, strikethrough. Each is a number in <code>CSI … m</code>, and <code>CSI 0 m</code> clears them all.\n\nThe numbers 30 to 37 name a color, not a shade; the terminal's color scheme decides which blue you see."
   },
   "cursor": {
     "label": "Cursor",
     "order": 2,
     "slice": "classics",
-    "description": "Cursor control sequences for positioning, visibility, shape, and save/restore operations. Correct cursor handling is essential for TUI applications that need precise text placement.\n\nDECSC (Save Cursor) saves more than the position: also the SGR attributes, the character sets, origin mode and autowrap."
+    "description": "Moving, hiding, shaping and saving the cursor.\n\nDECSC (<code>ESC 7</code>) saves more than the position: also the text style, the character sets, origin mode and autowrap."
   },
   "text": {
     "label": "Text",
     "order": 3,
     "slice": "classics",
-    "description": "Basic text output, wrapping, wide character handling (emoji, CJK), tabs, and line control. This category covers the fundamentals of terminal text rendering, including how terminals handle characters that occupy two columns (CJK ideographs, many emoji) and whether text reflows correctly when the terminal is resized. A family emoji can be 7 Unicode code points and still take 2 columns. If the application and the terminal count differently, everything after it on the line is in the wrong place."
+    "description": "Writing text, wrapping at the right edge, tabs, line feeds and wide characters. CJK characters and most emoji take two columns.\n\nIf an app and the terminal count a character's width differently, everything after it on the line is in the wrong place."
   },
   "erase": {
     "label": "Erase",
     "order": 4,
     "slice": "classics",
-    "description": "Line and screen clearing operations for selective content removal. Erase sequences let applications clear portions of the screen or individual lines, optionally preserving or clearing character attributes. These sequences are heavily used by full-screen TUI applications during redraws.\n\nErase operations are the terminal's undo button — they let applications clear portions of the screen without redrawing everything. ED 3 (erase scrollback) is one of the few sequences with security implications, as it permanently destroys terminal history. A malicious script could wipe your scrollback to hide its tracks — which is why some terminals prompt before clearing. ED 2 (erase display) also has a quirk: some terminals fill with the current background color, others fill with default — producing visible differences when your background isn't black."
+    "description": "Clearing a line, part of it, or the screen. The erased cells become blank; the text around them doesn't move.\n\n<code>CSI 3 J</code> also clears the scrollback."
   },
   "editing": {
     "label": "Editing",
     "order": 5,
     "slice": "classics",
-    "description": "Insert and delete operations for characters and lines (ICH, DCH, IL, DL). They add blank space or remove content at the cursor and shift what surrounds it, so an editor doesn't have to redraw the whole line."
+    "description": "Inserting and deleting characters and lines (ICH, DCH, IL, DL). What surrounds the cursor shifts, so an editor doesn't have to redraw the whole line."
   },
   "modes": {
     "label": "Modes",
     "order": 6,
     "slice": "modes",
-    "description": "Terminal modes control global terminal behavior: alternate screen buffer, bracketed paste, mouse tracking, focus events, and auto-wrap. Mode support varies significantly across terminals — mouse tracking modes alone have four variants (X10, normal, button, any-event), and not all terminals implement focus reporting or all bracketed paste edge cases.\n\nThe alternate screen (?1049) lets a full-screen program run and gives you your shell back as you left it. With bracketed paste (?2004) the terminal puts markers around pasted text, so a shell can tell it from typing and doesn't run a pasted command at once."
+    "description": "Settings a program switches on with <code>CSI ? … h</code> and off with <code>CSI ? … l</code>, such as the alternate screen, bracketed paste, mouse tracking and focus events.\n\nThe alternate screen (?1049) gives a full-screen program its own page and the shell's screen back when it ends. With bracketed paste (?2004) the terminal puts markers around pasted text, so a program can tell it from typing."
   },
   "scrollback": {
     "label": "Scrollback",
     "order": 7,
     "slice": "classics",
-    "description": "Scroll buffer behavior, reverse index, total line tracking, viewport auto-follow policy, and alternate screen interaction. Terminals differ in buffer size limits, whether alternate screen content enters scrollback, whether new output yanks a scrolled-up viewport back to the live bottom, and how reverse index interacts with scroll regions.\n\nECMA-48 doesn't describe a scroll buffer, so each terminal decides its size and behavior."
+    "description": "What happens to lines that leave the top of the screen, and to the view while new lines arrive.\n\nECMA-48 doesn't describe a scroll buffer, so each terminal decides its size and behavior."
   },
   "reset": {
     "label": "Reset",
     "order": 8,
     "slice": "classics",
-    "description": "Terminal reset operations: SGR attribute reset, full terminal reset (RIS), and programmatic reset. Reset behavior determines how reliably an application can return the terminal to a known state. Differences in what RIS resets (cursor position, modes, scroll regions, character sets) can cause subtle bugs. Reset operations are how applications recover from unknown terminal state. When you run <code>reset</code> after a garbled terminal, it sends RIS (Reset Initial State) — clearing cursor position, modes, scroll regions, character sets, and colors back to defaults."
+    "description": "Getting back to a known state: <code>CSI 0 m</code> for the text style, DECSTR (<code>CSI ! p</code>) for a soft reset, RIS (<code>ESC c</code>) for a full one."
   },
   "extensions": {
     "label": "Extensions",
     "order": 9,
     "slice": "extensions",
-    "description": "Modern terminal extensions beyond the traditional VT specification: Kitty keyboard protocol, Kitty graphics protocol, sixel inline images, OSC 8 hyperlinks, text reflow on resize, and semantic prompt markers (OSC 133). Support differs a lot between terminals.\n\nEach one solves one problem. The Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab. OSC 8 makes text in the output a link. Sixel and Kitty graphics show pictures in the text."
+    "description": "What terminals added after the DEC models: the Kitty keyboard and graphics protocols, Sixel images, OSC 8 links, shell integration marks, notifications, color and clipboard commands.\n\nFor example, the Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab."
   },
   "charsets": {
     "label": "Character Sets",
     "order": 10,
     "slice": "classics",
-    "description": "Character set designation and invocation sequences from the VT100. The DEC Special Graphics set (activated with ESC ( 0) provides box-drawing characters used by legacy TUI applications for borders and frames. DEC Special Graphics maps ASCII characters to box-drawing glyphs — <code>q</code> becomes <code>─</code>, <code>x</code> becomes <code>│</code>."
+    "description": "Switching between character sets, as on the VT100. After <code>ESC ( 0</code> the letter <code>q</code> draws <code>─</code> and <code>x</code> draws <code>│</code>; <code>ESC ( B</code> goes back to ASCII."
   },
   "device": {
     "label": "Device Status",
     "order": 11,
     "slice": "device",
-    "description": "Device attributes and status reporting sequences. Applications use DA1 (Device Attributes) to identify terminal type and capabilities, and DSR (Device Status Report) to query cursor position and terminal health. These query-response sequences are essential for terminal capability detection and are used by shell integration, TUI frameworks, and terminal multiplexers.\n\nAn application asks with DA1 what kind of terminal it is talking to. Many of them answer as a VT220, so the reply alone doesn't say what works. An application can ask about a particular mode with DECRQM and read its state from the DECRPM reply."
+    "description": "Questions a program can ask the terminal: what it is (device attributes), where the cursor stands (<code>CSI 6 n</code>), whether a mode is on (DECRQM).\n\nThe answer arrives as if typed. A terminal that calls itself a VT220 in it doesn't promise everything a VT220 did."
   },
   "input": {
     "label": "Input Protocols",
     "order": 12,
     "slice": "input",
-    "description": "Input protocols for enhanced keyboard and mouse reporting. There are several mouse modes (X10, normal, button-event, urxvt, SGR, pixel) and two keyboard protocols (modifyOtherKeys, Kitty keyboard). These protocols enable TUI applications to handle modifier keys, mouse position, and key release events accurately.\n\nX10 mode reports presses only. Normal mode adds releases. Both encode a coordinate in a single byte, which ends at column 223. SGR mode writes coordinates as decimal numbers and has no such limit."
+    "description": "How the terminal reports keys and the mouse to a program.\n\nThe mouse modes differ in what they report (presses, releases, movement) and in how they write the position. The oldest form puts a coordinate in one byte, which ends at column 223; the SGR form writes it as a number."
   },
   "unicode": {
     "label": "Unicode",
     "order": 13,
     "slice": "classics",
-    "description": "Applications write UTF-8 bytes, the terminal decodes them into Unicode code points, and the screen grid assigns each displayed grapheme a cell width. Encoding is now the easy part; width is where terminals disagree. East Asian ambiguous-width characters, emoji, combining marks, variation selectors, zero-width joiners, wide-character wrapping, and tab stops with mixed-width text all affect cursor alignment. Correct Unicode handling is essential for TUI applications because a one-cell disagreement between the app and terminal shifts every column to the right. The wcwidth() function predates emoji, terminals track different Unicode versions, and there is no single standard for grapheme-cluster width."
+    "description": "How many columns a character takes: emoji, CJK, combining marks, flags, and sequences joined into one picture.\n\nThe app and the terminal must agree on the width, or everything after the character stands in the wrong column."
   }
 }

@@ -9,8 +9,7 @@ import { decidedShare } from "../../data/measured-soon.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results.ts"
 import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
-import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
-import { appSuppliesNote } from "../../data/app-supplies.ts"
+import { supportNote } from "../../data/row-note.ts"
 import { offByDefaultOf } from "../../data/off-by-default.ts"
 
 type RowData = Pick<
@@ -98,23 +97,14 @@ export function rowFacts(data: RowData) {
         const results = selected?.featureResults ?? {}
         // #44175: a Supported row keeps one note, the off-by-default setting its run turned on; others stay quiet.
         const qualifier = (featureId: string) => {
-          const origin = results[featureId]?.origin
-          const setting = origin
-            ? nonDefaultSettingQualifier(
-                selected?.sources[origin.runId]?.nonDefaultSetting,
-                origin.resultId ?? featureId,
-              )
-            : undefined
-          return (
-            setting ??
-            rowSettingQualifier(results[featureId]) ??
-            appSuppliesNote(
-              origin && selected?.sources[origin.runId]?.subject,
-              featureId,
-              results[featureId]?.status,
-            ) ??
-            filledSupportNote(results[featureId]?.status, results[featureId]?.supplement)
-          )
+          const result = results[featureId]
+          return supportNote({
+            run: result?.origin && selected?.sources[result.origin.runId],
+            featureId,
+            storedId: result?.origin?.resultId,
+            status: result?.status,
+            result,
+          })
         }
         describe = (featureId, category) => ({
           id: featureId,

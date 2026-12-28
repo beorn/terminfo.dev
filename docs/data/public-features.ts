@@ -23,6 +23,13 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "extensions.notifications": "Desktop notifications (OSC 9)",
 }
 
+/** No standard defines ligatures; the catalogue's link leads to an opinion on them. It's part of the test's fingerprint. */
+const NO_SPECIFICATION: ReadonlySet<string> = new Set(["extensions.font-ligatures"])
+
+/** The "Specification" link of a feature page, or "" for a feature nobody specified. */
+export const publicSpecUrl = (id: string, url: string | undefined): string =>
+  NO_SPECIFICATION.has(id) ? "" : (url ?? "")
+
 /** A catalogue entry under the name a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]

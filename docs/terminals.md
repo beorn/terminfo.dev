@@ -4,11 +4,7 @@ outline: deep
 
 # Terminals
 
-<p class="page-tagline">Terminal emulators tested across three categories: app terminals, parser backends, and multiplexers</p>
-
-<div class="beginner-intro">
-<p>terminfo.dev tests terminal emulators across three categories. <strong>App terminals</strong> are the GUI applications you interact with daily. <strong>Parser backends</strong> are standalone libraries and app parser engines tested without a GUI (like xterm.js, which powers VS Code's integrated terminal). <strong>Multiplexers</strong> sit between your terminal and your shell, adding session persistence but filtering escape sequences along the way. We also document <strong>historical terminals</strong> that defined the standards every modern emulator builds on.</p>
-</div>
+<p class="page-tagline">Applications, libraries and multiplexers we test, and some that made history</p>
 
 ## App Terminals
 
@@ -37,7 +33,7 @@ Each page shows results from runs of the app itself. Some of these apps have a l
     <span class="term-name">iTerm2</span>
     <span class="term-tag">macOS</span>
   </div>
-  <p class="term-desc">Feature-rich macOS terminal with split panes, profiles, and extensive customization. Native Cocoa app.</p>
+  <p class="term-desc">macOS terminal with split panes and profiles.</p>
 </a>
 
 <a class="term-card" href="/terminals/terminal-app">
@@ -53,7 +49,7 @@ Each page shows results from runs of the app itself. Some of these apps have a l
     <span class="term-name">Warp</span>
     <span class="term-tag">Rust</span>
   </div>
-  <p class="term-desc">AI-powered terminal with blocks-based UI. Rust-based, GPU-accelerated.</p>
+  <p class="term-desc">Terminal that groups each command with its output, with AI built in.</p>
 </a>
 
 <a class="term-card" href="/terminals/app-alacritty">
@@ -92,7 +88,7 @@ Each page shows results from runs of the app itself. Some of these apps have a l
 
 ## Parser Backends
 
-Terminal emulator parsers tested without rendering -- the parser and state machine in isolation. These include standalone libraries that power embedded terminals, and app parser engines from full terminals tested in headless mode. See [Parser Backends](/backends) for the full taxonomy and testing methodology.
+The part of a terminal that reads commands, tested without a window. See [Parser Backends](/backends).
 
 <div class="term-grid">
 
@@ -117,14 +113,14 @@ Terminal emulator parsers tested without rendering -- the parser and state machi
     <span class="term-name">vt100.js</span>
     <span class="term-tag">TypeScript</span>
   </div>
-  <p class="term-desc">Lightweight, zero-dependency emulator focused on VT100 behavior.</p>
+  <p class="term-desc">A small emulator for VT100-style output.</p>
 </a>
 
 </div>
 
 ## Multiplexers
 
-Terminal multiplexers sit between your terminal and your shell, intercepting escape sequences. Not every feature survives the trip. See [Multiplexers](/multiplexers) for the full pass-through analysis.
+They run several shells in one terminal. See [Multiplexers](/multiplexers).
 
 <div class="term-grid">
 
@@ -133,7 +129,7 @@ Terminal multiplexers sit between your terminal and your shell, intercepting esc
     <span class="term-name">tmux</span>
     <span class="term-tag">2007</span>
   </div>
-  <p class="term-desc">Session persistence, window management, pane splitting.</p>
+  <p class="term-desc">Sessions with windows and panes.</p>
 </a>
 
 <a class="term-card" href="/terminals/gnu-screen">
@@ -157,7 +153,7 @@ Hardware terminals, and xterm's early years. We have no test results for them.
     <span class="term-name">DEC VT52</span>
     <span class="term-tag">1975</span>
   </div>
-  <p class="term-desc">DEC's pre-ANSI terminal. Proprietary escape sequences predating ECMA-48.</p>
+  <p class="term-desc">DEC's terminal with its own commands, older than ECMA-48.</p>
 </a>
 
 <a class="term-card" href="/terminals/vt100-historical">

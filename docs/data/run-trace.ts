@@ -224,6 +224,19 @@ interface StoredExchange {
 
 const EXCHANGE_KEYS = new Set(["writes", "queries", "events"])
 
+/**
+ * A reply that arrived with the device check's answer in the middle of it: xterm fetches the clipboard while it already
+ * answers the check, so the run stored `ESC ]52;c;` + `ESC [?64;…c` + the text + BEL as "nothing matched". Without that
+ * answer the bytes are one whole reply to the query, and the card must not say that none came (#45888, Dec 28).
+ */
+function interruptedReply(sequence: string | undefined, raw: unknown): string[] | undefined {
+  if (sequence === undefined || typeof raw !== "string") return undefined
+  const parts = /^(\x1b\][0-9]+;[^\x07\x1b]*)\x1b\[\?[0-9;]*c([^\x07\x1b]*(?:\x07|\x1b\\))$/.exec(raw)
+  if (parts === null) return undefined
+  const code = /^\x1b\][0-9]+;/.exec(raw)![0]
+  return sequence.startsWith(code) ? [`${parts[1]}${parts[2]}`] : undefined
+}
+
 /** A live probe's stored exchange: the bytes it wrote and each query it made, in order. */
 function exchange(value: unknown, where: string): StoredExchange | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined
@@ -256,6 +269,8 @@ function exchange(value: unknown, where: string): StoredExchange | undefined {
           const query = item(raw, at)
           const sequence = optionalString(query.sequence, `${at}.sequence`)
           if (sequence === undefined) throw new Error(`${at}: query has no sequence`)
+          const late = query.match === null ? interruptedReply(sequence, query.raw) : undefined
+          if (late !== undefined) return { sequence, reason: "reply", match: late, ...timing(query) }
           const reason = optionalString(query.reason, `${at}.reason`)
           return {
             sequence,
@@ -273,6 +288,8 @@ function exchange(value: unknown, where: string): StoredExchange | undefined {
           const kind = optionalString(event.kind, `${at}.kind`)
           if (kind === undefined) throw new Error(`${at}: event has no kind`)
           const sequence = optionalString(event.sequence, `${at}.sequence`)
+          const late = event.match === null ? interruptedReply(sequence, event.raw) : undefined
+          if (late !== undefined) return { kind, sequence, reason: "reply", match: late, ...timing(event) }
           const reason = optionalString(event.reason, `${at}.reason`)
           return {
             kind,

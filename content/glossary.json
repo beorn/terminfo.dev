@@ -1,7 +1,7 @@
 {
   "CSI": {
     "expansion": "Control Sequence Introducer",
-    "description": "The ESC [ prefix that starts most terminal escape sequences. Defined in ECMA-48.",
+    "description": "The ESC [ prefix that starts most terminal escape sequences.",
     "link": "/ecma-48"
   },
   "SGR": {
@@ -26,7 +26,7 @@
   },
   "OSC 7501": {
     "expansion": "Program Status Protocol",
-    "description": "Escape sequence for reporting program state (idle, working, done, blocked, error) to the terminal as a record per id, with feature detection via OSC 7501 ; ? ST before DA1.",
+    "description": "Escape sequence with which a program reports its state (idle, working, done, blocked, error) to the terminal.",
     "link": "/extensions/osc-7501-program-status-query"
   },
   "DCS": {
@@ -36,17 +36,17 @@
   },
   "DEC": {
     "expansion": "Digital Equipment Corporation",
-    "description": "The company that created the VT100 terminal series. Their private mode sequences (DECSET/DECRST) are still the primary mechanism for terminal feature negotiation.",
+    "description": "The company that created the VT100 terminal series.",
     "link": "/dec-private-modes"
   },
   "ECMA-48": {
     "expansion": "European Computer Manufacturers Association standard 48",
-    "description": "The standard for terminal control sequences, first published in 1976. Also known as ISO 6429 and (formerly) ANSI X3.64.",
+    "description": "The standard for terminal control sequences, first published in 1976.",
     "link": "/ecma-48"
   },
   "ANSI": {
     "expansion": "American National Standards Institute",
-    "description": "Published the X3.64 terminal standard in 1979, withdrawn in 1994 in favor of ISO 6429. The name persists in 'ANSI escape codes'.",
+    "description": "Published the X3.64 terminal standard in 1979, withdrawn in 1994 in favor of ISO 6429.",
     "link": "/standards"
   },
   "DECRPM": {
@@ -61,12 +61,12 @@
   },
   "DECSET": {
     "expansion": "DEC Private Mode Set",
-    "description": "CSI ? Pm h — enable a DEC private mode (alt screen, mouse tracking, bracketed paste, etc.).",
+    "description": "CSI ? N h switches the DEC private mode N on.",
     "link": "/dec-private-modes"
   },
   "DECRST": {
     "expansion": "DEC Private Mode Reset",
-    "description": "CSI ? Pm l — disable a DEC private mode.",
+    "description": "CSI ? N l switches the DEC private mode N off.",
     "link": "/dec-private-modes"
   },
   "DECTCEM": {
@@ -96,7 +96,7 @@
   },
   "DA1": {
     "expansion": "Primary Device Attributes",
-    "description": "Query the terminal for its type and supported features. The terminal responds with its capability flags.",
+    "description": "Query the terminal for its type and supported features.",
     "link": "/device/da1-primary-device-attributes"
   },
   "DSR": {
@@ -141,7 +141,7 @@
   },
   "VT220": {
     "expansion": "Video Terminal 220",
-    "description": "DEC's terminal of 1983. It can delete characters, insert and delete lines, and use 8-bit controls.",
+    "description": "DEC's terminal of 1983.",
     "link": "/vt220"
   },
   "VT52": {
@@ -156,22 +156,22 @@
   },
   "xterm": {
     "expansion": "X Terminal Emulator",
-    "description": "The X Window System's terminal emulator, begun in 1984 and maintained by Thomas Dickey since 1996. Its control sequence reference describes mouse tracking, bracketed paste and many other extensions.",
+    "description": "The X Window System's terminal emulator, begun in 1984 and maintained by Thomas Dickey since 1996.",
     "link": "/terminals/xterm"
   },
   "TEA": {
     "expansion": "The Elm Architecture",
-    "description": "A functional UI pattern: Model → Update → View. Used by Bubbletea (Go) and Silvery's optional app framework.",
+    "description": "A functional UI pattern: Model → Update → View.",
     "link": "/framework/bubbletea"
   },
   "TUI": {
     "expansion": "Text User Interface",
-    "description": "A graphical user interface rendered in a terminal using text characters and escape sequences.",
+    "description": "A program's interface drawn with characters in a terminal.",
     "link": "/features"
   },
   "PTY": {
     "expansion": "Pseudo-Terminal",
-    "description": "A virtual terminal device that allows a process to interact with a terminal emulator as if it were a real serial terminal.",
+    "description": "A pair of ends in the kernel that connects a terminal with the program running in it.",
     "link": "/features"
   },
   "XTGETTCAP": {
@@ -181,12 +181,12 @@
   },
   "terminal emulator": {
     "expansion": "Terminal Emulator",
-    "description": "A program that simulates a hardware terminal. Ghostty, iTerm2, and Windows Terminal are terminal emulators — they display text and interpret escape sequences.",
+    "description": "A program that simulates a hardware terminal.",
     "link": "/features"
   },
   "shell": {
     "expansion": "Shell",
-    "description": "The command interpreter (bash, zsh, fish) that runs inside a terminal emulator. The shell handles commands; the terminal handles display.",
+    "description": "The command interpreter (bash, zsh, fish) that runs inside a terminal emulator.",
     "link": "/features"
   },
   "escape sequence": {
@@ -196,22 +196,22 @@
   },
   "scrollback": {
     "expansion": "Scrollback Buffer",
-    "description": "The history of text that has scrolled off the top of the terminal screen. You scroll up to see it. Size varies by terminal (typically 1,000–100,000 lines).",
+    "description": "The history of text that has scrolled off the top of the terminal screen.",
     "link": "/scrollback"
   },
   "alternate screen": {
     "expansion": "Alternate Screen Buffer",
-    "description": "A separate screen that full-screen apps (vim, less, htop) switch to. When the app exits, your previous terminal content reappears. An xterm invention, not part of any formal standard.",
+    "description": "A separate screen that full-screen apps (vim, less, htop) switch to.",
     "link": "/modes/decset-1049-alt-screen-enter"
   },
   "bracketed paste": {
     "expansion": "Bracketed Paste Mode",
-    "description": "A safety feature: the terminal wraps pasted text in special markers so the shell knows it's pasted, not typed. Prevents accidental command execution from pasting text containing newlines.",
+    "description": "A safety feature: the terminal wraps pasted text in special markers so the shell knows it's pasted, not typed.",
     "link": "/modes"
   },
   "truecolor": {
     "expansion": "24-bit RGB Color",
-    "description": "Specify any of 16.7 million colors using red/green/blue values (0-255 each). Before truecolor, terminals were limited to 256 indexed colors.",
+    "description": "Specify any of 16.7 million colors using red/green/blue values (0-255 each).",
     "link": "/sgr/38-2-truecolor-fg"
   },
   "mouse tracking": {
@@ -221,122 +221,122 @@
   },
   "synchronized output": {
     "expansion": "Synchronized Output (Mode 2026)",
-    "description": "Buffer all output between start/end markers and paint as one frame. Eliminates flicker.",
+    "description": "Buffer all output between start/end markers and paint as one frame.",
     "link": "/modes"
   },
   "text reflow": {
     "expansion": "Text Reflow",
-    "description": "When you resize the terminal window, wrapped lines re-wrap to fit the new width instead of staying broken. Not all terminals support this.",
+    "description": "When you resize the terminal window, wrapped lines re-wrap to fit the new width instead of staying broken.",
     "link": "/extensions"
   },
   "wide character": {
     "expansion": "Wide Character (Fullwidth)",
-    "description": "A character that occupies two terminal columns instead of one. CJK ideographs (Chinese, Japanese, Korean) and many emoji are wide characters.",
+    "description": "A character that occupies two terminal columns instead of one.",
     "link": "/unicode"
   },
   "CJK": {
     "expansion": "Chinese, Japanese, Korean",
-    "description": "The three East Asian writing systems whose characters are 'fullwidth' — they occupy two terminal columns each. Correct width calculation is essential for TUI layout.",
+    "description": "The three East Asian writing systems whose characters are 'fullwidth' — they occupy two terminal columns each.",
     "link": "/unicode"
   },
   "grapheme cluster": {
     "expansion": "Grapheme Cluster",
-    "description": "What humans perceive as a single character — which may be multiple Unicode codepoints. The family emoji is 7 codepoints but one grapheme cluster occupying 2 terminal columns.",
+    "description": "What humans perceive as a single character — which may be multiple Unicode codepoints.",
     "link": "/unicode"
   },
   "headless": {
     "expansion": "Headless Terminal",
-    "description": "A terminal emulator library running without a visible window — used for automated testing. It parses escape sequences but doesn't render pixels.",
+    "description": "A terminal emulator library running without a visible window — used for automated testing.",
     "link": "/about"
   },
   "reverse index": {
     "expansion": "Reverse Index (RI)",
-    "description": "Move the cursor up one line. If already at the top of the scroll region, scroll the content down instead. The opposite of a newline.",
+    "description": "Move the cursor up one line.",
     "link": "/scrollback"
   },
   "auto-wrap": {
     "expansion": "Auto-Wrap Mode (DECAWM)",
-    "description": "When text reaches the right edge of the terminal, automatically continue on the next line. Almost always enabled — disabling it causes text to overwrite the last column.",
+    "description": "When text reaches the right edge of the terminal, automatically continue on the next line.",
     "link": "/modes"
   },
   "semantic prompts": {
     "expansion": "Semantic Prompt Markers (OSC 133)",
-    "description": "Invisible markers that tell the terminal where each shell prompt, command, and output starts and ends. Enables click-to-navigate between commands and red/green indicators for success/failure.",
+    "description": "Invisible markers that tell the terminal where each shell prompt, command, and output starts and ends.",
     "link": "/extensions"
   },
   "RGB": {
     "expansion": "Red, Green, Blue",
-    "description": "Color model using three values (0-255 each) to specify any of 16.7 million colors. Used by truecolor escape sequences.",
+    "description": "Color model using three values (0-255 each) to specify any of 16.7 million colors.",
     "link": "/sgr"
   },
   "terminfo": {
     "expansion": "Terminal Information Database",
-    "description": "A compiled database mapping terminal names to their capabilities (colors, cursor control, key sequences). Used by ncurses. Limited to capabilities known at compile time — cannot describe modern features like Kitty keyboard or OSC 8.",
+    "description": "A compiled database mapping terminal names to their capabilities (colors, cursor control, key sequences).",
     "link": "/about"
   },
   "termcap": {
     "expansion": "Terminal Capability Database",
-    "description": "The older database of terminal capabilities, before terminfo. A text format with two-character codes.",
+    "description": "The older database of terminal capabilities, before terminfo.",
     "link": "/standards"
   },
   "ncurses": {
     "expansion": "New Curses",
-    "description": "A free version of the Unix curses library for text interfaces, maintained by Thomas Dickey. It uses terminfo for terminal capability lookup.",
+    "description": "A free version of the Unix curses library for text interfaces, maintained by Thomas Dickey.",
     "link": "/standards"
   },
   "wcwidth": {
     "expansion": "Wide Character Width",
-    "description": "A C function that returns the display width (1 or 2 columns) of a Unicode character. Based on Unicode's East Asian Width property (UAX #11). Predates emoji and doesn't handle grapheme clusters, variation selectors, or ZWJ sequences.",
+    "description": "A C function that returns how many columns a character takes: 0, 1, 2, or -1 for a control character.",
     "link": "/unicode"
   },
   "ZWJ": {
     "expansion": "Zero-Width Joiner",
-    "description": "A Unicode character (U+200D) that joins adjacent characters into a single grapheme cluster. Used in emoji sequences: 👨‍👩‍👧 is three emoji joined by two ZWJs. Terminals must handle these for correct cursor positioning.",
+    "description": "A Unicode character (U+200D) that joins adjacent characters into a single grapheme cluster.",
     "link": "/unicode"
   },
   "VS16": {
     "expansion": "Variation Selector 16",
-    "description": "A Unicode character (U+FE0F) that forces emoji presentation of the preceding character. Without VS16, some characters display as text (1 column); with VS16, they display as emoji (2 columns). Terminal width calculation must account for this.",
+    "description": "A Unicode character (U+FE0F) that forces emoji presentation of the preceding character.",
     "link": "/unicode"
   },
   "C1": {
     "expansion": "C1 Control Codes",
-    "description": "Single-byte control characters in the 0x80–0x9F range defined by ECMA-48. Include CSI (0x9B), OSC (0x9D), DCS (0x90). In UTF-8 text the same bytes are part of other characters, so programs send the forms that start with ESC instead.",
+    "description": "Single-byte control characters in the 0x80–0x9F range defined by ECMA-48.",
     "link": "/ecma-48"
   },
   "BEL": {
     "expansion": "Bell Character",
-    "description": "ASCII character 0x07. Originally rang a physical bell. In modern terminals, may flash the title bar, play a sound, or trigger a notification. Also used as the string terminator in some OSC sequences (alternative to ST).",
+    "description": "ASCII character 0x07: rings the terminal's bell. It can also end an OSC command.",
     "link": "/features"
   },
   "ST": {
     "expansion": "String Terminator",
-    "description": "The ESC \\ sequence that ends OSC, DCS, and other string-type escape sequences. BEL (0x07) also ends an OSC in xterm and many other terminals.",
+    "description": "The ESC \\ sequence that ends OSC, DCS, and other string-type escape sequences.",
     "link": "/features"
   },
   "modifyOtherKeys": {
     "expansion": "Xterm Modify Other Keys",
-    "description": "An xterm mode that reports modifier keys for non-special characters. Predates the Kitty keyboard protocol. Enabled via CSI > 4 ; 2 m.",
+    "description": "An xterm mode that reports modifier keys for non-special characters.",
     "link": "/xterm-extensions"
   },
   "CSI u": {
     "expansion": "CSI u Keyboard Protocol",
-    "description": "A keyboard reporting format proposed by Leonerd (Paul Evans) in the fixterms specification. Uses CSI ... u sequences for unambiguous key reporting. Influenced the Kitty keyboard protocol, which extended and formalized the approach.",
+    "description": "A keyboard reporting format proposed by Leonerd (Paul Evans) in the fixterms specification.",
     "link": "/extensions"
   },
   "Sixel": {
     "expansion": "Six-Pixel Graphics",
-    "description": "A raster image format from DEC that encodes images as printable ASCII characters, each representing a 1×6 pixel column. It uses DCS sequences.",
+    "description": "DEC's image format: each character stands for a column of six pixels.",
     "link": "/sixel"
   },
   "OSC 52": {
     "expansion": "Operating System Command 52",
-    "description": "Escape sequence for reading/writing the system clipboard. Allows terminal applications to access the clipboard over SSH without X11 forwarding. Some terminals disable read access for security.",
+    "description": "Escape sequence for reading/writing the system clipboard.",
     "link": "/extensions/osc-52-clipboard"
   },
   "OSC 8": {
     "expansion": "Operating System Command 8",
-    "description": "Escape sequence for clickable hyperlinks in terminal output. Text between OSC 8 start and end markers becomes a link.",
+    "description": "Escape sequence for clickable hyperlinks in terminal output.",
     "link": "/extensions/osc-8-hyperlinks"
   },
   "CUU": {
@@ -381,12 +381,12 @@
   },
   "SU": {
     "expansion": "Scroll Up",
-    "description": "Scroll the display up N lines. New blank lines appear at the bottom.",
+    "description": "Scroll the display up N lines.",
     "link": "/scrollback"
   },
   "SD": {
     "expansion": "Scroll Down",
-    "description": "Scroll the display down N lines. New blank lines appear at the top.",
+    "description": "Scroll the display down N lines.",
     "link": "/scrollback"
   },
   "ECH": {
@@ -396,7 +396,7 @@
   },
   "Kitty keyboard protocol": {
     "expansion": "Kitty Keyboard Protocol",
-    "description": "Unambiguous key reporting with modifiers and release events. Solves Ctrl+I/Tab ambiguity.",
+    "description": "Unambiguous key reporting with modifiers and release events.",
     "link": "/kitty-extensions"
   },
   "Kitty graphics protocol": {
@@ -406,62 +406,62 @@
   },
   "bracketed paste mode": {
     "expansion": "Bracketed Paste Mode",
-    "description": "Terminal wraps pasted text in markers so the shell knows it is pasted, not typed. Prevents accidental command execution.",
+    "description": "Terminal wraps pasted text in markers so the shell knows it is pasted, not typed.",
     "link": "/modes"
   },
   "alternate screen buffer": {
     "expansion": "Alternate Screen Buffer",
-    "description": "A separate screen for full-screen apps. When the app exits, previous content reappears.",
+    "description": "A separate screen for full-screen apps.",
     "link": "/modes/decset-1049-alt-screen-enter"
   },
   "focus reporting": {
     "expansion": "Focus Reporting",
-    "description": "Terminal notifies the app when the window gains or loses focus. Enables apps to pause/resume rendering.",
+    "description": "Terminal notifies the app when the window gains or loses focus.",
     "link": "/modes"
   },
   "scroll region": {
     "expansion": "Scroll Region (DECSTBM)",
-    "description": "Define a range of lines that scroll independently. Used by TUIs for status bars, headers.",
+    "description": "Define a range of lines that scroll independently.",
     "link": "/scrollback"
   },
   "TTY": {
     "expansion": "Teletypewriter",
-    "description": "Originally a physical printing terminal. Now refers to the kernel subsystem that manages terminal I/O — the TTY driver, line discipline, and pseudo-terminal (PTY) devices.",
+    "description": "Once a printing terminal; today the kernel's part that handles terminal input and output.",
     "link": "/fundamentals/tty-architecture"
   },
   "raw mode": {
     "expansion": "Raw Terminal Mode",
-    "description": "A TTY line discipline setting where every byte is delivered to the application immediately — no echo, no line editing, no signal generation. What TUI apps use. Opposite of canonical mode.",
+    "description": "A TTY line discipline setting where every byte is delivered to the application immediately — no echo, no line editing, no signal generation.",
     "link": "/fundamentals/stty"
   },
   "canonical mode": {
     "expansion": "Canonical (Cooked) Terminal Mode",
-    "description": "The default TTY line discipline mode where input is line-buffered (delivered on Enter), with echo and basic line editing (backspace, Ctrl+U). Also called cooked mode.",
+    "description": "The default TTY line discipline mode where input is line-buffered (delivered on Enter), with echo and basic line editing (backspace, Ctrl+U).",
     "link": "/fundamentals/stty"
   },
   "line discipline": {
     "expansion": "TTY Line Discipline",
-    "description": "A kernel-level module that sits between the PTY and the application. Handles echo, line editing, signal generation (Ctrl+C → SIGINT), and newline translation. Controlled via stty.",
+    "description": "A kernel-level module that sits between the PTY and the application.",
     "link": "/fundamentals/stty"
   },
   "process group": {
     "expansion": "Process Group",
-    "description": "A set of processes that receive signals together. The foreground process group gets keyboard signals (SIGINT, SIGTSTP). Background groups are stopped if they try to read from the terminal.",
+    "description": "A set of processes that receive signals together.",
     "link": "/fundamentals/tty-architecture"
   },
   "job control": {
     "expansion": "Job Control",
-    "description": "Shell feature for managing foreground/background processes. Ctrl+Z suspends (SIGTSTP), fg resumes in foreground, bg resumes in background. Relies on the kernel's process group and TTY subsystem.",
+    "description": "Shell feature for managing foreground/background processes.",
     "link": "/fundamentals/tty-architecture"
   },
   "C0": {
     "expansion": "C0 Control Characters",
-    "description": "The 33 non-printable ASCII characters in the 0x00–0x1F range plus DEL (0x7F). Includes ESC, BS, TAB, LF, CR, and BEL. Predates escape sequences — these are single-byte terminal commands.",
+    "description": "The characters 0x00 to 0x1F, and usually DEL (0x7F) with them.",
     "link": "/fundamentals/control-characters"
   },
   "OSC 133": {
     "expansion": "Semantic Prompt Markers",
-    "description": "Invisible markers for shell prompt, command, and output boundaries. Enables click-to-navigate between commands.",
+    "description": "Invisible markers for shell prompt, command, and output boundaries.",
     "link": "/extensions/osc-133-semantic-prompts"
   },
   "OSC 633": {
@@ -471,7 +471,7 @@
   },
   "OSC 7": {
     "expansion": "Current Working Directory",
-    "description": "Report the shell current directory to the terminal. Used for tab titles and new-tab-in-same-directory.",
+    "description": "Report the shell current directory to the terminal.",
     "link": "/extensions/osc-7-current-directory"
   },
   "OSC 0": {
@@ -491,12 +491,12 @@
   },
   "OSC 10": {
     "expansion": "Foreground Color Query",
-    "description": "Query the terminal default foreground color. Response is an X11 color string.",
+    "description": "Query the terminal default foreground color.",
     "link": "/extensions/osc-10-fg-color-query"
   },
   "OSC 11": {
     "expansion": "Background Color Query",
-    "description": "Query the terminal default background color. Used for light/dark mode detection.",
+    "description": "Query the terminal default background color.",
     "link": "/extensions/osc-11-bg-color-query"
   },
   "OSC 1337": {
@@ -521,7 +521,7 @@
   },
   "Mode 2026": {
     "expansion": "Synchronized Output",
-    "description": "Buffer all output between start/end markers and paint as one frame. Eliminates flicker.",
+    "description": "Buffer all output between start/end markers and paint as one frame.",
     "link": "/modes/decset-2026-synchronized-output"
   },
   "Mode 1049": {
@@ -536,7 +536,7 @@
   },
   "Modern TUI baseline": {
     "expansion": "Modern TUI Baseline",
-    "description": "Expected by modern TUI frameworks",
+    "description": "Features such as truecolor, bracketed paste and mouse tracking",
     "link": "/baseline/modern"
   },
   "Rich TUI baseline": {
@@ -546,17 +546,17 @@
   },
   "Unicode baseline": {
     "expansion": "Unicode Baseline",
-    "description": "Unicode correctness — wide chars, combining, emoji",
+    "description": "Wide characters, combining marks, emoji",
     "link": "/baseline/unicode"
   },
   "Kitty": {
     "expansion": "Kitty Terminal Emulator",
-    "description": "GPU-accelerated terminal by Kovid Goyal. The Kitty keyboard and graphics protocols come from it.",
+    "description": "GPU-accelerated terminal by Kovid Goyal.",
     "link": "/terminals/kitty"
   },
   "Ghostty": {
     "expansion": "Ghostty Terminal Emulator",
-    "description": "GPU-accelerated terminal by Mitchell Hashimoto, written in Zig with excellent standards compliance.",
+    "description": "GPU-accelerated terminal by Mitchell Hashimoto, written in Zig.",
     "link": "/terminals/ghostty"
   },
   "WezTerm": {
@@ -576,182 +576,182 @@
   },
   "vterm.js": {
     "expansion": "vterm.js Terminal Emulator",
-    "description": "Full-featured TypeScript terminal emulator targeting 100% of the terminfo.dev feature matrix.",
+    "description": "Terminal emulator library written in TypeScript.",
     "link": "/terminals/vterm-js"
   },
   "vt100.js": {
     "expansion": "vt100.js Terminal Emulator",
-    "description": "Lightweight pure TypeScript VT100/VT220 terminal emulator with zero dependencies.",
+    "description": "A small emulator for VT100-style output, written in TypeScript.",
     "link": "/terminals/vt100-js"
   },
   "tmux": {
     "expansion": "Terminal Multiplexer",
-    "description": "Terminal multiplexer — session persistence, window management, and pane splitting.",
+    "description": "Software that runs several terminal sessions in one terminal and keeps them running after a disconnect, such as tmux or GNU Screen.",
     "link": "/terminals/tmux"
   },
   "GNU Screen": {
     "expansion": "GNU Screen Terminal Multiplexer",
-    "description": "Terminal multiplexer, first published in 1987. Session persistence and detach/reattach for remote work.",
+    "description": "Terminal multiplexer, first published in 1987.",
     "link": "/terminals/gnu-screen"
   },
   "UTF-8": {
     "expansion": "Unicode Transformation Format — 8-bit",
-    "description": "Variable-length encoding (1-4 bytes) that maps every Unicode code point to a byte sequence. Backward-compatible with ASCII. Designed by Ken Thompson and Rob Pike in 1992.",
+    "description": "Variable-length encoding (1-4 bytes) that maps every Unicode code point to a byte sequence.",
     "link": "/unicode"
   },
   "UTF-16": {
     "expansion": "Unicode Transformation Format — 16-bit",
-    "description": "Variable-length encoding using 2 or 4 bytes per code point. Used internally by JavaScript and Windows. Not used in terminal I/O — terminals use UTF-8 exclusively.",
+    "description": "Encoding with 2 or 4 bytes per code point.",
     "link": "/unicode"
   },
   "UTF-32": {
     "expansion": "Unicode Transformation Format — 32-bit",
-    "description": "Fixed-width encoding using 4 bytes per code point. Simple indexing but wasteful. Used internally by some text processing libraries but never for terminal wire format.",
+    "description": "Fixed-width encoding using 4 bytes per code point.",
     "link": "/unicode"
   },
   "UCS-2": {
     "expansion": "Universal Character Set — 2-byte",
-    "description": "Fixed 2-byte encoding covering the Basic Multilingual Plane (U+0000-U+FFFF). Predecessor to UTF-16. Cannot represent emoji or supplementary characters.",
+    "description": "Fixed two-byte encoding for the first 65,536 code points; emoji don't fit in it.",
     "link": "/unicode"
   },
   "ASCII": {
     "expansion": "American Standard Code for Information Interchange",
-    "description": "7-bit character encoding (128 characters) published in 1963. The first 32 codes are control characters (C0), the rest are printable. UTF-8 is a superset — all ASCII text is valid UTF-8.",
+    "description": "7-bit character encoding (128 characters) published in 1963.",
     "link": "/fundamentals/control-characters"
   },
   "ISO 8859-1": {
     "expansion": "ISO 8859-1 (Latin-1)",
-    "description": "8-bit extension of ASCII adding 96 Western European characters (accented letters, symbols). Was the default encoding before UTF-8 took over. The first 256 Unicode code points match Latin-1 exactly.",
+    "description": "8-bit extension of ASCII adding 96 Western European characters (accented letters, symbols).",
     "link": "/unicode"
   },
   "code point": {
     "expansion": "Unicode Code Point",
-    "description": "A number assigned to a character in the Unicode standard, written as U+XXXX (e.g. U+0041 is 'A'). Unicode defines over 149,000 code points. A single visible character (grapheme cluster) may consist of multiple code points.",
+    "description": "The number of a character in Unicode, written as U+0041 for A.",
     "link": "/unicode"
   },
   "grapheme": {
     "expansion": "Grapheme",
-    "description": "The smallest unit of a writing system that a user perceives as a single character. In Unicode, a grapheme cluster may span multiple code points — an accented letter, a flag emoji, or a family emoji are each one grapheme.",
+    "description": "The smallest unit of a writing system that a user perceives as a single character.",
     "link": "/unicode"
   },
   "BOM": {
     "expansion": "Byte Order Mark",
-    "description": "The Unicode character U+FEFF placed at the start of a file to signal encoding and byte order. Useful for UTF-16/UTF-32 but unnecessary and discouraged for UTF-8. Can cause problems when piped to terminals.",
+    "description": "The character U+FEFF at the start of a file, which tells the byte order.",
     "link": "/unicode"
   },
   "control character": {
     "expansion": "Control Character",
-    "description": "Non-printable characters in the 0x00-0x1F (C0) and 0x80-0x9F (C1) ranges. Includes ESC (0x1B), BEL (0x07), BS (0x08), TAB (0x09), LF (0x0A), and CR (0x0D). Terminals interpret these as commands rather than displayable text.",
+    "description": "Non-printable characters in the 0x00-0x1F (C0) and 0x80-0x9F (C1) ranges.",
     "link": "/fundamentals/control-characters"
   },
   "LF": {
     "expansion": "Line Feed",
-    "description": "ASCII character 0x0A. Moves the cursor down one line. In terminals, the line discipline typically translates LF to CR+LF on output (the onlcr setting). Unix convention uses LF alone as the line ending.",
+    "description": "ASCII character 0x0A: moves the cursor down one line.",
     "link": "/fundamentals/control-characters"
   },
   "CR": {
     "expansion": "Carriage Return",
-    "description": "ASCII character 0x0D. Moves the cursor to the beginning of the current line without advancing to the next line. Named after the typewriter carriage that physically returned to the left margin.",
+    "description": "ASCII character 0x0D: moves the cursor to the first column.",
     "link": "/fundamentals/control-characters"
   },
   "CRLF": {
     "expansion": "Carriage Return + Line Feed",
-    "description": "The two-byte sequence CR (0x0D) followed by LF (0x0A). The standard line ending for terminal protocols and Windows text files. Terminals expect CRLF — the line discipline converts bare LF to CRLF on output.",
+    "description": "The two-byte sequence CR (0x0D) followed by LF (0x0A).",
     "link": "/fundamentals/control-characters"
   },
   "BS": {
     "expansion": "Backspace",
-    "description": "ASCII character 0x08. Moves the cursor one column left without erasing. In canonical mode the line discipline handles destructive backspace (BS + Space + BS). In raw mode the application must handle it.",
+    "description": "ASCII character 0x08: moves the cursor one column to the left and erases nothing.",
     "link": "/fundamentals/control-characters"
   },
   "TAB": {
     "expansion": "Horizontal Tab",
-    "description": "ASCII character 0x09. Advances the cursor to the next tab stop (default every 8 columns). Tab stops can be set and cleared with the HTS and TBC sequences.",
+    "description": "ASCII character 0x09: moves the cursor to the next tab stop.",
     "link": "/fundamentals/control-characters"
   },
   "ESC": {
     "expansion": "Escape",
-    "description": "ASCII character 0x1B. The byte that begins all escape sequences. Followed by [ for CSI, ] for OSC, P for DCS, or other characters for simpler sequences. Named because it 'escapes' from normal text interpretation.",
+    "description": "ASCII character 0x1B: the first byte of every escape sequence.",
     "link": "/ecma-48"
   },
   "DEL": {
     "expansion": "Delete",
-    "description": "ASCII character 0x7F. Originally punched all 7 holes in paper tape to 'delete' a character. In modern terminals, often sent by the Backspace key. Not part of the C0 range despite being a control character.",
+    "description": "ASCII character 0x7F: usually what the Backspace key sends.",
     "link": "/fundamentals/control-characters"
   },
   "stty": {
     "expansion": "Set Terminal Type",
-    "description": "Unix command to configure the TTY line discipline: echo, canonical mode, signal characters (Ctrl+C, Ctrl+Z), baud rate, and newline translation. TUI apps use stty (or tcsetattr) to enter raw mode.",
+    "description": "Unix command that shows and changes what the kernel does between a terminal and a program, such as echo and signals.",
     "link": "/fundamentals/stty"
   },
   "echo": {
     "expansion": "Terminal Echo",
-    "description": "The line discipline's automatic display of typed characters. In canonical mode, the kernel echoes input. In raw mode, echo is disabled and the application decides what to display. Controlled via stty echo/stty -echo.",
+    "description": "The line discipline's automatic display of typed characters.",
     "link": "/fundamentals/stty"
   },
   "baud rate": {
     "expansion": "Baud Rate",
-    "description": "The data transmission speed of a serial connection, measured in symbols per second. Physical terminals ran at 300-19200 baud. Modern pseudo-terminals ignore baud rate but the field still exists in the termios struct.",
+    "description": "The data transmission speed of a serial connection, measured in symbols per second.",
     "link": "/fundamentals/tty-architecture"
   },
   "terminal multiplexer": {
     "expansion": "Terminal Multiplexer",
-    "description": "Software that lets you run multiple terminal sessions inside one connection, with session persistence across disconnects. tmux and GNU Screen are terminal multiplexers. They must parse and re-emit escape sequences, which can cause feature loss.",
+    "description": "Software that runs several terminal sessions in one terminal and keeps them running after a disconnect, such as tmux or GNU Screen.",
     "link": "/multiplexers"
   },
   "cursor": {
     "expansion": "Text Cursor",
-    "description": "The blinking indicator showing where the next character will appear. Terminals support block, underline, and bar shapes (DECSCUSR), can show/hide it (DECTCEM), and report its position (DSR 6). TUI apps rely on precise cursor control.",
+    "description": "The mark where the next character will appear.",
     "link": "/cursor"
   },
   "cell": {
     "expansion": "Terminal Cell",
-    "description": "One character position in the terminal grid. Each cell holds a character, foreground/background colors, and attributes (bold, italic, etc.). Wide characters occupy two cells. The terminal screen is a grid of rows x columns of cells."
+    "description": "One character position in the terminal grid."
   },
   "glyph": {
     "expansion": "Glyph",
-    "description": "The visual representation of a character as rendered by a font. A single code point may have multiple glyphs (ligatures, contextual forms), and multiple code points may produce one glyph (grapheme clusters)."
+    "description": "The visual representation of a character as rendered by a font."
   },
   "ligature": {
     "expansion": "Ligature",
-    "description": "Two or more characters rendered as a single combined glyph. Programming ligatures (-> becomes an arrow, != becomes not-equal) are popular in coding fonts like Fira Code and JetBrains Mono. Not all terminals support ligature rendering."
+    "description": "Two or more characters rendered as a single combined glyph."
   },
   "monospace": {
     "expansion": "Monospace Font",
-    "description": "A font where every character occupies the same horizontal width. Essential for terminal rendering since the character grid assumes uniform cell widths. Wide (CJK/emoji) characters occupy exactly two cells."
+    "description": "A font where every character occupies the same horizontal width."
   },
   "font fallback": {
     "expansion": "Font Fallback",
-    "description": "When a character is missing from the primary font, the terminal searches a chain of fallback fonts for a glyph. Critical for emoji and CJK rendering. Poor fallback causes tofu (missing glyph rectangles)."
+    "description": "Taking a character from another font when the chosen font doesn't have it."
   },
   "ECMA-35": {
     "expansion": "European Computer Manufacturers Association standard 35",
-    "description": "Standard for coded character set structure and extension techniques. Defines the G0-G3 character set designation and invocation mechanism used by VT terminals. Largely obsolete — replaced by UTF-8.",
+    "description": "The standard for switching between character sets.",
     "link": "/standards"
   },
   "ISO 6429": {
     "expansion": "ISO 6429",
-    "description": "The ISO version of ECMA-48, the standard for terminal control sequences. When someone says 'ANSI escape codes' they mean ISO 6429 / ECMA-48 sequences.",
+    "description": "The ISO version of ECMA-48, the standard for terminal control sequences.",
     "link": "/ecma-48"
   },
   "POSIX": {
     "expansion": "Portable Operating System Interface",
-    "description": "IEEE standard defining the Unix API, including terminal I/O (termios), job control, and process groups. The termios API (tcgetattr/tcsetattr) is how programs configure raw mode, echo, and signal handling.",
+    "description": "IEEE standard defining the Unix API, including terminal I/O (termios), job control, and process groups.",
     "link": "/fundamentals/tty-architecture"
   },
   "DA2": {
     "expansion": "Secondary Device Attributes",
-    "description": "Query for the terminal type, firmware version, and hardware options. Sent as CSI > c. Unlike DA1 (capability flags), DA2 identifies the specific terminal product and version.",
+    "description": "The question CSI > c; the terminal answers with a number for its type and one for its version.",
     "link": "/device/da1-primary-device-attributes"
   },
   "DECRQM": {
     "expansion": "DEC Request Mode",
-    "description": "Query whether a specific DEC private mode is currently set, reset, or unrecognized. The terminal responds with DECRPM. Essential for feature detection without side effects.",
+    "description": "Query whether a specific DEC private mode is currently set, reset, or unrecognized.",
     "link": "/device/decrpm"
   },
   "SGR mouse": {
     "expansion": "SGR Mouse Tracking (Mode 1006)",
-    "description": "Extended mouse reporting format using CSI < sequences with semicolon-delimited parameters. Supports coordinates beyond column 223 (the limit of X10 encoding). The modern standard for mouse tracking in terminals.",
+    "description": "Extended mouse reporting format using CSI < sequences with semicolon-delimited parameters.",
     "link": "/modes"
   },
   "iTerm2 inline images": {
@@ -761,12 +761,12 @@
   },
   "focus events": {
     "expansion": "Focus Reporting (Mode 1004)",
-    "description": "Terminal sends escape sequences when the window gains or loses keyboard focus. Lets TUI apps pause rendering when not visible and refresh when refocused.",
+    "description": "Terminal sends escape sequences when the window gains or loses keyboard focus.",
     "link": "/modes"
   },
   "DECRC": {
     "expansion": "DEC Restore Cursor",
-    "description": "Restore cursor position and attributes previously saved with DECSC. Together DECSC/DECRC are used by TUI apps to preserve cursor state across screen updates.",
+    "description": "Restore cursor position and attributes previously saved with DECSC.",
     "link": "/cursor/decsc-save-restore-cursor"
   },
   "SPA": {
@@ -776,81 +776,81 @@
   },
   "SM": {
     "expansion": "Set Mode",
-    "description": "CSI Pm h — enable an ECMA-48 standard mode (insert mode, auto-wrap). Distinct from DECSET (CSI ? Pm h) which controls DEC private modes.",
+    "description": "CSI N h switches the ECMA-48 mode N on.",
     "link": "/modes"
   },
   "RM": {
     "expansion": "Reset Mode",
-    "description": "CSI Pm l — disable an ECMA-48 standard mode. The counterpart to SM. Distinct from DECRST (CSI ? Pm l) for DEC private modes.",
+    "description": "CSI N l switches the ECMA-48 mode N off.",
     "link": "/modes"
   },
   "IRM": {
     "expansion": "Insert/Replace Mode",
-    "description": "ECMA-48 mode 4. When set (SM 4), typed characters push existing text right instead of overwriting. When reset (RM 4), characters overwrite. Replace mode is the default.",
+    "description": "ECMA-48 mode 4: new characters push the text to the right (on) or overwrite it (off).",
     "link": "/modes"
   },
   "HTS": {
     "expansion": "Horizontal Tab Set",
-    "description": "Set a tab stop at the current cursor column. Used with TBC (tab clear) to customize tab stop positions beyond the default every-8-columns.",
+    "description": "Set a tab stop at the current cursor column.",
     "link": "/ecma-48"
   },
   "TBC": {
     "expansion": "Tab Clear",
-    "description": "Clear tab stops. TBC 0 clears the stop at the current column; TBC 3 clears all tab stops.",
+    "description": "Clear tab stops.",
     "link": "/ecma-48"
   },
   "DECALN": {
     "expansion": "DEC Screen Alignment Test",
-    "description": "Fill the entire screen with the letter 'E'. Originally used to test CRT screen alignment. Now useful for debugging — it instantly shows the screen dimensions and clears all content.",
+    "description": "Fill the entire screen with the letter 'E'.",
     "link": "/reset"
   },
   "REP": {
     "expansion": "Repeat Preceding Character",
-    "description": "CSI Pn b — repeat the last printed character N times. A bandwidth optimization that avoids sending the same character repeatedly.",
+    "description": "CSI Pn b — repeat the last printed character N times.",
     "link": "/editing"
   },
   "VPA": {
     "expansion": "Vertical Line Position Absolute",
-    "description": "CSI Pn d — move cursor to row N on the current column. The vertical counterpart to CHA (horizontal absolute).",
+    "description": "CSI Pn d — move cursor to row N on the current column.",
     "link": "/cursor"
   },
   "CPL": {
     "expansion": "Cursor Previous Line",
-    "description": "Move cursor to the beginning of the line N rows up. The counterpart to CNL (Cursor Next Line).",
+    "description": "Move cursor to the beginning of the line N rows up.",
     "link": "/cursor"
   },
   "DECSCA": {
     "expansion": "DEC Select Character Attributes",
-    "description": "Mark characters as protected or unprotected. Protected characters are not affected by selective erase operations (DECSED, DECSEL).",
+    "description": "Mark characters as protected or unprotected.",
     "link": "/ecma-48"
   },
   "Unicode": {
     "expansion": "Unicode Standard",
-    "description": "The character standard for the world's writing systems, symbols and emoji. Terminal correctness requires handling width (wcwidth), grapheme clusters, and combining characters.",
+    "description": "The character standard for the world's writing systems, symbols and emoji.",
     "link": "/unicode"
   },
   "combining character": {
     "expansion": "Combining Character",
-    "description": "A Unicode character that attaches to the preceding base character without advancing the cursor. Diacritical marks (accents, umlauts) and some emoji modifiers are combining characters. Terminals must render them in the same cell as the base character.",
+    "description": "A Unicode character that attaches to the preceding base character without advancing the cursor.",
     "link": "/unicode"
   },
   "tofu": {
     "expansion": "Tofu (Missing Glyph)",
-    "description": "The small rectangle displayed when a font lacks a glyph for a character. Named for its resemblance to a block of tofu. Common with emoji and rare scripts when font fallback fails."
+    "description": "The small rectangle displayed when a font lacks a glyph for a character."
   },
   "charset designation": {
     "expansion": "Character Set Designation (G0-G3)",
-    "description": "The ECMA-35/VT mechanism for switching between character sets using escape sequences. G0-G3 are four slots that can be loaded with different charsets (ASCII, DEC Special Graphics, etc.). Largely obsolete — replaced by UTF-8.",
+    "description": "The ECMA-35/VT mechanism for switching between character sets using escape sequences.",
     "link": "/charsets"
   },
   "DEC Special Graphics": {
     "expansion": "DEC Special Graphics Character Set",
-    "description": "A character set that maps ASCII printable characters to line-drawing symbols (box corners, horizontal/vertical lines, etc.). Activated via ESC ( 0. Used by ncurses for borders. Predates Unicode box-drawing characters.",
+    "description": "A character set that maps ASCII printable characters to line-drawing symbols (box corners, horizontal/vertical lines, etc.).",
     "link": "/charsets"
   },
   "DECSCNM": {
     "expansion": "DEC Screen Mode (Reverse Video)",
-    "description": "DEC private mode ?5 — swap foreground and background colors for the entire screen. Used for light-on-dark vs dark-on-light display.",
+    "description": "DEC private mode ?5 — swap foreground and background colors for the entire screen.",
     "link": "/dec-private-modes"
   },
   "DECCOLM": {
@@ -860,32 +860,32 @@
   },
   "DECOM": {
     "expansion": "DEC Origin Mode",
-    "description": "DEC private mode ?6 — when set, cursor positions are relative to the scroll region instead of the full screen. Affects CUP and other absolute positioning commands.",
+    "description": "DEC private mode ?6 — when set, cursor positions are relative to the scroll region instead of the full screen.",
     "link": "/dec-private-modes"
   },
   "XTVERSION": {
     "expansion": "Xterm Version Query",
-    "description": "Query the terminal for its name and version string. Sent as CSI > 0 q (or DCS in some terminals). Response format varies by terminal. Useful for terminal detection.",
+    "description": "The question CSI > 0 q; the terminal answers with its name and version.",
     "link": "/device/da1-primary-device-attributes"
   },
   "XTWINOPS": {
     "expansion": "Xterm Window Operations",
-    "description": "CSI t sequences for window manipulation — resize, move, minimize, report size in pixels or characters. Some operations are disabled by default for security.",
+    "description": "CSI t sequences for window manipulation — resize, move, minimize, report size in pixels or characters.",
     "link": "/xterm-extensions"
   },
   "soft reset": {
     "expansion": "Soft Terminal Reset (DECSTR)",
-    "description": "CSI ! p — partial terminal reset. Resets modes, character sets, and cursor state without clearing the screen or scrollback. Less disruptive than RIS (full reset).",
+    "description": "CSI ! p — partial terminal reset.",
     "link": "/reset"
   },
   "primary DA": {
     "expansion": "Primary Device Attributes (DA1)",
-    "description": "The query CSI c. The terminal responds with capability flags indicating what features it supports. Also used for terminal detection since different terminals report different values.",
+    "description": "The question CSI c; the terminal answers with numbers for its class and some of its features.",
     "link": "/device/da1-primary-device-attributes"
   },
   "Untestable": {
     "expansion": "Untestable",
-    "description": "This context cannot decide the feature for the stated cause: passed to the app (a generic hook hands over an app-job command), no way (the library exposes no usable reading or input), or no setup (a required setup does not work). The reason may specify no way to tell for a generic tap or app when the library keeps nothing of its own. Real state and typed stores can still establish Supported.",
+    "description": "Our test can't decide this feature here, for example because a library leaves it to the application. The result says why.",
     "link": "/how-it-works/how-to-read-a-result#untestable-and-blank-results"
   }
 }

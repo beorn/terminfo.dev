@@ -6,15 +6,9 @@ next: false
 
 # How Terminals Work
 
-<p class="page-tagline">The architecture behind every terminal session</p>
+<p class="page-tagline">What happens between a key press and the screen</p>
 
-<div class="beginner-intro">
-<p>Before escape sequences and feature matrices, there's a stack of systems that make terminals work: control characters from the 1960s, a kernel driver that transforms input, a pseudo-terminal that connects your shell to your emulator, and a detection mechanism that tells applications what the terminal can do.</p>
-</div>
-
-## The Stack
-
-Every terminal session involves the same layers, whether you're running `ls` in a basic prompt or building a full TUI application. Understanding these layers explains why things work the way they do — and why some things don't work at all.
+Between a key press and a letter on the screen several programs work together. These pages describe them one by one.
 
 <div class="fundamentals-grid">
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/control-characters">
@@ -22,8 +16,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">⌃</span>
       <span class="fundamentals-name">Control Characters</span>
     </div>
-    <p class="fundamentals-tagline">C0 control codes and ASCII — the 33 bytes that aren't text</p>
-    <p class="fundamentals-desc">The non-printable bytes (0x00–0x1F, 0x7F) that predate escape sequences. Backspace, Tab, Line Feed, Carriage Return, Bell — and ESC, the character that started everything.</p>
+    <p class="fundamentals-tagline">The 33 bytes that do something instead of showing a letter</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/tty-architecture">
@@ -31,8 +24,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">⇅</span>
       <span class="fundamentals-name">TTY Architecture</span>
     </div>
-    <p class="fundamentals-tagline">PTY, kernel TTY discipline, shell, terminal emulator</p>
-    <p class="fundamentals-desc">The pseudo-terminal pair, the kernel line discipline that sits between your shell and your terminal, and why SSH and tmux add extra layers.</p>
+    <p class="fundamentals-tagline">The parts between your keyboard and a program</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/stty">
@@ -40,8 +32,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">⚙</span>
       <span class="fundamentals-name">stty & Line Discipline</span>
     </div>
-    <p class="fundamentals-tagline">Raw mode, canonical mode, echo, signals</p>
-    <p class="fundamentals-desc">The kernel's TTY line discipline transforms your input before the shell sees it. stty controls that transformation — and TUI apps bypass it entirely with raw mode.</p>
+    <p class="fundamentals-tagline">What the kernel does with your keys: lines, echo, signals, raw mode</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/term-detection">
@@ -49,8 +40,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🔍</span>
       <span class="fundamentals-name">Terminal Detection</span>
     </div>
-    <p class="fundamentals-tagline">$TERM, $COLORTERM, DA1, DECRPM, runtime probing</p>
-    <p class="fundamentals-desc">How applications discover what the terminal supports — from unreliable environment variables to runtime escape sequence queries. Why static databases fall short.</p>
+    <p class="fundamentals-tagline">How a program finds out what a terminal can do</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/color-fundamentals">
@@ -58,8 +48,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🎨</span>
       <span class="fundamentals-name">Color Fundamentals</span>
     </div>
-    <p class="fundamentals-tagline">ANSI 16, 256-color, truecolor, and the escape sequences that carry them</p>
-    <p class="fundamentals-desc">The three generations of terminal color — named slots the theme controls, the fixed 256-entry palette, and full 24-bit RGB — and when to use each.</p>
+    <p class="fundamentals-tagline">16 colors, 256 colors and truecolor</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/color-schemes">
@@ -67,8 +56,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🌗</span>
       <span class="fundamentals-name">Color Schemes</span>
     </div>
-    <p class="fundamentals-tagline">The 22 colors a user can set, and how an app reads them</p>
-    <p class="fundamentals-desc">How themes map the ANSI color names to actual hex values — foreground, background, cursor, selection, and the 16 palette slots — and why the same "red" looks different everywhere.</p>
+    <p class="fundamentals-tagline">The colors a user can set, and how an app reads them</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/color-detection">
@@ -76,8 +64,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🔦</span>
       <span class="fundamentals-name">Color Detection</span>
     </div>
-    <p class="fundamentals-tagline">NO_COLOR, COLORTERM, OSC probes — how applications figure out what color to emit</p>
-    <p class="fundamentals-desc">Detecting color depth and dark-vs-light background at runtime — environment variable conventions, OSC 10/11 queries, and graceful degradation.</p>
+    <p class="fundamentals-tagline">How an app finds out which colors it can use</p>
   </a>
 
   <a class="fundamentals-card fundamentals-card-link" href="/fundamentals/security">
@@ -85,23 +72,16 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🔒</span>
       <span class="fundamentals-name">Terminal Security</span>
     </div>
-    <p class="fundamentals-tagline">Clipboard access, paste injection, escape sequence attacks</p>
-    <p class="fundamentals-desc">Attack surfaces hiding in escape sequences — OSC 52 clipboard exfiltration, hyperlink spoofing, paste injection, log poisoning, and title bar attacks. What modern terminals do about them.</p>
+    <p class="fundamentals-tagline">What text on the screen can do</p>
   </a>
 </div>
 
-## How These Layers Connect
+## From a key to the screen
 
-When you press a key in a terminal, it flows through every layer before anything appears on screen:
-
-1. The **terminal emulator** (Ghostty, Kitty, iTerm2) captures the keypress and writes the corresponding byte(s) to the PTY master
-2. The **kernel TTY line discipline** may transform the input — echoing it back, generating signals (Ctrl+C → SIGINT), or buffering until Enter in canonical mode
-3. The byte arrives at your **shell** (bash, zsh, fish) or **application** (vim, htop) via stdin
-4. The application writes its response (text, escape sequences) to stdout
-5. The line discipline passes the output through to the PTY
-6. The **terminal emulator** parses the bytes, interprets escape sequences, and renders the result
-
-Understanding this pipeline explains why `Ctrl+C` kills processes even when the application isn't listening for it (the kernel handles it), why `stty raw` changes everything (it disables the line discipline), and why `$TERM` is unreliable (it's just a string — the terminal doesn't enforce it).
+1. The terminal turns the key into one or more bytes and writes them to its end of the pseudo-terminal.
+2. The kernel may act on them: show them, collect a line until Enter, or send a signal for Ctrl+C. In raw mode it passes them on as they are.
+3. The shell or the program reads them and writes its answer, text and commands together.
+4. The terminal carries out the commands and draws the text.
 
 ---
 

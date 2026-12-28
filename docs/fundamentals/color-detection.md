@@ -6,120 +6,25 @@ next: false
 
 # Color Detection
 
-<p class="page-tagline">NO_COLOR, COLORTERM, OSC probes — how applications figure out what color to emit</p>
+<p class="page-tagline">How an app finds out which colors it can use</p>
 
-<div class="beginner-intro">
-<p>Before emitting its first colored byte, a TUI must decide: is this terminal truecolor, 256-color, ANSI 16, or monochrome? Should I use color at all? Applications answer these with a stack of detection signals — environment variables, terminal queries, and explicit opt-outs. Getting the stack right is the difference between "looks great in every terminal" and "spews mojibake on SSH."</p>
-</div>
+## What the user asked for
 
-## The detection stack
+This comes first. An option of the app itself, such as `--color=never`, decides. After that comes [`NO_COLOR`](https://no-color.org): when it is set and not empty, the app adds no color.
 
-One way to choose a color level is to check these signals in order.
+## What the environment says
 
-1. **User preferences** in command-line options or the application's configuration
-2. **A nonempty `NO_COLOR`** disables color by default
-3. **`TERM=dumb`** → disable color entirely
-4. **Not a TTY** (`!isatty(stdout)`) → disable color (pipe-safe)
-5. **`COLORTERM=truecolor` or `=24bit`** → enable truecolor
-6. **`TERM=*-direct`** → truecolor (less common convention)
-7. **`TERM=*-256color`** → 256-color
-8. **`TERM` contains `xterm` / `screen` / `tmux` / `rxvt`** → ANSI 16
-9. **Fallback** → ANSI 16 (or mono if in doubt)
+- `COLORTERM` set to `truecolor` or `24bit`: the terminal says it takes 24-bit colors. SSH doesn't pass this variable on unless both sides are set up for it, so a missing one says nothing.
+- `TERM` names an entry in the terminfo database. `tput colors` prints how many colors that entry has, for example 256 for `xterm-256color`. Entries that end in `-direct` stand for 24-bit color.
+- `TERM=dumb`: send no commands at all.
 
-This is a heuristic stack. Lower tiers are safer defaults; higher tiers require explicit signals.
+## What the terminal answers
 
-## `NO_COLOR` — disabling color by default
+An app can set a 24-bit color and ask for the current text style with `ESC P $ q m ESC \`. A terminal that knows this question answers with the style it has now; if the color is in it, it took the color. Many don't answer.
 
-Under the [NO_COLOR convention](https://no-color.org/), any nonempty value, even `0`, asks applications to leave color off by default. An explicit user choice in the application's configuration or on the command line can override this preference.
+Asking for the text or background color ([OSC 10](/extensions/osc-10-fg-color-query), [OSC 11](/extensions/osc-11-bg-color-query)) says which colors the user has, not how many the terminal can show.
 
-```sh
-NO_COLOR=1 myapp     # no color
-NO_COLOR= myapp      # empty → treated as unset (color OK)
-```
+## Inside a multiplexer
 
-## `COLORTERM` — the truecolor flag
+tmux turns 24-bit colors into the nearest of 256 unless it knows that the terminal around it takes them (`terminal-features`, `RGB`). So the same app can look different inside it.
 
-Set by terminal emulators that support 24-bit color. Values:
-
-- `truecolor` — canonical
-- `24bit` — older alternative
-
-Either value signals truecolor support. Many terminals set it themselves. If it's unset, assume at most 256-color (the `*-256color` `$TERM` heuristic is a decent backup).
-
-## `$TERM` — the baseline claim
-
-`$TERM` tells you how the terminal wants to be _treated_, not what it actually is. See [Terminal Detection](/fundamentals/term-detection) for the full discussion. For color purposes, the practical rules:
-
-| `$TERM` pattern                          | Tier inferred                                      |
-| ---------------------------------------- | -------------------------------------------------- |
-| `dumb`                                   | mono                                               |
-| `*-direct`                               | truecolor                                          |
-| `*-256color`                             | 256-color                                          |
-| `*xterm*`, `*screen*`, `*tmux*`, `rxvt*` | ANSI 16 (fallback: assume COLORTERM for truecolor) |
-| empty                                    | mono                                               |
-
-Many terminals set `$TERM=xterm-256color` even when they support truecolor. `COLORTERM` is the truecolor signal; `$TERM` is the baseline floor.
-
-## OSC probing — the authoritative check
-
-Environment variables lie. Applications that really need to know can ask the terminal directly via OSC queries:
-
-### OSC 10/11 — foreground/background
-
-```
-\e]10;?\a           # query foreground
-\e]11;?\a           # query background
-```
-
-Response: `\e]10;rgb:abcd/ef12/3456\a` (many terminals send each channel as 16-bit hex). Timing out? The terminal probably doesn't support the query — degrade gracefully. See [OSC 10 foreground color queries](/extensions/osc-10-fg-color-query) for the support matrix.
-
-### OSC 4 — ANSI slots
-
-```
-\e]4;<index>;?\a    # query ANSI slot index (0–15 portable, 16–255 for 256-color)
-```
-
-Same response shape as OSC 10/11. Slot 0–15 are the ANSI palette.
-
-### OSC 12 — cursor color
-
-```
-\e]12;?\a           # query cursor color (background under cursor)
-```
-
-### OSC 17/19 — selection
-
-```
-\e]17;?\a           # selection background
-\e]19;?\a           # selection foreground
-```
-
-Not every terminal answers. The feature pages say which ones did in our tests.
-
-### Practical probing
-
-- Set a short timeout (100–200ms). Terminals that don't support a query won't respond — don't block on it forever.
-- Run queries in parallel when possible (fire all OSC writes, then collect responses).
-- Accept partial results: missing slots fall back to formulas (e.g., the background color for `cursorText`).
-- Put the terminal into raw mode for the probe; restore the prior mode after.
-
-[`@silvery/ansi`](https://npmjs.com/package/@silvery/ansi) ships `probeColors` (the OSC 4/10/11 primitive) and [`@silvery/theme`](https://npmjs.com/package/@silvery/theme) ships `detectScheme` / `detectTheme` (the full probe + fingerprint + derive pipeline) — drop them into any TUI.
-
-## Degradation strategy
-
-After detection, emit at the detected tier:
-
-- **truecolor** — full 16.7M via `\e[38;2;r;g;bm`
-- **256-color** — quantize hex to the 256-color cube's nearest index, emit `\e[38;5;Nm`
-- **ANSI 16** — map to named slots, emit `\e[31m` / `\e[91m` / etc. Let the user's theme decide what "red" looks like.
-- **mono** — strip color, rely on SGR attrs (bold, inverse, underline) for hierarchy
-
-Your semantic token (`$error`) resolves to different concrete outputs depending on tier, but the _token_ stays the same in your component code. That's the point of the abstraction.
-
-## See also
-
-- [Color Fundamentals](/fundamentals/color-fundamentals) — ANSI 16 / 256 / truecolor escape sequences
-- [Color Schemes](/fundamentals/color-schemes) — the 22-slot user-configurable scheme
-- [Terminal Detection](/fundamentals/term-detection) — broader detection mechanisms
-- [OSC color queries](/extensions/osc-10-fg-color-query) — per-terminal support matrix
-- [silvery.dev/guide/styling](https://silvery.dev/guide/styling) — silvery's styling system (detection + degradation)

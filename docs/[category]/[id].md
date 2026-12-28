@@ -118,14 +118,13 @@ function termTooltip(r) {
 <div v-if="p.featureBody" class="feature-body" v-html="p.featureBody"></div>
 <p v-else class="feature-body">{{ expectedSentence }}</p>
 
-<div v-if="p.probeMethod" class="probe-method">
+<div class="probe-method">
   <strong>How this is tested</strong>
   <span v-if="p.probeStatus === 'automated'" class="probe-badge probe-automated" title="Automated probe definition; open a reviewed result to inspect what it recorded">automated</span>
   <span v-else-if="p.probeStatus === 'partial'" class="probe-badge probe-partial" title="Probe definition covers only part of this feature">partial</span>
   <span v-else-if="p.probeStatus === 'manual'" class="probe-badge probe-manual" title="Not automated — support data is from manual testing or documentation">manual</span>
   <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
-  <br><span v-html="p.probeMethod"></span>
-  <p class="probe-note">Hover or tap any result below to see what was sent and observed.</p>
+  <p class="probe-note">Open a result below to see what we sent, what we expected and what we saw. <a href="/how-it-works/how-we-measure">How we measure</a> describes the method.</p>
 </div>
 
 <div v-if="p.analysis" class="analysis">

@@ -157,14 +157,14 @@ function differenceRows(pair) {
   <tbody>
     <tr v-for="f in cat.features" :key="f.id" :id="featureAnchorId(f.id)" :class="multipleSystems ? '' : diffClass(f)">
       <td class="feature-name" :data-tooltip="featureTooltip(f)"><a :href="'/' + f.category + '/' + f.slug">{{ f.name }}</a></td>
-      <template v-if="multipleSystems"><td v-for="column in osColumns" :key="column.name"><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
+      <template v-if="multipleSystems"><td v-for="column in osColumns" :key="column.name"><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
         :version="column.selected" :cell="publicResultFor(column.selected, f.id)"
         :off-by-default="offByDefaultOf(column.name, f.id, column.selected, publicResultFor(column.selected, f.id))" /></td></template>
       <template v-else>
-      <td><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termALabel"
+      <td><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termALabel"
         :version="data.selectedByBackend[p.termAId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id)"
         :off-by-default="offByDefaultOf(p.termAId, f.id, data.selectedByBackend[p.termAId]?.selected, publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id))" /></td>
-      <td><ResultEvidenceCell :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termBLabel"
+      <td><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termBLabel"
         :version="data.selectedByBackend[p.termBId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id)"
         :off-by-default="offByDefaultOf(p.termBId, f.id, data.selectedByBackend[p.termBId]?.selected, publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id))" /></td>
       </template>
@@ -394,6 +394,15 @@ function differenceRows(pair) {
 
 .compare-table td {
   text-align: center;
+}
+
+.compare-table .result-evidence__below {
+  display: block;
+  max-width: 18em;
+  margin: 2px auto 0;
+  color: var(--vp-c-text-2);
+  font-size: 0.8em;
+  line-height: 1.35;
 }
 
 /* cell-yes, cell-no, cell-partial, cell-unknown, cell-link, diff-row

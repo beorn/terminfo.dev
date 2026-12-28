@@ -6338,7 +6338,7 @@ const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: stri
   "extensions.osc7501-query": ["ESC ]7501;?", "then the states it knows"],
   "extensions.osc776-cell-size": ["ESC ]776;", "then the cell’s width and height"],
   "extensions.osc99-kitty-notify": ["ESC ]99;", "then what its notifications can do"],
-  "extensions.sixel-geometry-report": ["ESC [ ?2;0;", "then the largest width and height"],
+  "extensions.sixel-geometry-report": ["ESC [ ?2;0;", "then the width and height it uses now"],
   "input.csi-u": ["ESC [ 105;5 u"],
   "input.modify-other-keys": ["ESC [ 27;5;105 ~"],
   "input.modify-other-keys-3": ["ESC [ 27;1;105 ~"],

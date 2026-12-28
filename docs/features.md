@@ -103,21 +103,11 @@ const totalCategories = computed(() => activeCategories.value.length)
 
 # Terminal Features
 
-<p class="page-tagline">{{ totalFeatures }} features across {{ totalCategories }} categories — tested across major terminal emulators</p>
+<p class="page-tagline">{{ totalFeatures }} features across {{ totalCategories }} categories </p>
 
-<div class="beginner-intro">
-<p>Most terminal features — color changes, cursor moves, mode switches — are controlled by <strong>escape sequences</strong>, byte patterns your terminal interprets instead of displaying. Some features (text wrapping, character width, scrollback behavior) are behavioral properties that terminals implement without explicit control sequences. This page catalogs them all, with support data from major terminals. See the <a href="/glossary">glossary</a> for acronyms.</p>
-</div>
+A program controls a terminal with **escape sequences**: bytes that start with `ESC` and that the terminal carries out instead of showing. `ESC [ 1 m`, for example, makes the next text bold. Other features need no command, such as wrapping a long line. The [glossary](/glossary) explains the short names.
 
-## How Escape Sequences Work
-
-Most terminal features are controlled by **escape sequences** — special byte patterns that tell the terminal to do something other than display text. When a program writes `\x1b[1m`, it's not printing four characters; it's telling the terminal "make the following text bold." The terminal intercepts the pattern, changes its internal state, and displays subsequent characters accordingly. Some features below are behavioral properties — like text wrapping and character width — that terminals implement without explicit control sequences.
-
-The **CSI (Control Sequence Introducer)** `ESC [` (hex `1b 5b`) is the prefix for most sequences. What follows the CSI determines the operation: **SGR** (`m` suffix) for text styling, **CUP** (`H` suffix) for cursor positioning, **DECSET** (`?...h`) for enabling modes. Parameters are semicolon-separated numbers. ECMA-48 permits colon separators within parameters; extensions such as Kitty’s `4:3` curly underline give particular values their meaning. The grammar alone does not establish support for an extension.
-
-ECMA-48 defines a family of control-sequence formats (CSI, OSC, DCS, and others); terminals differ mainly in which parameters and functions they implement. The complexity lives in **which parameter values each terminal recognizes** — and that's exactly what terminfo.dev measures.
-
-### Escape Sequences in Action
+## Some examples
 
 <div class="escape-examples">
 <table>
@@ -126,7 +116,7 @@ ECMA-48 defines a family of control-sequence formats (CSI, OSC, DCS, and others)
     <tr><td><code>ESC[1m</code>Hello<code>ESC[0m</code></td><td><strong>Hello</strong></td><td><a href="/sgr/1-bold">Bold (SGR 1)</a></td></tr>
     <tr><td><code>ESC[3m</code>Hello<code>ESC[0m</code></td><td><em>Hello</em></td><td><a href="/sgr/3-italic">Italic (SGR 3)</a></td></tr>
     <tr><td><code>ESC[4m</code>Hello<code>ESC[0m</code></td><td><u>Hello</u></td><td><a href="/sgr/4-underline">Underline (SGR 4)</a></td></tr>
-    <tr><td><code>ESC[38;2;255;100;0m</code>Hello<code>ESC[0m</code></td><td><span style="color:#ff6400"><strong>Hello</strong></span></td><td><a href="/sgr/38-2-truecolor-fg">Truecolor</a></td></tr>
+    <tr><td><code>ESC[38;2;255;100;0m</code>Hello<code>ESC[0m</code></td><td><span style="color:#ff6400">Hello</span></td><td><a href="/sgr/38-2-truecolor-fg">Truecolor</a></td></tr>
     <tr><td><code>ESC[5;10H</code></td><td><em>cursor jumps to row 5, col 10</em></td><td><a href="/cursor/cup-cursor-position">Cursor Position</a></td></tr>
     <tr><td><code>ESC[?1049h</code></td><td><em>screen clears</em></td><td><a href="/modes/decset-1049-alt-screen-enter">Alternate Screen</a></td></tr>
     <tr><td><code>ESC[6n</code></td><td>terminal replies <code>ESC[24;80R</code></td><td><a href="/cursor/dsr-6-cursor-position-report">Cursor Report</a></td></tr>
@@ -134,10 +124,6 @@ ECMA-48 defines a family of control-sequence formats (CSI, OSC, DCS, and others)
   </tbody>
 </table>
 </div>
-
-::: tip
-In practice, control sequences use the 7-bit form starting with `ESC` (byte `0x1B`). ECMA-48 also defines 8-bit C1 forms (e.g., CSI as `0x9B`), but they're rarely used. Your terminal processes thousands of these per second — a single screen redraw in vim or htop can involve hundreds of cursor moves, color changes, and text writes, all encoded as these tiny byte patterns.
-:::
 
 ## Categories
 
@@ -156,119 +142,7 @@ In practice, control sequences use the 7-bit form starting with `ESC` (byte `0x1
   </a>
 </div>
 
-### SGR (Text Styling) — Colors and Styles
-
-SGR (Select Graphic Rendition) sequences control every visual aspect of text: **bold**, **italic**, **underline** (5 styles including curly, dotted, and dashed), **256-color** and **truecolor** (24-bit RGB) foregrounds and backgrounds, **strikethrough**, **overline**, and **inverse video**. SGR uses the `m` suffix: `ESC[1m` for bold, `ESC[38;2;255;0;0m` for red truecolor foreground.
-
-Basic attributes such as bold and palette colors are common, while extended underline styles and colors vary by implementation. Kitty documents curly underline as `SGR 4:3`; check the selected result’s assertion type before treating accepted syntax as visible styling.
-
-<p class="category-link"><a class="hover-link" href="/sgr">View SGR features &rarr;</a></p>
-
-### Cursor — Positioning and Visibility
-
-Cursor sequences handle **positioning** (CUP, CHA, CNL), **visibility** (DECTCEM), **shape** (DECSCUSR — block, underline, bar, blinking variants), and **save/restore** (DECSC/DECRC). The cursor position report (`DSR 6`) lets applications ask "where is the cursor?" — essential for terminal feature detection and shell integration.
-
-Differences in DECSC/DECRC behavior (what exactly gets saved and restored) and cursor shape support are common sources of cross-terminal bugs in TUI applications.
-
-<p class="category-link"><a class="hover-link" href="/cursor">View Cursor features &rarr;</a></p>
-
-### Text — Output Fundamentals
-
-The basics of terminal text: output, **wrapping** at line boundaries, **wide character** handling (emoji and CJK ideographs that occupy two columns), **tabs**, **backspace**, and line control (IND, NEL).
-
-Wide character handling is deceptively hard. When an emoji occupies two columns, what happens when it's at the last column of a line? Different terminals wrap differently, and the wrong behavior breaks every TUI layout that renders near the right edge.
-
-<p class="category-link"><a class="hover-link" href="/text">View Text features &rarr;</a></p>
-
-### Erase — Surgical Content Removal
-
-Line erase (EL 0/1/2), screen erase (ED 0/1/2/3), and character erase (ECH) allow applications to **clear portions of the screen** without redrawing everything. ED 3 (erase scrollback) is notable — it clears the scroll buffer, so sensitive output is gone too.
-
-<p class="category-link"><a class="hover-link" href="/erase">View Erase features &rarr;</a></p>
-
-### Editing — Insert and Delete
-
-ICH, DCH, IL, and DL are the DEC editing sequences. They change **part of the screen without redrawing it**. Insert Character (ICH) pushes existing text right to make room; Delete Character (DCH) removes and shifts text left. Without these, every text change would require redrawing the entire line or screen.
-
-Editors, pagers and shell prompts use these sequences to redraw parts of the screen.
-
-<p class="category-link"><a class="hover-link" href="/editing">View Editing features &rarr;</a></p>
-
-### Modes — Terminal Behavior Toggles
-
-Terminal modes toggle global behavior: **alternate screen buffer** (?1049), **bracketed paste** (?2004), **mouse tracking** (four variants: X10, normal, button-event, any-event), **focus events** (?1004), **auto-wrap** (?7), and **synchronized output** (?2026). Mode support varies significantly across terminals.
-
-The alternate screen is what makes it possible to run vim, then exit and see your shell exactly as you left it. Bracketed paste prevents pasted text from being interpreted as keyboard commands. These aren't obscure features — they're what makes modern terminal usage safe and ergonomic.
-
-<p class="category-link"><a class="hover-link" href="/modes">View Mode features &rarr;</a></p>
-
-### Scrollback — The Least Standardized Area
-
-Scroll buffer behavior, reverse index, total line tracking, and alternate screen interaction. Terminals differ in buffer size limits, whether alternate screen content enters scrollback, and how reverse index interacts with scroll regions.
-
-<p class="category-link"><a class="hover-link" href="/scrollback">View Scrollback features &rarr;</a></p>
-
-### Reset — Returning to Known State
-
-SGR attribute reset (SGR 0), full terminal reset (RIS), soft reset (DECSTR), and programmatic reset. How reliably can an application return the terminal to a clean state? Differences in what RIS resets — cursor position, modes, scroll regions, character sets — can cause subtle bugs that only manifest when switching between applications.
-
-<p class="category-link"><a class="hover-link" href="/reset">View Reset features &rarr;</a></p>
-
-::: details Why do terminals disagree on emoji width?
-A single displayed emoji may be one codepoint or a longer grapheme cluster but should occupy 2 terminal columns. Different terminals use different Unicode versions for width tables, and there's no standard for grapheme cluster width. This is why TUI layouts break with emoji.
-:::
-
-### Extensions — The Cutting Edge
-
-::: tip The Kitty keyboard problem
-Traditional terminals can't distinguish `Ctrl+I` from `Tab` — they're the same byte (`0x09`). The Kitty keyboard protocol fixes this by sending unambiguous key reports with modifier information. The Kitty protocol specification lists Ghostty, WezTerm, foot, and other implementations; support for individual enhancement flags and key events depends on version and configuration.
-:::
-
-Modern terminal extensions beyond the traditional VT specification: **Kitty keyboard protocol** (unambiguous key reporting), **Kitty graphics** and **Sixel** (inline images), **OSC 8 hyperlinks** (clickable links in terminal output), **text reflow** on resize, and **semantic prompt markers** (OSC 133). Support differs a lot between terminals.
-
-<p class="category-link"><a class="hover-link" href="/extensions">View Extension features &rarr;</a></p>
-
-### Graphics — Inline Images
-
-DEC’s Sixel format and the Kitty graphics protocol enable inline image display in terminals. Kitty’s [0.4.0 changelog](https://sw.kovidgoyal.net/kitty/changelog/) dates its graphics implementation to October 22, 2017. Graphics support varies by terminal and version. Sixel predates Kitty graphics, and the two protocols define different image transport and placement behavior. Check the selected terminal version and measured assertion type before relying on either.
-
-<p class="category-link"><a class="hover-link" href="/extensions">View Graphics features &rarr;</a></p>
-
-### Character Sets — Box-Drawing
-
-The DEC Special Graphics set (activated with `ESC ( 0`) provides **box-drawing characters** used by legacy TUI applications for borders and frames. Modern terminals default to UTF-8, making explicit character set switching rare — but the DEC Special Graphics set remains in active use by programs that need to work on the widest range of terminals.
-
-<p class="category-link"><a class="hover-link" href="/charsets">View Character Set features &rarr;</a></p>
-
-### Device Status — Terminal Identification
-
-Applications use **DA1** (Device Attributes) to identify terminal type and features, and **DSR** (Device Status Report) to query cursor position and terminal health. These query-response sequences are the foundation of terminal feature detection — TUI frameworks use them at startup to determine what features are available.
-
-<p class="category-link"><a class="hover-link" href="/device">View Device Status features &rarr;</a></p>
-
-### Input Protocols — Beyond VT100 Keyboard
-
-Modern input protocols provide richer keyboard and mouse reporting than the VT100's original scheme. **Mouse tracking** combines four tracking modes (X10, normal, button-event, any-event) with extended report encodings (SGR, urxvt, pixel-precision). **Keyboard enhancements** such as [xterm’s modifyOtherKeys](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) distinguish modified keys. The [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-event-types) additionally defines opt-in repeat and release events; particular keys may require more than one enhancement flag.
-
-<p class="category-link"><a class="hover-link" href="/input">View Input Protocol features &rarr;</a></p>
-
-### Unicode — UTF-8 and the Width Problem
-
-Modern terminals speak UTF-8: applications write UTF-8 bytes, and the terminal decodes them into Unicode text. The hard part is what happens after decoding. East Asian ambiguous character width, emoji grapheme clusters, combining marks, wide-character wrapping, and tab stops with mixed-width text all decide where the cursor lands.
-
-Getting Unicode right is essential for TUI applications to maintain proper **cursor alignment** across scripts and character sets. When a terminal miscalculates the width of an emoji or CJK character, everything to the right of it shifts — breaking layouts, misaligning columns, and corrupting displays.
-
-<p class="category-link"><a class="hover-link" href="/unicode">View Unicode features &rarr;</a></p>
-
-## How Features Get Tested
-
-The catalog includes measured and unmeasured features. Result cells identify the observation’s method, terminal version and context; protocol documentation explains intended behavior separately from measurements. See [how probing works and its limits](/contribute#what-a-probe-can-establish).
-
-For **terminal applications**, query probes record replies such as cursor positions or protocol acknowledgements. Controlled app captures can establish particular visible properties only through a same-run pixel check against a stated fixture. A reply alone does not demonstrate rendering or input-event delivery.
-
-For **headless backends**, [Termless](https://termless.dev) sends sequences and tests replies or programmatic terminal state. These assertions can verify cell contents, attributes or cursor behavior. A PNG drawn from that state illustrates the grid; it does not capture the terminal app’s renderer.
-
-The methods complement each other. When nothing was observed, or an attempt gave no valid result, the result is left blank: we haven't decided it. Untestable means the context cannot show the feature at all, and the result says why. Permissions and intermediaries such as multiplexers are part of the measurement context.
+Each result opens to show what we sent, what we expected and what we saw. [How we measure](/how-it-works/how-we-measure) describes the tests.
 
 ---
 

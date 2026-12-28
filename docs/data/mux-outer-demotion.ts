@@ -39,14 +39,24 @@ const OUTER_DEPENDENT_ROWS: ReadonlySet<string> = new Set([
   "extensions.sixel-geometry-report",
 ])
 
-/** What a multiplexer's green Sixel row owes its reader: it draws nothing itself. No terminal is named (#37631). */
+/**
+ * What a multiplexer's green row owes its reader when the terminal around it has a say. It draws no image itself, so a
+ * Sixel or a Kitty image shows only where that terminal has it too. The Kitty keyboard protocol is Zellij's own case
+ * (options.rs, support_kitty_keyboard_protocol: "must also be supported by the host terminal"); herdr and tmux decide
+ * their keys themselves. This only words a row, it demotes none, so OUTER_DEPENDENT_ROWS doesn't grow. No terminal is
+ * named (#37631).
+ */
 export function outerDependentNote(
   kind: string | undefined,
   featureId: string,
   status: string | undefined,
   id?: string | null,
 ): string | undefined {
-  if (kind !== "mux" || status !== "supported" || !OUTER_DEPENDENT_ROWS.has(featureId)) return undefined
+  if (kind !== "mux" || status !== "supported") return undefined
+  if (/^extensions\.kitty-graphics(\.|$)/.test(featureId)) return "only in a terminal that shows Kitty graphics itself"
+  if (id === "zellij" && (featureId === "input.csi-u" || /^extensions\.kitty-keyboard(\.|$)/.test(featureId)))
+    return "only in a terminal that has the Kitty keyboard protocol itself"
+  if (!OUTER_DEPENDENT_ROWS.has(featureId)) return undefined
   // tmux 3.8a, input.c:1586: built with Sixel, it lists 4 in every terminal, so its ID doesn't promise pictures.
   return id === "tmux" && featureId === "extensions.sixel-da1"
     ? "also in a terminal without Sixel"

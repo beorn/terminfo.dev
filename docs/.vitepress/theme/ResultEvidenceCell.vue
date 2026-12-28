@@ -14,19 +14,16 @@ import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSour
 import { contextLine } from "./context-label"
 import {
   evenWithSettingNote,
-  filledSupportNote,
-  nonDefaultSettingQualifier,
   qualifiedStatusLabel,
-  rowSettingQualifier,
   secondProfileSentence,
   testedWithSentence,
 } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
-import { appSuppliesNote, handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
+import { handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
 import { profileNoteOf, type OffByDefault } from "../../data/off-by-default.ts"
-import { tmuxRowNote } from "../../data/tmux-settings.ts"
+import { supportNote } from "../../data/row-note.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -89,6 +86,8 @@ const props = withDefaults(
      * instead. Set only by a terminal page; every other surface keeps the qualifier in the pill as #44175 left it.
      */
     plainPill?: boolean
+    /** A comparison's table: the mark, and under it the condition the result carries (#45888). */
+    noteBelow?: boolean
     /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
     offByDefault?: OffByDefault
     /**
@@ -223,12 +222,14 @@ const showJoinedGrades = computed(
     (joined.value?.status === DIFFERS_BY_CONTEXT || (joined.value?.from.length ?? 0) > 1),
 )
 // #44175: a Supported row its run reached only by turning on an off-by-default setting says so.
-const settingQualifier = computed(
-  () =>
-    nonDefaultSettingQualifier(sourceRun.value?.nonDefaultSetting, sourceFeatureId.value) ??
-    rowSettingQualifier(currentResult.value) ??
-    appSuppliesNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value) ??
-    filledSupportNote(effectiveStatus.value, currentResult.value?.supplement),
+const settingQualifier = computed(() =>
+  supportNote({
+    run: sourceRun.value,
+    featureId: props.featureId,
+    storedId: sourceFeatureId.value,
+    status: effectiveStatus.value,
+    result: currentResult.value,
+  }),
 )
 const shortLabel = computed(() => {
   const label = props.plainPill
@@ -259,16 +260,12 @@ const settingThatWasOn = computed(() => {
   )
   return note === undefined ? undefined : `Tested ${note.replace("even ", "")}.`
 })
-const tmuxNote = computed(() => {
-  const note = tmuxRowNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value)
-  return note === undefined ? undefined : `${capitalizeFirst(note)}.`
-})
-// The row says "the app supplies the text"; the opened card left it out (page review of Dec 28, #45888).
-const suppliedNote = computed(() => {
-  const subject = sourceRun.value?.subject
-  const note = subject?.kind === "lib" ? appSuppliesNote(subject, props.featureId, effectiveStatus.value) : undefined
-  return note === undefined ? undefined : `${capitalizeFirst(note)}.`
-})
+// The row names the condition ("only with enable_kitty_keyboard = true"); the opened card left it out (#45888, Dec 28).
+const conditionNote = computed(() =>
+  effectiveStatus.value === "supported" && settingQualifier.value
+    ? `${capitalizeFirst(settingQualifier.value)}.`
+    : undefined,
+)
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
@@ -276,8 +273,7 @@ const testedWith = computed(() =>
     ? undefined
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
-      tmuxNote.value ??
-      suppliedNote.value),
+      conditionNote.value),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
@@ -800,13 +796,16 @@ const pillIcon = computed(() => {
   return status.value.icon
 })
 
+const besideMark = computed(
+  () =>
+    profileNote.value ?? (effectiveStatus.value === "supported" ? settingQualifier.value : props.offByDefault?.note),
+)
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
 const accessibleName = computed(() => {
   const who = `${props.featureName} in ${props.subjectName}${sourceRun.value ? ` ${displayVersion(sourceRun.value.subject.version)}` : ""}`
   if (blank.value) return `${who}: ${noResultSentenceOf.value ?? NO_RESULT_STATUS.title} Opens why there is no result.`
-  // A comparison's cell is only a mark, so its name carries the setting a wider cell prints beside "Supported".
-  const beside = profileNote.value ?? (effectiveStatus.value === "supported" ? settingQualifier.value : undefined)
-  const profile = beside ? `, ${beside}` : ""
+  // A matrix's cell is only a mark, so its name carries the setting a wider cell prints beside "Supported".
+  const profile = besideMark.value ? `, ${besideMark.value}` : ""
   return `${who}: ${status.value.text}${profile}. ${actionLabel.value}`
 })
 const evidenceIdentity = computed(() =>
@@ -1616,6 +1615,7 @@ onBeforeUnmount(() => {
         ></span
       >
     </button>
+    <small v-if="noteBelow && besideMark && !blank" class="result-evidence__below">{{ besideMark }}</small>
 
     <Teleport to="body">
       <div

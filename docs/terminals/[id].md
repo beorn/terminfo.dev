@@ -18,10 +18,10 @@ import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
-import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
-import { appSuppliesNote, libraryRunNote } from '../data/app-supplies.ts'
+import { evenWithSettingNote } from '../data/non-default-setting.ts'
+import { supportNote } from '../data/row-note.ts'
+import { libraryRunNote } from '../data/app-supplies.ts'
 import { tmuxVariant } from '../data/tmux-settings.ts'
-import { outerDependentNote } from '../data/mux-outer-demotion.ts'
 import { offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
@@ -113,13 +113,11 @@ function smallTypeUnder(featureId, subject) {
   const status = statusOfResult(result)
   // An original run picked below is its own source.
   const run = origin ? subject?.sources?.[origin.runId] : subject && 'sources' in subject ? undefined : subject
-  const setting = nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId)
   // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
   const own = status === 'unsupported'
     ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
-    : setting ?? rowSettingQualifier(result) ?? appSuppliesNote(run?.subject, featureId, status)
-      ?? outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id)
-  return own ?? filledSupportNote(result.status, result.supplement)
+    : supportNote({ run, featureId, storedId: origin?.resultId, status, result })
+  return own
     ?? profileNoteOf(featureId, result.status, result, subject)
     ?? offByDefaultOf(p.backendId, featureId, subject, result)?.note
 }
