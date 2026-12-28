@@ -24,7 +24,7 @@ import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
 import { appSuppliesNote, handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
-import { OFF_BY_DEFAULT_NOTE, profileNoteOf } from "../../data/off-by-default.ts"
+import { profileNoteOf } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -40,6 +40,7 @@ import {
   shortTerminalName,
   storedScreenText,
   vendorExtensionOrigin,
+  capitalizeFirst,
   methodWord,
   oneBoxAsExpected,
   OSC99_OTHER_FORM_SENTENCE,
@@ -231,7 +232,7 @@ const shortLabel = computed(() => {
   const label = props.plainPill
     ? status.value.text
     : props.offByDefault
-      ? `${status.value.text} · ${OFF_BY_DEFAULT_NOTE}`
+      ? `${status.value.text} · ${props.offByDefault.note}`
       : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
   const tests = props.testsInLine ?? 0
   return tests > 1 ? `${label} · ${tests} tests` : label
@@ -537,7 +538,11 @@ const testedMethod = computed(() => {
     (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
   )
   return log === undefined
-    ? methodWord(currentResult.value?.assertionType ?? props.cell?.assertionType)
+    ? methodWord(
+        currentResult.value?.assertionType ?? props.cell?.assertionType,
+        sourceRun.value?.subject.kind,
+        card.value.received?.words,
+      )
     : log.replace(/^From /u, "")
 })
 // #45920 B6 (@cpo/term 2026-12-25): a reader who thinks a result is wrong has somewhere to take it with the facts
@@ -1170,11 +1175,11 @@ onBeforeUnmount(() => {
     <p v-if="sourceNote" class="rc-said">{{ sourceNote }}</p>
 
     <p v-if="offByDefault" class="rc-off-by-default">
-      Off by default. {{ offByDefault.program }}’s {{ offByDefault.where }} names the setting:
+      {{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.program }}’s {{ offByDefault.where }} names the setting:
       <a :href="offByDefault.url" target="_blank" rel="noopener" :title="`Read on ${offByDefault.readOn}`">{{
         offByDefault.setting
       }}</a
-      >. {{ offByDefault.tried }}
+      >. <template v-if="offByDefault.appMust">{{ offByDefault.appMust }} </template>{{ offByDefault.tried }}
     </p>
 
     <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->

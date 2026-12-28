@@ -5084,6 +5084,15 @@ describe("the bottom line's method words (#45920)", () => {
     ])
   })
 
+  it("never says a library replied, or has a screen, when it handed the text to the app", () => {
+    // Page review of Dec 28 (#45888): "Tested by reply" stood on three libraries' OSC 52 write, proved by a callback.
+    expect(methodWord("query_reply", "lib", "The library hands the test text to the app")).toBe("callback")
+    expect(methodWord("buffer_state", "lib", "The library hands the notification over")).toBe("callback")
+    expect(methodWord("buffer_state", "lib", "The text is bold")).toBe("library state")
+    expect(methodWord("query_reply", "lib", "The test text comes back")).toBe("reply")
+    expect(methodWord("buffer_state", "term", "The text is bold")).toBe("screen state")
+  })
+
   it("says nothing for a kind it does not know", () => {
     expect(methodWord(undefined)).toBeUndefined()
     expect(methodWord("unheard-of")).toBeUndefined()

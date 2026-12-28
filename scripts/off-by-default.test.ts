@@ -33,6 +33,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         os: "linux",
       }),
     ).toEqual({
+      note: "off by default",
       program: "WezTerm",
       setting: "enable_checksum_rectangular_area = true",
       url: expect.stringContaining("wezterm"),
@@ -135,6 +136,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "macos" }),
     ).toEqual({
+      note: "off by default",
       program: "Alacritty",
       setting: 'terminal.osc52 = "CopyPaste"',
       url: "https://alacritty.org/config-alacritty.html",
@@ -145,7 +147,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-clipboard", version: "0.17.0", os: "macos" }),
       "the group card is red for the same read, and D10 lets it read its member's entry",
-    ).toMatchObject({ program: "Alacritty" })
+    ).toMatchObject({ program: "Alacritty", note: "reading is off by default" })
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "linux" }),
       "the Linux card's run switched it on, so the card says nothing there",
@@ -163,6 +165,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(
       offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-write", version: "3.7.10", os: "macos" }),
     ).toEqual({
+      note: "off by default",
       program: "iTerm2",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
@@ -182,6 +185,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(
       offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-clipboard", version: "3.7.10", os: "macos" }),
     ).toEqual({
+      note: "off by default",
       program: "iTerm2",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
@@ -334,9 +338,16 @@ describe("the card draws the sentence (#45920 item 5)", () => {
   const page = read("docs/terminals/[id].md")
 
   it("says the three parts in Design's words, with the documentation as the link", () => {
-    expect(card).toContain("Off by default. {{ offByDefault.program }}")
+    expect(card).toContain("{{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.program }}")
     expect(card).toContain("{{ offByDefault.where }} names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
+    // vterm.js's Kitty graphics switch only announces images; the card says what the app must do before the setting.
+    expect(card).toContain('<template v-if="offByDefault.appMust">{{ offByDefault.appMust }} </template>')
+    expect(
+      offByDefaultFor({ page: "vterm", feature: "extensions.kitty-graphics", version: "0.17.1", os: "linux" }),
+    ).toMatchObject({
+      appMust: "It only tells programs that your app draws the images, so your app must do that first.",
+    })
     expect(card).toMatch(/\{\{\s*offByDefault\.setting\s*\}\}/)
     expect(card).toContain("{{ offByDefault.tried }}")
   })
@@ -382,7 +393,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     })
 
     it("is asked by all three pages", () => {
-      expect(page).toContain("offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE")
+      expect(page).toContain("offByDefaultOf(p.backendId, featureId, subject, result)?.note")
       // A red row never carries the setting as if it helped; it says "even with" it (#45888).
       expect(page).toMatch(/const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: setting \?\?/)
       expect(read("docs/[category]/[id].md").split(":off-by-default=").length).toBe(4)

@@ -487,7 +487,12 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
           }
           if (write === "supported" && read === "supported") {
             expect(grade.status).toBe("supported")
-            expect(grade.words).toContain("copy and paste-back both work")
+            // A library has no system clipboard, so its words never say that copying works.
+            expect(grade.words).toMatch(
+              kind === "lib"
+                ? /^the library hands the copied text to the app.*a read gets it back/
+                : /^copy and paste-back both work/,
+            )
           }
         }
       }
@@ -783,10 +788,18 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     const harness = `${OWN}; read under harness-supplied osc52=CopyPaste; Alacritty's default OnlyCopy disables clipboard reads`
     expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported", harness)], "lib")).toEqual({
       status: "supported",
-      words: "copy and paste-back both work; reading needs the embedding app's setting (osc52=CopyPaste)",
+      words:
+        "the library hands the copied text to the app; a read gets it back with the app’s setting (osc52=CopyPaste)",
       decidedBy: [0, 1],
     })
     expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported", harness)], "term").status).toBe("supported")
+    // Page review of Dec 28 (#45888): "Copy works" on vt100, Alacritty and vterm.js read as a system clipboard.
+    expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "untestable")], "lib").words).toBe(
+      "the library hands the copied text to the app (OSC 52 write); reading is untestable here, see OSC 52 read",
+    )
+    expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported")], "lib").words).toBe(
+      "the library hands the copied text to the app (OSC 52 write), and a read gets it back at default settings (OSC 52 read)",
+    )
     expect(
       gradeOsc52Clipboard([part(W, "supported"), part(R, "unsupported", "default deny: x")], "term"),
     ).toMatchObject({

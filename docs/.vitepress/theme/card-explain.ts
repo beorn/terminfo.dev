@@ -629,7 +629,12 @@ const METHOD_WORD: Record<AssertionType, string> = {
   notification: "notification",
 }
 
-export function methodWord(type: string | undefined): string | undefined {
+/** `subjectKind` and `actual` are the card's: what a library handed to the app came by no reply and stands on no screen. */
+export function methodWord(type: string | undefined, subjectKind?: string, actual?: string): string | undefined {
+  if (type && subjectKind === "lib") {
+    if (actual?.startsWith("The library hands ")) return "callback"
+    if (type === "buffer_state") return "library state"
+  }
   return type ? (METHOD_WORD as Record<string, string>)[type] : undefined
 }
 
@@ -1939,7 +1944,7 @@ function sanitizeCardText(text: string | undefined): string | undefined {
   return trimmed
 }
 
-function capitalizeFirst(text: string): string {
+export function capitalizeFirst(text: string): string {
   return text ? text[0]!.toUpperCase() + text.slice(1) : text
 }
 

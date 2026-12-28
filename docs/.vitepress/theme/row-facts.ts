@@ -11,7 +11,7 @@ import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
 import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from "../../data/non-default-setting.ts"
 import { appSuppliesNote } from "../../data/app-supplies.ts"
-import { OFF_BY_DEFAULT_NOTE, offByDefaultOf } from "../../data/off-by-default.ts"
+import { offByDefaultOf } from "../../data/off-by-default.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -125,9 +125,9 @@ export function rowFacts(data: RowData) {
               ? undefined
               : category === "supported"
                 ? qualifier(featureId)
-                : offByDefaultOf(key, featureId, selected, results[featureId])
-                  ? OFF_BY_DEFAULT_NOTE
-                  : (data.notes[key]?.[featureId] ?? results[featureId]?.reason),
+                : (offByDefaultOf(key, featureId, selected, results[featureId])?.note ??
+                  data.notes[key]?.[featureId] ??
+                  results[featureId]?.reason),
         })
         describers.set(key, describe)
       }

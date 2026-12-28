@@ -132,6 +132,8 @@ export function gradeOsc52Clipboard(
 ): PartsGrade {
   const [write, read] = parts
   if (!write || !read) throw new Error("The OSC 52 umbrella reads exactly two parts: write, then read")
+  // A library has no system clipboard: "copy works" there promised something only the app can do (#45888, Dec 28).
+  const copies = kind === "lib" ? "the library hands the copied text to the app" : "copy works"
   // @cpo/term 3ad6dc0e: an Unsupported half decides first, either half; the umbrella cannot be Supported once it fails.
   if (write.status === "unsupported") {
     return { status: "unsupported", words: `copy does not work (${write.name})`, decidedBy: [0] }
@@ -140,7 +142,7 @@ export function gradeOsc52Clipboard(
     const cited = readDefault(read.reason)
     const refusal =
       cited === "absent"
-        ? "this terminal has no clipboard read"
+        ? `this ${kind === "lib" ? "library" : "terminal"} has no clipboard read`
         : cited === "deny"
           ? "reading is off by default"
           : "reading gets no answer"
@@ -149,7 +151,7 @@ export function gradeOsc52Clipboard(
       status: "unsupported",
       words:
         write.status === "supported"
-          ? `copy works (${write.name}); ${refusal}, see ${read.name}${setting}`
+          ? `${copies} (${write.name}); ${refusal}, see ${read.name}${setting}`
           : `${refusal} (${read.name})${setting}`,
       decidedBy: [1],
     }
@@ -167,7 +169,7 @@ export function gradeOsc52Clipboard(
     // The half's own card gives the reason, and the two steps name the halves.
     const words =
       write.status === "supported"
-        ? `copy works (${write.name}); reading is untestable here, see ${read.name}`
+        ? `${copies} (${write.name}); reading is untestable here, see ${read.name}`
         : write.status === "untestable" && read.status === "untestable"
           ? "copying and reading are both untestable here"
           : `${untestable.name} is untestable here`
@@ -177,7 +179,7 @@ export function gradeOsc52Clipboard(
   if (setting && kind === "lib") {
     return {
       status: "supported",
-      words: `copy and paste-back both work; reading needs the embedding app's setting (${setting.setting})`,
+      words: `${copies}; a read gets it back with the app’s setting (${setting.setting})`,
       decidedBy: [0, 1],
     }
   }
@@ -197,7 +199,10 @@ export function gradeOsc52Clipboard(
   }
   return {
     status: "supported",
-    words: `copy and paste-back both work at default settings (${write.name} and ${read.name})`,
+    words:
+      kind === "lib"
+        ? `${copies} (${write.name}), and a read gets it back at default settings (${read.name})`
+        : `copy and paste-back both work at default settings (${write.name} and ${read.name})`,
     decidedBy: [0, 1],
   }
 }

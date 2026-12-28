@@ -50,14 +50,20 @@ const contentDir = join(__dirname, "..", "..", "content")
 const TMUX_OFF_BY_DEFAULT = ["focus-events", "set-titles"]
 
 /**
- * #45920 B4 (@cpo/term 2026-12-25): the header's words for the tmux settings a shown result was measured under —
- * "focus-events and set-titles on (off by default)". The default is named only where it is true of every setting
+ * #45920 B4 (@cpo/term 2026-12-25): the header's words for the tmux settings every shown result was measured under —
+ * "focus-events on (off by default)". The default is named only where it is true of every setting
  * named, so a setting the program ships on cannot be called off by default.
  */
 export function tmuxVariant(named: readonly string[]): string {
   const names = named.length > 0 ? named : [TMUX_OFF_BY_DEFAULT[0]]
   const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
   return `${listed} on${names.every((name) => TMUX_OFF_BY_DEFAULT.includes(name)) ? " (off by default)" : ""}`
+}
+
+/** What every one of these runs had turned on. A setting only some of them had stands on the cards measured with it. */
+export function tmuxSettingsOfEveryRun(configs: readonly string[]): string[] {
+  const settings = configs.map((config) => new Set(config.replace(/^tmux:\s*/u, "").split(/;\s*/u)))
+  return TMUX_OFF_BY_DEFAULT.filter((name) => settings.every((one) => one.has(`${name} on`)))
 }
 
 export interface BackendInfo {
@@ -407,25 +413,15 @@ export async function loadFullProbes(
       ...(kind === "lib" && catalog[id]?.variant && { variant: catalog[id].variant }),
       ...((systemCounts.get(routeKey) ?? 0) > 1 && { label: `${original.label ?? id} (${platform})` }),
     }
-    // #45920 B4 (@cpo/term 2026-12-25): every setting a shown tmux result was measured under stands in the header,
-    // so "set-titles" is said beside "focus-events" when a result the page shows was measured with it on. The words are
-    // the ones cpo/term asked for — "focus-events and set-titles on (off by default)" — and the program's default is
-    // named only where it is true of every setting named.
+    // The header names only what every shown tmux result was measured with. It named "set-titles" too, which only six
+    // of 251 results had, so a reader would have set it for all of them (page review of Dec 28, #45888). Links to tmux
+    // from other pages say "tmux" alone.
     if (kind === "mux" && id === "tmux" && selected.subject.config?.startsWith("tmux: focus-events on")) {
       const shown = new Set(Object.values(selected.featureResults).map((cell) => cell.origin?.runId))
-      const names = [
-        ...new Set(
-          Object.values(selected.sources)
-            .filter((source) => shown.has(source.runId))
-            .flatMap((source) => (source.subject.config ?? "").replace(/^tmux:\s*/u, "").split(";"))
-            .map((setting) => setting.trim())
-            .filter((setting) => TMUX_OFF_BY_DEFAULT.some((name) => setting === `${name} on`))
-            .map((setting) => setting.replace(/ on$/u, "")),
-        ),
-      ]
-      contextMeta.variant = tmuxVariant(names)
-      contextMeta.label = `${contextMeta.label ?? id} (${contextMeta.variant})`
-      contextMeta.shortLabel = `${contextMeta.shortLabel ?? id} (${contextMeta.variant})`
+      const configs = Object.values(selected.sources)
+        .filter((source) => shown.has(source.runId))
+        .map((source) => source.subject.config ?? "")
+      contextMeta.variant = tmuxVariant(tmuxSettingsOfEveryRun(configs))
     }
     meta[key] = contextMeta
   }

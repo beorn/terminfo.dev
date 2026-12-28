@@ -21,7 +21,7 @@ import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidenc
 import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
 import { appSuppliesNote, libraryRunNote } from '../data/app-supplies.ts'
 import { outerDependentNote } from '../data/mux-outer-demotion.ts'
-import { OFF_BY_DEFAULT_NOTE, offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
+import { offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
@@ -119,7 +119,7 @@ function smallTypeUnder(featureId, subject) {
       ?? outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id)
   return own ?? filledSupportNote(result.status, result.supplement)
     ?? profileNoteOf(featureId, result.status, result, subject)
-    ?? (offByDefaultOf(p.backendId, featureId, subject, result) ? OFF_BY_DEFAULT_NOTE : undefined)
+    ?? offByDefaultOf(p.backendId, featureId, subject, result)?.note
 }
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.

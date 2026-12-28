@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { tmuxVariant } from "../docs/data/probes.data.ts"
+import { tmuxSettingsOfEveryRun, tmuxVariant } from "../docs/data/probes.data.ts"
 
 const source = readFileSync(new URL("../docs/terminals/[id].md", import.meta.url), "utf8")
 
@@ -51,6 +51,10 @@ describe("the terminal page top", () => {
     expect(tmuxVariant(["focus-events"])).toBe("focus-events on (off by default)")
     expect(tmuxVariant(["focus-events", "set-titles"])).toBe("focus-events and set-titles on (off by default)")
     expect(tmuxVariant([])).toBe("focus-events on (off by default)")
+    // Only what every run had on: six of 251 results had set-titles, and the header claimed it for all (#45888).
+    const both = 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
+    expect(tmuxSettingsOfEveryRun(["tmux: focus-events on", both])).toEqual(["focus-events"])
+    expect(tmuxSettingsOfEveryRun([both, both])).toEqual(["focus-events", "set-titles"])
     // A setting tmux ships on keeps its own words and takes the default claim with it.
     expect(tmuxVariant(["focus-events", "mouse"])).toBe("focus-events and mouse on")
   })

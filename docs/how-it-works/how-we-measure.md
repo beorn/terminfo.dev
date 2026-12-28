@@ -29,6 +29,8 @@ The seven **assertion types** describe what the probe read.
 | `process_environment` | An allowlisted variable in the verified child process of the terminal |
 | `notification` | A desktop notification that an independent observer matched to this run using a unique token |
 
+A library's card can say two more things. **Callback** means the library handed the text or the notification to the app, and we read what arrived. **Library state** means we read its cells, cursor, modes or its own list of unknown commands.
+
 A reply can establish a reported value. To check how the app drew a glyph, we need its pixels.
 
 Each result applies to the recorded configuration. For example, some Linux runs of Kitty, Ghostty and Alacritty specify JetBrains Mono, while xterm runs specify DejaVu Sans Mono. One Ghostty configuration also sets FreeType's monochrome flag. The run records observer-only settings separately, such as iTerm2's API server (`EnableAPIServer`), which lets a probe read existing state.

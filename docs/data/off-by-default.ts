@@ -33,9 +33,16 @@ export interface OffByDefaultEntry {
    * feature then worked, or "no result" when that run gave none. Without it the setting was never on in a run of ours.
    */
   readonly withSetting?: string
+  /**
+   * What the app has to do before the setting is true. vterm.js's Kitty graphics switch only announces images: a reader
+   * who turned it on and drew nothing would have been misled by the card (page review of Dec 28, #45888).
+   */
+  readonly appMust?: string
 }
 
 export interface OffByDefault {
+  /** The words a row carries beside its status: "off by default", or which half of a group is. */
+  readonly note: string
   readonly program: string
   readonly setting: string
   readonly url: string
@@ -43,6 +50,7 @@ export interface OffByDefault {
   readonly where: "documentation" | "source code"
   /** The day the quote was read, so a reader can see how old the claim is. */
   readonly readOn: string
+  readonly appMust?: string
   /** What a run of ours with the setting on showed, as the card's last sentence. */
   readonly tried: string
 }
@@ -139,17 +147,24 @@ export function offByDefaultFor(ask: {
   return entry === undefined
     ? undefined
     : {
+        // Alacritty copies as it ships and only refuses to read: "off by default" beside its group said neither works.
+        note:
+          entry.feature.endsWith("osc52-read") && ask.feature !== entry.feature
+            ? READING_OFF_NOTE
+            : OFF_BY_DEFAULT_NOTE,
         program: entry.program,
         setting: entry.setting,
         url: entry.url,
         where: linkOpens(entry.url),
         readOn: entry.readOn,
+        ...(entry.appMust === undefined ? {} : { appMust: entry.appMust }),
         tried: triedWithSetting(entry.withSetting),
       }
 }
 
 /** The words a red row carries beside its status, on every page (#45888). */
 export const OFF_BY_DEFAULT_NOTE = "off by default"
+const READING_OFF_NOTE = "reading is off by default"
 
 interface SettingSubject {
   readonly sources?: Readonly<
