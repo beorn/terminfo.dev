@@ -157,4 +157,14 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(why("lib")).toMatch(/^The library didn’t confirm our test image/)
     expect(why("term")).toMatch(/^The terminal didn’t confirm our test image/)
   })
+
+  it("says beside tmux's focus tracking which setting it needs, now that links say just tmux", () => {
+    const tmux = (config: string) => ({ kind: "mux", id: "tmux", config })
+    const note = (config: string, feature = "modes.focus-tracking", status = "supported") =>
+      appSuppliesNote(tmux(config), feature, status)
+    expect(note("tmux: focus-events on")).toBe("only with focus-events on")
+    expect(note("tmux: focus-events on", "sgr.bold")).toBeUndefined()
+    expect(note("tmux: focus-events on", "modes.focus-tracking", "unsupported")).toBeUndefined()
+    expect(note("/out/mux-empty.conf")).toBeUndefined()
+  })
 })

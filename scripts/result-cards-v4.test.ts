@@ -5089,11 +5089,20 @@ describe("the bottom line's method words (#45920)", () => {
     const seen = { received: { words: "The text is bold" } } as Parameters<typeof testedMethodOf>[2]
     expect(testedMethodOf("buffer_state", "lib", seen)).toBe("library state")
     expect(testedMethodOf("buffer_state", "term", seen)).toBe("screen state")
+    // Ghostty's list of notifications is read back from the library, not caught in a callback.
+    const toast = { received: { words: "The library hands the notification over" } } as typeof seen
+    expect(testedMethodOf("buffer_state", "lib", toast)).toBe("library state")
+    // Five older runs kept the bytes of a real reply to the clipboard write.
+    const replied = { received: { words: "The library hands the test text to the app", code: "ESC ]52;c;dA== BEL" } }
+    expect(testedMethodOf("query_reply", "lib", replied as typeof seen)).toBe("reply")
     // The first repair passed a field the component does not have, and the page still said "reply" (Dec 28).
     const cell = readFileSync(new URL("../docs/.vitepress/theme/ResultEvidenceCell.vue", import.meta.url), "utf8")
-    expect(cell).toMatch(
-      /testedMethodOf\(\s*currentResult[^\n]+,\s*sourceRun\.value\?\.subject\.kind,\s*cardModel\.value,?\s*\)/u,
+    const call = cell.slice(
+      cell.indexOf("testedMethodOf(\n"),
+      cell.indexOf("testedDate", cell.indexOf("testedMethodOf(\n")),
     )
+    expect(call).toMatch(/isDerivedParts\.value \? undefined/u)
+    expect(call).toMatch(/sourceRun\.value\?\.subject\.kind,\s*cardModel\.value,/u)
   })
 
   it("says nothing for a kind it does not know", () => {

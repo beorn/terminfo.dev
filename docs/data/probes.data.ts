@@ -33,6 +33,7 @@ import { contextLabel } from "../.vitepress/theme/context-label.ts"
 import { collectGarbage } from "../../packages/admin/corpus-placement.ts"
 import { scoredFeatureIds, type ProbeStatus, type FeatureResultStatus } from "@terminfo/probe-defs"
 import { reflowHistoryWords } from "./reflow-history.ts"
+import { tmuxVariant } from "./tmux-settings.ts"
 import {
   aggregateCurrentResults,
   liveRollupInputs,
@@ -45,26 +46,6 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
-
-/** The tmux settings a run turns on that are off in tmux's own defaults, so the header can say "off by default". */
-const TMUX_OFF_BY_DEFAULT = ["focus-events", "set-titles"]
-
-/**
- * #45920 B4 (@cpo/term 2026-12-25): the header's words for the tmux settings every shown result was measured under —
- * "focus-events on (off by default)". The default is named only where it is true of every setting
- * named, so a setting the program ships on cannot be called off by default.
- */
-export function tmuxVariant(named: readonly string[]): string {
-  const names = named.length > 0 ? named : [TMUX_OFF_BY_DEFAULT[0]]
-  const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-  return `${listed} on${names.every((name) => TMUX_OFF_BY_DEFAULT.includes(name)) ? " (off by default)" : ""}`
-}
-
-/** What every one of these runs had turned on. A setting only some of them had stands on the cards measured with it. */
-export function tmuxSettingsOfEveryRun(configs: readonly string[]): string[] {
-  const settings = configs.map((config) => new Set(config.replace(/^tmux:\s*/u, "").split(/;\s*/u)))
-  return TMUX_OFF_BY_DEFAULT.filter((name) => settings.every((one) => one.has(`${name} on`)))
-}
 
 export interface BackendInfo {
   name: string
@@ -421,7 +402,7 @@ export async function loadFullProbes(
       const configs = Object.values(selected.sources)
         .filter((source) => shown.has(source.runId))
         .map((source) => source.subject.config ?? "")
-      contextMeta.variant = tmuxVariant(tmuxSettingsOfEveryRun(configs))
+      contextMeta.variant = tmuxVariant(configs)
     }
     meta[key] = contextMeta
   }

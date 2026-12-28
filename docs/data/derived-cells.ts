@@ -201,7 +201,7 @@ export function gradeOsc52Clipboard(
     status: "supported",
     words:
       kind === "lib"
-        ? `${copies} (${write.name}), and a read gets it back at default settings (${read.name})`
+        ? `${copies} (${write.name}), and a read gets it back in this run (${read.name})`
         : `copy and paste-back both work at default settings (${write.name} and ${read.name})`,
     decidedBy: [0, 1],
   }

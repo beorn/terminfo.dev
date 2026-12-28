@@ -852,7 +852,7 @@
   "program": "vterm.js",
   "feature": "extensions.kitty-graphics",
   "setting": "kittyGraphicsImages: true",
-  "appMust": "It only tells programs that your app draws the images, so your app must do that first.",
+  "appMust": "Your app must draw the images or pass them on; the setting only tells programs that it does.",
   "url": "https://unpkg.com/vterm.js@0.17.1/dist/index.d.mts",
   "versions": [
    {

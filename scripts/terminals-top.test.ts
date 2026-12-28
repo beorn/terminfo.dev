@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { tmuxSettingsOfEveryRun, tmuxVariant } from "../docs/data/probes.data.ts"
+import { tmuxVariant } from "../docs/data/tmux-settings.ts"
 
 const source = readFileSync(new URL("../docs/terminals/[id].md", import.meta.url), "utf8")
 
@@ -48,15 +48,18 @@ describe("the terminal page top", () => {
 
   it("says a multiplexer's settings in cpo/term's words, and calls a setting off by default only when it is", () => {
     // B4 (@cpo/term 2026-12-25): "focus-events on; set-titles on; default off" became one sentence a reader can parse.
-    expect(tmuxVariant(["focus-events"])).toBe("focus-events on (off by default)")
-    expect(tmuxVariant(["focus-events", "set-titles"])).toBe("focus-events and set-titles on (off by default)")
-    expect(tmuxVariant([])).toBe("focus-events on (off by default)")
-    // Only what every run had on: six of 251 results had set-titles, and the header claimed it for all (#45888).
+    const focus = "tmux: focus-events on"
     const both = 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
-    expect(tmuxSettingsOfEveryRun(["tmux: focus-events on", both])).toEqual(["focus-events"])
-    expect(tmuxSettingsOfEveryRun([both, both])).toEqual(["focus-events", "set-titles"])
-    // A setting tmux ships on keeps its own words and takes the default claim with it.
-    expect(tmuxVariant(["focus-events", "mouse"])).toBe("focus-events and mouse on")
+    expect(tmuxVariant([focus])).toBe("focus-events on (off by default)")
+    expect(tmuxVariant([both, both])).toBe("focus-events and set-titles on (off by default)")
+    // Only what every run had on: six of 251 results had set-titles, and the header claimed it for all (#45888).
+    expect(tmuxVariant([focus, both])).toBe("focus-events on (off by default)")
+    // tmux 3.8's runs record a config file's name, or set-titles alone; neither had focus-events on.
+    expect(tmuxVariant(["/out/mux-empty.conf"])).toBeUndefined()
+    expect(tmuxVariant([focus, null])).toBeUndefined()
+    expect(tmuxVariant(["tmux: set-titles on"])).toBe("set-titles on (off by default)")
+    expect(source).toContain("tmuxVariant([selectedRun.value.subject.config])")
+    expect(source).not.toContain("{{ p.terminalVariant }}")
   })
 
   it("takes every header version and date from the runs a page shows", () => {

@@ -629,14 +629,17 @@ const METHOD_WORD: Record<AssertionType, string> = {
   notification: "notification",
 }
 
+const LIBRARY_HANDS_COPY = "The library hands the test text to the app"
+
 export function methodWord(type: string | undefined): string | undefined {
   return type ? (METHOD_WORD as Record<string, string>)[type] : undefined
 }
 
 /**
  * How the result was measured, from the card itself. The stored type is how the harness read the run, and that is not
- * always what proves the result: a terminal's own log is no screen state (@cpo/term, Dec 24), and what a library handed
- * to the app came by no reply (page review of Dec 28, #45888).
+ * always what proves the result: a terminal's own log is no screen state (@cpo/term, Dec 24), and a library's clipboard
+ * write is proved by what it handed to the app, not by a reply (page review of Dec 28, #45888). Its notifications are
+ * read back from the list the library keeps, so they are library state.
  */
 export function testedMethodOf(
   type: string | undefined,
@@ -648,8 +651,10 @@ export function testedMethodOf(
   )
   if (log !== undefined) return log.replace(/^From /u, "")
   if (type && subjectKind === "lib") {
-    if (model.received?.words.startsWith("The library hands ")) return "callback"
     if (type === "buffer_state") return "library state"
+    // An older run's clipboard write kept the bytes of a real reply; that one is a reply.
+    if (type === "query_reply" && !model.received?.code && model.received?.words === LIBRARY_HANDS_COPY)
+      return "callback"
   }
   return methodWord(type)
 }
@@ -8797,7 +8802,7 @@ function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardMo
 function theLibraryHandsTheCopyOver(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
   if (featureId !== "extensions.osc52-write" || subjectKind !== "lib") return model
   if (model.verdict?.tone !== "ok" || !model.expected || !model.received || model.received.code) return model
-  const words = "The library hands the test text to the app"
+  const words = LIBRARY_HANDS_COPY
   const said = { ...model, expected: { ...model.expected, words }, received: { ...model.received, words } }
   const asked = model.steps.findIndex((step) => step.result === "pass" && step.words === "Read the clipboard")
   const copied = model.steps.findLastIndex((step, i) => i < asked && step.words.startsWith("Put test text"))

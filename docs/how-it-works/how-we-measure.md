@@ -29,7 +29,7 @@ The seven **assertion types** describe what the probe read.
 | `process_environment` | An allowlisted variable in the verified child process of the terminal |
 | `notification` | A desktop notification that an independent observer matched to this run using a unique token |
 
-A library's card can say two more things. **Callback** means the library handed the text or the notification to the app, and we read what arrived. **Library state** means we read its cells, cursor, modes or its own list of unknown commands.
+A library's card can say two more things. **Callback** means the library handed the copied text to the app, and we read what arrived. **Library state** means we read what it keeps: its cells, cursor, modes, notifications or its list of unknown commands.
 
 A reply can establish a reported value. To check how the app drew a glyph, we need its pixels.
 

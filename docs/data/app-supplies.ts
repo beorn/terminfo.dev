@@ -3,6 +3,8 @@
  * and do the rest itself. That result is the library's own, and its row says which value came from the app. Where the
  * app has to act or write the answer, the row is Untestable instead (probe-defs library-app-rows.ts).
  */
+import { tmuxRowNote } from "./tmux-settings.ts"
+
 const COLORS = [
   "extensions.osc4-palette",
   "extensions.osc104-reset-palette",
@@ -79,12 +81,13 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
   ],
 }
 
-/** "the app supplies the color", for a library's Supported row; nothing for any other row. */
+/** What a Supported row's run says beside it: "the app supplies the color" for a library, tmux's focus setting. */
 export function appSuppliesNote(
-  subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
+  subject: Parameters<typeof tmuxRowNote>[0],
   featureId: string,
   status: string | undefined,
 ): string | undefined {
+  if (subject?.kind === "mux") return tmuxRowNote(subject, featureId, status)
   if (status !== "supported" || subject?.kind !== "lib" || !subject.id) return undefined
   // No library reads the system's clipboard: the app gives it the text, and the library adds the markers.
   if (featureId === "extensions.clipboard-paste") return "the app supplies the text"

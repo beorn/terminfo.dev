@@ -798,7 +798,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       "the library hands the copied text to the app (OSC 52 write); reading is untestable here, see OSC 52 read",
     )
     expect(gradeOsc52Clipboard([part(W, "supported"), part(R, "supported")], "lib").words).toBe(
-      "the library hands the copied text to the app (OSC 52 write), and a read gets it back at default settings (OSC 52 read)",
+      "the library hands the copied text to the app (OSC 52 write), and a read gets it back in this run (OSC 52 read)",
     )
     expect(
       gradeOsc52Clipboard([part(W, "supported"), part(R, "unsupported", "default deny: x")], "term"),

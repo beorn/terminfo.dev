@@ -346,7 +346,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
       offByDefaultFor({ page: "vterm", feature: "extensions.kitty-graphics", version: "0.17.1", os: "linux" }),
     ).toMatchObject({
       tried:
-        "It only tells programs that your app draws the images, so your app must do that first. We have no result with that setting.",
+        "Your app must draw the images or pass them on; the setting only tells programs that it does. We have no result with that setting.",
     })
     expect(card).toMatch(/\{\{\s*offByDefault\.setting\s*\}\}/)
     expect(card).toContain("{{ offByDefault.tried }}")

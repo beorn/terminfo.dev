@@ -24,7 +24,7 @@ import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
 import { appSuppliesNote, handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
-import { profileNoteOf } from "../../data/off-by-default.ts"
+import { profileNoteOf, type OffByDefault } from "../../data/off-by-default.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -88,7 +88,7 @@ const props = withDefaults(
      */
     plainPill?: boolean
     /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
-    offByDefault?: { program: string; setting: string; url: string; readOn: string; tried: string }
+    offByDefault?: OffByDefault
     /**
      * #45920 (@cpo/term 24 Dec, point 4): how many tests a combined line holds — its own and the shell marks standing
      * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
@@ -533,7 +533,8 @@ const testedDate = computed(() =>
 )
 const testedMethod = computed(() =>
   testedMethodOf(
-    currentResult.value?.assertionType ?? props.cell?.assertionType,
+    // A row judged from two others was measured in two ways: the ways stand on their cards.
+    isDerivedParts.value ? undefined : (currentResult.value?.assertionType ?? props.cell?.assertionType),
     sourceRun.value?.subject.kind,
     cardModel.value,
   ),

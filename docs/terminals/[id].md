@@ -20,6 +20,7 @@ import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feat
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
 import { evenWithSettingNote, filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from '../data/non-default-setting.ts'
 import { appSuppliesNote, libraryRunNote } from '../data/app-supplies.ts'
+import { tmuxVariant } from '../data/tmux-settings.ts'
 import { outerDependentNote } from '../data/mux-outer-demotion.ts'
 import { offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
@@ -166,6 +167,9 @@ const historySubjects = JSON.parse(p.historySubjects || '[]')
 // Empty selection explicitly means composed context; run hashes select original documents only.
 const runSha = ref('')
 const selectedRun = computed(() => runSha.value ? recordedRuns.find(run => run.sha256 === runSha.value) : defaultRun)
+// A run picked below has its own settings: tmux 3.8's never had focus-events on, and the header said so (#45888).
+const runVariant = computed(() =>
+  selectedRun.value === defaultRun || selectedRun.value?.subject?.id !== 'tmux' ? p.terminalVariant : tmuxVariant([selectedRun.value.subject.config]))
 const selectedTerminalName = computed(() => selectedRun.value?.terminalName ?? p.terminalName)
 const sourceRuns = computed(() => !selectedRun.value ? [] : 'sources' in selectedRun.value ? Object.values(selectedRun.value.sources) : [selectedRun.value])
 const listedRuns = computed(() => listedSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})))
@@ -435,7 +439,7 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="selected-run"><template v-if="namesSystemOfRun"><PlatformIcon :os="measured.os" aria-hidden="true" /> <strong class="run-system">{{ measured.platform }}</strong><template v-if="measured.versions"> · version <span class="term-version">{{ measured.versions }}</span></template></template><template v-else>{{ pageName }} <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span></template><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
+  <p class="selected-run"><template v-if="namesSystemOfRun"><PlatformIcon :os="measured.os" aria-hidden="true" /> <strong class="run-system">{{ measured.platform }}</strong><template v-if="measured.versions"> · version <span class="term-version">{{ measured.versions }}</span></template></template><template v-else>{{ pageName }} <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span></template><template v-if="runVariant"> · {{ runVariant }}</template> · {{ measured.when }}</p>
   <p class="result-share-label"><template v-for="(segment, at) in countSegments(summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
     <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
