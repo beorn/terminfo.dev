@@ -953,6 +953,13 @@ describe("a passed card says what its picture can't show", () => {
         assertionType: "screenshot",
         status,
         traceEvidence: ["compared the region at row 2, column 1"],
+        // What the run sent says which state was saved: here auto-wrap was off.
+        exchange: {
+          status,
+          evidence: ["compared the region at row 2, column 1"],
+          events: [{ kind: "write", sequence: "\x1b[?7l\x1b[?7s\x1b[?7h\x1b[?7r\x1b[0m\x1b[2J\x1b[HXXXXXXXX!" }],
+          assertions: [],
+        },
       })
     expect(saved("unsupported").expected?.words).toBe("The saved mode is back: no “!” in row 2")
     expect(saved("unsupported").received?.value).toBe("Auto-wrap stays on: “!” went to row 2")
