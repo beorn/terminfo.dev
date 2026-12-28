@@ -5364,8 +5364,14 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     const sendsUnderTest = (s: { sequence: string }) => splitRawCommands(s.sequence).some((c) => isUnderTest(c.raw))
     const windowMissesUnderTest = activeSteps.some(sendsUnderTest) && !targetWindow.some(sendsUnderTest)
     if (targetWindow.length > 0 && !windowMissesUnderTest) {
-      const queriesOnly = activeSteps.filter((s) => s.kind === "query")
-      activeSteps = [...targetWindow, ...queriesOnly.filter((q) => !targetWindow.includes(q))]
+      // Between frames the test asks for the cursor only to know that the screen is drawn: no step of the card, and
+      // never an answer beside another question (#45888, Dec 28). Every other question keeps its place.
+      const asks = (s: (typeof activeSteps)[number]) => s.kind === "query" && s.sequence !== "\x1b[6n"
+      activeSteps = [
+        ...activeSteps.slice(0, w0Idx).filter(asks),
+        ...targetWindow.filter((s) => s.kind === "write" || asks(s)),
+        ...activeSteps.slice(w1Idx).filter(asks),
+      ]
     }
   } else if (hasScaffolding && activeSteps.length > 2) {
     const isSgrControlWrite = (seq: string): boolean =>
@@ -5412,6 +5418,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     underTest: boolean
     /** A teardown write sent after the command under test (a reset or mode restore). */
     teardown?: boolean
+    /** Which command of the run this row is, counted without the listening check. */
+    sentAt?: number
     /** Reply parts this query row received (indices into replyParts). */
     replyFrom?: number
     replyTo?: number
@@ -5537,7 +5545,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     if (writtenLineSteps.has(step)) {
       flatIdx += splitRawCommands(step.sequence).length
       for (const row of writtenLineRowsAt.get(step) ?? []) {
-        const numbered = { ...row, num: orderedSteps.length + 1 }
+        const numbered = { ...row, num: orderedSteps.length + 1, sentAt: flatIdx }
         orderedSteps.push(numbered)
         writeSteps.push(numbered)
       }
@@ -5558,7 +5566,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
         !isQuery && !underTest && /^\x1b\[\d*(?:;\d*)?H$/.test(cmd.raw) && positionsCommandUnderTest()
       if (!isQuery && !underTest && !placesUnderTest) {
         if (!keepResets && isResetOrClearCommand(cmd.raw)) continue
-        if (orderedSteps.length === 0 && (cmd.raw === "\x0f" || cmd.raw === "\x1b(B" || cmd.raw === "\x1b)B")) continue
+        const nothingSentYet = orderedSteps.every((r) => r.isQuery)
+        if (nothingSentYet && (cmd.raw === "\x0f" || cmd.raw === "\x1b(B" || cmd.raw === "\x1b)B")) continue
         if (!keepResets && cmd.raw === "\x1b[2K") continue
         const cupMatch = /^\x1b\[(\d+);(\d+)H$/.exec(cmd.raw)
         if (cupMatch) {
@@ -5585,6 +5594,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
                 isContext: false,
                 raw: cmd.raw,
                 underTest: false,
+                sentAt: flatIdx,
               }
               orderedSteps.push(pairRow)
               writeSteps.push(pairRow)
@@ -5663,6 +5673,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
         isContext: screenGraded && isQuery && isQuestionWords(words),
         raw,
         underTest,
+        sentAt: flatIdx,
       }
       orderedSteps.push(row)
       if (isQuery) querySteps.push(row)
@@ -5873,8 +5884,11 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
 
   // Rule 5: the listening check is its own step, never a gray number without words, and its reply (the
   // terminal ID) stays off the Actual strip. "It answered" is exactly what a reply to the fence proves.
-  if (listeningAhead >= 0) {
-    const at = Math.min(listeningAhead, shownSteps.length)
+  // A picture decides without any answer: there the check goes, unless a question on the card needs it.
+  const pictureDecides = assertionType === "screenshot" || assertionType === "visual"
+  if (listeningAhead >= 0 && !(pictureDecides && !keptOrdered.some((r) => r.isQuery))) {
+    // Rows were left out above, so the row goes behind the last one that was sent before the check.
+    const at = keptOrdered.findLastIndex((r) => r.sentAt !== undefined && r.sentAt < listeningAhead) + 1
     // With the reply in the run's own events the step only says it answered; when the reply survives only in the
     // run's identity, the step publishes those stored bytes.
     const answeredCode =
