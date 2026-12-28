@@ -18,6 +18,7 @@ import {
   nonDefaultSettingQualifier,
   qualifiedStatusLabel,
   rowSettingQualifier,
+  secondProfileSentence,
   testedWithSentence,
 } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
@@ -262,6 +263,12 @@ const tmuxNote = computed(() => {
   const note = tmuxRowNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value)
   return note === undefined ? undefined : `${capitalizeFirst(note)}.`
 })
+// The row says "the app supplies the text"; the opened card left it out (page review of Dec 28, #45888).
+const suppliedNote = computed(() => {
+  const subject = sourceRun.value?.subject
+  const note = subject?.kind === "lib" ? appSuppliesNote(subject, props.featureId, effectiveStatus.value) : undefined
+  return note === undefined ? undefined : `${capitalizeFirst(note)}.`
+})
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
@@ -269,7 +276,8 @@ const testedWith = computed(() =>
     ? undefined
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
-      tmuxNote.value),
+      tmuxNote.value ??
+      suppliedNote.value),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
@@ -1167,7 +1175,7 @@ onBeforeUnmount(() => {
       <span v-for="detail in whoDetails" :key="detail">· {{ detail }}</span>
     </div>
 
-    <p v-if="profileNote" class="rc-profile">{{ profileNote }}</p>
+    <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
     <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
 
     <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>

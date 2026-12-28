@@ -37,7 +37,7 @@ Backend testing reveals these constraints:
 
 ## Standalone Libraries
 
-Embeddable terminal emulator libraries -- these **are** the terminal. They don't have a GUI; applications embed them to provide terminal functionality. xterm.js powers VS Code's integrated terminal, web-based IDEs, and countless Electron apps.
+Embeddable terminal emulator libraries -- these **are** the terminal. They don't have a GUI; applications embed them to provide terminal functionality. xterm.js, for example, is the terminal inside VS Code.
 
 <div class="backend-grid">
 
@@ -46,7 +46,7 @@ Embeddable terminal emulator libraries -- these **are** the terminal. They don't
     <span class="backend-name">xterm.js</span>
     <span class="backend-lang">TypeScript</span>
   </div>
-  <p class="backend-desc">The most widely deployed terminal emulator. Powers VS Code, Cursor, Hyper, and most web-based terminals. Its feature support defines the feature floor for millions of developers.</p>
+  <p class="backend-desc">The terminal library inside VS Code, Cursor, Hyper and many web terminals.</p>
 </a>
 
 <a class="backend-card" href="/terminals/vterm-js">
@@ -54,7 +54,7 @@ Embeddable terminal emulator libraries -- these **are** the terminal. They don't
     <span class="backend-name">vterm.js</span>
     <span class="backend-lang">TypeScript</span>
   </div>
-  <p class="backend-desc">Headless TypeScript emulator aiming for trustworthy measurements of applicable parser and state behavior.</p>
+  <p class="backend-desc">Headless terminal emulator library written in TypeScript.</p>
 </a>
 
 <a class="backend-card" href="/terminals/vt100-js">
@@ -62,7 +62,7 @@ Embeddable terminal emulator libraries -- these **are** the terminal. They don't
     <span class="backend-name">vt100.js</span>
     <span class="backend-lang">TypeScript</span>
   </div>
-  <p class="backend-desc">Lightweight VT100/VT220-era emulator. Covers the core terminal baseline without modern extensions — useful as a compatibility reference point.</p>
+  <p class="backend-desc">Lightweight VT100/VT220-era emulator. Covers the core terminal baseline without modern extensions.</p>
 </a>
 
 </div>

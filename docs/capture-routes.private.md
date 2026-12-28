@@ -79,7 +79,7 @@ OSC 52 and OSC 5522). Those results describe that non-default context, never the
 The allow launch also measures `extensions.osc52-write` (#44175 row 8). The selection reads that answer for xterm
 alone, as a note only: xterm's allow resource takes `SetSelection` off the disallowed list together with
 `GetSelection`, so under it copy works too. That answer stands beside the default launch's result ("Unsupported ·
-Supported with clipboard access allowed (disallowedWindowOps)") and never fills or replaces it: `notesOnly` and
+off by default, passed with clipboard access allowed (disallowedWindowOps)") and never fills or replaces it: `notesOnly` and
 `onlyOn` in `docs/data/context-supplements.ts`. On the other four apps both launches write as shipped, so the
 second answer is not read.
 
@@ -89,7 +89,7 @@ second answer is not read.
 options it ships off (#44175 row 8). The run answers eight rows: the three truecolour rows and
 `modes.alt-screen.enter`, `modes.alt-screen.exit`, `modes.altscreen-1047`, `modes.altscreen-47` and
 `scrollback.alt-screen`. Each keeps the default launch's result as its main result, the Untestable exit row
-included; the profile's answer is a line beside a decided one ("Unsupported · Supported with altscreen on and
+included; the profile's answer is a line beside a decided one ("Unsupported · off by default, passed with altscreen on and
 truecolor on"). It never fills a result the default launch left open: that one stays open, with no line
 (`notesOnly`, @cpo/term 3b5afe1a). Only tmux's `set-titles` profile may replace a default result that could not be
 tested (`replacesUntestable`). The older `truecolor` profile is no longer collected; its stored runs keep their
@@ -116,7 +116,7 @@ five stay open for want of a printed control, or read Untestable. The profile's 
 replaces an Untestable one. The pill shows such a result plain ("Unsupported"), and its opened card says under the
 name line "Tested with set-titles on." (`testedWithSentence`). That sentence is written for every profile that
 states the program's default, so not for WezTerm under the clipboard profile, which has no setting for reading. The
-bold line "Supported with set-titles on" is written only for a Supported answer beside a default result that differs
+bold line "off by default, passed with set-titles on" is written only for a Supported answer beside a default result that differs
 (`secondProfileNote`); a card never has both. A result the
 default launch decided itself keeps it, with the profile's answer as a note. No printed control is built for default
 tmux.

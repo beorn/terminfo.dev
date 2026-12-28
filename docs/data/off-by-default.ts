@@ -34,8 +34,9 @@ export interface OffByDefaultEntry {
    */
   readonly withSetting?: string
   /**
-   * What the app has to do before the setting is true. vterm.js's Kitty graphics switch only announces images: a reader
-   * who turned it on and drew nothing would have been misled by the card (page review of Dec 28, #45888).
+   * What else it takes besides the setting: something the app has to do, or a second setting. vterm.js's Kitty graphics
+   * switch only announces images, and VS Code shows them only while it draws on the GPU. A reader who turned on the one
+   * setting would have been misled by the card (page reviews of Dec 28, #45888).
    */
   readonly appMust?: string
 }
@@ -106,7 +107,7 @@ type Noted = { readonly status?: string; readonly supplement?: Parameters<typeof
 /**
  * What a second profile answered, for a row and its card. A group row has no run of its own with the setting on, so it
  * reads its members: xterm's "Clipboard access" said a flat "Unsupported · Copy does not work" above two rows that are
- * "Supported with clipboard access allowed" (page review of Dec 26, #45888). Every red member has to say it, and in the
+ * "passed with clipboard access allowed" (page review of Dec 26, #45888). Every red member has to say it, and in the
  * same words; otherwise the group says nothing.
  */
 export function profileNoteOf(
@@ -120,7 +121,9 @@ export function profileNoteOf(
   if (own !== undefined || members === undefined || status !== "unsupported") return own
   const red = members.map((id) => subject?.featureResults?.[id]).filter((one) => one?.status !== "supported")
   const notes = new Set(red.map((one) => secondProfileNote(one?.status, one?.supplement)))
-  return notes.size === 1 ? [...notes][0] : undefined
+  const note = notes.size === 1 ? [...notes][0] : undefined
+  // Alacritty copies as it ships: "off by default" alone would say that neither half works.
+  return red.length < members.length ? note?.replace(/^off by default/, READING_OFF_NOTE) : note
 }
 
 export function offByDefaultFor(ask: {

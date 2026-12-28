@@ -66,7 +66,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "clipboard",
     pattern: "clipboard fixture|disposable clipboard",
-    text: "Our test couldn't use the clipboard here.",
+    text: "The test had no clipboard of its own, so it skipped this.",
   },
   {
     id: "clipboard-mode-only",

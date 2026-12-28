@@ -4818,9 +4818,9 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(
       closing(
         "unsupported",
-        "copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = CopyPaste turns it on",
+        'copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = "CopyPaste" turns it on',
       ),
-    ).toBe("Copy works; reading is off by default. terminal.osc52 = CopyPaste turns it on.")
+    ).toBe('Copy works; reading is off by default. terminal.osc52 = "CopyPaste" turns it on.')
     expect(
       closing("unsupported", "copy works (OSC 52 write); this terminal has no clipboard read, see OSC 52 read"),
     ).toBe("Copy works; this terminal has no clipboard read.")

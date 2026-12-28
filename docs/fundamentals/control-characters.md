@@ -9,14 +9,14 @@ next: false
 <p class="page-tagline">The 33 bytes that aren't text — C0 control codes and ASCII</p>
 
 <div class="beginner-intro">
-<p>Before escape sequences existed, terminals had control characters — special bytes in the 0x00–0x1F range (plus 0x7F) that tell the terminal to <em>do</em> something instead of <em>displaying</em> something. They occupy the first 32 positions of ASCII plus DEL. Most are relics of teletypes and paper tape, but a few — ESC, BS, TAB, LF, CR, BEL — remain fundamental to how every terminal works today.</p>
+<p>Before escape sequences existed, terminals had control characters — special bytes in the 0x00–0x1F range (plus 0x7F) that tell the terminal to <em>do</em> something instead of <em>displaying</em> something. They occupy the first 32 positions of ASCII plus DEL. Many come from teletypes and paper tape. ESC, BS, TAB, LF, CR and BEL are the ones programs still send every day.</p>
 </div>
 
 ## What C0 Controls Are
 
 ASCII (American Standard Code for Information Interchange, 1963) defines 128 characters. The first 32 (0x00–0x1F) and the last one (0x7F, DEL) are **control characters** — they don't represent printable glyphs. Instead, they're instructions: ring the bell, move the carriage back, start a new line, escape from the normal character stream.
 
-These 33 characters are called **C0 controls** (the "C" stands for "control," the "0" distinguishes them from the C1 control range at 0x80–0x9F). They were designed for electromechanical teletypes in the 1960s. Most have no effect in modern terminals, but the ones that do are essential.
+These 33 characters are called **C0 controls** (the "C" stands for "control," the "0" distinguishes them from the C1 control range at 0x80–0x9F). They were designed for electromechanical teletypes in the 1960s.
 
 ## The Complete C0 Table
 
@@ -24,7 +24,7 @@ These 33 characters are called **C0 controls** (the "C" stands for "control," th
 <table class="control-table">
 <thead><tr><th>Hex</th><th>Dec</th><th>Ctrl</th><th>Caret</th><th>Name</th><th>Terminal Behavior</th></tr></thead>
 <tbody>
-<tr><td><code>00</code></td><td>0</td><td>Ctrl+@</td><td>^@</td><td>NUL</td><td>Ignored by most terminals. Padding character in legacy systems.</td></tr>
+<tr><td><code>00</code></td><td>0</td><td>Ctrl+@</td><td>^@</td><td>NUL</td><td>Many terminals ignore it. Padding character in legacy systems.</td></tr>
 <tr><td><code>01</code></td><td>1</td><td>Ctrl+A</td><td>^A</td><td>SOH</td><td>No terminal effect. Used by screen as the default prefix key.</td></tr>
 <tr><td><code>02</code></td><td>2</td><td>Ctrl+B</td><td>^B</td><td>STX</td><td>No terminal effect. Used by tmux as the default prefix key.</td></tr>
 <tr><td><code>03</code></td><td>3</td><td>Ctrl+C</td><td>^C</td><td>ETX</td><td>No terminal effect. The <em>kernel TTY driver</em> sends SIGINT to the foreground process group.</td></tr>
@@ -35,8 +35,8 @@ These 33 characters are called **C0 controls** (the "C" stands for "control," th
 <tr class="highlight-row"><td><code>08</code></td><td>8</td><td>Ctrl+H</td><td>^H</td><td>BS</td><td>Move cursor back one column (backspace). Does not delete the character.</td></tr>
 <tr class="highlight-row"><td><code>09</code></td><td>9</td><td>Ctrl+I</td><td>^I</td><td>HT</td><td>Horizontal tab — advance cursor to the next tab stop (default: every 8 columns).</td></tr>
 <tr class="highlight-row"><td><code>0A</code></td><td>10</td><td>Ctrl+J</td><td>^J</td><td>LF</td><td>Line feed — move cursor down one line. Does not imply CR; the newline behavior users observe comes from the TTY line discipline translating LF→CRLF on output (<code>onlcr</code>).</td></tr>
-<tr><td><code>0B</code></td><td>11</td><td>Ctrl+K</td><td>^K</td><td>VT</td><td>Vertical tab — treated as LF by most terminals.</td></tr>
-<tr><td><code>0C</code></td><td>12</td><td>Ctrl+L</td><td>^L</td><td>FF</td><td>Form feed — treated as LF by most terminals. Readline-enabled shells bind Ctrl+L to clear-screen, but this is a shell/readline behavior, not a terminal interpretation of FF.</td></tr>
+<tr><td><code>0B</code></td><td>11</td><td>Ctrl+K</td><td>^K</td><td>VT</td><td>Vertical tab — many terminals treat it as LF.</td></tr>
+<tr><td><code>0C</code></td><td>12</td><td>Ctrl+L</td><td>^L</td><td>FF</td><td>Form feed — many terminals treat it as LF. Readline-enabled shells bind Ctrl+L to clear-screen, but this is a shell/readline behavior, not a terminal interpretation of FF.</td></tr>
 <tr class="highlight-row"><td><code>0D</code></td><td>13</td><td>Ctrl+M</td><td>^M</td><td>CR</td><td>Carriage return — move cursor to column 1 of the current line.</td></tr>
 <tr><td><code>0E</code></td><td>14</td><td>Ctrl+N</td><td>^N</td><td>SO</td><td>Shift Out — switch to G1 character set (DEC Special Graphics on VT100).</td></tr>
 <tr><td><code>0F</code></td><td>15</td><td>Ctrl+O</td><td>^O</td><td>SI</td><td>Shift In — switch back to G0 character set (ASCII).</td></tr>
@@ -50,7 +50,7 @@ These 33 characters are called **C0 controls** (the "C" stands for "control," th
 <tr><td><code>17</code></td><td>23</td><td>Ctrl+W</td><td>^W</td><td>ETB</td><td>No terminal effect. The TTY driver uses it to delete the previous word in canonical mode.</td></tr>
 <tr><td><code>18</code></td><td>24</td><td>Ctrl+X</td><td>^X</td><td>CAN</td><td>Cancel/abort the current escape sequence. The terminal discards the incomplete sequence.</td></tr>
 <tr><td><code>19</code></td><td>25</td><td>Ctrl+Y</td><td>^Y</td><td>EM</td><td>No terminal effect.</td></tr>
-<tr><td><code>1A</code></td><td>26</td><td>Ctrl+Z</td><td>^Z</td><td>SUB</td><td>Treated as CAN (abort escape sequence) by most terminals. The TTY driver generates SIGTSTP (suspend).</td></tr>
+<tr><td><code>1A</code></td><td>26</td><td>Ctrl+Z</td><td>^Z</td><td>SUB</td><td>Many terminals treat it as CAN (abort escape sequence). The TTY driver generates SIGTSTP (suspend).</td></tr>
 <tr class="highlight-row"><td><code>1B</code></td><td>27</td><td>Ctrl+[</td><td>^[</td><td>ESC</td><td>Start of escape sequence — the most important control character. Everything on this site starts with this byte.</td></tr>
 <tr><td><code>1C</code></td><td>28</td><td>Ctrl+\</td><td>^\</td><td>FS</td><td>No terminal effect. The TTY driver sends SIGQUIT.</td></tr>
 <tr><td><code>1D</code></td><td>29</td><td>Ctrl+]</td><td>^]</td><td>GS</td><td>No terminal effect. Used by telnet as the escape character.</td></tr>
@@ -111,7 +111,7 @@ ASCII defines 128 characters in 7 bits (0x00–0x7F):
 | 0x21–0x7E | 94    | Printable characters (letters, digits, punctuation) |
 | 0x7F      | 1     | DEL (control character)                             |
 
-The C1 control range (0x80–0x9F) was defined later by ECMA-48 for 8-bit character sets. It includes single-byte equivalents for common escape sequences — 0x9B is CSI (equivalent to ESC [), 0x9D is OSC (equivalent to ESC ]). In practice, C1 controls are almost never used because they conflict with UTF-8 encoding, where bytes 0x80–0xBF are continuation bytes. The 7-bit ESC-prefixed forms are universal.
+The C1 control range (0x80–0x9F) was defined later by ECMA-48 for 8-bit character sets. It includes single-byte equivalents for common escape sequences — 0x9B is CSI (equivalent to ESC [), 0x9D is OSC (equivalent to ESC ]). In UTF-8 text the bytes 0x80–0xBF are part of other characters, so programs send the forms that start with ESC instead.
 
 ::: info Why ESC is special
 ESC (0x1B) isn't just another control character — it's the **meta-character** that extends the entire control vocabulary. One byte gives you 33 control functions. ESC followed by one or more bytes gives you thousands. The entire ECMA-48 escape sequence grammar, all DEC private modes, OSC commands, and modern protocol extensions are built on this one byte as the entry point. See [ECMA-48 features](/ecma-48) for the grammar ESC unlocks.

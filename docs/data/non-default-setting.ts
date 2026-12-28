@@ -41,19 +41,47 @@ export function qualifiedStatusLabel(label: string, status: string | undefined, 
 
 /**
  * #44175 row 8 (@cpo/term fff8c662): what a second declared profile answered, beside a default result that differs
- * from it: "Unsupported · Supported with altscreen on and truecolor on". One rule for every profile, in the profile's
- * own declared words. The first half of the label and the mark in the tables stay the default's.
+ * from it: "Unsupported · off by default, passed with altscreen on". One rule for every profile, in the profile's own
+ * declared words. The first half of the label and the mark in the tables stay the default's. The words used to be
+ * "Supported with …" and stood over a run that had failed, so a reader took that run for the passed one (page review
+ * of Dec 28, #45888).
  */
 export function secondProfileNote(
   status: string | undefined,
-  supplement: { readonly filled: boolean; readonly noted?: string; readonly qualifier: string } | undefined,
+  supplement:
+    | {
+        readonly filled: boolean
+        readonly noted?: string
+        readonly qualifier: string
+        readonly declaredDefault?: string
+      }
+    | undefined,
 ): string | undefined {
   if (!supplement || supplement.filled || status === "supported") return undefined
-  if (supplement.noted === "supported") return `Supported ${supplement.qualifier}`
+  if (supplement.noted === "supported") {
+    // Only a red row says what the program ships: an untestable one isn't explained by the setting.
+    const delivered = status === "unsupported" ? asDelivered(supplement.declaredDefault) : undefined
+    return `${delivered ? `${delivered}, ` : ""}passed ${supplement.qualifier}`
+  }
   // Screen's mode 1047 stood plain red beside rows that name altscreen, as if it failed with the option on too (#45888).
   return status === "unsupported" && supplement.noted === "untestable"
-    ? `Untestable ${supplement.qualifier}`
+    ? `untestable ${supplement.qualifier}`
     : undefined
+}
+
+/**
+ * The same in an opened card, which shows the default run: the reader has to know that this is the run that failed, and
+ * that another one passed.
+ */
+export function secondProfileSentence(note: string | undefined): string | undefined {
+  if (note === undefined) return undefined
+  const [delivered, passed] = note.includes(", passed ")
+    ? note.split(", passed ")
+    : [undefined, note.split("passed ")[1]]
+  const first = delivered ? `${delivered[0]!.toUpperCase()}${delivered.slice(1)}. ` : ""
+  return passed === undefined
+    ? `This is the run at default settings. The test was ${note}.`
+    : `${first}This is the run at default settings. Another run of ours passed ${passed}.`
 }
 
 const OFF = "off by default"
@@ -80,7 +108,7 @@ export function filledSupportNote(
 
 /**
  * #44175 (@cpo/term 50acb845, 284a39c0): the sentence under the name line of an opened card whose result a profile's
- * run filled: "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)." Where the result is Supported it also
+ * run filled: "Tested with clipboard read allowed (terminal.osc52 = "CopyPaste")." Where the result is Supported it also
  * says what the program does as delivered (#45888). Written only where the profile states what the program does by default: without that the launch
  * changed no setting there (WezTerm has none for clipboard reading), and the sentence would be false. It never stands
  * beside secondProfileNote's line, which needs a result the profile did not fill.

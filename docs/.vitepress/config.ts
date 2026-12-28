@@ -461,12 +461,12 @@ export default async () => {
       if (rel === "fundamentals/color-fundamentals.md") {
         pageData.title = "Terminal Color Fundamentals: ANSI 16, 256-Color, Truecolor"
         pageData.description =
-          "Three generations of terminal color \u2014 ANSI 16 named slots, 256-color indexed cube, 24-bit truecolor hex. SGR vs OSC escape families, the SGR attrs (bold, dim, italic, underline, inverse), and how modern TUIs negotiate tiers."
+          "Terminal colors \u2014 ANSI 16 named slots, 256-color indexed cube, 24-bit truecolor hex. SGR vs OSC escape families, the SGR attrs (bold, dim, italic, underline, inverse), and how a TUI picks one."
       }
       if (rel === "fundamentals/color-schemes.md") {
         pageData.title = "Terminal Color Schemes: The 22-Slot User-Configurable Palette"
         pageData.description =
-          "The 22-slot color scheme every major terminal exposes: 16 ANSI + foreground, background, cursor (\u00d7 2), selection (\u00d7 2). How applications adopt the user's theme via OSC 10/11/4/12/17/19 queries."
+          "The 22 colors of a terminal's color scheme: 16 ANSI + foreground, background, cursor (\u00d7 2), selection (\u00d7 2). How applications adopt the user's theme via OSC 10/11/4/12/17/19 queries."
       }
       if (rel === "fundamentals/color-detection.md") {
         pageData.title = "Terminal Color Detection: NO_COLOR, COLORTERM, OSC Probes"
@@ -478,12 +478,12 @@ export default async () => {
       if (rel === "standards.md") {
         pageData.title = "Terminal Standards: From VT100 to Kitty"
         pageData.description =
-          "50 years of terminal protocols \u2014 ECMA-48, VT100, VT220, VT510, xterm, Kitty, OSC, Sixel, and Unicode. History, specs, and feature coverage for each standard."
+          "Where a terminal's commands come from: ECMA-48, VT100, VT220, VT510, xterm, Kitty, OSC, Sixel and Unicode, each with its specification and the features we test."
       }
       if (rel === "features.md") {
         pageData.title = "Terminal Features: How Escape Sequences Work"
         pageData.description =
-          "Terminal escape sequences \u2014 SGR styling, cursor control, modes, extensions, Unicode. Every feature tested on every major terminal emulator."
+          "Terminal escape sequences \u2014 SGR styling, cursor control, modes, extensions, Unicode. What each one does, and which terminals support it."
       }
       if (rel === "multiplexers.md") {
         pageData.title = "Terminal Multiplexers: tmux, GNU Screen, and the Pass-Through Problem"

@@ -11,7 +11,7 @@ export interface MeasuredSourceRun {
 
 interface ShownCell {
   readonly origin?: { readonly runId: string }
-  /** What a second launch answered beside this result, such as "Supported with clipboard access allowed". */
+  /** What a second launch answered beside this result, such as "passed with clipboard access allowed". */
   readonly supplement?: { readonly runId?: string }
 }
 

@@ -3,19 +3,19 @@
     "label": "SGR (Text Styling)",
     "order": 1,
     "slice": "classics",
-    "description": "Select Graphic Rendition (SGR) controls text styling: bold, italic, underline variants, colors, strikethrough, and other visual attributes. SGR sequences are the most commonly used escape codes — every TUI framework depends on them for rendering styled text. Support ranges from universal (bold, basic colors) to inconsistent (curly underline, hyperlinks).\n\nSGR was one of the first capabilities defined in ECMA-48 (1976). The parameter space has grown from 10 attributes to over 50, with vendors like Kitty adding sub-parameter syntax (4:3 for curly underline) decades after the standard was written. The original VT100 only had bold, underline, blink, and reverse — and blink was controversial even in 1978. The ANSI committee later added colors, but couldn't agree on which shade of \"blue\" SGR 34 should be, so they left it up to implementors. Forty-eight years later, \"is your terminal blue really blue?\" is still a frequently asked question."
+    "description": "Select Graphic Rendition (SGR) controls text styling: bold, italic, underline variants, colors, strikethrough, and other visual attributes.\n\nECMA-48 defines the basic ones. Later extensions add more, such as Kitty's 4:3 for a curly underline. The numbers 30 to 37 only name a color, for example blue; the terminal's color scheme decides which blue you see."
   },
   "cursor": {
     "label": "Cursor",
     "order": 2,
     "slice": "classics",
-    "description": "Cursor control sequences for positioning, visibility, shape, and save/restore operations. Correct cursor handling is essential for TUI applications that need precise text placement. Differences in DECSC/DECRC behavior and cursor shape support are common sources of cross-terminal bugs.\n\nCursor positioning was the breakthrough that made CRT terminals useful — before CUP (Cursor Position), teletypewriters could only print forward. The VT100's cursor addressing made screen-oriented editors like vi possible. Fun fact: DECSC (Save Cursor) saves not just position but also SGR attributes, character set state, origin mode, and autowrap — it's really \"save everything about how text is being written.\" Many terminal bugs trace to applications assuming DECSC only saves position."
+    "description": "Cursor control sequences for positioning, visibility, shape, and save/restore operations. Correct cursor handling is essential for TUI applications that need precise text placement.\n\nDECSC (Save Cursor) saves more than the position: also the SGR attributes, the character sets, origin mode and autowrap."
   },
   "text": {
     "label": "Text",
     "order": 3,
     "slice": "classics",
-    "description": "Basic text output, wrapping, wide character handling (emoji, CJK), tabs, and line control. This category covers the fundamentals of terminal text rendering, including how terminals handle characters that occupy two columns (CJK ideographs, many emoji) and whether text reflows correctly when the terminal is resized. Text output seems simple until you encounter wide characters. A CJK character occupies 2 columns; a family emoji might be 7 Unicode codepoints but 2 columns. Every terminal must agree on every character's width — and they don't."
+    "description": "Basic text output, wrapping, wide character handling (emoji, CJK), tabs, and line control. This category covers the fundamentals of terminal text rendering, including how terminals handle characters that occupy two columns (CJK ideographs, many emoji) and whether text reflows correctly when the terminal is resized. A family emoji can be 7 Unicode code points and still take 2 columns. If the application and the terminal count differently, everything after it on the line is in the wrong place."
   },
   "erase": {
     "label": "Erase",
@@ -27,19 +27,19 @@
     "label": "Editing",
     "order": 5,
     "slice": "classics",
-    "description": "Insert and delete operations for characters and lines. ICH, DCH, IL, and DL are core VT100/VT220 sequences used by virtually every full-screen terminal application (vim, tmux, less). They allow inserting blank space or removing content at the cursor position, shifting surrounding content to accommodate the change. Without VT220's editing sequences, every text insertion in vim would require redrawing the entire line. ICH and DCH made character-level editing practical — transforming terminals from display devices into interactive editors."
+    "description": "Insert and delete operations for characters and lines (ICH, DCH, IL, DL). They add blank space or remove content at the cursor and shift what surrounds it, so an editor doesn't have to redraw the whole line."
   },
   "modes": {
     "label": "Modes",
     "order": 6,
     "slice": "modes",
-    "description": "Terminal modes control global terminal behavior: alternate screen buffer, bracketed paste, mouse tracking, focus events, and auto-wrap. Mode support varies significantly across terminals — mouse tracking modes alone have four variants (X10, normal, button, any-event), and not all terminals implement focus reporting or all bracketed paste edge cases.\n\nDEC private modes are the terminal's settings panel, controllable via escape sequences. The alternate screen (?1049) is what makes it possible to run vim and then see your shell exactly as you left it. Bracketed paste mode (?2004) was added decades later to solve a real security problem: without it, pasting <code>rm -rf /\\n</code> into a terminal would execute it immediately. With bracketed paste, the terminal wraps pasted text in markers so the shell can distinguish typed input from pasted text. It's one of the few escape sequences born directly from a security vulnerability."
+    "description": "Terminal modes control global terminal behavior: alternate screen buffer, bracketed paste, mouse tracking, focus events, and auto-wrap. Mode support varies significantly across terminals — mouse tracking modes alone have four variants (X10, normal, button, any-event), and not all terminals implement focus reporting or all bracketed paste edge cases.\n\nThe alternate screen (?1049) lets a full-screen program run and gives you your shell back as you left it. With bracketed paste (?2004) the terminal puts markers around pasted text, so a shell can tell it from typing and doesn't run a pasted command at once."
   },
   "scrollback": {
     "label": "Scrollback",
     "order": 7,
     "slice": "classics",
-    "description": "Scroll buffer behavior, reverse index, total line tracking, viewport auto-follow policy, and alternate screen interaction. Scrollback handling is one of the least standardized areas of terminal emulation — terminals differ in buffer size limits, whether alternate screen content enters scrollback, whether new output yanks a scrolled-up viewport back to the live bottom, and how reverse index interacts with scroll regions.\n\nScrollback is the most implementation-specific area of terminal behavior. The ECMA-48 standard says nothing about scroll buffers — it's entirely a terminal emulator convention. Buffer sizes range from 0 lines (Alacritty's default was famously 0 on first release, fixed after user revolt) to 10 million+ (iTerm2). Kitty chose a different approach entirely: infinite scrollback stored efficiently on disk. The debate over whether the alternate screen should preserve scrollback, and whether output should auto-follow while the user is reading history, has generated more terminal GitHub issues than almost any other topic."
+    "description": "Scroll buffer behavior, reverse index, total line tracking, viewport auto-follow policy, and alternate screen interaction. Terminals differ in buffer size limits, whether alternate screen content enters scrollback, whether new output yanks a scrolled-up viewport back to the live bottom, and how reverse index interacts with scroll regions.\n\nECMA-48 doesn't describe a scroll buffer, so each terminal decides its size and behavior."
   },
   "reset": {
     "label": "Reset",
@@ -51,30 +51,30 @@
     "label": "Extensions",
     "order": 9,
     "slice": "extensions",
-    "description": "Modern terminal extensions beyond the traditional VT specification: Kitty keyboard protocol, Kitty graphics protocol, sixel inline images, OSC 8 hyperlinks, text reflow on resize, and semantic prompt markers (OSC 133). These features represent the cutting edge of terminal capability and vary widely in adoption across terminals.\n\nModern extensions push terminals beyond the 1978 VT100 model. The Kitty keyboard protocol solves a 45-year-old input ambiguity — before it, terminals couldn't distinguish Escape from Alt+[ or Ctrl+I from Tab. OSC 8 brings clickable hyperlinks to terminal output — <code>ls</code> can now link filenames to the actual files. Sixel graphics (from DEC, 1987) are having a renaissance: an image format from the Reagan era is now the most widely supported way to display inline images in a terminal. The Kitty graphics protocol is more capable, but Sixel has the installed base advantage of being 39 years old."
+    "description": "Modern terminal extensions beyond the traditional VT specification: Kitty keyboard protocol, Kitty graphics protocol, sixel inline images, OSC 8 hyperlinks, text reflow on resize, and semantic prompt markers (OSC 133). Support differs a lot between terminals.\n\nEach one solves one problem. The Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab. OSC 8 makes text in the output a link. Sixel and Kitty graphics show pictures in the text."
   },
   "charsets": {
     "label": "Character Sets",
     "order": 10,
     "slice": "classics",
-    "description": "Character set designation and invocation sequences from the VT100. The DEC Special Graphics set (activated with ESC ( 0) provides box-drawing characters used by legacy TUI applications for borders and frames. Modern terminals typically default to UTF-8, making explicit character set switching less common — but the DEC Special Graphics set remains widely used. DEC Special Graphics maps ASCII characters to box-drawing glyphs — <code>q</code> becomes <code>─</code>, <code>x</code> becomes <code>│</code>. This 1978 hack is still how tmux and many TUI frameworks draw borders, even though Unicode has proper box-drawing characters."
+    "description": "Character set designation and invocation sequences from the VT100. The DEC Special Graphics set (activated with ESC ( 0) provides box-drawing characters used by legacy TUI applications for borders and frames. DEC Special Graphics maps ASCII characters to box-drawing glyphs — <code>q</code> becomes <code>─</code>, <code>x</code> becomes <code>│</code>."
   },
   "device": {
     "label": "Device Status",
     "order": 11,
     "slice": "device",
-    "description": "Device attributes and status reporting sequences. Applications use DA1 (Device Attributes) to identify terminal type and capabilities, and DSR (Device Status Report) to query cursor position and terminal health. These query-response sequences are essential for terminal capability detection and are used by shell integration, TUI frameworks, and terminal multiplexers.\n\nDevice attribute queries are the terminal's self-identification mechanism. DA1 has been the standard \"who are you?\" query since the VT100, but its response is a mess: most modern terminals identify as \"VT220\" regardless of actual capabilities — Ghostty, Kitty, WezTerm, and foot all respond with the same VT220 code that an actual 1983 DEC terminal would. An application can ask about a particular mode with DECRQM and read its state from the DECRPM reply."
+    "description": "Device attributes and status reporting sequences. Applications use DA1 (Device Attributes) to identify terminal type and capabilities, and DSR (Device Status Report) to query cursor position and terminal health. These query-response sequences are essential for terminal capability detection and are used by shell integration, TUI frameworks, and terminal multiplexers.\n\nAn application asks with DA1 what kind of terminal it is talking to. Many of them answer as a VT220, so the reply alone doesn't say what works. An application can ask about a particular mode with DECRQM and read its state from the DECRPM reply."
   },
   "input": {
     "label": "Input Protocols",
     "order": 12,
     "slice": "input",
-    "description": "Input protocols for enhanced keyboard and mouse reporting. Modern terminals support multiple mouse tracking modes (X10, normal, button-event, urxvt, SGR, pixel) and keyboard enhancement protocols (modifyOtherKeys, Kitty keyboard) that provide richer input than traditional VT100 key sequences. These protocols enable TUI applications to handle modifier keys, mouse position, and key release events accurately.\n\nMouse tracking in terminals has evolved through at least 6 protocol variants over 40 years — each fixing a limitation of the last. X10 mode (1986) only reported clicks, not releases. Normal mode added releases but encoded coordinates as single bytes, limiting the grid to 223 columns. URxvt mode removed the limit but used unsigned numbers. SGR mode (the current standard) uses signed decimals and can report pixel-precise positions. The irony: the original X10 mouse protocol was named after the X Window System version 10, which was itself replaced by X11 in 1987 — but X10 mouse mode lives on in every terminal."
+    "description": "Input protocols for enhanced keyboard and mouse reporting. There are several mouse modes (X10, normal, button-event, urxvt, SGR, pixel) and two keyboard protocols (modifyOtherKeys, Kitty keyboard). These protocols enable TUI applications to handle modifier keys, mouse position, and key release events accurately.\n\nX10 mode reports presses only. Normal mode adds releases. Both encode a coordinate in a single byte, which ends at column 223. SGR mode writes coordinates as decimal numbers and has no such limit."
   },
   "unicode": {
     "label": "Unicode",
     "order": 13,
     "slice": "classics",
-    "description": "Modern terminals are UTF-8 terminals: applications write UTF-8 bytes, the terminal decodes them into Unicode code points, and the screen grid assigns each displayed grapheme a cell width. Encoding is now the easy part; width is where terminals disagree. East Asian ambiguous-width characters, emoji, combining marks, variation selectors, zero-width joiners, wide-character wrapping, and tab stops with mixed-width text all affect cursor alignment. Correct Unicode handling is essential for TUI applications because a one-cell disagreement between the app and terminal shifts every column to the right. The wcwidth() function predates emoji, terminals track different Unicode versions, and there is no single standard for grapheme-cluster width."
+    "description": "Applications write UTF-8 bytes, the terminal decodes them into Unicode code points, and the screen grid assigns each displayed grapheme a cell width. Encoding is now the easy part; width is where terminals disagree. East Asian ambiguous-width characters, emoji, combining marks, variation selectors, zero-width joiners, wide-character wrapping, and tab stops with mixed-width text all affect cursor alignment. Correct Unicode handling is essential for TUI applications because a one-cell disagreement between the app and terminal shifts every column to the right. The wcwidth() function predates emoji, terminals track different Unicode versions, and there is no single standard for grapheme-cluster width."
   }
 }

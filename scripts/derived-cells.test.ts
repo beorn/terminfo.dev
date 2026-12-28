@@ -548,7 +548,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     expect(cell.derived).toMatchObject({
       cites: R,
       words:
-        "copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = CopyPaste turns it on",
+        'copy works (OSC 52 write); reading is off by default, see OSC 52 read. terminal.osc52 = "CopyPaste" turns it on',
     })
     // The setting is declared for one version: another version gets the sentence without it.
     const other = copyWorksReadRefused({ id: "alacritty", version: "0.18.0", os: "macos" }, READ_OFF_BY_DEFAULT)
@@ -558,7 +558,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     // It is the setting the read-allowed launch applies, and a run that read under that launch names the launch.
     const declared = READ_ALLOWED.turnsOn!.alacritty!
     const launch = CLIPBOARD_ALLOW_ARGS.alacritty.join(" ")
-    expect(launch.replaceAll('"', "").replace("=", " = ")).toBe(`-o ${declared.setting}`)
+    expect(launch.replace("=", " = ")).toBe(`-o ${declared.setting}`)
     expect(READ_ALLOWED.declaredDefaults.alacritty).toContain(declared.version)
     const underLaunch = gradeOsc52Clipboard(
       [

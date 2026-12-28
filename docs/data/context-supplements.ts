@@ -123,7 +123,8 @@ export interface ContextSupplement {
 }
 
 const allowed = "clipboard: read=allow,write=allow"
-const ALACRITTY_READ_SETTING = "terminal.osc52 = CopyPaste"
+// With the quotes its configuration file needs; without them Alacritty refuses the file.
+const ALACRITTY_READ_SETTING = 'terminal.osc52 = "CopyPaste"'
 
 /**
  * The allow launch also answers the write row, as a note only and for xterm alone (#44175 row 8, @cpo/term 825a7fff):

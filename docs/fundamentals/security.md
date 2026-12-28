@@ -56,7 +56,7 @@ A user sees "Google" as a clickable link in their terminal. Clicking it opens `e
 
 ::: warning What to do
 
-- Hover before clicking: most terminals show the actual URL on hover (like a browser).
+- Hover before clicking: many terminals then show the actual URL, as a browser does.
 - If your application renders links from untrusted sources, sanitize the URL or display the raw URL alongside the link text.
 - Terminal authors: show the real URL in a tooltip or status bar, as browsers do.
 :::
@@ -94,7 +94,7 @@ printf '\e[?2004h'
 printf '\e[?2004l'
 ```
 
-**Current status:** All modern terminals support bracketed paste. Most modern shells enable it by default. The risk is primarily in legacy shells, minimal environments, or applications that don't enable it.
+**Current status:** The [bracketed paste](/modes/decset-2004-bracketed-paste) page says which terminals passed our test. The risk stays wherever the terminal, the shell or the application doesn't use it.
 
 ::: warning What to do
 
@@ -149,11 +149,11 @@ If an attacker can write to your terminal (e.g., through a log file, a malicious
 
 Some older terminals also supported _reading_ the title back via a query sequence (`CSI 21 t`, the XTWINOPS title report). This created an injection risk: an attacker could set the title to contain shell commands, then trigger a title query. The terminal would send the title contents back through stdin, where the shell might execute them. Modern terminals have disabled title query responses.
 
-**Current status:** Title setting is generally considered low-risk and is widely allowed. Title _querying_ is blocked by default in all modern terminals due to the injection risk.
+**Current status:** Setting the title is allowed in many terminals. Several refuse to report it unless a setting allows it, such as Ghostty (`title-report`) and WezTerm (`enable_title_reporting`).
 
 ::: warning What to do
 
-- Terminal authors: never respond to title query sequences (`CSI 21 t`) with the actual title contents. Most modern terminals already block this.
+- Terminal authors: never respond to title query sequences (`CSI 21 t`) with the actual title contents.
 - Users: be aware that window titles can be set by remote content. Don't rely on the title bar to verify which host or directory you're in.
 - Sanitize data before passing it to title-setting sequences in your application. Strip control characters and limit the length.
 :::

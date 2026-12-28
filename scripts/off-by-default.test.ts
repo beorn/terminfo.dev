@@ -98,6 +98,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         noted: "supported",
         qualifier:
           "with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)",
+        declaredDefault: "by default: read off and write off (xterm)",
       },
     }
     const refused = { status: "unsupported" }
@@ -105,10 +106,13 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       profileNoteOf(group, status, refused, {
         featureResults: { "extensions.osc52-write": write, "extensions.osc52-read": read },
       })
-    const words =
-      "Supported with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)"
+    const passed =
+      "passed with clipboard access allowed (GetSelection and SetSelection taken out of XTerm*disallowedWindowOps)"
+    const words = `off by default, ${passed}`
     expect(note(noted, noted)).toBe(words)
-    expect(note({ status: "supported" }, noted), "Alacritty: writing works as shipped").toBe(words)
+    expect(note({ status: "supported" }, noted), "Alacritty: writing works as shipped").toBe(
+      `reading is off by default, ${passed}`,
+    )
     expect(note(noted, refused), "one half stays refused with the setting on").toBeUndefined()
     expect(note(noted, {}), "one half has no result").toBeUndefined()
     expect(note(noted, noted, "supported")).toBeUndefined()

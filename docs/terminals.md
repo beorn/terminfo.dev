@@ -101,7 +101,7 @@ Terminal emulator parsers tested without rendering -- the parser and state machi
     <span class="term-name">xterm.js</span>
     <span class="term-tag">TypeScript</span>
   </div>
-  <p class="term-desc">The most widely deployed terminal emulator. Powers VS Code, Cursor, and countless web terminals.</p>
+  <p class="term-desc">The terminal library inside VS Code, Cursor and many web terminals.</p>
 </a>
 
 <a class="term-card" href="/terminals/vterm-js">
@@ -109,7 +109,7 @@ Terminal emulator parsers tested without rendering -- the parser and state machi
     <span class="term-name">vterm.js</span>
     <span class="term-tag">TypeScript</span>
   </div>
-  <p class="term-desc">Headless TypeScript emulator aiming for trustworthy coverage of applicable parser behavior.</p>
+  <p class="term-desc">Headless terminal emulator library written in TypeScript.</p>
 </a>
 
 <a class="term-card" href="/terminals/vt100-js">
@@ -133,7 +133,7 @@ Terminal multiplexers sit between your terminal and your shell, intercepting esc
     <span class="term-name">tmux</span>
     <span class="term-tag">2007</span>
   </div>
-  <p class="term-desc">The most widely used terminal multiplexer. Session persistence, window management, pane splitting.</p>
+  <p class="term-desc">Session persistence, window management, pane splitting.</p>
 </a>
 
 <a class="term-card" href="/terminals/gnu-screen">
@@ -141,14 +141,14 @@ Terminal multiplexers sit between your terminal and your shell, intercepting esc
     <span class="term-name">GNU Screen</span>
     <span class="term-tag">1987</span>
   </div>
-  <p class="term-desc">The original terminal multiplexer. Session persistence and detach/reattach since 1987.</p>
+  <p class="term-desc">Sessions you can leave and come back to.</p>
 </a>
 
 </div>
 
 ## Historical
 
-Hardware terminals and early software emulators that defined the standards every modern terminal builds on. These are reference entries -- no automated probe data is available.
+Hardware terminals, and xterm's early years. We have no test results for them.
 
 <div class="term-grid">
 
@@ -165,7 +165,7 @@ Hardware terminals and early software emulators that defined the standards every
     <span class="term-name">DEC VT100</span>
     <span class="term-tag">1978</span>
   </div>
-  <p class="term-desc">The terminal that defined terminal emulation. First popular ANSI X3.64 implementation.</p>
+  <p class="term-desc">One of the first terminals with ANSI escape sequences.</p>
 </a>
 
 <a class="term-card" href="/terminals/vt220-historical">
@@ -173,7 +173,7 @@ Hardware terminals and early software emulators that defined the standards every
     <span class="term-name">DEC VT220</span>
     <span class="term-tag">1983</span>
   </div>
-  <p class="term-desc">Added editing operations (ICH/DCH/IL/DL) used by every TUI application today.</p>
+  <p class="term-desc">Supported editing commands and 8-bit controls.</p>
 </a>
 
 <a class="term-card" href="/terminals/xterm-historical">
@@ -181,7 +181,7 @@ Hardware terminals and early software emulators that defined the standards every
     <span class="term-name">xterm</span>
     <span class="term-tag">1984</span>
   </div>
-  <p class="term-desc">The reference X11 terminal emulator. Maintained by Thomas Dickey since 1996.</p>
+  <p class="term-desc">The X Window System's terminal emulator. Maintained by Thomas Dickey since 1996.</p>
 </a>
 
 <a class="term-card" href="/terminals/vt510-historical">
@@ -189,7 +189,7 @@ Hardware terminals and early software emulators that defined the standards every
     <span class="term-name">DEC VT510</span>
     <span class="term-tag">1993</span>
   </div>
-  <p class="term-desc">Reference manual remains the most cited terminal specification.</p>
+  <p class="term-desc">Single-session video terminal.</p>
 </a>
 
 </div>

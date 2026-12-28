@@ -67,7 +67,7 @@ Every terminal session involves the same layers, whether you're running `ls` in 
       <span class="fundamentals-icon">🌗</span>
       <span class="fundamentals-name">Color Schemes</span>
     </div>
-    <p class="fundamentals-tagline">The 22-slot user-configurable scheme every terminal exposes</p>
+    <p class="fundamentals-tagline">The 22 colors a user can set, and how an app reads them</p>
     <p class="fundamentals-desc">How themes map the ANSI color names to actual hex values — foreground, background, cursor, selection, and the 16 palette slots — and why the same "red" looks different everywhere.</p>
   </a>
 

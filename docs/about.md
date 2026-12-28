@@ -55,8 +55,8 @@ The catalog covers 269 features across 13 categories.
 Features are tagged by their defining standard (13 standards). Each standard page includes a link to the canonical specification:
 
 - [ECMA-48](/ecma-48) (ISO/IEC 6429) — the CSI grammar, SGR, cursor control, erase
-- [VT100](/vt100) — DEC's foundational terminal (1978)
-- [VT220](/vt220) — editing operations, 8-bit controls, national character sets (1983)
+- [VT100](/vt100) — DEC's terminal of 1978
+- [VT220](/vt220) — editing commands, 8-bit controls, national character sets (1983)
 - [VT510](/vt510) — a late DEC VT reference terminal (1993)
 - [DEC Private Modes](/dec-private-modes) — DECSET/DECRST mode toggles
 - [Xterm Extensions](/xterm-extensions) — 256/truecolor, mouse, bracketed paste
@@ -86,7 +86,7 @@ Terminfo.dev builds on ideas and approaches from these projects:
 - **[ucs-detect](https://github.com/jquast/ucs-detect)** (Jeff Quast) — Unicode terminal width testing. Our emoji ZWJ, regional indicator, and variation selector probes follow their cursor-position-based width measurement approach.
 - **[terminal-colorsaurus](https://github.com/bash/terminal-colorsaurus)** — Terminal color detection. Our DA1 sentinel pattern (query + DA1 fallback for faster response detection) is adapted from their approach.
 - **[notcurses](https://github.com/dankamongmen/notcurses)** (Nick Black) — TUI library with terminal feature detection. Their XTGETTCAP and graphics detection approaches inform our probe design.
-- **[vttest](https://invisible-island.net/vttest/)** (Per Lindberg, Thomas Dickey) — The original VT100/VT220 terminal test utility, maintained since 1986.
+- **[vttest](https://invisible-island.net/vttest/)** (Per Lindberg, Thomas Dickey) — A test program for VT100 and VT220 behavior.
 - **[termstandard/colors](https://github.com/termstandard/colors)** — Community-maintained TrueColor terminal support list.
 
 All probe code is original. No code was copied from these projects.

@@ -180,9 +180,15 @@ function loadEntities(): GlossaryEntity[] {
  */
 export function linkifyContent(text: string): string {
   if (!_defaultLinkify) {
-    _defaultLinkify = createLinkifier(loadEntities())
+    const linkify = createLinkifier(loadEntities())
+    _defaultLinkify = (one) => unlinkPartOfName(linkify(one))
   }
   return _defaultLinkify!(text)
+}
+
+/** "xterm.js" is one name: a link on its first five letters went to the X11 terminal (page review of Dec 28, #45888). */
+export function unlinkPartOfName(html: string): string {
+  return html.replace(/<a\s[^>]*>([^<]*)<\/a>(?=\.\w)/g, "$1")
 }
 
 /**
@@ -206,5 +212,5 @@ export function linkifyContentExcluding(text: string, excludeHrefs: Set<string>)
   const stripped = stripSelfLinks(text, excludeHrefs)
   const filtered = loadEntities().filter((e) => !e.href || !excludeHrefs.has(e.href))
   const linkify = createLinkifier(filtered)
-  return linkify(stripped)
+  return unlinkPartOfName(linkify(stripped))
 }

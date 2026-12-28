@@ -167,7 +167,7 @@ The kernel's TTY subsystem also manages **process groups** — the mechanism beh
 - Ctrl+Z sends SIGTSTP to the foreground process group, suspending it
 - `fg` moves a process group to the foreground; `bg` lets it continue in the background
 
-This is why `Ctrl+Z` works universally — it's handled by the kernel, not the application. And it's why background processes can write to the terminal but can't read from it (they'd compete with the foreground process for input).
+This is why `Ctrl+Z` works in so many programs: the kernel handles it, not the application. And it's why background processes can write to the terminal but can't read from it (they'd compete with the foreground process for input).
 
 ## Key Takeaways
 

@@ -9,7 +9,7 @@ next: false
 <p class="page-tagline">ANSI 16, 256-color, truecolor, and the escape sequences that carry them</p>
 
 <div class="beginner-intro">
-<p>Terminals speak color through escape sequences. Three generations of color specs coexist: ANSI 16 (1980s), 256-color indexed (1990s), and truecolor (2000s). Each adds feature without breaking the last. Understanding which terminal supports which — and how applications negotiate down when needed — is the foundation of every modern TUI.</p>
+<p>Terminals speak color through escape sequences. Three kinds coexist: the 16 ANSI colors, 256 indexed colors, and truecolor. A TUI has to know which of them the terminal supports, and what to use when it doesn't.</p>
 </div>
 
 ## The three color generations
@@ -28,7 +28,7 @@ The user's color scheme maps the 16 names to actual hex values. This is what mak
 
 ### 256-color indexed
 
-xterm introduced a 256-color palette in 1999: 16 ANSI (as above) + 216 RGB cube entries (6×6×6, with channel levels 0, 95, 135, 175, 215, 255) + 24 grayscale steps. Accessed via `\e[38;5;<n>m` for fg and `\e[48;5;<n>m` for bg.
+The 256-color palette has 16 ANSI (as above) + 216 RGB cube entries (6×6×6, with channel levels 0, 95, 135, 175, 215, 255) + 24 grayscale steps. Accessed via `\e[38;5;<n>m` for fg and `\e[48;5;<n>m` for bg.
 
 ```
 \e[38;5;196m vivid red (cube)    \e[0m   # index 196 = #FF0000
@@ -37,7 +37,7 @@ xterm introduced a 256-color palette in 1999: 16 ANSI (as above) + 216 RGB cube 
 
 The RGB cube entries (16–231) map to fixed hex values — theme-independent. This is the cheapest way to get "specific color" without requiring truecolor. Index 16–231 formula: `16 + 36*r + 6*g + b` where `r,g,b ∈ 0..5`. Grayscale 232–255: evenly-spaced grays from near-black to near-white.
 
-Terminals almost universally support 256-color (it's been around since 1999). Whether an application _uses_ it depends on `$TERM` (`*-256color` signals support) and `COLORTERM`.
+Whether an application _uses_ it depends on `$TERM` (`*-256color` signals support) and `COLORTERM`.
 
 ### Truecolor (24-bit)
 
@@ -60,7 +60,7 @@ Your app emits SGR to color its output. Your terminal emits OSC responses when p
 
 ## The SGR attrs that aren't colors
 
-SGR also carries **attrs** — bold, italic, underline, inverse, dim, strikethrough. These layer _on top of_ color and are independent of it. Universally supported attrs:
+SGR also carries **attrs** — bold, italic, underline, inverse, dim, strikethrough. These layer _on top of_ color and are independent of it. The common ones:
 
 | Code | Attr             | Note                                                                |
 | ---- | ---------------- | ------------------------------------------------------------------- |
@@ -83,7 +83,7 @@ Applications face a choice for each colored output:
 
 1. **ANSI 16 always** — maximum compatibility, user's theme wins, can't pin specific shades. Old-school portability.
 2. **Truecolor always** — modern, exact colors, degrades badly on old terminals (color fallback or mojibake).
-3. **Tier-based rendering** — detect at startup, emit the best tier the terminal supports. The right answer for 2020s TUIs.
+3. **Tier-based rendering** — detect at startup, emit the best tier the terminal supports.
 
 [silvery](https://silvery.dev) and modern frameworks use approach 3: design in semantic tokens (`$primary`, `$muted`, `$error`), detect the terminal's tier on startup, and let the framework pick ANSI 16 / 256 / truecolor at render time. See [Color Detection](/fundamentals/color-detection) for the detection mechanisms.
 

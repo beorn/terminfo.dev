@@ -44,7 +44,7 @@ Set by terminal emulators that support 24-bit color. Values:
 - `truecolor` — canonical
 - `24bit` — older alternative
 
-Either value signals truecolor support. Modern terminals set it automatically. If it's unset, assume at most 256-color (the `*-256color` `$TERM` heuristic is a decent backup).
+Either value signals truecolor support. Many terminals set it themselves. If it's unset, assume at most 256-color (the `*-256color` `$TERM` heuristic is a decent backup).
 
 ## `$TERM` — the baseline claim
 
@@ -58,7 +58,7 @@ Either value signals truecolor support. Modern terminals set it automatically. I
 | `*xterm*`, `*screen*`, `*tmux*`, `rxvt*` | ANSI 16 (fallback: assume COLORTERM for truecolor) |
 | empty                                    | mono                                               |
 
-Most modern terminals ship `$TERM=xterm-256color` — the broadest compatibility setting — even when they support truecolor. `COLORTERM` is the truecolor signal; `$TERM` is the baseline floor.
+Many terminals set `$TERM=xterm-256color` even when they support truecolor. `COLORTERM` is the truecolor signal; `$TERM` is the baseline floor.
 
 ## OSC probing — the authoritative check
 
@@ -71,7 +71,7 @@ Environment variables lie. Applications that really need to know can ask the ter
 \e]11;?\a           # query background
 ```
 
-Response: `\e]10;rgb:abcd/ef12/3456\a` (each channel is 16-bit hex in most terminals). Timing out? The terminal probably doesn't support the query — degrade gracefully. See [OSC 10 foreground color queries](/extensions/osc-10-fg-color-query) for the support matrix.
+Response: `\e]10;rgb:abcd/ef12/3456\a` (many terminals send each channel as 16-bit hex). Timing out? The terminal probably doesn't support the query — degrade gracefully. See [OSC 10 foreground color queries](/extensions/osc-10-fg-color-query) for the support matrix.
 
 ### OSC 4 — ANSI slots
 
@@ -94,13 +94,13 @@ Same response shape as OSC 10/11. Slot 0–15 are the ANSI palette.
 \e]19;?\a           # selection foreground
 ```
 
-Less widely supported — iTerm2, Kitty, and Terminal.app do; many others drop the query silently.
+Not every terminal answers. The feature pages say which ones did in our tests.
 
 ### Practical probing
 
 - Set a short timeout (100–200ms). Terminals that don't support a query won't respond — don't block on it forever.
 - Run queries in parallel when possible (fire all OSC writes, then collect responses).
-- Accept partial results: missing slots fall back to formulas (e.g., `cursorText = background` is universally safe).
+- Accept partial results: missing slots fall back to formulas (e.g., `cursorText = background` always gives readable text).
 - Put the terminal into raw mode for the probe; restore the prior mode after.
 
 [`@silvery/ansi`](https://npmjs.com/package/@silvery/ansi) ships `probeColors` (the OSC 4/10/11 primitive) and [`@silvery/theme`](https://npmjs.com/package/@silvery/theme) ships `detectScheme` / `detectTheme` (the full probe + fingerprint + derive pipeline) — drop them into any TUI.

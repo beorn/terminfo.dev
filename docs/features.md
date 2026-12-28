@@ -156,7 +156,7 @@ In practice, control sequences use the 7-bit form starting with `ESC` (byte `0x1
   </a>
 </div>
 
-### SGR (Text Styling) — The Most Common Escape Codes
+### SGR (Text Styling) — Colors and Styles
 
 SGR (Select Graphic Rendition) sequences control every visual aspect of text: **bold**, **italic**, **underline** (5 styles including curly, dotted, and dashed), **256-color** and **truecolor** (24-bit RGB) foregrounds and backgrounds, **strikethrough**, **overline**, and **inverse video**. SGR uses the `m` suffix: `ESC[1m` for bold, `ESC[38;2;255;0;0m` for red truecolor foreground.
 
@@ -174,7 +174,7 @@ Differences in DECSC/DECRC behavior (what exactly gets saved and restored) and c
 
 ### Text — Output Fundamentals
 
-The basics of terminal text: output, **wrapping** at line boundaries, **wide character** handling (emoji and CJK ideographs that occupy two columns), **tabs**, **backspace**, and line control (IND, NEL). These are the features that every terminal application depends on, even if it doesn't know it.
+The basics of terminal text: output, **wrapping** at line boundaries, **wide character** handling (emoji and CJK ideographs that occupy two columns), **tabs**, **backspace**, and line control (IND, NEL).
 
 Wide character handling is deceptively hard. When an emoji occupies two columns, what happens when it's at the last column of a line? Different terminals wrap differently, and the wrong behavior breaks every TUI layout that renders near the right edge.
 
@@ -182,15 +182,15 @@ Wide character handling is deceptively hard. When an emoji occupies two columns,
 
 ### Erase — Surgical Content Removal
 
-Line erase (EL 0/1/2), screen erase (ED 0/1/2/3), and character erase (ECH) allow applications to **clear portions of the screen** without redrawing everything. ED 3 (erase scrollback) is notable — it clears the scroll buffer, which is useful for security (clearing sensitive output) but not universally supported.
+Line erase (EL 0/1/2), screen erase (ED 0/1/2/3), and character erase (ECH) allow applications to **clear portions of the screen** without redrawing everything. ED 3 (erase scrollback) is notable — it clears the scroll buffer, so sensitive output is gone too.
 
 <p class="category-link"><a class="hover-link" href="/erase">View Erase features &rarr;</a></p>
 
 ### Editing — Insert and Delete
 
-ICH, DCH, IL, and DL are the DEC editing sequences — introduced across the VT102-to-VT420 series — that make **full-screen terminal applications practical**. Insert Character (ICH) pushes existing text right to make room; Delete Character (DCH) removes and shifts text left. Without these, every text change would require redrawing the entire line or screen.
+ICH, DCH, IL, and DL are the DEC editing sequences. They change **part of the screen without redrawing it**. Insert Character (ICH) pushes existing text right to make room; Delete Character (DCH) removes and shifts text left. Without these, every text change would require redrawing the entire line or screen.
 
-These sequences are used by virtually every TUI application: vim, tmux, less, htop, every readline-based shell prompt. They're so fundamental they're easy to take for granted.
+Editors, pagers and shell prompts use these sequences to redraw parts of the screen.
 
 <p class="category-link"><a class="hover-link" href="/editing">View Editing features &rarr;</a></p>
 
@@ -204,7 +204,7 @@ The alternate screen is what makes it possible to run vim, then exit and see you
 
 ### Scrollback — The Least Standardized Area
 
-Scroll buffer behavior, reverse index, total line tracking, and alternate screen interaction. Scrollback handling is one of the most inconsistent areas of terminal emulation — terminals differ in buffer size limits, whether alternate screen content enters scrollback, and how reverse index interacts with scroll regions.
+Scroll buffer behavior, reverse index, total line tracking, and alternate screen interaction. Terminals differ in buffer size limits, whether alternate screen content enters scrollback, and how reverse index interacts with scroll regions.
 
 <p class="category-link"><a class="hover-link" href="/scrollback">View Scrollback features &rarr;</a></p>
 
@@ -215,7 +215,7 @@ SGR attribute reset (SGR 0), full terminal reset (RIS), soft reset (DECSTR), and
 <p class="category-link"><a class="hover-link" href="/reset">View Reset features &rarr;</a></p>
 
 ::: details Why do terminals disagree on emoji width?
-A single displayed emoji may be one codepoint or a longer grapheme cluster but should occupy 2 terminal columns. The `wcwidth()` function (from 1988) predates emoji entirely. Different terminals use different Unicode versions for width tables, and there's no standard for grapheme cluster width. This is why TUI layouts break with emoji.
+A single displayed emoji may be one codepoint or a longer grapheme cluster but should occupy 2 terminal columns. Different terminals use different Unicode versions for width tables, and there's no standard for grapheme cluster width. This is why TUI layouts break with emoji.
 :::
 
 ### Extensions — The Cutting Edge
@@ -224,7 +224,7 @@ A single displayed emoji may be one codepoint or a longer grapheme cluster but s
 Traditional terminals can't distinguish `Ctrl+I` from `Tab` — they're the same byte (`0x09`). The Kitty keyboard protocol fixes this by sending unambiguous key reports with modifier information. The Kitty protocol specification lists Ghostty, WezTerm, foot, and other implementations; support for individual enhancement flags and key events depends on version and configuration.
 :::
 
-Modern terminal extensions beyond the traditional VT specification: **Kitty keyboard protocol** (unambiguous key reporting), **Kitty graphics** and **Sixel** (inline images), **OSC 8 hyperlinks** (clickable links in terminal output), **text reflow** on resize, and **semantic prompt markers** (OSC 133). These features vary widely in adoption and represent the frontier of terminal feature.
+Modern terminal extensions beyond the traditional VT specification: **Kitty keyboard protocol** (unambiguous key reporting), **Kitty graphics** and **Sixel** (inline images), **OSC 8 hyperlinks** (clickable links in terminal output), **text reflow** on resize, and **semantic prompt markers** (OSC 133). Support differs a lot between terminals.
 
 <p class="category-link"><a class="hover-link" href="/extensions">View Extension features &rarr;</a></p>
 
@@ -234,7 +234,7 @@ DEC’s Sixel format and the Kitty graphics protocol enable inline image display
 
 <p class="category-link"><a class="hover-link" href="/extensions">View Graphics features &rarr;</a></p>
 
-### Character Sets — Box-Drawing from 1978
+### Character Sets — Box-Drawing
 
 The DEC Special Graphics set (activated with `ESC ( 0`) provides **box-drawing characters** used by legacy TUI applications for borders and frames. Modern terminals default to UTF-8, making explicit character set switching rare — but the DEC Special Graphics set remains in active use by programs that need to work on the widest range of terminals.
 

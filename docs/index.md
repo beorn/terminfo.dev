@@ -122,7 +122,7 @@ const BASELINE_COLORS = { core: '#10b981', modern: '#3b82f6', rich: '#8b5cf6', u
 const BASELINE_ICONS = { core: '🟢', modern: '🔵', rich: '🟣', unicode: '🌐' }
 // Kept in the script: the glossary linker rewrites words in page text, which would break a template expression.
 const BASELINE_DESCRIPTIONS = {
-  core: 'Every terminal should support these — SGR basics, cursor, erase, alt screen',
+  core: 'The common operations — SGR basics, cursor, erase, alt screen',
   modern: 'Expected by modern TUIs — truecolor, bracketed paste, focus events, mouse',
   rich: 'Advanced features — kitty keyboard, graphics, hyperlinks, semantic prompts',
   unicode: 'Unicode correctness — wide chars, combining, emoji, grapheme clusters',
@@ -310,7 +310,7 @@ function resolveMatrixCell(featureId, backendName) {
 
 ## Terminal Baseline 2026 {#baselines}
 
-<p class="section-subtitle">Inspired by <a href="https://web.dev/baseline">Web Baseline</a> — minimum feature sets that terminals should support. For the weird and wonderful history of protocols that didn't make the cut, see the <a href="/baseline/legacy">Legacy baseline</a>.</p>
+<p class="section-subtitle">Inspired by <a href="https://web.dev/baseline">Web Baseline</a> — groups of features an application may need. Commands from older terminals are in the <a href="/baseline/legacy">Legacy baseline</a>.</p>
 
 <div class="baseline-grid">
   <div v-for="bl in BASELINES" :key="bl" class="baseline-card">

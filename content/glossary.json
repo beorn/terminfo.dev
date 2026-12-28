@@ -41,7 +41,7 @@
   },
   "ECMA-48": {
     "expansion": "European Computer Manufacturers Association standard 48",
-    "description": "The foundational standard for terminal control sequences, first published in 1976. Also known as ISO 6429 and (formerly) ANSI X3.64.",
+    "description": "The standard for terminal control sequences, first published in 1976. Also known as ISO 6429 and (formerly) ANSI X3.64.",
     "link": "/ecma-48"
   },
   "ANSI": {
@@ -106,7 +106,7 @@
   },
   "CUP": {
     "expansion": "Cursor Position",
-    "description": "CSI row ; col H — move cursor to absolute position. The most fundamental cursor command.",
+    "description": "CSI row ; col H — move cursor to absolute position.",
     "link": "/cursor/cup-cursor-position"
   },
   "EL": {
@@ -136,27 +136,27 @@
   },
   "VT100": {
     "expansion": "Video Terminal 100",
-    "description": "DEC's 1978 terminal that defined the escape sequence grammar used by every modern terminal emulator.",
+    "description": "DEC's terminal of 1978, one of the first with ANSI escape sequences.",
     "link": "/vt100"
   },
   "VT220": {
     "expansion": "Video Terminal 220",
-    "description": "DEC's 1983 terminal that added insert/delete operations (ICH, DCH, IL, DL) and 8-bit controls.",
+    "description": "DEC's terminal of 1983. It can delete characters, insert and delete lines, and use 8-bit controls.",
     "link": "/vt220"
   },
   "VT52": {
     "expansion": "Video Terminal 52",
-    "description": "DEC's 1975 pre-ANSI terminal with proprietary escape sequences predating ECMA-48. First DEC video terminal with cursor addressing.",
+    "description": "DEC's terminal of 1975, with its own escape sequences that are older than ECMA-48.",
     "link": "/terminals/vt52-historical"
   },
   "VT510": {
     "expansion": "Video Terminal 510",
-    "description": "One of DEC's later VT terminals (1993). Added cursor visibility (DECTCEM), reverse video (DECSCNM), and scroll commands (SU/SD).",
+    "description": "One of DEC's later VT terminals (1993).",
     "link": "/vt510"
   },
   "xterm": {
     "expansion": "X Terminal Emulator",
-    "description": "The reference X11 terminal emulator (1984), maintained by Thomas Dickey since 1996. Defined most 'standard' terminal behavior including 256-color, truecolor, mouse tracking, and bracketed paste.",
+    "description": "The X Window System's terminal emulator, begun in 1984 and maintained by Thomas Dickey since 1996. Its control sequence reference describes mouse tracking, bracketed paste and many other extensions.",
     "link": "/terminals/xterm-historical"
   },
   "TEA": {
@@ -271,17 +271,17 @@
   },
   "terminfo": {
     "expansion": "Terminal Information Database",
-    "description": "A compiled database mapping terminal names to their capabilities (colors, cursor control, key sequences). Used by ncurses and most Unix TUI libraries. Limited to capabilities known at compile time — cannot describe modern features like Kitty keyboard or OSC 8.",
+    "description": "A compiled database mapping terminal names to their capabilities (colors, cursor control, key sequences). Used by ncurses. Limited to capabilities known at compile time — cannot describe modern features like Kitty keyboard or OSC 8.",
     "link": "/about"
   },
   "termcap": {
     "expansion": "Terminal Capability Database",
-    "description": "The predecessor to terminfo, created by Bill Joy in 1978 for vi. Text-based format with 2-character capability codes. Largely replaced by terminfo but still referenced in documentation.",
+    "description": "The older database of terminal capabilities, before terminfo. A text format with two-character codes.",
     "link": "/standards"
   },
   "ncurses": {
     "expansion": "New Curses",
-    "description": "Free reimplementation of the Unix curses TUI library, maintained by Thomas Dickey since 1996. The most widely used TUI library on Unix systems. Uses terminfo for terminal capability lookup.",
+    "description": "A free version of the Unix curses library for text interfaces, maintained by Thomas Dickey. It uses terminfo for terminal capability lookup.",
     "link": "/standards"
   },
   "wcwidth": {
@@ -301,7 +301,7 @@
   },
   "C1": {
     "expansion": "C1 Control Codes",
-    "description": "Single-byte control characters in the 0x80–0x9F range defined by ECMA-48. Include CSI (0x9B), OSC (0x9D), DCS (0x90). Rarely used in practice because they conflict with UTF-8 encoding — the 7-bit ESC-prefixed forms are universal instead.",
+    "description": "Single-byte control characters in the 0x80–0x9F range defined by ECMA-48. Include CSI (0x9B), OSC (0x9D), DCS (0x90). In UTF-8 text the same bytes are part of other characters, so programs send the forms that start with ESC instead.",
     "link": "/ecma-48"
   },
   "BEL": {
@@ -311,12 +311,12 @@
   },
   "ST": {
     "expansion": "String Terminator",
-    "description": "The ESC \\ sequence that ends OSC, DCS, and other string-type escape sequences. BEL (0x07) is accepted as an alternative terminator by most terminals.",
+    "description": "The ESC \\ sequence that ends OSC, DCS, and other string-type escape sequences. BEL (0x07) also ends an OSC in xterm and many other terminals.",
     "link": "/features"
   },
   "modifyOtherKeys": {
     "expansion": "Xterm Modify Other Keys",
-    "description": "An xterm mode that reports modifier keys for non-special characters. Predates the Kitty keyboard protocol. Enabled via CSI > 4 ; 2 m. Less comprehensive than Kitty's protocol but more widely supported in older terminals.",
+    "description": "An xterm mode that reports modifier keys for non-special characters. Predates the Kitty keyboard protocol. Enabled via CSI > 4 ; 2 m.",
     "link": "/xterm-extensions"
   },
   "CSI u": {
@@ -326,7 +326,7 @@
   },
   "Sixel": {
     "expansion": "Six-Pixel Graphics",
-    "description": "A raster image format from DEC (1983) that encodes images as printable ASCII characters, each representing a 1×6 pixel column. Revived in modern terminals for inline image display. Uses DCS sequences.",
+    "description": "A raster image format from DEC that encodes images as printable ASCII characters, each representing a 1×6 pixel column. It uses DCS sequences.",
     "link": "/sixel"
   },
   "OSC 52": {
@@ -336,7 +336,7 @@
   },
   "OSC 8": {
     "expansion": "Operating System Command 8",
-    "description": "Escape sequence for clickable hyperlinks in terminal output. Text between OSC 8 start and end markers becomes a link. Supported by most modern terminals.",
+    "description": "Escape sequence for clickable hyperlinks in terminal output. Text between OSC 8 start and end markers becomes a link.",
     "link": "/extensions/osc-8-hyperlinks"
   },
   "CUU": {
@@ -396,12 +396,12 @@
   },
   "Kitty keyboard protocol": {
     "expansion": "Kitty Keyboard Protocol",
-    "description": "Unambiguous key reporting with modifiers and release events. Solves Ctrl+I/Tab ambiguity. Adopted by Ghostty, WezTerm, foot.",
+    "description": "Unambiguous key reporting with modifiers and release events. Solves Ctrl+I/Tab ambiguity.",
     "link": "/kitty-extensions"
   },
   "Kitty graphics protocol": {
     "expansion": "Kitty Graphics Protocol",
-    "description": "Inline image display via chunked base64 transfer. More capable than Sixel but less widely supported.",
+    "description": "Inline image display via chunked base64 transfer.",
     "link": "/kitty-extensions"
   },
   "bracketed paste mode": {
@@ -531,7 +531,7 @@
   },
   "Core TUI baseline": {
     "expansion": "Core TUI Baseline",
-    "description": "Every terminal should support these",
+    "description": "The common operations",
     "link": "/baseline/core"
   },
   "Modern TUI baseline": {
@@ -541,7 +541,7 @@
   },
   "Rich TUI baseline": {
     "expansion": "Rich TUI Baseline",
-    "description": "Advanced features for cutting-edge TUIs",
+    "description": "Keyboard protocol, images, links and more",
     "link": "/baseline/rich"
   },
   "Unicode baseline": {
@@ -551,7 +551,7 @@
   },
   "Kitty": {
     "expansion": "Kitty Terminal Emulator",
-    "description": "GPU-accelerated terminal by Kovid Goyal. Pioneer of the Kitty keyboard and graphics protocols.",
+    "description": "GPU-accelerated terminal by Kovid Goyal. The Kitty keyboard and graphics protocols come from it.",
     "link": "/terminals/kitty"
   },
   "Ghostty": {
@@ -566,12 +566,12 @@
   },
   "Alacritty": {
     "expansion": "Alacritty Terminal Emulator",
-    "description": "GPU-accelerated minimal terminal written in Rust. Pioneered GPU rendering for terminals in 2017.",
+    "description": "GPU-accelerated minimal terminal written in Rust.",
     "link": "/terminals/alacritty"
   },
   "xterm.js": {
     "expansion": "xterm.js Terminal Emulator",
-    "description": "The most widely deployed terminal emulator — powers VS Code, Cursor, and countless web terminals.",
+    "description": "The terminal library inside VS Code, Cursor and many web terminals.",
     "link": "/terminals/xterm-js"
   },
   "vterm.js": {
@@ -586,17 +586,17 @@
   },
   "tmux": {
     "expansion": "Terminal Multiplexer",
-    "description": "The most widely used terminal multiplexer — session persistence, window management, and pane splitting.",
+    "description": "Terminal multiplexer — session persistence, window management, and pane splitting.",
     "link": "/terminals/tmux"
   },
   "GNU Screen": {
     "expansion": "GNU Screen Terminal Multiplexer",
-    "description": "The original terminal multiplexer (1987). Session persistence and detach/reattach for remote work.",
+    "description": "Terminal multiplexer, first published in 1987. Session persistence and detach/reattach for remote work.",
     "link": "/terminals/gnu-screen"
   },
   "UTF-8": {
     "expansion": "Unicode Transformation Format — 8-bit",
-    "description": "Variable-length encoding (1-4 bytes) that maps every Unicode code point to a byte sequence. Backward-compatible with ASCII. The universal encoding for modern terminals, designed by Rob Pike and Ken Thompson in 1992.",
+    "description": "Variable-length encoding (1-4 bytes) that maps every Unicode code point to a byte sequence. Backward-compatible with ASCII. Designed by Ken Thompson and Rob Pike in 1992.",
     "link": "/unicode"
   },
   "UTF-16": {
@@ -731,7 +731,7 @@
   },
   "ISO 6429": {
     "expansion": "ISO 6429",
-    "description": "The ISO version of ECMA-48 — the foundational terminal control sequence standard. Published alongside ANSI X3.64 (now withdrawn). When someone says 'ANSI escape codes' they mean ISO 6429 / ECMA-48 sequences.",
+    "description": "The ISO version of ECMA-48, the standard for terminal control sequences. When someone says 'ANSI escape codes' they mean ISO 6429 / ECMA-48 sequences.",
     "link": "/ecma-48"
   },
   "POSIX": {
@@ -756,7 +756,7 @@
   },
   "iTerm2 inline images": {
     "expansion": "iTerm2 Inline Image Protocol",
-    "description": "Protocol for displaying images inline in terminal output using base64-encoded data in OSC 1337 sequences. Adopted by several terminals beyond iTerm2 including WezTerm and mintty.",
+    "description": "Protocol for displaying images inline in terminal output using base64-encoded data in OSC 1337 sequences.",
     "link": "/extensions/osc1337-capabilities"
   },
   "focus events": {
@@ -771,7 +771,7 @@
   },
   "SPA": {
     "expansion": "Start of Protected Area",
-    "description": "ECMA-48 sequence marking the beginning of a protected area that cannot be erased by selective erase operations. Rarely used in modern terminals.",
+    "description": "ECMA-48 sequence marking the beginning of a protected area that cannot be erased by selective erase operations.",
     "link": "/ecma-48"
   },
   "SM": {
@@ -786,7 +786,7 @@
   },
   "IRM": {
     "expansion": "Insert/Replace Mode",
-    "description": "ECMA-48 mode 4. When set (SM 4), typed characters push existing text right instead of overwriting. When reset (RM 4), characters overwrite. Most terminals default to replace mode.",
+    "description": "ECMA-48 mode 4. When set (SM 4), typed characters push existing text right instead of overwriting. When reset (RM 4), characters overwrite. Replace mode is the default.",
     "link": "/modes"
   },
   "HTS": {
@@ -806,7 +806,7 @@
   },
   "REP": {
     "expansion": "Repeat Preceding Character",
-    "description": "CSI Pn b — repeat the last printed character N times. A bandwidth optimization that avoids sending the same character repeatedly. Supported by most modern terminals.",
+    "description": "CSI Pn b — repeat the last printed character N times. A bandwidth optimization that avoids sending the same character repeatedly.",
     "link": "/editing"
   },
   "VPA": {
@@ -821,12 +821,12 @@
   },
   "DECSCA": {
     "expansion": "DEC Select Character Attributes",
-    "description": "Mark characters as protected or unprotected. Protected characters are not affected by selective erase operations (DECSED, DECSEL). Rarely used.",
+    "description": "Mark characters as protected or unprotected. Protected characters are not affected by selective erase operations (DECSED, DECSEL).",
     "link": "/ecma-48"
   },
   "Unicode": {
     "expansion": "Unicode Standard",
-    "description": "Universal character encoding standard covering over 149,000 characters from all modern writing systems plus emoji, symbols, and historic scripts. Terminal correctness requires handling width (wcwidth), grapheme clusters, and combining characters.",
+    "description": "The character standard for the world's writing systems, symbols and emoji. Terminal correctness requires handling width (wcwidth), grapheme clusters, and combining characters.",
     "link": "/unicode"
   },
   "combining character": {
@@ -855,7 +855,7 @@
   },
   "DECCOLM": {
     "expansion": "DEC Column Mode",
-    "description": "DEC private mode ?3 — switch between 80 and 132 column mode. Originally for wide printouts on DEC terminals. Modern terminals typically resize the window instead.",
+    "description": "DEC private mode ?3 — switch between 80 and 132 column mode.",
     "link": "/dec-private-modes"
   },
   "DECOM": {
@@ -880,7 +880,7 @@
   },
   "primary DA": {
     "expansion": "Primary Device Attributes (DA1)",
-    "description": "The most fundamental terminal query — CSI c. The terminal responds with capability flags indicating what features it supports. Also used for terminal detection since different terminals report different values.",
+    "description": "The query CSI c. The terminal responds with capability flags indicating what features it supports. Also used for terminal detection since different terminals report different values.",
     "link": "/device/da1-primary-device-attributes"
   },
   "Untestable": {

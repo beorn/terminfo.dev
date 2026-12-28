@@ -68,7 +68,7 @@ Focus events (`CSI ? 1004 h`) tell applications when the terminal window gains o
 
 ### Synchronized Output
 
-The synchronized output mode (`CSI ? 2026 h`) prevents screen tearing during rapid updates. Multiplexers that don't understand this mode may drop the begin/end markers, causing the exact flickering the protocol was designed to prevent.
+The synchronized output mode (`CSI ? 2026 h`) prevents screen tearing during rapid updates. A multiplexer that doesn't know this mode may drop the markers, and the flicker comes back.
 
 ## Multiplexers
 
@@ -91,7 +91,7 @@ The synchronized output mode (`CSI ? 2026 h`) prevents screen tearing during rap
 
 ## Practical Advice for Developers
 
-If you're building a terminal application, multiplexer compatibility is not optional — a significant portion of your users will be running inside tmux.
+If you're building a terminal application, test it inside a multiplexer too: some of your users will run it there.
 
 ### Test Both Ways
 

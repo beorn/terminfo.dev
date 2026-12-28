@@ -334,7 +334,7 @@ test("a default launch that was refused the clipboard read keeps its no, with th
   expect(cell?.featureResult?.status).toBe("unsupported")
   expect(cell?.supplement).toMatchObject({ name: "read-allowed", filled: false, noted: "supported" })
   expect(secondProfileNote(cell?.featureResult?.status, cell?.supplement)).toBe(
-    "Supported with clipboard read allowed (terminal.osc52 = CopyPaste)",
+    'off by default, passed with clipboard read allowed (terminal.osc52 = "CopyPaste")',
   )
 }, 60_000)
 
@@ -372,7 +372,7 @@ test("a card says which setting a profile's run tested with, only where the prof
   expect(said([placedRun(ALACRITTY_DEFAULT), placedRun(ALACRITTY_READ_ALLOWED)], "alacritty", READ)).toEqual([
     "unsupported",
     true,
-    "Tested with clipboard read allowed (terminal.osc52 = CopyPaste).",
+    'Tested with clipboard read allowed (terminal.osc52 = "CopyPaste").',
     undefined,
   ])
   // WezTerm has no setting for clipboard reading: the profile states no default for it, its launch sets nothing, and
@@ -391,7 +391,7 @@ test("a card says which setting a profile's run tested with, only where the prof
     "unsupported",
     false,
     undefined,
-    "Supported with truecolor on",
+    "off by default, passed with truecolor on",
   ])
 }, 60_000)
 
@@ -411,7 +411,7 @@ test("the page says beside each of the eight what the profile answered, in the p
   }
   // Today's stored runs, with no new run: the three colour results get their line.
   expect(said([placedRun(SCREEN_DEFAULT), placedRun(SCREEN_TRUECOLOR)])).toEqual({
-    ...Object.fromEntries(COLOUR.map((id) => [id, ["unsupported", "Supported with truecolor on"]])),
+    ...Object.fromEntries(COLOUR.map((id) => [id, ["unsupported", "off by default, passed with truecolor on"]])),
     ...Object.fromEntries(ALT_SCREEN.map((id) => [id, [id === EXIT ? "untestable" : "unsupported", undefined]])),
   })
   expect(said([placedRun(SCREEN_DEFAULT), profileRun()])).toEqual(
@@ -420,7 +420,9 @@ test("the page says beside each of the eight what the profile answered, in the p
         id,
         [
           id === EXIT ? "untestable" : "unsupported",
-          (COLOUR as readonly string[]).includes(id) ? "Supported with truecolor on" : "Supported with altscreen on",
+          (COLOUR as readonly string[]).includes(id)
+            ? "off by default, passed with truecolor on"
+            : "off by default, passed with altscreen on",
         ],
       ]),
     ),
@@ -449,7 +451,7 @@ test("the data the browser gets still carries the profile's line", async () => {
       filled: false,
       noted: "supported",
     })
-    expect(secondProfileNote(result?.status, result?.supplement), id).toBe("Supported with truecolor on")
+    expect(secondProfileNote(result?.status, result?.supplement), id).toBe("off by default, passed with truecolor on")
   }
   for (const id of ALT_SCREEN) expect(screen.selected.featureResults[id]?.supplement, id).toBeUndefined()
 }, 120_000)

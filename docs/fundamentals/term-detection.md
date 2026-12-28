@@ -18,7 +18,7 @@ When a TUI application starts, it faces a fundamental question: what can this te
 
 There is no single reliable mechanism for answering these questions. The traditional approach reads `$TERM` and looks up a terminal description in the terminfo database. That description remains useful, but it may not cover an implementation's extensions or changes in configuration, and it does not measure what happens on the current terminal path.
 
-The result is a patchwork of detection methods. Applications check environment variables, query the terminal with escape sequences, consult databases, and sometimes just guess. Each method has trade-offs between reliability, coverage, and speed. Most applications use several methods together, falling back from one to the next.
+The result is a patchwork of detection methods. Applications check environment variables, query the terminal with escape sequences, consult databases, and sometimes just guess. Each method has trade-offs between reliability, coverage, and speed. An application can use several of them, one after the other.
 
 ## $TERM
 

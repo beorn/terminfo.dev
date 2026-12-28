@@ -279,7 +279,8 @@
    }
   ],
   "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
   "page": "vs-code",
@@ -294,7 +295,8 @@
    }
   ],
   "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
   "page": "vs-code",
@@ -309,7 +311,8 @@
    }
   ],
   "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
   "page": "vs-code",
@@ -324,7 +327,8 @@
    }
   ],
   "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
   "page": "vs-code",
@@ -339,7 +343,8 @@
    }
   ],
   "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
   "page": "tmux",
@@ -451,7 +456,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "device.xtwinops-22",
-  "setting": "windowOptions: { pushTitle: true }",
+  "setting": "windowOptions: { pushTitle: true, popTitle: true }",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
   "versions": [
    {
@@ -467,7 +472,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "device.xtwinops-23",
-  "setting": "windowOptions: { popTitle: true }",
+  "setting": "windowOptions: { pushTitle: true, popTitle: true }",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
   "versions": [
    {
@@ -483,7 +488,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "text.wide.emoji",
-  "setting": "the add-on @xterm/addon-unicode11, then unicode.activeVersion = '11'",
+  "setting": "allowProposedApi: true and the add-on @xterm/addon-unicode11, then unicode.activeVersion = '11'",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode11/README.md",
   "versions": [
    {
@@ -787,7 +792,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "text.wide.emoji-flags",
-  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "setting": "allowProposedApi: true and the add-on @xterm/addon-unicode-graphemes (experimental)",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
   "versions": [
    {
@@ -803,7 +808,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "text.wide.emoji-vs16",
-  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "setting": "allowProposedApi: true and the add-on @xterm/addon-unicode-graphemes (experimental)",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
   "versions": [
    {
@@ -819,7 +824,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "text.wide.emoji-zwj",
-  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "setting": "allowProposedApi: true and the add-on @xterm/addon-unicode-graphemes (experimental)",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
   "versions": [
    {
@@ -835,7 +840,7 @@
   "page": "xtermjs",
   "program": "xterm.js",
   "feature": "unicode.grapheme-cursor",
-  "setting": "the add-on @xterm/addon-unicode-graphemes (experimental)",
+  "setting": "allowProposedApi: true and the add-on @xterm/addon-unicode-graphemes (experimental)",
   "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-unicode-graphemes/README.md",
   "versions": [
    {

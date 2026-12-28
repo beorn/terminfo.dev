@@ -15,6 +15,7 @@ import {
   qualifiedStatusLabel,
   rowSettingQualifier,
   secondProfileNote,
+  secondProfileSentence,
   testedWithSentence,
 } from "../docs/data/non-default-setting.ts"
 import { rowFacts } from "../docs/.vitepress/theme/row-facts.ts"
@@ -105,19 +106,44 @@ describe("second profile wording", () => {
   }
 
   it("says what the profile answered beside a default result that differs from it", () => {
-    expect(secondProfileNote("unsupported", noted)).toBe("Supported with altscreen on and truecolor on")
+    expect(secondProfileNote("unsupported", noted)).toBe("passed with altscreen on and truecolor on")
+    const screen = { ...noted, declaredDefault: "by default: altscreen off and truecolor off (screen defaults, 5.0.3)" }
+    expect(secondProfileNote("unsupported", screen)).toBe("off by default, passed with altscreen on and truecolor on")
+    expect(secondProfileNote("untestable", screen)).toBe("passed with altscreen on and truecolor on")
+    const asks = {
+      ...noted,
+      qualifier: "with clipboard read allowed",
+      declaredDefault: "by default: asks first (kitty)",
+    }
+    expect(secondProfileNote("unsupported", asks)).toBe(
+      "reading asks first by default, passed with clipboard read allowed",
+    )
     // A default that could not be tested keeps its own word in the first half; the second half is the same.
-    expect(secondProfileNote("untestable", noted)).toBe("Supported with altscreen on and truecolor on")
+    expect(secondProfileNote("untestable", noted)).toBe("passed with altscreen on and truecolor on")
     expect(secondProfileNote("unsupported", { ...noted, qualifier: "with truecolor on" })).toBe(
-      "Supported with truecolor on",
+      "passed with truecolor on",
     )
   })
 
   // @failure Screen's mode 1047 stood plain red beside rows that name altscreen (page review of Dec 26, #45888).
   it("says that a No turns untestable with the setting on", () => {
     expect(secondProfileNote("unsupported", { ...noted, qualifier: "with altscreen on", noted: "untestable" })).toBe(
-      "Untestable with altscreen on",
+      "untestable with altscreen on",
     )
+  })
+
+  // @failure "Supported with clipboard read allowed" stood over a failed run at default settings (page review of Dec 28).
+  it("tells the reader of a card which of the two runs is open", () => {
+    expect(secondProfileSentence("off by default, passed with altscreen on")).toBe(
+      "Off by default. This is the run at default settings. Another run of ours passed with altscreen on.",
+    )
+    expect(secondProfileSentence("passed with altscreen on")).toBe(
+      "This is the run at default settings. Another run of ours passed with altscreen on.",
+    )
+    expect(secondProfileSentence("untestable with altscreen on")).toBe(
+      "This is the run at default settings. The test was untestable with altscreen on.",
+    )
+    expect(secondProfileSentence(undefined)).toBeUndefined()
   })
 
   it("stays quiet when the profile agrees, did not say yes, was not in force, or is itself the main result", () => {
@@ -135,14 +161,14 @@ describe("second profile wording", () => {
   // setting, and only where the profile states what the program does without it.
   const filled = {
     name: "read-allowed",
-    qualifier: "with clipboard read allowed (terminal.osc52 = CopyPaste)",
+    qualifier: 'with clipboard read allowed (terminal.osc52 = "CopyPaste")',
     runId: "run-2",
     declaredDefault: "by default: read off (alacritty terminal.osc52 = OnlyCopy, 0.17.0)",
     filled: true,
   }
 
   it("says which setting a filled result that is not Supported was tested with", () => {
-    const sentence = "Tested with clipboard read allowed (terminal.osc52 = CopyPaste)."
+    const sentence = 'Tested with clipboard read allowed (terminal.osc52 = "CopyPaste").'
     expect(testedWithSentence("unsupported", filled)).toBe(sentence)
     expect(testedWithSentence("untestable", filled)).toBe(sentence)
     // The bold line is for a result the profile did not fill, so the two never meet.
@@ -186,9 +212,10 @@ describe("second profile wording", () => {
   it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {
     const card = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(card).toMatch(
-      /<p v-if="profileNote" class="rc-profile">\{\{ profileNote \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
+      /<p v-if="profileNote" class="rc-profile">\{\{ secondProfileSentence\(profileNote\) \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
     )
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
+    expect(card).toContain("suppliedNote.value),")
     expect(card).toContain("filledSupportNote(effectiveStatus.value, currentResult.value?.supplement)")
   })
 })
