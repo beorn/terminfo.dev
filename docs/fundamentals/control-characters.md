@@ -8,7 +8,7 @@ next: false
 
 <p class="page-tagline">Single bytes that do something instead of showing a letter</p>
 
-ASCII has 33 of them: 0 to 31, and 127. Ctrl with a letter sends the letter's place in the alphabet: Ctrl+A is 1, Ctrl+Z is 26.
+ASCII has 33 of them: 0 to 31, and 127. In the usual key encoding Ctrl with a letter sends the letter's place in the alphabet: Ctrl+A is 1, Ctrl+Z is 26.
 
 ## Sent to the terminal
 
@@ -24,7 +24,7 @@ ASCII has 33 of them: 0 to 31, and 127. Ctrl with a letter sends the letter's pl
 | `0x18`, `0x1A` | CAN, SUB | Break off a command that has begun. |
 | `0x1B` | ESC | Starts a command. |
 
-A program that ends a line with LF alone still starts the next one at the left, because the kernel sends CR and LF for it. See [Terminal Modes & stty](/fundamentals/stty).
+A program that ends a line with LF alone still starts the next one at the left, because the kernel normally sends CR and LF for it. In raw mode it doesn't, so the program sends both. See [Terminal Modes & stty](/fundamentals/stty).
 
 ## Typed by the user
 

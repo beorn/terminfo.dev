@@ -396,6 +396,12 @@ function differenceRows(pair) {
   text-align: center;
 }
 
+/* The condition stands under the mark, not beside it, or the column gets too wide for the table. */
+.compare-table .result-evidence:has(.result-evidence__below) {
+  flex-direction: column;
+  align-items: center;
+}
+
 .compare-table .result-evidence__below {
   display: block;
   max-width: 18em;

@@ -1620,7 +1620,7 @@
     "url": "https://code.visualstudio.com/docs/terminal/shell-integration#_vs-code-custom-sequences-osc-633-st",
     "tags": ["osc", "vscode-extensions"],
     "baseline": "rich",
-    "body": "<code>OSC 633 ; E ; command line ; nonce ST</code> sends VS Code the exact command line. The nonce may be left out; with it, VS Code can check that its own script sent the command.",
+    "body": "<code>OSC 633 ; E ; command line ST</code> sends VS Code the exact command line. In it, a backslash is written <code>\\\\</code>; a semicolon, a space and control characters are written <code>\\xHH</code>. After another semicolon a nonce may follow, with which VS Code can check that its own script sent the command.",
     "probe": "We send a known command line with <code>OSC 633 ; E</code>, including the editor's own token when it requires one. Supported means the recorded command matches. Unsupported means a reader we checked reports a missing or wrong command, or a clear report names the command as unhandled.",
     "sequence": "ESC ] 633 ; E ; commandline [ ; nonce ] BEL"
   },
@@ -1640,7 +1640,7 @@
     "url": "https://www.superlogical.com/rex/docs/build/program-resume",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "OSC 7577 is the Program Resume Protocol (spec revision 0.5, 2026-11-25), published by Superlogical with the herdr authors. A program prints one signed sequence, <code>ESC ] 7577 ; pid=…:time=…:argv=…:mac=… ST</code>, naming the command that restarts it; after the terminal restarts, the terminal may rerun that command in the same pane. The terminal puts a fresh random secret, <code>OSC7577_TOKEN</code>, in each pane's first process, and the program signs its report with SHA-256 over the report body and that token. There is no query and no reply, so a program detects support only by the variable.",
+    "body": "OSC 7577 is the Program Resume Protocol (revision 0.5, 2026-11-25), published by Superlogical with the herdr authors. A program sends <code>ESC ] 7577 ; pid=…:time=…:argv=…:mac=… ST</code> to say which command starts it again. After a restart the terminal may run that command in the same pane.\n\nEach argument in <code>argv</code> is Base64; commas separate them. The terminal puts a fresh secret, <code>OSC7577_TOKEN</code>, into the environment of each pane's first process. <code>mac</code> is the SHA-256, in lowercase hex, of the text before <code>:mac=</code>, a colon and the secret. Without the secret a program sends nothing. There is no reply.",
     "probe": "Measured against spec revision 0.5 (2026-11-25). App: the collector is the freshly launched terminal's first child, started with any inherited <code>OSC7577_TOKEN</code> removed and with this run's clean-launch marker. Supported requires <code>OSC7577_TOKEN</code> present and well formed: 22-64 characters, all from <code>[A-Za-z0-9_-]</code>. Absence, or a malformed token, with the marker seen is Unsupported. Only presence, length and the rule a malformed token breaks are recorded, never the token. Inside a multiplexer, the launcher plants a known 22-character test-only sentinel token in the multiplexer's launch environment and compares the pane's reading in memory, recording only whether it is equal, different, or absent: R7577-059 (must not pass the outer token on) passes when the token is absent or different and fails when equal; R7577-060 (must mint its own token) passes only when a well-formed different token is present; the row as a whole reads Supported only when both pass, and keeps no result when a token is present without a planted sentinel. Without the marker, or on a route that attaches to an already running terminal, there is no result. Library engines spawn no application child, so the row is declared Untestable there. This row does not measure a different token per pane and per terminal start, the terminal's verification of reports, or resume after a restart. On macOS, iTerm2 and cmux start through LaunchServices, which passes the clean-launch marker to their first child, so the row is measured there. Kitty on macOS was measured by launching its binary directly. The Terminal.app result is deferred because its measured window opens inside an already running app process and the child carries no clean-launch marker.",
     "sequence": "ESC ] 7577 ; pid=… : time=… : argv=… : mac=… ST"
   },
@@ -1650,7 +1650,7 @@
     "url": "https://www.superlogical.com/rex/docs/build/program-resume",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "A program that supports the Program Resume Protocol (OSC 7577, spec revision 0.5, 2026-11-25) prints its report whenever its resume command changes, often without knowing whether the terminal supports it. The protocol has no reply and defines nothing to display, so a terminal should consume the whole report silently, whether or not it accepts it. Silent handling alone cannot tell a program whether the terminal can resume it.",
+    "body": "A program sends an OSC 7577 report when its resume command changes, and only if the terminal has set <code>OSC7577_TOKEN</code>. The protocol has no reply and nothing to show, so a terminal takes in the whole report silently, whether it accepts it or not. That alone doesn't say whether the terminal can start the program again.",
     "probe": "We send valid, broken and oversized program-resume reports and check that they leave the display and cursor unchanged. We also ask for device attributes. Bytes emitted before a valid attributes reply establish Unsupported, as does a measured screen or cursor change after a printed control we checked. If the terminal doesn't answer the device attributes question, silence gives no result.",
     "sequence": "ESC ] 7577 ; pid=… : time=… : argv=… : mac=… ST"
   },
@@ -1660,7 +1660,7 @@
     "url": "https://github.com/otty-sh/osc-88",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "OSC 88, the Terminal Resume Protocol from otty, is the earlier, unauthenticated form of program resume: a program sends <code>ESC ] 88 ; arm ; cmd=… ST</code> naming its relaunch command, and <code>ESC ] 88 ; clear ST</code> to withdraw it. Neither has a reply. The OSC 7577 specification cites it as earlier work on the same idea. Silent handling alone cannot tell a program whether the terminal can resume it.",
+    "body": "OSC 88 is Otty's sequence for starting a program again: <code>ESC ] 88 ; arm ; cmd=… ST</code> names the program in Base64, <code>args</code> can carry its arguments, and <code>ESC ] 88 ; clear ST</code> takes it back. Neither has a reply. The report isn't signed, so the terminal must check that it comes from that program. Silence alone doesn't say whether a terminal supports it.",
     "probe": "We send the <code>OSC 88</code> reports that save and clear a command, then check the visible screen and cursor. Supported means the reports leave both unchanged after we checked that a printed control draws text. Added text or a cursor move is Unsupported. The probe does not run the saved command.",
     "sequence": "ESC ] 88 ; arm ; cmd=… ST"
   },
@@ -1717,7 +1717,7 @@
     "slug": "cjk-wide-chars",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "Chinese, Japanese and Korean characters take two columns, so the cursor moves two columns after each. Unicode's Annex #11 says which characters are wide.",
+    "body": "A wide character such as 中 takes two columns, so the cursor moves two columns after it. Unicode's Annex #11 says which characters are wide; halfwidth forms such as ｶ take one.",
     "probe": "We write one Chinese character (U+4E2D) and check its width. In a library we read the cell, which must be marked as two columns wide, and in an app we ask how far the cursor moved. Two columns is Supported; any other width, or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result.",
     "baseline": "core",
     "url": "https://unicode.org/reports/tr11/"
@@ -1727,7 +1727,7 @@
     "slug": "emoji-wide-chars",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "An emoji takes two columns, so the cursor moves two columns after it.",
+    "body": "An emoji such as 🎉 normally takes two columns. The test looks at whether the cursor moves two columns after it.",
     "probe": "We write one party popper emoji (U+1F389) and check its width. In a library we read the cell, which must be marked as two columns wide, and in an app we ask how far the cursor moved. Two columns is Supported; any other width, or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/"
@@ -1737,7 +1737,7 @@
     "slug": "emoji-zwj-sequences",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "The family 👨‍👩‍👧‍👦 is four emoji joined by zero-width joiners. It shows as one picture two columns wide, not as four.",
+    "body": "The family 👨‍👩‍👧‍👦 is four emoji joined by zero-width joiners. The test looks at whether they take two columns together. If the font has no picture for the family, a terminal may still show four.",
     "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"
@@ -1747,7 +1747,7 @@
     "slug": "emoji-regional-indicator-flags",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "A flag is made of two special letters: 🇺🇸 is U+1F1FA and U+1F1F8. The pair shows as one flag two columns wide.",
+    "body": "A country's flag is made of two special letters: 🇺🇸 is U+1F1FA and U+1F1F8. The test looks at whether the pair takes two columns together. If the font has no flag, two letters may show.",
     "probe": "We write the two characters that make the US flag. In a library, one cell two columns wide is Supported, and two separate cells, any other width or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result. Apps have no result yet, because the cursor cannot tell one flag from two letters.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Flags"
@@ -1757,7 +1757,7 @@
     "slug": "variation-selector-16-emoji",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji: ☺ takes one column, ☺️ two.",
+    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji. The test looks at whether ☺, one column wide, then takes two (☺️).",
     "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
@@ -1766,7 +1766,7 @@
     "name": "Combining characters (0 cols)",
     "slug": "combining-characters",
     "tags": ["unicode"],
-    "body": "An accent written as its own character joins the letter before it and takes no column. For example, é can be e followed by U+0301; the cursor moves one column, not two.",
+    "body": "A combining accent joins the letter before it and takes no column of its own. For example, é can be e followed by U+0301; the cursor moves one column, not two.",
     "probe": "We write an e followed by a combining accent (U+0301). In a library, one column with the accent kept is Supported, and a wider result or a missing accent is Unsupported. In an app, one column is Supported and any other width is Unsupported; we do not check that the accent is drawn.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr29/"
@@ -1777,7 +1777,7 @@
     "url": "https://www.unicode.org/reports/tr11/",
     "tags": ["unicode"],
     "baseline": "unicode",
-    "body": "Unicode leaves the width of some characters open, such as Greek letters and box-drawing characters: two columns in East Asian text, otherwise one.",
+    "body": "Unicode leaves the width of some characters open, such as Greek letters and box-drawing characters. A terminal gives them one or two columns, often by a setting.",
     "probe": "We write a black circle (U+25CF) and find the next cell in a library or measure the cursor advance in an app. In a named UTF-8 locale outside Chinese, Japanese and Korean, one column is Supported and another measured width is Unsupported. The probe gives no width verdict when the locale cannot establish that expectation."
   },
   "unicode.grapheme-cursor": {
@@ -1794,7 +1794,7 @@
     "slug": "wrap-boundary",
     "tags": ["unicode"],
     "baseline": "unicode",
-    "body": "If only one column is left in the line, a character two columns wide goes to the next line. The last column stays empty.",
+    "body": "With auto-wrap on and only one column left in the line, a character two columns wide goes to the next line. The last column stays empty.",
     "probe": "For an app or multiplexer, check with ASCII where the line wraps. Write a wide CJK character at that last column and check whether the cursor moves to the next line. For a library, read the cells on both sides of the edge.",
     "url": "https://unicode.org/reports/tr11/"
   },
@@ -1803,7 +1803,7 @@
     "slug": "ht-tab-stops",
     "url": "https://vt100.net/docs/vt510-rm/chapter4.html",
     "tags": ["ecma-48", "vt100"],
-    "body": "A program can set its own tab stop with HTS (<code>ESC H</code>). The next tab then stops there.",
+    "body": "A program can set its own tab stop with HTS (<code>ESC H</code>) at the cursor's column. A tab from further left then stops there, if no other stop comes first.",
     "probe": "We clear the tab stops. A library sets one stop at column 6, where no default stop is, and checks whether a tab places X there, with a match Supported and a different measured cell Unsupported. The app sets a stop at column 9 and confirms it, adds a closer stop at column 6 and checks that a new tab reaches it for Supported or skips it for Unsupported.",
     "baseline": "core",
     "sequence": "ESC H"
@@ -1891,7 +1891,7 @@
     "slug": "hts-set-tab-stop",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "tags": ["ecma-48", "vt100"],
-    "body": "HTS (<code>ESC H</code>) sets a tab stop at the cursor's column. The next tab stops there. TBC clears it.",
+    "body": "HTS (<code>ESC H</code>) sets a tab stop at the cursor's column. A tab from further left then stops there, if no other stop comes first. TBC clears it.",
     "probe": "Clear all tab stops with <code>\\x1b[3g</code>, position cursor at column 5 and send <code>\\x1bH</code> (HTS), return to column 0 and send a tab — verify cursor advances to column 5.",
     "baseline": "core",
     "sequence": "ESC H"
@@ -1978,7 +1978,7 @@
     "slug": "dec-special-graphics",
     "url": "https://vt100.net/docs/vt510-rm/SCS.html",
     "tags": ["vt100"],
-    "body": "<code>ESC ( 0</code> switches to a character set with lines and corners, <code>ESC ( B</code> back to ASCII. In between, a <code>q</code> shows as a horizontal line.",
+    "body": "<code>ESC ( 0</code> puts a character set with lines and corners into G0, <code>ESC ( B</code> puts ASCII back. G0 is in use at the start and after SI; then a <code>q</code> shows as a horizontal line.",
     "probe": "We write qqq, then select DEC Special Graphics for the middle q. We read library cells or compare app captures, where a horizontal line between two unchanged q characters is Supported. Leaving the middle q unchanged is Unsupported after we checked that the setup worked.",
     "baseline": "core",
     "sequence": "ESC ( 0"
@@ -1987,7 +1987,7 @@
     "name": "UTF-8 mode",
     "slug": "utf8-mode",
     "tags": ["unicode"],
-    "body": "The terminal reads text as UTF-8, so characters beyond ASCII show correctly.",
+    "body": "The terminal reads text as UTF-8, so é and 世 each arrive as one character. Whether it can draw them also depends on the font.",
     "probe": "We write é and 世 between ASCII A and Z controls in a UTF-8 test. The two samples appearing at the expected cells with A and Z unchanged is Supported, read from library cells or compared with an app reference. A measured wrong result can be Unsupported after we checked that the setup worked, while a changed control gives no result.",
     "baseline": "core",
     "url": "https://unicode.org/faq/utf_bom.html"
@@ -2008,7 +2008,7 @@
     "url": "https://vt100.net/docs/vt510-rm/SCS.html",
     "tags": ["vt100"],
     "baseline": "core",
-    "body": "After <code>ESC ( 0</code>, letters show as parts of a box: j=┘, k=┐, l=┌, m=└, q=─, x=│.",
+    "body": "After <code>ESC ( 0</code>, with G0 in use as it is at the start, letters show as parts of a box: j=┘, k=┐, l=┌, m=└, q=─, x=│.",
     "probe": "We select DEC Special Graphics and write jklmqx, with an ASCII j left after them as a control. The samples ┘┐┌└─│ with the trailing j unchanged are Supported in library cells or an app capture. An unchanged app result or a measured library mismatch after we checked that the setup worked is Unsupported.",
     "sequence": "ESC ( 0"
   },
@@ -2029,7 +2029,7 @@
     "slug": "dsr-5-device-status-report",
     "url": "https://vt100.net/docs/vt510-rm/DSR.html",
     "tags": ["ecma-48", "vt100"],
-    "body": "DSR 5 (<code>ESC [ 5 n</code>) asks whether the terminal works. The answer is <code>ESC [ 0 n</code>.",
+    "body": "DSR 5 (<code>ESC [ 5 n</code>) asks whether the terminal works. The answer is <code>ESC [ 0 n</code> if it does and <code>ESC [ 3 n</code> if it has a fault.",
     "probe": "We ask for the terminal's status with <code>CSI 5 n</code>. A complete reply of 0 for ready or 3 for malfunction is Supported. If the terminal answers the follow-up question but stays silent on the status request, the result is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC [ 5 n"
@@ -2041,7 +2041,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DA2.html",
     "tags": ["vt220"],
     "baseline": "modern",
-    "body": "DA2 (<code>CSI &gt; c</code>) asks for the terminal's type and version. xterm answers with <code>CSI &gt; 41 ; version ; 0 c</code>.",
+    "body": "DA2 (<code>CSI &gt; c</code>) asks for the terminal's type and version. As a VT420, xterm answers with <code>CSI &gt; 41 ; version ; 0 c</code>.",
     "probe": "Send CSI > c, check for a CSI > Pp ; Pv ; Pc c response via onResponse callback. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ > c"
   },
@@ -2073,7 +2073,7 @@
     "slug": "xtgettcap",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "XTGETTCAP (<code>DCS + q Pt ST</code>) asks the terminal for a terminfo entry. The name is sent in hexadecimal, and the answer comes back the same way.",
+    "body": "XTGETTCAP (<code>DCS + q Pt ST</code>) asks the terminal for a value from its terminfo entry. The name is sent in hexadecimal. If the terminal knows it, the answer is <code>DCS 1 + r name=value ST</code>, both in hexadecimal.",
     "probe": "We ask for the terminfo name and then for the number of colors if the name request does not give a value. A valid value for either one is Supported. Silence on both requests while the follow-up question is answered is Unsupported. A refusal without a value gives no result.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands",
     "sequence": "ESC P + q hex-name ESC \\\\"
@@ -2096,7 +2096,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "XTVERSION (<code>CSI &gt; 0 q</code>) asks for the terminal's name and version. The answer is <code>DCS &gt; | name(version) ST</code>.",
+    "body": "XTVERSION (<code>CSI &gt; 0 q</code>) asks for the terminal's name and version. The answer is <code>DCS &gt; | text ST</code>, where the text can be <code>XTerm(414)</code> or <code>tmux 3.6a</code>.",
     "probe": "Send CSI > 0 q, verify the terminal responds with a DCS > | version string. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ > 0 q → ESC P > | name ST"
   },
@@ -2119,7 +2119,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 14 t</code> asks for the size of the text area in pixels. The answer is <code>CSI 4 ; height ; width t</code>.",
+    "body": "<code>CSI 14 t</code> asks for the size of the text area. The answer is <code>CSI 4 ; height ; width t</code>, in pixels in xterm. On a Mac with a high-resolution screen, iTerm2 answers in points, which are larger.",
     "probe": "Send <code>\\x1b[14t</code>, verify a complete <code>CSI 4 ; H ; W t</code> reply with positive text-area height and width in pixels. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 14 t"
   },
@@ -2130,7 +2130,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 16 t</code> asks for the size of one character cell in pixels. The answer is <code>CSI 6 ; height ; width t</code>.",
+    "body": "<code>CSI 16 t</code> asks for the size of one character cell. The answer is <code>CSI 6 ; height ; width t</code>, in pixels in xterm. iTerm2 answered in points up to 3.7.10 and in pixels from 3.7.11 on.",
     "probe": "Send <code>\\x1b[16t</code>, verify response matches <code>CSI 6 ; H ; W t</code> with positive height and width. We check that the reply has this form. The numbers are not checked. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 16 t"
   },
@@ -2336,7 +2336,7 @@
     "slug": "sixel-da1",
     "url": "https://vt100.net/docs/vt510-rm/DA1.html",
     "tags": ["sixel"],
-    "body": "A terminal that shows Sixel images says so with a 4 in its answer to <code>CSI c</code> (DA1).",
+    "body": "A terminal that shows Sixel images can say so in its answer to <code>CSI c</code> (DA1): a 4 after the first number. The first number itself is the terminal's class.",
     "probe": "Check if the DA1 response (<code>CSI ? Ps ; Ps ; ... c</code>) includes attribute 4, indicating sixel graphics support.",
     "baseline": "rich",
     "sequence": "ESC [ c → ESC [ ? … ; 4 ; … c"
@@ -2388,7 +2388,7 @@
     "slug": "mode-2031-color-scheme",
     "url": "https://contour-terminal.org/vt-extensions/color-palette-update-notifications/",
     "tags": ["xterm-extensions"],
-    "body": "Private mode 2031 enables unsolicited notifications when the terminal's color scheme changes between dark and light. When enabled, the terminal sends <code>CSI ? 997 ; Ps n</code> (DECDSR) whenever the scheme changes, where Ps=1 for dark and Ps=2 for light.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
+    "body": "With mode 2031 on, the terminal sends <code>CSI ? 997 ; Ps n</code> when its color scheme changes: <code>1</code> for dark, <code>2</code> for light. It may also send it when only the colors change and dark or light stays the same.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
     "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, two answers are Unsupported: 'permanently off', and 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n) with the device attributes still answering. An answer to that question gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2031 h"
@@ -2458,7 +2458,7 @@
     "slug": "modify-other-keys-3",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
-    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I.",
+    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every ordinary key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I. Arrow and function keys have settings of their own.",
     "probe": "We turn on modifyOtherKeys level 3 and press a plain i: a real key press in an app, the library's own key encoder in a library. Supported means i arrives as a coded sequence with <code>CSI 27 ; 1 ; 105 ~</code> or <code>CSI 105 ; 1 u</code>; a plain i is Unsupported. If we cannot press keys in an app there is no result, and a library with no key encoder is Untestable.",
     "baseline": "rich",
     "sequence": "ESC [ > 4 ; 3 m"
@@ -2516,7 +2516,7 @@
     "slug": "kitty-keyboard-report-events",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
-    "body": "With flag 2, the terminal also reports when a key repeats (2) and when it's released (3). For Enter, Tab and Backspace, releases need flag 8 as well.",
+    "body": "With flag 2, the terminal also reports when a key repeats (2) and when it's released (3). Keys that arrive as plain text need flag 8 as well, and so do releases of Enter, Tab and Backspace.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 3 u and ask again. A valid reply without flag 2 is Unsupported. A reply with flag 2 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then, with the settings enabled again, Ctrl+I followed by Enter, and we read everything up to the Enter, which has no release report of its own under these settings. Ctrl+I as CSI 105;5u followed by its release is Supported: CSI 105;1:3u when Ctrl was let go first, CSI 105;5:3u when it was still held. Ctrl+I with no release after it is Unsupported. If the keys do not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 3 u"
@@ -2527,7 +2527,7 @@
     "slug": "kitty-keyboard-report-alternate",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
-    "body": "With flag 4, the terminal also reports the key that Shift makes out of a key. Ctrl+Shift+D arrives with both <code>d</code> and <code>D</code>.",
+    "body": "With flag 4, a key that arrives as an escape sequence also names the character that Shift makes out of it. With flags 1 and 4, Ctrl+Shift+D carries both <code>d</code> and <code>D</code>.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 5 u and ask again. A valid reply without flag 4 is Unsupported. A reply with flag 4 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+Shift+D with the settings enabled again. CSI 100:68;6u, which names the shifted key 68 beside the key 100, is Supported. Ctrl+Shift+D without the shifted key, such as CSI 100;6u or the control character 0x04, is Unsupported. If Ctrl+Shift+D does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 5 u"
@@ -2560,7 +2560,7 @@
     "slug": "kitty-graphics-transmit",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#transmitting-data",
     "tags": ["kitty-extensions"],
-    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. The image gets a number (<code>i=N</code>), so it can be shown later.",
+    "body": "With <code>a=t</code>, a program sends an image to the terminal without showing it yet. It can give the image a number (<code>I=N</code>); the terminal answers with that number and an ID (<code>i=…</code>), with which the image is shown later.",
     "probe": "Transmit one 1x1 raw-RGB pixel with <code>a=t,f=24</code> and a fresh image number. Verify the reply allocates an image ID and echoes that number; display behavior is not tested; this probe checks image-ID allocation only.",
     "baseline": "rich",
     "sequence": "ESC _ G a=t,f=24,s=1,v=1,t=d,I=N ; base64 ST → ESC _ G i=id,I=N ; OK ST"
@@ -2581,7 +2581,7 @@
     "slug": "kitty-graphics-animation",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#animation",
     "tags": ["kitty-extensions"],
-    "body": "With <code>a=f</code>, a program adds frames to an image it has already sent. The terminal then plays them.",
+    "body": "With <code>a=f</code>, a program adds frames to an image it has already sent. <code>a=a</code> with <code>s=3</code> starts the animation. The first frame needs a time of its own too (<code>r=1,z=100</code>).",
     "appOnly": {
       "reason": "Timed image frames are played by the terminal renderer."
     },
@@ -2594,7 +2594,7 @@
     "slug": "kitty-graphics-unicode-placeholders",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders",
     "tags": ["kitty-extensions"],
-    "body": "With <code>U=1</code>, an image is placed by special characters in the text. The terminal shows the image in their place, so it moves along with the text.",
+    "body": "With <code>U=1</code>, an image is placed by special characters in the text (U+10EEEE). Their text color carries the image's ID. The terminal shows the image in their place, so it moves along with the text.",
     "appOnly": {
       "reason": "The terminal renderer paints images in placeholder cells."
     },
@@ -2644,7 +2644,7 @@
     "slug": "osc-4-color-palette",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 4 ; c ; spec ST</code> sets color number c (0 to 255), for example to <code>rgb:ff/00/00</code>. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
+    "body": "<code>ESC ] 4 ; c ; spec ST</code> sets color number c, for example to <code>rgb:ff/00/00</code>. How many numbers there are depends on the terminal, usually 256. With a <code>?</code> instead of the color, the terminal answers with the current one, in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
     "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 4 ; c ; spec BEL"
@@ -2677,7 +2677,7 @@
     "slug": "osc-104-reset-palette",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 104 ; c ST</code> sets color number c back to the terminal's own. Without a number, all colors go back.",
+    "body": "<code>ESC ] 104 ; c ST</code> sets color number c back to the terminal's own. Without a number, all numbered colors go back. The default text, background and cursor colors have commands of their own.",
     "probe": "We use <code>OSC 4</code> to check and change palette entry 0, verify the change, and send <code>OSC 104 ; 0</code> to reset it. We read query replies or library cells, where restoring the starting color is Supported and a changed color that stays is Unsupported. When the run's own checks show the set was ignored, there is nothing to reset and the result is Untestable; a read that cannot show the change first gives no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "modern",
     "sequence": "ESC ] 104 ; c BEL"
@@ -2775,7 +2775,7 @@
     "slug": "osc-99-kitty-notify",
     "url": "https://sw.kovidgoyal.net/kitty/desktop-notifications/",
     "tags": ["osc", "kitty-extensions"],
-    "body": "OSC 99 is Kitty's command for desktop notifications: <code>ESC ] 99 ; params ; text ST</code>. The parameters can hold an ID, buttons, an icon and how urgent it is. A program can ask what the terminal supports.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
+    "body": "OSC 99 is Kitty's command for desktop notifications: <code>ESC ] 99 ; metadata ; text ST</code>. The metadata can hold an ID and how urgent it is. Buttons and an icon are sent as further parts (<code>p=buttons</code>, <code>p=icon</code>). A program can ask what the terminal supports.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
     "probe": "We ask for OSC 99 capabilities using a unique identifier. A matching reply that advertises title messages is Supported. Some terminals put the capability list before the second semicolon; we read both forms. When the app does not answer and the test owns a desktop notification observer, we send a real notification and look for its unique text. Delivery is Supported. Missing delivery is Unsupported only after the terminal's own notification control passed while the terminal was unfocused and used its default settings. An app that stays silent on this question while answering the device attributes question is Unsupported: Kitty's page says such a terminal does not support the protocol. cmux gives no result, because it keeps notifications in its own list that this test does not read yet. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 99 ; params BEL"
@@ -2786,7 +2786,7 @@
     "slug": "osc-777-notify",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc"],
-    "body": "<code>ESC ] 777 ; notify ; title ; body ST</code> shows a desktop notification with a title and a text. It comes from rxvt-unicode.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
+    "body": "<code>ESC ] 777 ; notify ; title ; body ST</code> asks for a desktop notification with a title and a text. It comes from an extension of rxvt-unicode.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes.",
     "probe": "We send a notification with <code>OSC 777</code> carrying a unique title and body. In an app we watch for it in the verified desktop observer. In a library we read back the stored payloads. Unsupported requires a measured failure after a known notification arrived on the same path.",
     "baseline": "rich",
     "sequence": "ESC ] 777 ; notify ; title ; body BEL",
@@ -2799,7 +2799,7 @@
     "slug": "osc-666-termprop",
     "url": "https://gitlab.gnome.org/GNOME/vte",
     "tags": ["osc"],
-    "body": "<code>ESC ] 666 ; key=value ST</code> sets a named property of the terminal. The VTE library, which GNOME Terminal uses, defines it.",
+    "body": "<code>ESC ] 666 ; key=value ST</code> sets a property that the terminal has registered for this. The VTE library, which GNOME Terminal uses, defines it. End it with <code>ESC \\</code>: VTE doesn't take BEL here.",
     "probe": "We send <code>OSC 666 ; test-prop=value</code> and look for it in a report of unhandled commands. Unsupported requires the report to name OSC 666 and a made-up command without reporting a known handled command. A command missing from the report gives no result. A library that only hands the command to its app is Untestable. This reader does not check the property value.",
     "baseline": "rich",
     "sequence": "ESC ] 666 ; key=value BEL"
@@ -2830,7 +2830,7 @@
     "slug": "osc-7501-program-status-silent",
     "url": "https://www.superlogical.com/rex/docs/build/program-status",
     "tags": ["osc"],
-    "body": "OSC 7501 is the Program Status Protocol (spec revision 0.4, 2026-10-10), which lets a program report its state (<code>idle</code>, <code>working</code>, <code>done</code>, <code>blocked</code>, <code>error</code>, or <code>clear</code>) to the terminal with <code>ESC ] 7501 ; state=… ST</code>. A terminal without support for OSC 7501 must ignore unknown OSC sequences and print nothing, and a supporting terminal must likewise swallow well-formed, malformed, and oversized status reports without writing any bytes to the screen. That is why a program may send status reports without querying first, for example when it cannot read replies.",
+    "body": "OSC 7501 is the Program Status Protocol (revision 0.4, 2026-10-10). A program reports its state (<code>idle</code>, <code>working</code>, <code>done</code>, <code>blocked</code> or <code>error</code>) with <code>ESC ] 7501 ; state=… ST</code>; <code>state=clear</code> removes the record.\n\nA report prints nothing, in a terminal that supports it and in one that doesn't. So a program may send one without asking first.",
     "probe": "Follows OSC 7501 spec revision 0.4 (2026-10-10). After a printed control (<code>AB</code>) moves the reading, send four status reports: (1) a report terminated by <code>ESC \\</code> (ST), (2) a report terminated by BEL (<code>0x07</code>), (3) a largest-legal report (~3300 bytes, with <code>id</code>, <code>app</code>, <code>title</code>, and <code>msg</code> at their spec limits), and (4) a report over the 4096-byte whole-sequence cap. Supported requires every report to print nothing and leave the cursor where it was. This row does not measure record state and lifetimes, the visible spinner or badge, or the size limits on stored fields.",
     "baseline": "rich",
     "sequence": "ESC ] 7501 ; state=… ST"
@@ -2841,7 +2841,7 @@
     "slug": "osc-113-reset-pointer-fg",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 113 ST</code> sets the text color of the mouse pointer, which OSC 13 changes, back to the terminal's own.",
+    "body": "<code>ESC ] 113 ST</code> sets the foreground color of the mouse pointer, which OSC 13 changes, back to the terminal's own.",
     "probe": "We read the pointer foreground color with <code>OSC 13</code>, set a different color and check it took, send OSC 113, then read the color again. Supported means the original color is back; Unsupported means it is not, or the terminal or library itself reports OSC 113 as unhandled. If the color cannot be read or set, the reset cannot be judged and the result is Untestable or gives no result. Inside a multiplexer, a color that returns in a reply after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent that reply.",
     "baseline": "rich",
     "sequence": "ESC ] 113 BEL"
@@ -2951,7 +2951,7 @@
     "slug": "osc-701-locale",
     "url": "http://cvs.schmorp.de/rxvt-unicode/doc/rxvt.7.html",
     "tags": ["osc"],
-    "body": "<code>ESC ] 701 ; ? ST</code> asks for the language and character encoding the terminal works with, for example <code>en_US.UTF-8</code>; with a name instead of the <code>?</code> it sets them. It comes from <a href=\"http://cvs.schmorp.de/rxvt-unicode/\" class=\"hover-link\">rxvt-unicode</a>.",
+    "body": "<code>ESC ] 701 ; locale ST</code> sets the language and character encoding the terminal works with, for example <code>en_US.UTF-8</code>. With a <code>?</code> it asks for them; rxvt-unicode answers with an empty value unless its insecure mode is on. It comes from <a href=\"http://cvs.schmorp.de/rxvt-unicode/\" class=\"hover-link\">rxvt-unicode</a>.",
     "probe": "We send OSC 701 ; ? and then a device attributes request. Supported means a locale reply comes back; Unsupported means only the device attributes answer does. Through tmux or GNU Screen we read the outer terminal's command record instead: Unsupported if the query was not passed on, and no result if it was.",
     "baseline": "legacy",
     "sequence": "ESC ] 701 ; locale BEL"
@@ -2962,7 +2962,7 @@
     "slug": "osc-702-version",
     "url": "http://cvs.schmorp.de/rxvt-unicode/doc/rxvt.7.html",
     "tags": ["osc"],
-    "body": "<code>ESC ] 702 ; ? ST</code> asks rxvt-unicode for its version. The answer is <code>OSC 702 ; rxvt-unicode ; resource-name ; major ; minor ST</code>.",
+    "body": "<code>ESC ] 702 ; ? ST</code> asks rxvt-unicode for its version. The answer is <code>OSC 702 ; rxvt-unicode ; resource-name ; 9 ; 3 ST</code> for version 9.31: it leaves the last digit out.",
     "probe": "We send OSC 702 ; ? and then a device attributes request. Supported means a complete version reply comes back; Unsupported means only the device attributes answer does, and a garbled reply gives no result. Through tmux or GNU Screen we read the outer terminal's command record instead: Unsupported if the query was not passed on, and no result if it was.",
     "baseline": "legacy",
     "sequence": "ESC ] 702 ; ? BEL"
@@ -2982,7 +2982,7 @@
     "slug": "osc-720-scroll-up",
     "url": "http://cvs.schmorp.de/rxvt-unicode/doc/rxvt.7.html",
     "tags": ["osc"],
-    "body": "OSC 720 moves the view in rxvt-unicode up by a number of lines, OSC 721 down.",
+    "body": "OSC 720 moves the view in rxvt-unicode up by a number of lines, OSC 721 down. With 0, either one clears the scrollback.",
     "probe": "Populate scrollback, send <code>OSC 720 ; 3 BEL</code>, and check for upward viewport movement with the existing controls.",
     "baseline": "legacy",
     "sequence": "ESC ] 720 ; count BEL"
@@ -2993,7 +2993,7 @@
     "slug": "osc-776-cell-size",
     "url": "http://cvs.schmorp.de/rxvt-unicode/doc/rxvt.7.html",
     "tags": ["osc"],
-    "body": "<code>ESC ] 776 ; ? ST</code> asks for the size of one character cell in pixels. It comes from <a href=\"http://cvs.schmorp.de/rxvt-unicode/\" class=\"hover-link\">rxvt-unicode</a>.",
+    "body": "<code>ESC ] 776 ; ? ST</code> asks for the width and height of a character cell and the height above the baseline, in pixels. It comes from <a href=\"http://cvs.schmorp.de/rxvt-unicode/\" class=\"hover-link\">rxvt-unicode</a>.",
     "probe": "We send <code>OSC 776 ; ?</code> and then a device attributes request. Supported means a reply with a cell width and height above zero comes back; Unsupported means only the device attributes answer does, or a library known to have no cell metrics answers zero width and height. Through tmux or GNU Screen we read the outer terminal's command record instead: Unsupported if the query was not passed on, and no result if it was.",
     "baseline": "legacy",
     "sequence": "ESC ] 776 BEL"
@@ -3015,7 +3015,7 @@
     "slug": "font-ligatures",
     "url": "https://practicaltypography.com/ligatures-in-programming-fonts-hell-no.html",
     "tags": ["xterm-extensions"],
-    "body": "Some fonts for programmers draw certain character pairs as one sign, for example an arrow for <code>-&gt;</code>. The terminal decides whether to use the font's ligatures. No command turns them on or asks for them.",
+    "body": "Some fonts for programmers draw certain character pairs as one sign, for example an arrow for <code>-&gt;</code>. The terminal decides whether to use the font's ligatures. No escape sequence turns them on or asks for them.",
     "probe": "In an app we compare pictures of characters drawn together and apart in the same cells. Supported means the joined characters draw differently after we checked that nearby letters do not explain the difference. An identical drawing is Unsupported only if the run verified a font with ligatures on; otherwise there is no result. Libraries are Untestable.",
     "baseline": "rich"
   },
@@ -3055,7 +3055,7 @@
     "slug": "dsr-996-color-scheme",
     "url": "https://github.com/contour-terminal/contour/blob/master/docs/vt-extensions/color-palette-update-notifications.md",
     "tags": ["dec-private-modes"],
-    "body": "<code>CSI ? 996 n</code> asks whether the terminal uses dark or light colors. The answer is <code>CSI ? 997 ; 1 n</code> for dark and <code>CSI ? 997 ; 2 n</code> for light.",
+    "body": "<code>CSI ? 996 n</code> asks whether the terminal's color scheme is dark or light. The answer is <code>CSI ? 997 ; 1 n</code> for dark and <code>CSI ? 997 ; 2 n</code> for light. The colors themselves can differ from that; OSC 11 asks for the background.",
     "probe": "Send CSI ? 996 n and verify response matches CSI ? 997 ; Ps n format. A device attributes answer with no reply before it is Unsupported.",
     "baseline": "rich",
     "sequence": "ESC [ ? 996 n → ESC [ ? 997 ; Ps n"

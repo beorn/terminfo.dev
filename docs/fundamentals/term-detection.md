@@ -14,7 +14,7 @@ There are two ways: read what the environment says, or ask the terminal. Neither
 
 `TERM` names an entry in the terminfo database, for example `xterm-256color`. `infocmp` prints the entry. Programs that use ncurses take their commands from it.
 
-The name is a claim, not a test. Many terminals call themselves `xterm-256color` because every system knows that entry. The database also has no fields for many newer commands. SSH passes `TERM` on, so the other machine needs the same entry.
+The name is a claim, not a test. Many terminals call themselves `xterm-256color` because that entry is widely installed. The database also has no fields for many newer commands. SSH passes `TERM` on when it opens a terminal there, so the other machine needs the same entry.
 
 Other variables, such as `TERM_PROGRAM` and `COLORTERM`, are set by some terminals. SSH doesn't pass them on by default, and inside a multiplexer they can be left over from the terminal around it.
 
@@ -22,12 +22,12 @@ Other variables, such as `TERM_PROGRAM` and `COLORTERM`, are set by some termina
 
 | Question | Send | Answer |
 | --- | --- | --- |
-| What are you? (DA1) | `CSI c` | `CSI ? 62 ; … c` |
-| Name and version (XTVERSION) | `CSI > q` | `ESC P > \| name version ESC \` |
-| Is mode N on? (DECRQM) | `CSI ? N $ p` | `CSI ? N ; 1 $ y` on, `2` off, `0` unknown |
+| What are you? (DA1) | `CSI c` | `CSI ? … c`, for example `CSI ? 1 ; 2 c` |
+| Name and version (XTVERSION) | `CSI > q` | `ESC P > \| text ESC \`, for example with `XTerm(414)` |
+| Is mode N on? (DECRQM) | `CSI ? N $ p` | `CSI ? N ; 1 $ y` on, `2` off, `3` always on, `4` always off, `0` unknown |
 | Kitty keyboard protocol? | `CSI ? u` | `CSI ? flags u` |
 
-A terminal that doesn't know a question stays silent. So send the question, then DA1, because a terminal hardly ever leaves that one open. If only the DA1 answer comes, the first question got none, and you don't have to wait for a time limit.
+A terminal that doesn't know a question usually stays silent. So send the question, then DA1, because a terminal hardly ever leaves that one open. If only the DA1 answer comes, the first question most likely got none. Wait a moment longer all the same: on Windows the DA1 answer can come first.
 
 An answer says what the terminal claims. Whether the feature works is another matter, and that is what the tests on this site look at. [How we measure](/how-it-works/how-we-measure)
 

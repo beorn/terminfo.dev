@@ -215,7 +215,11 @@ describe("second profile wording", () => {
       /<p v-if="profileNote" class="rc-profile">\{\{ secondProfileSentence\(profileNote\) \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
     )
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
-    expect(card).toContain("suppliedNote.value),")
-    expect(card).toContain("filledSupportNote(effectiveStatus.value, currentResult.value?.supplement)")
+    expect(card).toContain("conditionNote.value),")
+    // The one function behind every green row's condition asks for a filled result's setting too (#45888).
+    expect(card).toContain("supportNote({")
+    expect(readFileSync(join(import.meta.dirname, "..", "docs/data/row-note.ts"), "utf8")).toContain(
+      "filledSupportNote(",
+    )
   })
 })

@@ -14,15 +14,15 @@ Between a terminal and a program sits a part of the kernel, the line discipline.
 
 In the normal mode (canonical, or "cooked") a program gets a whole line when you press Enter. Until then the kernel handles Backspace, Ctrl+U (delete the line) and, on most systems, Ctrl+W (delete a word).
 
-A full-screen program such as vim switches to raw mode. It then gets each key at once, Ctrl+C included, and draws everything itself. When it ends it puts the old settings back.
+A full-screen program such as vim switches to raw mode. It then gets the bytes without waiting for Enter, Ctrl+C included, works out the keys and draws everything itself. When it ends it puts the old settings back.
 
-A password prompt only switches the display of typed characters off (`stty -echo`).
+A password prompt switches the display of typed characters off (`stty -echo`).
 
 ## Signals
 
 | Key | Setting | What the kernel does |
 | --- | --- | --- |
-| Ctrl+C | `intr` | Sends SIGINT to the program in the foreground |
+| Ctrl+C | `intr` | Sends SIGINT to the programs in the foreground |
 | Ctrl+\\ | `quit` | Sends SIGQUIT |
 | Ctrl+Z | `susp` | Sends SIGTSTP; `fg` continues the program |
 | Ctrl+D | `eof` | Not a signal: on an empty line it ends the input |

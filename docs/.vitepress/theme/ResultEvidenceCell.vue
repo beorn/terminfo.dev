@@ -252,14 +252,16 @@ const profileNote = computed(() =>
 /** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
 const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
 // #45888: a red result whose run had the setting on says so, or the reader thinks we left it off.
-const settingThatWasOn = computed(() => {
-  const note = evenWithSettingNote(
+const evenWithSetting = computed(() =>
+  evenWithSettingNote(
     effectiveStatus.value,
     sourceRun.value?.nonDefaultSetting,
     sourceFeatureId.value ?? props.featureId,
-  )
-  return note === undefined ? undefined : `Tested ${note.replace("even ", "")}.`
-})
+  ),
+)
+const settingThatWasOn = computed(() =>
+  evenWithSetting.value === undefined ? undefined : `Tested ${evenWithSetting.value.replace("even ", "")}.`,
+)
 // The row names the condition ("only with enable_kitty_keyboard = true"); the opened card left it out (#45888, Dec 28).
 const conditionNote = computed(() =>
   effectiveStatus.value === "supported" && settingQualifier.value
@@ -798,7 +800,10 @@ const pillIcon = computed(() => {
 
 const besideMark = computed(
   () =>
-    profileNote.value ?? (effectiveStatus.value === "supported" ? settingQualifier.value : props.offByDefault?.note),
+    profileNote.value ??
+    (effectiveStatus.value === "supported"
+      ? settingQualifier.value
+      : (evenWithSetting.value ?? props.offByDefault?.note)),
 )
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
 const accessibleName = computed(() => {

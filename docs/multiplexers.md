@@ -10,17 +10,17 @@ A multiplexer runs several shells in one terminal and keeps them running when yo
 
 ## What happens to a command {#the-pass-through-problem}
 
-The multiplexer reads what the program sends and draws the result into the terminal around it. So a feature works in a pane only if the multiplexer knows it, and often only if the terminal around it does too. Questions such as "which terminal are you?" it mostly answers itself.
+The multiplexer reads what the program sends and draws the result into the terminal around it. So a feature works in a pane only if the multiplexer knows it or passes it on, and often only if the terminal around it knows it too. Questions such as "which terminal are you?" it mostly answers itself.
 
 Our result says what a program saw in a pane. It doesn't say whether the multiplexer did it alone.
 
 ## What to check {#common-casualties}
 
-- **Images.** A multiplexer draws none itself. They show only if it passes them on and the terminal around it has the same format.
-- **Keys.** tmux reports more key combinations only with [`extended-keys`](https://man.openbsd.org/tmux#extended-keys) on.
-- **Focus.** tmux reports it with `focus-events` on.
+- **Images.** The terminal around the multiplexer draws them. They show only if that terminal knows the format the multiplexer sends it.
+- **Keys.** tmux reports more key combinations only with [`extended-keys`](https://man.openbsd.org/tmux#extended-keys): with `on` when the program asks for them, with `always` in any case.
+- **Focus.** tmux reports it with `focus-events` on, to a program that asks with `CSI ? 1004 h`.
 - **`TERM`.** Inside tmux it is usually `tmux-256color` or `screen-256color`.
-- **Passing a command on.** With [`allow-passthrough`](https://man.openbsd.org/tmux#allow-passthrough) on, a program can send one through tmux to the terminal around it. tmux doesn't know what it changed there.
+- **Passing a command on.** With [`allow-passthrough`](https://man.openbsd.org/tmux#allow-passthrough) on, a program in a visible pane can send one through tmux to the terminal around it: `ESC P tmux; … ESC \`, with each ESC inside doubled. tmux doesn't know what it changed there.
 
 ## Multiplexers
 

@@ -10,6 +10,7 @@ import {
   loadAnalysis,
 } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
+import { publicCommand, publicSpecUrl } from "../data/public-features"
 import { publicSpecUrl } from "../data/public-features"
 import { probeStatusOf } from "../data/probe-status"
 import { featurePageCounts } from "../data/app-cells"
@@ -142,7 +143,7 @@ export default {
           featureBody: linkifyContentExcluding(meta?.body ?? "", selfHrefs),
           baseline: meta?.baseline ?? "",
           probeStatus: probeStatusOf(f.id, featuresMeta),
-          sequence: meta?.sequence ?? "",
+          sequence: publicCommand(f.id, meta?.sequence),
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),
           summary: featurePageCounts(backendResults, f.id),

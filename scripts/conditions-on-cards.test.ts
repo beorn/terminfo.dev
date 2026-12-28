@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
+import { publicCommand } from "../docs/data/public-features.ts"
 import { supportNote } from "../docs/data/row-note.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
 import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
@@ -92,5 +93,27 @@ describe("the condition of a Supported result", () => {
     const cells = read("compare/[id].md").match(/<ResultEvidenceCell[^>]*/g) ?? []
     expect(cells.length).toBeGreaterThan(0)
     for (const cell of cells) expect(cell).toContain("note-below")
+  })
+})
+
+describe("the command at the top of a feature page", () => {
+  const catalog = JSON.parse(readFileSync(join(ROOT, "content/features.json"), "utf8")) as Record<
+    string,
+    { sequence?: string }
+  >
+
+  it("can be copied: one backslash after ESC, and the separators the command needs", () => {
+    for (const [id, entry] of Object.entries(catalog))
+      expect(publicCommand(id, entry?.sequence), id).not.toContain("\\\\")
+    expect(publicCommand("extensions.osc776-cell-size", catalog["extensions.osc776-cell-size"]!.sequence)).toContain(
+      "776 ; ?",
+    )
+    expect(publicCommand("sgr.bold", catalog["sgr.bold"]!.sequence)).toBe("ESC [ 1 m")
+  })
+
+  it("is the one the feature page prints", () => {
+    expect(readFileSync(join(ROOT, "docs/[category]/[id].paths.ts"), "utf8")).toContain(
+      "sequence: publicCommand(f.id, meta?.sequence)",
+    )
   })
 })

@@ -41,7 +41,7 @@ describe("what the app supplies to a library", () => {
       "docs/.vitepress/theme/row-facts.ts",
       "docs/.vitepress/theme/ResultEvidenceCell.vue",
     ])
-      expect(read(file), file).toContain("appSuppliesNote(")
+      expect(read(file), file).toContain("supportNote({")
   })
 })
 
@@ -168,7 +168,9 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(note("/out/mux-empty.conf")).toBeUndefined()
     // A comparison shows only a mark, so the opened card and the mark's name say it too.
     const cell = readFileSync(new URL("../docs/.vitepress/theme/ResultEvidenceCell.vue", import.meta.url), "utf8")
-    expect(cell).toMatch(/settingThatWasOn\.value \?\?\s*tmuxNote\.value/u)
-    expect(cell).toContain('profileNote.value ?? (effectiveStatus.value === "supported" ? settingQualifier.value')
+    expect(cell).toMatch(/settingThatWasOn\.value \?\?\s*conditionNote\.value/u)
+    expect(cell).toMatch(
+      /profileNote\.value \?\?\s*\(effectiveStatus\.value === "supported"\s*\? settingQualifier\.value/u,
+    )
   })
 })

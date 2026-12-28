@@ -1058,7 +1058,7 @@ export function explainSentCommand(
   if (raw === "\x1b[3J") return { words: "Clear scrollback", fallback: false }
   if (/^\x1b\[[012]?K$/.test(raw)) return { words: "Clear line", fallback: false }
 
-  if (/^\x1b\[\?2;1;0S$/.test(raw)) return { words: "Ask how large a Sixel image may be", fallback: false }
+  if (/^\x1b\[\?2;1;0S$/.test(raw)) return { words: "Ask for the Sixel image size it uses now", fallback: false }
   if (/^\x1b\[#P$/.test(raw)) return { words: "Push palette onto stack", fallback: false }
   if (/^\x1b\[#Q$/.test(raw)) return { words: "Pop palette from stack", fallback: false }
   if (/^\x1b\[#R$/.test(raw)) return { words: "Ask how many palettes are saved", fallback: false }
@@ -4563,7 +4563,7 @@ function decorateStrips(model: CardModel, featureId: string): CardModel {
       // The reply is width, height and baseline in pixels, never columns and rows.
       "extensions.osc1337-cellsize": "Cell width and height, in pixels",
       "extensions.osc776-cell-size": "Cell width and height, in pixels",
-      "extensions.sixel-geometry-report": "Largest image width and height, in pixels",
+      "extensions.sixel-geometry-report": "Image width and height it uses now, in pixels",
     }
     const { code: dropped, ...rest } = expected
     // Rule 4: the whole code stays in Technical details; rule 7: never <w>;<h> on the card; rule 20: the strip says

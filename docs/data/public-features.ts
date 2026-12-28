@@ -30,6 +30,27 @@ const NO_SPECIFICATION: ReadonlySet<string> = new Set(["extensions.font-ligature
 export const publicSpecUrl = (id: string, url: string | undefined): string =>
   NO_SPECIFICATION.has(id) ? "" : (url ?? "")
 
+/**
+ * The command a feature page shows, where the catalogue's own is written wrongly: a second backslash, a missing size or
+ * separator, or an end the terminal refuses (check against the sources of Dec 28, #45888). The catalogue's is part of
+ * the test's fingerprint; the next test version takes these over.
+ */
+const COMMANDS_AS_SENT: Readonly<Record<string, string>> = {
+  "device.decrqss": "ESC P $ q setting ESC \\",
+  "device.xtgettcap": "ESC P + q hex-name ESC \\",
+  "device.xtversion": "ESC [ > 0 q → ESC P > | text ESC \\",
+  "extensions.kitty-graphics.animation":
+    "ESC _ G a=f,i=id,f=100,z=100 ; base64-PNG ST / ESC _ G a=a,i=id,r=1,z=100,s=3,v=1 ST",
+  "extensions.kitty-graphics.unicode-placeholders": "ESC _ G a=T,U=1,i=42,f=100,c=2,r=2 ; base64-PNG ST",
+  "extensions.osc99-kitty-notify": "ESC ] 99 ; metadata ; text ST",
+  "extensions.osc666-termprop": "ESC ] 666 ; key=value ST",
+  "extensions.osc776-cell-size": "ESC ] 776 ; ? BEL",
+}
+
+/** The command a feature page shows, or "" for a feature without one. */
+export const publicCommand = (id: string, sequence: string | undefined): string =>
+  COMMANDS_AS_SENT[id] ?? sequence ?? ""
+
 /** A catalogue entry under the name a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]

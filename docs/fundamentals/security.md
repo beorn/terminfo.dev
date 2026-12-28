@@ -13,7 +13,7 @@ A terminal can't tell a program's commands from commands inside a file or a mess
 ## If you write a program
 
 - Before you print text from outside (file names, log lines, messages, web pages), remove the control characters from it or show them as visible signs. That means `0x00` to `0x1F`, `0x7F`, and `U+0080` to `U+009F`. Keep line feeds and tabs if you need them.
-- Switch [bracketed paste](/modes/decset-2004-bracketed-paste) on if you read typed input. The terminal then puts markers around pasted text, so you don't run a pasted line by mistake.
+- Switch [bracketed paste](/modes/decset-2004-bracketed-paste) on if you read typed input. The terminal then puts markers around pasted text. Insert what stands between them as text, line breaks included, and run nothing until the user presses Enter.
 - A link's text and its target are separate in [OSC 8](/extensions/osc-8-hyperlinks). Show the target if you didn't choose it yourself.
 
 ## What the terminal decides
@@ -23,7 +23,7 @@ A terminal can't tell a program's commands from commands inside a file or a mess
 
 ## If you use a terminal
 
-- `cat -v file` shows control characters instead of carrying them out.
+- `cat -v file` shows control characters, except line feeds and tabs, instead of carrying them out.
 - Text copied from a web page can contain more than you see. Paste it into an editor first if you don't trust the page.
 
 ---

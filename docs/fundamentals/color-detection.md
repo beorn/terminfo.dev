@@ -26,5 +26,5 @@ Asking for the text or background color ([OSC 10](/extensions/osc-10-fg-color-qu
 
 ## Inside a multiplexer
 
-tmux turns 24-bit colors into the nearest of 256 unless it knows that the terminal around it takes them (`terminal-features`, `RGB`). So the same app can look different inside it.
+tmux turns 24-bit colors into similar ones of the 256, or of fewer, unless it knows that the terminal around it takes them (`terminal-features`, `RGB`). So the same app can look different inside it.
 

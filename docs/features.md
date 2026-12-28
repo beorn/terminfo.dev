@@ -142,7 +142,7 @@ A program controls a terminal with **escape sequences**: bytes that start with `
   </a>
 </div>
 
-Each result opens to show what we sent, what we expected and what we saw. [How we measure](/how-it-works/how-we-measure) describes the tests.
+A measured result opens to show what we sent, what we expected and what we saw. [How we measure](/how-it-works/how-we-measure) describes the tests.
 
 ---
 

@@ -29,11 +29,9 @@ Terminfo.dev builds on ideas and approaches from these projects:
 - **[vttest](https://invisible-island.net/vttest/)** (Per Lindberg, Thomas Dickey) — A test program for VT100 and VT220 behavior.
 - **[termstandard/colors](https://github.com/termstandard/colors)** — Community-maintained TrueColor terminal support list.
 
-All probe code is original. No code was copied from these projects.
-
 ## Built By
 
-Created by [Bjørn Stabell](https://beorn.codes), who needed to know which terminal features [Silvery](https://silvery.dev) can rely on.
+Created by [Bjørn Stabell](https://beorn.codes), who also makes [Silvery](https://silvery.dev).
 
 ---
 

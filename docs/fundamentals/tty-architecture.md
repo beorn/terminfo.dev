@@ -20,11 +20,11 @@ Input and output are streams of bytes. The commands stand among the text, so a p
 
 ## Size
 
-The terminal tells the kernel its rows and columns. When they change, the kernel sends the program the signal SIGWINCH, and the program asks for the new size.
+The terminal tells the kernel its rows and columns. When they change, the kernel sends the signal SIGWINCH to the programs in the foreground, and they can ask for the new size.
 
 ## SSH
 
-The SSH server opens a pseudo-terminal on the other machine and sends the bytes through the connection. So the commands of a program there reach the terminal in front of you.
+For a session at the prompt, the SSH server opens a pseudo-terminal on the other machine and sends the bytes through the connection. So the commands of a program there reach the terminal in front of you.
 
 ## Multiplexers
 
