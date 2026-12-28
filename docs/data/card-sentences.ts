@@ -106,8 +106,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {
-    asked: "the largest image size",
-    expected: "The terminal answers with the largest image size",
+    asked: "the image size it uses now",
+    expected: "The terminal answers with the image size it uses now",
     no: "The terminal answers with an error",
   },
   "editing.deccara": {
