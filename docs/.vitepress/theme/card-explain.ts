@@ -629,13 +629,29 @@ const METHOD_WORD: Record<AssertionType, string> = {
   notification: "notification",
 }
 
-/** `subjectKind` and `actual` are the card's: what a library handed to the app came by no reply and stands on no screen. */
-export function methodWord(type: string | undefined, subjectKind?: string, actual?: string): string | undefined {
+export function methodWord(type: string | undefined): string | undefined {
+  return type ? (METHOD_WORD as Record<string, string>)[type] : undefined
+}
+
+/**
+ * How the result was measured, from the card itself. The stored type is how the harness read the run, and that is not
+ * always what proves the result: a terminal's own log is no screen state (@cpo/term, Dec 24), and what a library handed
+ * to the app came by no reply (page review of Dec 28, #45888).
+ */
+export function testedMethodOf(
+  type: string | undefined,
+  subjectKind: string | undefined,
+  model: Pick<CardModel, "expected" | "received">,
+): string | undefined {
+  const log = [model.expected?.codeNote, model.received?.codeNote].find(
+    (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
+  )
+  if (log !== undefined) return log.replace(/^From /u, "")
   if (type && subjectKind === "lib") {
-    if (actual?.startsWith("The library hands ")) return "callback"
+    if (model.received?.words.startsWith("The library hands ")) return "callback"
     if (type === "buffer_state") return "library state"
   }
-  return type ? (METHOD_WORD as Record<string, string>)[type] : undefined
+  return methodWord(type)
 }
 
 function isCollectorScaffoldingWrite(raw: string): boolean {

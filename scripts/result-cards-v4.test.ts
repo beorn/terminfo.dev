@@ -64,6 +64,7 @@ import {
   explainReplyCommand,
   explainSentCommand,
   methodWord,
+  testedMethodOf,
   shortTerminalName,
   splitRawCommands,
   truncateCode,
@@ -5084,13 +5085,15 @@ describe("the bottom line's method words (#45920)", () => {
     ])
   })
 
-  it("never says a library replied, or has a screen, when it handed the text to the app", () => {
-    // Page review of Dec 28 (#45888): "Tested by reply" stood on three libraries' OSC 52 write, proved by a callback.
-    expect(methodWord("query_reply", "lib", "The library hands the test text to the app")).toBe("callback")
-    expect(methodWord("buffer_state", "lib", "The library hands the notification over")).toBe("callback")
-    expect(methodWord("buffer_state", "lib", "The text is bold")).toBe("library state")
-    expect(methodWord("query_reply", "lib", "The test text comes back")).toBe("reply")
-    expect(methodWord("buffer_state", "term", "The text is bold")).toBe("screen state")
+  it("never says a library has a screen, and the card asks with its own model", () => {
+    const seen = { received: { words: "The text is bold" } } as Parameters<typeof testedMethodOf>[2]
+    expect(testedMethodOf("buffer_state", "lib", seen)).toBe("library state")
+    expect(testedMethodOf("buffer_state", "term", seen)).toBe("screen state")
+    // The first repair passed a field the component does not have, and the page still said "reply" (Dec 28).
+    const cell = readFileSync(new URL("../docs/.vitepress/theme/ResultEvidenceCell.vue", import.meta.url), "utf8")
+    expect(cell).toMatch(
+      /testedMethodOf\(\s*currentResult[^\n]+,\s*sourceRun\.value\?\.subject\.kind,\s*cardModel\.value,?\s*\)/u,
+    )
   })
 
   it("says nothing for a kind it does not know", () => {

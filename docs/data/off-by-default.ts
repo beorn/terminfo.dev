@@ -50,8 +50,7 @@ export interface OffByDefault {
   readonly where: "documentation" | "source code"
   /** The day the quote was read, so a reader can see how old the claim is. */
   readonly readOn: string
-  readonly appMust?: string
-  /** What a run of ours with the setting on showed, as the card's last sentence. */
+  /** What the app must do first, if anything, and what a run of ours with the setting on showed. */
   readonly tried: string
 }
 
@@ -157,8 +156,7 @@ export function offByDefaultFor(ask: {
         url: entry.url,
         where: linkOpens(entry.url),
         readOn: entry.readOn,
-        ...(entry.appMust === undefined ? {} : { appMust: entry.appMust }),
-        tried: triedWithSetting(entry.withSetting),
+        tried: [entry.appMust, triedWithSetting(entry.withSetting)].filter(Boolean).join(" "),
       }
 }
 

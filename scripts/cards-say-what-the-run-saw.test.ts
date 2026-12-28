@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { buildCardModel, muxForwardingNamesItsFailure } from "../docs/.vitepress/theme/card-explain.ts"
+import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 
 interface Stored {
@@ -77,6 +77,8 @@ describe("a card says what its run saw", () => {
     expect(model.received?.words).toBe("The library hands the test text to the app")
     expect(model.steps.map((step) => step.result)).toEqual([undefined, "pass", undefined])
     expect(model.steps[2]?.words).toBe("Ask for the clipboard’s text")
+    // The stored type says "reply", but nobody replied (page review of Dec 28).
+    expect(testedMethodOf("query_reply", "lib", model)).toBe("callback")
   })
 
   it("lets a color answer say only that a color was answered", () => {
@@ -90,6 +92,7 @@ describe("a card says what its run saw", () => {
       observed: "\x1b]5;0;rgb:0000/0000/0000\x1b\\",
     })
     expect(model.received?.words).toBe("The library answers with the special color for bold text")
+    expect(testedMethodOf("query_reply", "lib", model)).toBe("reply")
     expect(model.expected?.words).toBe(model.received?.words)
   })
 

@@ -342,11 +342,11 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(card).toContain("{{ offByDefault.where }} names the setting:")
     expect(card).toContain(':href="offByDefault.url"')
     // vterm.js's Kitty graphics switch only announces images; the card says what the app must do before the setting.
-    expect(card).toContain('<template v-if="offByDefault.appMust">{{ offByDefault.appMust }} </template>')
     expect(
       offByDefaultFor({ page: "vterm", feature: "extensions.kitty-graphics", version: "0.17.1", os: "linux" }),
     ).toMatchObject({
-      appMust: "It only tells programs that your app draws the images, so your app must do that first.",
+      tried:
+        "It only tells programs that your app draws the images, so your app must do that first. We have no result with that setting.",
     })
     expect(card).toMatch(/\{\{\s*offByDefault\.setting\s*\}\}/)
     expect(card).toContain("{{ offByDefault.tried }}")

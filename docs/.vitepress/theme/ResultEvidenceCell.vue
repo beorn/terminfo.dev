@@ -41,7 +41,7 @@ import {
   storedScreenText,
   vendorExtensionOrigin,
   capitalizeFirst,
-  methodWord,
+  testedMethodOf,
   oneBoxAsExpected,
   OSC99_OTHER_FORM_SENTENCE,
   whoLineParts,
@@ -531,20 +531,13 @@ watch(
 const testedDate = computed(() =>
   !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
 )
-/** How the result was measured. A card whose evidence is the terminal's own log says so, in the log's own words: the
- * assertion type is how the harness read the run, and "screen state" is not what a log line proves (@cpo/term 24 Dec). */
-const testedMethod = computed(() => {
-  const log = [card.value.expected?.codeNote, card.value.actual?.codeNote].find(
-    (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
-  )
-  return log === undefined
-    ? methodWord(
-        currentResult.value?.assertionType ?? props.cell?.assertionType,
-        sourceRun.value?.subject.kind,
-        card.value.received?.words,
-      )
-    : log.replace(/^From /u, "")
-})
+const testedMethod = computed(() =>
+  testedMethodOf(
+    currentResult.value?.assertionType ?? props.cell?.assertionType,
+    sourceRun.value?.subject.kind,
+    cardModel.value,
+  ),
+)
 // #45920 B6 (@cpo/term 2026-12-25): a reader who thinks a result is wrong has somewhere to take it with the facts
 // filled in, and a reader who wants to check us can run the same test themselves. It was on every card on Dec 22.
 const WRONG_RESULT_ISSUE = "https://github.com/beorn/terminfo.dev/issues/new"
@@ -1179,7 +1172,7 @@ onBeforeUnmount(() => {
       <a :href="offByDefault.url" target="_blank" rel="noopener" :title="`Read on ${offByDefault.readOn}`">{{
         offByDefault.setting
       }}</a
-      >. <template v-if="offByDefault.appMust">{{ offByDefault.appMust }} </template>{{ offByDefault.tried }}
+      >. {{ offByDefault.tried }}
     </p>
 
     <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
