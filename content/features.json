@@ -531,7 +531,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUU.html",
     "tags": ["ecma-48", "vt100"],
     "group": "movement",
-    "body": "CUU moves the cursor up by N rows without changing the column. The sequence is <code>ESC [ N A</code> (default N=1). The cursor stops at the top margin of the scroll region and does not wrap or scroll.",
+    "body": "CUU (<code>ESC [ N A</code>) moves the cursor up N rows in the same column (default 1). It stops at the top margin of the scroll region, or at the first row if it already stands above that margin. It never scrolls.",
     "probe": "Move cursor down 5 then up 2 via <code>\\x1b[5B\\x1b[2A</code>, verify cursor row is 3 (0-based).",
     "baseline": "core",
     "sequence": "ESC [ N A"
@@ -542,7 +542,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUD.html",
     "tags": ["ecma-48", "vt100"],
     "group": "movement",
-    "body": "CUD moves the cursor down by N rows without changing the column. The sequence is <code>ESC [ N B</code> (default N=1). The cursor stops at the bottom margin of the scroll region and does not wrap or scroll.",
+    "body": "CUD (<code>ESC [ N B</code>) moves the cursor down N rows in the same column (default 1). It stops at the bottom margin of the scroll region, or at the last row if it already stands below that margin. It never scrolls.",
     "probe": "Send <code>\\x1b[3B</code> (CUD 3), verify cursor row is 3 (0-based).",
     "baseline": "core",
     "sequence": "ESC [ N B"
@@ -553,7 +553,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUF.html",
     "tags": ["ecma-48", "vt100"],
     "group": "movement",
-    "body": "CUF moves the cursor forward (right) by N columns. The sequence is <code>ESC [ N C</code> (default N=1). The cursor stops at the right edge of the screen and does not wrap to the next line.",
+    "body": "CUF (<code>ESC [ N C</code>) moves the cursor right N columns (default 1) and doesn't wrap to the next line. It stops at the right edge of the screen, or at the right margin if one is set and the cursor isn't past it yet.",
     "probe": "Send <code>\\x1b[5C</code> (CUF 5), verify cursor column is 5 (0-based).",
     "baseline": "core",
     "sequence": "ESC [ N C"
@@ -564,7 +564,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUB.html",
     "tags": ["ecma-48", "vt100"],
     "group": "movement",
-    "body": "CUB moves the cursor back (left) by N columns. The sequence is <code>ESC [ N D</code> (default N=1). The cursor stops at the left edge of the screen and does not wrap to the previous line.",
+    "body": "CUB (<code>ESC [ N D</code>) moves the cursor left N columns (default 1). It normally stops at the left edge. With reverse wrap on, xterm can go on to the line above.",
     "probe": "Write \"ABC\" then send <code>\\x1b[2D</code> (CUB 2), verify cursor column is 1 (0-based).",
     "baseline": "core",
     "sequence": "ESC [ N D"
@@ -646,7 +646,7 @@
     "slug": "reverse-wrap-45",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "With reverse wrap (mode 45) on, a backspace in the first column moves to the end of the previous line. With it off, the cursor stays. Enable with <code>ESC [ ? 45 h</code>, disable with <code>ESC [ ? 45 l</code>.",
+    "body": "With reverse wrap (mode 45) and auto-wrap both on, a backspace in the first column moves to the end of the line above, if that line had wrapped onto this one. xterm doesn't cross a hard line break. Enable with <code>ESC [ ? 45 h</code>, disable with <code>ESC [ ? 45 l</code>.",
     "probe": "Enable auto-wrap + reverse wrap, fill row 0 to trigger wrap to row 1, backspace — verify cursor reverse-wraps to end of row 0 via <code>getCursor()</code>. Then reset reverse wrap and do the same again: the cursor must stay at the start of row 1. A terminal whose backspace goes back either way is Unsupported, because mode 45 does not switch it.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "sequence": "ESC [ ? 45 h"
@@ -657,7 +657,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUP.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "If CUP names a row or column outside the screen, the cursor goes to the nearest edge. <code>CSI 999 ; 999 H</code> puts it in the bottom right corner.",
+    "body": "If CUP names a row or column outside the screen, the cursor goes to the nearest edge, so <code>CSI 999 ; 999 H</code> reaches the bottom right corner of any smaller screen. In origin mode the margins are the limit instead.",
     "probe": "Move the cursor beyond the last row and column. A library reads the cursor position directly. An app checks the reported position and compares a character written there with the same character written at the known bottom-right cell.",
     "sequence": "ESC [ 999 ; 999 H"
   },
@@ -667,7 +667,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUU.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "CUU (<code>CSI Pn A</code>) stops at the top margin of the scroll region, or at row 1 if there is none. It doesn't wrap to the bottom.",
+    "body": "CUU (<code>CSI Pn A</code>) stops at the top margin of the scroll region, or at row 1 if the cursor already stands above it. It doesn't wrap to the bottom.",
     "probe": "Position at row 3, send <code>\\x1b[999A</code> (CUU with count 999), verify cursor stopped at row 0.",
     "sequence": "ESC [ 999 A"
   },
@@ -677,7 +677,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUD.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "CUD (<code>CSI Pn B</code>) stops at the bottom margin of the scroll region, or at the last row if there is none. Unlike a line feed, it never scrolls.",
+    "body": "CUD (<code>CSI Pn B</code>) stops at the bottom margin of the scroll region, or at the last row if the cursor already stands below it. Unlike a line feed, it never scrolls.",
     "probe": "Position at row 0, send <code>\\x1b[999B</code> (CUD with count 999), verify cursor stopped at the last row.",
     "sequence": "ESC [ 999 B"
   },
@@ -824,7 +824,7 @@
     "url": "https://vt100.net/docs/vt510-rm/EL.html",
     "tags": ["ecma-48", "vt100"],
     "baseline": "core",
-    "body": "If a background color is set with SGR, EL fills the erased cells with that color instead of the default background.",
+    "body": "A terminal with background color erase (bce) fills the cells that EL erases with the background color set by SGR. A terminal without it uses the default background.",
     "probe": "Set green background with <code>\\x1b[42m</code>, write text, move to start of line, send <code>\\x1b[K</code> (EL 0), verify erased cells have the green background color.",
     "sequence": "ESC [ 0 K"
   },
@@ -883,7 +883,7 @@
     "slug": "rep-repeat-character",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "tags": ["ecma-48"],
-    "body": "REP repeats the character before it N times. The sequence is <code>ESC [ N b</code> (default N=1).",
+    "body": "REP (<code>ESC [ N b</code>) repeats the character right before it N times (default 1). Send it directly after that character: after a control sequence the result isn't defined.",
     "probe": "We write <code>AX</code>, three blanks and <code>Z</code> on one row and repeat the X three times with <code>CSI 3 b</code>. Supported means the four cells from column 2 hold X and the A and Z beside them are unchanged. If nothing changes, or a library reads other cells, that's Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ N b"
@@ -934,7 +934,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECFRA.html",
     "tags": ["vt510"],
     "baseline": "legacy",
-    "body": "DECFRA (<code>CSI Pc ; Pt ; Pl ; Pb ; Pr $ x</code>) fills a rectangle with one character. <code>Pc</code> is the character's code, <code>Pt</code> and <code>Pb</code> are the top and bottom rows, <code>Pl</code> and <code>Pr</code> the left and right columns.",
+    "body": "DECFRA (<code>CSI Pc ; Pt ; Pl ; Pb ; Pr $ x</code>) fills a rectangle with one character. <code>Pc</code> is the character's code; DEC allows 32 to 126 and 160 to 255. <code>Pt</code> and <code>Pb</code> are the top and bottom rows, <code>Pl</code> and <code>Pr</code> the left and right columns.",
     "probe": "We fill a 3-by-5 area with <code>X</code> using <code>CSI 88 ; 1 ; 1 ; 3 ; 5 $ x</code>, with letters just to its right. Supported means all fifteen cells show X and the letters at the right edge are unchanged. If nothing changes, or a library reads other cells, that's Unsupported. Anything else gives no result.",
     "sequence": "CSI Pc ; Pt ; Pl ; Pb ; Pr $ x"
   },
@@ -1026,7 +1026,7 @@
     "url": "http://www.leonerd.org.uk/hacks/fixterms/",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "With CSI u encoding, a key press arrives as <code>CSI codepoint ; modifiers u</code>. Ctrl+I then differs from Tab.",
+    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9.",
     "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
     "sequence": "ESC [ > 1 u"
   },
@@ -1035,7 +1035,7 @@
     "slug": "pixel-mouse-1016",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "Mode 1016 reports the mouse position in pixels instead of cells. The reports have the same form as in SGR mouse mode (1006).",
+    "body": "Mode 1016 gives mouse positions in pixels instead of cells, in the same form as SGR mouse mode (1006). It only sets the form: turn on the reports themselves too, for example with mode 1000.",
     "probe": "We confirm an ordinary click reaches the app, measure how many pixels a cell has, then enable CSI ? 1016 h and click again. A reported point inside the control cell is Supported and a point outside it is Unsupported. A missing target report gives no result. In a library we use its own mouse encoder. The Alacritty library instead uses a checked reply about the mode. A library without either measurement gives no result. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1016 h"
@@ -1045,7 +1045,7 @@
     "slug": "urxvt-mouse-1015",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "Mode 1015 writes the mouse position in decimal numbers, so columns and rows above 223 can be reported. It comes from rxvt-unicode.",
+    "body": "Mode 1015 writes mouse positions in decimal numbers, so columns and rows above 223 can be reported. It only sets the form: turn on the reports themselves too, for example with mode 1000. It comes from rxvt-unicode.",
     "probe": "We confirm an ordinary mouse click reaches the app, switch from SGR reports to urxvt reports with CSI ? 1015 h and click again. A report of the form <code>CSI button ; column ; row M</code> with the 32 button offset is Supported and an SGR report is Unsupported. In a library we check the report from its own encoder; Alacritty's library is judged by its mode reply. An app that sends no target report after the control gives no result.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1015 h"
@@ -1107,7 +1107,7 @@
     "slug": "decset-2026-synchronized-output",
     "url": "https://gitlab.freedesktop.org/terminal-wg/specifications/-/merge_requests/2",
     "tags": ["dec-private-modes"],
-    "body": "A program sends <code>ESC [ ? 2026 h</code> before it redraws the screen and <code>ESC [ ? 2026 l</code> after. In between, the terminal holds back drawing, so nobody sees a half-drawn screen.",
+    "body": "A program sends <code>ESC [ ? 2026 h</code> before it redraws the screen and <code>ESC [ ? 2026 l</code> after. In between, the terminal keeps showing the last frame. If the end takes too long, a terminal may stop waiting and draw.",
     "probe": "We turn synchronized output on with <code>CSI ? 2026 h</code>, write a visible sample and turn it off. Where we can observe the hold, Supported means the text stays hidden during the hold and appears after release. If a capture we checked shows it appeared before release, the result is Unsupported. Libraries other than Alacritty are Supported when their replies say on, then off, which does not show the hold.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2026 h"
@@ -1117,7 +1117,7 @@
     "slug": "decset-1000-mouse-tracking",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "<code>ESC [ ? 1000 h</code> makes the terminal report mouse button presses and releases. Without SGR mouse mode (1006), columns and rows above 223 can't be reported.",
+    "body": "<code>ESC [ ? 1000 h</code> makes the terminal report mouse button presses and releases. The original form can't report columns and rows above 223; the forms of modes 1005, 1006 and 1015 can.",
     "probe": "In an app we click with tracking on and off using CSI ? 1000 h and l. A mouse report only while on is Supported, and no report is Unsupported once a control click in another mouse mode proves clicks arrive. In a library we set the mode and query its state. A known-on reply is Supported, permanently off is Unsupported, and without a reply its own mode state is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1000 h"
@@ -1137,7 +1137,7 @@
     "slug": "decset-1003-all-motion-mouse",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "<code>ESC [ ? 1003 h</code> makes the terminal report every mouse movement, also when no button is pressed.",
+    "body": "<code>ESC [ ? 1003 h</code> makes the terminal report the mouse each time it moves to another cell, also when no button is pressed.",
     "probe": "In an app we move the mouse without a held button with all-motion tracking on and off using CSI ? 1003 h and l. Movement reports only while on are Supported, and no report is Unsupported once a control click and key prove input arrives. In a library we set and query the mode. A known-on reply is Supported, permanently off is Unsupported, and without a reply its own mode state is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1003 h"
@@ -1177,7 +1177,7 @@
     "slug": "left-right-margin-69",
     "tags": ["vt510"],
     "baseline": "rich",
-    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling and editing stay between them.",
+    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Some commands, such as EL, still reach past them.",
     "probe": "We enable left and right margins with <code>CSI ? 69 h</code>, set them to columns 3 and 6 and write ABCDE from column 3. Supported means E wraps to column 3 on the next row. If it continues past the right margin after we checked the setup, the result is Unsupported.",
     "url": "https://vt100.net/docs/vt510-rm/DECLRMM.html",
     "sequence": "ESC [ ? 69 h / ESC [ left ; right s"
@@ -1270,7 +1270,7 @@
     "slug": "decset-1005-utf8-mouse",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "tags": ["xterm-extensions"],
-    "body": "Mode 1005 writes the mouse position as UTF-8 characters, so columns above 223 can be reported. Enable with <code>ESC [ ? 1005 h</code>. SGR mouse mode (1006) solves the same problem with decimal numbers.",
+    "body": "Mode 1005 (<code>ESC [ ? 1005 h</code>) writes mouse positions as UTF-8 characters, up to column 2015. It only sets the form: turn on the reports themselves too, for example with mode 1000. SGR mouse mode (1006) uses decimal numbers instead.",
     "probe": "App: resize the owned window until CSI 18 t reports more than 95 columns, polling every 100 ms for at most 2 s, and verify an SGR mouse click beyond column 95 plus a plain key. With tracking enabled and 1006 reset, click the same position with 1005 set and with it reset. A UTF-8 encoded coordinate with 1005 set and a single legacy byte with it reset is Supported. Legacy bytes in both arms after passing position and key controls are Unsupported. Missing or wrong coordinate or key, unchanged size after 2 s, a mouse report after tracking reset, failed size restoration, or any other pair gives no result. Restore the original size with the same bounded polling. The DECRPM reply is kept as detail and decides nothing. Library arm: where no DECRPM reply comes, a controlled public state or effect read decides.",
     "baseline": "rich",
     "sequence": "CSI ? 1005 h/l"
@@ -1280,7 +1280,7 @@
     "slug": "deccolm-80-132-column",
     "url": "https://vt100.net/docs/vt510-rm/DECCOLM.html",
     "tags": ["vt100", "dec-private-modes"],
-    "body": "DECCOLM switches between 132 columns (<code>ESC [ ? 3 h</code>) and 80 columns (<code>ESC [ ? 3 l</code>), and clears the screen. xterm ignores it until a program allows column changes with DECSET 40.",
+    "body": "DECCOLM asks for 132 columns (<code>ESC [ ? 3 h</code>) or 80 columns (<code>ESC [ ? 3 l</code>), and normally clears the screen. xterm ignores it unless column changes are allowed, by its <code>c132</code> setting or by mode 40.",
     "probe": "We switch between 80 and 132 columns with <code>CSI ? 3 h</code> and <code>CSI ? 3 l</code> and check that the width changes and returns. A library measures where a long line wraps with the 132-column allow gate closed and open; an app may report its new size or show the wrap on screen. Supported means the width is 80, then 132, then 80 again. A width that does not change while the gate is open is Unsupported; an unmeasured width, or a gate that did not hold it, gives no result.",
     "baseline": "legacy",
     "sequence": "CSI ? 3 h/l"
@@ -1338,7 +1338,7 @@
     "slug": "decstbm-scroll-region",
     "url": "https://vt100.net/docs/vt510-rm/DECSTBM.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "DECSTBM (Set Top and Bottom Margins) defines a scroll region — a subset of rows where scrolling operations take effect. The sequence is <code>ESC [ top ; bottom r</code>, where top and bottom are 1-based row numbers. <code>ESC [ r</code> resets to the full screen.",
+    "body": "DECSTBM (<code>ESC [ top ; bottom r</code>) sets the first and last row of the scroll region, counted from 1. Only these rows scroll. <code>ESC [ r</code> sets it back to the full height; left and right margins stay as they were.",
     "probe": "We mark several rows, set the scroll region with <code>CSI 5 ; 10 r</code> and send a line feed from row 10. Library cells or an app capture must show the row 5 marker scroll away while the markers above it stay. This is Supported. Unchanged inner rows are Unsupported, and movement outside the region gives no result.",
     "baseline": "core",
     "sequence": "ESC [ top ; bottom r"
@@ -1369,7 +1369,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSTBM.html",
     "tags": ["dec-private-modes", "vt100"],
     "baseline": "core",
-    "body": "<code>ESC [ r</code> without numbers makes the whole screen the scroll region again.",
+    "body": "<code>ESC [ r</code> without numbers sets the scroll region back to the full height of the screen. Left and right margins stay as they were.",
     "probe": "We check that rows 4 through 6 form a scroll region, clear the setting with <code>CSI r</code> and send reverse index from the top row. We read the library cells or compare the app capture with a directly drawn reference. The markers reaching rows 2, 4 and 6 is Supported. If the final scroll leaves the markers at rows 1, 3 and 5, the result is Unsupported.",
     "sequence": "ESC [ r"
   },
@@ -1390,7 +1390,7 @@
     "slug": "kitty-keyboard-protocol",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/",
     "tags": ["kitty-extensions"],
-    "body": "The Kitty keyboard protocol tells keys apart that otherwise send the same bytes, such as Ctrl+I and Tab. It can also report key releases.\n\nApplications opt in with <code>CSI &gt; flags u</code>, where <code>flags</code> is a bitmask selecting reporting modes: disambiguate keys (1), report event types (2), report alternate keys (4), report all keys as escape sequences (8), and report associated text (16). Keys are reported as <code>CSI unicode-key-code : shifted-key : base-layout-key ; modifiers : event-type u</code>.",
+    "body": "The Kitty keyboard protocol tells keys apart that otherwise send the same bytes, such as Ctrl+I and Tab. It can also report key releases.\n\nAn application turns it on with <code>CSI &gt; flags u</code> and restores the earlier setting with <code>CSI &lt; u</code>. The flags add up: tell keys apart (1), report press, repeat and release (2), report alternate keys (4), report all keys as escape sequences (8), report the text too (16, needs 8). A key then arrives as <code>CSI key : shifted : base ; modifiers : event ; text u</code>, where only <code>key</code> is always there. Depending on the flags, ordinary text and other key sequences still arrive too.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I with the settings enabled again. Ctrl+I as CSI 105;5u is Supported. Ctrl+I as a tab character or as CSI 27;5;105~ is Unsupported. If Ctrl+I does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > flags u"
@@ -1401,7 +1401,7 @@
     "slug": "kitty-graphics-protocol",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/",
     "tags": ["kitty-extensions"],
-    "body": "The Kitty graphics protocol shows images in the terminal. A program sends PNG, RGB or RGBA data as <code>ESC_G &lt;control data&gt; ; &lt;payload&gt; ESC \\</code>. Large images are split into chunks; <code>m=1</code> says that more follows.",
+    "body": "The Kitty graphics protocol shows images in the terminal. The command above only asks whether it's supported. To show PNG, RGB or RGBA data, a program sends <code>ESC _ G a=T,… ; data ESC \\</code>, with the data in Base64. A long image is sent in chunks of up to 4096 bytes; <code>m=1</code> says that more follows.",
     "probe": "We send a Kitty graphics query for a 1x1 image, followed by a device attributes request: an OK reply is Supported, and an error reply or no graphics reply before the device attributes answer is Unsupported. In tmux and GNU Screen we read the outer terminal's command log instead: if the query was not passed on it is Unsupported, and if it was passed on there is no result. In default tmux the test is Untestable. We do not check that a picture appears.",
     "baseline": "rich",
     "sequence": "ESC _ G i=31,s=1,v=1,a=q,t=d,f=24 ; AAAA ST → ESC _ G i=31 ; OK ST"
@@ -1434,7 +1434,7 @@
     "slug": "osc-2-window-title",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands",
     "tags": ["osc", "xterm-extensions"],
-    "body": "OSC 2 sets the terminal window title. The sequence is <code>ESC ] 2 ; title ST</code> where ST is the string terminator (<code>ESC \\</code> or BEL).\n\nA title overloaded with spinners is not machine-readable. An <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> record carries structured status with its own <code>title</code>, while the root record’s label is normally the window title.",
+    "body": "OSC 2 sets the window title: <code>ESC ] 2 ; title ST</code>. ST is <code>ESC \\</code>; an OSC may also end with BEL.\n\nTo report progress in a form a program can read, use <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> instead of putting spinners in the title. Its records can have a <code>title</code> of their own, and the root record's label is normally the window title.",
     "probe": "Headless: retain the original window title. Set a distinct control title with OSC 0 and read its exact title through getTitle(); if the control is not read back, there is no result, because the title reader on that same path was not shown to work. Then send OSC 2 with a different requested title and verify getTitle() returns that exact title. A passing control followed by an unchanged title is Unsupported; a title that changed to a different value is inconclusive. Restore the original window title after the attempt. Applications use an owned public title reader where available: two distinct OSC 2 controls qualify the reader, two target titles are read back, and a made-up OSC must leave the title unchanged. Failed controls give no result; an unchanged target after passing controls is Unsupported. An unexpected changed title cannot decide support. The incoming title is restored and verified, and all raw readings are retained.",
     "baseline": "modern",
     "sequence": "ESC ] 2 ; title BEL"
@@ -1499,7 +1499,7 @@
     "slug": "text-reflow",
     "url": "https://gitlab.freedesktop.org/terminal-wg/specifications/-/issues/10",
     "tags": ["xterm-extensions"],
-    "body": "When the window changes its width, a terminal with reflow wraps long lines again to fit. Without it, the old line breaks stay or text is cut off. No command turns this on or asks for it.",
+    "body": "When the window changes its width, a terminal with reflow wraps long lines again to fit. Without it, the old line breaks stay or text is cut off. Contour defines mode 2028 so that a program can turn it on or off; our test only resizes the window.",
     "probe": "We paint a long ASCII line and two short lines near the top of the main screen. For libraries the long line has 18 characters on a 12-column screen; for apps it is four characters wider than the narrow window. Then we make the terminal narrower and wider and read the text again. Supported means the visible text was wrapped again to the new width both times. Unsupported means that both times the rows stayed as they were or were cut off. If only one of the two directions wrapped again, the result is invalid and the test has to run again.\n\nFor libraries, we read the cells directly. For apps and multiplexers, we resize a window of our own, check the new column count, and compare the picture with reference layouts painted in the same run. Exactly one layout must match. If the resize, the column count or the match can't be confirmed, there is no result.\n\nThe scrollback never decides the result. For libraries we note separately whether earlier lines were wrapped again, were not, are left to the program that uses the library, or were not measured. For apps this is not measured. The alternate screen is recorded but doesn't count, because full-screen programs redraw themselves after a resize. Wide characters and a cursor on a wrapped line are not measured. Ordinary line wrapping has its own test.",
     "baseline": "rich",
     "sequence": "(behavioral — resize the terminal)"
@@ -1509,7 +1509,7 @@
     "slug": "osc-133-semantic-prompts",
     "url": "https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md",
     "tags": ["osc"],
-    "body": "Semantic prompts use OSC 133 markers to tell the terminal where each shell prompt, command input, and command output begins and ends. The markers are: <code>A</code> (prompt start), <code>B</code> (command input start — after prompt, before the user types), <code>C</code> (command output start — after Enter), and <code>D</code> (command finished, with exit code).\n\nOSC 133 is sent by the shell: it says a command is running or finished, never what the program itself is doing. An OSC 133 <code>A</code> prompt drops <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> <code>working</code> and <code>blocked</code> records, but the same prompt mark must not remove an <a href=\"/extensions/osc-7577-program-resume-token\" class=\"hover-link\">OSC 7577</a> resume record because anything printed can send it.",
+    "body": "Semantic prompts use OSC 133 to tell the terminal where a prompt starts (<code>A</code>), where the command line starts (<code>B</code>), where the output starts (<code>C</code>) and where the command has finished (<code>D</code>, with the exit code if the shell sends it).\n\nOSC 133 is sent by the shell: it says a command is running or finished, never what the program itself is doing. A new prompt (<code>A</code>) must drop <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> <code>working</code> and <code>blocked</code> records. It should leave an <a href=\"/extensions/osc-7577-program-resume-token\" class=\"hover-link\">OSC 7577</a> resume record in place, because anything printed can send the same mark.",
     "probe": "We send the marks a shell sends around a command (prompt start, output start, command end with an exit status) and read back what the terminal recorded. Supported means every step was recorded with the right exit status; Unsupported means nothing was recorded although our checks on the reader passed, or a library's own report lists the command as unhandled. We can read this in some libraries and in Cursor, VS Code, iTerm2, Kitty and tmux; in Cursor and VS Code a failed reading gives no result instead of Unsupported.",
     "baseline": "rich",
     "sequence": "ESC ] 133 ; A BEL"
@@ -1519,7 +1519,7 @@
     "slug": "osc-633-vscode",
     "tags": ["osc", "vscode-extensions"],
     "baseline": "rich",
-    "body": "OSC 633 is VS Code's shell integration. The shell marks where a prompt starts (<code>A</code>), where the command line starts (<code>B</code>), when the command runs (<code>C</code>) and when it has finished (<code>D</code>, with the exit code). <code>E</code> sends the exact command line, <code>P</code> properties such as the current directory. <a href=\"/extensions/osc-133-semantic-prompts\" class=\"hover-link\">OSC 133</a> has the same four marks.",
+    "body": "OSC 633 is VS Code's shell integration. The shell marks where a prompt starts (<code>A</code>) and ends (<code>B</code>), the moment before the command runs (<code>C</code>) and when it has finished (<code>D</code>, with the exit code if there is one). <code>E</code> sends the exact command line, escaped, and <code>P</code> properties such as the current directory. <a href=\"/extensions/osc-133-semantic-prompts\" class=\"hover-link\">OSC 133</a> has the same four marks.",
     "probe": "We send the marks that describe a prompt and command through <code>OSC 633</code>. Supported means the reader sees the expected command text or the corresponding prompt, output and exit state. Unsupported means the marks are missing after we checked that we can read such a mark, or that a clear report names the command as unhandled.",
     "url": "https://code.visualstudio.com/docs/terminal/shell-integration#_vs-code-custom-sequences-osc-633-st",
     "sequence": "ESC ] 633 ; A BEL"
@@ -1530,7 +1530,7 @@
     "url": "https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "<code>OSC 133 ; A ST</code> marks the start of a shell prompt. The prompt lasts until <a href=\"/extensions/osc133-b-command-start\" class=\"hover-link\">133;B</a>.\n\nOSC 133 is sent by the shell: it says a command is running or finished, never what the program itself is doing. An OSC 133 <code>A</code> prompt drops <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> <code>working</code> and <code>blocked</code> records, but the same prompt mark must not remove an <a href=\"/extensions/osc-7577-program-resume-token\" class=\"hover-link\">OSC 7577</a> resume record because anything printed can send it.",
+    "body": "<code>OSC 133 ; A ST</code> marks the start of a shell prompt. <a href=\"/extensions/osc133-b-command-start\" class=\"hover-link\">133;B</a> normally ends it.\n\nOSC 133 is sent by the shell: it says a command is running or finished, never what the program itself is doing. A new prompt (<code>A</code>) must drop <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> <code>working</code> and <code>blocked</code> records. It should leave an <a href=\"/extensions/osc-7577-program-resume-token\" class=\"hover-link\">OSC 7577</a> resume record in place, because anything printed can send the same mark.",
     "probe": "We send the prompt-start mark <code>OSC 133 ; A</code> and read back whether the terminal recorded where the prompt began. Supported means the mark is recorded in the expected place. A missing mark after we checked that we can read such a mark is Unsupported. In Cursor and VS Code a mark we noticed gives no result. A reader that only shows whether a command began gives no result.",
     "sequence": "ESC ] 133 ; A BEL"
   },
@@ -1540,7 +1540,7 @@
     "url": "https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "<code>OSC 133 ; B ST</code> marks the end of the prompt. What follows, up to <a href=\"/extensions/osc133-c-command-executed\" class=\"hover-link\">133;C</a>, is the command you type.",
+    "body": "<code>OSC 133 ; B ST</code> marks the end of the prompt. The command line comes next, until <a href=\"/extensions/osc133-c-command-executed\" class=\"hover-link\">133;C</a>. If the user gives up on it, the shell can send D without C.",
     "probe": "We send <code>OSC 133 ; B</code> between a prompt and a command and read back the boundary. Supported means the terminal recorded the start of the command where expected. An absent boundary is Unsupported only after we checked that we can read such a mark, or a library's own report lists the command as unhandled. In Cursor and VS Code a missed boundary is Unsupported and one we noticed gives no result.",
     "sequence": "ESC ] 133 ; B BEL"
   },
@@ -1570,7 +1570,7 @@
     "url": "https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "<code>OSC 133 ; P ST</code> marks the start of a prompt without starting a new command, for example a second prompt line or a prompt on the right.",
+    "body": "<code>OSC 133 ; P ; k=s ST</code> marks a second prompt line, <code>k=r</code> a prompt on the right. In iTerm2 a bare <code>P</code> means a first prompt.",
     "probe": "We send <code>OSC 133 ; P</code> and read back whether the terminal recorded the prompt mark where we sent it. A missing mark is Unsupported only after we checked that an ordinary prompt mark or another mark read works, or a library's own report lists the command as unhandled. Without a way to read the mark, the probe gives no result.",
     "sequence": "ESC ] 133 ; P BEL"
   },
@@ -1590,7 +1590,7 @@
     "url": "https://code.visualstudio.com/docs/terminal/shell-integration#_vs-code-custom-sequences-osc-633-st",
     "tags": ["osc", "vscode-extensions"],
     "baseline": "rich",
-    "body": "<code>OSC 633 ; B ST</code> marks the end of the prompt for VS Code, like <a href=\"/extensions/osc133-b-command-start\" class=\"hover-link\">OSC 133;B</a>. What follows is the command you type.",
+    "body": "<code>OSC 633 ; B ST</code> marks the end of the prompt for VS Code, like <a href=\"/extensions/osc133-b-command-start\" class=\"hover-link\">OSC 133;B</a>. The command line comes next; <code>633;E</code> sends its exact text.",
     "probe": "We send <code>OSC 633 ; B</code> between a prompt and a command and read back the boundary. The expected boundary is Supported. Unsupported requires a reading we checked that finds no boundary, or a clear report naming the command as unhandled. In Cursor and VS Code a missed boundary is Unsupported and one we noticed gives no result.",
     "sequence": "ESC ] 633 ; B BEL"
   },

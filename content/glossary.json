@@ -21,7 +21,7 @@
   },
   "OSC 88": {
     "expansion": "Terminal Resume Protocol",
-    "description": "Earlier, unauthenticated escape sequence from otty for arming and clearing a terminal relaunch command (OSC 88 ; arm ; cmd=… ST and OSC 88 ; clear ST).",
+    "description": "Otty's sequence for setting a command that starts a program again (OSC 88 ; arm ; cmd=… ST) and for clearing it (OSC 88 ; clear ST). It carries no signature, so a terminal must check the program before it runs the command.",
     "link": "/extensions/osc-88-terminal-resume-silent"
   },
   "OSC 7501": {
@@ -50,8 +50,8 @@
     "link": "/standards"
   },
   "DECRPM": {
-    "expansion": "DEC Private Mode Report",
-    "description": "Response sequence reporting whether a DEC private mode is set, reset, or unrecognized.",
+    "expansion": "DEC Report Mode",
+    "description": "Reply that says whether a mode is unknown (0), set (1), reset (2), always set (3) or always reset (4).",
     "link": "/device/decrpm"
   },
   "DECRQSS": {
@@ -111,12 +111,12 @@
   },
   "EL": {
     "expansion": "Erase in Line",
-    "description": "Clear part of the current line (right of cursor, left of cursor, or entire line).",
+    "description": "Clear part of the current line: from the cursor to the end, from the start to the cursor, or all of it. The cursor's cell is included.",
     "link": "/erase"
   },
   "ED": {
     "expansion": "Erase in Display",
-    "description": "Clear part of the screen (below cursor, above cursor, or entire screen).",
+    "description": "Clear part of the screen: from the cursor to the end, from the start to the cursor, or all of it. The cursor's cell is included.",
     "link": "/erase"
   },
   "ICH": {
@@ -221,7 +221,7 @@
   },
   "synchronized output": {
     "expansion": "Synchronized Output (Mode 2026)",
-    "description": "Buffer all output between start/end markers and paint as one frame.",
+    "description": "The terminal keeps showing the last frame until the program says that the new one is complete.",
     "link": "/modes"
   },
   "text reflow": {
@@ -236,7 +236,7 @@
   },
   "CJK": {
     "expansion": "Chinese, Japanese, Korean",
-    "description": "The three East Asian writing systems whose characters are 'fullwidth' — they occupy two terminal columns each.",
+    "description": "Characters of Chinese, Japanese and Korean. Many take two columns; halfwidth forms usually take one.",
     "link": "/unicode"
   },
   "grapheme cluster": {
@@ -251,7 +251,7 @@
   },
   "reverse index": {
     "expansion": "Reverse Index (RI)",
-    "description": "Move the cursor up one line.",
+    "description": "Move the cursor up one line. At the top margin the text scrolls down instead.",
     "link": "/scrollback"
   },
   "auto-wrap": {
@@ -286,22 +286,22 @@
   },
   "wcwidth": {
     "expansion": "Wide Character Width",
-    "description": "A C function that returns how many columns a character takes: 0, 1, 2, or -1 for a control character.",
+    "description": "A C function that returns how many columns a printable character takes, 0 for NUL and -1 for a character that can't be printed.",
     "link": "/unicode"
   },
   "ZWJ": {
     "expansion": "Zero-Width Joiner",
-    "description": "A Unicode character (U+200D) that joins adjacent characters into a single grapheme cluster.",
+    "description": "A Unicode character (U+200D) that can join emoji into one.",
     "link": "/unicode"
   },
   "VS16": {
     "expansion": "Variation Selector 16",
-    "description": "A Unicode character (U+FE0F) that forces emoji presentation of the preceding character.",
+    "description": "A Unicode character (U+FE0F) that asks for the emoji form of the character before it, if it has one.",
     "link": "/unicode"
   },
   "C1": {
     "expansion": "C1 Control Codes",
-    "description": "Single-byte control characters in the 0x80–0x9F range defined by ECMA-48.",
+    "description": "Control characters written as one byte from 0x80 to 0x9F, or as ESC and a byte from 0x40 to 0x5F.",
     "link": "/ecma-48"
   },
   "BEL": {
@@ -431,7 +431,7 @@
   },
   "raw mode": {
     "expansion": "Raw Terminal Mode",
-    "description": "A TTY line discipline setting where every byte is delivered to the application immediately — no echo, no line editing, no signal generation.",
+    "description": "A terminal setting without line editing and without signals from keys: the program gets the bytes as they were typed. With stty, echo is turned off separately.",
     "link": "/fundamentals/stty"
   },
   "canonical mode": {
@@ -521,7 +521,7 @@
   },
   "Mode 2026": {
     "expansion": "Synchronized Output",
-    "description": "Buffer all output between start/end markers and paint as one frame.",
+    "description": "The terminal keeps showing the last frame until the program says that the new one is complete.",
     "link": "/modes/decset-2026-synchronized-output"
   },
   "Mode 1049": {
@@ -596,22 +596,22 @@
   },
   "UTF-8": {
     "expansion": "Unicode Transformation Format — 8-bit",
-    "description": "Variable-length encoding (1-4 bytes) that maps every Unicode code point to a byte sequence.",
+    "description": "Encoding with one to four bytes per Unicode character.",
     "link": "/unicode"
   },
   "UTF-16": {
     "expansion": "Unicode Transformation Format — 16-bit",
-    "description": "Encoding with 2 or 4 bytes per code point.",
+    "description": "Encoding with two or four bytes per Unicode character.",
     "link": "/unicode"
   },
   "UTF-32": {
     "expansion": "Unicode Transformation Format — 32-bit",
-    "description": "Fixed-width encoding using 4 bytes per code point.",
+    "description": "Encoding with four bytes per Unicode character.",
     "link": "/unicode"
   },
   "UCS-2": {
     "expansion": "Universal Character Set — 2-byte",
-    "description": "Fixed two-byte encoding for the first 65,536 code points; emoji don't fit in it.",
+    "description": "Fixed two-byte encoding for the first 65,536 code points; most emoji don't fit in it.",
     "link": "/unicode"
   },
   "ASCII": {
@@ -636,12 +636,12 @@
   },
   "BOM": {
     "expansion": "Byte Order Mark",
-    "description": "The character U+FEFF at the start of a file, which tells the byte order.",
+    "description": "The character U+FEFF at the start of a file. In UTF-16 and UTF-32 it tells the byte order, in UTF-8 it only marks the encoding.",
     "link": "/unicode"
   },
   "control character": {
     "expansion": "Control Character",
-    "description": "Non-printable characters in the 0x00-0x1F (C0) and 0x80-0x9F (C1) ranges.",
+    "description": "Characters that aren't printed: 0x00-0x1F (C0), 0x7F (DEL) and 0x80-0x9F (C1).",
     "link": "/fundamentals/control-characters"
   },
   "LF": {
@@ -680,7 +680,7 @@
     "link": "/fundamentals/control-characters"
   },
   "stty": {
-    "expansion": "Set Terminal Type",
+    "expansion": "Set Terminal Options",
     "description": "Unix command that shows and changes what the kernel does between a terminal and a program, such as echo and signals.",
     "link": "/fundamentals/stty"
   },
@@ -741,12 +741,12 @@
   },
   "DA2": {
     "expansion": "Secondary Device Attributes",
-    "description": "The question CSI > c; the terminal answers with a number for its type and one for its version.",
+    "description": "The question CSI > c. The reply CSI > type ; version ; cartridge c gives the terminal's type and version; the last number is usually 0.",
     "link": "/device/da1-primary-device-attributes"
   },
   "DECRQM": {
     "expansion": "DEC Request Mode",
-    "description": "Query whether a specific DEC private mode is currently set, reset, or unrecognized.",
+    "description": "Ask for the state of an ANSI or DEC mode: set, reset, always set, always reset or unknown.",
     "link": "/device/decrpm"
   },
   "SGR mouse": {
@@ -770,8 +770,8 @@
     "link": "/cursor/decsc-save-restore-cursor"
   },
   "SPA": {
-    "expansion": "Start of Protected Area",
-    "description": "ECMA-48 sequence marking the beginning of a protected area that cannot be erased by selective erase operations.",
+    "expansion": "Start of Guarded Area",
+    "description": "ECMA-48 sequence for the start of a guarded area. Whether erasing spares it depends on a mode (ERM).",
     "link": "/ecma-48"
   },
   "SM": {
@@ -806,7 +806,7 @@
   },
   "REP": {
     "expansion": "Repeat Preceding Character",
-    "description": "CSI Pn b — repeat the last printed character N times.",
+    "description": "CSI Pn b repeats the character right before it N times.",
     "link": "/editing"
   },
   "VPA": {
@@ -831,7 +831,7 @@
   },
   "combining character": {
     "expansion": "Combining Character",
-    "description": "A Unicode character that attaches to the preceding base character without advancing the cursor.",
+    "description": "A Unicode character that combines with the one before it, such as an accent. Most take no column of their own.",
     "link": "/unicode"
   },
   "tofu": {
@@ -840,7 +840,7 @@
   },
   "charset designation": {
     "expansion": "Character Set Designation (G0-G3)",
-    "description": "The ECMA-35/VT mechanism for switching between character sets using escape sequences.",
+    "description": "Assigns a character set to one of the slots G0 to G3. The set is used once its slot is selected.",
     "link": "/charsets"
   },
   "DEC Special Graphics": {

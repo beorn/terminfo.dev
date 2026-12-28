@@ -15,13 +15,13 @@
     "label": "Text",
     "order": 3,
     "slice": "classics",
-    "description": "Writing text, wrapping at the right edge, tabs, line feeds and wide characters. CJK characters and most emoji take two columns.\n\nIf an app and the terminal count a character's width differently, everything after it on the line is in the wrong place."
+    "description": "Writing text, wrapping at the right edge, tabs, line feeds and wide characters. Chinese characters and most emoji usually take two columns.\n\nIf an app and the terminal count a character's width differently, everything after it on the line is in the wrong place."
   },
   "erase": {
     "label": "Erase",
     "order": 4,
     "slice": "classics",
-    "description": "Clearing a line, part of it, or the screen. The erased cells become blank; the text around them doesn't move.\n\n<code>CSI 3 J</code> also clears the scrollback."
+    "description": "Clearing a line, part of it, or the screen. The erased cells become blank; the text around them doesn't move.\n\nIn xterm <code>CSI 2 J</code> clears the visible screen and <code>CSI 3 J</code> only the lines above it, the scrollback."
   },
   "editing": {
     "label": "Editing",
@@ -33,7 +33,7 @@
     "label": "Modes",
     "order": 6,
     "slice": "modes",
-    "description": "Settings a program switches on with <code>CSI ? … h</code> and off with <code>CSI ? … l</code>, such as the alternate screen, bracketed paste, mouse tracking and focus events.\n\nThe alternate screen (?1049) gives a full-screen program its own page and the shell's screen back when it ends. With bracketed paste (?2004) the terminal puts markers around pasted text, so a program can tell it from typing."
+    "description": "Settings a program switches on and off, such as the alternate screen, bracketed paste, mouse tracking and focus events. Most use <code>CSI ? … h</code> and <code>CSI ? … l</code>; standard modes such as insert mode have no question mark.\n\nThe alternate screen (?1049) gives a full-screen program its own page and the shell's screen back when it ends. With bracketed paste (?2004) the terminal puts markers around pasted text, so a program can tell it from typing."
   },
   "scrollback": {
     "label": "Scrollback",
@@ -51,13 +51,13 @@
     "label": "Extensions",
     "order": 9,
     "slice": "extensions",
-    "description": "What terminals added after the DEC models: the Kitty keyboard and graphics protocols, Sixel images, OSC 8 links, shell integration marks, notifications, color and clipboard commands.\n\nFor example, the Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab."
+    "description": "Commands beyond the common standards: the Kitty keyboard and graphics protocols, Sixel images, OSC 8 links, shell integration marks, notifications, color and clipboard commands.\n\nFor example, the Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab."
   },
   "charsets": {
     "label": "Character Sets",
     "order": 10,
     "slice": "classics",
-    "description": "Switching between character sets, as on the VT100. After <code>ESC ( 0</code> the letter <code>q</code> draws <code>─</code> and <code>x</code> draws <code>│</code>; <code>ESC ( B</code> goes back to ASCII."
+    "description": "Switching between character sets, as on the VT100. With G0 in use, as it is at the start, after <code>ESC ( 0</code> the letter <code>q</code> draws <code>─</code> and <code>x</code> draws <code>│</code>; <code>ESC ( B</code> goes back to ASCII."
   },
   "device": {
     "label": "Device Status",

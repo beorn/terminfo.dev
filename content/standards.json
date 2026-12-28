@@ -3,7 +3,7 @@
     "label": "ECMA-48 Standard",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "description": "ECMA-48, also published as ISO/IEC 6429, defines the control sequences that start with ESC [ (CSI): text styling (SGR), cursor movement, erasing and scrolling. It was first published in 1976; the current fifth edition is from 1991.",
-    "body": "<p>A sequence is <code>ESC [</code>, then numbers separated by <code>;</code>, then a letter that names the command. <code>ESC [1;31m</code> sets bold (1) and red text (31). A number can have parts, separated by <code>:</code>, as in <code>ESC [4:3m</code> for a curly underline, which Kitty added.</p>"
+    "body": "<p>A sequence is <code>ESC [</code>, then numbers separated by <code>;</code> if it needs any, then a last character that names the command, usually a letter. <code>ESC [1;31m</code> sets bold (1) and red text (31). A number can have parts, separated by <code>:</code>, as in <code>ESC [4:3m</code> for a curly underline, which Kitty added.</p>"
   },
   "vt100": {
     "label": "VT100",
@@ -33,18 +33,18 @@
     "label": "Xterm Extensions",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "description": "Extensions documented in xterm's control sequence reference: indexed colors, the alternate screen, mouse tracking, focus events, bracketed paste and clipboard access.",
-    "body": "<p><strong>256 colors</strong>: <code>CSI 38;5;N m</code> for text and <code>CSI 48;5;N m</code> for the background. <strong>Truecolor</strong>: <code>CSI 38;2;R;G;B m</code>, each part from 0 to 255.</p><p><strong>Mouse</strong>: mode 9 reports presses, 1000 adds releases, 1002 adds dragging, 1003 every movement. Mode 1006 writes the position as numbers, so columns after 223 can be reported too.</p>"
+    "body": "<p><strong>256 colors</strong>: <code>CSI 38;5;N m</code> for text and <code>CSI 48;5;N m</code> for the background. <strong>Truecolor</strong>: <code>CSI 38;2;R;G;B m</code>, each part from 0 to 255.</p><p><strong>Mouse</strong>: mode 9 reports presses, 1000 adds releases, 1002 adds dragging from cell to cell, 1003 movement without a button too. Mode 1006 writes the position as numbers, so columns after 223 can be reported too.</p>"
   },
   "kitty-extensions": {
     "label": "Kitty Extensions",
     "url": "https://sw.kovidgoyal.net/kitty/protocol-extensions/",
     "description": "Protocols that come from the Kitty terminal by Kovid Goyal: its keyboard protocol, its graphics protocol, and underline styles with a color of their own. Several other terminals implement them too.",
-    "body": "<p>With the <strong>keyboard protocol</strong> a key press arrives as <code>CSI number ; modifiers u</code>, so <code>Ctrl+I</code> and <code>Tab</code> are no longer the same byte. An application chooses with flags how much is reported, up to key releases.</p><p>The <strong>graphics protocol</strong> sends images as base64 inside <code>ESC _G … ESC \\</code>. An image can also come from a file or from shared memory.</p><p><strong>Underlines</strong>: <code>CSI 4:3 m</code> curly, <code>CSI 4:4 m</code> dotted, <code>CSI 4:5 m</code> dashed, and <code>CSI 58:2::R:G:B m</code> for the color.</p><p>We don't test drag and drop, multiple cursors, file transfer and unscroll yet.</p>"
+    "body": "<p>With the <strong>keyboard protocol</strong> <code>Ctrl+I</code> arrives as <code>CSI 105 ; 5 u</code> and is no longer the same byte as <code>Tab</code>. An application chooses with flags how much is reported, up to key releases. Ordinary text can still arrive as text.</p><p>The <strong>graphics protocol</strong> sends images as base64 inside <code>ESC _G … ESC \\</code>. An image can also come from a file or from shared memory.</p><p><strong>Underlines</strong>: <code>CSI 4:3 m</code> curly, <code>CSI 4:4 m</code> dotted, <code>CSI 4:5 m</code> dashed, and <code>CSI 58:2::R:G:B m</code> for the color.</p><p>We don't test drag and drop, multiple cursors, file transfer and unscroll yet.</p>"
   },
   "iterm2": {
     "label": "iTerm2 Extensions",
     "url": "https://iterm2.com/documentation-escape-codes.html",
-    "description": "Extensions defined by iTerm2, a macOS terminal. Most use OSC 1337 and a word that names the command, such as File= for an inline image or ReportCellSize for the size of a cell."
+    "description": "Extensions defined by iTerm2, a macOS terminal. Most use OSC 1337 and a word that names the command, such as File=inline=1 to show an image or ReportCellSize to ask for the size of a cell."
   },
   "conemu": {
     "label": "ConEmu Extensions",
@@ -55,24 +55,24 @@
     "label": "VS Code Extensions",
     "url": "https://code.visualstudio.com/docs/terminal/shell-integration",
     "description": "Shell integration of VS Code's terminal. OSC 633 marks the prompt, the command and its output, as OSC 133 does, and adds the command line and properties such as the current directory.",
-    "body": "<p><code>A</code> starts the prompt, <code>B</code> ends it, <code>C</code> comes before the command runs, <code>D;exitcode</code> after it. <code>E;commandline;nonce</code> gives the command line and <code>P;key=value</code> sets a property, such as <code>Cwd</code>. The nonce helps VS Code tell its own shell integration from other output.</p>"
+    "body": "<p><code>A</code> starts the prompt, <code>B</code> ends it, <code>C</code> comes before the command runs, <code>D</code> after it, with <code>;exitcode</code> if there is one. <code>E;commandline</code> gives the command line, with <code>;nonce</code> if there is one, and <code>P;key=value</code> sets a property, such as <code>Cwd</code>. In the command line a backslash is written <code>\\\\</code>; a semicolon, a space and control characters are written <code>\\xHH</code>. The nonce helps VS Code tell its own shell integration from other output.</p>"
   },
   "osc": {
     "label": "Operating System Commands (OSC)",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands",
-    "description": "An Operating System Command (OSC) starts with ESC ] and a number: titles (0, 2), links (8), colors (4, 10, 11), clipboard (52), prompt marks (133). Nobody assigns the numbers, so two terminals can pick the same one: OSC 9 is a notification in iTerm2, and 9;4 a progress bar in ConEmu.",
-    "body": "<p>The form is <code>ESC ] number ; text</code>, ended by <code>ESC \\</code> or <code>BEL</code>. Where the numbers come from:</p><ul><li><a href=\"/xterm-extensions\">xterm</a>: titles, colors, pointer shape, clipboard</li><li><a href=\"/conemu\">ConEmu</a>: OSC 9 with a second number</li><li><a href=\"/iterm2\">iTerm2</a>: OSC 1337</li><li><a href=\"/kitty-extensions\">Kitty</a>: OSC 66 (text size), OSC 99 (notifications), OSC 5522 (clipboard with file types)</li><li><a href=\"/vscode-extensions\">VS Code</a>: OSC 633</li><li><a href=\"/extensions/osc-133-semantic-prompts\">FinalTerm</a>: OSC 133</li></ul>"
+    "description": "An Operating System Command (OSC) starts with ESC ], in most cases followed by a number: titles (0, 2), links (8), colors (4, 10, 11), clipboard (52), prompt marks (133). Nobody assigns the numbers, so two terminals can pick the same one: OSC 9 is a notification in iTerm2, and 9;4 a progress bar in ConEmu.",
+    "body": "<p>The usual form is <code>ESC ] number ; text</code>, ended by <code>ESC \\</code> or <code>BEL</code>. Where the numbers come from:</p><ul><li><a href=\"/xterm-extensions\">xterm</a>: titles, colors, pointer shape, clipboard</li><li><a href=\"/conemu\">ConEmu</a>: OSC 9 with a second number</li><li><a href=\"/iterm2\">iTerm2</a>: OSC 1337</li><li><a href=\"/kitty-extensions\">Kitty</a>: OSC 66 (text size), OSC 99 (notifications), OSC 5522 (clipboard with file types)</li><li><a href=\"/vscode-extensions\">VS Code</a>: OSC 633</li><li><a href=\"/extensions/osc-133-semantic-prompts\">FinalTerm</a>: OSC 133</li></ul>"
   },
   "sixel": {
     "label": "Sixel Graphics",
     "url": "https://vt100.net/dec/ek-vt3xx-hr-002.pdf",
-    "description": "Sixel is DEC's image format, documented for the VT330 and VT340 terminals. Each character stands for a column of six pixels, inside a Device Control String (DCS).",
-    "body": "<p><code>#</code> selects a color, <code>$</code> goes back to the left edge of the current band of six pixels and <code>-</code> starts the next one. DEC's <a href=\"https://vt100.net/dec/ek-vt3xx-hr-002.pdf\">VT330/VT340 pocket guide</a> describes the format.</p><p>A terminal can say that it knows Sixel without drawing the image, so we test the two separately.</p>"
+    "description": "Sixel is DEC's image format, documented for the VT330 and VT340 terminals. Inside a Device Control String (DCS), each character from ? to ~ stands for a column of six pixels.",
+    "body": "<p>Other characters are commands: <code>#</code> selects a color, <code>$</code> goes back to the left edge of the current band of six pixels and <code>-</code> starts the next one. DEC's <a href=\"https://vt100.net/dec/ek-vt3xx-hr-002.pdf\">VT330/VT340 pocket guide</a> describes the format.</p><p>A terminal can say that it knows Sixel without drawing the image, so we test the two separately.</p>"
   },
   "unicode": {
     "label": "Unicode",
     "url": "https://unicode.org/reports/tr11/",
-    "description": "How many columns a character takes. CJK characters and most emoji take two, most letters one, a combining mark none. The application and the terminal must agree, or everything after the character stands in the wrong column.",
-    "body": "<p>Unicode's UAX #11 gives each character a width class. Some displayed characters consist of several: a flag is two regional indicators, <code>U+FE0F</code> asks for the emoji form of the character before it, and <code>U+200D</code> joins emoji into one picture. Terminals count these in different ways.</p>"
+    "description": "How many columns a character takes. Chinese characters and most emoji usually take two, most letters one, an accent that combines with a letter none. The application and the terminal must agree, or everything after the character stands in the wrong column.",
+    "body": "<p>Unicode's UAX #11 gives each character a width class. Some displayed characters consist of several: a country's flag is two regional indicators, <code>U+FE0F</code> asks for the emoji form of the character before it, and <code>U+200D</code> asks for several emoji to be drawn as one picture. Terminals count these in different ways.</p>"
   }
 }
