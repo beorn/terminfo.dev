@@ -23,6 +23,7 @@ const CLAIMS = [
   /(?<!\bnot )\bevery (?:major |modern )*terminal (?:has|supports|should|must|exposes|implements|answers)\b/i,
   /\bno other (?:major )?terminals?\b/i,
   /\bfewer terminals\b/i,
+  /\b(?:survives? (?:mostly|only)|still implements? (?:it|this|them))\b/i,
   /\bsupport is (?:limited|mostly|primarily)\b/i,
   /\b(?:most widely|most popular|de facto|pioneered)\b/i,
 ]
@@ -61,6 +62,8 @@ test("the check notices the sentences it was written for", () => {
     "Most terminals that support OSC 4 also support OSC 104.",
     "No other major terminal implements OSC 7770.",
     "Support is limited to xterm and a few other terminals.",
+    "It survives mostly in xterm and high-compatibility emulators.",
+    "xterm still implements this.",
   ]) {
     expect(claimsIn(sentence), sentence).toEqual([sentence])
   }

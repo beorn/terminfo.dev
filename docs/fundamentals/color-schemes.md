@@ -51,7 +51,7 @@ The count is locked by the OSC surface. Terminals expose exactly these slots via
 - **OSC 17** — selection background
 - **OSC 19** — selection foreground
 
-Nothing else is standard. No query exists for `cursorText`; using the background color for it is safe. Some terminals expose additional slots (bold color, URL color, match highlight) but those are vendor-specific and not part of the portable 22. See [OSC 10 foreground color queries](/extensions/osc-10-fg-color-query) for the per-terminal matrix.
+Nothing else is standard. No query exists for `cursorText`; the background color is a safe default. Some terminals expose additional slots (bold color, URL color, match highlight) but those are vendor-specific and not part of the portable 22. See [OSC 10 foreground color queries](/extensions/osc-10-fg-color-query) for the per-terminal matrix.
 
 ## Cross-emulator consistency
 

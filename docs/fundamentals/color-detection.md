@@ -100,7 +100,7 @@ Not every terminal answers. The feature pages say which ones did in our tests.
 
 - Set a short timeout (100–200ms). Terminals that don't support a query won't respond — don't block on it forever.
 - Run queries in parallel when possible (fire all OSC writes, then collect responses).
-- Accept partial results: missing slots fall back to formulas (e.g., `cursorText = background` always gives readable text).
+- Accept partial results: missing slots fall back to formulas (e.g., the background color for `cursorText`).
 - Put the terminal into raw mode for the probe; restore the prior mode after.
 
 [`@silvery/ansi`](https://npmjs.com/package/@silvery/ansi) ships `probeColors` (the OSC 4/10/11 primitive) and [`@silvery/theme`](https://npmjs.com/package/@silvery/theme) ships `detectScheme` / `detectTheme` (the full probe + fingerprint + derive pipeline) — drop them into any TUI.
