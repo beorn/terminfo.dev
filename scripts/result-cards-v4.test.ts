@@ -258,7 +258,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "extensions.kitty-keyboard.report-text",
       JSON.stringify({ flags: 25, key: "a", control: "a", report: "a" }),
     )
-    expect(text.received?.words).toBe("a arrives without its text")
+    expect(text.received?.words).toBe("a arrives as plain a, not as a key report")
     expect(text.expected).toBe(fail.expected)
     const events = kittyKeyReportNamesItsDelivery(
       fail,
@@ -1228,7 +1228,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(decLineModel.received).toEqual({
       ownSentence: true,
       words: "The letters become line characters",
-      value: "Row 1 shows ┘┐┌└─│ (plus ASCII “j” after reset)",
+      value: "Row 1 shows ┘┐┌└─│ (the “j” is in normal letters)",
     })
     expect(expectedVisualSpecimen("charsets.dec-line-drawing")).toMatchObject({
       text: "┘┐┌└─│j",
@@ -1800,9 +1800,9 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(card.replyFamily).toBeUndefined()
     // DECSSCLS is not a DEC mode: the ?4 read is context for the restore, and the screenshot row decides. The card
     // therefore speaks about the scroll the frames show, never about the terminal "knowing mode 4" (#45920 D12).
-    expect(card.expected?.words).toBe("The scroll gets slower")
-    expect(card.received?.words).toBe("The scroll doesn’t get slower")
-    expect(card.verdict).toEqual({ tone: "no", text: "The scroll doesn’t get slower." })
+    expect(card.expected?.words).toBe("The scroll slows to the chosen speed")
+    expect(card.received?.words).toBe("The scroll doesn’t slow to the chosen speed")
+    expect(card.verdict).toEqual({ tone: "no", text: "The scroll doesn’t slow to the chosen speed." })
     expect(validateMeasuredCard(card, "ghostty-decsscls", { featureId: "modes.decsscls" })).toEqual([])
   })
 })
@@ -2795,14 +2795,14 @@ describe("card-explain #38777 — command under test, deciding values, library s
         })),
       ],
       readouts: [],
-      closing: "The width doesn’t go to 132 columns and back.",
+      closing: "The width doesn’t go to 132 columns.",
       truncated: false,
-      verdict: { tone: "no" as const, text: "The width doesn’t go to 132 columns and back." },
-      expected: { code: "ESC [ 8;20;132 t", words: "The width goes from 80 to 132 columns and back" },
-      received: { code: "ESC [ 8;20;61 t", words: "The width doesn’t go to 132 columns and back" },
+      verdict: { tone: "no" as const, text: "The width doesn’t go to 132 columns." },
+      expected: { code: "ESC [ 8;20;132 t", words: "The width goes from 80 to 132 columns" },
+      received: { code: "ESC [ 8;20;61 t", words: "The width doesn’t go to 132 columns" },
     })
     const held = columnSwitchNamesItsWidth(card(["20×61", "20×61"]), "modes.deccolm")
-    expect(held.expected?.words).toBe("The width goes from 61 to 132 columns and back")
+    expect(held.expected?.words).toBe("The width goes from 61 to 132 columns")
     expect(held.received?.words).toBe("The width stayed at 61 columns")
     expect(held.closing).toBe("The width stayed at 61 columns.")
     // A run that stored a real 80/132 switch keeps today's words, and so does a run that stored no width at all.
@@ -3388,12 +3388,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // A push/pop pair that restores no earlier state gives the test's own sentence, never "Nothing changed".
     expect(push.received?.words).toBe("The saved color isn’t back")
     expect(push.steps.some((s) => /^\d$/.test(s.code))).toBe(false)
-    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe(
-      "The letters don’t join into one glyph",
-    )
-    expect(cardFor(ALACRITTY, "extensions.osc22-pointer").card.received?.words).toBe(
-      "The pointer doesn’t have the chosen shape",
-    )
+    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe("The letters aren’t drawn joined")
+    expect(cardFor(ALACRITTY, "extensions.osc22-pointer").card.received?.words).toBe("The pointer doesn’t change shape")
     for (const id of ["modes.xtpushcolors", "extensions.font-ligatures", "extensions.osc22-pointer"]) {
       expect(JSON.stringify(cardFor(ALACRITTY, id).card)).not.toMatch(/ignored-command control|^Compared the/)
     }
@@ -3608,7 +3604,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("app: the pointer query is decided by the read after the shape was set", () => {
       const { card } = cardFor(KITTY, "extensions.osc22-pointer")
-      expect(card.expected?.words).toBe("The pointer has the chosen shape")
+      expect(card.expected?.words).toBe("The pointer changes shape")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ESC ]22;pointer ESC \\")
       expect(card.closing).toBe("The pointer shape changed.")
@@ -3776,7 +3772,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "extensions.notifications",
         "lib",
       ).card
-      expect(lib.received?.words).toBe("A notification arrives")
+      expect(lib.received?.words).toBe("The library hands the notification over")
       expect(lib.received?.value).toBe("Received: “terminfo-notification-A”, “terminfo-notification-B”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
@@ -4169,8 +4165,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       ).card
       // DECSSCLS is a scroll-speed write, not a mode question: the run measured that the scroll did not slow, and
       // the card says that rather than "smooth scrolling (mode 4) is off" (#45920 D12).
-      expect(resetMode.expected?.words).toBe("The scroll gets slower")
-      expect(resetMode.topLine).toBe("The scroll doesn’t get slower")
+      expect(resetMode.expected?.words).toBe("The scroll slows to the chosen speed")
+      expect(resetMode.topLine).toBe("The scroll doesn’t slow to the chosen speed")
       const invalidToken = buildCardModel({
         status: "unsupported",
         featureId: "extensions.osc7577-token",
@@ -4379,7 +4375,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "OSC 0 set the window title; this terminal keeps no icon label apart from the title, so the icon half cannot be read",
       expectedCause: "no-separate-icon-label",
-      expectedText: /no separate icon label/i,
+      expectedText: /no icon label apart from the window title/i,
     },
     {
       label: "finalizeVisualResult mux outer-terminal wording",
@@ -4747,7 +4743,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     // Rule 11: each part is one step, marked by the half's own card.
     expect(unsupported.steps).toEqual([
       { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
-      { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "fail" },
+      { num: 2, code: "", words: "Read the clipboard (OSC 52)", result: "fail" },
     ])
     // Rule 8: the sentence under the steps never says "graded" or "in this context", and names no half twice.
     expect(unsupported.closing).toBe("Copy works; reading gets no answer.")
@@ -4798,7 +4794,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(supported.measured).toBe(false)
     expect(supported.steps).toEqual([
       { num: 1, code: "", words: "Put test text on the clipboard (OSC 52)", result: "pass" },
-      { num: 2, code: "", words: "Read the clipboard back (OSC 52)", result: "pass" },
+      { num: 2, code: "", words: "Read the clipboard (OSC 52)", result: "pass" },
     ])
     expect(supported.closing).toBe("Copy and paste-back both work at default settings.")
   })

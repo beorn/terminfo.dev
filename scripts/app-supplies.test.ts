@@ -154,7 +154,7 @@ describe("what a library leaves to its app, in the words of its cards (page revi
         subjectKind,
         untestableCause: "prereq-kitty-transmit-absent",
       } as never).closing
-    expect(why("lib")).toMatch(/^The library didn’t accept our test image/)
-    expect(why("term")).toMatch(/^The terminal didn’t accept our test image/)
+    expect(why("lib")).toMatch(/^The library didn’t confirm our test image/)
+    expect(why("term")).toMatch(/^The terminal didn’t confirm our test image/)
   })
 })

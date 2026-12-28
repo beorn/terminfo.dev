@@ -54,6 +54,17 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     expect(card("OSC 12 did not report the seeded colour, and this run did not observe the painted cursor")).toBe(
       "Tested on Dec 23, 2026. The terminal didn't tell us its color, and we haven't seen yet whether it draws a new one.",
     )
+    // The run told the two apart: the multiplexer's own answer came first (page review of Dec 28, #45888).
+    expect(
+      card(
+        "The answer came after the multiplexer's own answer to the end marker, so it came from the terminal around it",
+      ),
+    ).toBe(
+      "Tested on Dec 23, 2026. The answer came from the terminal around the multiplexer, not from the multiplexer.",
+    )
+    expect(card("the cell did not change; this capture cannot separate the multiplexer from its outer terminal")).toBe(
+      "Tested on Dec 23, 2026. We can't tell yet whether this came from the multiplexer or from the terminal around it.",
+    )
     expect(card("graded from a status reply only; this row is decided by what is painted")).toBe(
       "Tested on Dec 23, 2026. We only have the terminal's reply. We haven't checked what it draws.",
     )
@@ -187,7 +198,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(55)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(57)
     expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(NO_RESULT_SENTENCE_TABLE.length)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()

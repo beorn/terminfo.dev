@@ -42,6 +42,12 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "On Windows, the system's own console may have changed the command on the way.",
   },
   {
+    // The run did tell the two apart: the multiplexer's own answer to the end marker came first (#45888).
+    id: "from-around",
+    pattern: "so it came from the terminal around it",
+    text: "The answer came from the terminal around the multiplexer, not from the multiplexer.",
+  },
+  {
     id: "mux-or-around",
     pattern:
       "cannot separate the multiplexer|whether the multiplexer forwarded|came from the terminal around it|multiplexer’s own handling could not be isolated|would grade the outer terminal|the mux and its outer",
@@ -59,8 +65,13 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   },
   {
     id: "clipboard",
-    pattern: "clipboard fixture|disposable clipboard|reads the clipboard for this mode",
+    pattern: "clipboard fixture|disposable clipboard",
     text: "Our test couldn't use the clipboard here.",
+  },
+  {
+    id: "clipboard-mode-only",
+    pattern: "reads the clipboard for this mode",
+    text: "We only asked whether it knows this. We haven't copied or pasted with it yet.",
   },
   {
     // A page that has key presses made by the test may not also say it can't press keys (#45888): the mouse has a
@@ -89,7 +100,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "blink",
     pattern: "blink phase not covered|do not establish a blink period",
-    text: "We didn't watch long enough to be sure about the blinking.",
+    text: "Our pictures were too far apart to be sure about the blinking.",
   },
   {
     id: "smooth-scroll",
@@ -109,13 +120,13 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "flash",
     pattern: "too slow to observe a 50 ms flash",
-    text: "The flash is too short for our pictures.",
+    text: "The flash may be too short for our pictures.",
   },
   {
     id: "prompt-marks",
     pattern:
       "OSC (133|633)[; ]|osc(133|633)-|Ghostty prompt marks|Ghostty command-finish|(shell|prompt) integration metadata",
-    text: "Our test can't see yet what the terminal does with this mark.",
+    text: "Our test can't tell yet what the terminal does with this mark.",
   },
   {
     id: "scrolled-off",

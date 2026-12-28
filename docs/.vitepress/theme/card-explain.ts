@@ -2015,7 +2015,7 @@ function summarizeTextCellsReceived(captures: TraceCaptures, featureId?: string)
   const verb = /^Rows\s/i.test(rowLabel) || rowLabel === "Captured cells" ? "show" : "shows"
   if (!firstLine) return `${rowLabel} ${verb} blank text`
   if (featureId === "charsets.dec-line-drawing" && firstLine === "┘┐┌└─│j") {
-    return `${rowLabel} ${verb} ┘┐┌└─│ (plus ASCII “j” after reset)`
+    return `${rowLabel} ${verb} ┘┐┌└─│ (the “j” is in normal letters)`
   }
   const multiLine = (captures.textCells ?? "").includes("\n")
   const preview = firstLine.length > 24 ? `${firstLine.slice(0, 23)}…` : multiLine ? `${firstLine}…` : firstLine
@@ -2080,37 +2080,37 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   // One mark's card speaks only of that mark: the terminal may well store the others.
   const mark = /^extensions\.osc(133|633)-([a-z])$/.exec(featureId)
   if (mark) {
-    return `The terminal doesn’t answer OSC ${mark[1]};${mark[2]!.toUpperCase()}, and nothing we can read shows whether it stored this mark.`
+    return `OSC ${mark[1]};${mark[2]!.toUpperCase()} gets no answer, and nothing we can read shows whether the terminal stored this mark.`
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "The terminal doesn’t answer prompt marks (OSC 133), and nothing we can read shows whether it stored them."
+    return "Prompt marks (OSC 133) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "The terminal doesn’t answer VS Code’s shell marks (OSC 633), and nothing we can read shows whether it stored them."
+    return "VS Code’s shell marks (OSC 633) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "The terminal doesn’t answer app ID updates (OSC 176), and nothing we can read shows whether it stored them."
+    return "App ID updates (OSC 176) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "The terminal doesn’t answer shell context tags (OSC 3008), and nothing we can read shows whether it stored them."
+    return "Shell context tags (OSC 3008) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc440-audio") {
-    return "The terminal doesn’t answer sound requests (OSC 440), and nothing we can read shows whether it played them."
+    return "Sound requests (OSC 440) get no answer, and nothing we can read shows whether the terminal played them."
   }
   if (featureId === "extensions.osc666-termprop") {
-    return "The terminal doesn’t answer property changes (OSC 666), and nothing we can read shows whether it stored them."
+    return "Property changes (OSC 666) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc710-font-normal") {
-    return "The terminal doesn’t answer font changes (OSC 710), and nothing we can read shows whether it made them."
+    return "Font changes (OSC 710) get no answer, and nothing we can read shows whether the terminal made them."
   }
   if (featureId === "extensions.osc7-cwd") {
-    return "The terminal doesn’t answer folder updates (OSC 7), and nothing we can read shows whether it stored them."
+    return "Folder updates (OSC 7) get no answer, and nothing we can read shows whether the terminal stored them."
   }
   if (featureId === "extensions.osc1-icon" || featureId === "extensions.osc0-icon-title") {
     return "With default settings, the terminal gives us no way to read its icon name."
   }
   if (featureId === "modes.color-scheme-reporting") {
-    return "The terminal doesn’t answer questions about mode 2031 and sends no theme change."
+    return "The terminal doesn’t answer questions about mode 2031, and we didn’t change the theme here."
   }
   if (featureId === "modes.decsclm") {
     return "The terminal doesn’t answer questions about mode 4, and we couldn’t see its scroll speed."
@@ -2203,7 +2203,7 @@ function untestableCauseExplanation(
     case "sync-output-no-reply-or-hold":
       return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
-      return "OSC 0 set the window title, but this terminal keeps no separate icon label apart from the window title."
+      return "This terminal keeps no icon label apart from the window title, so there’s nothing to read."
     case "backend-api-only":
       return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
@@ -2213,7 +2213,7 @@ function untestableCauseExplanation(
     case "prereq-deccara-absent":
       return "DECSACE changes how DECCARA works, and DECCARA doesn’t work here."
     case "prereq-kitty-transmit-absent":
-      return `The ${subjectKind === "lib" ? "library" : "terminal"} didn’t accept our test image, so there was nothing to show or animate.`
+      return `The ${subjectKind === "lib" ? "library" : "terminal"} didn’t confirm our test image, so we couldn’t test showing or animating it.`
     case "prereq-color-setup-absent":
       return "We couldn’t set a color here first, so there was nothing to reset or save."
     case "prereq-alt-screen-absent":
@@ -4628,7 +4628,7 @@ function applyTopLine(model: CardModel, featureId: string, hasPicture: boolean):
 /** A parts-graded card's step words: what that half did, with the protocol's real name (rule 8). */
 function derivedPartStepWords(feature: string, name: string): string {
   if (feature === "extensions.osc52-write") return "Put test text on the clipboard (OSC 52)"
-  if (feature === "extensions.osc52-read") return "Read the clipboard back (OSC 52)"
+  if (feature === "extensions.osc52-read") return "Read the clipboard (OSC 52)"
   return name
 }
 
@@ -4799,7 +4799,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       measured: false,
       steps: [],
       readouts: [],
-      closing: subjectKind === "mux" ? specific.replace(/^(The|This) terminal /, "$1 multiplexer ") : specific,
+      closing: subjectKind === "mux" ? specific.replace(/\b(The|This|the) terminal /, "$1 multiplexer ") : specific,
       truncated: false,
     }
   }
@@ -6660,7 +6660,8 @@ export function variationSelectorNamesItsFailure(
  * own control: the outer terminal's log shows the query absent while the title change sent after it arrived. Only that
  * pairing earns the sentence; anything else keeps the words it has.
  */
-const MUX_NOT_FORWARDED = /The OSC \d+ \S+ query did not reach it, but the title change sent after it did\./
+const MUX_NOT_FORWARDED =
+  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\./
 
 /**
  * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
@@ -6715,7 +6716,7 @@ export function columnSwitchNamesItsWidth(model: CardModel, featureId: string | 
   if (widths.length !== 1) return model
   const [width] = widths
   if (width === undefined || width === "80" || width === "132") return model
-  const wanted = `The width goes from ${width} to 132 columns and back`
+  const wanted = `The width goes from ${width} to 132 columns`
   const did = `The width stayed at ${width} columns`
   return {
     ...model,
@@ -6852,7 +6853,9 @@ export function kittyKeyReportNamesItsDelivery(
     featureId === "extensions.kitty-keyboard.report-all-keys"
       ? `${key} arrives as plain ${control}`
       : featureId === "extensions.kitty-keyboard.report-text"
-        ? `${key} arrives without its text`
+        ? report.startsWith("\u001b")
+          ? `${key} arrives without its text`
+          : `${key} arrives as plain ${report || key}, not as a key report`
         : `The key press arrives, its release doesn’t`
   const ownCode =
     featureId === "extensions.kitty-keyboard.report-all-keys" && [...key].length === 1
@@ -7854,7 +7857,7 @@ export function x10MouseShowsItsCommand(
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
 }
 
-const ONLY_LONG_REPORTS = "Long reports appear on the screen, short ones don’t"
+const ONLY_LONG_REPORTS = "Long reports move the cursor, short ones don’t"
 
 /**
  * GNU Screen 5.0.3 prints program reports of 2,000 characters and more, and swallows those of 10 to 158. "Something
@@ -8278,7 +8281,7 @@ function utf8ClickShowsItsBytes(model: CardModel, featureId: string, events: rea
   const code = mouseBytes(report)
   const column = report.charCodeAt(1) - 32
   const codeNote = report.includes("\ufffd")
-    ? "The column came as one byte that isn’t UTF-8"
+    ? "The column isn’t valid UTF-8"
     : report.charCodeAt(1) >= 0x80
       ? `Column ${column} came as two bytes`
       : undefined

@@ -85,8 +85,8 @@ describe("a red card says what decided it", () => {
     const some = red("Something appears on the screen")
     const screen = [...report(47, 1, 1), ...report(50, 1, 1), ...report(3220, 20, 9), ...report(4168, 20, 42)]
     const said = onlyLongReportsPrint(some, "extensions.osc7501-silent", screen)
-    expect(said.received?.words).toBe("Long reports appear on the screen, short ones don’t")
-    expect(said.verdict?.text).toBe("Long reports appear on the screen, short ones don’t.")
+    expect(said.received?.words).toBe("Long reports move the cursor, short ones don’t")
+    expect(said.verdict?.text).toBe("Long reports move the cursor, short ones don’t.")
     // Its OSC 7577 test ends with a second round read by a device check: that answer says nothing about the cursor.
     const round = { kind: "query", sequence: "\x1b[c", reason: "reply", match: ["\x1b[?1;2c"] }
     const resume = [...report(158, 1, 1), ...report(2048, 20, 57), write("\x1b]7577;".padEnd(65, "a")), round]

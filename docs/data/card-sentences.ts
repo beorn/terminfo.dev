@@ -119,12 +119,12 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.deccolm": {
     sides: {
       app: {
-        expected: "The width goes from 80 to 132 columns and back",
+        expected: "The width goes from 80 to 132 columns",
         yes: "The terminal reported the new width each time.",
-        no: "The width doesn’t go to 132 columns and back",
+        no: "The width doesn’t go to 132 columns",
       },
       lib: {
-        expected: "The width goes from 80 to 132 columns and back",
+        expected: "The width goes from 80 to 132 columns",
         yes: "The terminal reported the new width each time.",
         no: "The width stays at 80 columns",
       },
@@ -171,9 +171,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc19-highlight-fg": { asked: "the highlight text color" },
   "extensions.osc7501-query": { asked: "the states it knows" },
   "modes.decsscls": {
-    expected: "The scroll gets slower",
+    expected: "The scroll slows to the chosen speed",
     yes: "The scroll slowed down.",
-    no: "The scroll doesn’t get slower",
+    no: "The scroll doesn’t slow to the chosen speed",
   },
   "modes.xtpopcolors": {
     expected: "The saved color is back",
@@ -578,9 +578,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc22-pointer": {
     sides: {
       app: {
-        expected: "The pointer has the chosen shape",
+        expected: "The pointer changes shape",
         yes: "The pointer shape changed.",
-        no: "The pointer doesn’t have the chosen shape",
+        no: "The pointer doesn’t change shape",
       },
       lib: {
         expected: "The library stores the pointer shape",
@@ -588,7 +588,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         no: "The library doesn’t store the pointer shape",
       },
       mux: {
-        expected: "The pointer has the chosen shape",
+        expected: "The pointer changes shape",
         yes: "The pointer shape changed.",
         no: "The multiplexer doesn’t pass the command on",
       },
@@ -668,7 +668,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The terminal answers that mode 7 is on.",
     no: "The terminal answers that it doesn’t know mode 7",
   },
-  "extensions.font-ligatures": { expected: "The letters join into one glyph", yes: "The letters were joined." },
+  "extensions.font-ligatures": { expected: "The letters are drawn joined", yes: "The letters were joined." },
   "extensions.osc11-bg-color": { asked: "the background color" },
   "extensions.osc52-write": {
     expected: "The clipboard holds the test text",
@@ -681,9 +681,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The lines don’t rewrap to the new width",
   },
   "input.modify-other-keys-3": {
-    expected: "The key sends its own code",
-    yes: "A modified key report arrived.",
-    no: "The key doesn’t send its own code",
+    sides: {
+      app: {
+        expected: "The key sends a code, not its letter",
+        yes: "A modified key report arrived.",
+        no: "The key still sends its letter",
+      },
+      lib: {
+        expected: "The key sends its own code",
+        yes: "A modified key report arrived.",
+        no: "The key doesn’t send its own code",
+      },
+    },
   },
   "modes.synchronized-output": {
     expected: "The terminal knows synchronized output (mode 2026)",
@@ -733,9 +742,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc666-termprop": { expected: "The property is set", yes: "The property was set." },
   "extensions.osc710-font-normal": { expected: "The normal font is chosen", yes: "The normal font was chosen." },
   "extensions.osc777-notify": {
-    expected: "A notification arrives",
-    yes: "A notification arrived.",
-    no: "No notification arrives",
+    sides: {
+      app: { expected: "A notification arrives", yes: "A notification arrived.", no: "No notification arrives" },
+      lib: {
+        expected: "The library hands the notification over",
+        yes: "The library handed the notification over.",
+        no: "The library doesn’t hand the notification over",
+      },
+    },
   },
   "modes.utf8-mouse-1005": {
     sides: {
@@ -848,9 +862,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The scroll history isn’t empty",
   },
   "extensions.notifications": {
-    expected: "A notification arrives",
-    yes: "A notification arrived.",
-    no: "No notification arrives",
+    sides: {
+      app: { expected: "A notification arrives", yes: "A notification arrived.", no: "No notification arrives" },
+      lib: {
+        expected: "The library hands the notification over",
+        yes: "The library handed the notification over.",
+        no: "The library doesn’t hand the notification over",
+      },
+    },
   },
   "extensions.osc133-a": {
     sides: {
@@ -923,9 +942,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The line doesn’t have the chosen color",
   },
   "text.combining": {
-    expected: "The accent joins the letter",
-    yes: "The accent joined the letter.",
-    no: "The accent doesn’t join the letter",
+    sides: {
+      app: {
+        expected: "The accent takes no column of its own",
+        yes: "The accent took no column of its own.",
+        no: "The accent takes a column of its own",
+      },
+      lib: {
+        expected: "The accent joins the letter",
+        yes: "The accent joined the letter.",
+        no: "The accent doesn’t join the letter",
+      },
+    },
   },
   "charsets.dec-line-drawing": {
     expected: "The letters become line characters",
@@ -945,9 +973,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "cursor.hpa": { expected: "The cursor is in row 3, column 15", yes: "The cursor moved to the column." },
   "device.secondary-da": { asked: "the terminal’s type and version" },
   "extensions.kitty-graphics.animation": {
-    expected: "The frames play in order",
+    expected: "The animation plays",
     yes: "The frames played.",
-    no: "The frames don’t play in order",
+    no: "The animation doesn’t play",
   },
   "extensions.osc7501-silent": {
     expected: "Nothing appears on the screen",
@@ -1000,9 +1028,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "reset.decaln": {
     sides: {
       app: {
-        expected: "The screen is filled with E",
+        expected: "The rows we check are full of E",
         yes: "The screen was filled with E.",
-        no: "The screen isn’t filled with E",
+        no: "The rows we check aren’t full of E",
       },
       lib: {
         expected: "The first cell shows an E",
@@ -1014,7 +1042,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "scrollback.alt-screen": {
     expected: "The second screen’s lines stay out of the history",
     yes: "The history kept only the main screen’s lines.",
-    no: "The second screen’s lines end up in the history",
+    no: "The first screen’s lines don’t come back",
   },
   "scrollback.viewport-hold-output": {
     expected: "The view stays in place",
@@ -1410,7 +1438,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "modes.alt-screen.exit": { expected: "The main screen is back with its text", yes: "The main screen came back." },
   "reset.sgr": { expected: "The text looks plain again", yes: "The styles were reset." },
-  "scrollback.decstbm": { expected: "Only the rows inside the region scroll", yes: "The region scrolled." },
+  "scrollback.decstbm": { expected: "The region scrolls, the rows above it stay", yes: "The region scrolled." },
   "scrollback.decstbm-reset": {
     expected: "The whole screen scrolls again",
     yes: "The region was reset.",
@@ -1420,7 +1448,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "A blank line at the top; the other lines move down",
     yes: "The screen moved down one line.",
   },
-  "scrollback.set-region": { expected: "Only the rows inside the region scroll", yes: "The region scrolled." },
+  "scrollback.set-region": { expected: "The region scrolls, the rows above it stay", yes: "The region scrolled." },
   "sgr.reset": { expected: "The text looks plain again", yes: "The styles were reset." },
   "text.overwrite": { expected: "The new letter replaces the one under the cursor", yes: "The letter was replaced." },
   "text.reverse-index-scroll": {
@@ -1496,7 +1524,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The character wrapped to the next row.",
   },
   "reset.method": {
-    expected: "The text is gone and the cursor is at the top left",
+    expected: "After reset(), the text is gone and the cursor is at the top left",
     yes: "The reset cleared the text and left the cursor at the top left.",
   },
   "reset.ris": {
@@ -1538,7 +1566,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "text.basic": {
     sides: {
       app: {
-        expected: "Hello is on the screen and the cursor is after it",
+        expected: "The cursor is right after “Hello”",
         yes: "Hello was drawn and the cursor followed it.",
       },
       lib: { expected: "Hello is on the screen", yes: "Hello was drawn." },
