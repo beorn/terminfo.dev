@@ -10,6 +10,7 @@ import {
   loadAnalysis,
 } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
+import { publicSpecUrl } from "../data/public-features"
 import { probeStatusOf } from "../data/probe-status"
 import { featurePageCounts } from "../data/app-cells"
 
