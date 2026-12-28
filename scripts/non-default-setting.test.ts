@@ -51,9 +51,9 @@ describe("non-default setting wording", () => {
     // The stored reason is exactly today's wording, spelled out here on purpose: if the probe's wording changes,
     // this test fails until the shared helper also knows the old text, so a stored run cannot lose its qualifier.
     const row = { status: "supported", reason: "off by default (CSI ? 2027 h)" }
-    expect(rowSettingQualifier(row)).toBe("only after CSI ? 2027 h")
+    expect(rowSettingQualifier(row)).toBe("after CSI ? 2027 h")
     expect(qualifiedStatusLabel("Supported", "supported", rowSettingQualifier(row))).toBe(
-      "Supported · only after CSI ? 2027 h",
+      "Supported · after CSI ? 2027 h",
     )
     // An older record with no reason reads plain Supported, and any other reason is not a setting qualifier.
     expect(rowSettingQualifier({ status: "supported" })).toBeUndefined()

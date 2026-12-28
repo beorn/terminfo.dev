@@ -28,6 +28,8 @@ const OWN_WORDS: Readonly<Record<string, string>> = {
   "UTF-8 mode": "the app switches UTF-8 on",
   "the clicks": "the app sends the clicks",
   permission: "the app allows reading",
+  // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
+  "a fixed version": "the version in the answer is a fixed text",
 }
 
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
@@ -45,6 +47,7 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     },
   ],
   vterm: [
+    { value: "a fixed version", ids: ["device.xtversion", "extensions.osc702-version"] },
     { value: "the clicks", ids: MOUSE_MODES },
     {
       value: "the cell size",
@@ -83,6 +86,8 @@ export function appSuppliesNote(
   status: string | undefined,
 ): string | undefined {
   if (status !== "supported" || subject?.kind !== "lib" || !subject.id) return undefined
+  // No library reads the system's clipboard: the app gives it the text, and the library adds the markers.
+  if (featureId === "extensions.clipboard-paste") return "the app supplies the text"
   const row = APP_SUPPLIES[subject.id]?.find(({ ids }) => ids.includes(featureId))
   if (!row) return undefined
   return OWN_WORDS[row.value] ?? `the app supplies ${row.value}`

@@ -94,7 +94,9 @@ describe("the page draws the first line and the linked prose (#45920 item 4)", (
   const page = readFileSync(join(import.meta.dirname, "..", "docs/terminals/[id].md"), "utf8")
 
   it("says whose library it is, with the app's own page as the link", () => {
-    expect(page).toContain("This is the library inside {{ libraryApp.word }}. Results for the app:")
+    expect(page).toContain(
+      "This is {{ libraryApp.copy ? 'a changed copy of ' : '' }}the library inside {{ libraryApp.word }}. Results for the app:",
+    )
     expect(page).toContain(`:href="'/terminals/' + libraryApp.page"`)
     expect(page).toContain("const libraryApp = appOfLibrary(p.id)")
   })

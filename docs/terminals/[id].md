@@ -274,10 +274,10 @@ function featureRows(features) {
       offByDefault: offByDefaultOf(p.backendId, f.id, subject, publicResultFor(subject, f.id)),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
       // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
-      // row count and the header's test count can be read together. Only the marks that say what the line says count:
-      // a mark with no result of its own is a test the header does not count either.
+      // row count and the header's test count can be read together. Every mark with a result counts, whatever it says,
+      // because the header counts it too; a mark with no result of its own is a test the header leaves out.
       testsInLine: !split && folding.inside.has(f.id)
-        ? 1 + (folding.inside.get(f.id) ?? []).filter(one => one.status === (category.id === 'unsupported' ? 'unsupported' : 'supported')).length
+        ? 1 + (folding.inside.get(f.id) ?? []).filter(one => ['supported', 'unsupported', 'untestable'].includes(one.status)).length
         : undefined,
       comment: f.id === 'extensions.osc52-clipboard' ? clipboardWords(subject)
         : f.id === 'extensions.osc0-icon-title' ? titleWords(subject) : undefined,
@@ -393,7 +393,7 @@ const breadcrumbParent = (() => {
 
 <h1>{{ pageName }}</h1>
 
-<p v-if="libraryApp" class="library-app">This is the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
+<p v-if="libraryApp" class="library-app">This is {{ libraryApp.copy ? 'a changed copy of ' : '' }}the library inside {{ libraryApp.word }}. Results for the app: <a :href="'/terminals/' + libraryApp.page">{{ libraryApp.word }}</a>.</p>
 
 <p v-if="libraryRun" class="library-app">{{ libraryRun }}</p>
 

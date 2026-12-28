@@ -1652,6 +1652,12 @@ const DA1_REPLY_TAIL = /\s+ESC \[ \?[0-9;]+ c\.?$/
  * Summarize a headless library's stored parserState into one short phrase: the library's own "unhandled" report, the
  * cell or cursor it holds, or the state values themselves — never only "state recorded" (#38777).
  */
+function unhandledTarget(parserState: unknown): { kind?: unknown; code?: unknown } | undefined {
+  const unhandled = (parserState as { unhandled?: { target?: unknown } } | undefined)?.unhandled
+  // A test that sends several commands stores a list; its first one is the command the test is named after.
+  return (Array.isArray(unhandled?.target) ? unhandled.target[0] : unhandled?.target) as { code?: unknown } | undefined
+}
+
 export function summarizeLibraryState(
   parserState: unknown,
   traceEvidence?: readonly string[],
@@ -1659,10 +1665,10 @@ export function summarizeLibraryState(
 ): string {
   if (parserState && typeof parserState === "object" && !Array.isArray(parserState)) {
     const rec = parserState as Record<string, unknown>
-    const unhandled = rec.unhandled as { target?: { kind?: unknown; code?: unknown } } | undefined
-    if (unhandled?.target && typeof unhandled.target.code === "string") {
-      const kind = typeof unhandled.target.kind === "string" ? unhandled.target.kind.toUpperCase() : ""
-      return `The library reported ${kind ? `${kind} ` : ""}${unhandled.target.code} as unhandled`
+    const target = unhandledTarget(parserState)
+    if (typeof target?.code === "string") {
+      const kind = typeof target.kind === "string" ? target.kind.toUpperCase() : ""
+      return `The library reported ${kind ? `${kind} ` : ""}${target.code} as unhandled`
     }
     // Some probes wrap their state as { evidence: { body: "<json>" } }; summarize the body itself.
     const wrapped = rec.evidence as { body?: unknown } | undefined
@@ -2070,6 +2076,11 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
     return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
+  }
+  // One mark's card speaks only of that mark: the terminal may well store the others.
+  const mark = /^extensions\.osc(133|633)-([a-z])$/.exec(featureId)
+  if (mark) {
+    return `The terminal doesn’t answer OSC ${mark[1]};${mark[2]!.toUpperCase()}, and nothing we can read shows whether it stored this mark.`
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
     return "The terminal doesn’t answer prompt marks (OSC 133), and nothing we can read shows whether it stored them."
@@ -4716,14 +4727,11 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     handsUnhandledToApp,
   } = input
 
-  const unhandledState =
-    parserState && typeof parserState === "object" && !Array.isArray(parserState)
-      ? (parserState as { unhandled?: { target?: { code?: unknown; kind?: unknown } } }).unhandled
-      : undefined
   const recordText = [traceEvidence?.[0], traceEvidence?.[1], reason].filter(Boolean).join(" ")
   const unknownCommand: CardModel["unknownCommand"] =
     (subjectKind === "lib" || subjectKind === "mux") &&
-    (typeof unhandledState?.target?.code === "string" || /reported this sequence as unhandled/i.test(reason ?? ""))
+    (typeof unhandledTarget(parserState)?.code === "string" ||
+      /reported this sequence as unhandled/i.test(reason ?? ""))
       ? handsUnhandledToApp
         ? "library-to-app"
         : "library"
@@ -8744,6 +8752,26 @@ function theQuestionCarriesTheCross(model: CardModel, featureId: string): CardMo
 }
 
 /**
+ * A library hands the copied text to the app through a callback. The run's last command asks for the text back, but its
+ * proof is the callback, not an answer: the ✓ belongs to the command that copied.
+ */
+function theLibraryHandsTheCopyOver(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {
+  if (featureId !== "extensions.osc52-write" || subjectKind !== "lib") return model
+  if (model.verdict?.tone !== "ok" || !model.expected || !model.received || model.received.code) return model
+  const words = "The library hands the test text to the app"
+  const said = { ...model, expected: { ...model.expected, words }, received: { ...model.received, words } }
+  const asked = model.steps.findIndex((step) => step.result === "pass" && step.words === "Read the clipboard")
+  const copied = model.steps.findLastIndex((step, i) => i < asked && step.words.startsWith("Put test text"))
+  if (copied < 0) return said
+  const steps = model.steps.map((step, i) => {
+    const { result: _result, underTest: _underTest, ...plain } = step
+    if (i === copied) return { ...plain, underTest: true, result: "pass" as const }
+    return i === asked ? { ...plain, words: "Ask for the clipboard’s text" } : step
+  })
+  return { ...said, steps }
+}
+
+/**
  * Tests whose proof shows only at a later command of their own: the mark moves there, and the box with it. The first
  * letters of "Overwrite" prove nothing before the "X" stands on them. With a picture, the 132-column test turns the
  * mode off first and on second: the picture shows the second.
@@ -9216,7 +9244,7 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "unicode.grapheme-cursor": unsaid,
   "unicode.tab-stops": (s) => {
     const at = s.after.map((one: Stored) => one.char ?? one).lastIndexOf("B")
-    return at === 8 ? "After the tab, “B” is in column 9, where the stop was set" : undefined
+    return at === 8 ? "After the tab, “B” is in column 9" : undefined
   },
 }
 
@@ -9418,6 +9446,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => theQuestionCarriesTheCross(m, input.featureId),
     (m) => theAnsweredQuestionIsMarked(m, input.featureId),
     (m) => theProvingCommandCarriesTheMark(m, input.featureId, input.hasPicture === true),
+    (m) => theLibraryHandsTheCopyOver(m, input.featureId, input.subjectKind),
     (m) => theTestedCommandCarriesTheMark(m, input.featureId),
     (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),

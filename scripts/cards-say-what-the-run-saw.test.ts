@@ -1,0 +1,108 @@
+/**
+ * The page review of Dec 28 (#45888): a card's sentence belonged to the feature, not to what the run saw. The records
+ * here have the shape a library run stores: `writes`, a parser state, no events.
+ */
+import { readFileSync } from "node:fs"
+import { describe, expect, it } from "vitest"
+import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+
+interface Stored {
+  readonly status: "supported" | "unsupported"
+  readonly assertionType: string
+  readonly declaredSequence: string
+  readonly parserState: unknown
+  readonly writes: readonly string[]
+  readonly observed?: string
+}
+
+function card(featureId: string, stored: Stored, more: Readonly<Record<string, unknown>> = {}) {
+  const evidence = ["The library's state after the test is shown below."]
+  const assertions = [
+    { kind: "positive", expected: "", observed: stored.observed ?? JSON.stringify(stored.parserState) },
+  ]
+  return buildCardModel({
+    status: stored.status,
+    featureId,
+    featureName: featureId,
+    shortSubjectName: "library",
+    subjectKind: "lib",
+    assertionType: stored.assertionType,
+    declaredSequence: stored.declaredSequence,
+    expectedSentence: "",
+    traceEvidence: evidence,
+    exchange: { ...stored, evidence, assertions, withheldReply: false },
+    parserState: stored.parserState,
+    ...more,
+  } as never)
+}
+
+describe("a card says what its run saw", () => {
+  const three = [
+    { kind: "csi", code: ">1u" },
+    { kind: "csi", code: ">4;1f" },
+    { kind: "csi", code: ">4;2m" },
+  ]
+  const keys: Stored = {
+    status: "unsupported",
+    assertionType: "buffer_state",
+    declaredSequence: "ESC [ > 1 u",
+    parserState: {
+      evidence: { featureId: "input.csi-u", body: '{"keyEncoderAvailable":false}' },
+      unhandled: { control: "\x1b[0m\x1b[1mC", target: three, added: three },
+    },
+    writes: ["\x1b[0m\x1b[1mC", "\x1b[0m", "\x1b[>1u\x1b[>4;1f\x1b[>4;2m"],
+  }
+
+  it("quotes a library that reported several commands as unknown, and never compares keys nobody pressed", () => {
+    const model = card("input.csi-u", keys)
+    expect(model.received?.words).toBe("The library doesn’t handle CSI > 1 u")
+    expect(JSON.stringify(model)).not.toContain("same code as Tab")
+    expect(card("input.csi-u", keys, { handsUnhandledToApp: true }).received?.words).toBe(
+      "The library doesn’t know CSI > 1 u. It passes unknown commands on, so an app can handle it itself",
+    )
+  })
+
+  it("puts a clipboard callback's ✓ on the copy, not on a question nobody answered", () => {
+    const control = "\x1b]52;c;dGVybWluZm8tb3NjNTItY29udHJvbC01OGY5MTA5MA==\x07"
+    const copy = "\x1b]52;c;dGVybWluZm8tb3NjNTItZDY1ZWI3YzI=\x07"
+    const model = card("extensions.osc52-write", {
+      status: "supported",
+      assertionType: "query_reply",
+      declaredSequence: "ESC ] 52 ; c ; <base64> BEL",
+      parserState: { selector: "c", payload: "dGVybWluZm8tb3NjNTItZDY1ZWI3YzI=" },
+      writes: [control, copy, "\x1b]52;c;?\x07"],
+    })
+    expect(model.received?.words).toBe("The library hands the test text to the app")
+    expect(model.steps.map((step) => step.result)).toEqual([undefined, "pass", undefined])
+    expect(model.steps[2]?.words).toBe("Ask for the clipboard’s text")
+  })
+
+  it("names the one shell mark a card is about", () => {
+    const words = (id: string) =>
+      buildCardModel({
+        status: "untestable",
+        featureId: id,
+        featureName: id,
+        subjectKind: "term",
+        untestableCause: "no-readback-surface",
+      } as never).closing
+    expect(words("extensions.osc133-p")).toContain("OSC 133;P")
+    expect(words("extensions.osc133-p")).not.toContain("prompt marks")
+  })
+
+  it("says who supplies a library's pasted text", () => {
+    for (const id of ["libvterm", "vterm", "wezterm", "kitty"])
+      expect(appSuppliesNote({ kind: "lib", id }, "extensions.clipboard-paste", "supported")).toBe(
+        "the app supplies the text",
+      )
+    expect(appSuppliesNote({ kind: "term", id: "kitty" }, "extensions.clipboard-paste", "supported")).toBeUndefined()
+  })
+
+  it("prints no second sentence under Technical details, and no other question's answers as the library's state", () => {
+    const vue = readFileSync(new URL("../docs/.vitepress/theme/ResultEvidenceCell.vue", import.meta.url), "utf8")
+    const details = vue.slice(vue.indexOf('class="rc-details-body"'))
+    expect(details.slice(0, details.indexOf("</template>"))).not.toContain("cardModel.closing")
+    expect(vue).toContain("derived.value && !isAppOnly.value")
+  })
+})

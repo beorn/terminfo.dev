@@ -709,7 +709,14 @@ const stepSource = computed<StepSource | undefined>(() => {
 const stepTable = computed(() => (stepSource.value ? describeStepTable(stepSource.value) : undefined))
 const sentBytes = computed(() => (stepSource.value ? describeSentBytes(stepSource.value) : undefined))
 const replyBytes = computed(() => (stepSource.value ? describeReplyBytes(stepSource.value) : undefined))
-const parserStatePre = computed(() => tracePaneCopy.value?.tested.items.find((item) => item.label === "Observed")?.pre)
+const parserStatePre = computed(() => {
+  // The harness ends each question with a second one (ESC [ c) to see where the answers stop. A list of nothing but its
+  // answers is no state of the library, and beside "doesn't answer" it reads as a contradiction.
+  const state = cellTrace.value?.cell.parserState
+  if (Array.isArray(state) && state.every((one) => typeof one === "string" && /^\x1b\[\?[\d;]*c$/.test(one)))
+    return undefined
+  return tracePaneCopy.value?.tested.items.find((item) => item.label === "Observed")?.pre
+})
 const methodDetailsText = computed(() => {
   const ev = cellTrace.value?.cell.evidence
   if (!ev || ev.length === 0) return undefined
@@ -739,7 +746,6 @@ const hasDetails = computed(() =>
     detailsEnvironment.value ||
     readBack.value ||
     evidenceError.value ||
-    Boolean(cardModel.value.closing) ||
     longCodes.value.length > 0,
   ),
 )
@@ -755,19 +761,6 @@ const osc99OtherForm = computed(() =>
     ? cardModel.value.closing
     : undefined,
 )
-/** The framed card's closing sentence lives in Technical details; every other card says it inline. */
-const closingInDetails = computed(() =>
-  Boolean(
-    cardModel.value.closing &&
-    osc99OtherForm.value === undefined &&
-    !blank.value &&
-    !isUntestable.value &&
-    !isDiffers.value &&
-    !isAppOnly.value &&
-    !derived.value &&
-    !isDerivedParts.value,
-  ),
-)
 
 const pillClass = computed(() => {
   if (blank.value) return "rc-pill--none"
@@ -781,7 +774,7 @@ const pillClass = computed(() => {
 const pillLabel = computed(() => {
   if (blank.value) return "No result yet"
   if (isDiffers.value) return "Differs"
-  if (derived.value) return "Unsupported"
+  if (derived.value && !isAppOnly.value) return "Unsupported"
   return status.value.text
 })
 
@@ -1391,7 +1384,6 @@ onBeforeUnmount(() => {
 
       <div v-if="hasDetails && detailsOpen" class="rc-details-body">
         <p v-if="listeningNote" class="rc-muted">{{ listeningNote }}</p>
-        <p v-if="closingInDetails" class="rc-muted">{{ cardModel.closing }}</p>
         <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
           <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
           <pre>{{ step.fullCode || step.codeMuted || step.code }}</pre>

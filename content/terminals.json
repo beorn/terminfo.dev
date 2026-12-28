@@ -268,7 +268,7 @@
     "url": "https://alacritty.org",
     "repo": "https://github.com/alacritty/alacritty",
     "description": "Minimal GPU-accelerated terminal emulator written in Rust.",
-    "body": "<p><strong>Alacritty</strong> is a minimal, GPU-accelerated terminal emulator written in Rust by <strong>Joe Wilm</strong>.</p><p>It has no built-in tabs or splits and delegates session management to other tools. Current Alacritty configuration uses <strong>TOML</strong>.</p><p>The <code>alacritty_terminal</code> Rust crate provides its parser and emulation core. Termless exercises that core as a headless backend, without the app renderer.</p>",
+    "body": "<p><strong>Alacritty</strong> is a minimal, GPU-accelerated terminal emulator written in Rust by <strong>Joe Wilm</strong>.</p><p>It has no splits and no tab bar of its own (on macOS, its windows can be grouped as system tabs), and delegates session management to other tools. Current Alacritty configuration uses <strong>TOML</strong>.</p><p>The <code>alacritty_terminal</code> Rust crate provides its parser and emulation core. Termless exercises that core as a headless backend, without the app renderer.</p>",
     "headlessBackends": ["alacritty"],
     "platforms": ["macos", "linux", "windows"]
   },

@@ -12,11 +12,13 @@ export interface AppPage {
   readonly page: string
   /** The app's name as the pages say it. */
   readonly word: string
+  /** We measured a copy that somebody else keeps, so its results don't stand for the library in the app. */
+  readonly copy?: true
 }
 
 export const APP_PAGES: readonly AppPage[] = [
   { library: "alacritty", page: "app-alacritty", word: "Alacritty" },
-  { library: "wezterm", page: "app-wezterm", word: "WezTerm" },
+  { library: "wezterm", page: "app-wezterm", word: "WezTerm", copy: true },
 ]
 
 /**

@@ -105,5 +105,5 @@ export function rowSettingQualifier(
 ): string | undefined {
   if (result?.status !== "supported") return undefined
   // The stored words are "off by default (CSI ? 2027 h)": a program switches it on itself, with that command.
-  return graphemeModeQualifier.fromReason(result.reason)?.replace(/^off by default \((.+)\)$/, "only after $1")
+  return graphemeModeQualifier.fromReason(result.reason)?.replace(/^off by default \((.+)\)$/, "after $1")
 }

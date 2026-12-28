@@ -428,8 +428,13 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The cursor isn’t at the end of the row above",
   },
   "device.xtversion": {
-    asked: "the terminal’s name and version",
-    yes: "The terminal answered with its name and version.",
+    sides: {
+      app: {
+        asked: "the terminal’s name and version",
+        yes: "The terminal answered with its name and version.",
+      },
+      lib: { asked: "a name", yes: "The library answered with a name." },
+    },
   },
   "extensions.kitty-keyboard": {
     asked: "the keyboard flags",
@@ -1278,16 +1283,25 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: { expected: "Bold is removed, italic stays", yes: "Bold was turned off.", no: "Bold is still on" },
       lib: {
-        expected: "Bold and faint are removed, the other styles stay",
-        yes: "Bold and faint were turned off.",
+        expected: "The text is neither bold nor faint, the other styles stay",
+        yes: "Neither bold nor faint is left.",
         no: "Bold is still on",
       },
     },
   },
   "sgr.inverse": {
-    expected: "The foreground and background colors swap",
-    yes: "Colors swapped as expected.",
-    no: "The colors didn’t swap",
+    sides: {
+      app: {
+        expected: "The foreground and background colors swap",
+        yes: "Colors swapped as expected.",
+        no: "The colors didn’t swap",
+      },
+      lib: {
+        expected: "The library marks the cell as reversed",
+        yes: "The library marked the cell as reversed.",
+        no: "The library doesn’t mark the cell as reversed",
+      },
+    },
   },
   "sgr.selective-reset.inverse": {
     expected: "Only reverse video is removed",
@@ -1315,8 +1329,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "Some old tab stops are still there",
   },
   "erase.ed-scroll-region": {
-    expected: "Only the cells inside the scroll region are erased",
-    yes: "Only the region was erased.",
+    expected: "The text at the cursor is erased, the text above it stays",
+    yes: "The text at the cursor was erased.",
   },
   "erase.line.all": { expected: "The whole line is empty", yes: "The line was erased." },
   "erase.line.left": { expected: "The line is empty up to the cursor", yes: "The part before the cursor was erased." },
@@ -1450,8 +1464,13 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "text.basic": {
-    expected: "Hello is on the screen and the cursor is after it",
-    yes: "Hello was drawn and the cursor followed it.",
+    sides: {
+      app: {
+        expected: "Hello is on the screen and the cursor is after it",
+        yes: "Hello was drawn and the cursor followed it.",
+      },
+      lib: { expected: "Hello is on the screen", yes: "Hello was drawn." },
+    },
   },
   "text.cr": {
     sides: {
@@ -1471,7 +1490,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "The character past the edge starts the next row",
     yes: "The character wrapped to the next row.",
   },
-  "unicode.tab-stops": { expected: "B lands on the tab stop we set", yes: "B landed on the tab stop." },
+  "unicode.tab-stops": { expected: "The tab moves to the next stop", yes: "The tab moved to the next stop." },
 }
 
 /**
