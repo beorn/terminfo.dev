@@ -6994,7 +6994,7 @@ export function modifyOtherKeysNamesItsPlainKey(
 /** What a passed card's answer says, where the test's own sentence names an effect that no answer shows. */
 const ANSWER_SAYS: Readonly<Record<string, { readonly answer: RegExp; readonly says: string }>> = {
   "extensions.osc5-special-color": { answer: /^ESC \]5;0;rgb:/, says: "answers with the special color for bold text" },
-  "input.csi-u": { answer: /^ESC \[ \?\d+ u$/, says: "answers that the Kitty keyboard protocol is on" },
+  "input.csi-u": { answer: /^ESC \[ \?[1-9]\d* u$/, says: "answers that the Kitty keyboard protocol is on" },
 }
 
 function theAnswerSpeaksForItself(model: CardModel, featureId: string, subjectKind: string | undefined): CardModel {

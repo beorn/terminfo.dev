@@ -93,6 +93,21 @@ describe("a card says what its run saw", () => {
     expect(model.expected?.words).toBe(model.received?.words)
   })
 
+  it("calls the Kitty keyboard protocol on only when a flag is on", () => {
+    const words = (flags: number) =>
+      card("input.csi-u", {
+        status: "supported",
+        assertionType: "query_reply",
+        declaredSequence: "ESC [ > 1 u",
+        parserState: `\x1b[?${flags}u`,
+        evidence: `The library sent back ESC [ ?${flags} u.`,
+        writes: ["\x1b[>1u", "\x1b[?u"],
+        observed: `\x1b[?${flags}u`,
+      }).received?.words
+    expect(words(1)).toBe("The library answers that the Kitty keyboard protocol is on")
+    expect(words(0)).not.toContain("is on")
+  })
+
   it("names the one shell mark a card is about", () => {
     const words = (id: string) =>
       buildCardModel({
