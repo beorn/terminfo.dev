@@ -9,7 +9,7 @@ import { siteCacheDir, siteDistDir, siteWorkingHistoryPath } from "../../scripts
 import { glossaryLinksPlugin } from "./plugins/glossary-links"
 import { loadFeatures, loadTerminals, type FeatureRecord, type TerminalRecord } from "@terminfo/catalog"
 import { loadCategories, orderedCategoryIds } from "../data/categories.ts"
-import { publicFeatures } from "../data/public-features.ts"
+import { publicCommand, publicFeatures } from "../data/public-features.ts"
 import { comparisonRedirects } from "../data/comparison-routes"
 import { comparisons } from "../compare/[id].paths"
 import { loadProbes } from "../data/load-probes"
@@ -125,7 +125,10 @@ function buildSidebar() {
     const slug = entry.slug ?? id.replaceAll(".", "-")
     categoryFeatures.push({ id, name: entry.name, slug })
     featureSections.set(join(docsDir, cat, slug + ".md"), [
-      { titles: [entry.name], text: "name:" + entry.name + (entry.sequence ? "\nsequence:" + entry.sequence : "") },
+      {
+        titles: [entry.name],
+        text: "name:" + entry.name + (entry.sequence ? "\nsequence:" + publicCommand(id, entry.sequence) : ""),
+      },
     ])
   }
 

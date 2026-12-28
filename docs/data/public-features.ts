@@ -35,7 +35,7 @@ export const publicSpecUrl = (id: string, url: string | undefined): string =>
  * separator, or an end the terminal refuses (check against the sources of Dec 28, #45888). The catalogue's is part of
  * the test's fingerprint; the next test version takes these over.
  */
-const COMMANDS_AS_SENT: Readonly<Record<string, string>> = {
+const COMMANDS_CORRECTED: Readonly<Record<string, string>> = {
   "device.decrqss": "ESC P $ q setting ESC \\",
   "device.xtgettcap": "ESC P + q hex-name ESC \\",
   "device.xtversion": "ESC [ > 0 q → ESC P > | text ESC \\",
@@ -49,7 +49,7 @@ const COMMANDS_AS_SENT: Readonly<Record<string, string>> = {
 
 /** The command a feature page shows, or "" for a feature without one. */
 export const publicCommand = (id: string, sequence: string | undefined): string =>
-  COMMANDS_AS_SENT[id] ?? sequence ?? ""
+  COMMANDS_CORRECTED[id] ?? sequence ?? ""
 
 /** A catalogue entry under the name a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {

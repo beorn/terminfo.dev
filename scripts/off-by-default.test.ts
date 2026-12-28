@@ -399,7 +399,9 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     it("is asked by all three pages", () => {
       expect(page).toContain("offByDefaultOf(p.backendId, featureId, subject, result)?.note")
       // A red row never carries the setting as if it helped; it says "even with" it (#45888).
-      expect(page).toMatch(/const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: setting \?\?/)
+      expect(page).toMatch(
+        /const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: supportNote\(\{/,
+      )
       expect(read("docs/[category]/[id].md").split(":off-by-default=").length).toBe(4)
       expect(read("docs/compare/[id].md").split(":off-by-default=").length).toBe(4)
     })

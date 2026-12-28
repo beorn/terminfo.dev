@@ -1650,7 +1650,7 @@
     "url": "https://www.superlogical.com/rex/docs/build/program-resume",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "A program sends an OSC 7577 report when its resume command changes, and only if the terminal has set <code>OSC7577_TOKEN</code>. The protocol has no reply and nothing to show, so a terminal takes in the whole report silently, whether it accepts it or not. That alone doesn't say whether the terminal can start the program again.",
+    "body": "A program sends an OSC 7577 report (Program Resume Protocol, revision 0.5) when its resume command changes, and only if the terminal has set <code>OSC7577_TOKEN</code>. The protocol has no reply and nothing to show, so a terminal takes in the whole report silently, whether it accepts it or not. That alone doesn't say whether the terminal can start the program again.",
     "probe": "We send valid, broken and oversized program-resume reports and check that they leave the display and cursor unchanged. We also ask for device attributes. Bytes emitted before a valid attributes reply establish Unsupported, as does a measured screen or cursor change after a printed control we checked. If the terminal doesn't answer the device attributes question, silence gives no result.",
     "sequence": "ESC ] 7577 ; pid=… : time=… : argv=… : mac=… ST"
   },
