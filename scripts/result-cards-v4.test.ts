@@ -5092,6 +5092,9 @@ describe("the bottom line's method words (#45920)", () => {
     // Ghostty's list of notifications is read back from the library, not caught in a callback.
     const toast = { received: { words: "The library hands the notification over" } } as typeof seen
     expect(testedMethodOf("buffer_state", "lib", toast)).toBe("library state")
+    // vterm.js 0.10.1's run has no published commands, and it did get a reply.
+    const untraced = { steps: [], received: { words: "The library hands the test text to the app" } }
+    expect(testedMethodOf("query_reply", "lib", untraced as unknown as typeof seen)).toBeUndefined()
     // Five older runs kept the bytes of a real reply to the clipboard write.
     const replied = { received: { words: "The library hands the test text to the app", code: "ESC ]52;c;dA== BEL" } }
     expect(testedMethodOf("query_reply", "lib", replied as typeof seen)).toBe("reply")

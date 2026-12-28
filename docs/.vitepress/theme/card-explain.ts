@@ -644,7 +644,7 @@ export function methodWord(type: string | undefined): string | undefined {
 export function testedMethodOf(
   type: string | undefined,
   subjectKind: string | undefined,
-  model: Pick<CardModel, "expected" | "received">,
+  model: Pick<CardModel, "expected" | "received" | "steps">,
 ): string | undefined {
   const log = [model.expected?.codeNote, model.received?.codeNote].find(
     (note): note is string => note !== undefined && /^From .+’s own log$/u.test(note),
@@ -652,9 +652,12 @@ export function testedMethodOf(
   if (log !== undefined) return log.replace(/^From /u, "")
   if (type && subjectKind === "lib") {
     if (type === "buffer_state") return "library state"
-    // An older run's clipboard write kept the bytes of a real reply; that one is a reply.
+    // An older run's clipboard write kept the bytes of a real reply; that one is a reply. A run whose commands we no
+    // longer publish can't say which of the two it was, so its card names no method.
     if (type === "query_reply" && !model.received?.code && model.received?.words === LIBRARY_HANDS_COPY)
-      return "callback"
+      return model.steps.some((step) => step.result === "pass" && step.words.startsWith("Put test text"))
+        ? "callback"
+        : undefined
   }
   return methodWord(type)
 }
