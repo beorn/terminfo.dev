@@ -111,8 +111,9 @@ function smallTypeUnder(featureId, subject) {
   if (!result) return undefined
   const origin = result.origin
   const status = statusOfResult(result)
-  const run = origin ? subject?.sources?.[origin.runId] : undefined
-  const setting = origin ? nonDefaultSettingQualifier(run?.nonDefaultSetting, origin.resultId ?? featureId) : undefined
+  // An original run picked below is its own source.
+  const run = origin ? subject?.sources?.[origin.runId] : subject && 'sources' in subject ? undefined : subject
+  const setting = nonDefaultSettingQualifier(run?.nonDefaultSetting, origin?.resultId ?? featureId)
   // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
   const own = status === 'unsupported'
     ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
@@ -167,7 +168,7 @@ const historySubjects = JSON.parse(p.historySubjects || '[]')
 // Empty selection explicitly means composed context; run hashes select original documents only.
 const runSha = ref('')
 const selectedRun = computed(() => runSha.value ? recordedRuns.find(run => run.sha256 === runSha.value) : defaultRun)
-// A run picked below has its own settings: tmux 3.8's never had focus-events on, and the header said so (#45888).
+// A run picked below has its own settings, not the newest run's (page review of Dec 28, #45888).
 const runVariant = computed(() =>
   selectedRun.value === defaultRun || selectedRun.value?.subject?.id !== 'tmux' ? p.terminalVariant : tmuxVariant([selectedRun.value.subject.config]))
 const selectedTerminalName = computed(() => selectedRun.value?.terminalName ?? p.terminalName)

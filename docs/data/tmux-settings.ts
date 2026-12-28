@@ -17,7 +17,7 @@ export function tmuxVariant(configs: readonly (string | null | undefined)[]): st
   return names.length === 0 ? undefined : `${names.join(" and ")} on (off by default)`
 }
 
-/** Focus tracking is the one row focus-events decides: tmux as it ships reports no focus. */
+/** Focus tracking is the one row focus-events decides: our older runs without it got no focus reports. */
 export function tmuxRowNote(
   subject: { readonly kind?: string | null; readonly id?: string | null; readonly config?: string | null } | undefined,
   featureId: string,
@@ -26,5 +26,6 @@ export function tmuxRowNote(
   if (status !== "supported" || subject?.kind !== "mux" || subject.id !== "tmux") return undefined
   if (featureId !== "modes.focus-tracking" || !tmuxSettingsOf([subject.config]).includes("focus-events"))
     return undefined
-  return "only with focus-events on"
+  // Not "only with": tmux 3.8a was never asked with it off.
+  return "tested with focus-events on"
 }

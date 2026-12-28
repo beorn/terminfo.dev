@@ -25,6 +25,7 @@ import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence
 import { blankResultSentence } from "../../data/result-categories.ts"
 import { appSuppliesNote, handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
 import { profileNoteOf, type OffByDefault } from "../../data/off-by-default.ts"
+import { tmuxRowNote } from "../../data/tmux-settings.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
 import {
@@ -257,12 +258,18 @@ const settingThatWasOn = computed(() => {
   )
   return note === undefined ? undefined : `Tested ${note.replace("even ", "")}.`
 })
+const tmuxNote = computed(() => {
+  const note = tmuxRowNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value)
+  return note === undefined ? undefined : `${capitalizeFirst(note)}.`
+})
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
   derivedPartsInfo.value && effectiveStatus.value === "supported"
     ? undefined
-    : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ?? settingThatWasOn.value),
+    : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
+      settingThatWasOn.value ??
+      tmuxNote.value),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
@@ -789,7 +796,9 @@ const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "
 const accessibleName = computed(() => {
   const who = `${props.featureName} in ${props.subjectName}${sourceRun.value ? ` ${displayVersion(sourceRun.value.subject.version)}` : ""}`
   if (blank.value) return `${who}: ${noResultSentenceOf.value ?? NO_RESULT_STATUS.title} Opens why there is no result.`
-  const profile = profileNote.value ? `, ${profileNote.value}` : ""
+  // A comparison's cell is only a mark, so its name carries the setting a wider cell prints beside "Supported".
+  const beside = profileNote.value ?? (effectiveStatus.value === "supported" ? settingQualifier.value : undefined)
+  const profile = beside ? `, ${beside}` : ""
   return `${who}: ${status.value.text}${profile}. ${actionLabel.value}`
 })
 const evidenceIdentity = computed(() =>
