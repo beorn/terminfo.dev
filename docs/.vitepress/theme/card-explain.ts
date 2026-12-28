@@ -9077,17 +9077,27 @@ function decrpmMarksTheAnsweredQuestion(model: CardModel, featureId: string): Ca
 function longLineSaysItsMode(model: CardModel, featureId: string, evidence: readonly string[] = []): CardModel {
   if (featureId !== "modes.xtsave" && featureId !== "modes.xtrestore") return model
   if (!model.received || model.received.value || !evidence.some((one) => /row 2, column 1\b/.test(one))) return model
+  // Older runs save auto-wrap while it is on, newer ones while it is off (#45888, Dec 28).
+  const save = model.steps.findLastIndex((step) => /^Save mode 7\b/.test(step.words))
+  const saved = model.steps
+    .slice(0, Math.max(save, 0))
+    .findLast((step) => /^Turn (?:on|off) auto-wrap$/.test(step.words))
+  if (!saved) return model
+  const savedOn = saved.words === "Turn on auto-wrap"
+  const onRow2 = savedOn ? "“!” in row 2" : "no “!” in row 2"
   const value =
     model.verdict?.tone === "ok"
-      ? "Auto-wrap is off again: no “!” in row 2"
+      ? `Auto-wrap is ${savedOn ? "on" : "off"} again: ${onRow2}`
       : model.verdict?.tone === "no"
-        ? "Auto-wrap stays on: “!” went to row 2"
+        ? savedOn
+          ? "Auto-wrap stays off: no “!” in row 2"
+          : "Auto-wrap stays on: “!” went to row 2"
         : undefined
   if (!value) return model
-  // Row 2 stays empty when the test passes: beside a failed run the empty Expected picture says so in words.
+  // Row 2 can be empty when the test passes: beside a failed run the Expected says so in words.
   const expected =
     model.verdict?.tone === "no" && model.expected
-      ? { ...model.expected, words: `${model.expected.words}: no “!” in row 2` }
+      ? { ...model.expected, words: `${model.expected.words}: ${onRow2}` }
       : model.expected
   return { ...model, expected, received: { ...model.received, value } }
 }
