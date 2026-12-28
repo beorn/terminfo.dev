@@ -53,6 +53,9 @@ import { ADAPTER_SOURCE_AUDITS, NO_SAME_PATH_CONTROL, replyFailure } from "../pr
 import retainedDeccolm from "./fixtures/deccolm-retained.json"
 import { OWNED_LAYOUT } from "./fixtures/owned-layout.fixture.ts"
 
+// #48916: the Termless this package gets from npm (0.15.2) can't start a library with its own settings yet.
+const NEEDS_AS_SHIPPED = "needs the linked Termless: the one from npm has no asShipped yet (#48916)"
+
 // @failure Alacritty's controlled resets stay TODO, declared absences disappear, or a broken reset control reads Supported.
 // @level l5
 // @consumer Seven shipping callbacks through the real native adapter and qualified collector boundary.
@@ -1326,10 +1329,11 @@ test.each([
 // @level l1
 // @consumer Real collector phase rows and the required-test fold; xterm-only cases miss this negative.
 // CTO F4d: a measured main negative cannot skip missing history; the old placeholders hid that precedence.
-test.each([
+test.for([
   ["vt100", resolveVt100],
   ["libvterm", resolveLibvterm],
-] as const)("reflow retains measured engine limits on %s without failing the feature", async (name, producer) => {
+] as const)("reflow retains measured engine limits on %s without failing the feature", async ([name, producer], { skip }) => {
+  skip(name === "libvterm" && !OWNED_LAYOUT, NEEDS_AS_SHIPPED)
   const batch = await collectBatch(producer, name, registryDefinitions(["extensions.reflow"]))
   expect(batch.ungradedDiagnostics).toEqual({})
   expect(batch.results).toMatchObject([
@@ -4585,12 +4589,13 @@ test.runIf(OWNED_LAYOUT)(
   },
 )
 
-test.each([
+test.for([
   ["xtermjs", async () => createXtermBackend()],
   ["libvterm", resolveLibvterm],
   ["vt100", resolveVt100],
   ["vt220", resolveVt220],
-] as const)("color readbacks on %s are the library's own no, or stay with its app", async (engine, factory) => {
+] as const)("color readbacks on %s are the library's own no, or stay with its app", async ([engine, factory], { skip }) => {
+  skip(engine === "xtermjs" && !OWNED_LAYOUT, NEEDS_AS_SHIPPED)
   const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
   expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
   // Each red one comes from the library's own report; xterm.js decides none.
