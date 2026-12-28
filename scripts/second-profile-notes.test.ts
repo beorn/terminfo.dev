@@ -422,7 +422,9 @@ test("the page says beside each of the eight what the profile answered, in the p
           id === EXIT ? "untestable" : "unsupported",
           (COLOUR as readonly string[]).includes(id)
             ? "off by default, passed with truecolor on"
-            : "off by default, passed with altscreen on",
+            : id === EXIT
+              ? "passed with altscreen on"
+              : "off by default, passed with altscreen on",
         ],
       ]),
     ),
