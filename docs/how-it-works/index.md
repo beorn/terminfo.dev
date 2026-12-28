@@ -9,7 +9,7 @@ next:
 
 # How it works
 
-Follow a terminal feature from measurement to a reviewed result, then contribute a run from your own setup.
+How a test runs, what a result says, and how to send us a run from your own setup.
 
 1. [How we measure](/how-it-works/how-we-measure)
 2. [How to read a result](/how-it-works/how-to-read-a-result)

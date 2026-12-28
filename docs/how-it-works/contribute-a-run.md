@@ -46,6 +46,6 @@ We publish a contributed run only with that line. Add to the issue:
 1. **Identity.** The terminal's own reply inside the run, and its version, must match the terminal you name.
 2. **Scope.** A partial run is kept as history, not shown as current support. Missing probes are not failures.
 3. **Evidence.** Each probe result is determined from its evidence, with the same rules as a lab run. A screenshot claim needs the original image.
-4. **Probe result.** Each probe result comes from the same-run checks recorded in your raw file; no reviewer changes it. Your raw file stays unchanged; the result page links to it.
+4. **Probe result.** Each probe result comes from the same-run checks recorded in your raw file; no reviewer changes it. Your raw file stays unchanged.
 
 If your run is published, the result shows its run ID and measurement time. Earlier runs remain available through the API as history.
