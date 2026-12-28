@@ -17,7 +17,7 @@ git worktree add --no-checkout -b "$branch" "$tree" origin/main
 git -C "$tree" sparse-checkout set --no-cone '/*' '!/content/*/' && git -C "$tree" checkout HEAD
 ```
 
-A full checkout takes about 11 GB. Make one only for `bun run build`, probe collection or tests that read stored results, put `full` in its folder name, and run `git sparse-checkout set --no-cone '/*' '!/content/*/'` in it when that work is over. The sparse tree includes `content/*.json` but omits directories such as `content/probes-apps/`.
+A full checkout takes about 11 GB. Make one only for `bun run build`, probe collection or tests that read stored results, put `full` in its folder name, and run `git sparse-checkout set --no-cone '/*' '!/content/*/'` in it within the hour after that work. Keep at most one full checkout at a time. The sparse tree includes `content/*.json` but omits directories such as `content/probes-apps/`.
 
 ## Before working on probes
 
@@ -167,7 +167,7 @@ bun run preview             # Preview built site
 bun run landed-serve        # Build only if the output is not this checkout's revision, then serve it read-only
 
 # Existing release-maintenance script, not the default author loop
-bun run watch-releases      # Check tracked terminals for new versions
+bun run watch-releases      # Check tracked terminals for new versions; the first step of a round that measures apps
 
 # Individual tools
 bun run validate            # Check tag consistency, duplicates, missing fields

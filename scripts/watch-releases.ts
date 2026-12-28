@@ -2,8 +2,8 @@
 /**
  * Watch for new releases of tracked terminals.
  *
- * Reads the selected app result, then scans complete, bounded GitHub/Codeberg feeds for the newest stable
- * version eligible at the one-calendar-month UTC cutoff.
+ * Reads the selected app result, then scans complete, bounded GitHub/Codeberg feeds, or an app's own update feed,
+ * for the newest stable version eligible at the one-calendar-month UTC cutoff.
  *
  * Usage:
  *   bun scripts/watch-releases.ts            # Human-readable report
@@ -34,7 +34,8 @@ export interface ReleaseSource {
   terminal: string
   label: string
   apiUrl: string
-  type: "github" | "github-tags" | "codeberg"
+  /** "appcast": the feed the app itself updates from. It lists only the newest stable version of each branch. */
+  type: "github" | "github-tags" | "codeberg" | "appcast"
 }
 
 export interface ReleaseCandidate {
@@ -90,6 +91,12 @@ const RELEASE_SOURCES: ReleaseSource[] = [
     label: "Ghostty",
     apiUrl: "https://api.github.com/repos/ghostty-org/ghostty/tags",
     type: "github-tags",
+  },
+  {
+    terminal: "iterm2",
+    label: "iTerm2",
+    apiUrl: "https://iterm2.com/appcasts/final_modern.xml",
+    type: "appcast",
   },
   {
     terminal: "wezterm",
@@ -267,6 +274,29 @@ function parseCandidate(source: ReleaseSource, raw: unknown): ReleaseCandidate {
   return { version, tag, publishedAt, sourceUrl, channel, excluded }
 }
 
+/** Every item of an app's own update feed. An item we can't read is an error, never a version left out. */
+export function parseAppcast(source: ReleaseSource, xml: string): ReleaseCandidate[] {
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => match[1] ?? "")
+  if (items.length === 0) throw new Error(source.terminal + ": update feed lists no version")
+  return items.map((item) => {
+    const version = /sparkle:version="([^"]+)"/.exec(item)?.[1]
+    const sourceUrl = /<enclosure\s[^>]*?url="(https:\/\/[^"]+)"/.exec(item)?.[1]
+    const published = Date.parse(/<pubDate>([^<]+)<\/pubDate>/.exec(item)?.[1] ?? "")
+    if (!version || !sourceUrl || Number.isNaN(published)) {
+      throw new Error(source.terminal + ": update feed item lacks a version, a download or a date")
+    }
+    const stable = /^\d+(?:\.\d+){1,3}$/.test(version)
+    return {
+      version,
+      tag: version,
+      publishedAt: new Date(published).toISOString(),
+      sourceUrl,
+      channel: stable ? "stable" : "unknown",
+      excluded: stable ? [] : ["unknown channel"],
+    }
+  })
+}
+
 /** Scan every page, including an empty terminal page; never stop on date order. */
 export async function fetchReleaseFeed(
   source: ReleaseSource,
@@ -277,6 +307,11 @@ export async function fetchReleaseFeed(
   const headers: Record<string, string> = { Accept: "application/json", "User-Agent": "terminfo.dev/watch-releases" }
   const token = process.env.GITHUB_TOKEN
   if (token && source.type !== "codeberg") headers.Authorization = "Bearer " + token
+  if (source.type === "appcast") {
+    const res = await fetcher(source.apiUrl, { headers: { "User-Agent": "terminfo.dev/watch-releases" } })
+    if (!res.ok) throw new Error(source.terminal + ": update feed returned HTTP " + res.status)
+    return parseAppcast(source, await res.text())
+  }
   const candidates: ReleaseCandidate[] = []
   const seen = new Set<string>()
   for (let page = 1; page <= maxPages + 1; page++) {
@@ -389,14 +424,17 @@ async function main() {
           const matches = selection.candidates.filter((candidate) => candidate.version === normalizeVersion(version))
           return { version, release: matches.length === 1 ? matches[0] : undefined }
         })
-        const unresolved = measured.filter((entry) => !entry.release?.publishedAt)
+        // An update feed drops a version as soon as the next one is out, so there the numbers decide.
+        const byNumber = source.type === "appcast"
+        const unresolved = byNumber ? [] : measured.filter((entry) => !entry.release?.publishedAt)
         if (unresolved.length > 0 || !selected.publishedAt) {
           disposition = "comparison-unresolved"
           error = `${source.terminal}: reviewed versions ${unresolved.map((entry) => entry.version).join(", ") || currentVersions.join(", ")} have no unique dated release in the source feed; comparison requires review`
         } else {
           // Release numbering can change schemes; compare the source's publication chronology.
           const selectedDate = Date.parse(selected.publishedAt)
-          const orders = measured.map(({ release }) => {
+          const orders = measured.map(({ version, release }) => {
+            if (byNumber) return compareVersions(selected.version, normalizeVersion(version))
             if (!release?.publishedAt) throw new Error("Validated release comparison lost its dated source")
             return selectedDate - Date.parse(release.publishedAt) || compareVersions(selected.version, release.version)
           })

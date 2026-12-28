@@ -3,6 +3,8 @@
 Run these commands from the source repository root with its declared dependencies available.
 Choose a private output directory outside `content/`; collection retains evidence privately.
 
+Before a round that measures apps, run `bun run watch-releases --latest` in a full checkout. It names the apps with a newer stable version than the one we show, so the round measures the version people have now.
+
 The existing dispatcher accepts canonical context IDs and exact probe IDs as JSON arrays:
 
 ```sh
