@@ -29,6 +29,10 @@ describe("what the app supplies to a library", () => {
     expect(appSuppliesNote({ kind: "lib", id: "vt100-rust" }, "scrollback.accumulate", "supported")).toBe(
       `the app says how many lines to keep; measured with ${HISTORY_LINES_FROM_APP["vt100-rust"]}. The short start, Parser::default(), keeps none`,
     )
+    expect(appSuppliesNote({ kind: "lib", id: "kitty" }, "erase.screen.scrollback", "supported")).toBe(
+      "measured with 1000 lines; by itself it keeps as many as the screen has",
+    )
+    expect(appSuppliesNote({ kind: "term", id: "kitty" }, "erase.screen.scrollback", "supported")).toBeUndefined()
   })
 
   it("names only library tests that exist", () => {

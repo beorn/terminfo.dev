@@ -25,6 +25,15 @@ const MOUSE_MODES = [
   "input.pixel-mouse",
 ] as const
 
+/** What a library keeps of the lines that left its screen. */
+const HISTORY = [
+  "scrollback.accumulate",
+  "scrollback.alt-screen",
+  "scrollback.total-lines",
+  "scrollback.viewport-hold-output",
+  "erase.screen.scrollback",
+] as const
+
 /** The rows whose words aren't "the app supplies …". */
 const OWN_WORDS: Readonly<Record<string, string>> = {
   "UTF-8 mode": "the app switches UTF-8 on",
@@ -38,6 +47,8 @@ const OWN_WORDS: Readonly<Record<string, string>> = {
   // vt100 0.18.1, src/parser.rs (#48916, @cto c28a7652): Parser::new demands the number, Parser::default() passes 0.
   "the history's length":
     "the app says how many lines to keep; measured with 1000. The short start, Parser::default(), keeps none",
+  // Kitty 0.51.1, tried on Dec 29: Screen() without the number kept 24 of 60 lines on 24 rows (#48916, @cto 37d5ac9c).
+  "the history's length, Kitty": "measured with 1000 lines; by itself it keeps as many as the screen has",
 }
 
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
@@ -77,16 +88,13 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     { value: "the clicks", ids: MOUSE_MODES },
     {
       value: "the history's length",
-      ids: [
-        "scrollback.accumulate",
-        "scrollback.alt-screen",
-        "scrollback.total-lines",
-        "scrollback.viewport-hold-output",
-        "erase.screen.scrollback",
-      ],
+      ids: HISTORY,
     },
   ],
-  kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
+  kitty: [
+    { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
+    { value: "the history's length, Kitty", ids: HISTORY },
+  ],
   wezterm: [
     { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
     {
