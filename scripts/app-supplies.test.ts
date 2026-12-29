@@ -56,10 +56,6 @@ describe("what the app supplies to a library", () => {
 
 describe("how we ran a library, at the top of its page (#48916)", () => {
   it("speaks for the libraries that didn't start as they ship, and for our own build", () => {
-    for (const id of ["vt100-rust", "ghostty-native"])
-      expect(libraryRunNote(id)).toBe(
-        "We chose the size of this library’s history ourselves and changed no other setting.",
-      )
     expect(libraryRunNote("wezterm")).toBe(
       "We measured tattoy-wezterm-term, the Tattoy project’s copy of WezTerm’s library, with a few small changes of our own.",
     )
@@ -69,7 +65,16 @@ describe("how we ran a library, at the top of its page (#48916)", () => {
   })
 
   it("says nothing for a library run as it ships, or for an app", () => {
-    for (const id of ["xtermjs", "vterm", "alacritty", "headless-kitty", "kitty", "app-wezterm"])
+    for (const id of [
+      "xtermjs",
+      "vterm",
+      "alacritty",
+      "vt100-rust",
+      "ghostty-native",
+      "headless-kitty",
+      "kitty",
+      "app-wezterm",
+    ])
       expect(libraryRunNote(id)).toBeUndefined()
   })
 })
