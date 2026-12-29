@@ -153,6 +153,10 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     "modes.left-right-margin":
       "libvterm keeps the margins and scrolls inside them, but its text runs past the right one.",
   },
+  // vte 0.15.0, src/ansi.rs: 21 is CancelBold, 4:2 DoubleUnderline (page review of Dec 29, #45888).
+  "lib alacritty": {
+    "sgr.underline.double": "The library reads this code as “bold off”. ESC [ 4:2 m sets a double underline.",
+  },
   "lib ghostty-native": {
     "extensions.sixel-da1":
       "The app supplies the values of this answer. The library’s defaults, which ours gave, don’t name Sixel.",

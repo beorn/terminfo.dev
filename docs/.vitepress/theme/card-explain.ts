@@ -1305,8 +1305,7 @@ export function explainSentCommand(
     }
     const mark = /^([A-Z])/.exec(arg)?.[1]
     if ((code === "133" || code === "633") && mark) {
-      // F18 (@cpo/term, repairs-1225-3): OSC 133;P marks the start of a secondary prompt (features.json), so its step
-      // is named for the mark it sets; OSC 633;P stays the property write it is.
+      // Without k=s, OSC 133;P starts a first prompt, as A does; OSC 633;P stays the property write it is.
       if (code === "133" && mark === "P") return { words: "Mark the start of the prompt", fallback: false }
       const known = SHELL_MARKS[mark]
       return { words: known ?? "Send an unknown mark, to compare", fallback: false }

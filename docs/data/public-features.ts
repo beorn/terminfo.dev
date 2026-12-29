@@ -21,6 +21,8 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
   "extensions.osc19-highlight-fg": "Highlight foreground query (OSC 19)",
   // Its test sends OSC 9 only; OSC 777 has a row of its own (page review of Dec 27, #45888).
   "extensions.notifications": "Desktop notifications (OSC 9)",
+  // The test sends P without k=s, and that starts a first prompt (page review of Dec 29, #45888).
+  "extensions.osc133-p": "OSC 133;P prompt start",
   // XTEST is the way on X11 only; on macOS and Windows the test uses the system's own (page review of Dec 28, #45888).
   "input.xtest-click": "Left mouse click, real input",
   "input.xtest-key": "Ctrl+E key press, real input",

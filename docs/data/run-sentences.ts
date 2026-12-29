@@ -667,7 +667,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "term",
     check: /^App semantic control changes/,
     on: "no",
-    expected: "Each of the two secondary prompts adds a mark",
+    expected: "Each of the two prompt starts adds a mark",
     no: "Neither of the two adds a mark",
   },
   {
@@ -959,7 +959,6 @@ export const STEP_WORDS: readonly {
   { test: /^cursor\.shape$/, code: /^ESC \[ 9[89] SP q/, words: "Set a made-up cursor shape, to compare" },
   { test: /./, code: /^ESC \[ (?:99|77[:;][\d:;]+) m/, words: "Set a made-up style, to compare" },
   { test: /./, code: /^ESC \[ \?9999 h/, words: "Turn on a made-up mode, to compare" },
-  { test: /./, code: /^ESC \]133;P/, words: "Mark the start of a secondary prompt" },
   { test: /osc777/, code: /^ESC \]777;preexec/, words: "Send OSC 777 preexec, which must not notify" },
   { test: /osc776/, code: /^ESC \]776 (?:BEL|ESC)/, words: "Send OSC 776 without a question" },
   { test: /osc7577/, code: /^ESC \]7577;\?/, words: "Send the reserved “?”, which must stay silent (OSC 7577)" },
