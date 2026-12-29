@@ -505,7 +505,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /status-1 saveLines/,
     on: "no",
     expectedCode: "ESC P1+R736176654c696e6573=31303234 ESC \\",
-    expectedNote: "For example, 1024 lines of scroll history",
+    expectedNote: "For saveLines, for example, 1024 lines of scroll history",
   },
   {
     test: "extensions.font-ligatures",

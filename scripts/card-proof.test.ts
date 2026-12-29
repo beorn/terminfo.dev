@@ -217,6 +217,25 @@ describe("E3 (@cpo/term, repairs-1225-3): the mark stands on the question the Ex
     })
     expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, "fail"])
   })
+
+  test("xtgetxres marks both questions, an unanswered image the image and not the question after it", () => {
+    const marks = (featureId: string, first: string, second: string) => {
+      const model = card({
+        steps: [step(first), step("ESC [ c"), step(second, { result: "fail" })],
+        received: { words: "The terminal doesn’t answer", codeMuted: "nothing" },
+      })
+      const sent = (code: string) => query(code.replaceAll("ESC", "\x1b").replaceAll(" ", ""), null)
+      const report = proveRedCard(model, featureId, {
+        events: [sent(first), sent(second)],
+        assertionType: "query_reply",
+      })
+      return report.model.steps.map((one) => one.result)
+    }
+    const settings = ["ESC P+Q736176654c696e6573 ESC \\", "ESC P+Q7465726d4e616d65 ESC \\"] as const
+    expect(marks("device.xtgetxres", ...settings)).toEqual(["fail", undefined, "fail"])
+    const images = ["ESC _Ga=t,f=24,s=1,v=1,I=2097;AAAA ESC \\", "ESC _Gi=31,s=1,v=1,a=q;AAAA ESC \\"] as const
+    expect(marks("extensions.kitty-graphics.transmit", ...images)).toEqual(["fail", undefined, undefined])
+  })
 })
 
 describe("E2 (@cpo/term, repairs-1225-3): the margin mark stands on the guarded print", () => {

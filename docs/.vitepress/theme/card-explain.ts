@@ -8887,18 +8887,6 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
 
 function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
   const { steps } = model
-  // The setting whose value the example shows is asked first; a second question for another setting followed it.
-  if (featureId === "device.xtgetxres") {
-    const [asked, again] = steps.flatMap((step, i) => (step.code?.startsWith("ESC P+Q") ? [i] : []))
-    if (asked === undefined || again === undefined) return model
-    const { result, underTest: _again, ...plain } = steps[again]!
-    return {
-      ...model,
-      steps: steps.map((step, i) =>
-        i === asked ? { ...step, underTest: true, ...(result && { result }) } : i === again ? plain : step,
-      ),
-    }
-  }
   const from = steps.findIndex((step) => step.result && step.underTest)
   if (from < 0 || steps[from]!.words.startsWith("Ask")) return model
   // An editor's test names what it judges: a command line or a folder called "terminfo-target-…" (#45888).

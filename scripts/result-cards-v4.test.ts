@@ -4891,7 +4891,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     })
     expect(lib.verdict.text).toBe("The library doesn’t answer.")
     expect(lib.received?.words).toBe("The library doesn’t answer")
-    // Two questions with the same words; the example beside them answers the first (page review of Dec 28).
+    // Two questions, each named by its setting; which ones carry the ✕ is proveRedCard's (scripts/card-proof.test.ts).
     const asked = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",
@@ -4905,11 +4905,9 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
         })),
       } as never,
     })
-    expect(
-      asked.steps.filter((step) => step.words.startsWith("Ask")).map((step) => [step.words, step.underTest]),
-    ).toEqual([
-      ["Ask for the xterm setting “saveLines”", true],
-      ["Ask for the xterm setting “termName”", undefined],
+    expect(asked.steps.flatMap((step) => (step.words.startsWith("Ask") ? [step.words] : []))).toEqual([
+      "Ask for the xterm setting “saveLines”",
+      "Ask for the xterm setting “termName”",
     ])
     const screen = buildCardModel({
       status: "unsupported",
