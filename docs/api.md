@@ -100,5 +100,5 @@ Its `score.pct` is `score.pass` out of `score.total`, in percent. `score.total` 
 The old badges stay at `https://terminfo.dev/api/v1/badges/<slug>.svg`. The picture doesn't say that it is old, so please write it beside it:
 
 ```markdown
-![terminfo.dev, October 2026](https://terminfo.dev/api/v1/badges/ghostty.svg) (October 2026)
+![Ghostty on terminfo.dev, October 2026](https://terminfo.dev/api/v1/badges/ghostty.svg) (October 2026)
 ```

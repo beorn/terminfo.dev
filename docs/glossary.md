@@ -75,7 +75,7 @@ Terminal acronyms and technical terms.
       </div>
       <div class="glossary-description">
         {{ item.description }}
-        <a v-if="item.link" :href="item.link" class="glossary-link">&rarr; Learn more</a>
+        <a v-if="item.link" :href="item.link" class="glossary-link" :aria-label="'Learn more about ' + item.acronym">&rarr; Learn more</a>
       </div>
     </div>
   </template>

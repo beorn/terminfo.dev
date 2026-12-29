@@ -77,12 +77,12 @@
   "DECAWM": {
     "expansion": "DEC Auto Wrap Mode",
     "description": "DEC private mode ?7 — automatically wrap text at the right margin.",
-    "link": "/modes"
+    "link": "/modes/decawm-auto-wrap"
   },
   "DECSTBM": {
     "expansion": "DEC Set Top and Bottom Margins",
     "description": "Define the scroll region — lines between top and bottom margins scroll independently.",
-    "link": "/scrollback"
+    "link": "/scrollback/decstbm-scroll-region"
   },
   "DECSC": {
     "expansion": "DEC Save Cursor",
@@ -122,17 +122,17 @@
   "ICH": {
     "expansion": "Insert Character",
     "description": "Insert blank characters at cursor position, shifting existing characters right.",
-    "link": "/editing"
+    "link": "/editing/ich-insert-characters"
   },
   "DCH": {
     "expansion": "Delete Character",
     "description": "Delete characters at cursor position, shifting remaining characters left.",
-    "link": "/editing"
+    "link": "/editing/dch-delete-characters"
   },
   "RIS": {
     "expansion": "Reset to Initial State",
     "description": "Full terminal reset — cursor, modes, scroll regions, character sets, colors all reset.",
-    "link": "/reset"
+    "link": "/reset/ris-full-reset"
   },
   "VT100": {
     "expansion": "Video Terminal 100",
@@ -257,7 +257,7 @@
   "auto-wrap": {
     "expansion": "Auto-Wrap Mode (DECAWM)",
     "description": "When text reaches the right edge of the terminal, automatically continue on the next line.",
-    "link": "/modes"
+    "link": "/modes/decawm-auto-wrap"
   },
   "semantic prompts": {
     "expansion": "Semantic Prompt Markers (OSC 133)",
@@ -317,12 +317,12 @@
   "modifyOtherKeys": {
     "expansion": "Xterm Modify Other Keys",
     "description": "An xterm mode that reports modifier keys for non-special characters.",
-    "link": "/xterm-extensions"
+    "link": "/input/modify-other-keys"
   },
   "CSI u": {
     "expansion": "CSI u Keyboard Protocol",
     "description": "A keyboard reporting format proposed by Leonerd (Paul Evans) in the fixterms specification.",
-    "link": "/extensions"
+    "link": "/input/csi-u-encoding"
   },
   "Sixel": {
     "expansion": "Six-Pixel Graphics",
@@ -342,67 +342,67 @@
   "CUU": {
     "expansion": "Cursor Up",
     "description": "Move cursor up N rows.",
-    "link": "/cursor"
+    "link": "/cursor/cuu-cursor-up"
   },
   "CUD": {
     "expansion": "Cursor Down",
     "description": "Move cursor down N rows.",
-    "link": "/cursor"
+    "link": "/cursor/cud-cursor-down"
   },
   "CUF": {
     "expansion": "Cursor Forward",
     "description": "Move cursor right N columns.",
-    "link": "/cursor"
+    "link": "/cursor/cuf-cursor-forward"
   },
   "CUB": {
     "expansion": "Cursor Back",
     "description": "Move cursor left N columns.",
-    "link": "/cursor"
+    "link": "/cursor/cub-cursor-back"
   },
   "CHA": {
     "expansion": "Cursor Horizontal Absolute",
     "description": "Move cursor to column N on the current row.",
-    "link": "/cursor"
+    "link": "/cursor/cha-cursor-horizontal-absolute"
   },
   "CNL": {
     "expansion": "Cursor Next Line",
     "description": "Move cursor to the beginning of the line N rows down.",
-    "link": "/cursor"
+    "link": "/cursor/cnl-cursor-next-line"
   },
   "IL": {
     "expansion": "Insert Lines",
     "description": "Insert N blank lines at cursor position, pushing existing lines down.",
-    "link": "/editing"
+    "link": "/editing/il-insert-lines"
   },
   "DL": {
     "expansion": "Delete Lines",
     "description": "Delete N lines at cursor position, pulling lines up from below.",
-    "link": "/editing"
+    "link": "/editing/dl-delete-lines"
   },
   "SU": {
     "expansion": "Scroll Up",
     "description": "Scroll the display up N lines.",
-    "link": "/scrollback"
+    "link": "/scrollback/su-scroll-up"
   },
   "SD": {
     "expansion": "Scroll Down",
     "description": "Scroll the display down N lines.",
-    "link": "/scrollback"
+    "link": "/scrollback/sd-scroll-down"
   },
   "ECH": {
     "expansion": "Erase Character",
     "description": "Erase N characters at cursor position without moving the cursor.",
-    "link": "/erase"
+    "link": "/erase/ech-erase-character"
   },
   "Kitty keyboard protocol": {
     "expansion": "Kitty Keyboard Protocol",
     "description": "Unambiguous key reporting with modifiers and release events.",
-    "link": "/kitty-extensions"
+    "link": "/extensions/kitty-keyboard-protocol"
   },
   "Kitty graphics protocol": {
     "expansion": "Kitty Graphics Protocol",
     "description": "Inline image display via chunked base64 transfer.",
-    "link": "/kitty-extensions"
+    "link": "/extensions/kitty-graphics-protocol"
   },
   "bracketed paste mode": {
     "expansion": "Bracketed Paste Mode",
@@ -422,7 +422,7 @@
   "scroll region": {
     "expansion": "Scroll Region (DECSTBM)",
     "description": "Define a range of lines that scroll independently.",
-    "link": "/scrollback"
+    "link": "/scrollback/decstbm-scroll-region"
   },
   "TTY": {
     "expansion": "Teletypewriter",
@@ -487,7 +487,7 @@
   "OSC 4": {
     "expansion": "Color Palette",
     "description": "Query or set entries in the terminal 256-color palette.",
-    "link": "/extensions"
+    "link": "/extensions/osc-4-color-palette"
   },
   "OSC 10": {
     "expansion": "Foreground Color Query",
@@ -742,7 +742,7 @@
   "DA2": {
     "expansion": "Secondary Device Attributes",
     "description": "The question CSI > c. The reply CSI > type ; version ; cartridge c gives the terminal's type and version; the last number is usually 0.",
-    "link": "/device/da1-primary-device-attributes"
+    "link": "/device/da2-secondary-device-attributes"
   },
   "DECRQM": {
     "expansion": "DEC Request Mode",
@@ -752,7 +752,7 @@
   "SGR mouse": {
     "expansion": "SGR Mouse Tracking (Mode 1006)",
     "description": "Extended mouse reporting format using CSI < sequences with semicolon-delimited parameters.",
-    "link": "/modes"
+    "link": "/modes/decset-1006-sgr-mouse"
   },
   "iTerm2 inline images": {
     "expansion": "iTerm2 Inline Image Protocol",
@@ -787,37 +787,37 @@
   "IRM": {
     "expansion": "Insert/Replace Mode",
     "description": "ECMA-48 mode 4: new characters push the text to the right (on) or overwrite it (off).",
-    "link": "/modes"
+    "link": "/modes/irm-insert-replace-mode"
   },
   "HTS": {
     "expansion": "Horizontal Tab Set",
     "description": "Set a tab stop at the current cursor column.",
-    "link": "/ecma-48"
+    "link": "/text/hts-set-tab-stop"
   },
   "TBC": {
     "expansion": "Tab Clear",
     "description": "Clear tab stops.",
-    "link": "/ecma-48"
+    "link": "/text/tbc-clear-tab-stop"
   },
   "DECALN": {
     "expansion": "DEC Screen Alignment Test",
     "description": "Fill the entire screen with the letter 'E'.",
-    "link": "/reset"
+    "link": "/reset/decaln-screen-alignment"
   },
   "REP": {
     "expansion": "Repeat Preceding Character",
     "description": "CSI Pn b repeats the character right before it N times.",
-    "link": "/editing"
+    "link": "/editing/rep-repeat-character"
   },
   "VPA": {
     "expansion": "Vertical Line Position Absolute",
     "description": "CSI Pn d — move cursor to row N on the current column.",
-    "link": "/cursor"
+    "link": "/cursor/vpa-vertical-position-absolute"
   },
   "CPL": {
     "expansion": "Cursor Previous Line",
     "description": "Move cursor to the beginning of the line N rows up.",
-    "link": "/cursor"
+    "link": "/cursor/cpl-cursor-preceding-line"
   },
   "DECSCA": {
     "expansion": "DEC Select Character Attributes",
@@ -846,27 +846,27 @@
   "DEC Special Graphics": {
     "expansion": "DEC Special Graphics Character Set",
     "description": "A character set that maps ASCII printable characters to line-drawing symbols (box corners, horizontal/vertical lines, etc.).",
-    "link": "/charsets"
+    "link": "/charsets/dec-special-graphics"
   },
   "DECSCNM": {
     "expansion": "DEC Screen Mode (Reverse Video)",
     "description": "DEC private mode ?5 — swap foreground and background colors for the entire screen.",
-    "link": "/dec-private-modes"
+    "link": "/modes/decscnm-reverse-video"
   },
   "DECCOLM": {
     "expansion": "DEC Column Mode",
     "description": "DEC private mode ?3 — switch between 80 and 132 column mode.",
-    "link": "/dec-private-modes"
+    "link": "/modes/deccolm-80-132-column"
   },
   "DECOM": {
     "expansion": "DEC Origin Mode",
     "description": "DEC private mode ?6 — when set, cursor positions are relative to the scroll region instead of the full screen.",
-    "link": "/dec-private-modes"
+    "link": "/modes/decom-origin-mode"
   },
   "XTVERSION": {
     "expansion": "Xterm Version Query",
     "description": "The question CSI > 0 q; the terminal answers with its name and version.",
-    "link": "/device/da1-primary-device-attributes"
+    "link": "/device/xtversion"
   },
   "XTWINOPS": {
     "expansion": "Xterm Window Operations",
