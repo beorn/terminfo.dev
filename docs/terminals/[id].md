@@ -456,7 +456,7 @@ const breadcrumbParent = (() => {
     <ul v-if="!column.summary.showBar" :id="'system-results-' + column.name" class="systems-results">
       <li v-for="result in column.results" :key="result.featureId">
         <span class="systems-result-name">{{ result.name }}</span>
-        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" plain-pill />
+        <ResultEvidenceCell :feature-id="result.featureId" :feature-name="result.name" :subject-name="pageName" :version="column.selected" :cell="result.cell" display="label" />
       </li>
     </ul>
   </div>
