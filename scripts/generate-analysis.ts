@@ -283,7 +283,10 @@ async function buildTerminalResultMap(
     const asked = {
       page: routeKey,
       sources: Object.fromEntries(
-        sources.map(({ runId, version }) => [runId, { subject: { version, ...(os ? { os } : {}) } }]),
+        [...sourceRuns].map(([runId, context]) => {
+          const { subject, nonDefaultSetting } = originalRunFor(projection, context, runId)
+          return [runId, { subject, ...(nonDefaultSetting ? { nonDefaultSetting } : {}) }]
+        }),
       ),
       featureResults: Object.fromEntries(
         Object.entries(given).map(([id, { origin, supplement }]) => [

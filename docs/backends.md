@@ -8,7 +8,7 @@ outline: deep
 
 The part of a terminal that reads commands and keeps the screen, tested without a window through [Termless](https://termless.dev). Some are libraries that other programs build in, such as xterm.js in VS Code. Others are the inside of a terminal application, such as Kitty's.
 
-A **Supported** here means that the library understood the command: the cell is bold, the cursor moved, the answer came back. Whether an application shows it depends on the application. So a library and its application can have different results, and each has a page of its own.
+A library can understand a command that the application around it doesn't show. So a library and its application can have different results, and each has a page of its own.
 
 ## Standalone Libraries
 
@@ -38,6 +38,30 @@ Other programs build these in.
     <span class="backend-lang">TypeScript</span>
   </div>
   <p class="backend-desc">A small emulator for VT100-style output.</p>
+</a>
+
+<a class="backend-card" href="/terminals/vt220-js">
+  <div class="backend-header">
+    <span class="backend-name">vt220.js</span>
+    <span class="backend-lang">TypeScript</span>
+  </div>
+  <p class="backend-desc">A small emulator for VT220-style output.</p>
+</a>
+
+<a class="backend-card" href="/terminals/libvterm">
+  <div class="backend-header">
+    <span class="backend-name">libvterm (Neovim fork)</span>
+    <span class="backend-lang">C</span>
+  </div>
+  <p class="backend-desc">Neovim's own copy of the C library libvterm, now archived.</p>
+</a>
+
+<a class="backend-card" href="/terminals/vt100-rust">
+  <div class="backend-header">
+    <span class="backend-name">vt100 (Rust)</span>
+    <span class="backend-lang">Rust</span>
+  </div>
+  <p class="backend-desc">A Rust library that reads terminal output and keeps the screen.</p>
 </a>
 
 </div>

@@ -1,9 +1,10 @@
-import { loadProbes, featureSlug, terminalSlug, loadAnalysis } from "../data/load-probes"
+import { loadProbes, featureSlug, terminalSlug } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadFeatures } from "@terminfo/catalog"
+import { withPublicNames } from "../data/public-features"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -22,7 +23,7 @@ interface BaselineMeta {
 export default {
   async paths() {
     const data = await loadProbes()
-    const featuresMeta = loadFeatures(contentDir)
+    const featuresMeta = withPublicNames(loadFeatures(contentDir))
 
     // Load baselines.json
     const baselinesPath = join(__dirname, "..", "..", "content", "baselines.json")
@@ -44,8 +45,6 @@ export default {
       type: b.type ?? "lib",
       platforms: b.platforms ?? [],
     }))
-
-    const allAnalysis = await loadAnalysis()
 
     return Object.entries(baselines).map(([id, bl]) => {
       // Get feature IDs in this baseline
@@ -92,8 +91,6 @@ export default {
         }
       })
 
-      const a = allAnalysis["baseline/" + id]
-
       return {
         params: {
           id,
@@ -108,9 +105,6 @@ export default {
           features: JSON.stringify(featureRows),
           backends: JSON.stringify(backends),
           scores: JSON.stringify(scores),
-          analysis: linkifyContentExcluding(a?.analysis ?? "", new Set([`/baseline/${id}`])),
-          analysisDate: a?.date ?? "",
-          analysisChanges: a?.changes ?? "",
         },
       }
     })

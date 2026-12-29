@@ -124,18 +124,9 @@ function termTooltip(r) {
   <span v-else-if="p.probeStatus === 'manual'" class="probe-badge probe-manual" title="Not automated — support data is from manual testing or documentation">manual</span>
   <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
   <p class="probe-note">Open a result below to see what we sent, what we expected and what we saw. <a href="/how-it-works/how-we-measure">How we measure</a> describes the method.</p>
+  <p v-if="p.supportedMeans" class="probe-note"><strong>Supported means:</strong> {{ p.supportedMeans }}</p>
   <p v-if="p.notTested" class="probe-note"><strong>Not tested:</strong> <span v-html="p.notTested"></span></p>
 </div>
-
-<div v-if="p.analysis" class="analysis">
-  <div class="analysis-header">
-    <span class="analysis-label">Analysis</span>
-    <span class="analysis-date">{{ p.analysisDate }}</span>
-  </div>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</div>
-<p v-else class="feature-score">{{ p.summary }}</p>
 
 <nav v-if="appVerdictGroups.length > 0" class="feature-verdict-summary" aria-label="Terminal application verdict summary">
   <span class="feature-verdict-chip-scope">Applications</span>
@@ -338,11 +329,6 @@ function termTooltip(r) {
 .probe-unprobed {
   background: rgba(139, 92, 246, 0.15);
   color: #8b5cf6;
-}
-
-.feature-score {
-  font-size: 1.1em;
-  margin: 1em 0;
 }
 
 .support-table {

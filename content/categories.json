@@ -3,25 +3,25 @@
     "label": "SGR (Text Styling)",
     "order": 1,
     "slice": "classics",
-    "description": "How text looks: bold, italic, underline styles, colors, strikethrough. Each is a number in <code>CSI … m</code>, and <code>CSI 0 m</code> clears them all.\n\nThe numbers 30 to 37 name a color, not a shade; the terminal's color scheme decides which blue you see."
+    "description": "How text looks: bold, italic, underline styles, colors, strikethrough. Each is a number in <code>CSI … m</code>, and <code>CSI 0 m</code> clears them all."
   },
   "cursor": {
     "label": "Cursor",
     "order": 2,
     "slice": "classics",
-    "description": "Moving, hiding, shaping and saving the cursor.\n\nDECSC (<code>ESC 7</code>) saves more than the position: also the text style, the character sets, origin mode and autowrap."
+    "description": "Moving, hiding, shaping and saving the cursor."
   },
   "text": {
     "label": "Text",
     "order": 3,
     "slice": "classics",
-    "description": "Writing text, wrapping at the right edge, tabs, line feeds and wide characters. Chinese characters and most emoji usually take two columns.\n\nIf an app and the terminal count a character's width differently, everything after it on the line is in the wrong place."
+    "description": "Writing text, wrapping at the right edge, tabs, line feeds and wide characters. Chinese characters and most emoji usually take two columns."
   },
   "erase": {
     "label": "Erase",
     "order": 4,
     "slice": "classics",
-    "description": "Clearing a line, part of it, or the screen. The erased cells become blank; the text around them doesn't move.\n\nIn xterm <code>CSI 2 J</code> clears the visible screen and <code>CSI 3 J</code> only the lines above it, the scrollback."
+    "description": "Clearing a line, part of it, or the screen. The erased cells become blank; the text around them doesn't move."
   },
   "editing": {
     "label": "Editing",
@@ -33,7 +33,7 @@
     "label": "Modes",
     "order": 6,
     "slice": "modes",
-    "description": "Settings a program switches on and off, such as the alternate screen, bracketed paste, mouse tracking and focus events. Most use <code>CSI ? … h</code> and <code>CSI ? … l</code>; standard modes such as insert mode have no question mark.\n\nThe alternate screen (?1049) gives a full-screen program its own page and the shell's screen back when it ends. With bracketed paste (?2004) the terminal puts markers around pasted text, so a program can tell it from typing."
+    "description": "Settings a program switches on and off, such as the alternate screen, bracketed paste, mouse tracking and focus events. Most use <code>CSI ? … h</code> and <code>CSI ? … l</code>; standard modes such as insert mode have no question mark."
   },
   "scrollback": {
     "label": "Scrollback",
@@ -51,7 +51,7 @@
     "label": "Extensions",
     "order": 9,
     "slice": "extensions",
-    "description": "Commands beyond the common standards: the Kitty keyboard and graphics protocols, Sixel images, OSC 8 links, shell integration marks, notifications, color and clipboard commands.\n\nFor example, the Kitty keyboard protocol tells apart keys that send the same byte, such as Ctrl+I and Tab."
+    "description": "Commands beyond the common standards: the Kitty keyboard and graphics protocols, Sixel images, OSC 8 links, shell integration marks, notifications, color and clipboard commands."
   },
   "charsets": {
     "label": "Character Sets",
@@ -69,12 +69,12 @@
     "label": "Input Protocols",
     "order": 12,
     "slice": "input",
-    "description": "How the terminal reports keys and the mouse to a program.\n\nThe mouse modes differ in what they report (presses, releases, movement) and in how they write the position. The oldest form puts a coordinate in one byte, which ends at column 223; the SGR form writes it as a number."
+    "description": "How the terminal reports keys and the mouse to a program."
   },
   "unicode": {
     "label": "Unicode",
     "order": 13,
     "slice": "classics",
-    "description": "How many columns a character takes: emoji, CJK, combining marks, flags, and sequences joined into one picture.\n\nThe app and the terminal must agree on the width, or everything after the character stands in the wrong column."
+    "description": "How many columns a character takes: emoji, CJK, combining marks, flags, and emoji joined from several."
   }
 }

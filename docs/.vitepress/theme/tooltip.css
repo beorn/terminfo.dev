@@ -67,7 +67,6 @@ td:first-child [data-tooltip]:focus-visible::after {
 .probe-method,
 .baseline-description,
 .framework-body,
-.terminal-body,
-.analysis-body {
+.terminal-body {
   overflow: visible !important;
 }

@@ -157,15 +157,6 @@ function resolveMatrixCell(featureId, backendName) {
   <div v-html="p.historicalBody"></div>
 </div>
 
-<div v-if="p.analysis" class="analysis">
-  <div class="analysis-header">
-    <span class="analysis-label">Analysis</span>
-    <span class="analysis-date">{{ p.analysisDate }}</span>
-  </div>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</div>
-
 ## Terminal Applications
 
 <DelegatedMatrix v-if="appBackends.length > 0" :resolve-cell="resolveMatrixCell">

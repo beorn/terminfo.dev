@@ -156,7 +156,7 @@
     "slug": "1-bold",
     "url": "https://vt100.net/docs/vt510-rm/SGR.html",
     "tags": ["ecma-48", "vt100"],
-    "body": "SGR 1 activates bold text rendering. The sequence is <code>ESC [ 1 m</code>. Some terminals show it as a brighter color, a heavier font, or both. SGR 0 or SGR 22 ends it; SGR 22 also ends faint.",
+    "body": "SGR 1 activates bold text rendering. The sequence is <code>ESC [ 1 m</code>. SGR 0 or SGR 22 ends it; SGR 22 also ends faint.",
     "probe": "We send <code>CSI 1 m</code> and then text. Library: we read the text's cell; it is Supported when bold is reported, and otherwise there is no result, because a missing flag alone does not prove the style is unsupported. App: we compare screenshots of the same text with and without the style; it is Supported when the text has at least 5% more ink and no added line, Unsupported when the text looks unchanged or is drawn as inverse, and anything else gives no result.",
     "baseline": "core",
     "sequence": "ESC [ 1 m"
@@ -285,7 +285,7 @@
     "slug": "5-blink",
     "url": "https://vt100.net/docs/vt510-rm/SGR.html",
     "tags": ["ecma-48", "vt100"],
-    "body": "SGR 5 makes text blink. The sequence is <code>ESC [ 5 m</code>. SGR 25 ends it. Some terminals don't blink on purpose, or have a setting for it.",
+    "body": "SGR 5 makes text blink. The sequence is <code>ESC [ 5 m</code>. SGR 25 ends it.",
     "probe": "Library: we send <code>CSI 5 m</code>X and read the cell; it is Supported when blink is reported, and Unsupported when it stays off although bold can be read in the same run, or when the library reports the code as unhandled. App: we take about 16 screenshots over 7.5 seconds of blinking text beside a plain line; it is Supported when the text changes and comes back (or keeps fading) while the plain line holds still. App Unsupported needs at least 12 screenshots over 6 seconds that could not have missed a normal blink, plus proof that the window had focus and was still repainting.",
     "baseline": "modern",
     "sequence": "ESC [ 5 m"
@@ -424,7 +424,7 @@
     "url": "https://en.wikipedia.org/wiki/ANSI_escape_code#24-bit",
     "tags": ["xterm-extensions"],
     "group": "colors",
-    "body": "SGR 38;2;R;G;B sets the foreground to a 24-bit RGB color. The sequence is <code>ESC [ 38;2;R;G;B m</code> where R, G, B are 0-255. There is also a form with colons, <code>ESC [ 38:2::R:G:B m</code>. Not every terminal reads it.",
+    "body": "SGR 38;2;R;G;B sets the foreground to a 24-bit RGB color. The sequence is <code>ESC [ 38;2;R;G;B m</code> where R, G, B are 0-255. There is also a form with colons, <code>ESC [ 38:2::R:G:B m</code>.",
     "probe": "Headless: send SGR 38;2;255;128;0 and SGR 38;2;17;97;201 (semicolon form) and require both foreground cells to match their requested RGB values exactly. A negative requires independent named-color controls that calibrate the channel; missing or colliding readback does not establish a negative. App: send SGR 38;2;255;128;0 (semicolon form), compare with neutral and nearest-palette-color controls, and require repeated target paint to agree; capture differences do not establish the exact rendered RGB. DECRQSS and cursor advance alone do not verify the painted color.",
     "baseline": "modern",
     "sequence": "ESC [ 38;2;R;G;B m"
@@ -435,7 +435,7 @@
     "url": "https://en.wikipedia.org/wiki/ANSI_escape_code#24-bit",
     "tags": ["xterm-extensions"],
     "group": "colors",
-    "body": "SGR 48;2;R;G;B sets the background to a 24-bit RGB color. The sequence is <code>ESC [ 48;2;R;G;B m</code>. There is also a form with colons, <code>ESC [ 48:2::R:G:B m</code>. Not every terminal reads it.",
+    "body": "SGR 48;2;R;G;B sets the background to a 24-bit RGB color. The sequence is <code>ESC [ 48;2;R;G;B m</code>. There is also a form with colons, <code>ESC [ 48:2::R:G:B m</code>.",
     "probe": "Headless: send SGR 48;2;0;255;128 and SGR 48;2;17;97;201 (semicolon form) and require both background cells to match their requested RGB values exactly. A negative requires independent named-color controls that calibrate the channel; missing or colliding readback does not establish a negative. App: send SGR 48;2;0;255;128 (semicolon form), compare with neutral and nearest-palette-color controls, and require repeated target paint to agree; capture differences do not establish the exact rendered RGB. DECRQSS and cursor advance alone do not verify the painted color.",
     "baseline": "modern",
     "sequence": "ESC [ 48;2;R;G;B m"
@@ -1177,7 +1177,7 @@
     "slug": "left-right-margin-69",
     "tags": ["vt510"],
     "baseline": "rich",
-    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Setting them also moves the cursor to the top left. Our test checks that text wraps at the right margin. Some commands, such as EL, still reach past them.",
+    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Setting them also moves the cursor to the top left. Some commands, such as EL, still reach past them.",
     "probe": "We enable left and right margins with <code>CSI ? 69 h</code>, set them to columns 3 and 6 and write ABCDE from column 3. Supported means E wraps to column 3 on the next row. If it continues past the right margin after we checked the setup, the result is Unsupported.",
     "url": "https://vt100.net/docs/vt510-rm/DECLRMM.html",
     "sequence": "ESC [ ? 69 h / ESC [ left ; right s"
@@ -1455,7 +1455,7 @@
     "slug": "osc-52-clipboard",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "OSC 52 allows terminal applications to read from and write to the system clipboard. To set the clipboard: <code>ESC ] 52 ; c ; &lt;base64-data&gt; ST</code>. To query it: <code>ESC ] 52 ; c ; ? ST</code>, and the terminal responds with the base64-encoded clipboard contents.\n\nSome terminals turn reading off by default or ask you first, and still allow writing.",
+    "body": "OSC 52 allows terminal applications to read from and write to the system clipboard. To set the clipboard: <code>ESC ] 52 ; c ; &lt;base64-data&gt; ST</code>. To query it: <code>ESC ] 52 ; c ; ? ST</code>, and the terminal responds with the base64-encoded clipboard contents.",
     "probe": "We write a fresh value with <code>OSC 52</code>, then ask for it back. In a library, the reply must contain the value we sent. In an app we also read the clipboard owned by the test, then put a second value there and ask for it back. A failed read is Unsupported only after we checked that we can read the clipboard and the request was not waiting for a person to allow it. In tmux or GNU Screen a write that never arrives is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC ] 52 ; c ; base64 BEL",
@@ -1499,7 +1499,7 @@
     "slug": "text-reflow",
     "url": "https://gitlab.freedesktop.org/terminal-wg/specifications/-/issues/10",
     "tags": ["xterm-extensions"],
-    "body": "When the window changes its width, a terminal with reflow wraps long lines again to fit. Without it, the old line breaks stay or text is cut off. Contour defines mode 2028 so that a program can turn it on or off; our test only resizes the window.",
+    "body": "When the window changes its width, a terminal with reflow wraps long lines again to fit. Without it, the old line breaks stay or text is cut off. Contour defines mode 2028 so that a program can turn it on or off.",
     "probe": "We paint a long ASCII line and two short lines near the top of the main screen. For libraries the long line has 18 characters on a 12-column screen; for apps it is four characters wider than the narrow window. Then we make the terminal narrower and wider and read the text again. Supported means the visible text was wrapped again to the new width both times. Unsupported means that both times the rows stayed as they were or were cut off. If only one of the two directions wrapped again, the result is invalid and the test has to run again.\n\nFor libraries, we read the cells directly. For apps and multiplexers, we resize a window of our own, check the new column count, and compare the picture with reference layouts painted in the same run. Exactly one layout must match. If the resize, the column count or the match can't be confirmed, there is no result.\n\nThe scrollback never decides the result. For libraries we note separately whether earlier lines were wrapped again, were not, are left to the program that uses the library, or were not measured. For apps this is not measured. The alternate screen is recorded but doesn't count, because full-screen programs redraw themselves after a resize. Wide characters and a cursor on a wrapped line are not measured. Ordinary line wrapping has its own test.",
     "baseline": "rich",
     "sequence": "(behavioral — resize the terminal)"
@@ -1669,7 +1669,7 @@
     "slug": "notifications-osc-9",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "A program can show a desktop notification with OSC 9 or OSC 777; some terminals know only one of them. OSC 9 (iTerm2) carries one text, OSC 777 (rxvt-unicode) a title and a text.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes. ",
+    "body": "A program can show a desktop notification with OSC 9 or OSC 777. OSC 9 (iTerm2) carries one text, OSC 777 (rxvt-unicode) a title and a text.\n\nA notification is a one-time event. <a href=\"/extensions/osc-7501-program-status-query\" class=\"hover-link\">OSC 7501</a> holds the program’s current state instead, and a terminal may notify when a record changes. ",
     "probe": "We send a notification with <code>OSC 9</code> carrying a unique message. In an app, Supported means an independent desktop observer sees the message. A missing notification is Unsupported only after a known notification from the same environment arrived while the app was unfocused and used its default settings. In a library we look for the exact message in its notification state.",
     "sequence": "ESC ] 9 ; message BEL"
   },
@@ -1691,7 +1691,7 @@
     "slug": "24-bit-truecolor",
     "url": "https://github.com/termstandard/colors",
     "tags": ["xterm-extensions"],
-    "body": "Text and background can take any of 16.7 million colors: <code>ESC [ 38;2;R;G;B m</code> for the text and <code>ESC [ 48;2;R;G;B m</code> for the background. There is also a form with colons, <code>38:2::R:G:B</code>. Not every terminal reads it.",
+    "body": "Text and background can take any of 16.7 million colors: <code>ESC [ 38;2;R;G;B m</code> for the text and <code>ESC [ 48;2;R;G;B m</code> for the background. There is also a form with colons, <code>38:2::R:G:B</code>.",
     "probe": "In an app, we ask for the text color RGB 255, 128, 0. The picture is Supported when it differs from uncolored text and the nearest of the 256 palette colors and looks the same twice. In a library we set two exact colors and read them back. Both right is Supported, and a wrong value is Unsupported after plain red and blue are read correctly. In GNU Screen, working palette controls and a matching outer terminal can establish Unsupported; in tmux a mismatch gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ 38;2;R;G;B m"
@@ -1727,7 +1727,7 @@
     "slug": "emoji-wide-chars",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "An emoji such as 🎉 normally takes two columns. The test looks at whether the cursor moves two columns after it.",
+    "body": "An emoji such as 🎉 normally takes two columns.",
     "probe": "We write one party popper emoji (U+1F389) and check its width. In a library we read the cell, which must be marked as two columns wide, and in an app we ask how far the cursor moved. Two columns is Supported; any other width, or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/"
@@ -1737,7 +1737,7 @@
     "slug": "emoji-zwj-sequences",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "The family 👨‍👩‍👧‍👦 is four emoji joined by zero-width joiners. The test looks at whether they take two columns together. If the font has no picture for the family, a terminal may still show four.",
+    "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. If the font has no picture for the family, a terminal may still show three.",
     "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"
@@ -1747,7 +1747,7 @@
     "slug": "emoji-regional-indicator-flags",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "A country's flag is made of two special letters: 🇺🇸 is U+1F1FA and U+1F1F8. The test looks at whether the pair takes two columns together. If the font has no flag, two letters may show.",
+    "body": "A country's flag is made of two special letters: 🇺🇸 is U+1F1FA and U+1F1F8. If the font has no flag, two letters may show.",
     "probe": "We write the two characters that make the US flag. In a library, one cell two columns wide is Supported, and two separate cells, any other width or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result. Apps have no result yet, because the cursor cannot tell one flag from two letters.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Flags"
@@ -1757,7 +1757,7 @@
     "slug": "variation-selector-16-emoji",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji. The test looks at whether ☺, one column wide, then takes two (☺️).",
+    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji.",
     "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
@@ -1785,7 +1785,7 @@
     "slug": "grapheme-cursor",
     "tags": ["unicode"],
     "baseline": "unicode",
-    "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. If the terminal shows it as one emoji, the cursor moves two columns.",
+    "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners.",
     "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior.",
     "url": "https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries"
   },
@@ -1794,7 +1794,7 @@
     "slug": "wrap-boundary",
     "tags": ["unicode"],
     "baseline": "unicode",
-    "body": "With auto-wrap on and only one column left in the line, a character two columns wide goes to the next line. The last column stays empty.",
+    "body": "With auto-wrap on and only one column left in the line, a character two columns wide goes to the next line.",
     "probe": "For an app or multiplexer, check with ASCII where the line wraps. Write a wide CJK character at that last column and check whether the cursor moves to the next line. For a library, read the cells on both sides of the edge.",
     "url": "https://unicode.org/reports/tr11/"
   },
@@ -2151,7 +2151,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. Some terminals don't answer, so that a program can't read what another one wrote there.",
+    "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
     "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. Headless emulators that don't store icon labels return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 20 t"
   },
@@ -2162,7 +2162,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. Some terminals don't answer, so that a program can't read what another one wrote there.",
+    "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
     "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security; headless emulators that don't store titles return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 21 t"
   },
@@ -2608,7 +2608,7 @@
     "slug": "osc52-clipboard-write",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 52 ; c ; base64-data ST</code> puts text on the clipboard. Some terminals allow it only after you change a setting.",
+    "body": "<code>ESC ] 52 ; c ; base64-data ST</code> puts text on the clipboard.",
     "probe": "In an isolated headless backend with clipboard-state readback, write a known OSC 52 c control and confirm that exact selector and encoded payload in the same clipboard readback. Write a fresh distinct probe nonce and require its exact selector and encoded payload as a new retained write. If the control is not recorded, there is no result, because no control on that same path was seen. If the control is recorded but the probe write is missing, there is no result: the control OSC 52 c write was recorded but the probe write was not, so the readings in this run disagree. A different retained write is inconclusive. A headless backend without clipboard readback writes a fresh nonce and reads it back through a complete OSC 52 reply. In an owned disposable Linux display, a real key event precedes the write, as on any used terminal; then write a fresh OSC 52 nonce and check the clipboard independently with X11, then restore and verify the baseline. Without the owned fixture, live collection sends no clipboard traffic; the site shows no result because no clipboard operation is attempted.",
     "baseline": "modern",
     "probeStatus": "partial",
@@ -2621,7 +2621,7 @@
     "slug": "osc52-clipboard-read",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 52 ; c ; ? ST</code> asks for the text on the clipboard. The answer comes back in base64. Because the clipboard can hold a password, some terminals refuse or ask you first.",
+    "body": "<code>ESC ] 52 ; c ; ? ST</code> asks for the text on the clipboard. The answer comes back in base64.",
     "probe": "We put a fresh value on the clipboard owned by the test and ask for it with <code>OSC 52</code>. Supported means the reply contains that value. No reply is Unsupported if the app answers other queries and reading is allowed, or off by default. A reply with another value gives no result. A request waiting for a person to allow it gives no result.",
     "baseline": "rich",
     "probeStatus": "partial",

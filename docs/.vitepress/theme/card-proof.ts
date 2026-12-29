@@ -292,6 +292,23 @@ const silentQuestionStep = (model: CardModel, events: readonly TraceEvent[] | un
   return last === undefined ? [] : stepsShowing(model, last.sequence ?? "")
 }
 
+/**
+ * Two tests try more than once, and the mark stood on the wrong try (page review of Dec 28, #45888).
+ * DECCOLM: only the switch sent while 132 columns are allowed counts, and on a red card the size read right after it;
+ * after the switch back, 80 columns are right. XTGETTCAP: the test asks for TN, then for Co. A red card means neither
+ * was answered, so both questions carry the ✕.
+ */
+export function decidingTry(steps: readonly CardStepRow[], featureId: string, mark: "pass" | "fail"): number[] {
+  if (featureId === "device.xtgettcap" && mark === "fail")
+    return steps.flatMap((step, i) => (step.code.startsWith("ESC P+q") ? [i] : []))
+  if (featureId !== "modes.deccolm") return []
+  const allowed = steps.findIndex((step) => /\?40 h$/.test(step.code))
+  const on = steps.findIndex((step, i) => allowed >= 0 && i > allowed && /\?3 h$/.test(step.code))
+  if (on < 0 || mark === "pass") return on < 0 ? [] : [on]
+  const read = steps.findIndex((step, i) => i > on && /18 t$/.test(step.code))
+  return read < 0 ? [] : [read]
+}
+
 const exampleFrom = (model: CardModel): string | undefined => {
   const note = model.expected?.codeNote
   return note ? EXAMPLE_NOTE.exec(note.trim())?.[1] : undefined
@@ -391,9 +408,11 @@ export function proveRedCard(
   const failMarks = next.steps.map((step, i) => (step.result === "fail" ? i : -1)).filter((i) => i >= 0)
   if (failMarks.length > 0) {
     const replyFamily = REPLY_FAMILIES.has(options.assertionType ?? "")
-    let at: number | undefined
-    let from: RedCardReport["markFrom"] = undefined
-    if (replyFamily) {
+    // Only a run that stored its questions proves which one failed.
+    const tries = replyFamily && subjectQuestions(events).length > 0 ? decidingTry(next.steps, featureId, "fail") : []
+    let at: number | undefined = tries[0]
+    let from: RedCardReport["markFrom"] = at === undefined ? undefined : "reply"
+    if (at === undefined && replyFamily) {
       const byReply = questionStepForActual(next, events)
       const bySilence = byReply.length === 0 ? silentQuestionStep(next, events) : []
       at = (byReply.length > 0 ? byReply : bySilence)[0]
@@ -421,12 +440,17 @@ export function proveRedCard(
       applied.push("C1-withhold-mark")
     } else {
       markFrom = from
-      const wrong = failMarks.filter((i) => i !== at)
-      if (wrong.length > 0 || !failMarks.includes(at)) {
+      const right = tries.length > 0 ? tries : [at]
+      const wrong = failMarks.filter((i) => !right.includes(i))
+      if (wrong.length > 0 || right.some((i) => !failMarks.includes(i))) {
         next = {
           ...next,
           steps: next.steps.map((step, i) =>
-            i === at ? { ...step, result: "fail" as const } : wrong.includes(i) ? { ...step, result: undefined } : step,
+            right.includes(i)
+              ? { ...step, result: "fail" as const }
+              : wrong.includes(i)
+                ? { ...step, result: undefined }
+                : step,
           ),
         }
         applied.push("C1-move-mark")

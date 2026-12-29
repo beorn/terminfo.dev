@@ -1129,5 +1129,21 @@
   "readOn": "2026-12-28",
   "quote": "<key>Disable Window Resizing</key> <true/>",
   "appMust": "The window must not be in full screen."
+ },
+ {
+  "page": "ghostty",
+  "program": "Ghostty",
+  "feature": "modes.application-keypad",
+  "setting": "ESC [ ? 1035 l",
+  "url": "https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/modes.zig",
+  "versions": [
+   {
+    "version": "1.4.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": ".{ .name = \"ignore_keypad_with_numlock\", .value = 1035, .default = true },",
+  "appMust": "It’s a mode, so the app sends it itself, together with ESC =."
  }
 ]

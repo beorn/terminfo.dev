@@ -3,7 +3,7 @@
     "label": "ECMA-48 Standard",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "description": "ECMA-48, also published as ISO/IEC 6429, defines the control sequences that start with ESC [ (CSI): text styling (SGR), cursor movement, erasing and scrolling. It was first published in 1976; the current fifth edition is from 1991.",
-    "body": "<p>A sequence is <code>ESC [</code>, then numbers separated by <code>;</code> if it needs any, then a last character that names the command, usually a letter. <code>ESC [1;31m</code> sets bold (1) and red text (31). A number can have parts, separated by <code>:</code>, as in <code>ESC [4:3m</code> for a curly underline, which Kitty added.</p>"
+    "body": "<p>A sequence is <code>ESC [</code>, then numbers separated by <code>;</code> if it needs any, then the character that names the command, usually a letter. A few commands have a space in front of that character. <code>ESC [1;31m</code> sets bold (1) and red text (31). A number can have parts, separated by <code>:</code>, as in <code>ESC [4:3m</code> for a curly underline, which Kitty added.</p>"
   },
   "vt100": {
     "label": "VT100",
@@ -14,7 +14,7 @@
   "vt220": {
     "label": "VT220",
     "url": "https://vt100.net/docs/vt220-rm/contents.html",
-    "description": "Features from the DEC VT220: 8-bit controls, user-defined keys, national character sets, and commands that insert or delete part of the display.",
+    "description": "Features from the DEC VT220: 8-bit controls, user-defined keys, national character sets, and commands that insert or delete part of the display. We test only some of them.",
     "body": "<p><code>CSI n P</code> deletes characters, <code>CSI n L</code> inserts lines and <code>CSI n M</code> deletes lines. The DEC VT102 already had these three (<a href=\"https://oldmanprogrammer.net/webapps/vt100/doc/vt102-ug/appendixc.html\">manual</a>).</p>"
   },
   "vt510": {
@@ -38,7 +38,7 @@
   "kitty-extensions": {
     "label": "Kitty Extensions",
     "url": "https://sw.kovidgoyal.net/kitty/protocol-extensions/",
-    "description": "Protocols that come from the Kitty terminal by Kovid Goyal: its keyboard protocol, its graphics protocol, and underline styles with a color of their own. Several other terminals implement them too.",
+    "description": "Protocols that come from the Kitty terminal by Kovid Goyal: its keyboard protocol, its graphics protocol, and underline styles with a color of their own.",
     "body": "<p>With the <strong>keyboard protocol</strong> <code>Ctrl+I</code> arrives as <code>CSI 105 ; 5 u</code> and is no longer the same byte as <code>Tab</code>. An application chooses with flags how much is reported, up to key releases. Ordinary text can still arrive as text.</p><p>The <strong>graphics protocol</strong> sends images as base64 inside <code>ESC _G … ESC \\</code>. An image can also come from a file or from shared memory.</p><p><strong>Underlines</strong>: <code>CSI 4:3 m</code> curly, <code>CSI 4:4 m</code> dotted, <code>CSI 4:5 m</code> dashed, and <code>CSI 58:2::R:G:B m</code> for the color.</p><p>We don't test drag and drop, multiple cursors, file transfer and unscroll yet.</p>"
   },
   "iterm2": {
@@ -73,6 +73,6 @@
     "label": "Unicode",
     "url": "https://unicode.org/reports/tr11/",
     "description": "How many columns a character takes. Chinese characters and most emoji usually take two, most letters one, an accent that combines with a letter none. The application and the terminal must agree, or everything after the character stands in the wrong column.",
-    "body": "<p>Unicode's UAX #11 gives each character a width class. Some displayed characters consist of several: a country's flag is two regional indicators, <code>U+FE0F</code> asks for the emoji form of the character before it, and <code>U+200D</code> asks for several emoji to be drawn as one picture. Terminals count these in different ways.</p>"
+    "body": "<p>Unicode's UAX #11 gives each character a width class. Some displayed characters consist of several: a country's flag is two regional indicators, <code>U+FE0F</code> asks for the emoji form of the character before it, and <code>U+200D</code> asks for several emoji to be drawn as one picture.</p>"
   }
 }

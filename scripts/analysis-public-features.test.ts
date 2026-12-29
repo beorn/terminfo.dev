@@ -80,7 +80,7 @@ function storeContexts(list: Subject[]): void {
         sha256: "a".repeat(64),
         measuredAt: "2026-11-08T00:00:00Z",
         suiteId: "fixture",
-        subject: { version },
+        subject: { id, kind, os, version },
       },
     ]
     subjects.set(key, {
