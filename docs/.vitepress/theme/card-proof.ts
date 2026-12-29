@@ -293,14 +293,21 @@ const silentQuestionStep = (model: CardModel, events: readonly TraceEvent[] | un
 }
 
 /**
- * Two tests try more than once, and the mark stood on the wrong try (page review of Dec 28, #45888).
+ * Four tests try more than once, and the mark stood on the wrong try (page reviews of Dec 28 and 29, #45888).
  * DECCOLM: only the switch sent while 132 columns are allowed counts, and on a red card the size read right after it;
- * after the switch back, 80 columns are right. XTGETTCAP: the test asks for TN, then for Co. A red card means neither
- * was answered, so both questions carry the ✕.
+ * after the switch back, 80 columns are right. XTGETTCAP asks for TN, then for Co, and XTGETXRES for saveLines, then
+ * for termName. A red card means neither was answered, so both questions carry the ✕. An image that gets no answer is
+ * followed by a question about images in general; what we expected is the answer to the image.
  */
+const ALL_FAILED: Readonly<Record<string, string>> = {
+  "device.xtgettcap": "ESC P+q",
+  "device.xtgetxres": "ESC P+Q",
+  "extensions.kitty-graphics.transmit": "ESC _Ga=t",
+}
+
 export function decidingTry(steps: readonly CardStepRow[], featureId: string, mark: "pass" | "fail"): number[] {
-  if (featureId === "device.xtgettcap" && mark === "fail")
-    return steps.flatMap((step, i) => (step.code.startsWith("ESC P+q") ? [i] : []))
+  const failed = mark === "fail" ? ALL_FAILED[featureId] : undefined
+  if (failed) return steps.flatMap((step, i) => (step.code.startsWith(failed) ? [i] : []))
   if (featureId !== "modes.deccolm") return []
   const allowed = steps.findIndex((step) => /\?40 h$/.test(step.code))
   const on = steps.findIndex((step, i) => allowed >= 0 && i > allowed && /\?3 h$/.test(step.code))

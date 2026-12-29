@@ -293,8 +293,10 @@ export function hasAuditedOscInterfaceAbsence(
             auditedAdapterSources(identity, "ghosttyNativeVt110")) ||
             // Termless 0.15.1 wires libghostty's unknown-sequence report, which names OSC numbers only.
             // The rebuild of Termless 0.15.4 (000ac885) frees the text of a read and reads the same text.
+            // The one of Termless 332e1b9e adds the start as shipped; it has no reader for an icon name or DECSACE either.
             ((identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" ||
-              identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9") &&
+              identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" ||
+              identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e") &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
@@ -356,8 +358,8 @@ export function hasAuditedOscInterfaceAbsence(
       ((identity.engineVersion === "0.16.2" &&
         (auditedAdapterSources(identity, "vt100RustDdabecd4") ||
           auditedAdapterSources(identity, "vt100RustNullableCursor"))) ||
+        // The bytes of the binary name the build; the same ones carry a new receipt at Termless 332e1b9e (#48916).
         (identity.engineVersion === "0.18.1" &&
-          identity.provenance.sourceCommit === "15500532f4148421548b66c24500624799d01a07" &&
           identity.provenance.lockSha256 === "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d" &&
           identity.loadedBinary.sha256 === "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f" &&
           auditedAdapterSources(identity, "vt100Rust0181")))

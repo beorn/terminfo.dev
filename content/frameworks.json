@@ -27,7 +27,7 @@
     "runtime": "Python 3.9+",
     "description": "Python framework for terminal apps, with CSS-like styling.",
     "baseline": "modern",
-    "body": "<p><strong>Textual</strong> by Textualize is a Python framework for terminal apps. Its styling looks like CSS, and an app can also run in a web browser.</p>"
+    "body": "<p><strong>Textual</strong> is made by Textualize. An app can also run in a web browser.</p>"
   },
   "bubbletea": {
     "label": "Bubbletea",
@@ -35,9 +35,9 @@
     "repo": "https://github.com/charmbracelet/bubbletea",
     "language": "Go",
     "runtime": "Go",
-    "description": "Go TUI framework based on The Elm Architecture. Part of the Charm ecosystem (Lip Gloss, Bubbles).",
+    "description": "Go framework for terminal apps, by Charm.",
     "baseline": "modern",
-    "body": "<p><strong>Bubble Tea</strong> is a Go framework by Charm, built on The Elm Architecture: a model, an update function and a view. Lip Gloss does its styling and Bubbles has ready-made components.</p>"
+    "body": "<p><strong>Bubble Tea</strong> follows The Elm Architecture: a model, an update function and a view. Lip Gloss does its styling and Bubbles has ready-made components.</p>"
   },
   "ratatui": {
     "label": "Ratatui",
@@ -47,7 +47,7 @@
     "runtime": "Rust",
     "description": "Rust library for terminal apps, a community fork of tui-rs.",
     "baseline": "modern",
-    "body": "<p><strong>Ratatui</strong> is a Rust library for terminal apps, a community fork of tui-rs. The app draws the whole screen each time, and the library sends only what changed.</p>"
+    "body": "<p>With <strong>Ratatui</strong>, the app draws the whole screen each time, and the library sends only what changed.</p>"
   },
   "blessed": {
     "label": "Blessed",
@@ -55,8 +55,8 @@
     "repo": "https://github.com/chjj/blessed",
     "language": "JavaScript",
     "runtime": "Node.js",
-    "description": "A curses-like library for Node.js.",
+    "description": "Library for terminal apps in Node.js.",
     "baseline": "core",
-    "body": "<p><strong>Blessed</strong> is a Node.js library with an interface like curses and its own set of widgets.</p>"
+    "body": "<p><strong>Blessed</strong> has an interface like curses and its own set of widgets.</p>"
   }
 }

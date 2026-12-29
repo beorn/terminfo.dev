@@ -58,6 +58,7 @@ describe("a test that only asks says so in its name", () => {
     const shown = publicFeatures(catalog)
     const ownNames: Record<string, string> = {
       "extensions.notifications": "Desktop Notifications (OSC 9/777)",
+      "extensions.osc133-p": "OSC 133;P secondary prompt start",
       "input.xtest-click": "OS XTEST: button-1 click injection",
       "input.xtest-key": "OS XTEST: ctrl+e key injection",
       "input.xtest-wheel": "OS XTEST: wheel injection",

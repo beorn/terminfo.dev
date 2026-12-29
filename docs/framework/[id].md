@@ -31,7 +31,7 @@ const p = params.value
       <span class="framework-link-url">{{ p.url.replace(/^https?:\/\//, '') }}</span>
     </span>
   </a>
-  <a v-if="p.repo" :href="p.repo" target="_blank" rel="noopener" class="framework-link-card">
+  <a v-if="p.repo && p.repo !== p.url" :href="p.repo" target="_blank" rel="noopener" class="framework-link-card">
     <span class="framework-link-icon">📦</span>
     <span class="framework-link-text">
       <span class="framework-link-label">Source</span>

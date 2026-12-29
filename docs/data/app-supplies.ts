@@ -25,12 +25,30 @@ const MOUSE_MODES = [
   "input.pixel-mouse",
 ] as const
 
+/** What a library keeps of the lines that left its screen. */
+const HISTORY = [
+  "scrollback.accumulate",
+  "scrollback.alt-screen",
+  "scrollback.total-lines",
+  "scrollback.viewport-hold-output",
+  "erase.screen.scrollback",
+] as const
+
 /** The rows whose words aren't "the app supplies …". */
 const OWN_WORDS: Readonly<Record<string, string>> = {
   "UTF-8 mode": "the app switches UTF-8 on",
   "the clicks": "the app sends the clicks",
   // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
   "a fixed version": "the version in the answer is a fixed text",
+  // libghostty-vt 1.1.0, stream_terminal.zig Effects (#48916, @cto ee7eb947): the library asks and sends, our app answers.
+  "the device's values": "the app supplies the values; ours gave the library’s defaults",
+  "light or dark": "the app says light or dark; ours said dark",
+  "the reports": "the library answers once the app takes the reports",
+  // vt100 0.18.1, src/parser.rs (#48916, @cto c28a7652): Parser::new demands the number, Parser::default() passes 0.
+  "the history's length":
+    "the app says how many lines to keep; measured with 1000. The short start, Parser::default(), keeps none",
+  // Kitty 0.51.1, tried on Dec 29: Screen() without the number kept 24 of 60 lines on 24 rows (#48916, @cto 37d5ac9c).
+  "the history's length, Kitty": "measured with 1000 lines; by itself it keeps as many as the screen has",
 }
 
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
@@ -39,7 +57,12 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     { value: "the color", ids: COLORS },
     { value: "the cell size", ids: ["device.xtwinops-14"] },
   ],
-  "ghostty-native": [{ value: "the size", ids: ["device.xtwinops-14", "device.xtwinops-16", "device.xtwinops-18"] }],
+  "ghostty-native": [
+    { value: "the size", ids: ["device.xtwinops-14", "device.xtwinops-16", "device.xtwinops-18"] },
+    { value: "the device's values", ids: ["device.primary-da", "device.secondary-da", "device.tertiary-da"] },
+    { value: "light or dark", ids: ["device.dsr-996-color-scheme"] },
+    { value: "the reports", ids: ["extensions.osc7501-query"] },
+  ],
   libvterm: [
     { value: "the clipboard's text", ids: ["extensions.osc52-read", "extensions.osc52-clipboard"] },
     {
@@ -61,8 +84,17 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
       ],
     },
   ],
-  "vt100-rust": [{ value: "the clicks", ids: MOUSE_MODES }],
-  kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
+  "vt100-rust": [
+    { value: "the clicks", ids: MOUSE_MODES },
+    {
+      value: "the history's length",
+      ids: HISTORY,
+    },
+  ],
+  kitty: [
+    { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
+    { value: "the history's length, Kitty", ids: HISTORY },
+  ],
   wezterm: [
     { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
     {
@@ -98,8 +130,6 @@ export function appSuppliesNote(
  * library out as soon as its Termless adapter starts it as it ships.
  */
 const RUN_NOTES: Readonly<Record<string, string>> = {
-  "vt100-rust": "We chose the size of this library’s history ourselves and changed no other setting.",
-  "ghostty-native": "We chose the size of this library’s history ourselves and changed no other setting.",
   wezterm:
     "We measured tattoy-wezterm-term, the Tattoy project’s copy of WezTerm’s library, with a few small changes of our own.",
   libvterm: "We measured our own build of this library, with one small repair for clipboard text.",
@@ -122,6 +152,14 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   "lib libvterm": {
     "modes.left-right-margin":
       "libvterm keeps the margins and scrolls inside them, but its text runs past the right one.",
+  },
+  // vte 0.15.0, src/ansi.rs: 21 is CancelBold, 4:2 DoubleUnderline (page review of Dec 29, #45888).
+  "lib alacritty": {
+    "sgr.underline.double": "The library reads this code as “bold off”. ESC [ 4:2 m sets a double underline.",
+  },
+  "lib ghostty-native": {
+    "extensions.sixel-da1":
+      "The app supplies the values of this answer. The library’s defaults, which ours gave, don’t name Sixel.",
   },
   "lib wezterm": {
     "extensions.osc52-read": WEZTERM_DROPS_THE_READ,

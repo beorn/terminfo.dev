@@ -505,7 +505,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /status-1 saveLines/,
     on: "no",
     expectedCode: "ESC P1+R736176654c696e6573=31303234 ESC \\",
-    expectedNote: "For example, 1024 lines of scroll history",
+    expectedNote: "For saveLines, for example, 1024 lines of scroll history",
   },
   {
     test: "extensions.font-ligatures",
@@ -667,7 +667,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "term",
     check: /^App semantic control changes/,
     on: "no",
-    expected: "Each of the two secondary prompts adds a mark",
+    expected: "Each of the two prompt starts adds a mark",
     no: "Neither of the two adds a mark",
   },
   {
@@ -716,7 +716,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "WezTerm handles OSC 3008",
     expectedCode: null,
     expectedNote: "Its log doesn’t call the command unhandled",
-    no: "WezTerm doesn’t know OSC 3008",
+    no: "WezTerm doesn’t handle OSC 3008",
   },
   {
     test: "extensions.osc9-progress",
@@ -787,8 +787,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux",
     check: /outer terminal's command record/,
     on: "no",
-    expected: "The multiplexer passes OSC 776 on",
-    no: "The multiplexer doesn’t pass OSC 776 on",
+    expected: "The multiplexer passes the command on",
+    no: "The multiplexer doesn’t pass the command on",
   },
   {
     test: "extensions.reflow",
@@ -959,7 +959,6 @@ export const STEP_WORDS: readonly {
   { test: /^cursor\.shape$/, code: /^ESC \[ 9[89] SP q/, words: "Set a made-up cursor shape, to compare" },
   { test: /./, code: /^ESC \[ (?:99|77[:;][\d:;]+) m/, words: "Set a made-up style, to compare" },
   { test: /./, code: /^ESC \[ \?9999 h/, words: "Turn on a made-up mode, to compare" },
-  { test: /./, code: /^ESC \]133;P/, words: "Mark the start of a secondary prompt" },
   { test: /osc777/, code: /^ESC \]777;preexec/, words: "Send OSC 777 preexec, which must not notify" },
   { test: /osc776/, code: /^ESC \]776 (?:BEL|ESC)/, words: "Send OSC 776 without a question" },
   { test: /osc7577/, code: /^ESC \]7577;\?/, words: "Send the reserved “?”, which must stay silent (OSC 7577)" },

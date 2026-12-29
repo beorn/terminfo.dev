@@ -564,7 +564,7 @@
     "url": "https://vt100.net/docs/vt510-rm/CUB.html",
     "tags": ["ecma-48", "vt100"],
     "group": "movement",
-    "body": "CUB (<code>ESC [ N D</code>) moves the cursor left N columns (default 1). It normally stops at the left edge. With reverse wrap on, xterm can go on to the line above.",
+    "body": "CUB (<code>ESC [ N D</code>) moves the cursor left N columns (default 1). It normally stops at the left edge. With auto-wrap and reverse wrap on, xterm can go on to the line above if the text wrapped there.",
     "probe": "Write \"ABC\" then send <code>\\x1b[2D</code> (CUB 2), verify cursor column is 1 (0-based).",
     "baseline": "core",
     "sequence": "ESC [ N D"
@@ -687,7 +687,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECOM.html",
     "tags": ["dec-private-modes", "vt100"],
     "baseline": "core",
-    "body": "When DECOM (Origin Mode, CSI ? 6 h) is set, CUP coordinates become relative to the current scroll region set by DECSTBM. Switching the mode on moves the cursor to the top left of the region, switching it off to the top left of the screen.",
+    "body": "When DECOM (Origin Mode, CSI ? 6 h) is set, CUP coordinates become relative to the current scroll region set by DECSTBM. By DEC's manual, switching the mode on or off also moves the cursor to the top left. Not every terminal does, so move the cursor yourself.",
     "probe": "We limit scrolling to rows 5 to 15, turn on origin mode and send <code>CSI 1 ; 1 H</code>, which should go to row 5 of the screen. Library: we read the cursor's real row; row 5 is Supported and any other is Unsupported. App: we write a mark there and compare screenshots; a mark on row 5 is Supported, a row that stays empty is Unsupported, and without a screenshot there is no result.",
     "sequence": "ESC [ ? 6 h"
   },
@@ -1167,7 +1167,7 @@
     "slug": "decom-origin-mode",
     "url": "https://vt100.net/docs/vt510-rm/DECOM.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "With origin mode (DECOM) on, row 1 is the top of the scroll region and the cursor can't leave the region. Enable with <code>ESC [ ? 6 h</code>, disable with <code>ESC [ ? 6 l</code>. Switching it on moves the cursor to the top left of the region, switching it off to the top left of the screen.",
+    "body": "With origin mode (DECOM) on, row 1 is the top of the scroll region and the cursor can't leave the region. Enable with <code>ESC [ ? 6 h</code>, disable with <code>ESC [ ? 6 l</code>. By DEC's manual, switching it on or off also moves the cursor to the top left. Not every terminal does, so move the cursor yourself.",
     "probe": "Seed seven rows, set the scroll region to rows 3–6 and prove it with a line feed, then turn on origin mode (<code>CSI ? 6 h</code>), move to 1;1, write X and turn it off. Library and App read the cells back. Supported needs X at the top of the margins (row 3) with the rows outside them unchanged; X at row 1 is Unsupported. If the scroll region did not take or the cells cannot be read, there is no result. No DECRPM reply is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 6 h"
@@ -1978,7 +1978,7 @@
     "slug": "dec-special-graphics",
     "url": "https://vt100.net/docs/vt510-rm/SCS.html",
     "tags": ["vt100"],
-    "body": "<code>ESC ( 0</code> puts a character set with lines and corners into G0, <code>ESC ( B</code> puts ASCII back. G0 is in use at the start and after SI; then a <code>q</code> shows as a horizontal line.",
+    "body": "<code>ESC ( 0</code> puts a character set with lines and corners into G0, <code>ESC ( B</code> puts ASCII back. G0 is in use at the start and after SI. With the line set in G0, a <code>q</code> shows as a horizontal line.",
     "probe": "We write qqq, then select DEC Special Graphics for the middle q. We read library cells or compare app captures, where a horizontal line between two unchanged q characters is Supported. Leaving the middle q unchanged is Unsupported after we checked that the setup worked.",
     "baseline": "core",
     "sequence": "ESC ( 0"

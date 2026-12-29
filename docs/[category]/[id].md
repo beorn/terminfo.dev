@@ -119,10 +119,6 @@ function termTooltip(r) {
 
 <div class="probe-method">
   <strong>How this is tested</strong>
-  <span v-if="p.probeStatus === 'automated'" class="probe-badge probe-automated" title="Automated probe definition; open a reviewed result to inspect what it recorded">automated</span>
-  <span v-else-if="p.probeStatus === 'partial'" class="probe-badge probe-partial" title="Probe definition covers only part of this feature">partial</span>
-  <span v-else-if="p.probeStatus === 'manual'" class="probe-badge probe-manual" title="Not automated — support data is from manual testing or documentation">manual</span>
-  <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
   <p class="probe-note">Open a result below to see what we sent, what we expected and what we saw. <a href="/how-it-works/how-we-measure">How we measure</a> describes the method.</p>
   <p v-if="p.supportedMeans" class="probe-note"><strong>Supported means:</strong> {{ p.supportedMeans }}</p>
   <p v-if="p.notTested" class="probe-note"><strong>Not tested:</strong> <span v-html="p.notTested"></span></p>
@@ -298,37 +294,6 @@ function termTooltip(r) {
   line-height: 1.6;
   color: var(--vp-c-text-3);
   font-style: italic;
-}
-
-.probe-badge {
-  display: inline-block;
-  margin-left: 0.5em;
-  padding: 1px 8px;
-  border-radius: 10px;
-  font-size: 0.75em;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.probe-automated {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
-.probe-partial {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-}
-
-.probe-manual {
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
-}
-
-.probe-unprobed {
-  background: rgba(139, 92, 246, 0.15);
-  color: #8b5cf6;
 }
 
 .support-table {

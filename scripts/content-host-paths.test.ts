@@ -177,8 +177,8 @@ describe("content host-path scan", () => {
     ).toEqual(["content/artifacts/cut-runner2.json", "content/artifacts/cut-runneradmin.txt"])
   })
 
-  // Reads every committed content file (measured 8.2 s at host load 28 on 2026-11-26), past the 5 s default.
+  // Reads every committed content file, about 7 GB: 5 to 15 s on most nights, 41 s on 2026-12-29.
   it("the committed content/ tree records no host path", () => {
     expect(scanContent(fileURLToPath(new URL("../content", import.meta.url)))).toEqual([])
-  }, 30_000)
+  }, 120_000)
 })

@@ -61,7 +61,7 @@ describe("a card says what its run saw", () => {
     expect(model.received?.words).toBe("The library doesn’t handle CSI > 1 u")
     expect(JSON.stringify(model)).not.toContain("same code as Tab")
     expect(card("input.csi-u", keys, { handsUnhandledToApp: true }).received?.words).toBe(
-      "The library doesn’t know CSI > 1 u. It passes unknown commands on, so an app can handle it itself",
+      "The library doesn’t handle CSI > 1 u. It passes unknown commands on, so an app can handle it itself",
     )
   })
 
@@ -125,7 +125,7 @@ describe("a card says what its run saw", () => {
     expect(words("extensions.osc133-p")).not.toContain("prompt marks")
   })
 
-  it("says that marks get no answer, not that this terminal refused one", () => {
+  it("says that our test can’t see the marks, not that this terminal refused one", () => {
     const words = (id: string, subjectKind: string) =>
       buildCardModel({
         status: "untestable",
@@ -135,9 +135,9 @@ describe("a card says what its run saw", () => {
         untestableCause: "no-readback-surface",
       } as never).closing
     expect(words("extensions.osc-633-vscode", "term")).toBe(
-      "VS Code’s shell marks (OSC 633) get no answer, and nothing we can read shows whether the terminal stored them.",
+      "Our test can’t see whether the terminal stores VS Code’s shell marks (OSC 633).",
     )
-    expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stored them")
+    expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stores VS Code’s shell marks")
   })
 
   it("says a multiplexer dropped an underline color only when its run shows that", () => {
@@ -151,7 +151,7 @@ describe("a card says what its run saw", () => {
     const said = (line: string) => muxForwardingNamesItsFailure(red, "sgr.underline-color-rgb", [line], "mux").received
     expect(
       said("The SGR 58 RGB underline-colour command did not reach it, but the title change sent after it did.")?.words,
-    ).toBe("The multiplexer doesn’t pass this on")
+    ).toBe("The multiplexer doesn’t pass the command on")
     expect(said("Checked the screen after the test.")?.words).toBe("The line doesn’t have the chosen color")
   })
 

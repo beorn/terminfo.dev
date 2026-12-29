@@ -6,7 +6,6 @@ import { linkifyContentExcluding } from "../data/linkify-content"
 import { NOT_TESTED } from "../data/not-tested"
 import { supportedMeans } from "../data/supported-means"
 import { publicCommand, publicSpecUrl, withPublicNames } from "../data/public-features"
-import { probeStatusOf } from "../data/probe-status"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -133,7 +132,6 @@ export default {
           specUrl: publicSpecUrl(f.id, desc?.url ?? f.spec),
           featureBody: linkifyContentExcluding(meta?.body ?? "", selfHrefs),
           baseline: meta?.baseline ?? "",
-          probeStatus: probeStatusOf(f.id, featuresMeta),
           sequence: publicCommand(f.id, meta?.sequence),
           supportedMeans: supportedMeans(f.id),
           notTested: NOT_TESTED[f.id] ?? "",

@@ -4,6 +4,8 @@
  * sentences stay there until the next test version takes them out; until then this list does.
  */
 export const NOT_SHOWN: Readonly<Record<string, readonly string[]>> = {
+  // Its manifest names two authors.
+  alacritty: [" by <strong>Joe Wilm</strong>"],
   ghostty: [
     "\n<p>Ghostty documents support for the Kitty keyboard and graphics protocols, OSC 8 hyperlinks, and Unicode grapheme clustering. Individual features on this site are reported from selected app or parser runs.</p>",
   ],

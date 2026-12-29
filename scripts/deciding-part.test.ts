@@ -146,7 +146,7 @@ describe("a reverse video that hides the text", () => {
         assertionType: "screenshot",
         captures: { observed, ...(textInvisible && { textInvisible }) },
       })
-    expect(card(true).verdict?.text).toContain("The text gets the background’s color, so you can’t see it")
+    expect(card(true).verdict?.text).toContain("The background stays; a digit we print below takes its color, so you can’t see it")
     expect(card().verdict?.text).toContain("The colors aren’t swapped")
   })
 })

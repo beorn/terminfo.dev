@@ -1305,10 +1305,10 @@ export function explainSentCommand(
     }
     const mark = /^([A-Z])/.exec(arg)?.[1]
     if ((code === "133" || code === "633") && mark) {
-      // F18 (@cpo/term, repairs-1225-3): OSC 133;P marks the start of a secondary prompt (features.json), so its step
-      // is named for the mark it sets; OSC 633;P stays the property write it is.
+      // Without k=s, OSC 133;P starts a first prompt, as A does; OSC 633;P stays the property write it is.
       if (code === "133" && mark === "P") return { words: "Mark the start of the prompt", fallback: false }
-      const known = SHELL_MARKS[mark]
+      // VS Code sends its C before the command runs; one that prints nothing has no output to start.
+      const known = code === "633" && mark === "C" ? "Mark that the command is about to run" : SHELL_MARKS[mark]
       return { words: known ?? "Send an unknown mark, to compare", fallback: false }
     }
     if (code === "1337")
@@ -2133,39 +2133,42 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
 
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
-    return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
+    return "The terminal doesn’t answer when it gets a link (OSC 8), so our test can’t see where the link leads."
   }
   // One mark's card speaks only of that mark: the terminal may well store the others.
   const mark = /^extensions\.osc(133|633)-([a-z])$/.exec(featureId)
   if (mark) {
-    return `OSC ${mark[1]};${mark[2]!.toUpperCase()} gets no answer, and nothing we can read shows whether the terminal stored this mark.`
+    const what = mark[1] === "633" ? { e: "the command line", p: "the shell property" }[mark[2]!] : undefined
+    const code = `OSC ${mark[1]};${mark[2]!.toUpperCase()}`
+    // Many runs never sent these, so the sentence speaks of our test, not of a missing answer (#45888).
+    return `Our test can’t see whether the terminal stores ${what ? `${what} (${code})` : `the mark ${code}`}.`
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "Prompt marks (OSC 133) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores prompt marks (OSC 133)."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "VS Code’s shell marks (OSC 633) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores VS Code’s shell marks (OSC 633)."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "App ID updates (OSC 176) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores the app ID (OSC 176)."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "Shell context tags (OSC 3008) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores shell context tags (OSC 3008)."
   }
   if (featureId === "extensions.osc440-audio") {
-    return "Sound requests (OSC 440) get no answer, and nothing we can read shows whether the terminal played them."
+    return "Our test can’t see whether the terminal plays sounds (OSC 440)."
   }
   if (featureId === "extensions.osc666-termprop") {
-    return "Property changes (OSC 666) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores properties (OSC 666)."
   }
   if (featureId === "extensions.osc710-font-normal") {
-    return "Font changes (OSC 710) get no answer, and nothing we can read shows whether the terminal made them."
+    return "Our test can’t see whether the terminal changes its font (OSC 710)."
   }
   if (featureId === "extensions.osc7-cwd") {
-    return "Folder updates (OSC 7) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Our test can’t see whether the terminal stores the folder (OSC 7)."
   }
   if (featureId === "extensions.osc1-icon" || featureId === "extensions.osc0-icon-title") {
-    return "With default settings, the terminal gives us no way to read its icon name."
+    return "With default settings, our test can’t read the terminal’s icon name."
   }
   if (featureId === "modes.color-scheme-reporting") {
     return "The terminal doesn’t answer questions about mode 2031, and we didn’t change the theme here."
@@ -2181,7 +2184,7 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
-  return "The terminal doesn’t answer this command, and nothing we can read shows whether it worked."
+  return "The terminal doesn’t answer this command, so our test can’t see whether it worked."
 }
 
 function modeRecognizedEffectUntestedWords(featureId: string): string {
@@ -2238,7 +2241,7 @@ function untestableCauseExplanation(
     case "mux-no-forwarding":
       return "With default settings, the multiplexer doesn’t pass our command to the terminal around it."
     case "mux-no-icon":
-      return "A terminal multiplexer tracks no separate window icon label; the outer terminal owns icon titles."
+      return "The multiplexer keeps no icon label apart from the window title, so there’s nothing to read."
     case "renderer-ligatures-only":
       return "Font ligature shaping happens in the terminal’s renderer, not in a headless parser or multiplexer."
     case "font-without-ligatures":
@@ -2251,7 +2254,7 @@ function untestableCauseExplanation(
       }
       return "Verifying this visual effect requires a screenshot route that this run did not have."
     case "no-pane-read":
-      return "The terminal gives us no way to read its scroll history."
+      return "Our test can’t read this terminal’s scroll history."
     case "missing-run-locale":
       return "This run did not record a locale, so the expected width for East Asian Ambiguous characters could not be determined."
     case "non-utf8-locale":
@@ -2261,7 +2264,7 @@ function untestableCauseExplanation(
     case "sync-output-no-reply-or-hold":
       return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
-      return "This terminal keeps no icon label apart from the window title, so there’s nothing to read."
+      return "The terminal keeps no icon label apart from the window title, so there’s nothing to read."
     case "backend-api-only":
       return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
@@ -2307,15 +2310,15 @@ function untestableCauseExplanation(
         ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
         : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
     case "lib-no-clipboard-add-on":
-      return "The package has no clipboard; an add-on or the app brings one."
+      return "The library has no clipboard of its own; the app that uses it brings one."
     case "lib-no-clipboard":
-      return "Clipboard access is handled by the host app; this headless library has no clipboard."
+      return "The library has no clipboard of its own; the app that uses it brings one."
     case "lib-no-sign":
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
       return "The library does nothing with this command. In the Kitty app, the window handles it."
     case "lib-no-default-color":
-      return "This headless library starts with no default theme colors until a host app sets them."
+      return "The library has no theme colors until the app that uses it sets them."
     case "lib-no-viewport":
       return "The library has no view that could scroll or stay in place."
     case "lib-headless-package":
@@ -2337,9 +2340,9 @@ function untestableCauseExplanation(
     case "lib-no-cell-attr":
       return "The library has no function that tells us whether a cell has this style."
     case "lib-no-icon":
-      return "This headless library keeps no separate icon label to read back."
+      return "The library keeps no icon label apart from the window title, so there’s nothing to read."
     case "lib-no-readback":
-      return "The library doesn’t answer this command and has no function that shows whether it worked."
+      return "The library has no function that shows our test whether this command worked."
     case "remote-control-off-by-default":
       return "We could only read this through remote control, which is off by default."
     case "notify-off-by-default":
@@ -2350,7 +2353,7 @@ function untestableCauseExplanation(
       return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
     case "no-readback-surface":
       return subjectKind === "lib"
-        ? "The library doesn’t answer this command and has no function that shows whether it worked."
+        ? "The library has no function that shows our test whether this command worked."
         : untestableNoReadbackWords(featureId, exchange)
     default:
       return ""
@@ -4016,7 +4019,8 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
     if (!ok) return undefined
     const [key, value] = named[0] as [string, string]
     const label = capitalizeFirst(stateKeyWords(key))
-    const received = `${label}: “${value}”`
+    // Bytes are named, as on every other card: printed raw, the ESC of a reply is invisible.
+    const received = `${label}: ${/[\x00-\x1f\x7f]/.test(value) ? formatControlBytes(value) : `“${value}”`}`
     return {
       expected: received,
       received,
@@ -4438,7 +4442,7 @@ function applyTestSentences(
     tone === "ok"
       ? undefined
       : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence), read)
-  const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
+  const logFact = fact?.id === "log-unhandled"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
   const modeExpected = `${who} answers that ${modeNoun} is on`
@@ -6993,12 +6997,12 @@ export function muxForwardingNamesItsFailure(
 ): CardModel {
   if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
   if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
-  const did = "The multiplexer doesn’t pass this on"
+  const did = "The multiplexer doesn’t pass the command on"
   // F12 (@cpo/term, repairs-1225-3): for a query the multiplexer could only ever forward, the Expected names the
   // forwarding this run measured, not the answer the outer terminal would have given.
   const expects =
     featureId !== undefined && MUX_QUERY_FORWARDED.has(featureId) && model.expected !== undefined
-      ? { expected: { ...model.expected, words: "The multiplexer passes this on" } }
+      ? { expected: { ...model.expected, words: "The multiplexer passes the command on" } }
       : {}
   return {
     ...model,
@@ -7285,10 +7289,13 @@ export function decsaceNamesItsFailure(
   }
   // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
   if (parsed.unhandled) {
-    const unknown = "The library doesn’t know this command"
+    const unknown = "The library doesn’t handle this command"
     return {
       ...model,
-      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      expected: {
+        ...(model.expected as NonNullable<CardModel["expected"]>),
+        words: "The library handles this command",
+      },
       received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
       verdict: { tone: "no", text: `${unknown}.` },
       closing: `${unknown}.`,
@@ -7406,10 +7413,10 @@ export function osc1IconNamesItsFailure(
       closing: `${none}.`,
     }
   }
-  const unknown = "The library doesn’t know this command"
+  const unknown = "The library doesn’t handle this command"
   return {
     ...model,
-    expected: { ...expected, words: "The library knows this command" },
+    expected: { ...expected, words: "The library handles this command" },
     received: { ...received, words: unknown },
     verdict: { tone: "no", text: `${unknown}.` },
     closing: `${unknown}.`,
@@ -8887,18 +8894,6 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
 
 function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
   const { steps } = model
-  // The setting whose value the example shows is asked first; a second question for another setting followed it.
-  if (featureId === "device.xtgetxres") {
-    const [asked, again] = steps.flatMap((step, i) => (step.code?.startsWith("ESC P+Q") ? [i] : []))
-    if (asked === undefined || again === undefined) return model
-    const { result, underTest: _again, ...plain } = steps[again]!
-    return {
-      ...model,
-      steps: steps.map((step, i) =>
-        i === asked ? { ...step, underTest: true, ...(result && { result }) } : i === again ? plain : step,
-      ),
-    }
-  }
   const from = steps.findIndex((step) => step.result && step.underTest)
   if (from < 0 || steps[from]!.words.startsWith("Ask")) return model
   // An editor's test names what it judges: a command line or a folder called "terminfo-target-…" (#45888).

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { HISTORY_LINES_FROM_APP } from "../packages/probes/headless-terminal.ts"
 import { appSuppliesNote, handsUnhandledToApp, libraryRunNote, noteFromSource } from "../docs/data/app-supplies.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
@@ -24,11 +25,21 @@ describe("what the app supplies to a library", () => {
     expect(appSuppliesNote({ kind: "term", id: "alacritty" }, "extensions.osc4-palette", "supported")).toBeUndefined()
     expect(appSuppliesNote({ kind: "lib", id: "xtermjs" }, "extensions.osc4-palette", "supported")).toBeUndefined()
     expect(appSuppliesNote(undefined, "extensions.osc4-palette", "supported")).toBeUndefined()
+    // The number in the words is the one the run starts with.
+    expect(appSuppliesNote({ kind: "lib", id: "vt100-rust" }, "scrollback.accumulate", "supported")).toBe(
+      `the app says how many lines to keep; measured with ${HISTORY_LINES_FROM_APP["vt100-rust"]}. The short start, Parser::default(), keeps none`,
+    )
+    expect(appSuppliesNote({ kind: "lib", id: "kitty" }, "erase.screen.scrollback", "supported")).toBe(
+      "measured with 1000 lines; by itself it keeps as many as the screen has",
+    )
+    expect(appSuppliesNote({ kind: "term", id: "kitty" }, "erase.screen.scrollback", "supported")).toBeUndefined()
   })
 
   it("names only library tests that exist", () => {
     const ids = [
-      ...read("docs/data/app-supplies.ts").matchAll(/"((?:device|extensions|charsets|text|unicode)\.[^"]+)"/g),
+      ...read("docs/data/app-supplies.ts").matchAll(
+        /"((?:device|extensions|charsets|text|unicode|scrollback|erase|modes|input)\.[^"]+)"/g,
+      ),
     ]
     const tests = new Set(ALL_PROBES.filter((probe) => probe.lib).map((probe) => probe.id))
     expect(ids.length).toBeGreaterThan(20)
@@ -49,10 +60,6 @@ describe("what the app supplies to a library", () => {
 
 describe("how we ran a library, at the top of its page (#48916)", () => {
   it("speaks for the libraries that didn't start as they ship, and for our own build", () => {
-    for (const id of ["vt100-rust", "ghostty-native"])
-      expect(libraryRunNote(id)).toBe(
-        "We chose the size of this library’s history ourselves and changed no other setting.",
-      )
     expect(libraryRunNote("wezterm")).toBe(
       "We measured tattoy-wezterm-term, the Tattoy project’s copy of WezTerm’s library, with a few small changes of our own.",
     )
@@ -62,7 +69,16 @@ describe("how we ran a library, at the top of its page (#48916)", () => {
   })
 
   it("says nothing for a library run as it ships, or for an app", () => {
-    for (const id of ["xtermjs", "vterm", "alacritty", "headless-kitty", "kitty", "app-wezterm"])
+    for (const id of [
+      "xtermjs",
+      "vterm",
+      "alacritty",
+      "vt100-rust",
+      "ghostty-native",
+      "headless-kitty",
+      "kitty",
+      "app-wezterm",
+    ])
       expect(libraryRunNote(id)).toBeUndefined()
   })
 })
@@ -124,7 +140,7 @@ describe("what a library leaves to its app, in the words of its cards (page revi
         handsUnhandledToApp: handsOn,
       }).received?.words
     expect(card(true)).toBe(
-      "The library doesn’t know OSC 8. It passes unknown commands on, so an app can handle it itself",
+      "The library doesn’t handle OSC 8. It passes unknown commands on, so an app can handle it itself",
     )
     expect(card(false)).toBe("The library doesn’t handle OSC 8")
   })

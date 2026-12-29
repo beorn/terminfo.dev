@@ -440,6 +440,9 @@ export const ADAPTER_SOURCE_AUDITS = {
  * adapter adds. Besides, Alacritty answers clipboard questions up to 8 MiB per feed, WezTerm caps the size of a picture
  * and takes none from a file, and vt100.js and vt220.js name
  * version 0.17.1.
+ *
+ * Termless c7678e53, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
+ * is gone (vt100: mouse reports, notifications, the current folder, the history); Kitty only words a refusal differently.
  */
 const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
   {
@@ -449,14 +452,14 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
     vt220R0151: { "packages/vt220/src/backend.ts": "b4f2b13acef8a0fca56481a43009b50931372b67" },
     libvtermClipboardWrites: { "packages/libvterm/src/backend.ts": "554e8b013bb7666f1923730ac4791c7aabe8c5a9" },
     ghosttyNativeVt110R0151: {
-      "packages/ghostty-native/src/backend.ts": "7a39fa81be7774521379eecfbe87f891d8fc5440",
+      "packages/ghostty-native/src/backend.ts": "75af562d0fe47ee82215c0505ced8fcebee65c1e",
     },
     // The bridge refuses pictures from this machine's files and shared memory; everything else reads as before.
     kitty0152: {
-      "packages/kitty/src/backend.ts": "c9d4ae885143f2ae57f0b0b6fcaab1f11fbf6552",
+      "packages/kitty/src/backend.ts": "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2",
       "packages/kitty/build/bridge.py": "fed68cdca68397d054faaac16f04eb9b3d80b93b",
     },
-    vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "5427515b25fc6fe4d858d4f905cff763bfe49337" },
+    vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "3c2e50ae43f2621d80d400a53486dcb7bec4418f" },
     alacritty0150: {
       "packages/alacritty/src/backend.ts": "53a5a00e024a9250be4b6b4b0ee9caf9f230a794",
       "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
@@ -3643,8 +3646,9 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
   const mouseBefore = encoding ? ctx.getMode("mouseTracking") : null
   const encoded: (number[] | null)[] = []
   const read = () => {
-    if (!encoding) return ctx.getMode(key)
-    const bytes = ctx.encodeMouse?.({ x: number === 1005 ? 95 : 1, y: 1, button: "left", action: "press" })
+    // A library as shipped may store the encoding and leave the click to its app (vt100 Rust, #48916).
+    if (!encoding || !ctx.encodeMouse) return ctx.getMode(key)
+    const bytes = ctx.encodeMouse({ x: number === 1005 ? 95 : 1, y: 1, button: "left", action: "press" })
     encoded.push(bytes ? Array.from(bytes) : null)
     if (!bytes) return null
     const actual = Array.from(bytes).join(",")

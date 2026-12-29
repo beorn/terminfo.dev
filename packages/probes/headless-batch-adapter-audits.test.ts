@@ -58,13 +58,16 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
       expect(hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity } as LibProbeSource, rule)).toBe(true)
       if (name === "ghostty-native") {
         // Termless 0.15.4 (000ac885) frees the text of a read; engine, lock and the text itself are the same.
-        const rebuilt = {
-          ...runtimeIdentity,
-          loadedBinary: { sha256: "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" },
-        } as LibProbeSource["runtimeIdentity"]
-        expect(
-          hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity: rebuilt } as LibProbeSource, rule),
-        ).toBe(true)
+        // Termless 332e1b9e adds the start as shipped.
+        for (const sha256 of [
+          "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9",
+          "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e",
+        ]) {
+          const rebuilt = { ...runtimeIdentity, loadedBinary: { sha256 } } as LibProbeSource["runtimeIdentity"]
+          expect(
+            hasAuditedOscInterfaceAbsence({ backendName: name, runtimeIdentity: rebuilt } as LibProbeSource, rule),
+          ).toBe(true)
+        }
       }
       const otherBinary = { ...runtimeIdentity, loadedBinary: { sha256: "f".repeat(64) } }
       const otherSources = { ...runtimeIdentity, adapterSources: [{ path: "src/backend.ts", blobOid: "0".repeat(40) }] }
