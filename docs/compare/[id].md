@@ -5,7 +5,7 @@ next: false
 ---
 
 <script setup>
-import { offByDefaultOf } from '/data/off-by-default'
+import { settingNoteOf } from '/data/off-by-default'
 import { publicResultFor } from '/data/release-scope'
 import { terminalSummary } from '/data/result-summary'
 import { useData } from 'vitepress'
@@ -58,8 +58,8 @@ for (const cat of categories) {
 // #37761: compare's feature lists are result lists; the words stay in the script, away from the glossary linker.
 /** "Unsupported", and "off by default" where the program has a setting for it. */
 function redWords(featureId, selected) {
-  const setting = offByDefaultOf(featureId, selected, publicResultFor(selected, featureId))
-  return setting ? 'Unsupported, ' + setting.note : 'Unsupported'
+  const setting = settingNoteOf(featureId, selected, publicResultFor(selected, featureId))
+  return setting ? 'Unsupported, ' + setting : 'Unsupported'
 }
 function onlyRows(features, otherId, otherLabel) {
   const selected = data.selectedByBackend[otherId]?.selected

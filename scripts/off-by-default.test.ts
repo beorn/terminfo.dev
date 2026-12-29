@@ -15,6 +15,7 @@ import {
   offByDefaultOf,
   offByDefaultProblems,
   profileNoteOf,
+  settingNoteOf,
 } from "../docs/data/off-by-default.ts"
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 
@@ -216,8 +217,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(78)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(17)
+    expect(OFF_BY_DEFAULT.length).toBe(71)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -385,6 +386,42 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(read("docs/.vitepress/theme/AppComparison.vue")).toContain("note: offNote(row)")
   })
 
+  // Screen's stored runs: truecolor worked with the setting on, the scrollback row stayed red (49785651, Dec 24).
+  it("says what our own run with the setting on showed, on every surface that has only words", () => {
+    const at = (noted: string, qualifier: string) => {
+      const result = {
+        status: "unsupported",
+        origin: { runId: "r", resultId: "x" },
+        supplement: { filled: false, noted, qualifier, declaredDefault: "by default: altscreen off and truecolor off" },
+      }
+      const version = {
+        page: "screen",
+        sources: { r: { subject: { version: "5.0.3", os: "linux" } } },
+        featureResults: {},
+      }
+      return { version, result }
+    }
+    const say = (id: string, { version, result }: ReturnType<typeof at>) => [
+      settingNoteOf(id, version, result),
+      describeMatrixCell({ featureId: id, featureName: "F", subjectName: "Screen", version, cell: result } as never)
+        .title,
+    ]
+    const color = "off by default, passed with truecolor on"
+    expect(say("extensions.truecolor", at("supported", "with truecolor on"))).toEqual([color, `Unsupported, ${color}`])
+    expect(say("scrollback.alt-screen", at("unsupported", "with altscreen on"))[0]).toBeUndefined()
+    for (const file of [
+      "docs/.vitepress/theme/matrix-cells.ts",
+      "docs/.vitepress/theme/row-facts.ts",
+      "docs/.vitepress/theme/AppComparison.vue",
+      "docs/compare/[id].md",
+      "docs/terminals/[id].md",
+      "scripts/generate-analysis.ts",
+    ]) {
+      expect(read(file), file).toContain("settingNoteOf(")
+      expect(read(file), file).not.toContain("offByDefaultOf(")
+    }
+  })
+
   it("a table's bare mark says it in its name and on hover", () => {
     const version = {
       page: "xterm",
@@ -440,7 +477,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     })
 
     it("stands under the row's name on a terminal's page", () => {
-      expect(page).toContain("offByDefaultOf(featureId, subject, result)?.note")
+      expect(page).toContain("settingNoteOf(featureId, subject, result)")
       // A red row never carries the setting as if it helped; it says "even with" it (#45888).
       expect(page).toMatch(
         /const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: supportNote\(\{/,

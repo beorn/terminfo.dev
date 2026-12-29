@@ -57,7 +57,7 @@ export interface OffByDefault {
 
 /** A typings file is where xterm.js documents its options, so only a program's own code counts as source. */
 function linkOpens(url: string): OffByDefault["where"] {
-  return /\.(?:c|h|rs|m|py|go|zig|(?<!\.d\.)ts)(?:\.html)?$/.test(url) ? "source code" : "documentation"
+  return /\.(?:c|h|rs|m|py|go|zig|plist|(?<!\.d\.)ts)(?:\.html)?$/.test(url) ? "source code" : "documentation"
 }
 
 function triedWithSetting(withSetting: string | undefined): string {
@@ -209,6 +209,20 @@ export function offByDefaultOf(
       nonDefaultSettingQualifier(run?.nonDefaultSetting, result.origin?.resultId ?? featureId) || result.supplement,
     ),
   })
+}
+
+/**
+ * The words beside one result, wherever only words fit (a table's mark, a list, a sentence): what our own run with the
+ * setting on showed, or else what the checked list says. Asking the list alone left Screen's 24-bit color a plain
+ * "Unsupported" on five surfaces, because our run with `truecolor on` answers for it there (@dev/37, #45888).
+ */
+export function settingNoteOf(
+  featureId: string,
+  subject: (SettingSubject & Parameters<typeof profileNoteOf>[3]) | undefined,
+  result: (SettingResult & Noted) | undefined,
+): string | undefined {
+  const status = result?.joined?.status ?? result?.status
+  return profileNoteOf(featureId, status, result, subject) ?? offByDefaultOf(featureId, subject, result)?.note
 }
 
 /** The part of the site's data the list is held against. */

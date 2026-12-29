@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { data } from "../../data/probes.data"
-import { offByDefaultOf } from "../../data/off-by-default"
+import { settingNoteOf } from "../../data/off-by-default"
 import { publicResultFor } from "../../data/release-scope"
 import { displayOs } from "./display-version"
 import { featureAnchorId } from "./bar-layout"
@@ -71,13 +71,13 @@ function featureLink(row: Row) {
   return `/${row.category}/${row.slug}`
 }
 
-/** "off by default in iTerm2" beside a name both apps are red for: with its setting on, one of them may have it. */
+/** "iTerm2: off by default" beside a name both apps are red for: with its setting on, one of them may have it. */
 function offNote(row: Row): string | undefined {
   const notes = sides.value.flatMap(({ label, selected }) => {
-    const setting = offByDefaultOf(row.id, selected, publicResultFor(selected, row.id))
-    return setting ? [`${setting.note} in ${label}`] : []
+    const setting = settingNoteOf(row.id, selected, publicResultFor(selected, row.id))
+    return setting ? [`${label}: ${setting}`] : []
   })
-  return notes.length > 0 ? notes.join(", ") : undefined
+  return notes.length > 0 ? notes.join(" · ") : undefined
 }
 
 function featureLinks(rows: Row[]) {

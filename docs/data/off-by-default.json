@@ -950,114 +950,6 @@
   "appMust": "The add-on is made for the browser package @xterm/xterm; we tested @xterm/headless."
  },
  {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "modes.alt-screen.enter",
-  "setting": "altscreen on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "modes.altscreen-47",
-  "setting": "altscreen on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "modes.altscreen-1047",
-  "setting": "altscreen on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "scrollback.alt-screen",
-  "setting": "altscreen on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "extensions.truecolor",
-  "setting": "truecolor on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
-  "appMust": "The terminal around Screen must support 24-bit color too."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "sgr.fg.truecolor",
-  "setting": "truecolor on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
-  "appMust": "The terminal around Screen must support 24-bit color too."
- },
- {
-  "page": "screen",
-  "program": "GNU Screen",
-  "feature": "sgr.bg.truecolor",
-  "setting": "truecolor on",
-  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
-  "versions": [
-   {
-    "version": "5.0.3",
-    "os": "linux"
-   }
-  ],
-  "readOn": "2026-12-28",
-  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
-  "appMust": "The terminal around Screen must support 24-bit color too."
- },
- {
   "page": "tmux",
   "program": "tmux",
   "feature": "sgr.underline-color-reset",
@@ -1221,7 +1113,7 @@
   "program": "iTerm2",
   "feature": "modes.deccolm",
   "setting": "Settings > Profiles > Terminal > \"A session may cause the window to resize\" = on",
-  "url": "https://iterm2.com/documentation-preferences-profiles-terminal.html",
+  "url": "https://github.com/gnachman/iTerm2/blob/v3.7.10/plists/DefaultBookmark.plist",
   "versions": [
    {
     "version": "3.7.10",
@@ -1229,7 +1121,7 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "If enabled, the window size can be changed by a program sending a control sequence.",
+  "quote": "<key>Disable Window Resizing</key> <true/>",
   "appMust": "The window must not be in full screen."
  }
 ]

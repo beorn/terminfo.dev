@@ -44,7 +44,7 @@ import { siteAnalysisPath, siteProbesPath, siteWorkingHistoryPath } from "./site
 import { createBuildMetadata } from "./build-metadata.ts"
 import { selectedSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { publicFeatures } from "../docs/data/public-features.ts"
-import { offByDefaultFor, offByDefaultProblems } from "../docs/data/off-by-default.ts"
+import { offByDefaultProblems, settingNoteOf } from "../docs/data/off-by-default.ts"
 import { createAnalysisProgress, type AnalysisProgressReporter } from "../docs/data/analysis-progress.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -276,14 +276,22 @@ async function buildTerminalResultMap(
         version: original.subject.version,
       }
     })
-    const versionOf = new Map(sources.map((source) => [source.runId, source.version]))
+    const asked = {
+      page: routeKey,
+      sources: Object.fromEntries(
+        sources.map(({ runId, version }) => [runId, { subject: { version, ...(os ? { os } : {}) } }]),
+      ),
+      featureResults: Object.fromEntries(
+        Object.entries(app.cells).map(([id, { origin, supplement }]) => [
+          id,
+          { status: statuses[id], ...(origin ? { origin } : {}), ...(supplement ? { supplement } : {}) },
+        ]),
+      ),
+    }
     const offByDefault = recordedResults
       .filter(({ status }) => status === "unsupported")
       .map(({ featureId }) => featureId)
-      .filter((feature) => {
-        const measured = versionOf.get(version.cells[feature]?.origin?.runId ?? "")
-        return offByDefaultFor({ page: routeKey, feature, version: measured, os: os ?? undefined }) !== undefined
-      })
+      .filter((id) => settingNoteOf(id, asked, asked.featureResults[id])?.includes("off by default"))
     resultMap.set(key, {
       routeKey,
       os,

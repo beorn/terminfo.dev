@@ -8,7 +8,7 @@
  */
 import type { FeatureResultStatus } from "../../../packages/probe-defs/src/types.ts"
 import type { AppCellStatus } from "../../data/app-cells.ts"
-import { offByDefaultOf } from "../../data/off-by-default.ts"
+import { settingNoteOf } from "../../data/off-by-default.ts"
 import { blankResultSentence } from "../../data/result-categories.ts"
 import type {
   PublicContextSummary,
@@ -107,8 +107,8 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
     : ""
   // The mark alone says No; with a setting it's a Yes (page review of Dec 28, twelve such cells on two pages).
   const context = input.version && "featureResults" in input.version ? input.version : undefined
-  const setting = cell && "status" in cell ? offByDefaultOf(input.featureId, context, cell) : undefined
-  const words = setting ? `${status.text}, ${setting.note}` : status.text
+  const setting = cell && "status" in cell ? settingNoteOf(input.featureId, context, cell) : undefined
+  const words = setting ? `${status.text}, ${setting}` : status.text
   const accessibleName = `${input.featureName} in ${input.subjectName}${versionSuffix}: ${
     blank ? (blankWords ?? `${NO_RESULT_STATUS.title}.`) : `${words}${carriedSuffix}. ${actionLabel}`
   }`

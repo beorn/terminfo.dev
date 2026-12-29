@@ -10,7 +10,7 @@ import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-
 import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
 import { supportNote } from "../../data/row-note.ts"
-import { offByDefaultOf } from "../../data/off-by-default.ts"
+import { settingNoteOf } from "../../data/off-by-default.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -115,7 +115,7 @@ export function rowFacts(data: RowData) {
               ? undefined
               : category === "supported"
                 ? qualifier(featureId)
-                : (offByDefaultOf(featureId, selected, results[featureId])?.note ??
+                : (settingNoteOf(featureId, selected, results[featureId]) ??
                   data.notes[key]?.[featureId] ??
                   results[featureId]?.reason),
         })
