@@ -441,7 +441,7 @@ export const ADAPTER_SOURCE_AUDITS = {
  * and takes none from a file, and vt100.js and vt220.js name
  * version 0.17.1.
  *
- * Termless bf456f91, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
+ * Termless c7678e53, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
  * is gone (vt100: mouse reports, notifications, the current folder, the history); Kitty only words a refusal differently.
  */
 const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
@@ -459,7 +459,7 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
       "packages/kitty/src/backend.ts": "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2",
       "packages/kitty/build/bridge.py": "fed68cdca68397d054faaac16f04eb9b3d80b93b",
     },
-    vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "1a2ce472bf5cdc7cc1caaba8337d68ca79bae073" },
+    vt100Rust0181: { "packages/vt100-rust/src/backend.ts": "3c2e50ae43f2621d80d400a53486dcb7bec4418f" },
     alacritty0150: {
       "packages/alacritty/src/backend.ts": "53a5a00e024a9250be4b6b4b0ee9caf9f230a794",
       "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
@@ -3646,8 +3646,9 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
   const mouseBefore = encoding ? ctx.getMode("mouseTracking") : null
   const encoded: (number[] | null)[] = []
   const read = () => {
-    if (!encoding) return ctx.getMode(key)
-    const bytes = ctx.encodeMouse?.({ x: number === 1005 ? 95 : 1, y: 1, button: "left", action: "press" })
+    // A library as shipped may store the encoding and leave the click to its app (vt100 Rust, #48916).
+    if (!encoding || !ctx.encodeMouse) return ctx.getMode(key)
+    const bytes = ctx.encodeMouse({ x: number === 1005 ? 95 : 1, y: 1, button: "left", action: "press" })
     encoded.push(bytes ? Array.from(bytes) : null)
     if (!bytes) return null
     const actual = Array.from(bytes).join(",")
