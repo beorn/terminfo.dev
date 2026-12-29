@@ -49,15 +49,6 @@ const p = params.value
 
 <div class="framework-body" v-html="p.body"></div>
 
-<div v-if="p.analysis" class="analysis">
-  <div class="analysis-header">
-    <span class="analysis-label">Analysis</span>
-    <span class="analysis-date">{{ p.analysisDate }}</span>
-  </div>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</div>
-
 ## Recommended Baseline
 
 <div class="baseline-badge">
@@ -261,52 +252,6 @@ a.framework-link-card:hover {
   color: var(--vp-c-text-2);
   font-size: 0.95em;
   line-height: 1.5;
-}
-
-/* Analysis block */
-.analysis {
-  margin: 1.5em 0;
-  padding: 16px 20px;
-  background: var(--vp-c-bg-soft);
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-}
-
-.analysis-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.analysis-label {
-  font-weight: 600;
-  font-size: 0.9em;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--vp-c-text-3);
-}
-
-.analysis-date {
-  font-size: 0.8em;
-  color: var(--vp-c-text-3);
-}
-
-.analysis-body {
-  font-size: 0.95em;
-  line-height: 1.6;
-  color: var(--vp-c-text-2);
-}
-
-.analysis-body p {
-  margin: 0;
-}
-
-.analysis-changes {
-  margin: 8px 0 0;
-  font-size: 0.85em;
-  color: var(--vp-c-text-3);
-  font-style: italic;
 }
 
 /* Tooltips */

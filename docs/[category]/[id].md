@@ -128,16 +128,6 @@ function termTooltip(r) {
   <p v-if="p.notTested" class="probe-note"><strong>Not tested:</strong> <span v-html="p.notTested"></span></p>
 </div>
 
-<div v-if="p.analysis" class="analysis">
-  <div class="analysis-header">
-    <span class="analysis-label">Analysis</span>
-    <span class="analysis-date">{{ p.analysisDate }}</span>
-  </div>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</div>
-<p v-else class="feature-score">{{ p.summary }}</p>
-
 <nav v-if="appVerdictGroups.length > 0" class="feature-verdict-summary" aria-label="Terminal application verdict summary">
   <span class="feature-verdict-chip-scope">Applications</span>
   <a
@@ -339,11 +329,6 @@ function termTooltip(r) {
 .probe-unprobed {
   background: rgba(139, 92, 246, 0.15);
   color: #8b5cf6;
-}
-
-.feature-score {
-  font-size: 1.1em;
-  margin: 1em 0;
 }
 
 .support-table {

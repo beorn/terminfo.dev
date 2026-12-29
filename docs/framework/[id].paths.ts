@@ -1,4 +1,4 @@
-import { loadProbes, terminalSlug, loadAnalysis } from "../data/load-probes"
+import { loadProbes, terminalSlug } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
@@ -47,8 +47,6 @@ export default {
         a.name.localeCompare(b.name),
     )
 
-    const allAnalysis = await loadAnalysis()
-
     return Object.entries(frameworks).map(([id, fw]) => {
       const bl = baselines[fw.baseline]
       const baselineFeatureIds = data.baselines[fw.baseline] ?? []
@@ -71,8 +69,6 @@ export default {
         }
       })
 
-      const a = allAnalysis["framework/" + id]
-
       return {
         params: {
           id,
@@ -90,9 +86,6 @@ export default {
           body: linkifyContentExcluding(fw.body ?? "", new Set([`/framework/${id}`])),
           featureCount: String(baselineFeatureIds.length),
           scores: JSON.stringify(scores),
-          analysis: linkifyContentExcluding(a?.analysis ?? "", new Set([`/framework/${id}`])),
-          analysisDate: a?.date ?? "",
-          analysisChanges: a?.changes ?? "",
         },
       }
     })

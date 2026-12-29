@@ -115,15 +115,6 @@ function resolveMatrixCell(featureId, backendName) {
 
 <p class="baseline-meta">{{ p.featureCount }} features in this baseline</p>
 
-<div v-if="p.analysis" class="analysis">
-  <div class="analysis-header">
-    <span class="analysis-label">Analysis</span>
-    <span class="analysis-date">{{ p.analysisDate }}</span>
-  </div>
-  <div class="analysis-body" v-html="p.analysis"></div>
-  <p v-if="p.analysisChanges" class="analysis-changes">{{ p.analysisChanges }}</p>
-</div>
-
 ## Coverage and results
 
 A blank means we don’t have a reliable answer yet. **Untestable** means the test setup couldn’t check what happened. [See what each result means](/how-it-works/how-to-read-a-result#untestable-and-blank-results).

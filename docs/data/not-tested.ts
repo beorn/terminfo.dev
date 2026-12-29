@@ -135,5 +135,5 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "text.next-line": "scrolling at the bottom margin.",
   "text.tbc": "<code>CSI 0 g</code>.",
   "unicode.tab-stops": "the default stops.",
-  "unicode.wrap-boundary": "in an app, whether the last column stays empty.",
+  "unicode.wrap-boundary": "what stands in the last column afterwards.",
 }

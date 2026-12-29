@@ -43,6 +43,43 @@ const SPEC_CORRECTED: Readonly<Record<string, string>> = {
   "extensions.osc7777-font-window-size": MINTTY_CODES,
 }
 
+/**
+ * The standards a feature is listed under, where the catalogue names one that doesn't define it (page review of Dec 28,
+ * #45888). Checked against ECMA-48's fifth edition (58 and 59 are reserved, IND is gone, erasing says nothing of
+ * colors), DEC's VT100 and VT102 manuals (faint, IL and DL came later), and xterm's control sequence reference of
+ * Dec 1, 2026 (no mode 2031, OSC 8, reflow, ligatures or scrolling back; SL and SR are ECMA-48's). DECSCUSR, DECSC,
+ * DECKPAM, DECSTBM, DECSTR and CSI ? 996 n are commands, not DEC private modes. Tags are part of the test's
+ * fingerprint; the next test version takes these over.
+ */
+const TAGS_CORRECTED: Readonly<Record<string, readonly string[]>> = {
+  "sgr.faint": ["ecma-48"],
+  "sgr.underline-color-indexed": ["kitty-extensions"],
+  "sgr.underline-color-rgb": ["kitty-extensions"],
+  "sgr.underline-color-reset": ["kitty-extensions"],
+  "text.index": ["vt100"],
+  "erase.el-with-attrs": [],
+  "editing.insert-lines": ["ecma-48", "vt220"],
+  "editing.delete-lines": ["ecma-48", "vt220"],
+  "editing.sl": ["ecma-48"],
+  "editing.sr": ["ecma-48"],
+  "cursor.shape": ["vt510"],
+  "cursor.save-restore": ["vt100"],
+  "modes.application-keypad": ["vt100"],
+  "scrollback.set-region": ["vt100"],
+  "scrollback.decstbm": ["vt100"],
+  "scrollback.decstbm-reset": ["vt100"],
+  "reset.soft": ["vt510"],
+  "device.dsr-996-color-scheme": [],
+  "modes.color-scheme-reporting": ["dec-private-modes"],
+  "extensions.osc8": ["osc"],
+  "extensions.reflow": [],
+  "extensions.font-ligatures": [],
+  "scrollback.accumulate": [],
+  "scrollback.total-lines": [],
+  "scrollback.alt-screen": [],
+  "scrollback.viewport-hold-output": [],
+}
+
 /** The "Specification" link of a feature page, or "" for a feature nobody specified. */
 export const publicSpecUrl = (id: string, url: string | undefined): string =>
   NO_SPECIFICATION.has(id) ? "" : (SPEC_CORRECTED[id] ?? url ?? "")
@@ -71,8 +108,13 @@ export const publicCommand = (id: string, sequence: string | undefined): string 
 /** A catalogue entry under the name a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]
-  return name === undefined ? entry : { ...entry, name }
+  const tags = TAGS_CORRECTED[id]
+  return name === undefined && tags === undefined ? entry : { ...entry, ...(name && { name }), ...(tags && { tags }) }
 }
+
+/** Every entry of the catalogue, hidden ones too, with its public name and standards. */
+export const withPublicNames = <T>(catalog: Readonly<Record<string, T>>): Record<string, T> =>
+  Object.fromEntries(Object.entries(catalog).map(([id, entry]) => [id, withPublicName(id, entry)]))
 
 /** The catalogue's ids a public page may list, in catalogue order. */
 export function publicFeatureIds(catalog: Readonly<Record<string, unknown>>): string[] {

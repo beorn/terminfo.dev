@@ -2,6 +2,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog, subjectLabel, type TerminalRecord } from "@terminfo/catalog"
 import { loadProbes, featureSlug, catLabel, terminalSlug, loadAnalysis } from "../data/load-probes"
+import { publicAbout } from "../data/public-about"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { terminalSummary } from "../data/result-summary"
 import { displayVersion } from "../.vitepress/theme/display-version"
@@ -185,7 +186,10 @@ export default {
                   )
                 : (meta.label ?? terminal.name ?? b.name),
             terminalDescription: meta.description ?? terminal.description ?? "",
-            terminalBody: linkifyContentExcluding(meta.body ?? terminal.body ?? "", new Set([`/terminals/${slug}`])),
+            terminalBody: linkifyContentExcluding(
+              publicAbout(meta.body ?? terminal.body ?? ""),
+              new Set([`/terminals/${slug}`]),
+            ),
             terminalUrl: meta.url ?? terminal.url ?? "",
             terminalRepo: meta.repo ?? terminal.repo ?? "",
             terminalAuthor: terminal.author ?? "",
@@ -271,7 +275,7 @@ export default {
           terminalVariant: "",
           pageName: pageOwnName(term.label, ""),
           terminalDescription: term.description ?? "",
-          terminalBody: linkifyContentExcluding(term.body ?? "", new Set([`/terminals/${term.slug}`])),
+          terminalBody: linkifyContentExcluding(publicAbout(term.body ?? ""), new Set([`/terminals/${term.slug}`])),
           terminalUrl: term.url ?? "",
           terminalRepo: term.repo ?? "",
           terminalAuthor: "",

@@ -1,6 +1,7 @@
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadFeatures, loadTerminals as loadTerminalCatalog, type TerminalRecord } from "@terminfo/catalog"
+import { withPublicNames } from "./data/public-features"
 import {
   loadProbes,
   featureSlug,
@@ -13,7 +14,6 @@ import {
   tagDescriptions,
   tagUrls,
   tagBodies,
-  loadAnalysis,
 } from "./data/load-probes"
 import { linkifyContentExcluding } from "./data/linkify-content"
 
@@ -36,7 +36,7 @@ const tagToHistoricalTerminal: Record<string, string> = {
 export default {
   async paths() {
     const data = await loadProbes()
-    const featuresMeta = loadFeatures(contentDir)
+    const featuresMeta = withPublicNames(loadFeatures(contentDir))
 
     // #37341 D2: rank by Supported count (most first), then by name, never by a share.
     const sortedBackends = [...data.backends].sort(
@@ -55,8 +55,6 @@ export default {
       type: b.type ?? "lib",
       platforms: b.platforms ?? [],
     }))
-
-    const allAnalysis = await loadAnalysis()
 
     // --- Category pages ---
     // Load terminals early so category pages can include historical body
@@ -115,8 +113,6 @@ export default {
         })
       }
 
-      const a = allAnalysis[cat]
-
       // If this category ID also exists as a standard/tag, include body content
       const catBody = tagBodies[cat] ?? ""
       const catHistTermKey = tagToHistoricalTerminal[cat]
@@ -136,9 +132,6 @@ export default {
           featureCount: String(featureRows.length),
           features: JSON.stringify(featureRows),
           backends: JSON.stringify(backends),
-          analysis: linkifyContentExcluding(a?.analysis ?? "", selfHrefs),
-          analysisDate: a?.date ?? "",
-          analysisChanges: a?.changes ?? "",
         },
       }
     })
@@ -182,8 +175,6 @@ export default {
         return a.name.localeCompare(b.name)
       })
 
-      const a = allAnalysis[tag]
-
       // Historical terminal body for standards with a corresponding hardware terminal
       const histTermKey = tagToHistoricalTerminal[tag]
       const histBody = histTermKey ? (terminals[histTermKey]?.body ?? "") : ""
@@ -202,9 +193,6 @@ export default {
           featureCount: String(featureIds.length),
           features: JSON.stringify(featureRows),
           backends: JSON.stringify(backends),
-          analysis: linkifyContentExcluding(a?.analysis ?? "", selfHrefs),
-          analysisDate: a?.date ?? "",
-          analysisChanges: a?.changes ?? "",
         },
       }
     })

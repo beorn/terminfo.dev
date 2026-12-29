@@ -179,7 +179,33 @@ describe("E3 (@cpo/term, repairs-1225-3): the mark stands on the question the Ex
     expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, undefined])
   })
 
-  test("xtgettcap marks the capability question the expected reply names", () => {
+  test("the red 132-column card marks the size read while the switch was on, not one after the switch back", () => {
+    const codes = [
+      "ESC [ 18 t",
+      "ESC [ ?40 h",
+      "ESC [ ?3 l",
+      "ESC [ 18 t",
+      "ESC [ ?3 h",
+      "ESC [ 18 t",
+      "ESC [ ?3 l",
+      "ESC [ 18 t",
+    ]
+    const model = card({
+      steps: codes.map((code, i) => step(code, i === 7 ? { result: "fail" } : {})),
+      expected: { code: "ESC [ 8;24;132 t", words: "The terminal answers with 80 columns, then 132, then 80" },
+      received: { words: "The terminal never answers with 132 columns", code: "ESC [ 8;24;80 t" },
+    })
+    const report = proveRedCard(model, "modes.deccolm", {
+      events: codes.map((code) =>
+        query(code.replaceAll(" ", "").replace("ESC", "\x1b"), code.endsWith("t") ? "\x1b[8;24;80t" : null),
+      ),
+      assertionType: "query_reply",
+    })
+    expect(report.model.steps.findIndex((one) => one.result === "fail")).toBe(5)
+    expect(report.model.steps.filter((one) => one.result !== undefined)).toHaveLength(1)
+  })
+
+  test("xtgettcap marks both capability questions: neither was answered", () => {
     const model = card({
       steps: [step("ESC P+q544e ESC \\"), step("ESC [ c"), step("ESC P+q436f ESC \\", { result: "fail" })],
       expected: { code: "ESC P1+r544e=787465726d2d6b69747479 ESC \\", words: "The terminal answers" },
@@ -189,7 +215,7 @@ describe("E3 (@cpo/term, repairs-1225-3): the mark stands on the question the Ex
       events: [query("\x1bP+q544e\x1b\\", null), query("\x1bP+q436f\x1b\\", null)],
       assertionType: "query_reply",
     })
-    expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, undefined])
+    expect(report.model.steps.map((one) => one.result)).toEqual(["fail", undefined, "fail"])
   })
 })
 

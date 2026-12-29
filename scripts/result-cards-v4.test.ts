@@ -5021,8 +5021,9 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     // The runs behind the results the pages show, for the sentence "Supported means" (docs/data/supported-means.json).
     const shown = new Set<string>()
-    for (const { contextKey } of reviewed.values()) {
-      for (const { origin } of Object.values(published.projection.contexts[contextKey]!.featureResults)) {
+    // Every published context, not only each page's own: a page can borrow a result from another setup's run.
+    for (const { featureResults } of Object.values(published.projection.contexts)) {
+      for (const { origin } of Object.values(featureResults)) {
         if (origin) shown.add(`${origin.runId}#${origin.resultId}`)
       }
     }
@@ -5053,7 +5054,8 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
           exchange: cell,
           parserState: cell.parserState,
           captures: cell.captures,
-          hasPicture: Boolean(cell.captures?.observed || cell.captures?.textCells),
+          // As the page has it: the drawn example for UTF-8 counts as a picture too.
+          hasPicture: Boolean(cell.captures?.observed || cell.captures?.textCells || featureId === "charsets.utf8"),
         })
         if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
           greenCards++
@@ -5071,7 +5073,8 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     expect(steppedCards).toBeGreaterThan(0)
     expect(unmarked).toEqual([])
-    expect(greenCards).toBeGreaterThan(3000)
+    console.log(`Supported means: compared ${greenCards} green cards`)
+    expect(greenCards).toBeGreaterThan(4500)
     expect([...unlisted].sort(), "a green card says something its feature's page doesn't").toEqual([])
   }, 300_000)
 })

@@ -1,18 +1,11 @@
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadFeatures } from "@terminfo/catalog"
-import {
-  loadProbes,
-  featureSlug,
-  terminalSlug,
-  tagLabel as getTagLabel,
-  catLabel,
-  loadAnalysis,
-} from "../data/load-probes"
+import { loadProbes, featureSlug, terminalSlug, tagLabel as getTagLabel, catLabel } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { NOT_TESTED } from "../data/not-tested"
 import { supportedMeans } from "../data/supported-means"
-import { publicCommand, publicSpecUrl } from "../data/public-features"
+import { publicCommand, publicSpecUrl, withPublicNames } from "../data/public-features"
 import { probeStatusOf } from "../data/probe-status"
 import { featurePageCounts } from "../data/app-cells"
 
@@ -32,8 +25,7 @@ export function featurePageParams(featureId: string): { category: string; id: st
 export default {
   async paths() {
     const data = await loadProbes()
-    const featuresMeta = loadFeatures(contentDir)
-    const allAnalysis = await loadAnalysis()
+    const featuresMeta = withPublicNames(loadFeatures(contentDir))
 
     return data.features.map((f) => {
       const { category, id: slug } = featurePageParams(f.id)
@@ -129,7 +121,6 @@ export default {
         }
       }
 
-      const a = allAnalysis[`${f.category}/${slug}`]
       const selfHrefs = new Set([`/${f.category}/${slug}`])
 
       return {
@@ -150,9 +141,6 @@ export default {
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),
           summary: featurePageCounts(backendResults, f.id),
-          analysis: linkifyContentExcluding(a?.analysis ?? "", selfHrefs),
-          analysisDate: a?.date ?? "",
-          analysisChanges: a?.changes ?? "",
           parentFeatureId,
           parentFeatureName,
           parentFeatureSlug,

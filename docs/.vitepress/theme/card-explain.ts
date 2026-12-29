@@ -27,6 +27,7 @@ import {
   type TraceQuery,
 } from "../../data/evidence-reader.ts"
 import { categoryOf } from "../../data/result-categories.ts"
+import { decidingTry } from "./card-proof.ts"
 import {
   COMMAND_NAMES,
   FACT_ROWS,
@@ -8367,6 +8368,14 @@ function marksTheRoundItShows(
   }
 }
 
+/** A green card's mark on the try that decided (decidingTry); a red card gets its mark in proveRedCard. */
+function theDecidingTryIsMarked(model: CardModel, featureId: string): CardModel {
+  const marked = model.steps.findIndex((step) => step.underTest && step.result === "pass")
+  const [at] = marked < 0 ? [] : decidingTry(model.steps, featureId, "pass")
+  if (at === undefined || at === marked || model.steps[marked]!.code !== model.steps[at]!.code) return model
+  return { ...model, steps: markOnly(model.steps, at) }
+}
+
 const STYLE_FIELDS: ReadonlySet<string> = new Set(
   "bg blink bold dim fg inverse italic overline strikethrough underline".split(" "),
 )
@@ -9523,6 +9532,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => theLibraryHandsTheCopyOver(m, input.featureId, input.subjectKind),
     (m) => theAnswerSpeaksForItself(m, input.featureId, input.subjectKind),
     (m) => theTestedCommandCarriesTheMark(m, input.featureId),
+    (m) => theDecidingTryIsMarked(m, input.featureId),
     (m) => unchangedRowsAreSaid(m, input.featureId, input.subjectKind, input.parserState),
     (m) => passWithoutAnAnswer(m, input.featureId, input.subjectKind, input.parserState),
     (m) => poppedTitleAlone(m, input.featureId),
