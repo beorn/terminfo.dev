@@ -140,7 +140,7 @@ describe("what a library leaves to its app, in the words of its cards (page revi
         handsUnhandledToApp: handsOn,
       }).received?.words
     expect(card(true)).toBe(
-      "The library doesn’t know OSC 8. It passes unknown commands on, so an app can handle it itself",
+      "The library doesn’t handle OSC 8. It passes unknown commands on, so an app can handle it itself",
     )
     expect(card(false)).toBe("The library doesn’t handle OSC 8")
   })

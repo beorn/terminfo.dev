@@ -1749,7 +1749,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "library-hands-on",
     facts: [{ path: "unknown", equals: "library-to-app" }],
-    sentence: "The library doesn’t know {command}. It passes unknown commands on, so an app can handle it itself",
+    sentence: "The library doesn’t handle {command}. It passes unknown commands on, so an app can handle it itself",
     expected: "The library handles {command}",
     expectedWins: true,
     note: "Reported by the library itself",
@@ -1760,21 +1760,16 @@ export const FACT_ROWS: readonly FactRow[] = [
     sentence: "The multiplexer doesn’t pass the command on",
   },
   {
-    id: "log-unknown",
-    facts: [{ path: "unknown", equals: "terminal-unknown" }],
-    sentence: "{name} doesn’t know {osc}",
-    expected: "{name} handles {osc}",
-  },
-  {
-    id: "log-ignored",
-    facts: [{ path: "unknown", equals: "terminal-ignored" }],
-    sentence: "{name} ignores {osc}",
+    // "Doesn't know", "ignores" and "not yet" were three sentences for one result; the program's own words stand below.
+    id: "log-unhandled",
+    facts: [{ path: "unknown", oneOf: ["terminal-unknown", "terminal-ignored"] }],
+    sentence: "{name} doesn’t handle {osc}",
     expected: "{name} handles {osc}",
   },
   {
     id: "log-not-implemented",
     facts: [{ path: "notImplemented", equals: true }],
-    sentence: "{name} doesn’t support {command} yet",
+    sentence: "{name} doesn’t handle {command}",
     expected: "{name} handles {command}",
     expectedWins: true,
   },

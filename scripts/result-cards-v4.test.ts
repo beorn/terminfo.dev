@@ -347,16 +347,16 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     expect(other.received).toEqual({ words: "x", modeValue: 2 })
   })
 
-  it("#45920 F12: a query the multiplexer only forwards has Expected 'passes this on'", () => {
+  it("#45920 F12: a query the multiplexer only forwards has Expected 'passes the command on'", () => {
     const card = {
       measured: true,
       steps: [],
       readouts: [],
-      closing: "The multiplexer doesn’t pass this on.",
+      closing: "The multiplexer doesn’t pass the command on.",
       truncated: false,
-      verdict: { tone: "no" as const, text: "The multiplexer doesn’t pass this on." },
+      verdict: { tone: "no" as const, text: "The multiplexer doesn’t pass the command on." },
       expected: { words: "The multiplexer answers with the locale" },
-      received: { words: "The multiplexer doesn’t pass this on" },
+      received: { words: "The multiplexer doesn’t pass the command on" },
     }
     const said = muxForwardingNamesItsFailure(
       card,
@@ -364,8 +364,8 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       ["The OSC 701 locale query did not reach it, but the title change sent after it did."],
       "mux",
     )
-    expect(said.expected).toEqual({ words: "The multiplexer passes this on" })
-    expect(said.received?.words).toBe("The multiplexer doesn’t pass this on")
+    expect(said.expected).toEqual({ words: "The multiplexer passes the command on" })
+    expect(said.received?.words).toBe("The multiplexer doesn’t pass the command on")
     expect(
       muxForwardingNamesItsFailure(
         card,
@@ -1189,13 +1189,13 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     ])
     expect(osc440Model.expected).toEqual({ words: "Kitty handles OSC 440", codeNote: "No error" })
     expect(osc440Model.received).toEqual({
-      words: "Kitty ignores OSC 440",
+      words: "Kitty doesn’t handle OSC 440",
       code: "Ignoring OSC 440 used for audio by mintty",
       fullCode: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
       differs: [13, 16],
       codeNote: "From Kitty’s own log",
     })
-    expect(osc440Model.verdict).toEqual({ tone: "no", text: "Kitty ignores OSC 440." })
+    expect(osc440Model.verdict).toEqual({ tone: "no", text: "Kitty doesn’t handle OSC 440." })
     expect(validateMeasuredCard(osc440Model, "osc440")).toEqual([])
 
     // DEC Special Graphics changes one cell between two ASCII controls.
@@ -1548,13 +1548,13 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
       { num: 1, code: "ESC ]440;bell.wav BEL", result: "fail", words: "Play audio bell (OSC 440)" },
     ])
     expect(osc440Card.received).toEqual({
-      words: "Kitty ignores OSC 440",
+      words: "Kitty doesn’t handle OSC 440",
       code: "Ignoring OSC 440 used for audio by mintty",
       fullCode: "[PARSE ERROR] Ignoring OSC 440 used for audio by mintty",
       differs: [13, 16],
       codeNote: "From Kitty’s own log",
     })
-    expect(osc440Card.verdict).toEqual({ tone: "no", text: "Kitty ignores OSC 440." })
+    expect(osc440Card.verdict).toEqual({ tone: "no", text: "Kitty doesn’t handle OSC 440." })
     expect(validateMeasuredCard(osc440Card, "real-kitty-osc440")).toEqual([])
     expect(
       extractAppLogLine(
@@ -2425,8 +2425,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "The OSC 701 locale query did not reach it, but the title change sent after it did.",
     ]
     const read = muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "mux")
-    expect(read.received?.words).toBe("The multiplexer doesn’t pass this on")
-    expect(read.closing).toBe("The multiplexer doesn’t pass this on.")
+    expect(read.received?.words).toBe("The multiplexer doesn’t pass the command on")
+    expect(read.closing).toBe("The multiplexer doesn’t pass the command on.")
     // An app's card, a log with no control, and a log about something else are all left alone. The sentence follows the
     // proof, not a list of feature ids, so any multiplexer row that stored this pairing gets it.
     expect(muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "app")).toBe(fail)
@@ -3007,9 +3007,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "editing.decsace",
       JSON.stringify({ evidence: { body: "{}" }, unhandled: { target: { kind: "csi", code: "2*x" } } }),
     )
-    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
-    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
-    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library handles this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t handle this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t handle this command.")
     expect(decsaceNamesItsFailure(box, "editing.decsace", "not json")).toBe(box)
     expect(decsaceNamesItsFailure(box, "editing.decsace", undefined)).toBe(box)
   })
@@ -3095,9 +3095,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         unhandled: { control: "C", target: { kind: "osc", code: "1" } },
       }),
     )
-    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library knows this command" }))
-    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t know this command" }))
-    expect(unhandled.closing).toBe("The library doesn’t know this command.")
+    expect(unhandled.expected).toEqual(expect.objectContaining({ words: "The library handles this command" }))
+    expect(unhandled.received).toEqual(expect.objectContaining({ words: "The library doesn’t handle this command" }))
+    expect(unhandled.closing).toBe("The library doesn’t handle this command.")
     // The three reds that did read the icon and found it unchanged keep today's sentence.
     expect(
       osc1IconNamesItsFailure(
@@ -4133,9 +4133,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       ).card
       // The run set no color, so the card claims only what the terminal's own log line proves.
       expect(logged.expected?.words).toBe("Test handles OSC 113")
-      expect(logged.topLine).toBe("Test doesn’t know OSC 113")
+      expect(logged.topLine).toBe("Test doesn’t handle OSC 113")
       expect(logged.received).toEqual({
-        words: "Test doesn’t know OSC 113",
+        words: "Test doesn’t handle OSC 113",
         code: "Unknown OSC escape code: 113",
         fullCode: "[PARSE ERROR] Unknown OSC escape code: 113",
         differs: [25, 28],
@@ -4521,7 +4521,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
-      expectedText: /^The package has no clipboard; an add-on or the app brings one\.$/,
+      expectedText: /^The library has no clipboard of its own; the app that uses it brings one\.$/,
     },
     {
       label: "xterm.js without a clipboard to write",
@@ -4530,7 +4530,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
-      expectedText: /^The package has no clipboard; an add-on or the app brings one\.$/,
+      expectedText: /^The library has no clipboard of its own; the app that uses it brings one\.$/,
     },
     {
       label: "library whose text color starts unset",
@@ -4539,7 +4539,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (app): the headless libghostty-vt 1.1.0 foreground starts unset. A later set-and-query succeeds and does not reveal the app's default.",
       expectedCause: "lib-no-default-color",
-      expectedText: /starts with no default theme colors until a host app sets them/,
+      expectedText: /has no theme colors until the app that uses it sets them/,
     },
     {
       label: "library sixel has no raster and no cell pixel geometry",
@@ -4879,8 +4879,8 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
         ],
       } as never,
     })
-    expect(outerLog.expected?.words).toBe("The multiplexer passes OSC 776 on")
-    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t pass OSC 776 on.")
+    expect(outerLog.expected?.words).toBe("The multiplexer passes the command on")
+    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t pass the command on.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",

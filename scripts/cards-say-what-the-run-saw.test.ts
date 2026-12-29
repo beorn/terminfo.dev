@@ -61,7 +61,7 @@ describe("a card says what its run saw", () => {
     expect(model.received?.words).toBe("The library doesn’t handle CSI > 1 u")
     expect(JSON.stringify(model)).not.toContain("same code as Tab")
     expect(card("input.csi-u", keys, { handsUnhandledToApp: true }).received?.words).toBe(
-      "The library doesn’t know CSI > 1 u. It passes unknown commands on, so an app can handle it itself",
+      "The library doesn’t handle CSI > 1 u. It passes unknown commands on, so an app can handle it itself",
     )
   })
 
@@ -151,7 +151,7 @@ describe("a card says what its run saw", () => {
     const said = (line: string) => muxForwardingNamesItsFailure(red, "sgr.underline-color-rgb", [line], "mux").received
     expect(
       said("The SGR 58 RGB underline-colour command did not reach it, but the title change sent after it did.")?.words,
-    ).toBe("The multiplexer doesn’t pass this on")
+    ).toBe("The multiplexer doesn’t pass the command on")
     expect(said("Checked the screen after the test.")?.words).toBe("The line doesn’t have the chosen color")
   })
 

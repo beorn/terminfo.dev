@@ -2238,7 +2238,7 @@ function untestableCauseExplanation(
     case "mux-no-forwarding":
       return "With default settings, the multiplexer doesn’t pass our command to the terminal around it."
     case "mux-no-icon":
-      return "A terminal multiplexer tracks no separate window icon label; the outer terminal owns icon titles."
+      return "The multiplexer keeps no icon label apart from the window title, so there’s nothing to read."
     case "renderer-ligatures-only":
       return "Font ligature shaping happens in the terminal’s renderer, not in a headless parser or multiplexer."
     case "font-without-ligatures":
@@ -2261,7 +2261,7 @@ function untestableCauseExplanation(
     case "sync-output-no-reply-or-hold":
       return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
-      return "This terminal keeps no icon label apart from the window title, so there’s nothing to read."
+      return "The terminal keeps no icon label apart from the window title, so there’s nothing to read."
     case "backend-api-only":
       return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
@@ -2307,15 +2307,15 @@ function untestableCauseExplanation(
         ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
         : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
     case "lib-no-clipboard-add-on":
-      return "The package has no clipboard; an add-on or the app brings one."
+      return "The library has no clipboard of its own; the app that uses it brings one."
     case "lib-no-clipboard":
-      return "Clipboard access is handled by the host app; this headless library has no clipboard."
+      return "The library has no clipboard of its own; the app that uses it brings one."
     case "lib-no-sign":
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
       return "The library does nothing with this command. In the Kitty app, the window handles it."
     case "lib-no-default-color":
-      return "This headless library starts with no default theme colors until a host app sets them."
+      return "The library has no theme colors until the app that uses it sets them."
     case "lib-no-viewport":
       return "The library has no view that could scroll or stay in place."
     case "lib-headless-package":
@@ -2337,7 +2337,7 @@ function untestableCauseExplanation(
     case "lib-no-cell-attr":
       return "The library has no function that tells us whether a cell has this style."
     case "lib-no-icon":
-      return "This headless library keeps no separate icon label to read back."
+      return "The library keeps no icon label apart from the window title, so there’s nothing to read."
     case "lib-no-readback":
       return "The library has no function that shows our test whether this command worked."
     case "remote-control-off-by-default":
@@ -4439,7 +4439,7 @@ function applyTestSentences(
     tone === "ok"
       ? undefined
       : failingFact(model, kind, who, featureId, subjectKind, name, commandName(featureId, declaredSequence), read)
-  const logFact = fact?.id === "log-unknown" || fact?.id === "log-ignored"
+  const logFact = fact?.id === "log-unhandled"
   const modeAnswered = fact?.id.startsWith("mode-") === true && !asked
   // Rule 18: both sides are whole sentences in the present, and the Actual changes only what differs.
   const modeExpected = `${who} answers that ${modeNoun} is on`
@@ -6994,12 +6994,12 @@ export function muxForwardingNamesItsFailure(
 ): CardModel {
   if (subjectKind !== "mux" || model.verdict?.tone !== "no" || !model.received) return model
   if (!(evidence ?? []).some((line) => MUX_NOT_FORWARDED.test(line))) return model
-  const did = "The multiplexer doesn’t pass this on"
+  const did = "The multiplexer doesn’t pass the command on"
   // F12 (@cpo/term, repairs-1225-3): for a query the multiplexer could only ever forward, the Expected names the
   // forwarding this run measured, not the answer the outer terminal would have given.
   const expects =
     featureId !== undefined && MUX_QUERY_FORWARDED.has(featureId) && model.expected !== undefined
-      ? { expected: { ...model.expected, words: "The multiplexer passes this on" } }
+      ? { expected: { ...model.expected, words: "The multiplexer passes the command on" } }
       : {}
   return {
     ...model,
@@ -7286,10 +7286,13 @@ export function decsaceNamesItsFailure(
   }
   // @cpo/term c0e242df item 4: a library that only said "unhandled" never ran the command at all.
   if (parsed.unhandled) {
-    const unknown = "The library doesn’t know this command"
+    const unknown = "The library doesn’t handle this command"
     return {
       ...model,
-      expected: { ...(model.expected as NonNullable<CardModel["expected"]>), words: "The library knows this command" },
+      expected: {
+        ...(model.expected as NonNullable<CardModel["expected"]>),
+        words: "The library handles this command",
+      },
       received: { ...(model.received as NonNullable<CardModel["received"]>), words: unknown },
       verdict: { tone: "no", text: `${unknown}.` },
       closing: `${unknown}.`,
@@ -7407,10 +7410,10 @@ export function osc1IconNamesItsFailure(
       closing: `${none}.`,
     }
   }
-  const unknown = "The library doesn’t know this command"
+  const unknown = "The library doesn’t handle this command"
   return {
     ...model,
-    expected: { ...expected, words: "The library knows this command" },
+    expected: { ...expected, words: "The library handles this command" },
     received: { ...received, words: unknown },
     verdict: { tone: "no", text: `${unknown}.` },
     closing: `${unknown}.`,

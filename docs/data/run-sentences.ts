@@ -716,7 +716,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "WezTerm handles OSC 3008",
     expectedCode: null,
     expectedNote: "Its log doesn’t call the command unhandled",
-    no: "WezTerm doesn’t know OSC 3008",
+    no: "WezTerm doesn’t handle OSC 3008",
   },
   {
     test: "extensions.osc9-progress",
@@ -787,8 +787,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux",
     check: /outer terminal's command record/,
     on: "no",
-    expected: "The multiplexer passes OSC 776 on",
-    no: "The multiplexer doesn’t pass OSC 776 on",
+    expected: "The multiplexer passes the command on",
+    no: "The multiplexer doesn’t pass the command on",
   },
   {
     test: "extensions.reflow",
