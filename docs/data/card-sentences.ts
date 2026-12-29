@@ -1736,7 +1736,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "read-text-invisible",
     facts: [{ path: "read", equals: "text-invisible" }],
-    sentence: "The text gets the background’s color, so you can’t see it",
+    sentence: "The background stays; a digit we print below takes its color, so you can’t see it",
   },
   {
     id: "library-unhandled",

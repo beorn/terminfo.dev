@@ -63,8 +63,8 @@ const countSentence = computed(() => {
   const compared = Number(current.value.jointConclusive)
   const differ = Number(current.value.differ)
   return decided === compared
-    ? `Both apps gave a yes or no for ${decided} features under matching conditions; ${differ} differ.`
-    : `Both apps gave a yes or no for ${decided} features. We compared ${compared} under matching conditions. The results differ for ${differ}.`
+    ? `Both apps gave a yes or no for ${decided} features, measured by the same method; ${differ} differ.`
+    : `Both apps gave a yes or no for ${decided} features. We compared the ${compared} measured by the same method. The results differ for ${differ}.`
 })
 
 function featureLink(row: Row) {
