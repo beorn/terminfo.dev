@@ -29,7 +29,6 @@ const MOUSE_MODES = [
 const OWN_WORDS: Readonly<Record<string, string>> = {
   "UTF-8 mode": "the app switches UTF-8 on",
   "the clicks": "the app sends the clicks",
-  permission: "the app allows reading",
   // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
   "a fixed version": "the version in the answer is a fixed text",
 }
@@ -63,10 +62,7 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
     },
   ],
   "vt100-rust": [{ value: "the clicks", ids: MOUSE_MODES }],
-  kitty: [
-    { value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] },
-    { value: "permission", ids: ["extensions.osc52-read"] },
-  ],
+  kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
   wezterm: [
     { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
     {
@@ -102,7 +98,6 @@ export function appSuppliesNote(
  * library out as soon as its Termless adapter starts it as it ships.
  */
 const RUN_NOTES: Readonly<Record<string, string>> = {
-  "headless-kitty": "We changed one setting of this library: programs may read the clipboard without asking first.",
   "vt100-rust": "We chose the size of this library’s history ourselves and changed no other setting.",
   "ghostty-native": "We chose the size of this library’s history ourselves and changed no other setting.",
   wezterm:

@@ -2041,6 +2041,88 @@
           "assertionIndex": 28
         }
       ]
+    },
+    {
+      "kind": "lib",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "extensions.osc52-read",
+      "graded": "supported",
+      "reason": "Kitty asks a person before a program may read the clipboard, so the app that uses this library has to answer. In our run we had allowed it beforehand, so it doesn’t show what the library does by itself",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 (ee7eb947-9258-4abe-bfcb-208666f70bdc and 6010b286-f29d-4f18-92dc-f552ce44897a), issue 48916: rests on the app's permission, so Untestable; the next test version says so itself",
+      "evidence": "our adapter allows clipboard reading before the run; Kitty as shipped asks a person",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["18d5adbaea71", "7d22c8ab616d", "9da5eafbde2d", "d1dfc188ec70", "d51e84f09228", "d8263c417943"]
+      },
+      "witnesses": [
+        {
+          "runId": "643fd900-cfc0-4367-81a8-ec103475e8f1",
+          "assertionIndex": 243
+        },
+        {
+          "runId": "cfb43019-776e-4ce6-b17c-99c8fc10b109",
+          "assertionIndex": 255
+        },
+        {
+          "runId": "11e9a46d-55f8-4b27-bebd-101e48cc258a",
+          "assertionIndex": 244
+        },
+        {
+          "runId": "bcd4fb6a-2a7f-479c-bfd3-cf50a8256154",
+          "assertionIndex": 255
+        },
+        {
+          "runId": "e2fe1978-72de-4377-b653-848f5c2a2156",
+          "assertionIndex": 242
+        },
+        {
+          "runId": "8d72c0bb-cd42-44fa-bebf-723534c2baee",
+          "assertionIndex": 257
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "extensions.osc52-clipboard",
+      "graded": "supported",
+      "reason": "Kitty asks a person before a program may read the clipboard, so the app that uses this library has to answer. In our run we had allowed it beforehand, so it doesn’t show what the library does by itself",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 (ee7eb947-9258-4abe-bfcb-208666f70bdc and 6010b286-f29d-4f18-92dc-f552ce44897a), issue 48916: rests on the app's permission, so Untestable; the next test version says so itself",
+      "evidence": "our adapter allows clipboard reading before the run; Kitty as shipped asks a person",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["18d5adbaea71", "7d22c8ab616d", "9da5eafbde2d", "d1dfc188ec70", "d51e84f09228", "d8263c417943"]
+      },
+      "witnesses": [
+        {
+          "runId": "643fd900-cfc0-4367-81a8-ec103475e8f1",
+          "assertionIndex": 241
+        },
+        {
+          "runId": "cfb43019-776e-4ce6-b17c-99c8fc10b109",
+          "assertionIndex": 253
+        },
+        {
+          "runId": "11e9a46d-55f8-4b27-bebd-101e48cc258a",
+          "assertionIndex": 242
+        },
+        {
+          "runId": "bcd4fb6a-2a7f-479c-bfd3-cf50a8256154",
+          "assertionIndex": 253
+        },
+        {
+          "runId": "e2fe1978-72de-4377-b653-848f5c2a2156",
+          "assertionIndex": 240
+        },
+        {
+          "runId": "8d72c0bb-cd42-44fa-bebf-723534c2baee",
+          "assertionIndex": 255
+        }
+      ]
     }
   ]
 }
