@@ -4329,7 +4329,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       subjectKind: "term",
       rawReason: "no pane read on this app",
       expectedCause: "no-pane-read",
-      expectedText: /no way to read its scroll history/,
+      expectedText: /can’t read this terminal’s scroll history/,
     },
     {
       label: "East Asian ambiguous missing run locale",

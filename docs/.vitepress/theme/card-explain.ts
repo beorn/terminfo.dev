@@ -2132,39 +2132,39 @@ function recognizedModeFromQuery(exchange?: ExchangeInput): string | undefined {
 
 function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput): string {
   if (featureId === "extensions.osc8") {
-    return "The terminal doesn’t report links (OSC 8), and it gives us no other way to read them."
+    return "The terminal doesn’t answer when it gets a link (OSC 8), so our test can’t see where the link leads."
   }
   // One mark's card speaks only of that mark: the terminal may well store the others.
   const mark = /^extensions\.osc(133|633)-([a-z])$/.exec(featureId)
   if (mark) {
-    return `OSC ${mark[1]};${mark[2]!.toUpperCase()} gets no answer, and nothing we can read shows whether the terminal stored this mark.`
+    return `OSC ${mark[1]};${mark[2]!.toUpperCase()} gets no answer, so our test can’t see whether the terminal stored this mark.`
   }
   if (featureId.startsWith("extensions.osc133-") || featureId === "extensions.semantic-prompts") {
-    return "Prompt marks (OSC 133) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Prompt marks (OSC 133) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc-633-vscode" || featureId.startsWith("extensions.osc633-")) {
-    return "VS Code’s shell marks (OSC 633) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "VS Code’s shell marks (OSC 633) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc176-app-id") {
-    return "App ID updates (OSC 176) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "App ID updates (OSC 176) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc3008-context") {
-    return "Shell context tags (OSC 3008) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Shell context tags (OSC 3008) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc440-audio") {
-    return "Sound requests (OSC 440) get no answer, and nothing we can read shows whether the terminal played them."
+    return "Sound requests (OSC 440) get no answer, so our test can’t see whether the terminal played them."
   }
   if (featureId === "extensions.osc666-termprop") {
-    return "Property changes (OSC 666) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Property changes (OSC 666) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc710-font-normal") {
-    return "Font changes (OSC 710) get no answer, and nothing we can read shows whether the terminal made them."
+    return "Font changes (OSC 710) get no answer, so our test can’t see whether the terminal made them."
   }
   if (featureId === "extensions.osc7-cwd") {
-    return "Folder updates (OSC 7) get no answer, and nothing we can read shows whether the terminal stored them."
+    return "Folder updates (OSC 7) get no answer, so our test can’t see whether the terminal stored them."
   }
   if (featureId === "extensions.osc1-icon" || featureId === "extensions.osc0-icon-title") {
-    return "With default settings, the terminal gives us no way to read its icon name."
+    return "With default settings, our test can’t read the terminal’s icon name."
   }
   if (featureId === "modes.color-scheme-reporting") {
     return "The terminal doesn’t answer questions about mode 2031, and we didn’t change the theme here."
@@ -2180,7 +2180,7 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
-  return "The terminal doesn’t answer this command, and nothing we can read shows whether it worked."
+  return "The terminal doesn’t answer this command, so our test can’t see whether it worked."
 }
 
 function modeRecognizedEffectUntestedWords(featureId: string): string {
@@ -2250,7 +2250,7 @@ function untestableCauseExplanation(
       }
       return "Verifying this visual effect requires a screenshot route that this run did not have."
     case "no-pane-read":
-      return "The terminal gives us no way to read its scroll history."
+      return "Our test can’t read this terminal’s scroll history."
     case "missing-run-locale":
       return "This run did not record a locale, so the expected width for East Asian Ambiguous characters could not be determined."
     case "non-utf8-locale":

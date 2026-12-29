@@ -135,7 +135,7 @@ describe("a card says what its run saw", () => {
         untestableCause: "no-readback-surface",
       } as never).closing
     expect(words("extensions.osc-633-vscode", "term")).toBe(
-      "VS Code’s shell marks (OSC 633) get no answer, and nothing we can read shows whether the terminal stored them.",
+      "VS Code’s shell marks (OSC 633) get no answer, so our test can’t see whether the terminal stored them.",
     )
     expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stored them")
   })
