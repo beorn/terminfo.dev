@@ -8,8 +8,8 @@
  */
 import type { FeatureResultStatus } from "../../../packages/probe-defs/src/types.ts"
 import type { AppCellStatus } from "../../data/app-cells.ts"
-import { settingNoteOf } from "../../data/off-by-default.ts"
 import { blankResultSentence } from "../../data/result-categories.ts"
+import { resultNote } from "../../data/row-note.ts"
 import type {
   PublicContextSummary,
   PublicFeatureResult,
@@ -105,10 +105,10 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
   const carriedSuffix = refused?.hostGap
     ? `, last measured on${versionSuffix}${sourceRun?.measuredAt ? `, ${displayMeasuredDate(sourceRun.measuredAt)}` : ""}`
     : ""
-  // The mark alone says No; with a setting it's a Yes (page review of Dec 28, twelve such cells on two pages).
+  // The mark alone says Yes or No; its name and hover say under which condition (page review of Dec 28).
   const context = input.version && "featureResults" in input.version ? input.version : undefined
-  const setting = cell && "status" in cell ? settingNoteOf(input.featureId, context, cell) : undefined
-  const words = setting ? `${status.text}, ${setting}` : status.text
+  const note = cell && "status" in cell ? resultNote(input.featureId, context, cell) : undefined
+  const words = note ? `${status.text}, ${note}` : status.text
   const accessibleName = `${input.featureName} in ${input.subjectName}${versionSuffix}: ${
     blank ? (blankWords ?? `${NO_RESULT_STATUS.title}.`) : `${words}${carriedSuffix}. ${actionLabel}`
   }`
@@ -118,10 +118,10 @@ export function describeMatrixCell(input: MatrixCellInput): MatrixCellDescriptor
     tone: status.tone,
     icon: status.icon,
     ...(carriedSuffix
-      ? { title: `${status.text}${carriedSuffix}` }
+      ? { title: `${words}${carriedSuffix}` }
       : blankWords
         ? { title: blankWords }
-        : setting
+        : note
           ? { title: words }
           : status.title
             ? { title: status.title }

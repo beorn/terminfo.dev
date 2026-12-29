@@ -7,7 +7,13 @@
 import type { RunNonDefaultSetting } from "@terminfo/probe-defs"
 import { appSuppliesNote } from "./app-supplies.ts"
 import { outerDependentNote } from "./mux-outer-demotion.ts"
-import { filledSupportNote, nonDefaultSettingQualifier, rowSettingQualifier } from "./non-default-setting.ts"
+import {
+  evenWithSettingNote,
+  filledSupportNote,
+  nonDefaultSettingQualifier,
+  rowSettingQualifier,
+} from "./non-default-setting.ts"
+import { offByDefaultOf, profileNoteOf } from "./off-by-default.ts"
 
 export interface NotedRun {
   readonly subject?: { readonly kind: string; readonly id?: string | null }
@@ -36,4 +42,36 @@ export function supportNote(input: {
     outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id) ??
     filledSupportNote(status, result?.supplement)
   )
+}
+
+type Asked = { readonly sources?: Readonly<Record<string, NotedRun>> } & NonNullable<
+  Parameters<typeof offByDefaultOf>[1]
+> &
+  NonNullable<Parameters<typeof profileNoteOf>[3]>
+type AskedResult = NonNullable<Parameters<typeof offByDefaultOf>[2]> &
+  NonNullable<Parameters<typeof supportNote>[0]["result"]> &
+  NonNullable<Parameters<typeof profileNoteOf>[2]>
+
+/**
+ * The words beside one result wherever only words fit: a table's mark, a list, a sentence, the small type on a
+ * terminal's page. Green: the condition it holds under. Red: the setting that changes it, from our own run with the
+ * setting on or else from the checked list, or "even with" the setting that was on. Each surface used to ask its own
+ * part of this, so 173 of 10,169 results said less on one page than on another (Dec 28, #45888).
+ */
+export function resultNote(
+  featureId: string,
+  subject: Asked | undefined,
+  result: AskedResult | undefined,
+): string | undefined {
+  if (!result) return undefined
+  const { origin } = result
+  const status = result.joined?.status ?? result.status
+  const run = origin && subject?.sources?.[origin.runId]
+  const storedId = origin?.resultId
+  const own =
+    status === "unsupported"
+      ? // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto).
+        evenWithSettingNote(status, run?.nonDefaultSetting, storedId ?? featureId)
+      : supportNote({ run, featureId, ...(storedId ? { storedId } : {}), status, result })
+  return own ?? profileNoteOf(featureId, status, result, subject) ?? offByDefaultOf(featureId, subject, result)?.note
 }

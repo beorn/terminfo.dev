@@ -213,20 +213,6 @@ export function offByDefaultOf(
   })
 }
 
-/**
- * The words beside one result, wherever only words fit (a table's mark, a list, a sentence): what our own run with the
- * setting on showed, or else what the checked list says. Asking the list alone left Screen's 24-bit color a plain
- * "Unsupported" on five surfaces, because our run with `truecolor on` answers for it there (@dev/37, #45888).
- */
-export function settingNoteOf(
-  featureId: string,
-  subject: (SettingSubject & Parameters<typeof profileNoteOf>[3]) | undefined,
-  result: (SettingResult & Noted) | undefined,
-): string | undefined {
-  const status = result?.joined?.status ?? result?.status
-  return profileNoteOf(featureId, status, result, subject) ?? offByDefaultOf(featureId, subject, result)?.note
-}
-
 /** The part of the site's data the list is held against. */
 export interface OffByDefaultSite {
   readonly features: readonly { readonly id: string }[]

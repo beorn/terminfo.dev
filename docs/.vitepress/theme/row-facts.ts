@@ -9,8 +9,7 @@ import { decidedShare } from "../../data/measured-soon.ts"
 import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results.ts"
 import { displayOs } from "./display-version.ts"
 import { platformIcon } from "./platform-icons.ts"
-import { supportNote } from "../../data/row-note.ts"
-import { settingNoteOf } from "../../data/off-by-default.ts"
+import { resultNote } from "../../data/row-note.ts"
 
 type RowData = Pick<
   ProbeData,
@@ -95,17 +94,6 @@ export function rowFacts(data: RowData) {
       if (!describe) {
         const selected = data.selectedByBackend[key]?.selected
         const results = selected?.featureResults ?? {}
-        // #44175: a Supported row keeps one note, the off-by-default setting its run turned on; others stay quiet.
-        const qualifier = (featureId: string) => {
-          const result = results[featureId]
-          return supportNote({
-            run: result?.origin && selected?.sources[result.origin.runId],
-            featureId,
-            storedId: result?.origin?.resultId,
-            status: result?.status,
-            result,
-          })
-        }
         describe = (featureId, category) => ({
           id: featureId,
           name: data.featureDescriptions[featureId]?.name ?? featureId,
@@ -113,11 +101,9 @@ export function rowFacts(data: RowData) {
           note:
             category === "no-result"
               ? undefined
-              : category === "supported"
-                ? qualifier(featureId)
-                : (settingNoteOf(featureId, selected, results[featureId]) ??
-                  data.notes[key]?.[featureId] ??
-                  results[featureId]?.reason),
+              : (resultNote(featureId, selected, results[featureId]) ??
+                // Any other category says its reason; a Supported row has only its condition to say.
+                (category === "supported" ? undefined : (data.notes[key]?.[featureId] ?? results[featureId]?.reason))),
         })
         describers.set(key, describe)
       }

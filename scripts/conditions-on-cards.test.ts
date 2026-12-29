@@ -84,12 +84,9 @@ describe("the condition of a Supported result", () => {
 
   it("stands on the card, the terminal page and the comparison from the same function", () => {
     const read = (file: string) => readFileSync(join(ROOT, "docs", file), "utf8")
-    for (const file of [
-      ".vitepress/theme/ResultEvidenceCell.vue",
-      ".vitepress/theme/row-facts.ts",
-      "terminals/[id].md",
-    ])
-      expect(read(file), file).toContain("supportNote({")
+    expect(read(".vitepress/theme/ResultEvidenceCell.vue")).toContain("supportNote({")
+    for (const file of [".vitepress/theme/row-facts.ts", "terminals/[id].md"])
+      expect(read(file), file).toContain("resultNote(")
     const cells = read("compare/[id].md").match(/<ResultEvidenceCell[^>]*/g) ?? []
     expect(cells.length).toBeGreaterThan(0)
     for (const cell of cells) expect(cell).toContain("note-below")

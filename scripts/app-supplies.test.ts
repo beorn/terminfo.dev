@@ -35,13 +35,15 @@ describe("what the app supplies to a library", () => {
     expect(ids.map((match) => match[1]).filter((id) => !tests.has(id!))).toEqual([])
   })
 
-  it("is asked by all three places that name a Supported row's setting", () => {
+  it("is asked by the card and, through resultNote, by the rows and tables", () => {
+    for (const file of ["docs/data/row-note.ts", "docs/.vitepress/theme/ResultEvidenceCell.vue"])
+      expect(read(file), file).toContain("supportNote({")
     for (const file of [
       "docs/terminals/[id].md",
       "docs/.vitepress/theme/row-facts.ts",
-      "docs/.vitepress/theme/ResultEvidenceCell.vue",
+      "docs/.vitepress/theme/matrix-cells.ts",
     ])
-      expect(read(file), file).toContain("supportNote({")
+      expect(read(file), file).toContain("resultNote(")
   })
 })
 

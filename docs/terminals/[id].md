@@ -18,10 +18,8 @@ import { rowFacts } from '../.vitepress/theme/row-facts.ts'
 import { featureAnchorId } from '../.vitepress/theme/bar-layout.ts'
 import { cardOrder, featureLines, leadingSystem } from '../.vitepress/theme/feature-lines.ts'
 import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidence-status.ts'
-import { evenWithSettingNote } from '../data/non-default-setting.ts'
-import { supportNote } from '../data/row-note.ts'
+import { resultNote } from '../data/row-note.ts'
 import { libraryRunNote } from '../data/app-supplies.ts'
-import { settingNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
 import { foldMarks, marksOfLine } from '../.vitepress/theme/shell-marks.ts'
@@ -103,21 +101,8 @@ const systemWord = (system) => (system.selected?.subject?.os ? displayOs(system.
 const underOf = (system, featureId) => system === undefined ? undefined
   : oneVersion(featureId) || versionOf(system, featureId) === undefined ? systemWord(system)
   : systemWord(system) + ' · ' + versionOf(system, featureId)
-// #45920 item 1: a setting the run turned on stands in small type under the row's name, not in the pill. The words and
-// their inputs are the ones ResultEvidenceCell's pill uses (#44175), so the two can never disagree about a run.
-function smallTypeUnder(featureId, subject) {
-  const result = publicResultFor(subject, featureId)
-  if (!result) return undefined
-  const origin = result.origin
-  const status = statusOfResult(result)
-  const run = origin && subject?.sources?.[origin.runId]
-  // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
-  const own = status === 'unsupported'
-    ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)
-    : supportNote({ run, featureId, storedId: origin?.resultId, status, result })
-  return own
-    ?? settingNoteOf(featureId, subject, result)
-}
+// #45920 item 1: a result's condition stands in small type under the row's name, not in the pill.
+const smallTypeUnder = (featureId, subject) => resultNote(featureId, subject, publicResultFor(subject, featureId))
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.
 function statusOfResult(result) {

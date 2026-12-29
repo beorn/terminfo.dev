@@ -5,8 +5,8 @@ next: false
 ---
 
 <script setup>
-import { settingNoteOf } from '/data/off-by-default'
 import { publicResultFor } from '/data/release-scope'
+import { resultNote } from '/data/row-note'
 import { terminalSummary } from '/data/result-summary'
 import { useData } from 'vitepress'
 import { data } from '/data/probes.data'
@@ -56,21 +56,22 @@ for (const cat of categories) {
   }
 }
 // #37761: compare's feature lists are result lists; the words stay in the script, away from the glossary linker.
-/** "Unsupported", and "off by default" where the program has a setting for it. */
-function redWords(featureId, selected) {
-  const setting = settingNoteOf(featureId, selected, publicResultFor(selected, featureId))
-  return setting ? 'Unsupported, ' + setting : 'Unsupported'
+/** Under which condition this side has the feature or not: "off by default", "the app supplies the color". */
+function noteOf(featureId, id) {
+  const selected = data.selectedByBackend[id]?.selected
+  return resultNote(featureId, selected, publicResultFor(selected, featureId))
 }
-function onlyRows(features, otherId, otherLabel) {
-  const selected = data.selectedByBackend[otherId]?.selected
+function onlyRows(features) {
   return features.map(f => {
-    const words = redWords(f.id, selected)
-    const note = words === 'Unsupported' ? f.categoryLabel : f.categoryLabel + ' · ' + otherLabel + ': ' + words
-    return { id: f.id, name: f.name, href: '/' + f.category + '/' + f.slug, note }
+    const sides = [[p.termAId, p.termALabel], [p.termBId, p.termBLabel]].flatMap(([id, label]) => {
+      const note = noteOf(f.id, id)
+      return note ? [label + ': ' + note] : []
+    })
+    return { id: f.id, name: f.name, href: '/' + f.category + '/' + f.slug, note: [f.categoryLabel, ...sides].join(' · ') }
   })
 }
 function differenceRows(pair) {
-  const word = (feature, result, id) => result === 'yes' ? 'Supported' : redWords(feature.id, data.selectedByBackend[id]?.selected)
+  const word = (feature, result, id) => [result === 'yes' ? 'Supported' : 'Unsupported', noteOf(feature.id, id)].filter(Boolean).join(', ')
   return pair.differences.map(feature => ({
     id: feature.id,
     name: feature.name,
@@ -188,7 +189,7 @@ function differenceRows(pair) {
 
 <p class="only-in-desc">{{ onlyAFeatures.length }} comparable observations support this difference:</p>
 
-<ResultList :items="onlyRows(onlyAFeatures, p.termBId, p.termBLabel)" mark="✓" tone="yes" />
+<ResultList :items="onlyRows(onlyAFeatures)" mark="✓" tone="yes" />
 
 </div>
 
@@ -198,7 +199,7 @@ function differenceRows(pair) {
 
 <p class="only-in-desc">{{ onlyBFeatures.length }} comparable observations support this difference:</p>
 
-<ResultList :items="onlyRows(onlyBFeatures, p.termAId, p.termALabel)" mark="✓" tone="yes" />
+<ResultList :items="onlyRows(onlyBFeatures)" mark="✓" tone="yes" />
 
 </div>
 

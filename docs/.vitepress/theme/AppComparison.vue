@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { data } from "../../data/probes.data"
-import { settingNoteOf } from "../../data/off-by-default"
 import { publicResultFor } from "../../data/release-scope"
+import { resultNote } from "../../data/row-note"
 import { displayOs } from "./display-version"
 import { featureAnchorId } from "./bar-layout"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
@@ -71,17 +71,17 @@ function featureLink(row: Row) {
   return `/${row.category}/${row.slug}`
 }
 
-/** "iTerm2: off by default" beside a name both apps are red for: with its setting on, one of them may have it. */
-function offNote(row: Row): string | undefined {
+/** "iTerm2: off by default" beside a name both lists give without a card: under which condition each app has it, or not. */
+function sideNotes(row: Row): string | undefined {
   const notes = sides.value.flatMap(({ label, selected }) => {
-    const setting = settingNoteOf(row.id, selected, publicResultFor(selected, row.id))
-    return setting ? [`${label}: ${setting}`] : []
+    const note = resultNote(row.id, selected, publicResultFor(selected, row.id))
+    return note ? [`${label}: ${note}`] : []
   })
   return notes.length > 0 ? notes.join(" · ") : undefined
 }
 
 function featureLinks(rows: Row[]) {
-  return rows.map((row) => ({ id: row.id, name: row.name, href: featureLink(row), note: offNote(row) }))
+  return rows.map((row) => ({ id: row.id, name: row.name, href: featureLink(row), note: sideNotes(row) }))
 }
 </script>
 

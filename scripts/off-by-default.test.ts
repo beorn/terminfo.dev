@@ -15,8 +15,8 @@ import {
   offByDefaultOf,
   offByDefaultProblems,
   profileNoteOf,
-  settingNoteOf,
 } from "../docs/data/off-by-default.ts"
+import { resultNote } from "../docs/data/row-note.ts"
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -378,11 +378,8 @@ describe("the card draws the sentence (#45920 item 5)", () => {
   })
 
   it("a comparison's lists of differences say it too", () => {
-    const compare = read("docs/compare/[id].md")
-    expect(compare).toContain("onlyRows(onlyAFeatures, p.termBId, p.termBLabel)")
-    expect(compare).toContain("onlyRows(onlyBFeatures, p.termAId, p.termALabel)")
-    expect(compare.split("redWords(").length, "asked by both kinds of list").toBe(4)
-    expect(read("docs/.vitepress/theme/AppComparison.vue")).toContain("note: offNote(row)")
+    expect(read("docs/compare/[id].md").split("noteOf(").length, "asked by both kinds of list").toBe(4)
+    expect(read("docs/.vitepress/theme/AppComparison.vue")).toContain("note: sideNotes(row)")
   })
 
   // Screen's stored runs: truecolor worked with the setting on, the scrollback row stayed red (49785651, Dec 24).
@@ -401,13 +398,33 @@ describe("the card draws the sentence (#45920 item 5)", () => {
       return { version, result }
     }
     const say = (id: string, { version, result }: ReturnType<typeof at>) => [
-      settingNoteOf(id, version, result),
+      resultNote(id, version, result),
       describeMatrixCell({ featureId: id, featureName: "F", subjectName: "Screen", version, cell: result } as never)
         .title,
     ]
     const color = "off by default, passed with truecolor on"
     expect(say("extensions.truecolor", at("supported", "with truecolor on"))).toEqual([color, `Unsupported, ${color}`])
     expect(say("scrollback.alt-screen", at("unsupported", "with altscreen on"))[0]).toBeUndefined()
+    // Green: WezTerm's Kitty keyboard ran with the setting on; a table's bare ✓ said a plain "Supported".
+    const flags = "extensions.kitty-keyboard"
+    const nonDefaultSetting = {
+      setting: "enable_kitty_keyboard",
+      value: "true",
+      default: "off" as const,
+      features: [flags],
+    }
+    const wezterm = (status: string) =>
+      say(flags, {
+        version: {
+          page: "app-wezterm",
+          sources: { r: { subject: { version: "1", os: "linux", kind: "term" }, nonDefaultSetting } },
+          featureResults: {},
+        },
+        result: { status, origin: { runId: "r", resultId: flags } },
+      } as never)
+    const on = "with enable_kitty_keyboard = true"
+    expect(wezterm("supported")).toEqual([`only ${on}`, `Supported, only ${on}`])
+    expect(wezterm("unsupported")).toEqual([`even ${on}`, `Unsupported, even ${on}`])
     for (const file of [
       "docs/.vitepress/theme/matrix-cells.ts",
       "docs/.vitepress/theme/row-facts.ts",
@@ -416,8 +433,8 @@ describe("the card draws the sentence (#45920 item 5)", () => {
       "docs/terminals/[id].md",
       "scripts/generate-analysis.ts",
     ]) {
-      expect(read(file), file).toContain("settingNoteOf(")
-      expect(read(file), file).not.toContain("offByDefaultOf(")
+      expect(read(file), file).toContain("resultNote(")
+      expect(read(file), file).not.toMatch(/offByDefaultOf\(|supportNote\(|profileNoteOf\(/)
     }
   })
 
@@ -476,11 +493,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     })
 
     it("stands under the row's name on a terminal's page", () => {
-      expect(page).toContain("settingNoteOf(featureId, subject, result)")
-      // A red row never carries the setting as if it helped; it says "even with" it (#45888).
-      expect(page).toMatch(
-        /const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: supportNote\(\{/,
-      )
+      expect(page).toContain("resultNote(featureId, subject, publicResultFor(subject, featureId))")
     })
   })
 })

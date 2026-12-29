@@ -44,7 +44,8 @@ import { siteAnalysisPath, siteProbesPath, siteWorkingHistoryPath } from "./site
 import { createBuildMetadata } from "./build-metadata.ts"
 import { selectedSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { publicFeatures } from "../docs/data/public-features.ts"
-import { offByDefaultProblems, settingNoteOf } from "../docs/data/off-by-default.ts"
+import { offByDefaultProblems } from "../docs/data/off-by-default.ts"
+import { resultNote } from "../docs/data/row-note.ts"
 import { createAnalysisProgress, type AnalysisProgressReporter } from "../docs/data/analysis-progress.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -294,7 +295,7 @@ async function buildTerminalResultMap(
     const offByDefault = recordedResults
       .filter(({ status }) => status === "unsupported")
       .map(({ featureId }) => featureId)
-      .filter((id) => settingNoteOf(id, asked, asked.featureResults[id])?.includes("off by default"))
+      .filter((id) => resultNote(id, asked, asked.featureResults[id])?.includes("off by default"))
     resultMap.set(key, {
       routeKey,
       os,
