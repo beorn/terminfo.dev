@@ -26,6 +26,7 @@ import { profileNoteOf, type OffByDefault } from "../../data/off-by-default.ts"
 import { supportNote } from "../../data/row-note.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
+import { partRunDays, partRunLines, runsBehindParts } from "./part-runs"
 import {
   buildCardModel,
   expectedCaptureFor,
@@ -325,11 +326,18 @@ const who = computed(() => {
   })
 })
 
+const partRuns = computed(() => {
+  const selection = props.version
+  if (!selection || !("featureResults" in selection)) return []
+  return runsBehindParts(derivedPartsInfo.value?.parts ?? [], selection)
+})
+
 const detailsEnvironment = computed(() => {
   const run = sourceRun.value
   if (!run) return undefined
   const osName = run.subject.os ? displayOs(run.subject.os) : ""
   const osWithKernel = osName ? (run.subject.osVersion ? `${osName} ${run.subject.osVersion}` : osName) : ""
+  if (partRuns.value.length > 0) return [osWithKernel, ...partRunLines(partRuns.value)].filter(Boolean).join(" · ")
   const date = run.measuredAt ? displayMeasuredDate(run.measuredAt) : ""
   const shortRun = run.runId ? `run ${run.runId.slice(0, 8)}` : ""
   return [osWithKernel, date, shortRun].filter(Boolean).join(" · ") || undefined
@@ -545,9 +553,11 @@ watch(
   () => fitCodes(),
   { flush: "post", deep: true },
 )
-const testedDate = computed(() =>
-  !blank.value && sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined,
-)
+const testedDate = computed(() => {
+  if (blank.value) return undefined
+  if (partRuns.value.length > 0) return partRunDays(partRuns.value)
+  return sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined
+})
 const testedMethod = computed(() =>
   testedMethodOf(
     // A row judged from two others was measured in two ways: the ways stand on their cards.
@@ -1400,7 +1410,9 @@ onBeforeUnmount(() => {
         </button>
         <span class="rc-end-links">
           <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
-          <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
+          <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test"
+            >Run it yourself</a
+          >
           <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
         </span>
       </div>
@@ -1455,8 +1467,10 @@ onBeforeUnmount(() => {
          stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
     <div v-if="blank" class="rc-end rc-end--blank">
       <span class="rc-end-links">
-        <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test">Run it yourself</a>
-          <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
+        <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test"
+          >Run it yourself</a
+        >
+        <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
       </span>
     </div>
 

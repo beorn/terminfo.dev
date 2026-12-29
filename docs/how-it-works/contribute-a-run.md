@@ -15,6 +15,8 @@ We run the probes ourselves on everything our lab can hold ([How we measure](/ho
 
 ## Run the probes
 
+**The version on npm is older than this site.** `terminfo.dev` 4.0.0 writes a file format we can't publish from. A run with it still shows you what your terminal answers, and it helps us as a report: we then measure the setup ourselves.
+
 You need Node.js 24 or newer, on Linux or macOS. Use the same version of `terminfo.dev` for `test` and `submit`; another one can refuse the file.
 
 ```bash
@@ -34,7 +36,7 @@ Read both files. Then open an issue yourself at [github.com/beorn/terminfo.dev/i
 
 > I dedicate these results to the public domain (CC0 1.0) so terminfo.dev can publish them under any license.
 
-We publish a contributed run only with that line. Add to the issue:
+We publish a contributed run only with that line, and only from a version newer than 4.0.0. Add to the issue:
 
 - terminal and version, OS version, configuration, font and window size;
 - whether tmux, Screen or a remote connection is involved;

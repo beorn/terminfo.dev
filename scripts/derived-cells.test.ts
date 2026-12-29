@@ -15,11 +15,13 @@ import { finalizeCollectedDraft } from "../packages/terminfo.dev/src/capture-wri
 import {
   DERIVED_UNSUPPORTED,
   gradeOsc52Clipboard,
+  pasteableCommand,
   partsComparable,
   publicDerivedReason,
   type PartReading,
 } from "../docs/data/derived-cells.ts"
 import { READ_ALLOWED } from "../docs/data/context-supplements.ts"
+import { partRunDays, partRunLines, runsBehindParts } from "../docs/.vitepress/theme/part-runs.ts"
 import { secondProfileNote } from "../docs/data/non-default-setting.ts"
 import { CLIPBOARD_ALLOW_ARGS } from "../packages/terminfo.dev/src/linux-clipboard.ts"
 import type { ReopenedCell } from "../docs/data/reopened-cells.ts"
@@ -466,6 +468,44 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
     })
   })
 
+  // Kitty's option holds two words: copied without quotes, the second one becomes the program to start (review of Dec 28).
+  it("names the launch command so that it can be pasted into a shell", () => {
+    expect(pasteableCommand("kitty -o clipboard_control=write-clipboard read-clipboard")).toBe(
+      "kitty -o 'clipboard_control=write-clipboard read-clipboard'",
+    )
+    expect(pasteableCommand('alacritty -o terminal.osc52="CopyPaste"')).toBe(
+      "alacritty -o 'terminal.osc52=\"CopyPaste\"'",
+    )
+    expect(pasteableCommand("ghostty --clipboard-read=allow")).toBe("ghostty --clipboard-read=allow")
+  })
+
+  // Kitty 0.51.1 on Linux: the write of Dec 24 and the read of Dec 23, each in a launch of its own.
+  it("names the day and the run of each half when they come from two runs", () => {
+    const own = (runId: string, measuredAt: string) => ({ runId, measuredAt })
+    const selection = {
+      featureResults: { [W]: { origin: { runId: "94e94517898a" } }, [R]: { origin: { runId: "ed3a1b0e7419" } } },
+      sources: {
+        "94e94517898a": own("94e94517898a", "2026-12-24T17:34:52.707Z"),
+        ed3a1b0e7419: own("ed3a1b0e7419", "2026-12-23T15:02:24.262Z"),
+      },
+    }
+    const parts = [
+      { feature: W, name: "OSC 52 write" },
+      { feature: R, name: "OSC 52 read" },
+    ]
+    const runs = runsBehindParts(parts, selection)
+    expect(partRunLines(runs)).toEqual([
+      "OSC 52 write: Dec 24, 2026, run 94e94517",
+      "OSC 52 read: Dec 23, 2026, run ed3a1b0e",
+    ])
+    expect(partRunDays(runs)).toBe("Dec 23, 2026 and Dec 24, 2026")
+    const one = {
+      ...selection,
+      featureResults: { [W]: { origin: { runId: "94e94517898a" } }, [R]: { origin: { runId: "94e94517898a" } } },
+    }
+    expect(runsBehindParts(parts, one)).toEqual([])
+  })
+
   // Rule 11: every combination of the two halves. The head can never be Supported with a refused half,
   // and never Unsupported when both halves are Supported, for every app whose clipboard default is declared.
   it("never contradicts its halves, over every status pair, setting and app row", () => {
@@ -569,7 +609,7 @@ describe("graded from parts: the OSC 52 umbrella reads its write and read rows (
       READ_ALLOWED.declaredDefaults.alacritty,
     )
     expect(underLaunch.words).toBe(
-      'copy and paste-back both work; reading is off until you allow it (tested with alacritty -o terminal.osc52="CopyPaste")',
+      "copy and paste-back both work; reading is off until you allow it (tested with alacritty -o 'terminal.osc52=\"CopyPaste\"')",
     )
   })
 

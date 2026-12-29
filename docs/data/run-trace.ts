@@ -613,6 +613,17 @@ const NAMED_PART: Readonly<Record<string, string>> = {
 }
 
 /**
+ * A save can only be seen by restoring it, so these tests first check the restore and then save a second value. Their
+ * last round decides, whatever the result; the earlier ones pass with a terminal that keeps only the first value
+ * (page review of Dec 28, #45888).
+ */
+const DECIDING_ROUND: Readonly<Record<string, RegExp>> = {
+  "modes.xtpushcolors": / PUSH fixture\b/,
+  "modes.xtpushsgr": / PUSH fixture\b/,
+  "modes.xtsave": / overwrite test$/,
+}
+
+/**
  * A capture probe that measures in parts labels each part's frames "<feature> <part>: …", in run order. The result's
  * reason starts with the label of the part that decided it; that part's pictures and steps are the ones the card shows.
  * A supported result whose reason names no part shows the part its feature is named after, where it has one.
@@ -629,8 +640,10 @@ export function decidingPart(
   if (prefixes.length < 2) return undefined
   const named =
     result.status === "supported" && result.featureId !== undefined ? NAMED_PART[result.featureId] : undefined
+  const round = result.featureId === undefined ? undefined : DECIDING_ROUND[result.featureId]
   const prefix =
     prefixes.filter((p) => result.reason?.startsWith(`${p}:`)).sort((a, b) => b.length - a.length)[0] ??
+    (round && prefixes.findLast((p) => round.test(p))) ??
     (named !== undefined && prefixes.includes(`${result.featureId} ${named}`.trim())
       ? `${result.featureId} ${named}`.trim()
       : undefined)

@@ -297,6 +297,7 @@ export const INTERNAL_STATE_TEXT: ReadonlyArray<{
   { name: "placeholder: not reviewed for publication", pattern: /not reviewed for publication/gi, inScripts: true },
   // #37631: public pages (including HTML attributes such as <option value="...">) must never carry launcher flags,
   // store/binary paths, permissions, mux or outer-terminal internals.
+  { name: "unfilled value", pattern: /\bundefined of\b|\bof undefined\b|\[object Object\]/g, inScripts: false },
   { name: "launcher nice flag", pattern: /\bnice\s+-n\s+\d+\b/g, inScripts: false, inAllAttributes: true },
   { name: "nix store path", pattern: /\/nix\/store\/[a-z0-9]{10,}/g, inScripts: false, inAllAttributes: true },
   {

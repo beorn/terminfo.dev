@@ -106,6 +106,11 @@ export function readSetting(reason: string | null): { setting: string; by: "app"
   return null
 }
 
+/** A launch command as somebody can paste it: an option value with spaces or quotes stays one argument in the shell. */
+export function pasteableCommand(command: string): string {
+  return command.replace(/ -o ([^']*[ "][^']*)$/, " -o '$1'")
+}
+
 /**
  * Why a read did not answer at defaults, from the cited default our collectors record beside it: "default deny" is a
  * read the app has and keeps off until a setting allows it; "default absent" is an app with no clipboard read at all.
@@ -193,7 +198,7 @@ export function gradeOsc52Clipboard(
         : undefined
     return {
       status: "supported",
-      words: `copy and paste-back both work; reading ${how ?? "needs a setting this run turned on"} (tested with ${setting.setting})`,
+      words: `copy and paste-back both work; reading ${how ?? "needs a setting this run turned on"} (tested with ${pasteableCommand(setting.setting)})`,
       decidedBy: [0, 1],
     }
   }

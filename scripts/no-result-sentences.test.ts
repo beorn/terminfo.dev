@@ -185,6 +185,25 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
         "Mode 1007 returned 0 after set and 0 after reset. The wheel-to-cursor-key translation remains unmeasured.",
         "It says it doesn't know this mode, and we haven't tried the mouse wheel with it yet.",
       ],
+      // Three reasons that only mention scrolling, a view or a feature's name; the card spoke of lines that had
+      // scrolled off (page review of Dec 28, #45888).
+      [
+        "DECSSCLS needs rendered frames; this context exposes no pixel capture callback (a text-only arm keeps its buffer, not its viewport)",
+        "This needs timed pictures of the scrolling, and we couldn't take them here.",
+      ],
+      [
+        "Cursor answered; scrollback viewport was not measured",
+        "We couldn't check here which lines the window shows after this.",
+      ],
+      [
+        "viewport output hold has no qualified owned viewport reader",
+        "We couldn't check here which lines the window shows after this.",
+      ],
+      [
+        "scrollback.scroll-up: no owned capture adapter is installed in this run, so the region fixture cannot be read back",
+        "This needs a picture of the screen, and we don't have a usable one.",
+      ],
+      ["scrollback history could not be read", "We couldn't read the lines that had scrolled off the screen."],
       // Another answer than 0 is not "doesn't know": no sentence of ours claims it.
       [
         "Mode 1007 returned 1 after set and 1 after reset. The wheel-to-cursor-key translation remains unmeasured.",
@@ -203,7 +222,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(58)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(61)
     expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(NO_RESULT_SENTENCE_TABLE.length)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()

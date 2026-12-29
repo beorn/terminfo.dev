@@ -30,9 +30,18 @@ export const NAMES_OF_QUERY_TESTS: Readonly<Record<string, string>> = {
 /** No standard defines ligatures; the catalogue's link leads to an opinion on them. It's part of the test's fingerprint. */
 const NO_SPECIFICATION: ReadonlySet<string> = new Set(["extensions.font-ligatures"])
 
+/** The catalogue's link leads to a page that describes another command, or not this one (page review of Dec 28, #45888). */
+const XTERM_CSI =
+  "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_"
+const SPEC_CORRECTED: Readonly<Record<string, string>> = {
+  "scrollback.scroll-up": XTERM_CSI,
+  "scrollback.scroll-down": XTERM_CSI,
+  "extensions.osc7-cwd": "https://iterm2.com/documentation-escape-codes.html",
+}
+
 /** The "Specification" link of a feature page, or "" for a feature nobody specified. */
 export const publicSpecUrl = (id: string, url: string | undefined): string =>
-  NO_SPECIFICATION.has(id) ? "" : (url ?? "")
+  NO_SPECIFICATION.has(id) ? "" : (SPEC_CORRECTED[id] ?? url ?? "")
 
 /**
  * The command a feature page shows, where the catalogue's own is written wrongly: a second backslash, a missing size or

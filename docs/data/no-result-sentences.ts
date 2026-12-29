@@ -129,6 +129,21 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
     text: "Our test can't tell yet what the terminal does with this mark.",
   },
   {
+    id: "scroll-speed",
+    pattern: "DECSSCLS needs rendered frames",
+    text: "This needs timed pictures of the scrolling, and we couldn't take them here.",
+  },
+  {
+    id: "view-place",
+    pattern: "viewport output hold|viewport hold|[Ss]crollback viewport was not measured|no viewport offset",
+    text: "We couldn't check here which lines the window shows after this.",
+  },
+  {
+    id: "scroll-area-picture",
+    pattern: "no owned capture adapter is installed in this run, so the region fixture",
+    text: "This needs a picture of the screen, and we don't have a usable one.",
+  },
+  {
     id: "scrolled-off",
     pattern: "viewport|[Ss]crollback|scroll route|retained-history",
     text: "We couldn't read the lines that had scrolled off the screen.",

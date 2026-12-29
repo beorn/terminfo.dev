@@ -246,6 +246,15 @@ describe("check-private-leak — rendered internal states", () => {
     expect(scanRendered(dist).map((v) => v.reason)).toEqual(["page text shows internal state: Not measured yet x1"])
   })
 
+  // 269 feature pages told search engines "undefined of undefined backends" (page review of Dec 28, #45888).
+  it("refuses a description whose numbers were never filled in", () => {
+    writeFileSync(
+      join(dist, "x.html"),
+      '<html><head><meta name="description" content="Support matrix showing undefined of undefined backends."></head><body><p>Bell</p></body></html>',
+    )
+    expect(scanRendered(dist).map((v) => v.reason)).toEqual(["page text shows internal state: unfilled value x1"])
+  })
+
   it("does not read other meta content, which is data", () => {
     writeFileSync(
       join(dist, "x.html"),

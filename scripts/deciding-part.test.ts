@@ -37,6 +37,72 @@ describe("the part that decided a result tested in parts", () => {
   })
 })
 
+// The first round of these tests passes in a terminal that keeps only one saved value; the last one decides, and the
+// card showed the first (page review of Dec 28, #45888). Labels of Kitty 0.51.1 on Linux and WezTerm on the Mac.
+describe("a save that only its last round decides", () => {
+  const labels = {
+    "modes.xtsave": ["modes.xtsave: a", "modes.xtsave restore test: b", "modes.xtsave overwrite test: c"],
+    "modes.xtpushsgr": [
+      "modes.xtpushsgr: a",
+      "modes.xtpushsgr PUSH fixture (earlier contrast): b",
+      "modes.xtpushsgr PUSH fixture (persisted contrast): c",
+    ],
+    "modes.xtpushcolors": [
+      "modes.xtpushcolors: a",
+      "modes.xtpushcolors PUSH fixture (earlier contrast): b",
+      "modes.xtpushcolors PUSH fixture (persisted contrast): c",
+    ],
+  }
+  it("shows the last round, passed or failed", () => {
+    for (const [featureId, names] of Object.entries(labels))
+      for (const status of ["supported", "unsupported"] as const)
+        expect(decidingPart({ featureId, status, frames: frames(...names) }), `${featureId} ${status}`).toMatchObject({
+          index: 2,
+          of: 3,
+        })
+  })
+  it("keeps the round a reason names", () => {
+    expect(
+      decidingPart({
+        featureId: "modes.xtsave",
+        status: "unsupported",
+        frames: frames(...labels["modes.xtsave"]),
+        reason: "modes.xtsave restore test: the mode stayed off",
+      }),
+    ).toMatchObject({ index: 1 })
+  })
+})
+
+describe("a style reset between a save and the next text", () => {
+  const steps = (featureId: string, declaredSequence: string, writes: string[]) =>
+    buildCardModel({
+      status: "supported",
+      featureId,
+      featureName: featureId,
+      shortSubjectName: "xterm",
+      declaredSequence,
+      exchange: { events: writes.map((sequence) => ({ kind: "write", sequence })) },
+      captures: { observed: { url: "/a.png" }, expected: { url: "/b.png" } },
+    } as never).steps.map((step) => step.words)
+
+  it("is a step of the card: without it the saved style would still be on", () => {
+    const save = ["\x1b[1m", "\x1b[3m", "\x1b[#{", "\x1b[0m", "X", "\x1b[#}", "\x1b[3;4H", "Y", "\x1b[0m"]
+    expect(steps("modes.xtpushsgr", "ESC [ # {", save)).toEqual([
+      "Turn on bold",
+      "Turn on italic",
+      "Push text attributes",
+      "Reset text style",
+      "Print text",
+      "Pop text attributes",
+      "Print text",
+    ])
+  })
+  it("stays out where no style was on or no text follows", () => {
+    const plain = ["\x1b[0m", "X", "\x1b[#{", "\x1b[0m", "Y", "\x1b[0m"]
+    expect(steps("modes.xtpushsgr", "ESC [ # {", plain)).not.toContain("Reset text style")
+  })
+})
+
 describe("a reverse video that hides the text", () => {
   type Reading = { background: string; inkColour: string; inkCount: number; contrast: number }
   const result = (before: Reading, after: Reading, status = "unsupported") =>

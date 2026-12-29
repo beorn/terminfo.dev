@@ -14,6 +14,8 @@ import { loadFeatures } from "@terminfo/catalog"
 import { isEnvironmentGroup } from "@terminfo/probe-defs"
 import { generateAnalysis } from "./generate-analysis.ts"
 import { featurePageCounts } from "../docs/data/app-cells.ts"
+import { NOT_TESTED } from "../docs/data/not-tested.ts"
+import { publicFeatureIds } from "../docs/data/public-features.ts"
 
 // One reviewed context over the REAL catalogue stands in for the stored corpus: every graded id Supported, the
 // nine environment positions recorded as stored (ungraded), so the analysis runs its own code on every id.
@@ -83,6 +85,16 @@ function storeContexts(list: Subject[]): void {
 function storeOneContext(): void {
   storeContexts([{ key: TERMINAL, id: TERMINAL, kind: "term", os: "macos", status: () => "supported" }])
 }
+
+describe("what a feature page says its test leaves out (#45888)", () => {
+  it('belongs to a feature with a page of its own and completes "Not tested: …"', () => {
+    const pages = new Set(publicFeatureIds(catalog))
+    for (const [id, words] of Object.entries(NOT_TESTED)) {
+      expect(pages.has(id), id).toBe(true)
+      expect(words, id).toMatch(/^(?:[a-z]|<code>|OSC |DEC|CSI )[^]*\.$/)
+    }
+  })
+})
 
 describe("the generated analysis covers the public catalogue only", () => {
   it("prints no count line of its own: the bar above the Analysis states the counts (#45920)", async () => {

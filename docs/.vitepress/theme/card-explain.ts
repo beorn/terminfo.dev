@@ -5548,6 +5548,19 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     return false
   }
 
+  // A reset is left out as tidying, except where it ends a style the card turned on and text follows: without it the
+  // steps say that the next text has that style too (page review of Dec 28, #45888).
+  let styleOn = false
+  const endsAStyleBeforeText = (raw: string): boolean => {
+    if (!styleOn || featureId.startsWith("sgr.") || !/^\x1b\[0?m$/.test(raw)) return false
+    for (let j = flatIdx + 1; j < flatCommands.length; j++) {
+      const next = flatCommands[j]
+      if (!next || /^\x1b\[0?m$/.test(next.raw)) return false
+      if (next.isText && next.raw.trim()) return true
+    }
+    return false
+  }
+
   for (const step of activeSteps) {
     if (writtenLineSteps.has(step)) {
       flatIdx += splitRawCommands(step.sequence).length
@@ -5572,7 +5585,11 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       const placesUnderTest =
         !isQuery && !underTest && /^\x1b\[\d*(?:;\d*)?H$/.test(cmd.raw) && positionsCommandUnderTest()
       if (!isQuery && !underTest && !placesUnderTest) {
-        if (!keepResets && isResetOrClearCommand(cmd.raw)) continue
+        if (!keepResets && isResetOrClearCommand(cmd.raw)) {
+          const shown = endsAStyleBeforeText(cmd.raw)
+          if (/^\x1b\[0?m$/.test(cmd.raw)) styleOn = false
+          if (!shown) continue
+        }
         const nothingSentYet = orderedSteps.every((r) => r.isQuery)
         if (nothingSentYet && (cmd.raw === "\x0f" || cmd.raw === "\x1b(B" || cmd.raw === "\x1b)B")) continue
         if (!keepResets && cmd.raw === "\x1b[2K") continue
@@ -5643,6 +5660,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       }
       sentCommands.push(raw)
       if (isQuery) queryCommands.push(raw)
+      else if (/^\x1b\[(?!0?m)[\d;:]+m$/.test(raw)) styleOn = true
       const decrqmMatch = DEC_MODE_QUERY.exec(raw)
       if (decrqmMatch) {
         sawDecrqm = true
@@ -8468,8 +8486,8 @@ const PASSED_PICTURE_SAYS: Readonly<
     says: "Bold was saved, then italic was on: “Y” is bold again",
   },
   "modes.xtpushsgr": {
-    sent: /\x1b\[1m\x1b\[#\{\x1b\[0m\x1b\[3mX\x1b\[#\}\x1b\[3;4HY/,
-    says: "Bold was saved, then italic was on: “Y” is bold again",
+    sent: /\x1b\[1m\x1b\[3m\x1b\[#\{\x1b\[0mX\x1b\[#\}\x1b\[3;4HY/,
+    says: "Bold and italic were saved, then switched off: “Y” has both again",
   },
   "reset.sgr": {
     sent: /\x1b\[1;3;4;7;31m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,

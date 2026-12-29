@@ -100,9 +100,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The saved bold style isn’t back",
   },
   "modes.xtpushsgr": {
-    expected: "The saved bold style is back",
+    expected: "The saved style is back",
     yes: "The saved style came back.",
-    no: "The saved bold style isn’t back",
+    no: "The saved style isn’t back",
   },
   "extensions.osc1337-cellsize": { asked: "the cell size" },
   "extensions.sixel-geometry-report": {

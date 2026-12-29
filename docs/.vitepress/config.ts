@@ -550,7 +550,7 @@ export default async () => {
           pageData.description = `${params.label} terminal support. We list ${params.appCount} terminal apps and have tested ${params.measuredAppCount} on ${params.label}. See the results for apps, libraries and multiplexers.`
         } else if (params.featureName) {
           pageData.title = `${params.featureName} \u2014 Terminal Support`
-          pageData.description = `Which terminal emulators support ${params.featureName}? Support matrix showing ${params.yesCount} of ${params.totalCount} backends.`
+          pageData.description = `Which terminal emulators support ${params.featureName}? Tested results for terminal apps, libraries and multiplexers.`
         } else if (rel.startsWith("framework/")) {
           pageData.title = `${params.label} \u2014 TUI Framework Terminal Compatibility`
           pageData.description = `${params.label}: ${params.description} We recommend the ${params.baselineLabel} baseline (${params.featureCount} features).`
