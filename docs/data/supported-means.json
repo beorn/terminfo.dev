@@ -1883,6 +1883,9 @@
   "extensions.osc7501-query": {
     "app": [
       "The terminal answers the question for program status"
+    ],
+    "lib": [
+      "The library answers the question for program status"
     ]
   },
   "extensions.osc7501-silent": {
