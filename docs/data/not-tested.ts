@@ -34,7 +34,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "erase.line.all": "in an app, where the cursor stands afterwards.",
   "erase.line.left": "in an app, where the cursor stands afterwards.",
   "erase.screen.all": "in an app, where the cursor stands afterwards.",
-  "erase.selective": "the form with 1.",
+  "erase.selective": "the forms with 1 and 2.",
   "extensions.iterm2-images": "an image sent in parts.",
   "extensions.kitty-graphics.display": "the size, and showing an image several times.",
   "extensions.kitty-keyboard": "the other flags, such as reports of key releases; each has its own page.",
@@ -91,7 +91,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.xtpushcolors": "colors other than number 1.",
   "modes.xtpushsgr": "colors, and styles other than bold and italic.",
   "reset.decaln":
-    "the scroll margins, the cursor and the rest of the screen: we read one cell in a library and two rows in an app.",
+    "the scroll margins, the cursor and the rest of the screen: we read one cell in a library, and eight cells in each of two rows in an app.",
   "reset.ris": "modes, text styles, the scroll region and character sets; in an app we look at the cursor only.",
   "reset.soft": "text styles, character sets, the scroll region, and modes other than application cursor keys.",
   "scrollback.decstbm": "the rows below the scroll region.",

@@ -614,7 +614,7 @@ const NAMED_PART: Readonly<Record<string, string>> = {
 
 /**
  * A save can only be seen by restoring it, so these tests first check the restore and then save a second value. Their
- * last round decides, whatever the result; the earlier ones pass with a terminal that keeps only the first value
+ * last round decides, for Supported and Unsupported alike; the earlier ones pass with a terminal that keeps only the first value
  * (page review of Dec 28, #45888).
  */
 const DECIDING_ROUND: Readonly<Record<string, RegExp>> = {
