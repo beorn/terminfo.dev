@@ -38,7 +38,7 @@ Everything the site shows, as JSON. No key is needed.
 | `noResult`, `noResultDetail` | Why a feature has no result |
 | `reopened` | Results we took back, with the reason |
 
-A feature that is missing in `featureResults` has no result now. That says nothing about support. An older run can still contain an earlier result for it.
+A feature that is missing in `featureResults` has no result now. That says nothing about support. An older run can still contain an earlier result for it, from an older version of the program or of our tests.
 
 ## A result
 

@@ -56,11 +56,17 @@ describe("a test that only asks says so in its name", () => {
 
   it("reads as a query to the public, and keeps its own name in the catalogue until the next test version", () => {
     const shown = publicFeatures(catalog)
+    const ownNames: Record<string, string> = {
+      "extensions.notifications": "Desktop Notifications (OSC 9/777)",
+      "input.xtest-click": "OS XTEST: button-1 click injection",
+      "input.xtest-key": "OS XTEST: ctrl+e key injection",
+      "input.xtest-wheel": "OS XTEST: wheel injection",
+    }
     for (const [id, name] of Object.entries(NAMES_OF_QUERY_TESTS)) {
       expect(shown[id]?.name, id).toBe(name)
       expect(shown[id]?.slug, id).toBe(catalog[id]?.slug)
       expect(catalog[id]?.name, `${id}: the catalogue has its new name, so this list can go`).toBe(
-        id === "extensions.notifications" ? "Desktop Notifications (OSC 9/777)" : name.replace(" query", ""),
+        ownNames[id] ?? name.replace(" query", ""),
       )
     }
     // The notification test sends OSC 9 alone: vterm.js handles 9 and not 777, and its card was green for both.

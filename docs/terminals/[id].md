@@ -110,8 +110,7 @@ function smallTypeUnder(featureId, subject) {
   if (!result) return undefined
   const origin = result.origin
   const status = statusOfResult(result)
-  // An original run picked below is its own source.
-  const run = origin ? subject?.sources?.[origin.runId] : subject && 'sources' in subject ? undefined : subject
+  const run = origin && subject?.sources?.[origin.runId]
   // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto, #45888).
   const own = status === 'unsupported'
     ? evenWithSettingNote(status, run?.nonDefaultSetting, origin?.resultId ?? featureId)

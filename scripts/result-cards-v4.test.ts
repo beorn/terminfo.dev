@@ -762,10 +762,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     })
     // #38757: the screen decides a screenshot row, and Expected/Received describe the screen check the verdict names.
     // #38777: the DECRQSS style read is not part of that result, so it is not a step at all.
-    expect(overline.steps).toEqual([
-      { num: 1, code: "ESC [ 53 m", result: "fail", words: "Turn on overline and print text" },
-      { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
-    ])
+    expect(overline.steps).toEqual([{ num: 1, code: "ESC [ 53 m", result: "fail", words: "Turn on overline" }])
     expect(overline.replyFamily).toBeUndefined()
     expect(overline.expected).toEqual({ words: "A line above the text" })
     expect(overline.received).toEqual({ words: "No line above the text" })
@@ -1758,10 +1755,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     const all = JSON.stringify(card)
     expect(all).not.toContain("0;5m”")
     // #38777: the style read does not decide a screenshot row, so it is not a step beside the screen check.
-    expect(card.steps).toEqual([
-      { num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink and print text" },
-      { num: 2, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
-    ])
+    expect(card.steps).toEqual([{ num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink" }])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The text blinks" })
     expect(card.received).toEqual(expect.objectContaining({ words: "The text doesn’t blink" }))
@@ -1940,7 +1934,6 @@ describe("card-explain #38777 — command under test, deciding values, library s
         result: "pass",
         words: "Set 256-color background and print text",
       },
-      { num: 3, code: "ESC [ c", setup: true, words: "Check that the terminal is listening" },
     ])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The background has color 67 of the 256 colors" })
@@ -1959,7 +1952,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(decera.received).toEqual({
       ownSentence: true,
       words: "Only the letters beside the area stay",
-      value: "Before “aaaaaZ”, after “Z”",
+      value: "Before “aaaaaZ”, after “     Z”",
     })
     const osc633 = cardFor(
       "probes-libs/kitty-0.51.1-linux-cfb43019-776e-4ce6-b17c-99c8fc10b109.json",
@@ -2688,7 +2681,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"report":"\\u001b[0;5;3M"}',
       '{"report":"\\u001b[M %#"}',
-      "The click comes in urxvt\u2019s format, but with the wrong button",
+      "The click comes in urxvt\u2019s format, but its first number is 0 instead of 32",
       2,
     ],
     [
@@ -2716,7 +2709,11 @@ describe("card-explain #38777 — command under test, deciding values, library s
     }
     const read = runSentence(card, test, kind, own)
     expect(read.received?.words).toBe(said)
-    expect(read.expected?.words).toBe("What the test expects")
+    expect(read.expected?.words).toBe(
+      test === "modes.altscreen-1047"
+        ? "The second screen doesn’t show the first screen’s text"
+        : "What the test expects",
+    )
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
   })
@@ -3145,9 +3142,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
     )
     expect(model.received).toEqual(
-      expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }),
+      expect.objectContaining({ words: "The window title changes, the icon name doesn’t" }),
     )
-    expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
+    expect(model.closing).toBe("The window title changes, the icon name doesn’t.")
   })
 
   // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
@@ -3231,7 +3228,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: 16,
       code: "ESC H ×16",
       underTest: true,
-      words: "Set a tab stop here, 16 times, each after a move to the next place",
+      words: "Go to each old tab stop and set it again",
     })
   })
 
@@ -3283,7 +3280,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(cardFor(LIB, "device.secondary-da", "lib").card.received).toEqual({
       code: "ESC [ >0;2600;1 c",
       ownSentence: true,
-      words: "The library answers with the terminal’s type and version",
+      words: "The library answers with three numbers: type, version and one more",
     })
     const combining = cardFor(LIB, "text.combining", "lib")
     expect(combining.cell.writes).toEqual(["AB", "\x1b[1;1H\x1b[2K", "éX"])
@@ -3307,11 +3304,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       underTest: true,
       words: "Set a tab stop here",
     })
-    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop here" })
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Go to each old tab stop and set it again" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
-    expect(tab.stepsNote).toBeUndefined()
+    // "×9" stands for nine moves the list doesn’t show.
+    expect(tab.stepsNote).toMatch(/^This is a short list/)
     const fill = cardFor(LIB, "editing.decfra", "lib").card.steps.at(-1)
     expect(fill?.words).toBe("Fill rows 1–3, columns 1–5 with “X” (DECFRA)")
     for (const card of [combining.card, tab]) expect(JSON.stringify(card.steps)).not.toContain("not recorded")
@@ -3583,9 +3581,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("library: a pointer shape is named, not called a reported shape", () => {
       const { card } = cardFor(LIBKITTY, "extensions.osc22-pointer", "lib")
-      expect(card.received?.words).toBe("The library stores the pointer shape")
+      expect(card.received?.words).toBe("The library answers with the pointer shape we set")
       expect(card.received?.value).toBe("“pointer”")
-      expect(card.closing).toBe("The library stored the pointer shape.")
+      expect(card.closing).toBe("The library answers with the pointer shape we set.")
     })
 
     it("app: Ctrl+E is one byte, ENQ, on both sides", () => {
@@ -3607,10 +3605,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("app: the pointer query is decided by the read after the shape was set", () => {
       const { card } = cardFor(KITTY, "extensions.osc22-pointer")
-      expect(card.expected?.words).toBe("The pointer changes shape")
+      expect(card.expected?.words).toBe("The terminal answers with the pointer shape we set")
       expect(card.received?.words).toBe(card.expected?.words)
       expect(card.received?.code).toBe("ESC ]22;pointer ESC \\")
-      expect(card.closing).toBe("The pointer shape changed.")
+      expect(card.closing).toBe("The terminal answers with the pointer shape we set.")
     })
 
     it("app: what we sent is never under Received", () => {
@@ -3622,9 +3620,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("app: a mode question has one answer", () => {
       const { card } = cardFor(KITTY, "device.decrpm")
-      expect(card.expected?.words).toBe("The terminal answers that mode 7 is on")
+      expect(card.expected?.words).toBe("The terminal answers with the state of mode 7")
       expect(card.received?.words).toBe(card.expected?.words)
-      expect(card.closing).toBe("The terminal answers that mode 7 is on.")
+      expect(card.closing).toBe("The terminal answers with the state of mode 7.")
     })
 
     it("app: an unanswered mode question says the answer never came, not that the mode is unsupported", () => {
@@ -3775,7 +3773,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "extensions.notifications",
         "lib",
       ).card
-      expect(lib.received?.words).toBe("The library hands the notification over")
+      expect(lib.received?.words).toBe("The library stores both messages in order")
       expect(lib.received?.value).toBe("Received: “terminfo-notification-A”, “terminfo-notification-B”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
@@ -4157,7 +4155,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/alacritty-0.17.0-macos-db9fab984ee9fbf4e727e19f2b2795dd.json",
         "extensions.osc5522-clipboard",
       ).card
-      expect(unknownMode.expected?.words).toBe("The mode can be turned on")
+      expect(unknownMode.expected?.words).toBe("The terminal knows the clipboard protocol from OSC 5522 (mode 5522)")
       expect(unknownMode.topLine).toBe("The terminal doesn’t know the clipboard protocol from OSC 5522 (mode 5522)")
       const offMode = cardFor(
         "probes-apps/iterm2-3.7.9-macos-ba314701f23289dcd29363ebb71e5566.json",
@@ -4230,7 +4228,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/terminal-app-2.15-macos-1454a32cbff71a78a0b06d7579de22f5.json",
         "device.decrpm",
       ).card
-      expect(mode.expected?.words).toBe("The terminal answers that mode 7 is on")
+      expect(mode.expected?.words).toBe("The terminal answers with the state of mode 7")
       expect(mode.expected?.words).not.toBe(mode.received?.words)
     })
 
@@ -4854,8 +4852,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     expect(
       ask("unsupported", [{ kind: "query", sequence: "\x1b]776;\x07", match: ["\x1b]776;0;0\x07"] }]).verdict.text,
     ).toBe("The terminal answers with something else.")
-    // #45920 (@cpo/term): the tmux row is graded by the outer terminal's own log, and that log holds no reply at all,
-    // so the card says the multiplexer doesn't answer rather than inventing a different one.
+    // The run read only what reached the outer terminal, so the card speaks of passing on, never of an answer.
     const outerLog = buildCardModel({
       status: "unsupported",
       featureId: "extensions.osc776-cell-size",
@@ -4881,8 +4878,8 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
         ],
       } as never,
     })
-    expect(outerLog.expected?.words).toBe("The multiplexer answers with the cell size")
-    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t answer.")
+    expect(outerLog.expected?.words).toBe("The multiplexer passes OSC 776 on")
+    expect(outerLog.verdict.text).toBe("The multiplexer doesn’t pass OSC 776 on.")
     const lib = buildCardModel({
       status: "unsupported",
       featureId: "device.xtgetxres",
