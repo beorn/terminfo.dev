@@ -87,9 +87,16 @@ describe("the condition of a Supported result", () => {
     expect(read(".vitepress/theme/ResultEvidenceCell.vue")).toContain("supportNote({")
     for (const file of [".vitepress/theme/row-facts.ts", "terminals/[id].md"])
       expect(read(file), file).toContain("resultNote(")
-    const cells = read("compare/[id].md").match(/<ResultEvidenceCell[^>]*/g) ?? []
-    expect(cells.length).toBeGreaterThan(0)
-    for (const cell of cells) expect(cell).toContain("note-below")
+    for (const file of ["compare/[id].md", ".vitepress/theme/AppComparison.vue"]) {
+      const cells = read(file).match(/<ResultEvidenceCell[^>]*/g) ?? []
+      expect(cells.length, file).toBeGreaterThan(0)
+      for (const cell of cells) expect(cell, file).toContain("note-below")
+    }
+  })
+
+  it("gives each heading of a comparison an address of its own: Markdown makes one from the words, before they're filled in", () => {
+    const page = readFileSync(join(ROOT, "docs/compare/[id].md"), "utf8")
+    expect(page.match(/^#+ .*\{\{.*$/gm)).toBeNull()
   })
 })
 

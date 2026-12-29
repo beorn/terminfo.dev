@@ -133,6 +133,7 @@ function featureLinks(rows: Row[]) {
             <div v-for="side in sides" :key="side.side" class="comparison-result">
               <span>{{ side.label }}</span>
               <ResultEvidenceCell
+                note-below
                 :feature-id="row.id"
                 :feature-name="row.name"
                 :probe-guidance="data.featureDescriptions[row.id]?.probe"

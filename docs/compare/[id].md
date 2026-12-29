@@ -25,6 +25,8 @@ const multipleSystems = osColumns.length > 2
 const comparisonPairs = JSON.parse(p.comparisonPairs || '[]')
 
 const categories = JSON.parse(p.categories)
+// Rows a library isn't graded on: its count line leaves them out, so the page says what their mark is.
+const appOnly = Math.max(...[p.termAId, p.termBId].map(id => data.releaseBars[id]?.idsByState['app-only']?.length ?? 0))
 
 function diffClass(f) {
   return f.comparable && ((f.resultA === 'yes' && f.resultB === 'no') || (f.resultA === 'no' && f.resultB === 'yes')) ? 'diff-row' : ''
@@ -145,9 +147,11 @@ function differenceRows(pair) {
 
 ## Feature Comparison
 
+<p v-if="appOnly">□ marks the {{ appOnly }} features only an app can show; a library has no result there.</p>
+
 <div v-for="cat in categories" :key="cat.name" class="compare-category">
 
-### {{ cat.label }}
+<h3 :id="cat.name">{{ cat.label }}</h3>
 
 <div class="compare-table-scroll">
 <table class="compare-table">
@@ -185,7 +189,7 @@ function differenceRows(pair) {
 
 <div v-if="!multipleSystems && onlyAFeatures.length > 0">
 
-## Supported in {{ p.termALabel }}, unsupported in {{ p.termBLabel }}
+<h2 id="only-left">Supported in {{ p.termALabel }}, unsupported in {{ p.termBLabel }}</h2>
 
 <p class="only-in-desc">{{ onlyAFeatures.length }} comparable observations support this difference:</p>
 
@@ -195,7 +199,7 @@ function differenceRows(pair) {
 
 <div v-if="!multipleSystems && onlyBFeatures.length > 0">
 
-## Supported in {{ p.termBLabel }}, unsupported in {{ p.termALabel }}
+<h2 id="only-right">Supported in {{ p.termBLabel }}, unsupported in {{ p.termALabel }}</h2>
 
 <p class="only-in-desc">{{ onlyBFeatures.length }} comparable observations support this difference:</p>
 
