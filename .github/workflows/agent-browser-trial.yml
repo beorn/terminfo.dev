@@ -1,0 +1,76 @@
+# Draft only. One manual accessibility comparison using public Terminfo articles.
+name: Terminfo accessibility snapshot trial
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  compare:
+    if: github.repository == 'beorn/terminfo.dev' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public inputs and take isolated snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          umask 022
+          cd "$(mktemp -d /tmp/term-trial.XXXXXXXX)"
+          chmod 755 .
+          curl --fail --silent --show-error --max-time 90 --proto '=https' \
+            https://registry.npmjs.org/@agent-browser/cli-linux-x64-gnu/-/cli-linux-x64-gnu-0.45.1.tgz -o cli.tgz
+          echo '1ef2edd9df1c5522ccc9b2d68ce3469e17815205025ca41929aee6291a74f7a6  cli.tgz' | sha256sum -c -
+          tar -xOzf cli.tgz package/bin/agent-browser > ab
+          echo '02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603  ab' | sha256sum -c -
+          chmod 555 ab
+          test -x /usr/bin/google-chrome
+
+          # Reuse these exact fixture bytes for the independent baseline.
+          for page in about glossary api; do
+            curl --fail --silent --show-error --max-time 30 --proto '=https' \
+              "https://terminfo.dev/$page" -o "$page.raw"
+            tr '\n' ' ' < "$page.raw" | grep -oE '<main [^>]*>.*</main>' > article
+            test "$(grep -o '<main ' article | wc -l)" -eq 1
+            case "$page" in
+              about)    edit='s/<h2 id="the-problem"([^>]*)>([^<]*<a [^>]*>[^<]*<\/a>)<\/h2>/<h4 id="the-problem"\1>\2<\/h4>/' ;;
+              glossary) edit='s/aria-label="Filter glossary terms"/aria-label="Search invoices"/' ;;
+              api)      edit='s/>MDN Browser Compat Data<\//>click here<\//' ;;
+            esac
+            sed -E "$edit" article > modified
+            if cmp -s article modified; then echo "Missing fixture anchor on $page"; exit 1; else test "$?" -eq 1; fi
+            {
+              echo '<!doctype html><meta charset="utf-8">'
+              echo "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; base-uri 'none'; form-action 'none'\">"
+              cat modified
+            } > "$page.html"
+            sha256sum "$page.html"
+          done
+
+          # No checkout, actions, secrets, runner environment or external routes in the browser process.
+          # Give the daemon only a loopback interface. Never run the package as root.
+          sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            unshare --net --pid --fork --mount-proc --kill-child bash -euo pipefail <<'ISOLATE' 2>&1 | base64 -w 100
+          ip link set lo up
+          test "$(ip -o link show | wc -l)" -eq 1
+          mount -t tmpfs tmpfs /home
+          mount -t tmpfs tmpfs /run
+          home=$(mktemp -d)
+          chown nobody:nogroup "$home"
+          exec setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin HOME="$home" LC_ALL=C.UTF-8 AGENT_BROWSER_NO_VERSION_CHECK=1 \
+            AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bash -euo pipefail <<'SNAPSHOT'
+          test "$(id -u)" != 0
+          test -z "${CI+x}"
+          for page in about glossary api; do
+            start=$(date +%s%3N)
+            ./ab open "file://$PWD/$page.html" </dev/null
+            ./ab snapshot --compact --selector main </dev/null > "$HOME/$page.txt"
+            elapsed=$(( $(date +%s%3N) - start ))
+            ./ab close </dev/null
+            test -s "$HOME/$page.txt"
+            chars=$(wc -m < "$HOME/$page.txt")
+            printf '%s ms=%d characters=%d estimated_tokens=%d\n' "$page" "$elapsed" "$chars" "$(((chars+3)/4))"
+            cat "$HOME/$page.txt"
+          done
+          SNAPSHOT
+          ISOLATE
