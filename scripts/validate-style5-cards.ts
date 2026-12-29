@@ -35,7 +35,8 @@ const FORBIDDEN_METHOD_PATTERNS: ReadonlyArray<{ readonly name: string; readonly
 const GENERIC_UNTESTABLE_PATTERNS: ReadonlyArray<RegExp> = [
   /Could not be tested automatically here/i,
   /This terminal could not be tested for this feature/i,
-  /cannot show whether the feature works/i,
+  /We have no way to test this feature here/i,
+  /can(?:not|['’]t) show whether the feature works/i,
 ]
 
 function featureExpectsCprReply(featureId?: string): boolean {

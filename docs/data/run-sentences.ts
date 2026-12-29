@@ -13,6 +13,10 @@ export interface RunSentence {
   readonly check?: RegExp
   /** The run's other stored words: its reason, what it read, a library's state. */
   readonly when?: RegExp
+  /** A command the run sent, as the steps show it. */
+  readonly sent?: RegExp
+  /** The reply the card shows. */
+  readonly reply?: RegExp
   /** Which results the row is for. Without it: passed ones if it has `yes`, failed ones if not. */
   readonly on?: "ok" | "no" | "both"
   readonly expected?: string
@@ -676,6 +680,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc21-kitty-color",
     check: /RGB or an explicitly undefined value/,
+    reply: /foreground= ?ESC/,
+    expected: "{who} answers with the text color, or that it has none",
+    yes: "{who} answers that it has no text color set",
+  },
+  {
+    test: "extensions.osc21-kitty-color",
+    check: /RGB or an explicitly undefined value/,
     expected: "{who} answers with the text color, or that it has none",
     yes: "{who} answers with the text color",
   },
@@ -753,15 +764,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The command line is recorded exactly as we sent it",
     no: "Another command line is recorded",
   },
-  {
+  // Other runs send one folder this way and the comparison by OSC 7: the general sentence is right for them.
+  ...[{ check: /^Two distinct OSC633/ }, { sent: /633;P;Cwd=\/terminfo-(?:633-cwd-B|control-)/ }].map((sentTwo) => ({
     test: "extensions.osc633-p",
-    check: /^App s|^Two distinct OSC633/,
-    on: "both",
+    ...sentTwo,
+    on: "both" as const,
     expected: "Both folders we sent are recorded, one after the other",
     yes: "Both folders we sent are recorded, one after the other",
     no: "Neither of the two folders we sent is recorded",
-    value: false,
-  },
+    value: false as const,
+  })),
   {
     test: "extensions.osc7501-query",
     check: /./,

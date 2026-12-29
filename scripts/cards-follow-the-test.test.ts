@@ -7,6 +7,7 @@ import {
   buildCardModel,
   effectStepIndex,
   judgedStepIndex,
+  runSentence,
   vendorExtensionOrigin,
 } from "../docs/.vitepress/theme/card-explain.ts"
 
@@ -166,6 +167,41 @@ describe("a card claims what its run compared", () => {
     )
     expect(model.received?.words).toBe("The saved titles don’t both come back")
     expect(model.steps.map((step) => step.words)).toContain("Save window title and icon name")
+  })
+
+  // The conditions and commands of WezTerm dc9e0fb60d, iTerm2 400af2993c and VS Code 9a5243d637.
+  it("speaks of two folders only when the run sent two with this command", () => {
+    const failed = "App semantic control changes its own state; this command leaves it unchanged"
+    const one = ["\x1b]7;file:///terminfo-control-1\x07", "\x1b]633;P;Cwd=/terminfo-target-1\x07"]
+    const two = ["\x1b]633;P;Cwd=/terminfo-633-cwd-A-1\x07", "\x1b]633;P;Cwd=/terminfo-633-cwd-B-1\x07"]
+    expect(judged("extensions.osc633-p", "unsupported", failed, one).received?.words).toBe(
+      "The folder we sent isn’t recorded",
+    )
+    expect(judged("extensions.osc633-p", "unsupported", failed, two).received?.words).toBe(
+      "Neither of the two folders we sent is recorded",
+    )
+    const passed = ["\x1b]633;P;Cwd=/terminfo-control-1\x07", "\x1b]633;P;Cwd=/terminfo-target-1\x07"]
+    expect(
+      judged("extensions.osc633-p", "supported", "App stores this row's semantic state", passed).received?.words,
+    ).toBe("Both folders we sent are recorded, one after the other")
+  })
+
+  // Ghostty's library 1.4.0 (run aa00c951) answered with an empty color, and that passes too.
+  it("doesn't call an empty answer the text color", () => {
+    const answer = (color: string) =>
+      runSentence(
+        {
+          ...judged("extensions.osc21-kitty-color", "supported", "", ["\x1b]21;foreground=?\x1b\\"]),
+          verdict: { tone: "ok", text: "" },
+          received: { words: "", code: `ESC ]21;foreground=${color} ESC \\` },
+        },
+        "extensions.osc21-kitty-color",
+        "lib",
+        "",
+        "OSC 21 replies with foreground RGB or an explicitly undefined value",
+      ).received?.words
+    expect(answer("rgb:dd/dd/dd")).toBe("The library answers with the text color")
+    expect(answer("")).toBe("The library answers that it has no text color set")
   })
 
   it("reads Screen's title command as one command", () => {

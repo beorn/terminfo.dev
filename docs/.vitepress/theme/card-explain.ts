@@ -9263,7 +9263,9 @@ export function runSentence(
       (!one.kind || one.kind === side) &&
       ((one.on ?? (one.yes === undefined ? "no" : "ok")) === tone || one.on === "both") &&
       (!one.check || one.check.test(checks)) &&
-      (!one.when || one.when.test(stored)),
+      (!one.when || one.when.test(stored)) &&
+      (!one.sent || model.steps.some((step) => one.sent!.test(step.fullCode ?? step.code))) &&
+      (!one.reply || one.reply.test(model.received?.fullCode ?? model.received?.code ?? "")),
   )
   if (!row) return model
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
