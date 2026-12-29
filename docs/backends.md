@@ -40,6 +40,30 @@ Other programs build these in.
   <p class="backend-desc">A small emulator for VT100-style output.</p>
 </a>
 
+<a class="backend-card" href="/terminals/vt220-js">
+  <div class="backend-header">
+    <span class="backend-name">vt220.js</span>
+    <span class="backend-lang">TypeScript</span>
+  </div>
+  <p class="backend-desc">A small emulator for VT220-style output.</p>
+</a>
+
+<a class="backend-card" href="/terminals/libvterm">
+  <div class="backend-header">
+    <span class="backend-name">libvterm (Neovim fork)</span>
+    <span class="backend-lang">C</span>
+  </div>
+  <p class="backend-desc">Neovim's own copy of the C library libvterm, now archived.</p>
+</a>
+
+<a class="backend-card" href="/terminals/vt100-rust">
+  <div class="backend-header">
+    <span class="backend-name">vt100 (Rust)</span>
+    <span class="backend-lang">Rust</span>
+  </div>
+  <p class="backend-desc">A Rust library that reads terminal output and keeps the screen.</p>
+</a>
+
 </div>
 
 ## App Parser Backends

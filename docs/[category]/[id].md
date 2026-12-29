@@ -124,6 +124,7 @@ function termTooltip(r) {
   <span v-else-if="p.probeStatus === 'manual'" class="probe-badge probe-manual" title="Not automated — support data is from manual testing or documentation">manual</span>
   <span v-else-if="p.probeStatus === 'unprobed'" class="probe-badge probe-unprobed" title="Tracked but no verification yet — manual verification required">unprobed</span>
   <p class="probe-note">Open a result below to see what we sent, what we expected and what we saw. <a href="/how-it-works/how-we-measure">How we measure</a> describes the method.</p>
+  <p v-if="p.supportedMeans" class="probe-note"><strong>Supported means:</strong> {{ p.supportedMeans }}</p>
   <p v-if="p.notTested" class="probe-note"><strong>Not tested:</strong> <span v-html="p.notTested"></span></p>
 </div>
 

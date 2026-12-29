@@ -433,14 +433,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.kitty-graphics.transmit",
     check: /A fresh image ID and I=/,
-    expected: "{who} answers OK and gives the image a number",
-    yes: "{who} answers OK and gives the image a number",
+    expected: "{who} answers OK and gives the image an ID",
+    yes: "{who} answers OK and gives the image an ID",
   },
   {
     test: "extensions.kitty-graphics.transmit",
     check: /image transfer is acknowledged|No matching image allocation reply/,
     on: "no",
-    expected: "{who} answers OK and gives the image a number",
+    expected: "{who} answers OK and gives the image an ID",
     expectedCode: null,
     expectedNote: "The answer must also repeat the number we sent",
   },
@@ -519,7 +519,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.kitty-graphics.transmit",
     check: /acknowledged rather than refused/,
     on: "no",
-    expected: "The library answers OK and gives the image a number",
+    expected: "The library answers OK and gives the image an ID",
     no: "The library answers with an error",
   },
   {

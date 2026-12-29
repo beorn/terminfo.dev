@@ -1727,7 +1727,7 @@
     "slug": "emoji-wide-chars",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "An emoji such as 🎉 normally takes two columns. The test looks at whether the cursor moves two columns after it.",
+    "body": "An emoji such as 🎉 normally takes two columns.",
     "probe": "We write one party popper emoji (U+1F389) and check its width. In a library we read the cell, which must be marked as two columns wide, and in an app we ask how far the cursor moved. Two columns is Supported; any other width, or nothing drawn once the ASCII control reads correctly, is Unsupported; if that control cannot be read, there is no result.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/"
@@ -1737,7 +1737,7 @@
     "slug": "emoji-zwj-sequences",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "The family 👨‍👩‍👧‍👦 is four emoji joined by zero-width joiners. The test looks at whether they take two columns together. If the font has no picture for the family, a terminal may still show four.",
+    "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. The test looks at whether they take two columns together. If the font has no picture for the family, a terminal may still show three.",
     "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"

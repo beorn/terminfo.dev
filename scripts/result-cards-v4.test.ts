@@ -96,6 +96,7 @@ import {
   type CurrentTraceDocument,
 } from "../docs/data/run-trace.ts"
 import { scanDist } from "./check-private-leak.ts"
+import { asListed, meansOf } from "../docs/data/supported-means.ts"
 import { decidedShare, subjectTooltip } from "../docs/data/measured-soon.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -3704,7 +3705,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const pictures = newer("unsupported", [
         { expected: "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's" },
       ])
-      expect(pictures.closing).toBe("The second screen’s lines end up in the history.")
+      expect(pictures.closing).toBe("The lines printed after the switch end up in the history.")
     })
 
     it("a library that keeps no history says so, from the test's own result (#44175)", async () => {
@@ -5006,17 +5007,28 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     const published = publicResults(projection, reviewed)
     const featuresJson = loadFeatures(contentDir)
     const allFeatureIds = new Set(publicFeatureIds(featuresJson))
-    const runMetaByTraceUrl = new Map<string, { subjectName: string; subjectKind?: string }>()
+    const runMetaByTraceUrl = new Map<string, { runId: string; subjectName: string; subjectKind?: string }>()
     for (const context of Object.values(published.projection.contexts)) {
-      for (const source of Object.values(context.sources)) {
+      for (const [runId, source] of Object.entries(context.sources)) {
         if (source.trace?.url) {
           runMetaByTraceUrl.set(source.trace.url, {
+            runId,
             subjectName: source.subject.id,
             subjectKind: source.subject.kind,
           })
         }
       }
     }
+    // The runs behind the results the pages show, for the sentence "Supported means" (docs/data/supported-means.json).
+    const shown = new Set<string>()
+    for (const { selected } of reviewed.values()) {
+      for (const cell of Object.values(selected.cells)) {
+        const { runId } = cell.featureResult?.origin ?? {}
+        if (runId) shown.add(`${runId}#${cell.result.featureId}`)
+      }
+    }
+    const unlisted = new Set<string>()
+    let greenCards = 0
     const unmarked: string[] = []
     let steppedCards = 0
     for (const [url, { document }] of published.documents) {
@@ -5043,6 +5055,12 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
           parserState: cell.parserState,
           captures: cell.captures,
         })
+        if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
+          greenCards++
+          const said = asListed(model.expected?.words || model.received?.words || "")
+          const side = meta.subjectKind === "lib" ? "lib" : "app"
+          if (said && !meansOf(featureId, side).includes(said)) unlisted.add(`${featureId} ${side}: ${said}`)
+        }
         if (model.steps.length === 0) continue
         steppedCards++
         // E11 (@cpo/term, repairs-1225-3): a library that drops the wide sample names that on the Actual strip, and
@@ -5053,6 +5071,8 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     expect(steppedCards).toBeGreaterThan(0)
     expect(unmarked).toEqual([])
+    expect(greenCards).toBeGreaterThan(3000)
+    expect([...unlisted].sort(), "a green card says something its feature's page doesn't").toEqual([])
   }, 300_000)
 })
 

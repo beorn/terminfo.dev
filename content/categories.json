@@ -75,6 +75,6 @@
     "label": "Unicode",
     "order": 13,
     "slice": "classics",
-    "description": "How many columns a character takes: emoji, CJK, combining marks, flags, and sequences joined into one picture.\n\nThe app and the terminal must agree on the width, or everything after the character stands in the wrong column."
+    "description": "How many columns a character takes: emoji, CJK, combining marks, flags, and emoji joined from several.\n\nThe app and the terminal must agree on the width, or everything after the character stands in the wrong column."
   }
 }

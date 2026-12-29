@@ -11,6 +11,7 @@ import {
 } from "../data/load-probes"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { NOT_TESTED } from "../data/not-tested"
+import { supportedMeans } from "../data/supported-means"
 import { publicCommand, publicSpecUrl } from "../data/public-features"
 import { probeStatusOf } from "../data/probe-status"
 import { featurePageCounts } from "../data/app-cells"
@@ -144,6 +145,7 @@ export default {
           baseline: meta?.baseline ?? "",
           probeStatus: probeStatusOf(f.id, featuresMeta),
           sequence: publicCommand(f.id, meta?.sequence),
+          supportedMeans: supportedMeans(f.id),
           notTested: NOT_TESTED[f.id] ?? "",
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),

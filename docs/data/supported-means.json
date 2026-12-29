@@ -1,0 +1,1997 @@
+{
+  "sgr.bold": {
+    "app": [
+      "The text is drawn bold"
+    ],
+    "lib": [
+      "The library marks the text as bold"
+    ]
+  },
+  "sgr.faint": {
+    "app": [
+      "The text is dimmer"
+    ],
+    "lib": [
+      "The library marks the text as faint"
+    ]
+  },
+  "sgr.italic": {
+    "app": [
+      "The text is italic"
+    ],
+    "lib": [
+      "The library marks the text as italic"
+    ]
+  },
+  "sgr.underline.single": {
+    "app": [
+      "The text has one underline"
+    ],
+    "lib": [
+      "The library marks the text as underlined"
+    ]
+  },
+  "sgr.underline.double": {
+    "app": [
+      "A double line under the text"
+    ],
+    "lib": [
+      "The library marks the text with a double underline"
+    ]
+  },
+  "sgr.underline.curly": {
+    "app": [
+      "A curly line under the text"
+    ],
+    "lib": [
+      "The library marks the text with a curly underline"
+    ]
+  },
+  "sgr.underline.dotted": {
+    "app": [
+      "A dotted line under the text"
+    ],
+    "lib": [
+      "The library marks the text with a dotted underline"
+    ]
+  },
+  "sgr.underline.dashed": {
+    "app": [
+      "A dashed line under the text"
+    ],
+    "lib": [
+      "The library marks the text with a dashed underline"
+    ]
+  },
+  "sgr.underline.color": {
+    "app": [
+      "The line has the chosen color"
+    ],
+    "lib": [
+      "The library stores the chosen line color"
+    ]
+  },
+  "sgr.underline-color-indexed": {
+    "app": [
+      "The line has the chosen color"
+    ],
+    "lib": [
+      "The library stores the chosen line color"
+    ]
+  },
+  "sgr.underline-color-rgb": {
+    "app": [
+      "The line has the chosen color"
+    ],
+    "lib": [
+      "The library stores the chosen line color"
+    ]
+  },
+  "sgr.underline-color-reset": {
+    "app": [
+      "The line has its default color again"
+    ],
+    "lib": [
+      "The line has its default color again"
+    ]
+  },
+  "sgr.blink": {
+    "app": [
+      "The text blinks"
+    ],
+    "lib": [
+      "The library marks the text as blinking"
+    ]
+  },
+  "sgr.inverse": {
+    "app": [
+      "The foreground and background colors swap"
+    ],
+    "lib": [
+      "The library marks the cell as reversed"
+    ]
+  },
+  "sgr.hidden": {
+    "app": [
+      "The text is invisible"
+    ],
+    "lib": [
+      "The library marks the text as hidden"
+    ]
+  },
+  "sgr.strikethrough": {
+    "app": [
+      "A line through the text"
+    ],
+    "lib": [
+      "The library marks the text as struck through"
+    ]
+  },
+  "sgr.overline": {
+    "app": [
+      "A line above the text"
+    ],
+    "lib": [
+      "The library marks the text with a line above"
+    ]
+  },
+  "sgr.fg.standard": {
+    "app": [
+      "The text is red"
+    ],
+    "lib": [
+      "The cell has the standard text color"
+    ]
+  },
+  "sgr.bg.standard": {
+    "app": [
+      "The background is red"
+    ],
+    "lib": [
+      "The cell has the standard background"
+    ]
+  },
+  "sgr.fg.bright": {
+    "app": [
+      "The text is bright red"
+    ],
+    "lib": [
+      "The text has the bright color"
+    ]
+  },
+  "sgr.bg.bright": {
+    "app": [
+      "The background is bright red"
+    ],
+    "lib": [
+      "The cells have the bright backgrounds"
+    ]
+  },
+  "sgr.fg.default": {
+    "app": [
+      "The cell has the default text color"
+    ],
+    "lib": [
+      "The cell has the default text color"
+    ]
+  },
+  "sgr.bg.default": {
+    "app": [
+      "The cell has the default background"
+    ],
+    "lib": [
+      "The cell has the default background"
+    ]
+  },
+  "sgr.fg.256": {
+    "app": [
+      "The text has color 67 of the 256 colors"
+    ],
+    "lib": [
+      "The text has color 173 of the 256 colors"
+    ]
+  },
+  "sgr.bg.256": {
+    "app": [
+      "The background has color 67 of the 256 colors"
+    ],
+    "lib": [
+      "The background has color 173 of the 256 colors"
+    ]
+  },
+  "sgr.fg.truecolor": {
+    "app": [
+      "The 24-bit color is kept, not rounded to the nearest palette color"
+    ],
+    "lib": [
+      "Both letters have the exact color we sent"
+    ]
+  },
+  "sgr.bg.truecolor": {
+    "app": [
+      "The 24-bit color is kept, not rounded to the nearest palette color"
+    ],
+    "lib": [
+      "Both cells have the exact color we sent"
+    ]
+  },
+  "sgr.selective-reset.bold": {
+    "app": [
+      "Bold is removed, italic stays"
+    ],
+    "lib": [
+      "The text is neither bold nor faint, the other styles stay"
+    ]
+  },
+  "sgr.selective-reset.underline": {
+    "app": [
+      "Only underline is removed"
+    ],
+    "lib": [
+      "Only underline is removed"
+    ]
+  },
+  "sgr.selective-reset.inverse": {
+    "app": [
+      "Only reverse video is removed"
+    ],
+    "lib": [
+      "Only reverse video is removed"
+    ]
+  },
+  "sgr.selective-reset.italic": {
+    "app": [
+      "The new text is bold and no longer italic"
+    ],
+    "lib": [
+      "The new text is bold and no longer italic"
+    ]
+  },
+  "sgr.reset": {
+    "app": [
+      "The text looks plain again"
+    ],
+    "lib": [
+      "The text looks plain again"
+    ]
+  },
+  "cursor.hide": {
+    "app": [
+      "The cursor disappears, and comes back when it’s shown again"
+    ],
+    "lib": [
+      "The library’s cursor setting goes to hidden and back to shown"
+    ]
+  },
+  "cursor.shape": {
+    "app": [
+      "The bar cursor looks different from the block and from the underline"
+    ],
+    "lib": [
+      "The cursor has the chosen shape"
+    ]
+  },
+  "cursor.move.absolute": {
+    "app": [
+      "The cursor is at the row and column we sent"
+    ],
+    "lib": [
+      "The cursor is at the row and column we sent"
+    ]
+  },
+  "cursor.move.up": {
+    "app": [
+      "The cursor moves 2 rows up"
+    ],
+    "lib": [
+      "The cursor moves 2 rows up"
+    ]
+  },
+  "cursor.move.down": {
+    "app": [
+      "The cursor moves 3 rows down"
+    ],
+    "lib": [
+      "The cursor moves 3 rows down"
+    ]
+  },
+  "cursor.move.forward": {
+    "app": [
+      "The cursor moves 5 columns right"
+    ],
+    "lib": [
+      "The cursor moves 5 columns right"
+    ]
+  },
+  "cursor.move.back": {
+    "app": [
+      "The cursor moves 2 columns left"
+    ],
+    "lib": [
+      "The cursor moves 2 columns left"
+    ]
+  },
+  "cursor.move.home": {
+    "app": [
+      "The cursor is at the top-left corner"
+    ],
+    "lib": [
+      "The cursor is at the top-left corner"
+    ]
+  },
+  "cursor.horizontal-absolute": {
+    "app": [
+      "The cursor is in row 3, column 15"
+    ],
+    "lib": [
+      "The cursor is in row 3, column 15"
+    ]
+  },
+  "cursor.next-line": {
+    "app": [
+      "The cursor is in row 4, column 1"
+    ],
+    "lib": [
+      "The cursor is in row 4, column 1"
+    ]
+  },
+  "cursor.position-report": {
+    "app": [
+      "The terminal answers with the right position both times"
+    ],
+    "lib": [
+      "The library answers with the cursor position"
+    ]
+  },
+  "cursor.save-restore": {
+    "app": [
+      "The cursor is back where it was saved"
+    ],
+    "lib": [
+      "The cursor is back where it was saved"
+    ]
+  },
+  "cursor.ansi-save": {
+    "app": [
+      "The cursor is in row 3, column 5"
+    ],
+    "lib": [
+      "The cursor is in row 3, column 5"
+    ]
+  },
+  "cursor.ansi-restore": {
+    "app": [
+      "The cursor is in row 4, column 6"
+    ],
+    "lib": [
+      "The cursor is in row 4, column 6"
+    ]
+  },
+  "cursor.reverse-wrap": {
+    "app": [
+      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"
+    ],
+    "lib": [
+      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"
+    ]
+  },
+  "cursor.cup-boundaries": {
+    "app": [
+      "The X is in the last row and column"
+    ],
+    "lib": [
+      "The cursor is in the last row and column"
+    ]
+  },
+  "cursor.cuu-past-top": {
+    "app": [
+      "The cursor stops on the top row"
+    ],
+    "lib": [
+      "The cursor stops on the top row"
+    ]
+  },
+  "cursor.cud-past-bottom": {
+    "app": [
+      "The cursor stops on the last row"
+    ],
+    "lib": [
+      "The cursor stops on the last row"
+    ]
+  },
+  "cursor.cup-scroll-region": {
+    "app": [
+      "The “<” is in row 5, column 1, where the region starts"
+    ],
+    "lib": [
+      "The cursor is in row 5, column 1"
+    ]
+  },
+  "cursor.vpa": {
+    "app": [
+      "The cursor is in row 10, column 5"
+    ],
+    "lib": [
+      "The cursor is in row 10, column 5"
+    ]
+  },
+  "cursor.cpl": {
+    "app": [
+      "The cursor is in row 4, column 1"
+    ],
+    "lib": [
+      "The cursor is in row 4, column 1"
+    ]
+  },
+  "cursor.hpa": {
+    "app": [
+      "The cursor is in row 3, column 15"
+    ],
+    "lib": [
+      "The cursor is in row 3, column 15"
+    ]
+  },
+  "erase.line.right": {
+    "app": [
+      "The line is empty from the cursor on"
+    ],
+    "lib": [
+      "The line is empty from the cursor on"
+    ]
+  },
+  "erase.line.left": {
+    "app": [
+      "The line is empty up to and including the cursor"
+    ],
+    "lib": [
+      "The line is empty up to and including the cursor"
+    ]
+  },
+  "erase.line.all": {
+    "app": [
+      "The whole line is empty"
+    ],
+    "lib": [
+      "The whole line is empty"
+    ]
+  },
+  "erase.screen.above": {
+    "app": [
+      "The line above the cursor is gone"
+    ],
+    "lib": [
+      "The line above the cursor is gone"
+    ]
+  },
+  "erase.screen.all": {
+    "app": [
+      "The whole screen is empty"
+    ],
+    "lib": [
+      "The whole screen is empty"
+    ]
+  },
+  "erase.screen.below": {
+    "app": [
+      "The screen is empty from the cursor down"
+    ],
+    "lib": [
+      "The screen is empty from the cursor down"
+    ]
+  },
+  "erase.screen.scrollback": {
+    "app": [
+      "The scroll history is empty"
+    ],
+    "lib": [
+      "The scroll history is empty"
+    ]
+  },
+  "erase.character": {
+    "app": [
+      "Only the chosen cells are erased"
+    ],
+    "lib": [
+      "Only the chosen cells are erased"
+    ]
+  },
+  "erase.selective": {
+    "app": [
+      "Only the protected “P” stays"
+    ],
+    "lib": [
+      "Only the protected “P” stays"
+    ]
+  },
+  "erase.el-with-attrs": {
+    "app": [
+      "The erased cells keep the background color"
+    ],
+    "lib": [
+      "The erased cells keep the background color"
+    ]
+  },
+  "erase.ed-scroll-region": {
+    "app": [
+      "The text at the cursor is erased, the text above it stays"
+    ],
+    "lib": [
+      "The text at the cursor is erased, the text above it stays"
+    ]
+  },
+  "editing.insert-chars": {
+    "app": [
+      "The text moves right by one cell"
+    ],
+    "lib": [
+      "The text moves right by one cell"
+    ]
+  },
+  "editing.delete-chars": {
+    "app": [
+      "The text moves left by one cell"
+    ],
+    "lib": [
+      "The text moves left by one cell"
+    ]
+  },
+  "editing.insert-lines": {
+    "app": [
+      "The lines move down by one"
+    ],
+    "lib": [
+      "The lines move down by one"
+    ]
+  },
+  "editing.delete-lines": {
+    "app": [
+      "The lines move up by one"
+    ],
+    "lib": [
+      "The lines move up by one"
+    ]
+  },
+  "editing.repeat-char": {
+    "app": [
+      "The letter is repeated"
+    ],
+    "lib": [
+      "The letter is repeated"
+    ]
+  },
+  "editing.sl": {
+    "app": [
+      "The text moves two columns left"
+    ],
+    "lib": [
+      "The text moves two columns left"
+    ]
+  },
+  "editing.sr": {
+    "app": [
+      "The text moves two columns right"
+    ],
+    "lib": [
+      "The text moves two columns right"
+    ]
+  },
+  "editing.decic": {
+    "app": [
+      "Two columns are inserted"
+    ],
+    "lib": [
+      "Two columns are inserted"
+    ]
+  },
+  "editing.decdc": {
+    "app": [
+      "Two columns are removed"
+    ],
+    "lib": [
+      "Two columns are removed"
+    ]
+  },
+  "editing.decfra": {
+    "app": [
+      "The area is filled"
+    ],
+    "lib": [
+      "The area is filled"
+    ]
+  },
+  "editing.decera": {
+    "app": [
+      "Only the letters beside the area stay"
+    ],
+    "lib": [
+      "Only the letters beside the area stay"
+    ]
+  },
+  "editing.decsera": {
+    "app": [
+      "In the area, only the protected “P” stays"
+    ],
+    "lib": [
+      "In the area, only the protected “P” stays"
+    ]
+  },
+  "editing.deccra": {
+    "app": [
+      "The area is copied to a new place"
+    ],
+    "lib": [
+      "The area is copied to a new place"
+    ]
+  },
+  "editing.deccara": {
+    "app": [
+      "The style changes in the area"
+    ],
+    "lib": [
+      "The style changes in the area"
+    ]
+  },
+  "editing.decrara": {
+    "app": [
+      "The reverse video in the area turns off"
+    ],
+    "lib": [
+      "The reverse video in the area turns off"
+    ]
+  },
+  "editing.decsace": {
+    "app": [
+      "Rectangle mode and line-by-line mode change different letters"
+    ],
+    "lib": [
+      "As a rectangle, only columns 2–3 change; line by line, everything from row 1, column 2 to row 2, column 3"
+    ]
+  },
+  "editing.decrqcra": {
+    "app": [
+      "The checksum changes by one when one letter changes"
+    ],
+    "lib": [
+      "The checksum changes by one when one letter changes"
+    ]
+  },
+  "input.modify-other-keys": {
+    "app": [
+      "The key sends its own code"
+    ],
+    "lib": [
+      "The key sends its own code"
+    ]
+  },
+  "input.csi-u": {
+    "app": [
+      "Ctrl+I sends its own code"
+    ]
+  },
+  "input.pixel-mouse": {
+    "app": [
+      "The mouse position comes in pixels"
+    ],
+    "lib": [
+      "The mouse position comes in pixels",
+      "The library knows pixel mouse mode (mode 1016)"
+    ]
+  },
+  "input.urxvt-mouse": {
+    "app": [
+      "The click comes in urxvt’s format"
+    ],
+    "lib": [
+      "The click comes in urxvt’s format",
+      "The library knows urxvt mouse mode (mode 1015)"
+    ]
+  },
+  "input.x10-mouse": {
+    "app": [
+      "The click comes in the old X10 format"
+    ],
+    "lib": [
+      "The click comes in the old X10 format",
+      "The library knows X10 mouse reporting (mode 9)"
+    ]
+  },
+  "input.button-event-mouse": {
+    "app": [
+      "Dragging the mouse is reported"
+    ],
+    "lib": [
+      "Dragging the mouse is reported",
+      "The library knows mouse drag reporting (mode 1002)"
+    ]
+  },
+  "modes.alt-screen.enter": {
+    "app": [
+      "The first screen is back, without the second screen’s text"
+    ],
+    "lib": [
+      "The first screen is back, without the second screen’s text"
+    ]
+  },
+  "modes.alt-screen.exit": {
+    "app": [
+      "The main screen is back with its text"
+    ],
+    "lib": [
+      "The main screen is back with its text"
+    ]
+  },
+  "modes.bracketed-paste": {
+    "app": [
+      "The paste arrives between its markers while bracketed paste is on, and without them while it’s off"
+    ],
+    "lib": [
+      "The library knows bracketed paste (mode 2004)"
+    ]
+  },
+  "modes.synchronized-output": {
+    "app": [
+      "Output stays hidden until synchronized output is turned off"
+    ],
+    "lib": [
+      "The library knows synchronized output (mode 2026)",
+      "Output stays hidden until synchronized output is turned off"
+    ]
+  },
+  "modes.mouse-tracking": {
+    "app": [
+      "The mouse is reported"
+    ],
+    "lib": [
+      "The library knows mouse tracking (mode 1000)"
+    ]
+  },
+  "modes.mouse-sgr": {
+    "app": [
+      "The click comes in SGR format"
+    ],
+    "lib": [
+      "The library knows SGR mouse mode (mode 1006)"
+    ]
+  },
+  "modes.mouse-all": {
+    "app": [
+      "Moves without a button are reported while mode 1003 is on"
+    ],
+    "lib": [
+      "The library knows all-motion mouse (mode 1003)"
+    ]
+  },
+  "modes.focus-tracking": {
+    "app": [
+      "Losing and gaining focus are reported"
+    ],
+    "lib": [
+      "The library knows focus tracking (mode 1004)"
+    ]
+  },
+  "modes.reverse-video": {
+    "app": [
+      "The text and background colors are swapped"
+    ],
+    "lib": [
+      "The library knows reverse video (mode 5)"
+    ]
+  },
+  "modes.origin": {
+    "app": [
+      "Position 1;1 is the top of the area"
+    ],
+    "lib": [
+      "Position 1;1 is the top of the area"
+    ]
+  },
+  "modes.left-right-margin": {
+    "app": [
+      "The text wraps at the right margin"
+    ],
+    "lib": [
+      "The text wraps at the right margin"
+    ]
+  },
+  "modes.insert-replace": {
+    "app": [
+      "X is inserted before the A"
+    ],
+    "lib": [
+      "X is inserted before the A"
+    ]
+  },
+  "modes.application-cursor": {
+    "app": [
+      "The Up key changes its code"
+    ],
+    "lib": [
+      "The library knows application cursor keys (mode 1)"
+    ]
+  },
+  "modes.application-keypad": {
+    "app": [
+      "The + key sends the keypad code"
+    ],
+    "lib": [
+      "The application keypad turns on and off"
+    ]
+  },
+  "modes.auto-wrap": {
+    "app": [
+      "The extra character starts the next row while auto-wrap is on"
+    ],
+    "lib": [
+      "The extra character starts the next row while auto-wrap is on"
+    ]
+  },
+  "modes.altscreen-47": {
+    "app": [
+      "The original screen is back"
+    ],
+    "lib": [
+      "The first screen is back, without the second screen’s text"
+    ]
+  },
+  "modes.altscreen-1047": {
+    "app": [
+      "The second screen is empty"
+    ],
+    "lib": [
+      "The second screen is empty when we come back to it"
+    ]
+  },
+  "modes.altscreen-1048": {
+    "app": [
+      "The saved position is back"
+    ],
+    "lib": [
+      "The saved position is back"
+    ]
+  },
+  "modes.alt-scroll-1007": {
+    "app": [
+      "The mouse wheel sends arrow keys only while mode 1007 is on"
+    ],
+    "lib": [
+      "The library knows alternate scroll (mode 1007)"
+    ]
+  },
+  "modes.utf8-mouse-1005": {
+    "app": [
+      "The click comes in UTF-8 format"
+    ],
+    "lib": [
+      "The library knows UTF-8 mouse mode (mode 1005)"
+    ]
+  },
+  "modes.deccolm": {
+    "app": [
+      "The width goes from 80 to 132 columns",
+      "The terminal answers with 80 columns, then 132, then 80"
+    ],
+    "lib": [
+      "The width goes from 80 to 132 columns"
+    ]
+  },
+  "scrollback.accumulate": {
+    "app": [
+      "The scroll history grows"
+    ],
+    "lib": [
+      "The scroll history grows"
+    ]
+  },
+  "scrollback.total-lines": {
+    "app": [
+      "The scroll history grows by at least 10 lines"
+    ],
+    "lib": [
+      "The scroll history grows by at least 10 lines"
+    ]
+  },
+  "scrollback.scroll-up": {
+    "app": [
+      "The lines move up"
+    ],
+    "lib": [
+      "The lines move up"
+    ]
+  },
+  "scrollback.scroll-down": {
+    "app": [
+      "The lines move down"
+    ],
+    "lib": [
+      "The lines move down"
+    ]
+  },
+  "scrollback.reverse-index": {
+    "app": [
+      "A blank line at the top; the other lines move down"
+    ],
+    "lib": [
+      "A blank line at the top; the other lines move down"
+    ]
+  },
+  "scrollback.set-region": {
+    "app": [
+      "The region scrolls, the rows above it stay"
+    ],
+    "lib": [
+      "The region scrolls, the rows above it stay"
+    ]
+  },
+  "scrollback.alt-screen": {
+    "app": [
+      "The second screen’s lines stay out of the history"
+    ],
+    "lib": [
+      "The second screen’s lines stay out of the history"
+    ]
+  },
+  "scrollback.decstbm": {
+    "app": [
+      "The region scrolls, the rows above it stay"
+    ],
+    "lib": [
+      "The region scrolls, the rows above it stay"
+    ]
+  },
+  "scrollback.decstbm-reset": {
+    "app": [
+      "The whole screen scrolls again"
+    ],
+    "lib": [
+      "The whole screen scrolls again"
+    ]
+  },
+  "scrollback.viewport-hold-output": {
+    "app": [
+      "The view stays in place"
+    ],
+    "lib": [
+      "The view stays in place"
+    ]
+  },
+  "extensions.kitty-keyboard": {
+    "app": [
+      "Ctrl+I arrives as its own code, not as a tab"
+    ]
+  },
+  "extensions.kitty-graphics": {
+    "app": [
+      "The terminal answers OK to the graphics question"
+    ],
+    "lib": [
+      "The library answers OK to the graphics question"
+    ]
+  },
+  "extensions.sixel": {
+    "app": [
+      "The image is on screen"
+    ]
+  },
+  "extensions.osc8": {
+    "app": [
+      "The link is recorded under the text"
+    ],
+    "lib": [
+      "The link is recorded under the text"
+    ]
+  },
+  "extensions.osc2-title": {
+    "app": [
+      "The title is recorded"
+    ],
+    "lib": [
+      "The title is recorded"
+    ]
+  },
+  "extensions.osc0-icon-title": {
+    "app": [
+      "The window title and the icon name both become the test text"
+    ],
+    "lib": [
+      "The window title and the icon name both become the test text"
+    ]
+  },
+  "extensions.osc52-clipboard": {
+    "app": [
+      "The clipboard holds the test text"
+    ],
+    "lib": [
+      "The library hands the test text to the app"
+    ]
+  },
+  "extensions.osc10-fg-color": {
+    "app": [
+      "The terminal answers with the text color"
+    ],
+    "lib": [
+      "The library answers with the text color"
+    ]
+  },
+  "extensions.osc11-bg-color": {
+    "app": [
+      "The terminal answers with the background color"
+    ],
+    "lib": [
+      "The library answers with the background color"
+    ]
+  },
+  "extensions.osc7-cwd": {
+    "app": [
+      "The folder we sent is recorded"
+    ],
+    "lib": [
+      "The folder we sent is recorded"
+    ]
+  },
+  "extensions.reflow": {
+    "app": [
+      "The lines rewrap to the new width"
+    ],
+    "lib": [
+      "The lines rewrap to the new width"
+    ]
+  },
+  "extensions.semantic-prompts": {
+    "app": [
+      "The prompt marks are recorded",
+      "The command’s end and exit code are recorded"
+    ],
+    "lib": [
+      "The prompt marks are recorded"
+    ]
+  },
+  "extensions.osc-633-vscode": {
+    "app": [
+      "The editor records exactly the command line we sent"
+    ]
+  },
+  "extensions.osc133-a": {
+    "app": [
+      "The start of the prompt is marked"
+    ],
+    "lib": [
+      "The next letter is stored as prompt text",
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc133-b": {
+    "app": [
+      "The start of the command is marked"
+    ],
+    "lib": [
+      "The next letter is stored as input text",
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc133-c": {
+    "app": [
+      "The start of the output is marked"
+    ],
+    "lib": [
+      "The next letter is stored as output text",
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc133-d": {
+    "app": [
+      "The command ends with exit code 17, as we sent it"
+    ],
+    "lib": [
+      "Both ends are stored with their exit codes, 0 and then 17"
+    ]
+  },
+  "extensions.osc133-p": {
+    "app": [
+      "The start of the prompt is marked"
+    ],
+    "lib": [
+      "The next letter is stored as prompt text",
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc633-a": {
+    "lib": [
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc633-b": {
+    "lib": [
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc633-c": {
+    "app": [
+      "The start of the output is marked"
+    ],
+    "lib": [
+      "Each of the two marks is stored where the cursor is"
+    ]
+  },
+  "extensions.osc633-d": {
+    "app": [
+      "The command ends with exit code 17, as we sent it"
+    ]
+  },
+  "extensions.osc633-e": {
+    "app": [
+      "The editor records exactly the command line we sent"
+    ]
+  },
+  "extensions.osc633-p": {
+    "app": [
+      "Both folders we sent are recorded, one after the other"
+    ],
+    "lib": [
+      "Both folders we sent are recorded, one after the other"
+    ]
+  },
+  "extensions.osc7577-silent": {
+    "app": [
+      "Nothing appears on the screen"
+    ],
+    "lib": [
+      "Nothing appears on the screen"
+    ]
+  },
+  "extensions.osc88-silent": {
+    "app": [
+      "Nothing appears on the screen"
+    ],
+    "lib": [
+      "Nothing appears on the screen"
+    ]
+  },
+  "extensions.notifications": {
+    "app": [
+      "A notification arrives"
+    ],
+    "lib": [
+      "The library stores the message",
+      "The library stores both messages in order"
+    ]
+  },
+  "extensions.iterm2-images": {
+    "app": [
+      "The image is on screen"
+    ]
+  },
+  "extensions.truecolor": {
+    "app": [
+      "The 24-bit color is kept, not rounded to the nearest palette color"
+    ],
+    "lib": [
+      "Both letters have the exact color we sent"
+    ]
+  },
+  "text.basic": {
+    "app": [
+      "The cursor is right after “Hello”"
+    ],
+    "lib": [
+      "Hello is on the screen"
+    ]
+  },
+  "text.wrap": {
+    "app": [
+      "The character past the edge starts the next row"
+    ],
+    "lib": [
+      "The character past the edge starts the next row"
+    ]
+  },
+  "text.wide.cjk": {
+    "app": [
+      "The character is two columns wide"
+    ],
+    "lib": [
+      "The character is two columns wide"
+    ]
+  },
+  "text.wide.emoji": {
+    "app": [
+      "The emoji is two columns wide"
+    ],
+    "lib": [
+      "The emoji is two columns wide"
+    ]
+  },
+  "text.wide.emoji-zwj": {
+    "app": [
+      "The emoji is two columns wide"
+    ],
+    "lib": [
+      "The emoji is two columns wide"
+    ]
+  },
+  "text.wide.emoji-flags": {
+    "lib": [
+      "The emoji is two columns wide"
+    ]
+  },
+  "text.wide.emoji-vs16": {
+    "app": [
+      "The emoji is two columns wide"
+    ],
+    "lib": [
+      "The emoji is two columns wide"
+    ]
+  },
+  "text.combining": {
+    "app": [
+      "The accent takes no column of its own"
+    ],
+    "lib": [
+      "The accent joins the letter"
+    ]
+  },
+  "unicode.east-asian-ambiguous": {
+    "app": [
+      "The ● is one column wide"
+    ],
+    "lib": [
+      "The ● is one column wide"
+    ]
+  },
+  "unicode.grapheme-cursor": {
+    "app": [
+      "The emoji is two columns wide"
+    ],
+    "lib": [
+      "The emoji is two columns wide"
+    ]
+  },
+  "unicode.wrap-boundary": {
+    "app": [
+      "The wide character moves to the next row"
+    ],
+    "lib": [
+      "The wide character moves to the next row"
+    ]
+  },
+  "text.tab": {
+    "app": [
+      "The tab reaches the stop we set"
+    ],
+    "lib": [
+      "The tab reaches the stop we set"
+    ]
+  },
+  "unicode.tab-stops": {
+    "app": [
+      "The tab moves to the next stop"
+    ],
+    "lib": [
+      "The tab moves to the next stop"
+    ]
+  },
+  "text.cr": {
+    "app": [
+      "The cursor is at the start of the line"
+    ],
+    "lib": [
+      "C replaces A"
+    ]
+  },
+  "text.newline": {
+    "app": [
+      "The cursor goes down to row 4"
+    ],
+    "lib": [
+      "B is on the next row"
+    ]
+  },
+  "text.backspace": {
+    "app": [
+      "The cursor moves back one cell"
+    ],
+    "lib": [
+      "C replaces B"
+    ]
+  },
+  "text.index": {
+    "app": [
+      "The cursor moves down one row"
+    ],
+    "lib": [
+      "The cursor moves down one row"
+    ]
+  },
+  "text.next-line": {
+    "app": [
+      "The cursor moves to the start of the next line"
+    ],
+    "lib": [
+      "The cursor moves to the start of the next line"
+    ]
+  },
+  "text.reverse-index-scroll": {
+    "app": [
+      "The region moves down; its top row is blank"
+    ],
+    "lib": [
+      "The region moves down; its top row is blank"
+    ]
+  },
+  "text.overwrite": {
+    "app": [
+      "The new letter replaces the one under the cursor"
+    ],
+    "lib": [
+      "The new letter replaces the one under the cursor"
+    ]
+  },
+  "text.hts": {
+    "app": [
+      "The tab lands on the new stop"
+    ],
+    "lib": [
+      "The tab lands on the new stop"
+    ]
+  },
+  "text.tbc": {
+    "app": [
+      "The old tab stops are gone"
+    ],
+    "lib": [
+      "The old tab stops are gone"
+    ]
+  },
+  "text.cht": {
+    "app": [
+      "The cursor is in row 1, column 17"
+    ],
+    "lib": [
+      "The cursor is in row 1, column 17"
+    ]
+  },
+  "text.cbt": {
+    "app": [
+      "The cursor is in row 1, column 17"
+    ],
+    "lib": [
+      "The cursor is in row 1, column 17"
+    ]
+  },
+  "reset.sgr": {
+    "app": [
+      "The text looks plain again"
+    ],
+    "lib": [
+      "The text looks plain again"
+    ]
+  },
+  "reset.ris": {
+    "app": [
+      "The cursor is back at the top left"
+    ],
+    "lib": [
+      "The text is gone and the cursor is at the top left"
+    ]
+  },
+  "reset.soft": {
+    "app": [
+      "Application cursor keys (mode 1) are off after the reset"
+    ],
+    "lib": [
+      "Application cursor keys (mode 1) are off after the reset"
+    ]
+  },
+  "reset.method": {
+    "lib": [
+      "After reset(), the text is gone and the cursor is at the top left"
+    ]
+  },
+  "reset.decaln": {
+    "app": [
+      "The rows we check are full of E"
+    ],
+    "lib": [
+      "The first cell shows an E"
+    ]
+  },
+  "charsets.dec-special": {
+    "app": [
+      "Only the middle q becomes a horizontal line"
+    ],
+    "lib": [
+      "Only the middle q becomes a horizontal line"
+    ]
+  },
+  "charsets.utf8": {
+    "app": [
+      "Writing both characters together or separately gives the same row"
+    ],
+    "lib": [
+      "é and 世 arrive as characters"
+    ]
+  },
+  "charsets.g0-g1-switching": {
+    "app": [
+      "Only the middle l becomes a line character"
+    ],
+    "lib": [
+      "Only the middle l becomes a line character"
+    ]
+  },
+  "charsets.dec-line-drawing": {
+    "app": [
+      "The letters become line characters"
+    ],
+    "lib": [
+      "The letters become line characters"
+    ]
+  },
+  "device.primary-da": {
+    "app": [
+      "The terminal answers with the terminal’s options"
+    ],
+    "lib": [
+      "The library answers with the terminal’s options"
+    ]
+  },
+  "device.status-report": {
+    "app": [
+      "The terminal answers with its status"
+    ],
+    "lib": [
+      "The library answers with its status"
+    ]
+  },
+  "device.secondary-da": {
+    "app": [
+      "The terminal answers with three numbers: type, version and one more"
+    ],
+    "lib": [
+      "The library answers with three numbers: type, version and one more"
+    ]
+  },
+  "device.tertiary-da": {
+    "app": [
+      "The terminal answers with the terminal’s unit ID"
+    ],
+    "lib": [
+      "The library answers with the terminal’s unit ID"
+    ]
+  },
+  "device.decrqss": {
+    "app": [
+      "The terminal answers with the current setting"
+    ],
+    "lib": [
+      "The library answers with the current setting"
+    ]
+  },
+  "device.xtgettcap": {
+    "app": [
+      "The terminal answers with the capability’s value"
+    ],
+    "lib": [
+      "The library answers with the capability’s value"
+    ]
+  },
+  "device.decrpm": {
+    "app": [
+      "The terminal answers with the state of mode 7",
+      "The terminal answers with the state of mode 2026"
+    ],
+    "lib": [
+      "The library answers with the state of mode 7"
+    ]
+  },
+  "device.xtversion": {
+    "app": [
+      "The terminal answers with its name; a version is optional"
+    ],
+    "lib": [
+      "The library answers with its name; a version is optional"
+    ]
+  },
+  "device.term-features": {
+    "app": [
+      "TERM_FEATURES is set"
+    ]
+  },
+  "device.xtwinops-14": {
+    "app": [
+      "The terminal answers with the text area in pixels"
+    ],
+    "lib": [
+      "The library answers with the text area in pixels"
+    ]
+  },
+  "device.xtwinops-16": {
+    "app": [
+      "The terminal answers with the cell size in pixels"
+    ],
+    "lib": [
+      "The library answers with the cell size in pixels"
+    ]
+  },
+  "device.xtwinops-18": {
+    "app": [
+      "The terminal answers with the window size in cells"
+    ],
+    "lib": [
+      "The library answers with the window size in cells"
+    ]
+  },
+  "device.xtwinops-20": {
+    "lib": [
+      "The library answers with the icon label “test-icon”"
+    ]
+  },
+  "device.xtwinops-21": {
+    "app": [
+      "The terminal answers with the window title “test-title”"
+    ],
+    "lib": [
+      "The library answers with the window title “test-title”"
+    ]
+  },
+  "device.xtwinops-22": {
+    "app": [
+      "Both saved titles come back, one in each round"
+    ],
+    "lib": [
+      "The saved title is back"
+    ]
+  },
+  "device.xtwinops-23": {
+    "app": [
+      "Both saved titles come back, one in each round"
+    ],
+    "lib": [
+      "The saved title is back"
+    ]
+  },
+  "device.xtreportcolors": {
+    "app": [
+      "The terminal answers with its position in the color stack and the number of saved palettes"
+    ],
+    "lib": [
+      "The library answers with its position in the color stack and the number of saved palettes"
+    ]
+  },
+  "device.xtgetxres": {
+    "app": [
+      "The terminal answers with the xterm resource value"
+    ],
+    "lib": [
+      "The library answers with the xterm resource value"
+    ]
+  },
+  "extensions.osc1337-cellsize": {
+    "app": [
+      "The terminal answers with the cell size"
+    ],
+    "lib": [
+      "The library answers with the cell size"
+    ]
+  },
+  "extensions.osc1337-capabilities": {
+    "app": [
+      "The terminal answers with its capabilities"
+    ]
+  },
+  "extensions.sixel-da1": {
+    "app": [
+      "The terminal’s ID lists Sixel (4)"
+    ],
+    "lib": [
+      "The terminal’s ID lists Sixel (4)"
+    ]
+  },
+  "extensions.sixel-geometry-report": {
+    "app": [
+      "The terminal answers with the image size it uses now"
+    ],
+    "lib": [
+      "The library answers with the image size it uses now"
+    ]
+  },
+  "extensions.osc9-progress": {
+    "app": [
+      "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+      "The progress is stored, and no progress once it’s cleared"
+    ],
+    "lib": [
+      "The progress is stored, and no progress once it’s cleared"
+    ]
+  },
+  "extensions.osc66-text-sizing": {
+    "app": [
+      "A double-size space takes two columns"
+    ],
+    "lib": [
+      "A double-size space takes two columns"
+    ]
+  },
+  "modes.color-scheme-reporting": {
+    "lib": [
+      "The library knows color scheme reporting (mode 2031)"
+    ]
+  },
+  "modes.xtpushsgr": {
+    "app": [
+      "The saved style is back"
+    ],
+    "lib": [
+      "The saved style is back"
+    ]
+  },
+  "modes.xtpopsgr": {
+    "app": [
+      "The saved bold style is back"
+    ],
+    "lib": [
+      "The saved bold style is back"
+    ]
+  },
+  "modes.xtsave": {
+    "app": [
+      "The saved mode is back"
+    ],
+    "lib": [
+      "The saved mode is back"
+    ]
+  },
+  "modes.xtrestore": {
+    "app": [
+      "The saved mode is back"
+    ],
+    "lib": [
+      "The saved mode is back"
+    ]
+  },
+  "modes.xtpushcolors": {
+    "app": [
+      "The saved color is back"
+    ],
+    "lib": [
+      "The saved color is back"
+    ]
+  },
+  "modes.xtpopcolors": {
+    "app": [
+      "The saved color is back"
+    ],
+    "lib": [
+      "The saved color is back"
+    ]
+  },
+  "input.modify-other-keys-3": {
+    "app": [
+      "The key sends a code, not its letter"
+    ]
+  },
+  "input.xtest-click": {
+    "app": [
+      "A left-button click report arrives"
+    ]
+  },
+  "input.xtest-key": {
+    "app": [
+      "Ctrl+E sends the Ctrl+E code"
+    ]
+  },
+  "input.xtest-wheel": {
+    "app": [
+      "A wheel-up report arrives"
+    ]
+  },
+  "extensions.kitty-keyboard.disambiguate": {
+    "app": [
+      "Ctrl+I arrives as its own code, not as a tab"
+    ]
+  },
+  "extensions.kitty-keyboard.report-events": {
+    "app": [
+      "The key press and its release both arrive"
+    ]
+  },
+  "extensions.kitty-keyboard.report-alternate": {
+    "app": [
+      "The key arrives together with its shifted form"
+    ]
+  },
+  "extensions.kitty-keyboard.report-all-keys": {
+    "app": [
+      "a arrives as its own code"
+    ]
+  },
+  "extensions.kitty-keyboard.report-text": {
+    "app": [
+      "a arrives together with its text"
+    ]
+  },
+  "extensions.kitty-graphics.transmit": {
+    "app": [
+      "The terminal answers OK and gives the image an ID"
+    ],
+    "lib": [
+      "The library answers OK and gives the image an ID"
+    ]
+  },
+  "extensions.kitty-graphics.display": {
+    "app": [
+      "The terminal answers OK to the command that shows the image",
+      "The image is on the screen"
+    ],
+    "lib": [
+      "The library answers OK to the command that shows the image"
+    ]
+  },
+  "extensions.kitty-graphics.animation": {
+    "app": [
+      "The animation plays"
+    ]
+  },
+  "extensions.kitty-graphics.unicode-placeholders": {
+    "app": [
+      "The image shows through the placeholders"
+    ]
+  },
+  "extensions.osc52-write": {
+    "app": [
+      "The clipboard holds the test text"
+    ],
+    "lib": [
+      "The library hands the test text to the app"
+    ]
+  },
+  "extensions.osc52-read": {
+    "app": [
+      "The terminal answers with the text that was written"
+    ],
+    "lib": [
+      "The library answers with the text that was written"
+    ]
+  },
+  "extensions.osc1-icon": {
+    "app": [
+      "Only the icon name changes"
+    ],
+    "lib": [
+      "Only the icon name changes"
+    ]
+  },
+  "extensions.osc4-palette": {
+    "app": [
+      "The terminal answers with the palette color"
+    ],
+    "lib": [
+      "The library answers with the palette color"
+    ]
+  },
+  "extensions.osc5-special-color": {
+    "app": [
+      "The terminal answers with the special color for bold text"
+    ],
+    "lib": [
+      "The library answers with the special color for bold text"
+    ]
+  },
+  "extensions.osc12-cursor-color": {
+    "app": [
+      "The terminal answers with the cursor color"
+    ],
+    "lib": [
+      "The library answers with the cursor color"
+    ]
+  },
+  "extensions.osc104-reset-palette": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back"
+    ]
+  },
+  "extensions.osc110-reset-fg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back",
+      "The color we set is gone",
+      "The color we set is gone from the library’s settings"
+    ]
+  },
+  "extensions.osc111-reset-bg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back",
+      "The color we set is gone",
+      "The color we set is gone from the library’s settings"
+    ]
+  },
+  "extensions.osc112-reset-cursor": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back",
+      "The color we set is gone",
+      "The color we set is gone from the library’s settings"
+    ]
+  },
+  "extensions.osc117-reset-highlight-bg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back"
+    ]
+  },
+  "extensions.osc119-reset-highlight-fg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back"
+    ]
+  },
+  "extensions.osc17-highlight-bg": {
+    "app": [
+      "The terminal answers with the highlight background color"
+    ],
+    "lib": [
+      "The library answers with the highlight background color"
+    ]
+  },
+  "extensions.osc19-highlight-fg": {
+    "app": [
+      "The terminal answers with the highlight text color"
+    ],
+    "lib": [
+      "The library answers with the highlight text color"
+    ]
+  },
+  "extensions.osc22-pointer": {
+    "app": [
+      "The pointer changes shape",
+      "The terminal answers with the pointer shape we set"
+    ],
+    "lib": [
+      "The library stores the pointer shape",
+      "The library answers with the pointer shape we set"
+    ]
+  },
+  "extensions.osc99-kitty-notify": {
+    "app": [
+      "The terminal answers with its notification support"
+    ],
+    "lib": [
+      "The library answers with its notification support"
+    ]
+  },
+  "extensions.osc777-notify": {
+    "app": [
+      "A notification arrives"
+    ],
+    "lib": [
+      "The library hands the notification over"
+    ]
+  },
+  "extensions.osc7501-query": {
+    "app": [
+      "The terminal answers the question for program status"
+    ]
+  },
+  "extensions.osc7501-silent": {
+    "app": [
+      "Nothing appears on the screen"
+    ],
+    "lib": [
+      "Nothing appears on the screen"
+    ]
+  },
+  "extensions.osc113-reset-pointer-fg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back"
+    ]
+  },
+  "extensions.osc114-reset-pointer-bg": {
+    "app": [
+      "The original color is back"
+    ],
+    "lib": [
+      "The original color is back"
+    ]
+  },
+  "extensions.osc21-kitty-color": {
+    "app": [
+      "The terminal answers with the text color"
+    ],
+    "lib": [
+      "The library answers with the text color we just set"
+    ]
+  },
+  "extensions.osc30001-color-stack-push": {
+    "app": [
+      "The saved color is back"
+    ],
+    "lib": [
+      "The saved color is back"
+    ]
+  },
+  "extensions.osc30101-color-stack-pop": {
+    "app": [
+      "The saved color is back"
+    ],
+    "lib": [
+      "The saved color is back"
+    ]
+  },
+  "extensions.osc7770-font-size": {
+    "lib": [
+      "The library answers with the font size"
+    ]
+  },
+  "extensions.osc7777-font-window-size": {
+    "lib": [
+      "The library answers with the font size"
+    ]
+  },
+  "extensions.osc701-locale": {
+    "lib": [
+      "The library answers with the locale"
+    ]
+  },
+  "extensions.osc702-version": {
+    "lib": [
+      "The library answers with its version"
+    ]
+  },
+  "extensions.osc720-scroll-up": {
+    "lib": [
+      "The view moves up into the history"
+    ]
+  },
+  "extensions.osc776-cell-size": {
+    "lib": [
+      "The library answers with the cell size"
+    ]
+  },
+  "extensions.clipboard-paste": {
+    "app": [
+      "The paste arrives between its markers while bracketed paste is on, and without them while it’s off"
+    ],
+    "lib": [
+      "The paste arrives between its markers while bracketed paste is on, and without them while it’s off"
+    ]
+  },
+  "extensions.font-ligatures": {
+    "app": [
+      "Some operator pairs look different when they stand together"
+    ]
+  },
+  "input.kitty-click-events": {
+    "app": [
+      "The click is reported"
+    ]
+  },
+  "modes.decsclm": {
+    "lib": [
+      "The library knows smooth scrolling (mode 4)"
+    ]
+  },
+  "device.dsr-996-color-scheme": {
+    "app": [
+      "The terminal answers with the color scheme"
+    ],
+    "lib": [
+      "The library answers with the color scheme"
+    ]
+  }
+}

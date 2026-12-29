@@ -14,7 +14,7 @@
   "vt220": {
     "label": "VT220",
     "url": "https://vt100.net/docs/vt220-rm/contents.html",
-    "description": "Features from the DEC VT220: 8-bit controls, user-defined keys, national character sets, and commands that insert or delete part of the display.",
+    "description": "Features from the DEC VT220: 8-bit controls, user-defined keys, national character sets, and commands that insert or delete part of the display. We test only some of them.",
     "body": "<p><code>CSI n P</code> deletes characters, <code>CSI n L</code> inserts lines and <code>CSI n M</code> deletes lines. The DEC VT102 already had these three (<a href=\"https://oldmanprogrammer.net/webapps/vt100/doc/vt102-ug/appendixc.html\">manual</a>).</p>"
   },
   "vt510": {
