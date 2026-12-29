@@ -376,7 +376,7 @@ describe("loadReopenedCells", () => {
   // Five screen rows (Kitty graphics query, OSC 701, 702, 776, 7770) left on Dec 26 (#45888, @cto f907c213): run 64ab7114
   // holds the same-run record of what was passed on, and a reading by hand found Screen itself silent.
   // Three app rows are new on Dec 28 (#45888, @cto 61e21c04): our older checks were wrong and newer runs use repaired ones.
-  // 67 = 2 multiplexer + 65 remeasured.
+  // 69 = 2 multiplexer + 67 remeasured.
   it("the committed file holds the 2 remaining multiplexer rows and 67 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
