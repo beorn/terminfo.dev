@@ -1106,7 +1106,7 @@
   },
   "extensions.osc633-c": {
     "app": [
-      "The start of the output is marked"
+      "The point where the command starts to run is marked"
     ],
     "lib": [
       "Each of the two marks is stored where the cursor is"
@@ -1407,7 +1407,7 @@
       "Writing both characters together or separately gives the same row"
     ],
     "lib": [
-      "é and 世 arrive as characters"
+      "é and 世 stand in their cells"
     ]
   },
   "charsets.g0-g1-switching": {

@@ -496,9 +496,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.osc633-c": {
     sides: {
       app: {
-        expected: "The start of the output is marked",
+        expected: "The point where the command starts to run is marked",
         yes: "The start of running was marked.",
-        no: "The start of the output isn’t marked",
+        no: "The point where the command starts to run isn’t marked",
       },
       lib: {
         expected: "The library stores the mark",
@@ -1139,9 +1139,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
         no: "The row looks different when we write the characters separately",
       },
       lib: {
-        expected: "é and 世 arrive as characters",
+        expected: "é and 世 stand in their cells",
         yes: "The letters showed.",
-        no: "é and 世 don’t arrive as characters",
+        no: "é and 世 don’t stand in their cells",
       },
     },
   },
@@ -1724,7 +1724,7 @@ export const FACT_ROWS: readonly FactRow[] = [
   {
     id: "read-only-e-acute",
     facts: [{ path: "read", equals: "only-e-acute" }],
-    sentence: "Only é arrives as a character",
+    sentence: "Only é stands in its cell",
   },
   {
     id: "read-mode-answer-differs",

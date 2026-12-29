@@ -1978,7 +1978,7 @@
     "slug": "dec-special-graphics",
     "url": "https://vt100.net/docs/vt510-rm/SCS.html",
     "tags": ["vt100"],
-    "body": "<code>ESC ( 0</code> puts a character set with lines and corners into G0, <code>ESC ( B</code> puts ASCII back. G0 is in use at the start and after SI; then a <code>q</code> shows as a horizontal line.",
+    "body": "<code>ESC ( 0</code> puts a character set with lines and corners into G0, <code>ESC ( B</code> puts ASCII back. G0 is in use at the start and after SI. With the line set in G0, a <code>q</code> shows as a horizontal line.",
     "probe": "We write qqq, then select DEC Special Graphics for the middle q. We read library cells or compare app captures, where a horizontal line between two unchanged q characters is Supported. Leaving the middle q unchanged is Unsupported after we checked that the setup worked.",
     "baseline": "core",
     "sequence": "ESC ( 0"

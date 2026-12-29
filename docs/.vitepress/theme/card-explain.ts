@@ -1307,7 +1307,8 @@ export function explainSentCommand(
     if ((code === "133" || code === "633") && mark) {
       // Without k=s, OSC 133;P starts a first prompt, as A does; OSC 633;P stays the property write it is.
       if (code === "133" && mark === "P") return { words: "Mark the start of the prompt", fallback: false }
-      const known = SHELL_MARKS[mark]
+      // VS Code sends its C before the command runs; one that prints nothing has no output to start.
+      const known = code === "633" && mark === "C" ? "Mark that the command is about to run" : SHELL_MARKS[mark]
       return { words: known ?? "Send an unknown mark, to compare", fallback: false }
     }
     if (code === "1337")
@@ -2338,7 +2339,7 @@ function untestableCauseExplanation(
     case "lib-no-icon":
       return "This headless library keeps no separate icon label to read back."
     case "lib-no-readback":
-      return "The library doesn’t answer this command and has no function that shows whether it worked."
+      return "The library has no function that shows our test whether this command worked."
     case "remote-control-off-by-default":
       return "We could only read this through remote control, which is off by default."
     case "notify-off-by-default":
@@ -2349,7 +2350,7 @@ function untestableCauseExplanation(
       return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
     case "no-readback-surface":
       return subjectKind === "lib"
-        ? "The library doesn’t answer this command and has no function that shows whether it worked."
+        ? "The library has no function that shows our test whether this command worked."
         : untestableNoReadbackWords(featureId, exchange)
     default:
       return ""

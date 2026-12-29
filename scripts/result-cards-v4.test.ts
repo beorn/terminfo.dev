@@ -660,14 +660,14 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     [
       "charsets.utf8",
       { after: [["A", "é", "y", " ", "Z"]] },
-      "é and 世 arrive as characters",
-      "Only é arrives as a character",
+      "é and 世 stand in their cells",
+      "Only é stands in its cell",
     ],
     [
       "charsets.utf8",
       { after: [["A", "x", "y", " ", "Z"]] },
-      "é and 世 arrive as characters",
-      "é and 世 don’t arrive as characters",
+      "é and 世 stand in their cells",
+      "é and 世 don’t stand in their cells",
     ],
     [
       "modes.reverse-video",
@@ -694,7 +694,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       expect(card.received?.words).toBe(card.expected?.words)
     }
     const lib = buildCardModel({ ...input, subjectKind: "lib", assertionType: "buffer_state" })
-    expect(lib.expected?.words).toBe("é and 世 arrive as characters")
+    expect(lib.expected?.words).toBe("é and 世 stand in their cells")
   })
 
   it("keeps the deciding part's words with its pictures on alternate screen cards", () => {
