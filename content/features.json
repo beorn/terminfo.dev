@@ -2151,7 +2151,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>.",
+    "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
     "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. Headless emulators that don't store icon labels return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 20 t"
   },
@@ -2162,7 +2162,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions"],
     "baseline": "rich",
-    "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>.",
+    "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
     "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security; headless emulators that don't store titles return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 21 t"
   },

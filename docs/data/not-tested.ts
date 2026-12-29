@@ -73,6 +73,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc99-kitty-notify":
     "buttons, icons and urgency. When the terminal answers that it knows OSC 99, we don't check that a notification appears.",
   "extensions.semantic-prompts": "the mark <code>B</code>; it has its own page.",
+  "extensions.reflow": "mode 2028; we only resize the window.",
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
     "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
@@ -120,11 +121,11 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "sgr.bg.256": "in an app, the exact shade on the screen.",
   "sgr.bg.bright": "the exact color; it has to differ from plain text and from a second color.",
   "sgr.bg.standard": "the exact color; it has to differ from plain text and from a second color.",
-  "sgr.bg.truecolor": "in an app, the exact shade on the screen.",
+  "sgr.bg.truecolor": "the form with colons and, in an app, the exact shade on the screen.",
   "sgr.fg.256": "in an app, the exact shade on the screen.",
   "sgr.fg.bright": "the exact color; it has to differ from plain text and from a second color.",
   "sgr.fg.standard": "the exact color; it has to differ from plain text and from a second color.",
-  "sgr.fg.truecolor": "in an app, the exact shade on the screen.",
+  "sgr.fg.truecolor": "the form with colons and, in an app, the exact shade on the screen.",
   "sgr.reset": "colors.",
   "sgr.selective-reset.underline": "underlines other than the single one.",
   "sgr.underline-color-rgb": "in an app, the exact shade on the screen.",

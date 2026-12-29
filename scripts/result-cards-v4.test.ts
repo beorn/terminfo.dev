@@ -77,7 +77,7 @@ import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/d
 import { parseRun, parseSuiteManifest } from "@terminfo/run-parser"
 import { loadFeatures } from "@terminfo/catalog"
 import { ALL_PROBES, ASSERTION_TYPES } from "@terminfo/probe-defs"
-import { compatibilitySubjects, loadCurrentResults } from "../docs/data/current-results.ts"
+import { compatibilitySubjects, joinedAppCells, loadCurrentResults } from "../docs/data/current-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import {
   CODE_SIZES,
@@ -5004,7 +5004,7 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
   it("shows a mark on at least one step of each Supported/Unsupported card that has steps", async () => {
     const { projection } = await loadCurrentResults(contentDir)
     const reviewed = compatibilitySubjects(projection, contentDir)
-    const published = publicResults(projection, reviewed)
+    const published = publicResults(projection, reviewed, joinedAppCells(projection, reviewed, contentDir))
     const featuresJson = loadFeatures(contentDir)
     const allFeatureIds = new Set(publicFeatureIds(featuresJson))
     const runMetaByTraceUrl = new Map<string, { runId: string; subjectName: string; subjectKind?: string }>()
@@ -5021,9 +5021,9 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     // The runs behind the results the pages show, for the sentence "Supported means" (docs/data/supported-means.json).
     const shown = new Set<string>()
-    // Every published context, not only each page's own: a page can borrow a result from another setup's run.
-    for (const { featureResults } of Object.values(published.projection.contexts)) {
-      for (const { origin } of Object.values(featureResults)) {
+    // Joined as on the page: a terminal can borrow a result from another setup's run.
+    for (const { selected } of Object.values(published.selectedByBackend)) {
+      for (const { origin } of Object.values(selected.featureResults)) {
         if (origin) shown.add(`${origin.runId}#${origin.resultId}`)
       }
     }

@@ -8,7 +8,7 @@ outline: deep
 
 The part of a terminal that reads commands and keeps the screen, tested without a window through [Termless](https://termless.dev). Some are libraries that other programs build in, such as xterm.js in VS Code. Others are the inside of a terminal application, such as Kitty's.
 
-Whether an application shows it depends on the application. So a library and its application can have different results, and each has a page of its own.
+A library can understand a command that the application around it doesn't show. So a library and its application can have different results, and each has a page of its own.
 
 ## Standalone Libraries
 

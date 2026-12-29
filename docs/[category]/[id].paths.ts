@@ -7,7 +7,6 @@ import { NOT_TESTED } from "../data/not-tested"
 import { supportedMeans } from "../data/supported-means"
 import { publicCommand, publicSpecUrl, withPublicNames } from "../data/public-features"
 import { probeStatusOf } from "../data/probe-status"
-import { featurePageCounts } from "../data/app-cells"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -140,7 +139,6 @@ export default {
           notTested: NOT_TESTED[f.id] ?? "",
           featureTags: JSON.stringify(tags),
           backendResults: JSON.stringify(backendResults),
-          summary: featurePageCounts(backendResults, f.id),
           parentFeatureId,
           parentFeatureName,
           parentFeatureSlug,
