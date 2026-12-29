@@ -6,9 +6,10 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { declaredHostInputs, HEADLESS_TERMINAL, requireAsShippedOption, startAsShipped } from "./headless-terminal.ts"
 
-function recorder(refusal?: string) {
+function recorder(refusal?: string, name = "vterm") {
   const starts: unknown[] = []
   return {
+    name,
     starts,
     init(options: object) {
       starts.push(options)
@@ -22,6 +23,12 @@ test("a library starts as it ships, and the run says so", () => {
   expect(startAsShipped(backend)).toBe("yes")
   expect(backend.starts).toEqual([{ ...HEADLESS_TERMINAL, asShipped: true }])
   expect(declaredHostInputs("yes")["as-shipped"]).toBe("yes")
+})
+
+test("vt100 (Rust) gets the number of history lines its normal start demands", () => {
+  const backend = recorder(undefined, "vt100-rust")
+  expect(startAsShipped(backend)).toBe("yes, with 1000 history lines from the app")
+  expect(backend.starts).toEqual([{ ...HEADLESS_TERMINAL, scrollbackLimit: 1000, asShipped: true }])
 })
 
 test("an adapter that can't do it starts as before, and the run says that", () => {

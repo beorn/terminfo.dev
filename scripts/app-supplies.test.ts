@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
+import { HISTORY_LINES_FROM_APP } from "../packages/probes/headless-terminal.ts"
 import { appSuppliesNote, handsUnhandledToApp, libraryRunNote, noteFromSource } from "../docs/data/app-supplies.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
@@ -24,11 +25,17 @@ describe("what the app supplies to a library", () => {
     expect(appSuppliesNote({ kind: "term", id: "alacritty" }, "extensions.osc4-palette", "supported")).toBeUndefined()
     expect(appSuppliesNote({ kind: "lib", id: "xtermjs" }, "extensions.osc4-palette", "supported")).toBeUndefined()
     expect(appSuppliesNote(undefined, "extensions.osc4-palette", "supported")).toBeUndefined()
+    // The number in the words is the one the run starts with.
+    expect(appSuppliesNote({ kind: "lib", id: "vt100-rust" }, "scrollback.accumulate", "supported")).toBe(
+      `the app says how many lines to keep; measured with ${HISTORY_LINES_FROM_APP["vt100-rust"]}. The short start, Parser::default(), keeps none`,
+    )
   })
 
   it("names only library tests that exist", () => {
     const ids = [
-      ...read("docs/data/app-supplies.ts").matchAll(/"((?:device|extensions|charsets|text|unicode)\.[^"]+)"/g),
+      ...read("docs/data/app-supplies.ts").matchAll(
+        /"((?:device|extensions|charsets|text|unicode|scrollback|erase|modes|input)\.[^"]+)"/g,
+      ),
     ]
     const tests = new Set(ALL_PROBES.filter((probe) => probe.lib).map((probe) => probe.id))
     expect(ids.length).toBeGreaterThan(20)

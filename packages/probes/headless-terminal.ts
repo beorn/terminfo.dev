@@ -14,14 +14,25 @@ export const HEADLESS_TERMINAL = {
 } as const satisfies TerminalOptions
 
 /**
+ * A library whose normal start can't be called without the number of history lines gets one from us, as it gets the size
+ * (#48916, @cto c28a7652). vt100 0.18.1, src/parser.rs: Parser::new demands it; the short start, Parser::default(),
+ * keeps none. A number the normal start fills in itself never belongs here: that is the library's own setting.
+ */
+export const HISTORY_LINES_FROM_APP: Readonly<Record<string, number>> = { "vt100-rust": 1000 }
+
+/**
  * Start a library as it ships (#48916): our adapter then adds nothing to it. An adapter that can't leave its additions
  * out refuses, and starts as before; the run records which of the two it was, and library-app-rows.ts names the rows
  * where that adapter would answer in the library's place.
  */
-export function startAsShipped(backend: Pick<TerminalBackend, "init">): "yes" | "refused by the adapter" {
+export function startAsShipped(
+  backend: Pick<TerminalBackend, "init" | "name">,
+): "yes" | `yes, with ${number} history lines from the app` | "refused by the adapter" {
+  const lines = HISTORY_LINES_FROM_APP[backend.name]
+  const history = lines === undefined ? {} : { scrollbackLimit: lines }
   try {
-    backend.init({ ...HEADLESS_TERMINAL, asShipped: true } as TerminalOptions)
-    return "yes"
+    backend.init({ ...HEADLESS_TERMINAL, ...history, asShipped: true } as TerminalOptions)
+    return lines === undefined ? "yes" : `yes, with ${lines} history lines from the app`
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes("asShipped is not supported")) throw error
     backend.init(HEADLESS_TERMINAL)

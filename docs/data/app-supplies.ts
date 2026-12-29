@@ -31,6 +31,9 @@ const OWN_WORDS: Readonly<Record<string, string>> = {
   "the clicks": "the app sends the clicks",
   // vterm.js 0.17.1, src/screen.ts 2966 and 4365: constants, not the package's version.
   "a fixed version": "the version in the answer is a fixed text",
+  // vt100 0.18.1, src/parser.rs (#48916, @cto c28a7652): Parser::new demands the number, Parser::default() passes 0.
+  "the history's length":
+    "the app says how many lines to keep; measured with 1000. The short start, Parser::default(), keeps none",
 }
 
 const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; readonly ids: readonly string[] }[]>> = {
@@ -61,7 +64,19 @@ const APP_SUPPLIES: Readonly<Record<string, readonly { readonly value: string; r
       ],
     },
   ],
-  "vt100-rust": [{ value: "the clicks", ids: MOUSE_MODES }],
+  "vt100-rust": [
+    { value: "the clicks", ids: MOUSE_MODES },
+    {
+      value: "the history's length",
+      ids: [
+        "scrollback.accumulate",
+        "scrollback.alt-screen",
+        "scrollback.total-lines",
+        "scrollback.viewport-hold-output",
+        "erase.screen.scrollback",
+      ],
+    },
+  ],
   kitty: [{ value: "the cell size", ids: ["device.xtwinops-14", "device.xtwinops-16"] }],
   wezterm: [
     { value: "the name", ids: ["device.xtversion", "device.xtgettcap"] },
