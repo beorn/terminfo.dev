@@ -36,10 +36,9 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       }),
     ).toEqual({
       note: "off by default",
-      program: "WezTerm",
+      whoNamesIt: "WezTerm’s documentation",
       setting: "enable_checksum_rectangular_area = true",
       url: expect.stringContaining("wezterm"),
-      where: "documentation",
       readOn: "2026-12-23",
       tried: NOT_TESTED,
     })
@@ -69,7 +68,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         os: "linux",
       }),
       "the page prints the run's own name for the same build, and it must be read as that build",
-    ).toMatchObject({ program: "WezTerm" })
+    ).toMatchObject({ whoNamesIt: expect.stringMatching(/^WezTerm’s /) })
   })
 
   // @failure a number that only starts the same took another build's note (@dev/4, #45888).
@@ -86,7 +85,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
 
   it("keeps quiet where a special run already shows the result with the setting on", () => {
     const ask = { page: "tmux", feature: "extensions.osc52-write", version: "3.8a", os: "linux" } as const
-    expect(offByDefaultFor(ask)).toMatchObject({ program: "tmux" })
+    expect(offByDefaultFor(ask)).toMatchObject({ whoNamesIt: expect.stringMatching(/^tmux’s /) })
     expect(offByDefaultFor({ ...ask, alreadyShownWithSetting: true })).toBeUndefined()
   })
 
@@ -143,17 +142,16 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "macos" }),
     ).toEqual({
       note: "off by default",
-      program: "Alacritty",
+      whoNamesIt: "Alacritty’s documentation",
       setting: 'terminal.osc52 = "CopyPaste"',
       url: "https://alacritty.org/config-alacritty.html",
-      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-clipboard", version: "0.17.0", os: "macos" }),
       "the group card is red for the same read, and D10 lets it read its member's entry",
-    ).toMatchObject({ program: "Alacritty", note: "reading is off by default" })
+    ).toMatchObject({ whoNamesIt: expect.stringMatching(/^Alacritty’s /), note: "reading is off by default" })
     expect(
       offByDefaultFor({ page: "app-alacritty", feature: "extensions.osc52-read", version: "0.17.0", os: "linux" }),
       "the Linux card's run switched it on, so the card says nothing there",
@@ -172,10 +170,9 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-write", version: "3.7.10", os: "macos" }),
     ).toEqual({
       note: "off by default",
-      program: "iTerm2",
+      whoNamesIt: "iTerm2’s documentation",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
-      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
@@ -192,17 +189,16 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
       offByDefaultFor({ page: "iterm2", feature: "extensions.osc52-clipboard", version: "3.7.10", os: "macos" }),
     ).toEqual({
       note: "off by default",
-      program: "iTerm2",
+      whoNamesIt: "iTerm2’s documentation",
       setting: 'Settings > General > Selection > "Applications in terminal may access clipboard" = on',
       url: "https://iterm2.com/documentation-preferences-general.html",
-      where: "documentation",
       readOn: "2026-12-25",
       tried: NOT_TESTED,
     })
     expect(
       offByDefaultFor({ page: "tmux", feature: "extensions.osc52-clipboard", version: "3.8a", os: "linux" }),
     ).toMatchObject({
-      program: "tmux",
+      whoNamesIt: expect.stringMatching(/^tmux’s /),
       setting: "set -s set-clipboard on, and set -s get-clipboard request for reading",
     })
   })
@@ -254,7 +250,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         expect(
           offByDefaultFor({ page: entry.page, feature: entry.feature, version: one.version, os: one.os }),
           `${entry.page} ${entry.feature}: its own ${one.version} (${one.os}) answers nothing`,
-        ).toMatchObject({ program: entry.program, readOn: entry.readOn })
+        ).toMatchObject({ setting: entry.setting, readOn: entry.readOn })
       }
     }
   })
@@ -306,7 +302,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   // default; a red csi-u card names both settings.
   it("names tmux's two CSI u settings at the measured version", () => {
     expect(offByDefaultFor({ page: "tmux", feature: "input.csi-u", version: "3.8a", os: "linux" })).toMatchObject({
-      program: "tmux",
+      whoNamesIt: expect.stringMatching(/^tmux’s /),
       setting: "set -s extended-keys on, and set -s extended-keys-format csi-u",
       readOn: "2026-12-27",
     })
@@ -347,8 +343,11 @@ describe("the card draws the sentence (#45920 item 5)", () => {
   const page = read("docs/terminals/[id].md")
 
   it("says the three parts in Design's words, with the documentation as the link", () => {
-    expect(card).toContain("{{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.program }}")
-    expect(card).toContain("{{ offByDefault.where }} names the setting:")
+    expect(card).toContain("{{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.whoNamesIt }} names the setting:")
+    // The link opens Microsoft's source, so the card doesn't call it Grok Build's (@dev/37, Dec 28).
+    expect(
+      offByDefaultFor({ page: "cursor", feature: "extensions.sixel", version: "3.35.4", os: "macos" })?.whoNamesIt,
+    ).toBe("The source code of VS Code 1.150.0, which Grok Build (formerly Cursor) is built on,")
     expect(card).toContain(':href="offByDefault.url"')
     // vterm.js's Kitty graphics switch only announces images; the card says what the app must do before the setting.
     expect(
@@ -452,7 +451,7 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     const red = { status: "unsupported", origin: { runId: "r", resultId: write } }
 
     it("names the setting for the build and system the result came from", () => {
-      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: run } }, red)?.program).toBe("iTerm2")
+      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: run } }, red)?.whoNamesIt).toMatch(/^iTerm2’s /)
       const linux = { subject: { version: "0-unstable-2026-12-10", os: "linux" } }
       const checksum = { status: "unsupported", origin: { runId: "r", resultId: "editing.decrqcra" } }
       expect(offByDefaultOf("editing.decrqcra", { page: "app-wezterm", sources: { r: linux } }, checksum)).toBeDefined()

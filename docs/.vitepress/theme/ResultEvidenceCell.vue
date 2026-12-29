@@ -1219,7 +1219,7 @@ onBeforeUnmount(() => {
     <p v-if="sourceNote" class="rc-said">{{ sourceNote }}</p>
 
     <p v-if="offByDefault" class="rc-off-by-default">
-      {{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.program }}’s {{ offByDefault.where }} names the setting:
+      {{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.whoNamesIt }} names the setting:
       <a :href="offByDefault.url" target="_blank" rel="noopener" :title="`Read on ${offByDefault.readOn}`">{{
         offByDefault.setting
       }}</a

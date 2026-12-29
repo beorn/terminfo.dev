@@ -39,16 +39,17 @@ export interface OffByDefaultEntry {
    * setting would have been misled by the card (page reviews of Dec 28, #45888).
    */
   readonly appMust?: string
+  /** The program and version the link belongs to, where it isn't the terminal's own: Grok Build ships VS Code's setting. */
+  readonly builtOn?: string
 }
 
 export interface OffByDefault {
   /** The words a row carries beside its status: "off by default", or which half of a group is. */
   readonly note: string
-  readonly program: string
+  /** Who names the setting, up to the link: "iTerm2’s documentation". */
+  readonly whoNamesIt: string
   readonly setting: string
   readonly url: string
-  /** What the link opens, so the card doesn't call a source file documentation. */
-  readonly where: "documentation" | "source code"
   /** The day the quote was read, so a reader can see how old the claim is. */
   readonly readOn: string
   /** What the app must do first, if anything, and what a run of ours with the setting on showed. */
@@ -56,7 +57,7 @@ export interface OffByDefault {
 }
 
 /** A typings file is where xterm.js documents its options, so only a program's own code counts as source. */
-function linkOpens(url: string): OffByDefault["where"] {
+function linkOpens(url: string): "documentation" | "source code" {
   return /\.(?:c|h|rs|m|py|go|zig|plist|(?<!\.d\.)ts)(?:\.html)?$/.test(url) ? "source code" : "documentation"
 }
 
@@ -154,10 +155,11 @@ export function offByDefaultFor(ask: {
           entry.feature.endsWith("osc52-read") && ask.feature !== entry.feature
             ? READING_OFF_NOTE
             : OFF_BY_DEFAULT_NOTE,
-        program: entry.program,
+        whoNamesIt: entry.builtOn
+          ? `The ${linkOpens(entry.url)} of ${entry.builtOn}, which ${entry.program} is built on,`
+          : `${entry.program}’s ${linkOpens(entry.url)}`,
         setting: entry.setting,
         url: entry.url,
-        where: linkOpens(entry.url),
         readOn: entry.readOn,
         tried: [entry.appMust, triedWithSetting(entry.withSetting)].filter(Boolean).join(" "),
       }

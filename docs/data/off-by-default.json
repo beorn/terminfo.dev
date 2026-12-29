@@ -1010,8 +1010,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cursor",
@@ -1026,8 +1027,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cursor",
@@ -1042,8 +1044,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cursor",
@@ -1058,8 +1061,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cursor",
@@ -1074,8 +1078,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cursor",
@@ -1090,8 +1095,9 @@
    }
   ],
   "readOn": "2026-12-28",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms. […] In 3.35.4's own workbench.desktop.main.js: \"terminal.integrated.enableImages\" … type:\"boolean\",default:!1",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default.",
+  "builtOn": "VS Code 1.150.0"
  },
  {
   "page": "cmux",
