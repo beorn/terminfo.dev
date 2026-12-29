@@ -4015,7 +4015,8 @@ function libraryDecidingText(state: unknown, ok: boolean, featureId: string): Li
     if (!ok) return undefined
     const [key, value] = named[0] as [string, string]
     const label = capitalizeFirst(stateKeyWords(key))
-    const received = `${label}: “${value}”`
+    // Bytes are named, as on every other card: printed raw, the ESC of a reply is invisible.
+    const received = `${label}: ${/[\x00-\x1f\x7f]/.test(value) ? formatControlBytes(value) : `“${value}”`}`
     return {
       expected: received,
       received,

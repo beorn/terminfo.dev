@@ -4997,6 +4997,22 @@ describe("the OSC 5 bold-colour card", () => {
   })
 })
 
+describe("a library's stored reply (#45888)", () => {
+  it("names the bytes, where printing them raw hides the ESC", () => {
+    const model = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc7501-query",
+      featureName: "Program status detection query (OSC 7501)",
+      shortSubjectName: "ghostty-native",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      parserState: { reply: "\x1b]7501;?:states=idle\x1b\\" },
+      exchange: { status: "supported", assertionType: "query_reply" },
+    } as never)
+    expect(model.received?.value).toBe("Reply: ESC ]7501;?:states=idle ESC \\")
+  })
+})
+
 describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920)", () => {
   // The build prints "Cards with steps but no ✓ or ✕ on a step: 0 of N"; this test holds that count at zero over the
   // published traces themselves, so a regression fails the suite and not just the build log. Slow: it builds every
@@ -5028,6 +5044,8 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
       }
     }
     const unlisted = new Set<string>()
+    // ESC printed raw is invisible on the page: a reply must name its bytes.
+    const rawBytes = new Set<string>()
     let greenCards = 0
     const unmarked: string[] = []
     let steppedCards = 0
@@ -5057,11 +5075,13 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
           // As the page has it: the drawn example for UTF-8 counts as a picture too.
           hasPicture: Boolean(cell.captures?.observed || cell.captures?.textCells || featureId === "charsets.utf8"),
         })
+        const said = [model.expected?.words, model.received?.words, model.received?.value]
+        if (said.some((words) => /[\x00-\x08\x0b-\x1f\x7f]/.test(words ?? ""))) rawBytes.add(`${url}#${featureId}`)
         if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
           greenCards++
-          const said = asListed(model.expected?.words || model.received?.words || "")
+          const means = asListed(model.expected?.words || model.received?.words || "")
           const side = meta.subjectKind === "lib" ? "lib" : "app"
-          if (!meansOf(featureId, side).includes(said)) unlisted.add(`${featureId} ${side}: ${said || "nothing"}`)
+          if (!meansOf(featureId, side).includes(means)) unlisted.add(`${featureId} ${side}: ${means || "nothing"}`)
         }
         if (model.steps.length === 0) continue
         steppedCards++
@@ -5073,6 +5093,7 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     expect(steppedCards).toBeGreaterThan(0)
     expect(unmarked).toEqual([])
+    expect([...rawBytes], "a card prints a control byte raw").toEqual([])
     console.log(`Supported means: compared ${greenCards} green cards`)
     expect(greenCards).toBeGreaterThan(4200)
     expect([...unlisted].sort(), "a green card says something its feature's page doesn't").toEqual([])
