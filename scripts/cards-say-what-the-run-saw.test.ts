@@ -125,7 +125,7 @@ describe("a card says what its run saw", () => {
     expect(words("extensions.osc133-p")).not.toContain("prompt marks")
   })
 
-  it("says that marks get no answer, not that this terminal refused one", () => {
+  it("says that our test can’t see the marks, not that this terminal refused one", () => {
     const words = (id: string, subjectKind: string) =>
       buildCardModel({
         status: "untestable",
@@ -135,9 +135,9 @@ describe("a card says what its run saw", () => {
         untestableCause: "no-readback-surface",
       } as never).closing
     expect(words("extensions.osc-633-vscode", "term")).toBe(
-      "VS Code’s shell marks (OSC 633) get no answer, so our test can’t see whether the terminal stored them.",
+      "Our test can’t see whether the terminal stores VS Code’s shell marks (OSC 633).",
     )
-    expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stored them")
+    expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stores VS Code’s shell marks")
   })
 
   it("says a multiplexer dropped an underline color only when its run shows that", () => {
