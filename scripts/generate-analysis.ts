@@ -259,11 +259,14 @@ async function buildTerminalResultMap(
     // The analysis cites exactly the runs its page's joined summary cites (composeJoinedSummary, 34533): the
     // primary's contributing runs, then each joined context's run that stands in on a row the primary left open.
     const sourceRuns = new Map(version.contributingRunIds.map((runId) => [runId, contextKey]))
+    // The stored cell each row's status came from; the joined cell itself names no run and no second run of ours.
+    const given: Record<string, (typeof version.cells)[string]> = { ...version.cells }
     for (const [featureId, cell] of Object.entries(app.cells)) {
       if (!version.cells[featureId]) continue
       const standIn = standInGrade(cell, contextKey)
       const other = standIn && projection.contexts[standIn.context]?.cells[featureId]
       if (standIn && !other) throw new Error(`Joined context ${standIn.context} lacks ${featureId} for ${key}`)
+      if (other) given[featureId] = other
       if (other && !sourceRuns.has(other.origin.runId)) sourceRuns.set(other.origin.runId, standIn.context)
     }
     const sources = [...sourceRuns].map(([runId, context]): AnalysisSource => {
@@ -282,7 +285,7 @@ async function buildTerminalResultMap(
         sources.map(({ runId, version }) => [runId, { subject: { version, ...(os ? { os } : {}) } }]),
       ),
       featureResults: Object.fromEntries(
-        Object.entries(app.cells).map(([id, { origin, supplement }]) => [
+        Object.entries(given).map(([id, { origin, supplement }]) => [
           id,
           { status: statuses[id], ...(origin ? { origin } : {}), ...(supplement ? { supplement } : {}) },
         ]),
@@ -570,7 +573,8 @@ function groupSentences(ids: string[], allStats: Map<string, TerminalStats>, fea
     .sort((a, b) => b.times - a.times)
     .slice(0, 3)
     .map(({ id, times, off }) => {
-      const settings = off === 0 ? "" : `, ${off === times ? "always" : `${off} of them`} off by default`
+      const settings =
+        off === 0 ? "" : `, ${off === times ? (times === 1 ? "" : "each time ") : `${off} of them `}off by default`
       return `${featureName(features, id)} (${times === 1 ? "once" : `${times} times`}${settings})`
     })
   return [

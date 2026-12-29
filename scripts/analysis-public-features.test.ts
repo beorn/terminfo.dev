@@ -15,7 +15,7 @@ import { isEnvironmentGroup } from "@terminfo/probe-defs"
 import { generateAnalysis } from "./generate-analysis.ts"
 import { featurePageCounts } from "../docs/data/app-cells.ts"
 import { NOT_TESTED } from "../docs/data/not-tested.ts"
-import { publicFeatureIds } from "../docs/data/public-features.ts"
+import { publicFeatureIds, publicFeatures } from "../docs/data/public-features.ts"
 
 // One reviewed context over the REAL catalogue stands in for the stored corpus: every graded id Supported, the
 // nine environment positions recorded as stored (ungraded), so the analysis runs its own code on every id.
@@ -37,13 +37,23 @@ const catalogIds = Object.keys(catalog)
 const shownIds = catalogIds.filter((id) => !isEnvironmentGroup(id))
 const TERMINAL = "ghostty"
 
-type Subject = { key: string; id: string; kind: string; os: string; routeKey?: string; status: (id: string) => string }
+type Subject = {
+  key: string
+  id: string
+  kind: string
+  os: string
+  routeKey?: string
+  version?: string
+  /** What a second run with a setting on answered, as the selection attaches it to every cell here. */
+  supplement?: unknown
+  status: (id: string) => string
+}
 
 function storeContexts(list: Subject[]): void {
   const history: Record<string, unknown> = {}
   const subjects = new Map<string, unknown>()
   const joined = new Map<string, unknown>()
-  for (const { key, id, kind, os, routeKey = key, status } of list) {
+  for (const { key, id, kind, os, routeKey = key, version = "1.2.0", supplement, status } of list) {
     const context = `${kind}:${key}`
     const cells = Object.fromEntries(
       catalogIds.map((featureId) => [
@@ -53,6 +63,8 @@ function storeContexts(list: Subject[]): void {
           : {
               result: { featureId, status: status(featureId) },
               featureResult: { featureId, status: status(featureId) },
+              origin: { runId: `run-${key}`, resultId: featureId },
+              ...(supplement ? { supplement } : {}),
             },
       ]),
     )
@@ -68,7 +80,7 @@ function storeContexts(list: Subject[]): void {
         sha256: "a".repeat(64),
         measuredAt: "2026-11-08T00:00:00Z",
         suiteId: "fixture",
-        subject: { version: "1.2.0" },
+        subject: { version },
       },
     ]
     subjects.set(key, {
@@ -187,6 +199,32 @@ describe("a page about a group of features never turns a missing result into a N
     expect(links["baseline/legacy"]).toMatch(
       /app <a href="\/terminals\/app-wezterm"[^>]*>WezTerm<\/a>; library <a href="\/terminals\/wezterm"[^>]*>WezTerm<\/a>/,
     )
+  })
+
+  // @failure the sentence named no setting at all, because it asked the joined cells, which carry no run (@dev/37, Dec 28).
+  it("says how many of the red results have a setting, from the list and from our own second run", async () => {
+    const CHECKSUM = "editing.decrqcra"
+    const status = (id: string) => (id === CHECKSUM ? "unsupported" : "supported")
+    const xterm = { key: "xterm", id: "xterm", kind: "term", os: "linux", version: "414", status }
+    const own = {
+      ...{ key: "ghostty", id: "ghostty", kind: "term", os: "linux", status },
+      supplement: {
+        filled: false,
+        noted: "supported",
+        qualifier: "with checksums on",
+        declaredDefault: "by default: checksums off",
+      },
+    }
+    const sentence = async (list: Subject[]) => {
+      storeContexts(list)
+      return /Among the most often Unsupported: ([^.]+)/.exec((await analyse())["baseline/legacy"]!)?.[1]
+    }
+    const name = publicFeatures(catalog)[CHECKSUM]!.name
+    expect(await sentence([xterm])).toBe(`${name} (once, off by default)`)
+    expect(await sentence([xterm, own])).toBe(`${name} (2 times, each time off by default)`)
+    const kitty = { key: "kitty", id: "kitty", kind: "term", os: "macos", status }
+    expect(await sentence([xterm, own, kitty])).toBe(`${name} (3 times, 2 of them off by default)`)
+    expect(await sentence([kitty])).toBe(`${name} (once)`)
   })
 
   it("says so when nobody has all of them", async () => {
