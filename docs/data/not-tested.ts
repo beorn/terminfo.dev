@@ -14,6 +14,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "cursor.ansi-restore": "restoring by itself; the test sends both and looks where the cursor ends.",
   "cursor.ansi-save": "saving by itself; the test sends both and looks where the cursor ends.",
   "cursor.cud-past-bottom": "the stop at the bottom margin of a scroll region, and whether the text scrolled.",
+  "cursor.cup-scroll-region": "whether the cursor moves when the mode is switched.",
   "cursor.cup-boundaries": "origin mode.",
   "cursor.cuu-past-top": "the stop at the top margin of a scroll region.",
   "cursor.move.down": "the stop at the bottom margin.",
