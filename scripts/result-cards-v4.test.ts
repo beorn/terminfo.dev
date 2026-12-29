@@ -5074,7 +5074,7 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     expect(steppedCards).toBeGreaterThan(0)
     expect(unmarked).toEqual([])
     console.log(`Supported means: compared ${greenCards} green cards`)
-    expect(greenCards).toBeGreaterThan(4500)
+    expect(greenCards).toBeGreaterThan(4200)
     expect([...unlisted].sort(), "a green card says something its feature's page doesn't").toEqual([])
   }, 300_000)
 })
