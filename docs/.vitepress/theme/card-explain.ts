@@ -37,6 +37,7 @@ import {
   UNANSWERED_ROWS,
 } from "../../data/card-sentences.ts"
 import type { FactRow, TestSentenceEntry } from "../../data/card-sentences.ts"
+import { RUN_SENTENCES, STEP_WORDS } from "../../data/run-sentences.ts"
 
 /** The variable a process_environment card reads, and whether its value is a secret no card may parse or show. */
 function environmentRead(featureId: string): { variable: string; secret: boolean } {
@@ -711,7 +712,8 @@ export function splitRawCommands(raw: string, replies = false): Array<{ raw: str
           i = endIdx
           continue
         }
-      } else if (next === "P" || next === "_" || next === "^") {
+      } else if (next === "P" || next === "_" || next === "^" || next === "k") {
+        // ESC k … ESC \ is Screen's own title command.
         const stIdx = normalized.indexOf("\x1b\\", i + 2)
         if (stIdx !== -1) {
           out.push({ raw: normalized.slice(i, stIdx + 2), isText: false })
@@ -1196,7 +1198,7 @@ export function explainSentCommand(
                     : /^(?:4[0-7]|10[0-7])$/.test(p)
                       ? "Set background color"
                       : `Set style (SGR ${p})`
-    return { words: hasCaptures && p !== "0" ? `${base} and print text` : base, fallback: false }
+    return { words: base, fallback: false }
   }
 
   const winops = /^\x1b\[(\d+(?:;\d+)*)t$/.exec(raw)
@@ -1772,7 +1774,11 @@ export function summarizeLibraryState(
           return `row ${filled + 1} was empty, now “${clipWords(describeCellRun(rowsAfter[filled]!), 32)}”`
         }
       }
-      if (before && after) return `before ${before}, after ${after}`
+      if (before && after) {
+        // The blanks an erase left in front of the letters are the result: "   DE", not "DE".
+        const blanks = rowsAfter ? /^ */.exec(rowsAfter[0]?.map((cell) => cell || " ").join("") ?? "")![0] : ""
+        return `before ${before}, after ${after.startsWith("“") ? `“${blanks}${after.slice(1)}` : after}`
+      }
     }
     const described = describeLibraryValue(rec)
     if (described) return shortenList(described, 100)
@@ -3056,6 +3062,7 @@ interface NoiseRow {
 }
 
 /** The step list omits bare line plumbing; the card says so only when it did. */
+const STEPS_SHORT_NOTE = "This is a short list: cursor moves, clears, resets and repeats are left out."
 const STEPS_PLUMBING_NOTE = "Line breaks and tabs between the steps aren’t listed."
 
 /** Rows a card of this size can drop because they say nothing: bare CR/LF/tab/backspace plumbing. */
@@ -5607,7 +5614,23 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
             continue
           }
         }
-        if (cmd.isText && hasCaptures && featureId.startsWith("sgr.")) continue
+        if (cmd.isText && hasCaptures && featureId.startsWith("sgr.")) {
+          // The sample text gets no step of its own on a style card, so the style set right before it says that it prints.
+          const last = orderedSteps.length - 1
+          const styled = orderedSteps[last]
+          if (
+            styled &&
+            /^\x1b\[[\d;:]+m$/.test(styled.raw) &&
+            styled.raw !== "\x1b[0m" &&
+            !styled.words.endsWith(PRINTS)
+          ) {
+            const row = { ...styled, words: styled.words + PRINTS }
+            orderedSteps[last] = row
+            const written = writeSteps.lastIndexOf(styled)
+            if (written >= 0) writeSteps[written] = row
+          }
+          continue
+        }
       }
       // A run of CR / LF line plumbing is one move down, never a dozen rows (#38777).
       let raw = cmd.raw
@@ -5652,12 +5675,13 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       const trimmed = trimCode(rawCode)
       // Deduplicate identical consecutive or app-log/SGR duplicate non-query write steps.
       const prev = orderedSteps[orderedSteps.length - 1]
-      if (!isQuery && prev && !prev.isQuery && prev.code === trimmed.code && prev.words === words) continue
+      if (!isQuery && prev && !prev.isQuery && prev.code === trimmed.code && withoutPrint(prev.words) === words)
+        continue
       if (
         !isQuery &&
         !underTest &&
         (featureId.startsWith("sgr.") || isAppLog || isTitleOrCwdCalibrationProbe) &&
-        orderedSteps.some((r) => !r.isQuery && r.words === words)
+        orderedSteps.some((r) => !r.isQuery && withoutPrint(r.words) === words)
       ) {
         continue
       }
@@ -5806,12 +5830,11 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   const rawStepsPool = visiblePool.length > 6 ? foldRepeatedRuns(visiblePool) : visiblePool
   const lastDrawnAt = new Map<string, number>()
   rawStepsPool.forEach((row, index) => {
-    if (row.underTest && row.words.endsWith(" and print text")) lastDrawnAt.set(`${row.raw}\u0000${row.words}`, index)
+    if (row.underTest && row.words.endsWith(PRINTS)) lastDrawnAt.set(row.raw, index)
   })
   const shownPool = rawStepsPool.map((row, index) => {
-    if (!row.underTest || !row.words.endsWith(" and print text")) return row
-    if (lastDrawnAt.get(`${row.raw}\u0000${row.words}`) === index) return row
-    return { ...row, underTest: false, words: row.words.slice(0, -" and print text".length) }
+    const drawn = lastDrawnAt.get(row.raw)
+    return !row.underTest || drawn === undefined || drawn === index ? row : { ...row, underTest: false }
   })
 
   let keptOrdered = shownPool
@@ -6358,7 +6381,7 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
 const RIGHT_REPLIES: Readonly<Record<string, readonly [code: string, then?: string]>> = {
   "cursor.shape": ["ESC P 1 $ r 6   q ESC \\"],
   "device.decrpm": ["ESC [ ?7;1 $ y"],
-  "editing.decrqcra": ["ESC P1!~", "then four digits, the checksum"],
+  "editing.decrqcra": ["ESC P1!~", "then four hexadecimal digits, the checksum, and ESC \\"],
   "extensions.clipboard-paste": ["ESC [ 200~", "then the pasted text and ESC [ 201~"],
   "extensions.kitty-graphics": ["ESC _Gi=31;OK ESC \\"],
   "extensions.kitty-graphics.display": ["ESC _Gi=1;OK ESC \\"],
@@ -7730,172 +7753,6 @@ function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput)
 }
 
 /**
- * Sentences that are true for some runs of a test only. The test's own words in card-sentences.ts hold for every other
- * run, so a row here needs the run's own stored words, never just the test's name or the kind of subject.
- */
-interface RunSentence {
-  readonly test: string
-  readonly kind?: string
-  readonly when: RegExp
-  readonly expected?: string
-  /** The reply Expected shows; null when no one reply is the right one, and then expectedNote says what was compared. */
-  readonly expectedCode?: string | null
-  readonly expectedNote?: string
-  readonly no?: string
-  /** The command the run judged, when the mark stood on another step; the last step that matches carries it. */
-  readonly step?: RegExp
-}
-
-export const RUN_SENTENCES: readonly RunSentence[] = [
-  {
-    test: "modes.altscreen-1047",
-    kind: "lib",
-    when: /"blankA":false,"blankB":false/,
-    no: "The first screen’s text is still there",
-    step: /^ESC \[ \?1047 h/,
-  },
-  {
-    test: "modes.alt-screen.enter",
-    kind: "lib",
-    when: /"blankA":false,"blankB":false/,
-    no: "The first screen’s text is still there",
-    step: /^ESC \[ \?1049 h/,
-  },
-  {
-    test: "unicode.east-asian-ambiguous",
-    kind: "lib",
-    when: /"width":0[,}]/,
-    no: "The ● takes no column: the X stands in its place",
-  },
-  {
-    test: "modes.origin",
-    kind: "lib",
-    when: /"after":\[\["X"/,
-    no: "The X is in row 1, but the area starts in row 3",
-  },
-  {
-    test: "input.urxvt-mouse",
-    kind: "lib",
-    when: /"report":"\\u001b\[0;\d+;\d+M"/,
-    no: "The click comes in urxvt’s format, but its first number is 0 instead of 32",
-  },
-  {
-    test: "extensions.osc7501-silent",
-    kind: "lib",
-    when: /working report[^}]*text\W+X\W+cursor row 0 col 1\W+label\W+blocked report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*largest-legal report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: "Only the longest report appears on the screen",
-  },
-  {
-    test: "extensions.osc7577-silent",
-    kind: "lib",
-    when: /well-formed report[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*no mac[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*reserved[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*2048-byte[^}]*text\W+X\W+cursor row 0 col 1\W[\s\S]*cut-short report[^}]*text\W+X\W+cursor row 0 col 1\W/,
-    no: "Only the longest report appears on the screen",
-  },
-  {
-    test: "device.decrpm",
-    kind: "lib",
-    when: /mode 7: DA1 answered[^;]*; no reply/,
-    expected: "{who} answers with the state of mode 7 or mode 2026",
-    expectedCode: null,
-    expectedNote: "Any of 1 to 4 passes",
-    no: "The library doesn’t answer",
-    step: /^ESC \[ \?7 \$ p$/,
-  },
-  // Terminal.app draws a plain underline, but none once the color command comes: "The line doesn’t have the chosen
-  // color" spoke of a line that isn’t in the picture (page review of Dec 26, #45888). Warp keeps the line.
-  ...["sgr.underline-color-rgb", "sgr.underline.color"].map((test) => ({
-    test,
-    when: /Those cells looked the same as plain text with no attribute set\./,
-    no: "The underline is gone",
-  })),
-  // VS Code and Cursor: the set color goes, but the line turns white, not the text's color. Both pictures look alike.
-  {
-    test: "sgr.underline-color-reset",
-    when: /Those cells changed, but not to the expected result\./,
-    expected: "The line has the text’s color again",
-    no: "The line loses the set color, but doesn’t get the text’s color",
-  },
-  {
-    test: "erase.selective",
-    when: /are all empty, so the protected text was erased too|"after":\[\["","","","","",""\]\]/,
-    no: "The protected text is erased too",
-  },
-  {
-    test: "extensions.osc720-scroll-up",
-    when: /"hostHistory":\{"available":false/,
-    expected: "The library keeps a scroll history",
-    no: "The library keeps no scroll history",
-  },
-  {
-    test: "scrollback.viewport-hold-output",
-    when: /"hostHistory":\{"available":false/,
-    expected: "The library keeps a scroll history",
-    no: "The library keeps no scroll history",
-  },
-  {
-    test: "modes.alt-screen.enter",
-    when: /failed: modes\.alt-screen\.enter \(primary-marker-restored/,
-    expected: "The original screen is back",
-    no: "The original screen isn’t back",
-  },
-  {
-    test: "device.decrpm",
-    when: /None of the 2 queries got a reply/,
-    expected: "{who} answers with the state of mode 7 or mode 2026",
-    expectedCode: null,
-    expectedNote: "Any of 1 to 4 passes",
-    step: /^ESC \[ \?7 \$ p$/,
-  },
-  {
-    test: "extensions.kitty-keyboard.report-events",
-    when: /"flags":3,"key":"ctrl\+i",.*"report":"\\u001b\[105;5u"/,
-    expected: "The key press and its release both arrive",
-    expectedCode: "ESC [ 105;5 u ESC [ 105;5:3 u",
-    expectedNote: "The press, then the release",
-  },
-  {
-    test: "extensions.kitty-keyboard.report-text",
-    when: /"flags":25,"key":"a",.*"report":"a"/,
-    expected: "a arrives together with its text",
-    expectedCode: "ESC [ 97;;97 u",
-  },
-  {
-    test: "editing.decrqcra",
-    when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
-    expected: "The checksum changes by one when one letter changes",
-    expectedCode: null,
-    expectedNote: "ABCDE first, then ABCDF",
-    no: "The checksum stays the same",
-    step: /\* y$/,
-  },
-  {
-    test: "extensions.osc5522-clipboard",
-    when: /"target":\{"kind":"osc","code":"5522"\}/,
-    expected: "The library handles OSC 5522",
-    no: "The library doesn’t handle OSC 5522",
-    step: /^ESC \]5522;type=write/,
-  },
-  {
-    test: "extensions.osc133-b",
-    kind: "lib",
-    when: /"before":(\[[^\]]*\]),"first":\1,/,
-    no: "The library doesn’t store the mark",
-  },
-  {
-    test: "extensions.osc133-p",
-    kind: "lib",
-    when: /"before":(\[[^\]]*\]),"first":\1,/,
-    no: "The library doesn’t store the mark",
-  },
-  {
-    test: "extensions.osc133-p",
-    when: /"target":\{"kind":"osc","code":"133"\}/,
-    expected: "The library handles OSC 133;P",
-    no: "The library doesn’t handle OSC 133;P",
-  },
-]
-
-/**
  * H7 (repairs-1225-4): the X10 run first proves that a click arrives, turns that off, sends the tested ESC [ ?9 h and
  * clicks again. The card listed the first half only, so the command under test was nowhere on it.
  */
@@ -7994,13 +7851,28 @@ export function modeStateNamesItsMode(model: CardModel, featureId: string): Card
 }
 
 /** Moves the failed mark to the last step whose code matches; without such a step the marks stay. */
+const PRINTS = " and print text"
+const withoutPrint = (words: string) => (words.endsWith(PRINTS) ? words.slice(0, -PRINTS.length) : words)
+
 function markLastStep(steps: readonly CardStepRow[], command: RegExp): readonly CardStepRow[] {
-  const to = steps.findLastIndex((step) => step.note === undefined && command.test(step.code))
-  if (to < 0) return steps
+  return moveMark(steps, command, "fail")
+}
+
+/** Puts the card's one mark on the last step that matches, or on the first one after `after`. */
+function moveMark(
+  steps: readonly CardStepRow[],
+  command: RegExp,
+  mark: "pass" | "fail",
+  after?: RegExp,
+): readonly CardStepRow[] {
+  const fits = (step: CardStepRow) => step.note === undefined && command.test(step.code)
+  const from = after ? steps.findIndex((step) => after.test(step.code)) : 0
+  const to = after ? steps.findIndex((step, index) => index >= from && fits(step)) : steps.findLastIndex(fits)
+  if (from < 0 || to < 0) return steps
   return steps.map((step, index) => {
     const { result, setup, ...row } = step
-    if (index === to) return { ...row, underTest: true, result: "fail" }
-    return result === "fail" ? { ...row, ...(setup ? { setup } : {}) } : step
+    if (index === to) return { ...row, underTest: true, result: mark }
+    return result === mark ? { ...row, ...(setup ? { setup } : {}) } : step
   })
 }
 
@@ -8027,11 +7899,9 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "cursor.reverse-wrap": [{ path: [/backspaces?$/i] }],
   "device.xtwinops-22": [{ path: [/^Restore window title/] }],
   "editing.decsace": [{ path: [/^Set inverse/] }],
-  "extensions.kitty-graphics.animation": [
-    { fromTop: true, path: [/^Control the animation/, /^Control the animation/] },
-  ],
+  "extensions.kitty-graphics.animation": [{ fromTop: true, path: [/^Start the animation/] }],
   "extensions.kitty-graphics.unicode-placeholders": [
-    { fromTop: true, path: [/^Send and show/, /^Send the rest of the image/] },
+    { fromTop: true, path: [/^Send (?:and show|a test image for placeholder)/, /^Send the rest of the image/] },
   ],
   "extensions.kitty-graphics": [{ fromTop: true, path: [/^Ask whether the terminal takes images/] }],
   "extensions.osc104-reset-palette": [
@@ -8067,7 +7937,7 @@ export const EFFECT_SHOWS_AT: Readonly<Record<string, readonly EffectPath[]>> = 
   "modes.xtrestore": PRINTED,
   "modes.xtsave": PRINTED,
   "scrollback.decstbm": [{ path: [/^New line/] }],
-  "scrollback.decstbm-reset": [{ path: [/^Move up \(reverse index\)|^Scroll up/] }],
+  "scrollback.decstbm-reset": [{ path: [/^Scroll (?:up|down one row \(reverse index)/] }],
   "scrollback.set-region": [{ path: [/^New line/] }],
   "scrollback.viewport-hold-output": [{ path: [/^Print the line/] }],
   "sgr.bg.256": SECOND_LETTER,
@@ -9189,7 +9059,7 @@ const textGone = (s: Stored): string | undefined =>
     ? `Before “${firstRow(s.before.text)}”, after an empty screen with the cursor in ${place(s.after)}`
     : undefined
 const titles = (s: Stored): string => `Saved “${s.original}”, changed to “${s.changed}”, then back to “${s.restored}”`
-const firstRow = (text: string): string => text.split("\n")[0]!.trim()
+const firstRow = (text: string): string => text.split("\n")[0]!.trimEnd()
 const lineColor = (s: Stored): string => `The line under “${s.target.char}” is ${rgb(s.target.underlineColor)}`
 
 /**
@@ -9337,7 +9207,8 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "text.cr": letters,
   "text.hts": (s) => (s.cursor.x === 5 ? `Cursor in ${place(s.cursor)}, where the stop was set` : undefined),
   "text.newline": (s) => `Row 1 starts with “${s.first.char}”, row 2 with “${s.second.char}”`,
-  "text.tab": (s) => `Column 6 shows “${s.cell.char}”`,
+  // The column of the stop differs between our tests, and the sentence above already names the stop.
+  "text.tab": () => null,
   "text.tbc": (s) =>
     `The tab goes to column ${s.after.col}, past the old stops ${s.oldFirst.col}, ${s.oldSecond.col} and ${s.oldThird.col}`,
   "text.wide.emoji-flags": emojiColumns,
@@ -9376,34 +9247,78 @@ function librarySaysItInWords(
   return { ...model, received: { ...rest, value: said.replace(WITH_THE_SETTING, namedSetting(model.steps)) } }
 }
 
-export function runSentence(model: CardModel, featureId: string, kind: string | undefined, stored: string): CardModel {
-  if (model.verdict?.tone !== "no" || !model.received) return model
+export function runSentence(
+  model: CardModel,
+  featureId: string,
+  kind: string | undefined,
+  stored: string,
+  checks = "",
+): CardModel {
+  const tone = model.verdict?.tone
+  if ((tone !== "no" && tone !== "ok") || !model.received) return model
+  const side = kind === "lib" || kind === "mux" ? kind : "term"
   const row = RUN_SENTENCES.find(
-    (one) => one.test === featureId && (!one.kind || one.kind === kind) && one.when.test(stored),
+    (one) =>
+      one.test === featureId &&
+      (!one.kind || one.kind === side) &&
+      ((one.on ?? (one.yes === undefined ? "no" : "ok")) === tone || one.on === "both") &&
+      (!one.check || one.check.test(checks)) &&
+      (!one.when || one.when.test(stored)),
   )
   if (!row) return model
-  const who = kind === "lib" ? "The library" : kind === "mux" ? "The multiplexer" : "The terminal"
+  const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const said = row.no ?? model.received.words
+  const { value, ...seen } = model.received
+  const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
+  const said = (own ?? seen.words).replace("{who}", who)
   return {
     ...model,
-    ...(row.step ? { steps: markLastStep(model.steps, row.step) } : {}),
-    ...(row.expected
+    ...(row.step ? { steps: moveMark(model.steps, row.step, tone === "ok" ? "pass" : "fail", row.stepAfter) } : {}),
+    ...(row.expected || row.expectedCode !== undefined
       ? {
           expected: {
             ...plain,
             ...(row.expectedCode === undefined ? { ...kept, ...(differs ? { differs } : {}) } : {}),
             ...(row.expectedCode ? { code: row.expectedCode } : {}),
             ...(row.expectedNote ? { codeNote: row.expectedNote } : {}),
-            words: row.expected.replace("{who}", who),
+            words: (row.expected ?? plain.words).replace("{who}", who),
           },
         }
       : {}),
-    received: { ...model.received, words: said },
-    verdict: { tone: "no", text: `${said}.` },
+    received: {
+      ...seen,
+      ...(value !== undefined && row.value !== false ? { value } : {}),
+      ...(row.receivedCode ? { code: row.receivedCode } : {}),
+      words: said,
+    },
+    verdict: { tone, text: `${said}.` },
     closing: `${said}.`,
   }
+}
+
+/** The conditions a run was judged by, one per line. A run with several says which of them held: "+" or "-" in front. */
+function storedChecks(input: BuildCardInput): string {
+  const checks = input.exchange?.assertions ?? []
+  const signs = new Set(checks.map((one) => one.kind)).size > 1
+  return checks.map((one) => (signs ? (one.kind === "negative" ? "-" : "+") : "") + (one.expected ?? "")).join("\n")
+}
+
+/** The general words of a command are wrong on the cards of some tests (STEP_WORDS). */
+export function stepsSayWhatTheyDo(model: CardModel, featureId: string, kind: string | undefined): CardModel {
+  const steps = model.steps.map((step, index) => {
+    const row = STEP_WORDS.find((one) => {
+      if (!one.test.test(featureId) || (one.kind && one.kind !== kind) || !one.code.test(step.code)) return false
+      if (!step.code && !/^Click \/ move mouse/.test(step.words)) return false
+      if (!one.after) return true
+      const before = model.steps.slice(0, index).findLast((earlier) => one.after![0].test(earlier.code))
+      return before !== undefined && one.after[1].test(before.code)
+    })
+    if (!row) return step
+    const answered = / → “.*$/.exec(step.words)?.[0] ?? ""
+    return { ...step, words: row.words + answered }
+  })
+  return { ...model, steps }
 }
 
 const LIBRARY_MOUSE_MODE: Readonly<Record<string, readonly [name: string, mode: number]>> = {
@@ -9456,7 +9371,10 @@ export function buildCardModel(input: BuildCardInput): CardModel {
   // The feature-wide sentence describes only one of the alternate screen checks.
   if (partWords && card.verdict && card.received?.ownSentence) {
     const text = card.received.words + "."
-    return applyTopLine({ ...card, verdict: { ...card.verdict, text }, closing: text }, input.featureId, true)
+    return shortListSaysSo(
+      applyTopLine({ ...card, verdict: { ...card.verdict, text }, closing: text }, input.featureId, true),
+      input.exchange,
+    )
   }
   const model = nameOwnKey(
     applyTestSentences(
@@ -9534,7 +9452,6 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.featureId,
         pick('"regionDigest"') ?? pick('"control"') ?? input.traceEvidence?.join(" ") ?? input.reason,
       ),
-    (m) => runSentence(m, input.featureId, input.subjectKind, storedWords(input, joined)),
     (m) => onlyLongReportsPrint(m, input.featureId, input.exchange?.events),
     (m) => x10MouseShowsItsCommand(m, input.featureId, input.exchange?.events),
     (m) => modeStateNamesItsMode(m, input.featureId),
@@ -9594,8 +9511,59 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => anUnsetModeOnlyAnswered(m, input.subjectKind, input.parserState, input.exchange),
     (m) => libraryMouseModeIsSaid(m, input.featureId, input.subjectKind, joined),
   ]
-  const landed = steps.reduce((m, step) => step(m), model)
-  return storedRunSaysWhatItMeasured(landed, input)
+  const landed = storedRunSaysWhatItMeasured(
+    steps.reduce((m, step) => step(m), model),
+    input,
+  )
+  const judged = runSentence(
+    landed,
+    input.featureId,
+    input.subjectKind,
+    storedWords(input, joined),
+    storedChecks(input),
+  )
+  const named = stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)
+  return shortListSaysSo(withoutUnmadeClick(named, storedChecks(input)), input.exchange)
+}
+
+/** A library that reports the prompt mark itself as unknown was never clicked. */
+function withoutUnmadeClick(model: CardModel, checks: string): CardModel {
+  if (!/library's own report carries this exact code/.test(checks)) return model
+  const steps = model.steps.filter((step) => step.code || step.words !== "Click inside the marked prompt")
+  return steps.length === model.steps.length ? model : { ...model, steps }
+}
+
+/** What a step list may leave out: moves, clears, resets, and the second time the same command was sent. */
+const SETUP = /^ESC (?:\[ (?:[\d;]* ?[HABCDGdfJKm]|\?\d+ [hl]|[\d;]* ?r|!p)|c|[78DEM])$/
+
+/** A reader who repeats the listed steps gets another result when we left some out, so the card says that we did. */
+export function shortListSaysSo(
+  model: CardModel,
+  exchange: { readonly writes?: readonly string[]; readonly events?: readonly TraceEvent[] } | undefined,
+): CardModel {
+  if (model.steps.length === 0 || !exchange) return model
+  const events = (exchange.events ?? []).flatMap((event) =>
+    event.kind === "write" || event.kind === "query" ? [event.sequence ?? ""] : [],
+  )
+  const sent = new Map<string, number>()
+  for (const raw of [...(events.length ? events : (exchange.writes ?? []))].filter(
+    (one) => !isCollectorScaffoldingWrite(one),
+  )) {
+    for (const part of splitRawCommands(raw)) {
+      if (part.isText) continue
+      const code = formatControlBytes(part.raw)
+      sent.set(code, (sent.get(code) ?? 0) + 1)
+    }
+  }
+  const listed = model.steps.map((step) => step.fullCode ?? step.code)
+  const leftOut = [...sent].some(([code, times]) => {
+    const shown = listed.reduce((n, one) => {
+      const repeat = Number(/ ×(\d+)$/.exec(one)?.[1] ?? 1)
+      return n + (one.includes(code) ? (one.split(code).length - 1) * repeat : 0)
+    }, 0)
+    return shown < times && (SETUP.test(code) || shown > 0)
+  })
+  return leftOut ? { ...model, stepsNote: STEPS_SHORT_NOTE } : model
 }
 
 /**

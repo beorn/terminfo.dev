@@ -6,9 +6,9 @@ next: false
 
 <script setup>
 import { useData } from 'vitepress'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { data } from '../data/probes.data'
-import { aggregateCurrentResults, publicResultFor, rollupInputs } from '../data/release-scope.ts'
+import { publicResultFor } from '../data/release-scope.ts'
 import { terminalSummary } from '../data/result-summary'
 import { contextLabel } from '../.vitepress/theme/context-label.ts'
 import { displayVersion, displayVersions, displayMeasuredDate as plainMeasuredDate, displayShortMeasuredDate, displayMeasuredRange, displayOs } from '../.vitepress/theme/display-version.ts'
@@ -21,7 +21,6 @@ import { evidenceStatus, evidenceStatusWords } from '../.vitepress/theme/evidenc
 import { evenWithSettingNote } from '../data/non-default-setting.ts'
 import { supportNote } from '../data/row-note.ts'
 import { libraryRunNote } from '../data/app-supplies.ts'
-import { tmuxVariant } from '../data/tmux-settings.ts'
 import { offByDefaultOf, profileNoteOf } from '../data/off-by-default.ts'
 import { markWordGroups, shortBuildVersion, withResults } from '../.vitepress/theme/card-systems.ts'
 import SystemResults from '../.vitepress/theme/SystemResults.vue'
@@ -160,33 +159,20 @@ function cardRows(featureId, front) {
 }
 
 const categories = p.categories ? JSON.parse(p.categories) : []
-const defaultRun = data.selectedByBackend[p.backendId]?.selected
-const recordedRuns = JSON.parse(p.otherRuns || '[]')
+// The page shows the newest results only. An older run was tested with older tests, so 122 of its results said the
+// opposite of today's, often for the same version (#45888, Dec 28); every run stays in the data download.
+const selectedRun = data.selectedByBackend[p.backendId]?.selected
 const historySubjects = JSON.parse(p.historySubjects || '[]')
-// Empty selection explicitly means composed context; run hashes select original documents only.
-const runSha = ref('')
-const selectedRun = computed(() => runSha.value ? recordedRuns.find(run => run.sha256 === runSha.value) : defaultRun)
-// A run picked below has its own settings, not the newest run's (page review of Dec 28, #45888).
-const runVariant = computed(() =>
-  selectedRun.value === defaultRun || selectedRun.value?.subject?.id !== 'tmux' ? p.terminalVariant : tmuxVariant([selectedRun.value.subject.config]))
-const selectedTerminalName = computed(() => selectedRun.value?.terminalName ?? p.terminalName)
-const sourceRuns = computed(() => !selectedRun.value ? [] : 'sources' in selectedRun.value ? Object.values(selectedRun.value.sources) : [selectedRun.value])
-const listedRuns = computed(() => listedSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})))
+const sourceRuns = Object.values(selectedRun?.sources ?? {})
+const listedRuns = listedSourceRuns(sourceRuns, Object.values(selectedRun?.featureResults ?? {}))
 // #37761 (@cto e81def55): observer-only switches sit beside the configuration, never in it.
-const observerSwitches = computed(() => [...new Set(sourceRuns.value.flatMap(run => data.observers[run.runId] ?? []))].join(', '))
-// #38806: the current selection reads its release bar over the live catalogue; an older run picked below keeps the
-// catalogue it recorded (D132 B), so its readout counts the positions that run measured.
-const measuredCatalogIds = computed(() => selectedRun.value === defaultRun ? data.releaseCatalogIds : selectedRun.value?.catalogIds)
-const measuredBar = computed(() => {
-  const selection = selectedRun.value
-  if (!selection) return undefined
-  if (selection === defaultRun) return data.releaseBars[p.backendId]
-  return aggregateCurrentResults(rollupInputs(p.backendId, selection), selection.catalogIds)
-})
-const summary = computed(() => measuredBar.value && terminalSummary(measuredBar.value, measuredCatalogIds.value))
+const observerSwitches = [...new Set(sourceRuns.flatMap(run => data.observers[run.runId] ?? []))].join(', ')
+// #38806: the page reads its release bar over the live catalogue.
+const measuredBar = selectedRun && data.releaseBars[p.backendId]
+const summary = measuredBar && terminalSummary(measuredBar, data.releaseCatalogIds)
 // #45557: a reflow cell's history stands beside its status, in its own sentence; every other cell has none.
 const historyNote = (history) => history ? `History ${reflowHistoryWords(history)}.` : ''
-function featureNote(id, subject = selectedRun.value) {
+function featureNote(id, subject = selectedRun) {
   const result = publicResultFor(subject, id)
   return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ')
 }
@@ -203,7 +189,7 @@ function describeIn(selection) {
       : (() => { const result = publicResultFor(selection, featureId); return [result?.reason, historyNote(result?.history)].filter(Boolean).join(' ') || undefined })(),
   })
 }
-const measuredIds = computed(() => measuredBar.value ? categoryIds(measuredBar.value) : undefined)
+const measuredIds = computed(() => measuredBar ? categoryIds(measuredBar) : undefined)
 // #48209 A (layout B): OSC 133's A to D and OSC 633's A to E stand inside their line. A mark keeps a line of its own
 // where it contradicts its line, or where there is no line result to stand in, so nothing decided is ever hidden
 // behind another word. A split line carries no marks: its two rows would print the same mark twice, and one address
@@ -252,8 +238,8 @@ function featureRows(features) {
     // @dev/36 point 3 (@cpo/term yes): the card puts the line's own system in front, and where the systems agree the
     // page's first one (#45888); the outer cell is that system's, so pill and card always describe the same run.
     const leading = bySystem && !split ? leadingSystem(readingsOf(f.id), statusOfResult(publicResultFor(system.selected, f.id))) ?? system : system
-    const subject = bySystem ? leading.selected : selectedRun.value
-    const category = categoryOf(bySystem ? leading.bar : measuredBar.value, f.id)
+    const subject = bySystem ? leading.selected : selectedRun
+    const category = categoryOf(bySystem ? leading.bar : measuredBar, f.id)
     // The list stands under the first system's name, so a line that shows another system's result names that system
     // (Ghostty's OSC 633;P is Untestable on Linux; its red is the Mac's), and its card says the same word in its head.
     const namesSystem = bySystem && (split || (leading !== osColumns[0] && publicResultFor(subject, f.id) !== undefined))
@@ -290,7 +276,6 @@ function featureRows(features) {
 // The page's title is the terminal, so the line names the system instead: icon, system, version, date (@cpo/design).
 // "version" stands before the number, or "Linux 0.17.0" reads as a version of Linux. A library runs in our own test
 // program, so its system says nothing, and its line keeps the name.
-const namesSystemOfRun = computed(() => Boolean(measured.value.os) && selectedRun.value?.subject?.kind !== 'lib')
 function measurementLine(runs, os) {
   return {
     os,
@@ -299,14 +284,12 @@ function measurementLine(runs, os) {
     when: runs.length ? displayMeasuredRange(runs.map(run => run.measuredAt)) : 'measurement date not recorded',
   }
 }
-// #45920 B1: the same rule for the page's own header, so a chosen run's date range counts only runs a row shows.
-const measured = computed(() => measurementLine(
-  measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {})),
-  selectedRun.value?.subject?.os ?? facts.os(p.backendId),
-))
-function runLabel(run) {
-  return `${run.terminalName ? `${run.terminalName} ` : ''}${displayVersion(run.subject.version)} · ${run.subject.os || 'OS not recorded'} · ${run.subject.permissions || 'No permission override recorded'} · ${run.sha256.slice(0, 8)}`
-}
+// #45920 B1: the same rule for the page's own header, so its date range counts only runs a row shows.
+const measured = measurementLine(
+  measuredSourceRuns(sourceRuns, Object.values(selectedRun?.featureResults ?? {})),
+  selectedRun?.subject?.os ?? facts.os(p.backendId),
+)
+const namesSystemOfRun = Boolean(measured.os) && selectedRun?.subject?.kind !== 'lib'
 
 function featureTooltip(f) {
   const parts = [f.name]
@@ -421,9 +404,9 @@ const breadcrumbParent = (() => {
   &mdash; this terminal uses the same underlying engine and is not probed separately.
 </p>
 
-<!-- #45920 (@cpo/term 25 Dec): a page with no selected run has no recorded runs at all (`otherRuns` is [] in that
-     case), so the honest sentence is that this terminal has not been tested — not a word about an empty table. -->
-<p v-if="!defaultRun && !isHistorical">We haven&rsquo;t tested {{ pageName }} yet.</p>
+<!-- #45920 (@cpo/term 25 Dec): a page with no selected run has no recorded runs at all,
+     so the honest sentence is that this terminal has not been tested — not a word about an empty table. -->
+<p v-if="!selectedRun && !isHistorical">We haven&rsquo;t tested {{ pageName }} yet.</p>
 
 <section v-if="multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
@@ -438,10 +421,10 @@ const breadcrumbParent = (() => {
 
 <section v-if="measuredBar && !multipleSystems" class="score-card">
   <h2 class="results-heading">Feature support</h2>
-  <p class="selected-run"><template v-if="namesSystemOfRun"><PlatformIcon :os="measured.os" aria-hidden="true" /> <strong class="run-system">{{ measured.platform }}</strong><template v-if="measured.versions"> · version <span class="term-version">{{ measured.versions }}</span></template></template><template v-else>{{ pageName }} <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span></template><template v-if="runVariant"> · {{ runVariant }}</template> · {{ measured.when }}</p>
+  <p class="selected-run"><template v-if="namesSystemOfRun"><PlatformIcon :os="measured.os" aria-hidden="true" /> <strong class="run-system">{{ measured.platform }}</strong><template v-if="measured.versions"> · version <span class="term-version">{{ measured.versions }}</span></template></template><template v-else>{{ pageName }} <span v-if="measured.versions" class="term-version">{{ measured.versions }}</span></template><template v-if="p.terminalVariant"> · {{ p.terminalVariant }}</template> · {{ measured.when }}</p>
   <p class="result-share-label"><template v-for="(segment, at) in countSegments(summary.text)" :key="at"><span v-if="at > 0"> · </span><span :class="{ 'count-stopgap': segment.stopgap }">{{ segment.text }}</span></template></p>
   <div v-if="summary.showBar" class="term-rows term-rows-single">
-    <SupportBar :label="selectedTerminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
+    <SupportBar :label="p.terminalName" :ids="measuredIds" :describe="describeIn(selectedRun)" :version="selectedRun" :term-slug="p.id"
       :readout="summary.text" />
   </div>
 </section>
@@ -477,23 +460,15 @@ const breadcrumbParent = (() => {
 <details v-if="selectedRun" class="run-context">
   <summary>Technical details</summary>
 
-  <p>Each feature retains its original run, version, suite and measurement date. Source comparison follows the feature's recorded execution and criterion; its suite label stays unchanged.</p>
-  <div v-if="recordedRuns.length" class="run-picker">
-    <label for="reviewed-run">Composed context or original run</label>
-    <select id="reviewed-run" v-model="runSha">
-      <option v-if="defaultRun" value="">Composed context (default)</option>
-      <option v-for="run in recordedRuns" :key="run.sha256" :value="run.sha256">Original run · {{ runLabel(run) }}</option>
-    </select>
-    <p>Choosing another record updates this page's counts and evidence. Choices include current configurations and older measurements; the matrix uses the default context.</p>
-  </div>
+  <p>These runs gave the results on this page. All runs, older ones too, are in <a href="/api">the data download</a>.</p>
 
   <ul>
-    <li v-for="run in listedRuns" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
+    <li v-for="run in listedRuns" :key="run.runId">Run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code> · {{ run.suiteFreshness }} · SHA-256 <code>{{ run.sha256 }}</code></li>
   </ul>
   <div v-for="column in multipleSystems ? osColumns : []" :key="'runs-' + column.name" class="run-context-system">
     <p class="selected-run">{{ column.label }} · {{ column.measured.when }}</p>
     <ul>
-      <li v-for="run in column.sources" :key="run.runId">Original run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
+      <li v-for="run in column.sources" :key="run.runId">Run <code>{{ run.runId }}</code> · {{ displayVersion(run.subject.version) }} · measured {{ plainMeasuredDate(run.measuredAt) }} · suite <code>{{ run.suiteId }}</code></li>
     </ul>
     <!-- #45920 B5: a system too small for a bar names its results here, and each one opens its own card. -->
     <ul v-if="!column.summary.showBar" :id="'system-results-' + column.name" class="systems-results">
@@ -504,7 +479,7 @@ const breadcrumbParent = (() => {
     </ul>
   </div>
   <dl>
-    <dt>Terminal</dt><dd>{{ selectedTerminalName }}</dd>
+    <dt>Terminal</dt><dd>{{ p.terminalName }}</dd>
     <dt>OS</dt><dd>{{ displayOs(selectedRun.subject?.os) }} {{ selectedRun.subject?.osVersion || '' }}</dd>
     <template v-if="observerSwitches"><dt>Observer-only switches</dt><dd><code>{{ observerSwitches }}</code> <a href="/how-it-works/how-we-measure">(changes nothing measured)</a></dd></template>
   </dl>
@@ -552,10 +527,6 @@ const breadcrumbParent = (() => {
   max-width: 800px;
 }
 
-.run-picker { margin: 1.5rem 0; }
-.run-picker label { display: block; font-weight: 600; margin-bottom: 0.5rem; }
-.run-picker select { width: 100%; padding: 0.6rem; border: 1px solid var(--vp-c-divider); border-radius: 6px; background: var(--vp-c-bg); }
-.run-picker p { font-size: 0.85rem; color: var(--vp-c-text-2); }
 .run-context { margin: 1rem 0; }
 .run-context summary { cursor: pointer; font-weight: 600; }
 .run-context dt { font-weight: 600; margin-top: 0.6rem; }
@@ -694,7 +665,6 @@ const breadcrumbParent = (() => {
 .systems-results li { margin: 0.2em 0; }
 .systems-result-name { margin-right: 0.5em; }
 
-.score-card .run-picker { margin: 1em 0; }
 .result-verdict { margin: 1em 0 0.35em; font-weight: 600; }
 .result-verdict-detail { font-weight: 400; color: var(--vp-c-text-2); }
 .result-share-label { margin: 0 0 0.35em; font-weight: 400; color: var(--vp-c-text-2); }

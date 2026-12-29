@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest"
 import { tmuxVariant } from "../docs/data/tmux-settings.ts"
 
 const source = readFileSync(new URL("../docs/terminals/[id].md", import.meta.url), "utf8")
+const paths = readFileSync(new URL("../docs/terminals/[id].paths.ts", import.meta.url), "utf8")
 
 describe("the terminal page top", () => {
   it("draws the count line and the bar before the About fold, and keeps every About body folded", () => {
@@ -58,8 +59,14 @@ describe("the terminal page top", () => {
     expect(tmuxVariant(["/out/mux-empty.conf"])).toBeUndefined()
     expect(tmuxVariant([focus, null])).toBeUndefined()
     expect(tmuxVariant(["tmux: set-titles on"])).toBe("set-titles on (off by default)")
-    expect(source).toContain("tmuxVariant([selectedRun.value.subject.config])")
-    expect(source).not.toContain("{{ p.terminalVariant }}")
+    expect(source).toContain("{{ p.terminalVariant }}")
+  })
+
+  it("shows the newest results only, never an older run's (#45888)", () => {
+    // 122 older results said the opposite of today's, often for the same version, because the tests got better since.
+    expect(source).not.toMatch(/<select|otherRuns|runSha/)
+    expect(paths).not.toContain("otherRuns")
+    expect(source).toContain('<a href="/api">the data download</a>')
   })
 
   it("takes every header version and date from the runs a page shows", () => {
@@ -68,8 +75,6 @@ describe("the terminal page top", () => {
     expect(source).toContain(
       "measuredSourceRuns(Object.values(selected.sources), Object.values(selected.featureResults))",
     )
-    expect(source).toContain(
-      "measuredSourceRuns(sourceRuns.value, Object.values(selectedRun.value?.featureResults ?? {}))",
-    )
+    expect(source).toContain("measuredSourceRuns(sourceRuns, Object.values(selectedRun?.featureResults ?? {}))")
   })
 })

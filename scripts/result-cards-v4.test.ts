@@ -48,7 +48,6 @@ import {
   x10MouseShowsItsCommand,
   modeStateNamesItsMode,
   EFFECT_SHOWS_AT,
-  RUN_SENTENCES,
   effectStepIndex,
   judgedStepIndex,
   type CardStepRow,
@@ -71,6 +70,7 @@ import {
   vendorExtensionOrigin,
   whoLineParts,
 } from "../docs/.vitepress/theme/card-explain.ts"
+import { RUN_SENTENCES } from "../docs/data/run-sentences.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import { formatControlBytes, readCellTrace } from "../docs/data/evidence-reader.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
@@ -3389,7 +3389,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // A push/pop pair that restores no earlier state gives the test's own sentence, never "Nothing changed".
     expect(push.received?.words).toBe("The saved color isn’t back")
     expect(push.steps.some((s) => /^\d$/.test(s.code))).toBe(false)
-    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe("The letters aren’t drawn joined")
+    expect(cardFor(ALACRITTY, "extensions.font-ligatures").card.received?.words).toBe(
+      "No operator pair looks different when it stands together",
+    )
     expect(cardFor(ALACRITTY, "extensions.osc22-pointer").card.received?.words).toBe("The pointer doesn’t change shape")
     for (const id of ["modes.xtpushcolors", "extensions.font-ligatures", "extensions.osc22-pointer"]) {
       expect(JSON.stringify(cardFor(ALACRITTY, id).card)).not.toMatch(/ignored-command control|^Compared the/)
@@ -3557,10 +3559,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("library: the read after the hide command decides, and nothing beyond the record is claimed", () => {
       const { card } = cardFor(LIB, "cursor.hide", "lib")
-      expect(card.expected?.words).toBe("The cursor is hidden")
-      expect(card.received?.words).toBe("The cursor is hidden")
-      expect(card.received?.value).toBe("Cursor after the hide command: hidden")
-      expect(card.closing).toBe("The cursor was hidden.")
+      expect(card.expected?.words).toBe("The library’s cursor setting goes to hidden and back to shown")
+      expect(card.received?.words).toBe("The library’s cursor setting goes to hidden and back to shown")
+      expect(card.received?.value).toBeUndefined()
+      expect(card.closing).toBe("The library’s cursor setting goes to hidden and back to shown.")
     })
 
     it("library: the title that came back decides, and both push pairs stay in Details", () => {
@@ -3764,7 +3766,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       ).card
       expect(mux.received?.value).toBe("Stored 37%, then 73%, then no progress")
       expect(mux.received?.code).toBeUndefined()
-      expect(mux.received?.words).toBe("The progress is recorded")
+      expect(mux.received?.words).toBe("The progress is stored, and no progress once it’s cleared")
     })
 
     it("a readback that only repeats the sentence in another case is dropped, and so is a repeated line", () => {
@@ -3777,7 +3779,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
       expect(lib.received?.value).toBe("Received: “terminfo-notification-A”, “terminfo-notification-B”")
 
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
-      expect(bare.received).toEqual({ ownSentence: true, words: "The progress is recorded" })
+      expect(bare.received).toEqual({
+        ownSentence: true,
+        words: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+      })
     })
 
     it("a Supported card gets no strip when the stored read is only the harness's phrase", () => {
@@ -3805,9 +3810,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "cursor.hide",
         "lib",
       ).card
-      expect(hide.expected?.words).toBe("The cursor is hidden")
-      expect(hide.received?.words).toBe("The cursor is still visible")
-      expect(hide.closing).toBe("The cursor is still visible.")
+      expect(hide.expected?.words).toBe("The library’s cursor setting goes to hidden and back to shown")
+      expect(hide.received?.words).toBe("The library’s cursor setting stays at shown")
+      expect(hide.closing).toBe("The library’s cursor setting stays at shown.")
       const title = cardFor(
         "probes-libs/ghostty-0.4.0-linux-38e28a45-a422-4139-8360-247bd4b5b640.json",
         "device.xtwinops-22",

@@ -47,7 +47,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "device.xtgetxres": {
     asked: "the xterm resource value",
     expected: "The terminal answers with the xterm resource value",
-    no: "The terminal answers that it has no such value",
+    no: "The terminal refuses the question",
   },
   "device.xtreportcolors": { asked: "the color stack" },
   "editing.decrqcra": {
@@ -1451,8 +1451,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The text at the cursor was erased.",
   },
   "erase.line.all": { expected: "The whole line is empty", yes: "The line was erased." },
-  "erase.line.left": { expected: "The line is empty up to the cursor", yes: "The part before the cursor was erased." },
-  "erase.line.right": { expected: "The line is empty after the cursor", yes: "The part after the cursor was erased." },
+  "erase.line.left": {
+    expected: "The line is empty up to and including the cursor",
+    yes: "The part before the cursor was erased.",
+  },
+  "erase.line.right": {
+    expected: "The line is empty from the cursor on",
+    yes: "The part after the cursor was erased.",
+  },
   "erase.screen.all": { expected: "The whole screen is empty", yes: "The screen was erased." },
   "erase.screen.below": {
     expected: "The screen is empty from the cursor down",

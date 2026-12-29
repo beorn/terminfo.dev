@@ -3,7 +3,12 @@
  * writes here are those of stored runs, shortened to 8 columns.
  */
 import { describe, expect, it } from "vitest"
-import { buildCardModel, vendorExtensionOrigin } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  buildCardModel,
+  effectStepIndex,
+  judgedStepIndex,
+  vendorExtensionOrigin,
+} from "../docs/.vitepress/theme/card-explain.ts"
 
 type Status = "supported" | "unsupported"
 
@@ -121,5 +126,73 @@ describe("a card follows its own run", () => {
     expect(vendorExtensionOrigin("extensions.osc1337-capabilities", ["iterm2"], "Kitty")).toBe(
       "iTerm2's command, tested in Kitty",
     )
+  })
+})
+
+// Readers compared 2,281 cards with their runs on Dec 28 (#45888): one in five said something else than the run's own
+// comparison. Each case here is a stored condition and what the card said before.
+describe("a card claims what its run compared", () => {
+  const judged = (featureId: string, status: Status, expected: string, writes: readonly string[], more = {}) =>
+    card(featureId, status, writes, {
+      captures: undefined,
+      hasPicture: false,
+      ...more,
+      exchange: {
+        status,
+        evidence: [],
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected }],
+      },
+    })
+
+  it("says what about the icon name failed, not the title", () => {
+    const { expected, received } = judged(
+      "extensions.osc0-icon-title",
+      "unsupported",
+      "Icon name is absent, still A, or unchanged",
+      ["\x1b]0;icon-name-b-0288ecac\x07"],
+    )
+    expect(expected?.words).toBe("The icon name becomes the test text")
+    expect(received?.words).toBe("The icon name doesn’t become the test text")
+  })
+
+  it("names both rounds of saved titles when both failed", () => {
+    const writes = ["\x1b]2;pushed-title\x07", "\x1b[22;0t", "\x1b]2;new-title\x07", "\x1b[23;0t"]
+    const model = judged(
+      "device.xtwinops-22",
+      "unsupported",
+      "XTWINOPS 22/23 restores both controlled pushed titles",
+      writes,
+    )
+    expect(model.received?.words).toBe("The saved titles don’t both come back")
+    expect(model.steps.map((step) => step.words)).toContain("Save window title and icon name")
+  })
+
+  it("reads Screen's title command as one command", () => {
+    const words = judged("device.xtwinops-21", "supported", "CSI 21 t returns the exact window title set by OSC 2", [
+      "\x1bktest-title\x1b\\",
+      "\x1b[21t",
+    ]).steps.map((step) => step.words)
+    expect(words).toContain("Set the window title (Screen’s own command)")
+    expect(words).not.toContain("Send Escape")
+  })
+
+  it("says so when the step list leaves out what a reader needs to repeat the test", () => {
+    const line = "\x1b[0m\x1b[2J\x1b[H"
+    const short = card("text.wrap", "supported", [`\x1b[?7l${line}XXXXXXXX!`, `\x1b[?7h${line}XXXXXXXX!`])
+    expect(short.stepsNote).toBe("This is a short list: cursor moves, clears, resets and repeats are left out.")
+    expect(card("sgr.bold", "supported", ["\x1b[1mAaBb"]).stepsNote).toBeUndefined()
+  })
+})
+
+/** The box with Expected and Actual finds its step by the step's words, so a step can't be renamed alone. */
+describe("the result box finds its step", () => {
+  it.each([
+    ["extensions.kitty-graphics.animation", ["\x1b_Ga=a,i=7,r=1,z=250\x1b\\", "\x1b_Ga=a,i=7,s=3,v=1\x1b\\"], 1],
+    ["scrollback.decstbm-reset", ["\x1b[r", "\x1bM"], 1],
+  ] as const)("%s", (featureId, writes, at) => {
+    const { steps } = card(featureId, "supported", writes, { declaredSequence: "" })
+    const shown = steps.filter((step) => step.code).map((step) => step.words)
+    expect(steps[effectStepIndex(featureId, steps, judgedStepIndex(steps))]?.words).toBe(shown[at])
   })
 })

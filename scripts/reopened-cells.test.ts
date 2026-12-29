@@ -375,12 +375,13 @@ describe("loadReopenedCells", () => {
   // vt100-rust's clipboard row is new on Dec 25 (#45920, @cto da06f1c1): its runs asked only whether the mode is known.
   // Five screen rows (Kitty graphics query, OSC 701, 702, 776, 7770) left on Dec 26 (#45888, @cto f907c213): run 64ab7114
   // holds the same-run record of what was passed on, and a reading by hand found Screen itself silent.
-  // 62 = 2 multiplexer + 60 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 60 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Three app rows are new on Dec 28 (#45888, @cto 61e21c04): our older checks were wrong and newer runs use repaired ones.
+  // 65 = 2 multiplexer + 63 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 63 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(62)
+    expect(rows).toHaveLength(65)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -446,6 +447,9 @@ describe("loadReopenedCells", () => {
       "mux/zellij/linux/extensions.osc776-cell-size",
       "lib/vt100-rust/linux/extensions.osc5522-clipboard",
       "term/xterm/linux/input.csi-u",
+      "term/kitty/linux/input.pixel-mouse",
+      "term/xterm/linux/device.xtgetxres",
+      "term/com.microsoft.VSCode/macos/sgr.underline.double",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -517,6 +521,9 @@ describe("loadReopenedCells", () => {
       "zellij/extensions.osc776-cell-size",
       "vt100-rust/extensions.osc5522-clipboard",
       "xterm/input.csi-u",
+      "kitty/input.pixel-mouse",
+      "xterm/device.xtgetxres",
+      "com.microsoft.VSCode/sgr.underline.double",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

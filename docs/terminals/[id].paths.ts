@@ -8,7 +8,6 @@ import { displayVersion } from "../.vitepress/theme/display-version"
 import { barNames } from "../.vitepress/theme/bar-names"
 import { comparisonRoute, comparisonTerminals } from "../data/comparison-routes"
 import { comparisons as comparisonPages } from "../compare/[id].paths"
-import { versionCompare } from "../data/selected-results.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const contentDir = join(__dirname, "..", "..", "content")
@@ -144,29 +143,6 @@ export default {
         // Load all version results for this backend
         const versions = versionsForBackend(data, b.name)
         const grokBuildVersion = selected?.subject?.id === "cursor" ? data.grokBuildVersion : undefined
-        const otherRuns = selected
-          ? Object.values(data.selected.history)
-              .flat()
-              .filter((run) => run.subject.id === selected.subject?.id && run.subject.kind === selected.subject?.kind)
-              // #48422: the page shows a run's grades and reasons; its raw tests stay in the run's own record.
-              .map((run) => ({
-                ...run,
-                results: run.results.map(
-                  ({ tests: _tests, attempt: _attempt, presentation: _presentation, ...result }) => result,
-                ),
-              }))
-              .map((run) =>
-                grokBuildVersion
-                  ? {
-                      ...run,
-                      terminalName:
-                        run.subject.version === "unknown" || versionCompare(run.subject.version, grokBuildVersion) < 0
-                          ? "Cursor"
-                          : (meta.shortLabel ?? meta.label),
-                    }
-                  : run,
-              )
-          : []
         // #37341 D2: the page description prints the page's own readout, "S supported · T of N tested": the release
         // bar folds the same published cells the page's default run folds, over the same catalogue.
         const bar = data.releaseBars[b.name]
@@ -223,7 +199,6 @@ export default {
             comparisons: JSON.stringify(comparisons),
             categories: JSON.stringify(categories),
             versions: JSON.stringify(versions),
-            otherRuns: JSON.stringify(otherRuns),
             analysis: linkifyContentExcluding(a?.analysis ?? "", new Set([`/terminals/${slug}`])),
             analysisDate:
               a?.sources?.map((source) => `${source.runId}: ${source.measuredAt}`).join("; ") ?? a?.date ?? "",

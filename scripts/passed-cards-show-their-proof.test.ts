@@ -515,6 +515,7 @@ describe("a passed card says what its picture can't show", () => {
       return [name(marks[0]! - 1), name(marks[0]!), name(effectStepIndex(featureId, steps, judgedStepIndex(steps)))]
     }
     const CLEAR = "Clear screen ESC [ 2 J"
+    const scrolls = "Scroll down one row (reverse index in the top row) ESC M"
     expect(
       place(
         "erase.screen.all",
@@ -526,7 +527,7 @@ describe("a passed card says what its picture can't show", () => {
         "scrollback.decstbm-reset",
         "\x1b[0m\x1b[2J\x1b[H\x1b[r\x1b[2;1HB\x1b[3;1HC\x1b[1;1H\x1bMA\x1b[7;1H\x1b[4;6r\x1b[4;1H\x1bM\x1b[r\x1b[1;1H\x1bM\x1b[7;1H",
       ),
-    ).toEqual(["Move up (reverse index) ESC M", "Reset scroll region ESC [ r", "Move up (reverse index) ESC M"])
+    ).toEqual([scrolls, "Reset scroll region ESC [ r", scrolls])
     // Our own positioning marks between two rounds, with the round's style and parking place, are no step of the test.
     expect(
       place(

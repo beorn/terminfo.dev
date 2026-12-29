@@ -1851,6 +1851,150 @@
           "assertionIndex": 53
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "input.pixel-mouse",
+      "graded": "unsupported",
+      "reason": "Our check was wrong by one pixel; newer runs use the repaired one",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 15:58 PST (61e21c04-a8e0-46e8-9788-0ffc52db98de), issue 45888; requested by @cpo/term (55dd0dd4-0137-4c8b-a1a8-8f781328f84b)",
+      "evidence": "all eight runs hold the same report, CSI < 0;397;290 M, for a click in the cell 31;11 of 13 by 29 pixels; the check repaired in d44701e90d (issue 38772) accepts it",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "194fb28a0abb",
+          "6722b2437108",
+          "ae523ba0a89c",
+          "b9579e53d31b",
+          "bd8cfc7bcfc3",
+          "d1dfc188ec70",
+          "def9e878f4e7"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "b09e6e5cab7a3a07c0754538b2d949d6",
+          "assertionIndex": 218
+        },
+        {
+          "runId": "ce4f24d228321812c6a4d4b36c76690b",
+          "assertionIndex": 224
+        },
+        {
+          "runId": "823f67b3ccaa872a72a44313abb10f26",
+          "assertionIndex": 218
+        },
+        {
+          "runId": "d283dce2ebbdf0cd6e77fc1e607cc45d",
+          "assertionIndex": 228
+        },
+        {
+          "runId": "532e0773c813b92b4fc9f4843759e9dd",
+          "assertionIndex": 228
+        },
+        {
+          "runId": "865b253b5b4e5c2db50ca74ede4d9c45",
+          "assertionIndex": 230
+        },
+        {
+          "runId": "8ab7e181f64bafd912fd9b36f041e478",
+          "assertionIndex": 229
+        },
+        {
+          "runId": "938d8147d8df12447f2d8ce668da552f",
+          "assertionIndex": 229
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "xterm",
+      "os": "linux",
+      "featureId": "device.xtgetxres",
+      "graded": "unsupported",
+      "reason": "Our check asked for a value xterm leaves unset; newer runs ask for one it has",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 15:58 PST (61e21c04-a8e0-46e8-9788-0ffc52db98de), issue 45888; requested by @cpo/term (55dd0dd4-0137-4c8b-a1a8-8f781328f84b)",
+      "evidence": "the three runs asked only for termName, which xterm answers with status 0 at default settings; the question changed to saveLines in d44701e90d (issue 38772) and xterm 412 and 414 answer it",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"]
+      },
+      "witnesses": [
+        {
+          "runId": "524cbe6f4f80add55354810f35fd57c7",
+          "assertionIndex": 202
+        },
+        {
+          "runId": "9905a004f5250013a413d73fb7e5011a",
+          "assertionIndex": 205
+        },
+        {
+          "runId": "3f767f8501c088b27a9dbb6ccdc04f42",
+          "assertionIndex": 206
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "com.microsoft.VSCode",
+      "os": "macos",
+      "featureId": "sgr.underline.double",
+      "graded": "unsupported",
+      "reason": "Our check looked at the text’s own row only and missed the second line below it; newer runs look at both rows",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 15:58 PST (61e21c04-a8e0-46e8-9788-0ffc52db98de), issue 45888; requested by @cpo/term (55dd0dd4-0137-4c8b-a1a8-8f781328f84b)",
+      "evidence": "all eight runs compared row 3 alone and hold the same picture of it; their screenshots show both lines, pixel for pixel those of 1.151.0, whose run compared rows 3 and 4 and passed (issue 45557 widened the area)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "33d157ab5e0a",
+          "3671743a134f",
+          "3a29b67b1bda",
+          "463b6af7a56d",
+          "7f3b2fe429a6",
+          "a09688a36b13",
+          "c160394125b9",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "b628803434bf6d32890e6a80baad6517",
+          "assertionIndex": 41
+        },
+        {
+          "runId": "6452518ff27a1cdd03ef37a6fefbe560",
+          "assertionIndex": 41
+        },
+        {
+          "runId": "a935213655e690277486921ef3587667",
+          "assertionIndex": 45
+        },
+        {
+          "runId": "cde4ac6b9c6463b5248a8dfa3d92bf22",
+          "assertionIndex": 50
+        },
+        {
+          "runId": "3764c54ddd3ae92834804526ce58f5f0",
+          "assertionIndex": 51
+        },
+        {
+          "runId": "37ae8909e2b411e452df0d8284c7ff96",
+          "assertionIndex": 51
+        },
+        {
+          "runId": "fb4acb891b1a293eaa4a7d1524ed478a",
+          "assertionIndex": 56
+        },
+        {
+          "runId": "873938ddc8f45280b88bc09575072fb0",
+          "assertionIndex": 56
+        }
+      ]
     }
   ]
 }
