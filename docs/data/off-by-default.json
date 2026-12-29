@@ -999,7 +999,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.iterm2-images",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1015,7 +1015,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.kitty-graphics",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1031,7 +1031,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.sixel",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1047,7 +1047,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.sixel-da1",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1063,7 +1063,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.sixel-geometry-report",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -1079,7 +1079,7 @@
  },
  {
   "page": "cursor",
-  "program": "Cursor",
+  "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.osc1337-cellsize",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
