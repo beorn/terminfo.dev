@@ -1222,7 +1222,13 @@ export function explainSentCommand(
   if (/^\x1bP\$qm(?:\x1b\\)?$/.test(raw)) return { words: "Ask for the current text style", fallback: false }
   if (/^\x1bP\$q/.test(raw)) return { words: "Ask for a current setting (DECRQSS)", fallback: false }
   if (/^\x1bP\+q/.test(raw)) return { words: "Ask for a terminfo value", fallback: false }
-  if (/^\x1bP\+Q/.test(raw)) return { words: "Ask for an xterm setting", fallback: false }
+  if (/^\x1bP\+Q/.test(raw)) {
+    // Two questions with the same words, and only the first is answered by the example beside them (page review of Dec 28).
+    const hex = /^\x1bP\+Q((?:[0-9a-f]{2})+)/i.exec(raw)?.[1]
+    const name = hex?.replace(/../g, (two) => String.fromCharCode(Number.parseInt(two, 16)))
+    const words = name && /^[\w.*]+$/.test(name) ? `Ask for the xterm setting “${name}”` : "Ask for an xterm setting"
+    return { words, fallback: false }
+  }
 
   const osc = /^\x1b\](\d+)(?:;([\s\S]*?))?(?:\x07|\x1b\\)$/.exec(raw)
   if (osc) {
@@ -8026,6 +8032,11 @@ export function effectStepIndex(
  * cell Y: #1161c9"). With the color of X folded away, that cell reads as if it had the wrong color.
  */
 export function firstStepInSight(steps: readonly CardStepRow[], judged: number, said: string): number {
+  // What a restore brings back stands in the steps before the save: without them nobody can repeat the test.
+  if (/^(?:Pop|Restore) /.test(steps[judged]?.words ?? "")) {
+    const saved = steps.findLastIndex((step, i) => i < judged && /^(?:Push|Save) /.test(step.words))
+    if (saved > 0 && judged - saved < 8) return saved - 1
+  }
   const first = /\bcell X: .*; cell Y: /i.test(said)
     ? steps.findLastIndex((step, i) => i < judged && step.words === "Print text" && step.code === "X")
     : -1
@@ -8303,6 +8314,18 @@ const markOnly = (steps: readonly CardStepRow[], at: number): CardStepRow[] =>
     return plain
   })
 
+/**
+ * A library's test of a pair runs a round for each half: the first restore answers for the restore, the last one for the
+ * save (page review of Dec 28: the palette's Pop was marked in the Push round, with another color).
+ */
+const LIBRARY_RESTORES: Readonly<Record<string, string>> = {
+  "extensions.osc30101-color-stack-pop": "Pop color stack",
+  "device.xtwinops-23": "Restore window title",
+  "modes.xtpopcolors": "Pop palette",
+  "modes.xtpopsgr": "Pop text attributes",
+  "modes.xtrestore": "Restore mode 7",
+}
+
 /** These tests run two rounds. The ✓ belongs to the round whose reading the card shows. */
 function marksTheRoundItShows(
   model: CardModel,
@@ -8318,17 +8341,15 @@ function marksTheRoundItShows(
       ? steps.findIndex(
           (step, i) => /^Set a tab stop here\b/.test(step.words) && steps[i - 1]?.words === `Move to 1;${column}`,
         )
-      : kind === "lib" && featureId === "extensions.osc30101-color-stack-pop"
-        ? steps.findIndex((step) => step.words.startsWith("Pop color stack"))
-        : kind === "lib" && featureId === "device.xtwinops-23"
-          ? steps.findIndex((step) => step.words.startsWith("Restore window title"))
-          : kind === "lib" && featureId === "modes.altscreen-1047"
-            ? steps.findIndex((step) => step.words === "Turn off alternate screen")
-            : kind === "lib" && (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")
-              ? steps.findLastIndex((step) => step.underTest && !/^ESC \]7; (?:BEL|ESC \\)$/.test(step.code ?? ""))
-              : kind !== "lib" && received.code && !received.codeMuted
-                ? askedForThisAnswer(steps, received.code, events)
-                : -1
+      : kind === "lib" && featureId in LIBRARY_RESTORES
+        ? steps.findIndex((step) => step.words.startsWith(LIBRARY_RESTORES[featureId]!))
+        : kind === "lib" && featureId === "modes.altscreen-1047"
+          ? steps.findIndex((step) => step.words === "Turn off alternate screen")
+          : kind === "lib" && (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")
+            ? steps.findLastIndex((step) => step.underTest && !/^ESC \]7; (?:BEL|ESC \\)$/.test(step.code ?? ""))
+            : kind !== "lib" && received.code && !received.codeMuted
+              ? askedForThisAnswer(steps, received.code, events)
+              : -1
   const marked = steps.findIndex((step) => step.underTest && step.result === "pass")
   if (kind === "lib" && featureId === "unicode.tab-stops") {
     const tab = steps.findIndex((step) => step.words === "Tab")
@@ -8857,6 +8878,18 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
 
 function theTestedCommandCarriesTheMark(model: CardModel, featureId: string): CardModel {
   const { steps } = model
+  // The setting whose value the example shows is asked first; a second question for another setting followed it.
+  if (featureId === "device.xtgetxres") {
+    const [asked, again] = steps.flatMap((step, i) => (step.code?.startsWith("ESC P+Q") ? [i] : []))
+    if (asked === undefined || again === undefined) return model
+    const { result, underTest: _again, ...plain } = steps[again]!
+    return {
+      ...model,
+      steps: steps.map((step, i) =>
+        i === asked ? { ...step, underTest: true, ...(result && { result }) } : i === again ? plain : step,
+      ),
+    }
+  }
   const from = steps.findIndex((step) => step.result && step.underTest)
   if (from < 0 || steps[from]!.words.startsWith("Ask")) return model
   // An editor's test names what it judges: a command line or a folder called "terminfo-target-…" (#45888).

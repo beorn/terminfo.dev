@@ -33,10 +33,14 @@ const NO_SPECIFICATION: ReadonlySet<string> = new Set(["extensions.font-ligature
 /** The catalogue's link leads to a page that describes another command, or not this one (page review of Dec 28, #45888). */
 const XTERM_CSI =
   "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_"
+const MINTTY_CODES = "https://github.com/mintty/mintty/wiki/CtrlSeqs"
 const SPEC_CORRECTED: Readonly<Record<string, string>> = {
   "scrollback.scroll-up": XTERM_CSI,
   "scrollback.scroll-down": XTERM_CSI,
   "extensions.osc7-cwd": "https://iterm2.com/documentation-escape-codes.html",
+  "extensions.osc440-audio": MINTTY_CODES,
+  "extensions.osc7770-font-size": MINTTY_CODES,
+  "extensions.osc7777-font-window-size": MINTTY_CODES,
 }
 
 /** The "Specification" link of a feature page, or "" for a feature nobody specified. */

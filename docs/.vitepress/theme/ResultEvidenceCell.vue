@@ -10,7 +10,13 @@ import type {
 } from "../../data/public-results"
 import { describeTracePanes, readCellTrace, type LoadedCellTrace } from "../../data/evidence-reader"
 import { data } from "../../data/probes.data"
-import { describeReplyBytes, describeSentBytes, describeStepTable, type StepSource } from "../../data/step-table"
+import {
+  askedApart,
+  describeReplyBytes,
+  describeSentBytes,
+  describeStepTable,
+  type StepSource,
+} from "../../data/step-table"
 import { contextLine } from "./context-label"
 import {
   evenWithSettingNote,
@@ -22,7 +28,7 @@ import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
 import { handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
-import { profileNoteOf, type OffByDefault } from "../../data/off-by-default.ts"
+import { offByDefaultOf, profileNoteOf } from "../../data/off-by-default.ts"
 import { supportNote } from "../../data/row-note.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
 import { displayMeasuredDate, displayOs, displayVersion } from "./display-version"
@@ -89,8 +95,6 @@ const props = withDefaults(
     plainPill?: boolean
     /** A comparison's table: the mark, and under it the condition the result carries (#45888). */
     noteBelow?: boolean
-    /** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
-    offByDefault?: OffByDefault
     /**
      * #45920 (@cpo/term 24 Dec, point 4): how many tests a combined line holds — its own and the shell marks standing
      * inside it — so a list of 25 red rows under a header of 30 red tests says where the other five went.
@@ -107,6 +111,9 @@ const emit = defineEmits<{
   title: [event: MouseEvent]
 }>()
 
+/** A terminal's results; a single run's facts carry no results and no page. */
+const contextOf = (selection: typeof props.version) =>
+  selection && "featureResults" in selection ? selection : undefined
 const sourceRun = computed<PublicRunMetadata | undefined>(() => {
   const selection = props.version
   if (!selection || !("featureResults" in selection)) return selection
@@ -222,6 +229,8 @@ const showJoinedGrades = computed(
     Boolean(joinedGrades.value) &&
     (joined.value?.status === DIFFERS_BY_CONTEXT || (joined.value?.from.length ?? 0) > 1),
 )
+/** #45920 item 5: the setting a red result's program ships off, with the documentation that names it. */
+const offByDefault = computed(() => offByDefaultOf(props.featureId, contextOf(props.version), props.cell))
 // #44175: a Supported row its run reached only by turning on an off-by-default setting says so.
 const settingQualifier = computed(() =>
   supportNote({
@@ -235,8 +244,8 @@ const settingQualifier = computed(() =>
 const shortLabel = computed(() => {
   const label = props.plainPill
     ? status.value.text
-    : props.offByDefault
-      ? `${status.value.text} · ${props.offByDefault.note}`
+    : offByDefault.value
+      ? `${status.value.text} · ${offByDefault.value.note}`
       : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
   const tests = props.testsInLine ?? 0
   return tests > 1 ? `${label} · ${tests} tests` : label
@@ -756,6 +765,11 @@ const sentFromTrace = computed(
   () => sentBytes.value?.full ?? tracePaneCopy.value?.tested.items.find((item) => item.label === "Sent")?.code,
 )
 
+const askedBytes = computed(() => (stepSource.value ? askedApart(stepSource.value) : undefined))
+const sentLabel = computed(() =>
+  stepSource.value?.events?.some((event) => event.kind === "write") ? "What we sent, in order" : "Commands we sent",
+)
+
 /** The line beside a picture of the screen is our own sentence, nothing read back, and the card already shows it. */
 const readBack = computed(() =>
   captures.value?.observed || captures.value?.textCells ? undefined : cardModel.value.received?.value,
@@ -766,6 +780,7 @@ const hasDetails = computed(() =>
     methodDetailsText.value ||
     stepTable.value ||
     sentFromTrace.value ||
+    askedBytes.value ||
     replyBytes.value?.full ||
     parserStatePre.value ||
     showJoinedGrades.value ||
@@ -817,7 +832,7 @@ const besideMark = computed(
     profileNote.value ??
     (effectiveStatus.value === "supported"
       ? settingQualifier.value
-      : (evenWithSetting.value ?? props.offByDefault?.note)),
+      : (evenWithSetting.value ?? offByDefault.value?.note)),
 )
 const actionLabel = computed(() => (props.cell ? "Opens how this was tested" : "No evidence in current selection"))
 const accessibleName = computed(() => {
@@ -1446,11 +1461,15 @@ onBeforeUnmount(() => {
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
-          <span class="rc-bytes-label">Setup &amp; sent bytes</span>
+          <span class="rc-bytes-label">{{ sentLabel }}</span>
           <pre>{{ sentFromTrace }}</pre>
         </div>
+        <div v-if="askedBytes" class="rc-bytes">
+          <span class="rc-bytes-label">Questions we asked</span>
+          <pre>{{ askedBytes }}</pre>
+        </div>
         <div v-if="replyBytes?.full" class="rc-bytes">
-          <span class="rc-bytes-label">Raw reply bytes</span>
+          <span class="rc-bytes-label">Replies to our questions</span>
           <pre>{{ replyBytes.full }}</pre>
         </div>
         <div v-if="parserStatePre" class="rc-bytes">
@@ -1509,11 +1528,15 @@ onBeforeUnmount(() => {
         </div>
         <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
         <div v-if="sentFromTrace" class="rc-bytes">
-          <span class="rc-bytes-label">Setup &amp; sent bytes</span>
+          <span class="rc-bytes-label">{{ sentLabel }}</span>
           <pre>{{ sentFromTrace }}</pre>
         </div>
+        <div v-if="askedBytes" class="rc-bytes">
+          <span class="rc-bytes-label">Questions we asked</span>
+          <pre>{{ askedBytes }}</pre>
+        </div>
         <div v-if="replyBytes?.full" class="rc-bytes">
-          <span class="rc-bytes-label">Raw reply bytes</span>
+          <span class="rc-bytes-label">Replies to our questions</span>
           <pre>{{ replyBytes.full }}</pre>
         </div>
         <div v-if="parserStatePre" class="rc-bytes">
@@ -1671,7 +1694,6 @@ onBeforeUnmount(() => {
           :subject-name="subjectName"
           :version="version"
           :cell="cell"
-          :off-by-default="offByDefault"
           :system-in-head="systemInHead"
           @close="closePreview"
         />

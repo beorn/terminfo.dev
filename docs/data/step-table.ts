@@ -231,10 +231,21 @@ function bytesOf(source: StepSource): string[] {
 }
 
 export function describeSentBytes(source: StepSource): ByteSummary | undefined {
-  const written = bytesOf(source)
+  // In the run's own order, questions included: a list of commands above "1;1 R" replies looked as if the commands had
+  // answered (page review of Dec 28). An older run without that order keeps its questions apart (askedApart).
+  const events = (source.events ?? []).filter((event) => event.kind === "write" || event.kind === "query")
+  const inOrder = events.flatMap((event) => (typeof event.sequence === "string" ? [event.sequence] : []))
+  const written = events.some((event) => event.kind === "write") ? inOrder : bytesOf(source)
   if (written.length === 0) return undefined
   const full = formatControlBytes(written.join(" "))
   return { summary: compactBytes(written.join("")), full }
+}
+
+/** The questions of a run that stored them without their place among the commands. */
+export function askedApart(source: StepSource): string | undefined {
+  if ((source.events ?? []).some((event) => event.kind === "write")) return undefined
+  const asked = (source.queries ?? []).map((query) => query.sequence)
+  return asked.length > 0 ? formatControlBytes(asked.join(" ")) : undefined
 }
 
 export function describeReplyBytes(source: StepSource): ByteSummary | undefined {

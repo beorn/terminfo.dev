@@ -594,6 +594,7 @@ function compactClientSelection(selectedByBackend: ProbeData["selectedByBackend"
           ...entry,
           selected: {
             ...sel,
+            page: key.split("@")[0]!,
             featureResults,
           },
         },

@@ -1995,6 +1995,52 @@
           "assertionIndex": 56
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "iterm2",
+      "os": "macos",
+      "featureId": "cursor.reverse-wrap",
+      "graded": "unsupported",
+      "reason": "Our test only tried a line that wrapped by itself. iTerm2 goes back over that with the mode on or off; we didn't try a hard line break, where the mode could make a difference",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 19:35 PST (4f5b0da3-6036-4505-9a48-f168ae2757af), issue 45888; requested by @cpo/term (5a291b3b-ce88-4ec9-8111-8033e6b0efe1)",
+      "evidence": "iTerm2 3.7.10 sources/VT100Screen/VT100ScreenMutableState.m, shouldReverseWrap: with mode 45 set it also goes back over a hard line break; with it reset only over a line that wrapped by itself, the only line our test tried",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["7d2d989ac2fb", "dc89a6f3cc59"]
+      },
+      "witnesses": [
+        {
+          "runId": "67053e0592ec6e89eab99ca31e374c73",
+          "assertionIndex": 29
+        },
+        {
+          "runId": "4af0a741c53234780dcc57e3bd462e8d",
+          "assertionIndex": 34
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "terminal-app",
+      "os": "macos",
+      "featureId": "cursor.reverse-wrap",
+      "graded": "unsupported",
+      "reason": "Our test only tried a line that wrapped by itself. Terminal goes back over that with the mode on or off; we didn't try a hard line break, where the mode could make a difference",
+      "reopenedOn": "2026-12-28",
+      "ruling": "@cto 2026-12-28 19:35 PST (4f5b0da3-6036-4505-9a48-f168ae2757af), issue 45888; requested by @cpo/term (5a291b3b-ce88-4ec9-8111-8033e6b0efe1)",
+      "evidence": "goes back over a wrapped line both ways; a hard line break wasn't tried and its source isn't public, so the test can't tell whether mode 45 does more there",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["dc89a6f3cc59"]
+      },
+      "witnesses": [
+        {
+          "runId": "2749e455ef9a1411908581869ad5ad39",
+          "assertionIndex": 28
+        }
+      ]
     }
   ]
 }

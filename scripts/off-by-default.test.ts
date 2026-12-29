@@ -16,6 +16,7 @@ import {
   offByDefaultProblems,
   profileNoteOf,
 } from "../docs/data/off-by-default.ts"
+import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -215,8 +216,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(59)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(14)
+    expect(OFF_BY_DEFAULT.length).toBe(78)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(17)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -241,11 +242,9 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   it("a library's page asks by the name the data uses", () => {
     const run = { subject: { version: "6.0.0", os: "linux" } }
     const red = { status: "unsupported", origin: { runId: "r" } }
-    expect(offByDefaultOf("xtermjs", "device.xtwinops-18", { sources: { r: run } }, red)).toMatchObject({
+    expect(offByDefaultOf("device.xtwinops-18", { page: "xtermjs", sources: { r: run } }, red)).toMatchObject({
       setting: "windowOptions: { getWinSizeChars: true }",
     })
-    const page = readFileSync(join(import.meta.dirname, "../docs/terminals/[id].md"), "utf8")
-    expect(page).not.toContain("offByDefaultOf(p.id")
   })
 
   it("answers for every version and system it names", () => {
@@ -262,7 +261,9 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   it("the build stops at a row that doesn't fit the site's data", () => {
     const entry = OFF_BY_DEFAULT.find((one) => one.page === "alacritty" || one.page === "xterm")!
     const { version, os } = entry.versions[0]!
-    const site = (change: { page?: string; label?: string; feature?: string; os?: string; named?: boolean } = {}) => {
+    const site = (
+      change: { page?: string; said?: string; label?: string; feature?: string; os?: string; named?: boolean } = {},
+    ) => {
       const page = change.page ?? entry.page
       return {
         features: [{ id: change.feature ?? entry.feature }],
@@ -271,6 +272,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
         selectedByBackend: {
           [page]: {
             selected: {
+              page: change.said ?? page,
               sources: {
                 run: {
                   subject: { version, os: change.os ?? os! },
@@ -286,6 +288,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect(offByDefaultProblems(site(), [entry])).toEqual([])
     expect(offByDefaultProblems(site({ page: "gone" }), [entry])).toEqual([`${entry.page}: the site has no such page`])
     expect(offByDefaultProblems(site({ label: "Other" }), [entry])[0]).toContain('the site calls it "Other"')
+    // Without its page a terminal's red results name no setting anywhere, and nobody would notice.
+    expect(offByDefaultProblems(site({ said: "other" }), [entry])[0]).toContain("its results say they belong to")
     expect(offByDefaultProblems(site({ feature: "gone" }), [entry])).toEqual([
       `${entry.feature}: the site has no such feature`,
     ])
@@ -360,10 +364,47 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     expect(card).toContain("Read on ${offByDefault.readOn}")
   })
 
-  it("hands the sentence to the card the popover draws, not only the pill's", () => {
-    expect(card, "the popover redraws the card with its own prop list, so the line must be forwarded there").toContain(
-      ':off-by-default="offByDefault"',
-    )
+  // @failure each page handed the setting over; the tables, the bars and the app comparisons forgot to, so 30 cards said a
+  // plain Unsupported for what xterm, iTerm2 and VS Code have behind a setting (page reviews of Dec 28, #45888).
+  it("looks the setting up itself, so no page can forget to hand it over", () => {
+    expect(card).toContain("offByDefaultOf(props.featureId, contextOf(props.version), props.cell)")
+    for (const file of [
+      "docs/[category]/[id].md",
+      "docs/compare/[id].md",
+      "docs/terminals/[id].md",
+      "docs/.vitepress/theme/ResultEvidenceCell.vue",
+    ])
+      expect(read(file), file).not.toContain("off-by-default=")
+  })
+
+  it("a comparison's lists of differences say it too", () => {
+    const compare = read("docs/compare/[id].md")
+    expect(compare).toContain("onlyRows(onlyAFeatures, p.termBId, p.termBLabel)")
+    expect(compare).toContain("onlyRows(onlyBFeatures, p.termAId, p.termALabel)")
+    expect(compare.split("redWords(").length, "asked by both kinds of list").toBe(4)
+    expect(read("docs/.vitepress/theme/AppComparison.vue")).toContain("note: offNote(row)")
+  })
+
+  it("a table's bare mark says it in its name and on hover", () => {
+    const version = {
+      page: "xterm",
+      sources: { r: { subject: { version: "414", os: "linux" } } },
+      featureResults: { "editing.decrqcra": { origin: { runId: "r", resultId: "editing.decrqcra" } } },
+    }
+    const cell = { status: "unsupported", origin: { runId: "r", resultId: "editing.decrqcra" } }
+    const told = (page: string) =>
+      describeMatrixCell({
+        featureId: "editing.decrqcra",
+        featureName: "DECRQCRA",
+        subjectName: "xterm",
+        version: { ...version, page },
+        cell,
+      } as never)
+    expect(told("xterm")).toMatchObject({
+      title: "Unsupported, off by default",
+      accessibleName: "DECRQCRA in xterm 414: Unsupported, off by default. Opens how this was tested",
+    })
+    expect(told("kitty").accessibleName).toBe("DECRQCRA in xterm 414: Unsupported. Opens how this was tested")
   })
 
   // @failure iTerm2's clipboard write stood as plain Unsupported on the row; only the opened card said it is off by
@@ -374,36 +415,36 @@ describe("the card draws the sentence (#45920 item 5)", () => {
     const red = { status: "unsupported", origin: { runId: "r", resultId: write } }
 
     it("names the setting for the build and system the result came from", () => {
-      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, red)?.program).toBe("iTerm2")
+      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: run } }, red)?.program).toBe("iTerm2")
       const linux = { subject: { version: "0-unstable-2026-12-10", os: "linux" } }
       const checksum = { status: "unsupported", origin: { runId: "r", resultId: "editing.decrqcra" } }
-      expect(offByDefaultOf("app-wezterm", "editing.decrqcra", { sources: { r: linux } }, checksum)).toBeDefined()
+      expect(offByDefaultOf("editing.decrqcra", { page: "app-wezterm", sources: { r: linux } }, checksum)).toBeDefined()
       expect(
-        offByDefaultOf("iterm2", write, { sources: { r: { subject: { version: "3.7.9", os: "macos" } } } }, red),
+        offByDefaultOf(write, { page: "iterm2", sources: { r: { subject: { version: "3.7.9", os: "macos" } } } }, red),
       ).toBeUndefined()
     })
 
     it("stays quiet on a supported result, and on one that is red with the setting already on", () => {
-      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, { ...red, status: "supported" })).toBeUndefined()
-      expect(offByDefaultOf("iterm2", write, { sources: { r: run } }, { ...red, supplement: {} })).toBeUndefined()
+      expect(
+        offByDefaultOf(write, { page: "iterm2", sources: { r: run } }, { ...red, status: "supported" }),
+      ).toBeUndefined()
+      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: run } }, { ...red, supplement: {} })).toBeUndefined()
       const on = {
         ...run,
         nonDefaultSetting: { setting: "x", value: "true", default: "off" as const, features: [write] },
       }
-      expect(offByDefaultOf("iterm2", write, { sources: { r: on } } as never, red)).toBeUndefined()
+      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: on } } as never, red)).toBeUndefined()
       // A setting switched on for another feature says nothing about this one.
       const other = { ...run, nonDefaultSetting: { ...on.nonDefaultSetting, features: ["sgr.bold"] } }
-      expect(offByDefaultOf("iterm2", write, { sources: { r: other } } as never, red)).toBeDefined()
+      expect(offByDefaultOf(write, { page: "iterm2", sources: { r: other } } as never, red)).toBeDefined()
     })
 
-    it("is asked by all three pages", () => {
-      expect(page).toContain("offByDefaultOf(p.backendId, featureId, subject, result)?.note")
+    it("stands under the row's name on a terminal's page", () => {
+      expect(page).toContain("offByDefaultOf(featureId, subject, result)?.note")
       // A red row never carries the setting as if it helped; it says "even with" it (#45888).
       expect(page).toMatch(
         /const own = status === 'unsupported'\s+\? evenWithSettingNote\([^\n]+\n\s+: supportNote\(\{/,
       )
-      expect(read("docs/[category]/[id].md").split(":off-by-default=").length).toBe(4)
-      expect(read("docs/compare/[id].md").split(":off-by-default=").length).toBe(4)
     })
   })
 })

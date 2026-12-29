@@ -349,6 +349,8 @@ async function buildComparisons(library: boolean) {
           appPair
             ? []
             : group.map(({ params }) => ({
+                idA: params.termAId,
+                idB: params.termBId,
                 labelA: params.termALabel,
                 labelB: params.termBLabel,
                 comparable: params.comparableScope === "true",

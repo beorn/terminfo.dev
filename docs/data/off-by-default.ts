@@ -168,6 +168,8 @@ export const OFF_BY_DEFAULT_NOTE = "off by default"
 const READING_OFF_NOTE = "reading is off by default"
 
 interface SettingSubject {
+  /** The terminal's page, as the list names it (probes.data.ts); without it nothing is known about its settings. */
+  readonly page?: string
   readonly sources?: Readonly<
     Record<
       string,
@@ -187,19 +189,19 @@ interface SettingResult {
 
 /**
  * #45920 item 5, #45888: the setting one red result owes its reader, asked of the run that result came from, so a card
- * cannot name another version. `key` is a page's slug or a system's column ("app-wezterm@macos"). A setting this run
- * already switched on for this feature, or the result's own supplement, says it on the card itself.
+ * cannot name another version. The terminal's page comes with its results: the pages used to hand it over one by one, and
+ * the tables, the bars and the app comparisons forgot to, so 30 cards said a plain "Unsupported" (page review of Dec 28). A
+ * setting this run already switched on for this feature, or the result's own supplement, says it on the card itself.
  */
 export function offByDefaultOf(
-  key: string,
   featureId: string,
   subject: SettingSubject | undefined,
   result: SettingResult | undefined,
 ): OffByDefault | undefined {
-  if (!result || (result.joined?.status ?? result.status) !== "unsupported") return undefined
-  const run = result.origin ? subject?.sources?.[result.origin.runId] : undefined
+  if (!subject?.page || !result || (result.joined?.status ?? result.status) !== "unsupported") return undefined
+  const run = result.origin ? subject.sources?.[result.origin.runId] : undefined
   return offByDefaultFor({
-    page: key.split("@")[0]!,
+    page: subject.page,
     feature: featureId,
     version: run?.subject?.version,
     os: run?.subject?.os ?? undefined,
@@ -219,6 +221,7 @@ export interface OffByDefaultSite {
       string,
       {
         readonly selected: {
+          readonly page?: string
           readonly sources?: Readonly<
             Record<
               string,
@@ -253,6 +256,9 @@ export function offByDefaultProblems(
   entries: readonly OffByDefaultEntry[] = OFF_BY_DEFAULT,
 ): string[] {
   const problems: string[] = []
+  for (const [key, { selected }] of Object.entries(site.selectedByBackend))
+    if (selected.page !== key.split("@")[0]!)
+      problems.push(`${key}: its results say they belong to ${JSON.stringify(selected.page)}, so no setting would show`)
   const pages = new Set(site.backends.map((one) => one.name))
   const features = new Set(site.features.map((one) => one.id))
   for (const entry of entries) {

@@ -541,6 +541,36 @@ describe("a passed card says what its picture can't show", () => {
         "\x1b8\x1b[4;1H",
       )[1],
     ).toMatch(/^Reset text style/)
+    // Pop is tested by the first round, blue; the second one, magenta, belongs to the push (page review of Dec 28).
+    const set = (color: string) => `\x1b]4;1;rgb:${color}\x07`
+    const round = (saved: string) => [
+      `\x1b[0m\x1b[2J\x1b[1;1H${set(saved)}\x1b[#P`,
+      `${set("00/ff/00")}\x1b[38;5;1mX`,
+      "\x1b[#Q",
+      "\x1b[38;5;1mY",
+    ]
+    const cards = ["modes.xtpopcolors", "modes.xtpushcolors"].map(
+      (featureId) =>
+        shown(featureId, "", {
+          declaredSequence: "ESC [ # Q",
+          subjectKind: "lib",
+          assertionType: "buffer_state",
+          exchange: { writes: [...round("00/00/ff"), ...round("ff/00/ff")] },
+        }).steps,
+    )
+    const pops = cards.map((steps) =>
+      steps.flatMap((step, i) => (step.words === "Pop palette from stack" ? [[i, step.result ?? ""]] : [])),
+    )
+    expect(pops.map((of) => of.map(([, result]) => result))).toEqual([
+      ["pass", ""],
+      ["", "pass"],
+    ])
+    // The steps before it, from the color that is saved, stay in sight.
+    const from = firstStepInSight(cards[0]!, Number(pops[0]![0]![0]), "The saved color is back")
+    expect(cards[0]!.slice(from, from + 2).map((step) => step.words)).toEqual([
+      "Set palette color",
+      "Push palette onto stack",
+    ])
     const bar = (state: string) => `\x1b]9;4;${state}\x07`
     const progress = place("extensions.osc9-progress", bar("0"), "X", bar("1;37"), bar("0"), bar("1;73"), bar("0"))
     expect(progress.slice(1)).toEqual(["Set progress bar ESC ]9;4;1;73 BEL", "Set progress bar ESC ]9;4;1;73 BEL"])

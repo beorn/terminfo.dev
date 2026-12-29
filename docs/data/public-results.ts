@@ -237,6 +237,8 @@ export type PublicFeatureResult = Omit<PublicProbeResult, "status"> &
   }
 
 export interface PublicContextSummary extends Omit<SelectedContextSummary, "cells" | "attempts" | "counts"> {
+  /** The terminal's page ("app-wezterm" for both its systems), set for the site's own pages only (probes.data.ts). */
+  page?: string
   /** The context's decided buckets (#37341 Q4); `score` and `complete` stay folded over the whole catalogue. */
   counts: PublicCounts
   /**

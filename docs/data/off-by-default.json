@@ -301,22 +301,6 @@
  {
   "page": "vs-code",
   "program": "VS Code",
-  "feature": "extensions.kitty-graphics.transmit",
-  "setting": "terminal.integrated.enableImages = true",
-  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
-  "versions": [
-   {
-    "version": "1.151.0",
-    "os": "macos"
-   }
-  ],
-  "readOn": "2026-12-23",
-  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
-  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
- },
- {
-  "page": "vs-code",
-  "program": "VS Code",
   "feature": "extensions.sixel",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -932,5 +916,320 @@
   "readOn": "2026-12-27",
   "quote": "If this is null, OSC 52 reads are ignored and OSC 5522 reads are refused with EPERM. […] Installing this also enables Kitty paste events (mode 5522)",
   "withSetting": "no result"
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "extensions.sixel-da1",
+  "setting": "the add-on @xterm/addon-image",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-image/src/ImageAddon.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "// overload DA to return something more appropriate […] // 4 - SIXEL support […] if (this._opts.sixelSupport) { this._report(`\\x1b[?62;4;9;22c`);",
+  "appMust": "The add-on is made for the browser package @xterm/xterm; we tested @xterm/headless."
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "extensions.sixel-geometry-report",
+  "setting": "the add-on @xterm/addon-image",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-image/src/ImageAddon.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "read SIXEL canvas geometry (reports current window canvas or squared pixelLimit if canvas > pixel limit)",
+  "appMust": "The add-on is made for the browser package @xterm/xterm; we tested @xterm/headless."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "modes.alt-screen.enter",
+  "setting": "altscreen on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-47",
+  "setting": "altscreen on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-1047",
+  "setting": "altscreen on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "scrollback.alt-screen",
+  "setting": "altscreen on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is `off'."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "extensions.truecolor",
+  "setting": "truecolor on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
+  "appMust": "The terminal around Screen must support 24-bit color too."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "sgr.fg.truecolor",
+  "setting": "truecolor on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
+  "appMust": "The terminal around Screen must support 24-bit color too."
+ },
+ {
+  "page": "screen",
+  "program": "GNU Screen",
+  "feature": "sgr.bg.truecolor",
+  "setting": "truecolor on",
+  "url": "https://cgit.git.savannah.gnu.org/cgit/screen.git/plain/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off.",
+  "appMust": "The terminal around Screen must support 24-bit color too."
+ },
+ {
+  "page": "tmux",
+  "program": "tmux",
+  "feature": "sgr.underline-color-reset",
+  "setting": "set -as terminal-features \",xterm-kitty:usstyle\"",
+  "url": "https://github.com/tmux/tmux/blob/3.8a/tmux.1",
+  "versions": [
+   {
+    "version": "3.8a",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "can detect features for a few common terminals; this option can be used to easily tell tmux about features supported by terminals it cannot detect. […] Allows underscore style and colour to be set.",
+  "appMust": "That line is for tmux inside Kitty, as in our test; tmux 3.8a doesn't detect Kitty by itself."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.sixel-geometry-report",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.osc1337-cellsize",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.iterm2-images",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.kitty-graphics",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.sixel",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.sixel-da1",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.sixel-geometry-report",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cursor",
+  "program": "Cursor",
+  "feature": "extensions.osc1337-cellsize",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "cmux",
+  "program": "cmux",
+  "feature": "device.xtwinops-21",
+  "setting": "title-report = true",
+  "url": "https://raw.githubusercontent.com/manaflow-ai/ghostty/cb1ef7091cdef0b581ee2cbd83742b653253523e/src/config/Config.zig",
+  "versions": [
+   {
+    "version": "0.65.2",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "Enables or disabled title reporting (CSI 21 t). This escape sequence allows the running program to query the terminal title. This is a common security issue and is disabled by default."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "modes.deccolm",
+  "setting": "Settings > Profiles > Terminal > \"A session may cause the window to resize\" = on",
+  "url": "https://iterm2.com/documentation-preferences-profiles-terminal.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-28",
+  "quote": "If enabled, the window size can be changed by a program sending a control sequence.",
+  "appMust": "The window must not be in full screen."
  }
 ]

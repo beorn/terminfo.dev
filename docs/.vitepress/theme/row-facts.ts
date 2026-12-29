@@ -115,7 +115,7 @@ export function rowFacts(data: RowData) {
               ? undefined
               : category === "supported"
                 ? qualifier(featureId)
-                : (offByDefaultOf(key, featureId, selected, results[featureId])?.note ??
+                : (offByDefaultOf(featureId, selected, results[featureId])?.note ??
                   data.notes[key]?.[featureId] ??
                   results[featureId]?.reason),
         })

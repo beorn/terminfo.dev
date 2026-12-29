@@ -33,7 +33,7 @@ On Windows the system's own console sits between a program and its terminal. It 
 
 ## What a result covers
 
-One version on one system, at the time of the test. A terminal's page can bring together tests from several runs of the same version; if two of them disagree, there is no result. With another setting, font or version the result can differ. If our run had a setting on that isn't on by default, the result says so.
+One version on one system, at the time of the test. A terminal's page can bring together tests from several runs of the same version. If a feature was tested more than once, the newest result counts; a later run of the same test that gave none doesn't replace it. With another setting, font or version the result can differ. If our run had a setting on that isn't on by default, the result says so.
 
 If a terminal stays silent, that alone isn't a No. We count it as one only if the same run showed that the terminal was still answering.
 

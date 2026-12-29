@@ -44,7 +44,7 @@ import { siteAnalysisPath, siteProbesPath, siteWorkingHistoryPath } from "./site
 import { createBuildMetadata } from "./build-metadata.ts"
 import { selectedSiteWorkingRun } from "../docs/data/working-runs.ts"
 import { publicFeatures } from "../docs/data/public-features.ts"
-import { offByDefaultProblems } from "../docs/data/off-by-default.ts"
+import { offByDefaultFor, offByDefaultProblems } from "../docs/data/off-by-default.ts"
 import { createAnalysisProgress, type AnalysisProgressReporter } from "../docs/data/analysis-progress.ts"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -112,6 +112,8 @@ interface TerminalStats {
   aggregate: CurrentAggregate
   catalogIds: string[]
   results: Record<string, AnalysisStatus>
+  /** The red ones whose program has the feature behind a setting that ships off. */
+  offByDefault: ReadonlySet<string>
   baselineCompliance: Record<string, { total: number; yes: number }>
   uniquelySupported: string[]
   uniquelyMissing: string[]
@@ -211,6 +213,7 @@ interface SelectedAnalysisInput {
   aggregate: CurrentAggregate
   sourceId: string
   results: Record<string, AnalysisStatus>
+  offByDefault: ReadonlySet<string>
   versions: string[]
   type: "term" | "lib" | "mux"
   sources: AnalysisSource[]
@@ -273,9 +276,18 @@ async function buildTerminalResultMap(
         version: original.subject.version,
       }
     })
+    const versionOf = new Map(sources.map((source) => [source.runId, source.version]))
+    const offByDefault = recordedResults
+      .filter(({ status }) => status === "unsupported")
+      .map(({ featureId }) => featureId)
+      .filter((feature) => {
+        const measured = versionOf.get(version.cells[feature]?.origin?.runId ?? "")
+        return offByDefaultFor({ page: routeKey, feature, version: measured, os: os ?? undefined }) !== undefined
+      })
     resultMap.set(key, {
       routeKey,
       os,
+      offByDefault: new Set(offByDefault),
       sourceId: version.subject.id,
       results: Object.fromEntries(version.catalogIds.map((id) => [id, statuses[id] ?? "probe-todo"])),
       recordedResults,
@@ -392,6 +404,7 @@ function computeTerminalStats(
     aggregate: data.aggregate,
     catalogIds: data.catalogIds,
     results,
+    offByDefault: data.offByDefault,
     baselineCompliance,
     uniquelySupported,
     uniquelyMissing,
@@ -541,11 +554,17 @@ function groupSentences(ids: string[], allStats: Map<string, TerminalStats>, fea
   const open = "at least one result is Unsupported, Untestable, App only or still open"
   const what = ids.length === 1 ? "The one feature is" : `All ${ids.length} are`
   const unsupported = ids
-    .map((id) => ({ id, times: stats.filter((s) => s.results[id] === "unsupported").length }))
+    .map((id) => {
+      const red = stats.filter((s) => s.results[id] === "unsupported")
+      return { id, times: red.length, off: red.filter((s) => s.offByDefault.has(id)).length }
+    })
     .filter(({ times }) => times > 0)
     .sort((a, b) => b.times - a.times)
     .slice(0, 3)
-    .map(({ id, times }) => `${featureName(features, id)} (${times === 1 ? "once" : `${times} times`})`)
+    .map(({ id, times, off }) => {
+      const settings = off === 0 ? "" : `, ${off === times ? "always" : `${off} of them`} off by default`
+      return `${featureName(features, id)} (${times === 1 ? "once" : `${times} times`}${settings})`
+    })
   return [
     all.length > 0
       ? `${what} Supported in: ${namesByKind(all)}${all.length < stats.length ? `. In each of the others ${open}` : ""}`

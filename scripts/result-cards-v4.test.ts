@@ -4890,6 +4890,26 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
     })
     expect(lib.verdict.text).toBe("The library doesn’t answer.")
     expect(lib.received?.words).toBe("The library doesn’t answer")
+    // Two questions with the same words; the example beside them answers the first (page review of Dec 28).
+    const asked = buildCardModel({
+      status: "unsupported",
+      featureId: "device.xtgetxres",
+      featureName: "Resource value",
+      declaredSequence: "ESC P + Q Pt ESC \\",
+      exchange: {
+        events: ["736176654c696e6573", "7465726d4e616d65"].map((hex) => ({
+          kind: "query",
+          sequence: `\x1bP+Q${hex}\x1b\\`,
+          match: null,
+        })),
+      } as never,
+    })
+    expect(
+      asked.steps.filter((step) => step.words.startsWith("Ask")).map((step) => [step.words, step.underTest]),
+    ).toEqual([
+      ["Ask for the xterm setting “saveLines”", true],
+      ["Ask for the xterm setting “termName”", undefined],
+    ])
     const screen = buildCardModel({
       status: "unsupported",
       featureId: "editing.decfra",

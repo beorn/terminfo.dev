@@ -595,7 +595,7 @@
     "slug": "cnl-cursor-next-line",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "tags": ["ecma-48"],
-    "body": "CNL moves the cursor to the beginning of the line N rows down. The sequence is <code>ESC [ N E</code> (default N=1).",
+    "body": "CNL moves the cursor to the beginning of the line N rows down. The sequence is <code>ESC [ N E</code> (default N=1). CNL stops at the bottom margin or the last row and never scrolls.",
     "probe": "Start at row 3, column 5. Send <code>CSI E</code> with the default count of one and check that the cursor reaches row 4, column 1.",
     "baseline": "modern",
     "sequence": "ESC [ N E"
@@ -616,7 +616,7 @@
     "slug": "decsc-save-restore-cursor",
     "url": "https://vt100.net/docs/vt510-rm/DECSC.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "DECSC (<code>ESC 7</code>) saves the cursor position, the text attributes, the character sets and origin mode. DECRC (<code>ESC 8</code>) brings them back.",
+    "body": "DECSC (<code>ESC 7</code>) saves the cursor position, the text attributes, the character sets and origin mode. DECRC (<code>ESC 8</code>) brings them back. A second <code>ESC 7</code> replaces the first.",
     "probe": "We put the cursor at row 3, column 5 and save it with <code>ESC 7</code>. We confirm the move to row 10, column 10 before restoring with <code>ESC 8</code>. The library's cursor readback or the app's report must show the cursor at the saved position for Supported. Any other position is Unsupported, and without a usable report from an app there is no result.",
     "baseline": "core",
     "sequence": "ESC 7 / ESC 8"
@@ -687,7 +687,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECOM.html",
     "tags": ["dec-private-modes", "vt100"],
     "baseline": "core",
-    "body": "When DECOM (Origin Mode, CSI ? 6 h) is set, CUP coordinates become relative to the current scroll region set by DECSTBM.",
+    "body": "When DECOM (Origin Mode, CSI ? 6 h) is set, CUP coordinates become relative to the current scroll region set by DECSTBM. Switching the mode on moves the cursor to the top left of the region, switching it off to the top left of the screen.",
     "probe": "We limit scrolling to rows 5 to 15, turn on origin mode and send <code>CSI 1 ; 1 H</code>, which should go to row 5 of the screen. Library: we read the cursor's real row; row 5 is Supported and any other is Unsupported. App: we write a mark there and compare screenshots; a mark on row 5 is Supported, a row that stays empty is Unsupported, and without a screenshot there is no result.",
     "sequence": "ESC [ ? 6 h"
   },
@@ -727,7 +727,7 @@
     "url": "https://vt100.net/docs/vt510-rm/EL.html",
     "tags": ["ecma-48", "vt100"],
     "group": "line",
-    "body": "EL 0 erases from the cursor position to the end of the line. The sequence is <code>ESC [ 0 K</code> or <code>ESC [ K</code> (parameter defaults to 0).",
+    "body": "EL 0 erases from the cursor position to the end of the line. The sequence is <code>ESC [ 0 K</code> or <code>ESC [ K</code> (parameter defaults to 0). After a character in the last column, the cursor normally still stands on it, so that character is erased too.",
     "probe": "We write ABCDE with KEEP! on the row below, put the cursor on C and send <code>CSI K</code>. Reading the cells, Supported means C, D and E are gone and A, B and KEEP! are still there. Any other result after we checked that the setup worked is Unsupported. In screenshots, matching the correct result drawn directly is Supported, an unchanged picture is Unsupported, and a different picture gives no result.",
     "baseline": "core",
     "sequence": "ESC [ 0 K"
@@ -782,7 +782,7 @@
     "url": "https://vt100.net/docs/vt510-rm/ED.html",
     "tags": ["ecma-48", "vt100"],
     "group": "screen",
-    "body": "ED 0 erases from the cursor position to the end of the screen. The sequence is <code>ESC [ 0 J</code> or <code>ESC [ J</code> (parameter defaults to 0).",
+    "body": "ED 0 erases from the cursor position to the end of the screen. The sequence is <code>ESC [ 0 J</code> or <code>ESC [ J</code> (parameter defaults to 0). After a character in the last column, the cursor normally still stands on it, so that character is erased too.",
     "probe": "We write three five-letter rows, put the cursor at row 2, column 3 and send <code>CSI J</code>. Reading the cells, Supported means the first row and the first two letters of the second row remain, while the rest of the text is gone. Any other result after we checked that the setup worked is Unsupported. In screenshots, matching the correct result drawn directly is Supported, an unchanged picture is Unsupported, and a different picture gives no result.",
     "baseline": "core",
     "sequence": "ESC [ 0 J"
@@ -863,7 +863,7 @@
     "slug": "il-insert-lines",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "tags": ["ecma-48", "vt100"],
-    "body": "IL inserts N blank lines at the cursor row, scrolling existing lines down within the scroll region. The sequence is <code>ESC [ N L</code> (default N=1). Lines scrolled past the bottom margin are lost.",
+    "body": "IL inserts N blank lines at the cursor row, scrolling existing lines down within the scroll region. The sequence is <code>ESC [ N L</code> (default N=1). Lines scrolled past the bottom margin are lost. By ECMA-48, IL also moves the cursor to the start of the line, or to the left margin if one is set.",
     "probe": "We write <code>AAAAA</code>, <code>BBBBB</code>, <code>CCCCC</code> and <code>DDDDD</code> on four rows and insert a blank row at row 2 with <code>CSI 1 L</code>. Supported means row 1 is unchanged, row 2 is blank, B and C sit one row lower, and D leaves the compared rows. If nothing changes, or a library reads other cells, that's Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ N L"
@@ -873,7 +873,7 @@
     "slug": "dl-delete-lines",
     "url": "https://ecma-international.org/publications-and-standards/standards/ecma-48/",
     "tags": ["ecma-48", "vt100"],
-    "body": "DL deletes N lines at the cursor row, scrolling lines below upward within the scroll region. The sequence is <code>ESC [ N M</code> (default N=1). Blank lines are inserted at the bottom margin.",
+    "body": "DL deletes N lines at the cursor row, scrolling lines below upward within the scroll region. The sequence is <code>ESC [ N M</code> (default N=1). Blank lines are inserted at the bottom margin. By ECMA-48, DL also moves the cursor to the start of the line, or to the left margin if one is set.",
     "probe": "We write <code>AAAAA</code>, <code>BBBBB</code>, <code>CCCCC</code> and <code>DDDDD</code> on four rows and delete row 2 with <code>CSI 1 M</code>. Supported means row 1 is unchanged, C and D move one row up, and the last compared row is blank. If nothing changes, or a library reads other cells, that's Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ N M"
@@ -974,7 +974,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECCARA.html",
     "tags": ["vt510"],
     "baseline": "legacy",
-    "body": "DECCARA (<code>CSI Pt ; Pl ; Pb ; Pr ; Ps $ r</code>) changes text attributes in an area and leaves the characters alone. <code>Ps</code> holds SGR codes such as 1 for bold or 7 for inverse. DECSACE decides whether the area is a rectangle or runs in reading order.",
+    "body": "DECCARA (<code>CSI Pt ; Pl ; Pb ; Pr ; Ps $ r</code>) changes text attributes in an area and leaves the characters alone. <code>Ps</code> holds SGR codes such as 1 for bold or 7 for inverse. The area runs in reading order unless you first ask for a rectangle with <code>CSI 2 * x</code> (DECSACE).",
     "probe": "We write text and turn on inverse video inside a rectangle three rows high and five columns wide using <code>DECCARA</code>. We read the cells back from a library, and in an app we compare a screen capture with a plainly painted copy of the right answer: inverse on exactly that rectangle, with the text unchanged, is Supported. In a library a wrong edit is Unsupported; in an app an unchanged screen is Unsupported and any other picture gives no result.",
     "sequence": "CSI Pt ; Pl ; Pb ; Pr ; Ps $ r"
   },
@@ -984,7 +984,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECRARA.html",
     "tags": ["vt510"],
     "baseline": "legacy",
-    "body": "DECRARA (<code>CSI Pt ; Pl ; Pb ; Pr ; Ps $ t</code>) switches the listed text attributes to their opposite in an area and leaves the characters alone. DECSACE decides whether the area is a rectangle or runs in reading order.",
+    "body": "DECRARA (<code>CSI Pt ; Pl ; Pb ; Pr ; Ps $ t</code>) switches the listed text attributes to their opposite in an area and leaves the characters alone. The area runs in reading order unless you first ask for a rectangle with <code>CSI 2 * x</code> (DECSACE).",
     "probe": "We write inverse text and flip inverse video inside a rectangle three rows high and five columns wide using <code>DECRARA</code>. We read the cells back from a library, and in an app we compare a screen capture with a plainly painted copy of the right answer: inverse cleared in exactly that rectangle, with the text unchanged, is Supported. In a library a wrong edit is Unsupported; in an app an unchanged screen is Unsupported and any other picture gives no result.",
     "sequence": "CSI Pt ; Pl ; Pb ; Pr ; Ps $ t"
   },
@@ -1015,7 +1015,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "modifyOtherKeys (<code>CSI &gt; 4 ; Pv m</code>) makes xterm report key combinations that otherwise send the same bytes. At level 2, Ctrl+I differs from Tab and Ctrl+M from Enter.",
+    "body": "modifyOtherKeys (<code>CSI &gt; 4 ; Pv m</code>) makes xterm report key combinations that otherwise send the same bytes. At level 2, Ctrl+I differs from Tab and Ctrl+M from Enter. Turn it off with <code>CSI &gt; 4 m</code> before your program ends; otherwise it can stay on.",
     "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable. In a library we press the keys with the setting off, on and off again. If nothing changes, a key such as Ctrl+A still has no code of its own, and the cursor-key setting does change the arrow key in the same run, the result is Unsupported.",
     "sequence": "ESC [ > 4 ; 2 m"
   },
@@ -1026,7 +1026,7 @@
     "url": "http://www.leonerd.org.uk/hacks/fixterms/",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9.",
+    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Turn it off with <code>CSI &lt; u</code> before your program ends; otherwise it can stay on.",
     "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
     "sequence": "ESC [ > 1 u"
   },
@@ -1055,7 +1055,7 @@
     "slug": "x10-mouse-9",
     "tags": ["dec-private-modes"],
     "baseline": "modern",
-    "body": "Mode 9 reports only presses of a mouse button, no releases and no movement.",
+    "body": "Mode 9 reports only presses of a mouse button, no releases and no movement. Turn it off with <code>ESC [ ? 9 l</code> before your program ends; otherwise it can stay on.",
     "probe": "We confirm that an ordinary click reaches the app, turn off ordinary reporting and enable X10 with CSI ? 9 h. Once the terminal has answered a position question sent after that, we click again and then press a key. A CSI M report with three encoded bytes before the key is Supported, and the key with no report before it, after the successful control, is Unsupported. If the key does not arrive or the position question stays unanswered, there is no result. An unexpected SGR report alone gives no result. A library's own mouse encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 9 h"
@@ -1065,7 +1065,7 @@
     "slug": "button-event-mouse-1002",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "Mode 1002 reports mouse button presses and releases, and movement while a button is held.",
+    "body": "Mode 1002 reports mouse button presses and releases, and movement while a button is held. Turn it off with <code>ESC [ ? 1002 l</code> before your program ends; otherwise it can stay on.",
     "probe": "We confirm an ordinary click, enable button-event tracking with CSI ? 1002 h and drag while holding the button. An SGR motion report before release is Supported and a release without motion is Unsupported. An app that sends no target report after the control gives no result. A library's own encoder is checked, and a library with no encoder is Untestable. A library that itself reports the code as unhandled is Unsupported.",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "sequence": "ESC [ ? 1002 h"
@@ -1076,7 +1076,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer",
     "tags": ["dec-private-modes", "xterm-extensions"],
     "group": "alt-screen",
-    "body": "<code>ESC [ ? 1049 h</code> saves the cursor, switches to the alternate screen and clears it. Full-screen programs draw there, so what was on the main screen stays.",
+    "body": "<code>ESC [ ? 1049 h</code> saves the cursor, switches to the alternate screen and clears it. Full-screen programs draw there, so what was on the main screen stays. The cursor normally stays at its old row and column, so send <code>ESC [ H</code> before you draw.",
     "probe": "We write text, enter the alternate screen with CSI ? 1049 h, write a marker there and return to the main screen. In a library, Supported means the original text comes back and the alternate screen was cleared on entry. In an app we only check that the original text comes back; if it does not, the result is Unsupported. A failed read gives no result.",
     "baseline": "core",
     "sequence": "ESC [ ? 1049 h"
@@ -1097,7 +1097,7 @@
     "slug": "decset-2004-bracketed-paste",
     "url": "https://cirw.in/blog/bracketed-paste",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "Bracketed paste marks pasted text, so a program can tell it from typed text. Enable with <code>ESC [ ? 2004 h</code>. Pasted text then arrives between <code>ESC [ 200 ~</code> and <code>ESC [ 201 ~</code>. Without the marks, a line break in the pasted text looks like the Enter key, and a shell can run the line before you've read it.",
+    "body": "Bracketed paste marks pasted text, so a program can tell it from typed text. Enable with <code>ESC [ ? 2004 h</code>. Pasted text then arrives between <code>ESC [ 200 ~</code> and <code>ESC [ 201 ~</code>. Without the marks, a line break in the pasted text looks like the Enter key, and a shell can run the line before you've read it. Turn it off with <code>ESC [ ? 2004 l</code> before your program ends; otherwise it can stay on.",
     "probe": "In an app we paste with bracketed paste on and off using CSI ? 2004 h and l. Paste markers surrounding the text only while on is Supported, plain text in both cases is Unsupported, and a paste that does not arrive gives no result. In a library we set the mode and query it with CSI ? 2004 $ p. A known-on reply is Supported and a permanently-off reply is Unsupported; a library without a reply is read from its own state.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2004 h"
@@ -1117,7 +1117,7 @@
     "slug": "decset-1000-mouse-tracking",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "<code>ESC [ ? 1000 h</code> makes the terminal report mouse button presses and releases. The original form can't report columns and rows above 223; the forms of modes 1005, 1006 and 1015 can.",
+    "body": "<code>ESC [ ? 1000 h</code> makes the terminal report mouse button presses and releases. The original form can't report columns and rows above 223; the forms of modes 1005, 1006 and 1015 can. Turn it off with <code>ESC [ ? 1000 l</code> before your program ends; otherwise it can stay on.",
     "probe": "In an app we click with tracking on and off using CSI ? 1000 h and l. A mouse report only while on is Supported, and no report is Unsupported once a control click in another mouse mode proves clicks arrive. In a library we set the mode and query its state. A known-on reply is Supported, permanently off is Unsupported, and without a reply its own mode state is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1000 h"
@@ -1137,7 +1137,7 @@
     "slug": "decset-1003-all-motion-mouse",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "<code>ESC [ ? 1003 h</code> makes the terminal report the mouse each time it moves to another cell, also when no button is pressed.",
+    "body": "<code>ESC [ ? 1003 h</code> makes the terminal report the mouse each time it moves to another cell, also when no button is pressed. Turn it off with <code>ESC [ ? 1003 l</code> before your program ends; otherwise it can stay on.",
     "probe": "In an app we move the mouse without a held button with all-motion tracking on and off using CSI ? 1003 h and l. Movement reports only while on are Supported, and no report is Unsupported once a control click and key prove input arrives. In a library we set and query the mode. A known-on reply is Supported, permanently off is Unsupported, and without a reply its own mode state is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1003 h"
@@ -1147,7 +1147,7 @@
     "slug": "decset-1004-focus-tracking",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-FocusIn_FocusOut",
     "tags": ["dec-private-modes", "xterm-extensions"],
-    "body": "<code>ESC [ ? 1004 h</code> makes the terminal report focus. It sends <code>ESC [ I</code> when its window gets the focus and <code>ESC [ O</code> when it loses it.",
+    "body": "<code>ESC [ ? 1004 h</code> makes the terminal report focus. It sends <code>ESC [ I</code> when its window gets the focus and <code>ESC [ O</code> when it loses it. Turn it off with <code>ESC [ ? 1004 l</code> before your program ends; otherwise it can stay on.",
     "probe": "In an app, we turn focus reports on with <code>CSI ? 1004 h</code>, move focus away and back, then repeat with them off: a lost and a gained report only while on is Supported, and anything else gives no result. In a library, we turn the mode on and ask for its state with <code>CSI ? 1004 $ p</code>. A reply that knows the mode (set, reset or permanently set) is Supported, one saying it is permanently off is Unsupported, and an unknown mode or no reply gives no result. A library that itself reports the code as unhandled is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1004 h"
@@ -1167,7 +1167,7 @@
     "slug": "decom-origin-mode",
     "url": "https://vt100.net/docs/vt510-rm/DECOM.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "With origin mode (DECOM) on, row 1 is the top of the scroll region and the cursor can't leave the region. Enable with <code>ESC [ ? 6 h</code>, disable with <code>ESC [ ? 6 l</code>.",
+    "body": "With origin mode (DECOM) on, row 1 is the top of the scroll region and the cursor can't leave the region. Enable with <code>ESC [ ? 6 h</code>, disable with <code>ESC [ ? 6 l</code>. Switching it on moves the cursor to the top left of the region, switching it off to the top left of the screen.",
     "probe": "Seed seven rows, set the scroll region to rows 3–6 and prove it with a line feed, then turn on origin mode (<code>CSI ? 6 h</code>), move to 1;1, write X and turn it off. Library and App read the cells back. Supported needs X at the top of the margins (row 3) with the rows outside them unchanged; X at row 1 is Unsupported. If the scroll region did not take or the cells cannot be read, there is no result. No DECRPM reply is read.",
     "baseline": "modern",
     "sequence": "ESC [ ? 6 h"
@@ -1177,7 +1177,7 @@
     "slug": "left-right-margin-69",
     "tags": ["vt510"],
     "baseline": "rich",
-    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Our test checks that text wraps at the right margin. Some commands, such as EL, still reach past them.",
+    "body": "<code>ESC [ ? 69 h</code> allows left and right margins. DECSLRM (<code>CSI Pl ; Pr s</code>) then sets them, and scrolling stays between them. Setting them also moves the cursor to the top left. Our test checks that text wraps at the right margin. Some commands, such as EL, still reach past them.",
     "probe": "We enable left and right margins with <code>CSI ? 69 h</code>, set them to columns 3 and 6 and write ABCDE from column 3. Supported means E wraps to column 3 on the next row. If it continues past the right margin after we checked the setup, the result is Unsupported.",
     "url": "https://vt100.net/docs/vt510-rm/DECLRMM.html",
     "sequence": "ESC [ ? 69 h / ESC [ left ; right s"
@@ -1197,7 +1197,7 @@
     "slug": "decckm-app-cursor-keys",
     "url": "https://vt100.net/docs/vt510-rm/DECCKM.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "DECCKM changes the escape sequences generated by arrow keys. Enable with <code>ESC [ ? 1 h</code>.",
+    "body": "DECCKM changes the escape sequences generated by arrow keys. Enable with <code>ESC [ ? 1 h</code>. Turn it off with <code>ESC [ ? 1 l</code> before your program ends; otherwise it can stay on.",
     "probe": "We press Up with application cursor keys off, on and off again using CSI ? 1 l and h, each time after the terminal has answered a position question sent after the switch. ESC [ A while off and ESC O A while on is Supported. ESC [ A all three times is Unsupported. ESC O A while off gives no result, because the readings cannot be compared, and so does an unanswered position question. We query the library's mode or read its own state, where known-on is Supported and permanently off is Unsupported.",
     "baseline": "modern",
     "sequence": "ESC [ ? 1 h"
@@ -1280,7 +1280,7 @@
     "slug": "deccolm-80-132-column",
     "url": "https://vt100.net/docs/vt510-rm/DECCOLM.html",
     "tags": ["vt100", "dec-private-modes"],
-    "body": "DECCOLM asks for 132 columns (<code>ESC [ ? 3 h</code>) or 80 columns (<code>ESC [ ? 3 l</code>), and normally clears the screen. xterm ignores it unless column changes are allowed, by its <code>c132</code> setting or by mode 40.",
+    "body": "DECCOLM asks for 132 columns (<code>ESC [ ? 3 h</code>) or 80 columns (<code>ESC [ ? 3 l</code>), and normally clears the screen. It also sets the scroll margins back to the full screen. xterm ignores it unless column changes are allowed, by its <code>c132</code> setting or by mode 40.",
     "probe": "We switch between 80 and 132 columns with <code>CSI ? 3 h</code> and <code>CSI ? 3 l</code> and check that the width changes and returns. A library measures where a long line wraps with the 132-column allow gate closed and open; an app may report its new size or show the wrap on screen. Supported means the width is 80, then 132, then 80 again. A width that does not change while the gate is open is Unsupported; an unmeasured width, or a gate that did not hold it, gives no result.",
     "baseline": "legacy",
     "sequence": "CSI ? 3 h/l"
@@ -1338,7 +1338,7 @@
     "slug": "decstbm-scroll-region",
     "url": "https://vt100.net/docs/vt510-rm/DECSTBM.html",
     "tags": ["dec-private-modes", "vt100"],
-    "body": "DECSTBM (<code>ESC [ top ; bottom r</code>) sets the first and last row of the scroll region, counted from 1. Only these rows scroll. <code>ESC [ r</code> sets it back to the full height; left and right margins stay as they were.",
+    "body": "DECSTBM (<code>ESC [ top ; bottom r</code>) sets the first and last row of the scroll region, counted from 1. Only these rows scroll. <code>ESC [ r</code> sets it back to the full height; left and right margins stay as they were. Both commands also move the cursor to the top left.",
     "probe": "We mark several rows, set the scroll region with <code>CSI 5 ; 10 r</code> and send a line feed from row 10. Library cells or an app capture must show the row 5 marker scroll away while the markers above it stay. This is Supported. Unchanged inner rows are Unsupported, and movement outside the region gives no result.",
     "baseline": "core",
     "sequence": "ESC [ top ; bottom r"
@@ -1369,7 +1369,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSTBM.html",
     "tags": ["dec-private-modes", "vt100"],
     "baseline": "core",
-    "body": "<code>ESC [ r</code> without numbers sets the scroll region back to the full height of the screen. Left and right margins stay as they were.",
+    "body": "<code>ESC [ r</code> without numbers sets the scroll region back to the full height of the screen. Left and right margins stay as they were. The command also moves the cursor to the top left.",
     "probe": "We check that rows 4 through 6 form a scroll region, clear the setting with <code>CSI r</code> and send reverse index from the top row. We read the library cells or compare the app capture with a directly drawn reference. The markers reaching rows 2, 4 and 6 is Supported. If the final scroll leaves the markers at rows 1, 3 and 5, the result is Unsupported.",
     "sequence": "ESC [ r"
   },
@@ -1390,7 +1390,7 @@
     "slug": "kitty-keyboard-protocol",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/",
     "tags": ["kitty-extensions"],
-    "body": "The Kitty keyboard protocol tells keys apart that otherwise send the same bytes, such as Ctrl+I and Tab. It can also report key releases.\n\nAn application turns it on with <code>CSI &gt; flags u</code> and restores the earlier setting with <code>CSI &lt; u</code>. The flags add up: tell keys apart (1), report press, repeat and release (2), report alternate keys (4), report all keys as escape sequences (8), report the text too (16, needs 8). A key then arrives as <code>CSI key : shifted : base ; modifiers : event ; text u</code>, where only <code>key</code> is always there. Depending on the flags, ordinary text and other key sequences still arrive too.",
+    "body": "The Kitty keyboard protocol tells keys apart that otherwise send the same bytes, such as Ctrl+I and Tab. It can also report key releases.\n\nAn application turns it on with <code>CSI &gt; flags u</code> and restores the earlier setting with <code>CSI &lt; u</code>. The main and the alternate screen each keep their own setting, so turn it on after you switch to the alternate screen and off before you leave it. The flags add up: tell keys apart (1), report press, repeat and release (2), report alternate keys (4), report all keys as escape sequences (8), report the text too (16, needs 8). A key then arrives as <code>CSI key : shifted : base ; modifiers : event ; text u</code>, where only <code>key</code> is always there. Depending on the flags, ordinary text and other key sequences still arrive too.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 1 u and ask again. A valid reply without flag 1 is Unsupported. A reply with flag 1 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then Ctrl+I with the settings enabled again. Ctrl+I as CSI 105;5u is Supported. Ctrl+I as a tab character or as CSI 27;5;105~ is Unsupported. If Ctrl+I does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > flags u"
@@ -1401,7 +1401,7 @@
     "slug": "kitty-graphics-protocol",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/",
     "tags": ["kitty-extensions"],
-    "body": "The Kitty graphics protocol shows images in the terminal. The command above only asks whether it's supported. To show PNG, RGB or RGBA data, a program sends <code>ESC _ G a=T,… ; data ESC \\</code>, with the data in Base64. A long image is sent in chunks of up to 4096 bytes; <code>m=1</code> says that more follows.",
+    "body": "The Kitty graphics protocol shows images in the terminal. The command above only asks whether it's supported. To show PNG, RGB or RGBA data, a program sends <code>ESC _ G a=T,… ; data ESC \\</code>, with the data in Base64. A long image is sent in chunks of up to 4096 bytes; <code>m=1</code> says that more follows. Showing an image moves the cursor to the right and down past it, unless you add <code>C=1</code>.",
     "probe": "We send a Kitty graphics query for a 1x1 image, followed by a device attributes request: an OK reply is Supported, and an error reply or no graphics reply before the device attributes answer is Unsupported. In tmux and GNU Screen we read the outer terminal's command log instead: if the query was not passed on it is Unsupported, and if it was passed on there is no result. In default tmux the test is Untestable. We do not check that a picture appears.",
     "baseline": "rich",
     "sequence": "ESC _ G i=31,s=1,v=1,a=q,t=d,f=24 ; AAAA ST → ESC _ G i=31 ; OK ST"
@@ -1411,7 +1411,7 @@
     "slug": "sixel-graphics",
     "url": "https://en.wikipedia.org/wiki/Sixel",
     "tags": ["sixel"],
-    "body": "Sixel is DEC’s raster graphics format, documented in the <a href=\"https://vt100.net/dec/ek-vt3xx-hr-002.pdf\">VT330/VT340 Programmer Pocket Guide</a>. A data character represents a vertical column of six pixels; color-register commands select the palette entry. <code>$</code> returns to the left edge of a band and <code>-</code> advances to the next band.",
+    "body": "Sixel is DEC’s raster graphics format, documented in the <a href=\"https://vt100.net/dec/ek-vt3xx-hr-002.pdf\">VT330/VT340 Programmer Pocket Guide</a>. A data character represents a vertical column of six pixels; color-register commands select the palette entry. <code>$</code> returns to the left edge of a band and <code>-</code> advances to the next band. The image normally starts at the cursor, moves it, and scrolls the screen if there is no room below.",
     "appOnly": {
       "reason": "Only an app renderer can paint sixel pixels."
     },
@@ -1951,7 +1951,7 @@
     "slug": "decstr-soft-reset",
     "url": "https://vt100.net/docs/vt510-rm/DECSTR.html",
     "tags": ["dec-private-modes", "vt510"],
-    "body": "DECSTR (<code>ESC [ ! p</code>) sets some modes back, such as insert mode and application cursor keys, and also text styles, character sets and the scroll region. The screen stays as it is. Mouse reporting and bracketed paste can stay on, so turn them off yourself.",
+    "body": "DECSTR (<code>ESC [ ! p</code>) sets some modes back, such as insert mode and application cursor keys, and also text styles, character sets and the scroll region. The screen stays as it is. Mouse reporting and bracketed paste can stay on, so turn them off yourself. DECSTR also sets the position saved with <code>ESC 7</code> to the top left.",
     "probe": "Enable app cursor mode (<code>\\x1b[?1h</code>), write text, send <code>\\x1b[!p</code> (DECSTR), verify <code>applicationCursor</code> mode is off.",
     "baseline": "core",
     "sequence": "ESC [ ! p"
@@ -2008,7 +2008,7 @@
     "url": "https://vt100.net/docs/vt510-rm/SCS.html",
     "tags": ["vt100"],
     "baseline": "core",
-    "body": "After <code>ESC ( 0</code>, with G0 in use as it is at the start, letters show as parts of a box: j=┘, k=┐, l=┌, m=└, q=─, x=│.",
+    "body": "After <code>ESC ( 0</code>, with G0 in use as it is at the start, letters show as parts of a box: j=┘, k=┐, l=┌, m=└, q=─, x=│. <code>ESC ( B</code> brings the letters back; SGR 0 doesn't.",
     "probe": "We select DEC Special Graphics and write jklmqx, with an ASCII j left after them as a control. The samples ┘┐┌└─│ with the trailing j unchanged are Supported in library cells or an app capture. An unchanged app result or a measured library mismatch after we checked that the setup worked is Unsupported.",
     "sequence": "ESC ( 0"
   },
@@ -2388,7 +2388,7 @@
     "slug": "mode-2031-color-scheme",
     "url": "https://contour-terminal.org/vt-extensions/color-palette-update-notifications/",
     "tags": ["xterm-extensions"],
-    "body": "With mode 2031 on, the terminal sends <code>CSI ? 997 ; Ps n</code> when its color scheme changes: <code>1</code> for dark, <code>2</code> for light. It may also send it when only the colors change and dark or light stays the same.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
+    "body": "With mode 2031 on, the terminal sends <code>CSI ? 997 ; Ps n</code> when its color scheme changes: <code>1</code> for dark, <code>2</code> for light. It may also send it when only the colors change and dark or light stays the same. Turn it off with <code>ESC [ ? 2031 l</code> before your program ends; otherwise it can stay on.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
     "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, two answers are Unsupported: 'permanently off', and 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n) with the device attributes still answering. An answer to that question gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2031 h"
@@ -2419,7 +2419,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen",
     "tags": ["xterm-extensions", "dec-private-modes"],
     "baseline": "rich",
-    "body": "<code>CSI ? Pm s</code> saves the state of the DEC private modes listed in <code>Pm</code>. <code>CSI ? Pm r</code> brings them back.",
+    "body": "<code>CSI ? Pm s</code> saves the state of the DEC private modes listed in <code>Pm</code>. <code>CSI ? Pm r</code> brings them back. Only one state is saved for each mode, so a second save replaces the first.",
     "probe": "XTSAVE saves the state current at save time: after set DECAWM on, save, set DECAWM off, save, set DECAWM on, restore, DECAWM off is restored.",
     "sequence": "ESC [ ? Pm s"
   },
@@ -2458,7 +2458,7 @@
     "slug": "modify-other-keys-3",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
-    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every ordinary key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I. Arrow and function keys have settings of their own.",
+    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every ordinary key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I. Arrow and function keys have settings of their own. Turn it off with <code>CSI &gt; 4 m</code> before your program ends; otherwise it can stay on.",
     "probe": "We turn on modifyOtherKeys level 3 and press a plain i: a real key press in an app, the library's own key encoder in a library. Supported means i arrives as a coded sequence with <code>CSI 27 ; 1 ; 105 ~</code> or <code>CSI 105 ; 1 u</code>; a plain i is Unsupported. If we cannot press keys in an app there is no result, and a library with no key encoder is Untestable.",
     "baseline": "rich",
     "sequence": "ESC [ > 4 ; 3 m"
@@ -2538,7 +2538,7 @@
     "slug": "kitty-keyboard-report-all-keys",
     "url": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement",
     "tags": ["kitty-extensions"],
-    "body": "With flag 8, every key arrives as an escape sequence, also plain letters.",
+    "body": "With flag 8, every key arrives as an escape sequence, also plain letters. The text a key types is left out unless flag 16 is on too.",
     "probe": "We ask for the keyboard flags with CSI ? u and send a device attributes query as a control. If the flags reply arrives, we enable the settings with CSI > 9 u and ask again. A valid reply without flag 8 is Unsupported. A reply with flag 8 shows only that the terminal stored the setting, so we then press keys: a plain a first, as a control, then another plain a with the settings enabled again. That a as CSI 97u is Supported, and so is CSI 97;1u, which writes out that no modifier was held. That a as the letter itself is Unsupported. If it does not arrive, or this run cannot press keys, there is no result. A library has no keyboard, so a library that stores the setting has no result. If the app answers our follow-up question and sends no flags, the result is Unsupported, and unreadable evidence gives no result.",
     "baseline": "rich",
     "sequence": "ESC [ > 9 u"
@@ -2571,7 +2571,7 @@
     "slug": "kitty-graphics-display",
     "url": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#displaying-images",
     "tags": ["kitty-extensions"],
-    "body": "With <code>a=p</code>, a program shows an image it has already sent. It can choose the size in rows and columns, and show the same image several times.",
+    "body": "With <code>a=p</code>, a program shows an image it has already sent. It can choose the size in rows and columns, and show the same image several times. Showing an image moves the cursor to the right and down past it, unless you add <code>C=1</code>.",
     "probe": "We send a one-pixel image and then ask the terminal to place it; Supported means it confirms the placement. If it stays silent, we look for the image itself: in a library, attached to the stored cell, and in an app, as pixels that match the same color painted another way. Silence is never Unsupported, and a terminal that does not accept the image at all is Untestable here.",
     "baseline": "rich",
     "sequence": "ESC _ G a=p,i=id,c=2,r=1,C=1 ST"
@@ -2644,7 +2644,7 @@
     "slug": "osc-4-color-palette",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 4 ; c ; spec ST</code> sets color number c, for example to <code>rgb:ff/00/00</code>. How many numbers there are depends on the terminal, usually 256. With a <code>?</code> instead of the color, the terminal answers with the current one, in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
+    "body": "<code>ESC ] 4 ; c ; spec ST</code> sets color number c, for example to <code>rgb:ff/00/00</code>. The new color can stay after your program ends; <code>ESC ] 104 ; c ST</code> sets the terminal’s own color back. How many numbers there are depends on the terminal, usually 256. With a <code>?</code> instead of the color, the terminal answers with the current one, in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
     "probe": "Query palette color 0 with <code>OSC 4 ; 0 ; ? BEL</code>, verify response matches <code>OSC 4 ; 0 ; rgb:...</code> pattern. A device attributes answer with no reply before it is Unsupported. A library that keeps no starting palette (its embedding app supplies one) and answers the exact colour once one is set reads Supported, with that limit named. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 4 ; c ; spec BEL"
@@ -2666,7 +2666,7 @@
     "slug": "osc-12-cursor-color",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 12 ; color ST</code> sets the color of the cursor. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
+    "body": "<code>ESC ] 12 ; color ST</code> sets the color of the cursor. The new color can stay after your program ends; <code>ESC ] 112 ST</code> sets the terminal’s own color back. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
     "probe": "We ask for the cursor color with <code>OSC 12</code>. Any color reply is Supported. After silence we set a color and ask again. An unanswered app query gives no result because the run did not see the painted cursor. In a library the reply either names a color, which we compare with the one we set, or reports the command as unhandled; that report, after we checked it, can show Unsupported. A device attributes request follows each question. Inside a multiplexer, a reply that comes after the multiplexer's own answer to that request gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "modern",
     "sequence": "ESC ] 12 ; color BEL"
@@ -2741,7 +2741,7 @@
     "slug": "osc-17-highlight-bg",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 17 ; color ST</code> sets the background color of selected text. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
+    "body": "<code>ESC ] 17 ; color ST</code> sets the background color of selected text. The new color can stay after your program ends; <code>ESC ] 117 ST</code> sets the terminal’s own color back. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
     "probe": "Query highlight background color with <code>OSC 17 ; ? BEL</code>, verify response matches <code>OSC 17 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 17 ; spec BEL"
@@ -2752,7 +2752,7 @@
     "slug": "osc-19-highlight-fg",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["osc", "xterm-extensions"],
-    "body": "<code>ESC ] 19 ; color ST</code> sets the text color of selected text. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
+    "body": "<code>ESC ] 19 ; color ST</code> sets the text color of selected text. The new color can stay after your program ends; <code>ESC ] 119 ST</code> sets the terminal’s own color back. With a <code>?</code> instead of the color, the terminal answers with the current one. The color comes back in X11's <code>rgb:</code> form, usually with four digits per part, as in <code>rgb:ffff/0000/0000</code>.",
     "probe": "Query highlight foreground color with <code>OSC 19 ; ? BEL</code>, verify response matches <code>OSC 19 ; rgb:...</code> pattern via feedCapture. A device attributes answer with no reply before it is Unsupported. Inside a multiplexer, a reply that comes after the multiplexer's own device attributes answer gives no result, because the terminal around the multiplexer sent it.",
     "baseline": "rich",
     "sequence": "ESC ] 19 ; spec BEL"
@@ -2765,7 +2765,7 @@
     "slug": "osc-22-pointer-shape",
     "url": "https://sw.kovidgoyal.net/kitty/pointer-shapes/",
     "tags": ["osc", "xterm-extensions", "kitty-extensions"],
-    "body": "<code>OSC 22 ; shape ST</code> changes the shape of the mouse pointer. Kitty uses other names for the shapes than xterm and adds a question: <code>OSC 22 ; ?__current__ ST</code> asks for the current shape.",
+    "body": "<code>OSC 22 ; shape ST</code> changes the shape of the mouse pointer. The new shape can stay after your program ends; without a name, <code>OSC 22 ; ST</code> sets it back. Kitty uses other names for the shapes than xterm and adds a question: <code>OSC 22 ; ?__current__ ST</code> asks for the current shape.",
     "probe": "We request a pointer shape with <code>OSC 22</code>, then read the reported shape or compare pictures of the pointer. Supported means the reading shows the requested change. An unchanged shape is Unsupported only after we checked that we can see a change. A multiplexer can also be measured by checking whether the command reached its outer terminal.",
     "baseline": "rich",
     "sequence": "ESC ] 22 ; shape BEL"

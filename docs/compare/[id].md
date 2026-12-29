@@ -5,8 +5,8 @@ next: false
 ---
 
 <script setup>
+import { offByDefaultOf } from '/data/off-by-default'
 import { publicResultFor } from '/data/release-scope'
-import { offByDefaultOf } from '/data/off-by-default.ts'
 import { terminalSummary } from '/data/result-summary'
 import { useData } from 'vitepress'
 import { data } from '/data/probes.data'
@@ -56,18 +56,28 @@ for (const cat of categories) {
   }
 }
 // #37761: compare's feature lists are result lists; the words stay in the script, away from the glossary linker.
-function onlyRows(features) {
-  return features.map(f => ({ id: f.id, name: f.name, href: '/' + f.category + '/' + f.slug, note: f.categoryLabel }))
+/** "Unsupported", and "off by default" where the program has a setting for it. */
+function redWords(featureId, selected) {
+  const setting = offByDefaultOf(featureId, selected, publicResultFor(selected, featureId))
+  return setting ? 'Unsupported, ' + setting.note : 'Unsupported'
+}
+function onlyRows(features, otherId, otherLabel) {
+  const selected = data.selectedByBackend[otherId]?.selected
+  return features.map(f => {
+    const words = redWords(f.id, selected)
+    const note = words === 'Unsupported' ? f.categoryLabel : f.categoryLabel + ' · ' + otherLabel + ': ' + words
+    return { id: f.id, name: f.name, href: '/' + f.category + '/' + f.slug, note }
+  })
 }
 function differenceRows(pair) {
-  const word = (result) => result === 'yes' ? 'Supported' : 'Unsupported'
+  const word = (feature, result, id) => result === 'yes' ? 'Supported' : redWords(feature.id, data.selectedByBackend[id]?.selected)
   return pair.differences.map(feature => ({
     id: feature.id,
     name: feature.name,
     href: '/' + feature.category + '/' + feature.slug,
     mark: feature.resultA === 'yes' ? '✓' : '✗',
     tone: feature.resultA === 'yes' ? 'yes' : 'fail',
-    note: pair.labelA + ': ' + word(feature.resultA) + ' · ' + pair.labelB + ': ' + word(feature.resultB),
+    note: pair.labelA + ': ' + word(feature, feature.resultA, pair.idA) + ' · ' + pair.labelB + ': ' + word(feature, feature.resultB, pair.idB),
   }))
 }
 </script>
@@ -158,15 +168,12 @@ function differenceRows(pair) {
     <tr v-for="f in cat.features" :key="f.id" :id="featureAnchorId(f.id)" :class="multipleSystems ? '' : diffClass(f)">
       <td class="feature-name" :data-tooltip="featureTooltip(f)"><a :href="'/' + f.category + '/' + f.slug">{{ f.name }}</a></td>
       <template v-if="multipleSystems"><td v-for="column in osColumns" :key="column.name"><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="column.label"
-        :version="column.selected" :cell="publicResultFor(column.selected, f.id)"
-        :off-by-default="offByDefaultOf(column.name, f.id, column.selected, publicResultFor(column.selected, f.id))" /></td></template>
+        :version="column.selected" :cell="publicResultFor(column.selected, f.id)" /></td></template>
       <template v-else>
       <td><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termALabel"
-        :version="data.selectedByBackend[p.termAId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id)"
-        :off-by-default="offByDefaultOf(p.termAId, f.id, data.selectedByBackend[p.termAId]?.selected, publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id))" /></td>
+        :version="data.selectedByBackend[p.termAId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termAId]?.selected, f.id)" /></td>
       <td><ResultEvidenceCell note-below :feature-id="f.id" :probe-guidance="data.featureDescriptions[f.id]?.probe" :feature-name="f.name" :subject-name="p.termBLabel"
-        :version="data.selectedByBackend[p.termBId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id)"
-        :off-by-default="offByDefaultOf(p.termBId, f.id, data.selectedByBackend[p.termBId]?.selected, publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id))" /></td>
+        :version="data.selectedByBackend[p.termBId]?.selected" :cell="publicResultFor(data.selectedByBackend[p.termBId]?.selected, f.id)" /></td>
       </template>
     </tr>
   </tbody>
@@ -181,7 +188,7 @@ function differenceRows(pair) {
 
 <p class="only-in-desc">{{ onlyAFeatures.length }} comparable observations support this difference:</p>
 
-<ResultList :items="onlyRows(onlyAFeatures)" mark="✓" tone="yes" />
+<ResultList :items="onlyRows(onlyAFeatures, p.termBId, p.termBLabel)" mark="✓" tone="yes" />
 
 </div>
 
@@ -191,7 +198,7 @@ function differenceRows(pair) {
 
 <p class="only-in-desc">{{ onlyBFeatures.length }} comparable observations support this difference:</p>
 
-<ResultList :items="onlyRows(onlyBFeatures)" mark="✓" tone="yes" />
+<ResultList :items="onlyRows(onlyBFeatures, p.termAId, p.termALabel)" mark="✓" tone="yes" />
 
 </div>
 

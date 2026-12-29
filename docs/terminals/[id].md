@@ -117,7 +117,7 @@ function smallTypeUnder(featureId, subject) {
     : supportNote({ run, featureId, storedId: origin?.resultId, status, result })
   return own
     ?? profileNoteOf(featureId, result.status, result, subject)
-    ?? offByDefaultOf(p.backendId, featureId, subject, result)?.note
+    ?? offByDefaultOf(featureId, subject, result)?.note
 }
 // A joined context carries its verdict in `joined`; the stored status is the fallback (public-results.ts). Reading the
 // bare `status` alone is why a split line drew nothing the first time.
@@ -259,7 +259,6 @@ function featureRows(features) {
       systemInHead: namesSystem ? systemWord(leading) : undefined,
       cell: publicResultFor(subject, f.id),
       systems: bySystem ? cardRows(f.id, leading) : undefined,
-      offByDefault: offByDefaultOf(p.backendId, f.id, subject, publicResultFor(subject, f.id)),
       marks: !split && folding.inside.has(f.id) ? marksFor(f.id, subject) : undefined,
       // @cpo/term 24 Dec (point 4): a line that carries shell marks says how many tests it stands for, so the list's
       // row count and the header's test count can be read together. Every mark with a result counts, whatever it says,
@@ -435,7 +434,7 @@ const breadcrumbParent = (() => {
 <ResultList :items="featureRows(cat.features)" technical-notes>
   <template #after="{ item }">
     <ResultEvidenceCell :feature-id="item.featureId" :probe-guidance="data.featureDescriptions[item.featureId]?.probe" :feature-name="item.name" :subject-name="item.subjectName"
-      :version="item.subject" :cell="item.cell" :off-by-default="item.offByDefault" :tests-in-line="item.testsInLine" :system-in-head="item.systemInHead" display="label" plain-pill>
+      :version="item.subject" :cell="item.cell" :tests-in-line="item.testsInLine" :system-in-head="item.systemInHead" display="label" plain-pill>
       <template v-if="item.systems?.length" #below-card>
         <SystemResults :rows="item.systems" />
       </template>

@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
 import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 
@@ -167,5 +168,26 @@ describe("a card says what its run saw", () => {
     const details = vue.slice(vue.indexOf('class="rc-details-body"'))
     expect(details.slice(0, details.indexOf("</template>"))).not.toContain("cardModel.closing")
     expect(vue).toContain("derived.value && !isAppOnly.value")
+  })
+})
+
+// @failure four cards listed three commands above "1;1 R 1;2 R 1;1 R": the questions between them were missing, so the
+// replies read as the terminal's answer to a mark it never answered (page review of Dec 28, #45888).
+describe("the bytes under Technical details", () => {
+  const mark = "\x1b]133;B\x07"
+  const ask = { kind: "query", sequence: "\x1b[6n", match: ["\x1b[1;1R"] }
+  const source = { status: "untestable", assertions: [] }
+
+  it("stand in the run's order, questions included", () => {
+    const events = [{ kind: "write", sequence: mark }, ask, { kind: "write", sequence: "X" }, ask]
+    expect(describeSentBytes({ ...source, events })?.full).toBe("ESC ]133;B BEL ESC [ 6 n X ESC [ 6 n")
+    expect(describeReplyBytes({ ...source, events })?.full).toBe("ESC [ 1;1 R  ESC [ 1;1 R")
+    expect(askedApart({ ...source, events })).toBeUndefined()
+  })
+
+  it("name the questions apart where an older run lost their place", () => {
+    const old = { ...source, writes: [mark, "X"], queries: [{ sequence: "\x1b[6n", match: ["\x1b[1;1R"] }] }
+    expect(describeSentBytes(old)?.full).toBe("ESC ]133;B BEL X")
+    expect(askedApart(old)).toBe("ESC [ 6 n")
   })
 })
