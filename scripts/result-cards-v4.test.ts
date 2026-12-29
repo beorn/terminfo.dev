@@ -5021,10 +5021,9 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
     }
     // The runs behind the results the pages show, for the sentence "Supported means" (docs/data/supported-means.json).
     const shown = new Set<string>()
-    for (const { selected } of reviewed.values()) {
-      for (const cell of Object.values(selected.cells)) {
-        const { runId } = cell.featureResult?.origin ?? {}
-        if (runId) shown.add(`${runId}#${cell.result.featureId}`)
+    for (const { contextKey } of reviewed.values()) {
+      for (const { origin } of Object.values(published.projection.contexts[contextKey]!.featureResults)) {
+        if (origin) shown.add(`${origin.runId}#${origin.resultId}`)
       }
     }
     const unlisted = new Set<string>()
@@ -5054,12 +5053,13 @@ describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920
           exchange: cell,
           parserState: cell.parserState,
           captures: cell.captures,
+          hasPicture: Boolean(cell.captures?.observed || cell.captures?.textCells),
         })
         if (cell.status === "supported" && meta && shown.has(`${meta.runId}#${featureId}`)) {
           greenCards++
           const said = asListed(model.expected?.words || model.received?.words || "")
           const side = meta.subjectKind === "lib" ? "lib" : "app"
-          if (said && !meansOf(featureId, side).includes(said)) unlisted.add(`${featureId} ${side}: ${said}`)
+          if (!meansOf(featureId, side).includes(said)) unlisted.add(`${featureId} ${side}: ${said || "nothing"}`)
         }
         if (model.steps.length === 0) continue
         steppedCards++

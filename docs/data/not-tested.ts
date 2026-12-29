@@ -6,7 +6,8 @@
  * Each entry completes "Not tested: …" on the feature's page. It must hold for every result the site shows, so
  * a new or changed test comes with a look at its entry. HTML, like the page's text.
  */
-const MODE_IN_A_LIBRARY = "the effect in libraries; there we only check that the library knows the mode."
+const MODE_IN_A_LIBRARY =
+  "the effect in libraries; there we only check that the library knows the mode, or that it goes on and off."
 const NO_REGION = "a scroll region."
 
 export const NOT_TESTED: Readonly<Record<string, string>> = {
@@ -73,13 +74,14 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
     "buttons, icons and urgency. When the terminal answers that it knows OSC 99, we don't check that a notification appears.",
   "extensions.semantic-prompts": "the mark <code>B</code>; it has its own page.",
   "extensions.truecolor": "the background and the form with colons.",
-  "input.button-event-mouse": "the effect in some libraries; there we only check that the library knows the mode.",
+  "input.button-event-mouse":
+    "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
   "input.csi-u": "whether Kitty’s command alone is enough; some terminals send this code only after xterm’s command.",
   "input.kitty-click-events": "<code>click_events=2</code>.",
   "input.urxvt-mouse":
-    "columns and rows above 223, and the effect in some libraries; there we only check that the library knows the mode.",
+    "columns and rows above 223, and the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
   "input.x10-mouse":
-    "whether releases and movement stay silent, and the effect in some libraries; there we only check that the library knows the mode.",
+    "whether releases and movement stay silent, and the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
   "modes.alt-screen.enter": "whether the cursor is saved and, in an app, whether the second screen is empty at first.",
   "modes.altscreen-1047": "the cursor.",
   "modes.altscreen-1048": "which screen is shown.",
@@ -96,7 +98,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.mouse-tracking": MODE_IN_A_LIBRARY,
   "modes.origin": "whether the cursor stays inside the region, and whether it moves when the mode is switched.",
   "modes.reverse-video": MODE_IN_A_LIBRARY,
-  "modes.synchronized-output": "the effect in most libraries; there we only check that the library knows the mode.",
+  "modes.synchronized-output":
+    "the effect in most libraries; there we only check that the library knows the mode, or that it goes on and off.",
   "modes.utf8-mouse-1005": MODE_IN_A_LIBRARY,
   "modes.xtpopcolors": "colors other than number 1.",
   "modes.xtpopsgr": "colors, and styles other than bold and italic.",
