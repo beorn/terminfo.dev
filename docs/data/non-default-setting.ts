@@ -34,11 +34,6 @@ export function evenWithSettingNote(
   return `even with ${setting.setting} = ${setting.value}`
 }
 
-/** "Supported · only with enable_kitty_keyboard = true": only a Supported row carries the qualifier. */
-export function qualifiedStatusLabel(label: string, status: string | undefined, qualifier: string | undefined): string {
-  return status === "supported" && qualifier ? `${label} · ${qualifier}` : label
-}
-
 /**
  * #44175 row 8 (@cpo/term fff8c662): what a second declared profile answered, beside a default result that differs
  * from it: "Unsupported · off by default, passed with altscreen on". One rule for every profile, in the profile's own

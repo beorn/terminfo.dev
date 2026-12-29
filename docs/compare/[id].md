@@ -21,6 +21,9 @@ const osColumns = JSON.parse(p.osBackends || '[]').map(name => ({
   selected: data.selectedByBackend[name].selected,
   bar: data.releaseBars[name],
 }))
+// Several runs of one day and version are one line.
+const measured = ({ selected }) => [...new Set(Object.values(selected.sources).map(({ measuredAt, subject }) =>
+  [displayMeasuredDate(measuredAt), displayVersion(subject.version), displayOs(subject.os)].join(' · ')))]
 const multipleSystems = osColumns.length > 2
 const comparisonPairs = JSON.parse(p.comparisonPairs || '[]')
 
@@ -112,7 +115,7 @@ function differenceRows(pair) {
     <thead><tr><th>Measurement</th><th v-for="column in osColumns" :key="column.name">{{ column.label }}</th></tr></thead>
     <tbody>
       <tr><th>Results</th><td v-for="column in osColumns" :key="column.name">{{ terminalSummary(column.bar, data.releaseCatalogIds).text }}</td></tr>
-      <tr><th>Measured</th><td v-for="column in osColumns" :key="column.name"><ul><li v-for="run in Object.values(column.selected.sources)" :key="run.runId">{{ displayMeasuredDate(run.measuredAt) }} · {{ displayVersion(run.subject.version) }} · {{ displayOs(run.subject.os) }}</li></ul></td></tr>
+      <tr><th>Measured</th><td v-for="column in osColumns" :key="column.name"><ul><li v-for="line in measured(column)" :key="line">{{ line }}</li></ul></td></tr>
     </tbody>
   </table>
 </div>
@@ -408,19 +411,8 @@ function differenceRows(pair) {
   text-align: center;
 }
 
-/* The condition stands under the mark, not beside it, or the column gets too wide for the table. */
 .compare-table .result-evidence:has(.result-evidence__below) {
-  flex-direction: column;
   align-items: center;
-}
-
-.compare-table .result-evidence__below {
-  display: block;
-  max-width: 18em;
-  margin: 2px auto 0;
-  color: var(--vp-c-text-2);
-  font-size: 0.8em;
-  line-height: 1.35;
 }
 
 /* cell-yes, cell-no, cell-partial, cell-unknown, cell-link, diff-row

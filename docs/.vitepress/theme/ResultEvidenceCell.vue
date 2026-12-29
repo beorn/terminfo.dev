@@ -18,12 +18,7 @@ import {
   type StepSource,
 } from "../../data/step-table"
 import { contextLine } from "./context-label"
-import {
-  evenWithSettingNote,
-  qualifiedStatusLabel,
-  secondProfileSentence,
-  testedWithSentence,
-} from "../../data/non-default-setting"
+import { evenWithSettingNote, secondProfileSentence, testedWithSentence } from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
@@ -242,13 +237,8 @@ const settingQualifier = computed(() =>
   }),
 )
 const shortLabel = computed(() => {
-  const label = props.plainPill
-    ? status.value.text
-    : offByDefault.value
-      ? `${status.value.text} · ${offByDefault.value.note}`
-      : qualifiedStatusLabel(status.value.text, effectiveStatus.value, settingQualifier.value)
   const tests = props.testsInLine ?? 0
-  return tests > 1 ? `${label} · ${tests} tests` : label
+  return tests > 1 ? `${status.value.text} · ${tests} tests` : status.value.text
 })
 // #44175 row 8: what a second declared profile answered where the default result differs, in the profile's words.
 const profileNote = computed(() =>
@@ -259,8 +249,9 @@ const profileNote = computed(() =>
     props.version && "featureResults" in props.version ? props.version : undefined,
   ),
 )
-/** #45920: the pill's second half stands under the row's name on a terminal page, so the pill draws it only elsewhere. */
-const shownProfileNote = computed(() => (props.plainPill ? undefined : profileNote.value))
+/** The pill's second half: its condition, on a line of its own where the row is narrow. A page that says it under the
+    row's name or under the pill asks for the plain one (#45920). */
+const shownCondition = computed(() => (props.plainPill ? undefined : besideMark.value))
 // #45888: a red result whose run had the setting on says so, or the reader thinks we left it off.
 const evenWithSetting = computed(() =>
   evenWithSettingNote(
@@ -592,7 +583,7 @@ const wrongResultHref = computed(() => {
     `Terminal: ${props.subjectName}`,
     `Version: ${version || "not recorded"}`,
     `OS: ${subject?.os ? displayOs(subject.os) : "not recorded"}`,
-    `Result: ${shortLabel.value}`,
+    `Result: ${[shortLabel.value, besideMark.value].filter(Boolean).join(" · ")}`,
     `Test date: ${testedDate.value ?? "not recorded"}`,
     `Page: ${pageUrl.value}`,
     "",
@@ -1637,7 +1628,7 @@ onBeforeUnmount(() => {
         `result-evidence__trigger--${status.tone}`,
         {
           'result-evidence__trigger--active': previewVisible,
-          'result-evidence__trigger--profile': shownProfileNote && display !== 'compact',
+          'result-evidence__trigger--profile': shownCondition && display !== 'compact',
         },
       ]"
       :aria-label="accessibleName"
@@ -1655,11 +1646,11 @@ onBeforeUnmount(() => {
       <span v-if="display !== 'label'" aria-hidden="true">{{ status.icon }}</span>
       <!-- #44175 row 8: the space between the two halves is an interpolation, because the template compiler drops a
            line break between two elements. -->
-      <span v-if="display !== 'compact' && !shownProfileNote" class="result-evidence__label">{{ shortLabel }}</span>
+      <span v-if="display !== 'compact' && !shownCondition" class="result-evidence__label">{{ shortLabel }}</span>
       <span v-else-if="display !== 'compact'" class="result-evidence__label result-evidence__label--profile"
         ><span class="result-evidence__default">{{ shortLabel }}</span>{{ " "
         }}<span class="result-evidence__profile"
-          ><span class="result-evidence__dot">· </span>{{ shownProfileNote }}</span
+          ><span class="result-evidence__dot">· </span>{{ shownCondition }}</span
         ></span
       >
     </button>

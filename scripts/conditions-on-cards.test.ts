@@ -90,7 +90,11 @@ describe("the condition of a Supported result", () => {
     for (const file of ["compare/[id].md", ".vitepress/theme/AppComparison.vue"]) {
       const cells = read(file).match(/<ResultEvidenceCell[^>]*/g) ?? []
       expect(cells.length, file).toBeGreaterThan(0)
-      for (const cell of cells) expect(cell, file).toContain("note-below")
+      for (const cell of cells) {
+        expect(cell, file).toContain("note-below")
+        // A cell with words would say the condition twice: in the label and under it.
+        if (cell.includes('display="')) expect(cell, file).toContain("plain-pill")
+      }
     }
   })
 
