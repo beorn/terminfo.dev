@@ -1118,7 +1118,7 @@ export function unhandledSequenceVerdict(
     // A made-up command beside it: the same report must name that one too. Alacritty and WezTerm write both to a log.
     const madeUp =
       first.kind === "osc" &&
-      (ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native" || first.code === "5")
+      (first.code === "5" || ["alacritty", "ghostty-native", "vt100-rust"].includes(ctx.backendName ?? ""))
         ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
         : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
           ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
@@ -3601,6 +3601,69 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
   )
 }
 
+/** How long an unsolicited color scheme report may take after the switch (ms). */
+const COLOR_SCHEME_REPORT_MS = 2000
+
+/**
+ * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
+ * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off. No needs a terminal that sees each
+ * switch, by its own answer to `CSI ? 996 n`, and still reports nothing. Everything else stays open.
+ */
+async function colorSchemeSwitch(
+  ctx: TermProbeSource,
+  state: object,
+  switchTo: NonNullable<TermProbeSource["switchColorScheme"]>,
+  readInjected: NonNullable<TermProbeSource["readInjected"]>,
+): Promise<ProbeCallbackResult> {
+  const value = (raw: string) => /\x1b\[\?997;([12])n/.exec(raw)?.[1]
+  const turn = async (scheme: "light" | "dark") => {
+    const report = await readInjected(COLOR_SCHEME_REPLY, COLOR_SCHEME_REPORT_MS, () => switchTo(scheme))
+    const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
+    return { scheme, expected: scheme === "dark" ? "1" : "2", report: report.raw, answer: value(answer.raw) }
+  }
+  const off = await turn("dark")
+  const on: Awaited<ReturnType<typeof turn>>[] = []
+  try {
+    ctx.write("\x1b[?2031h")
+    on.push(await turn("light"), await turn("dark"))
+  } finally {
+    ctx.write("\x1b[?2031l")
+  }
+  const seen = { ...state, off, on, offAgain: await turn("light") }
+  const response = JSON.stringify(seen)
+  const quietOff = seen.off.report === "" && seen.offAgain.report === ""
+  const reported = seen.on.every((step) => value(step.report) === step.expected)
+  const noticed = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
+  const silent = seen.on.every((step) => step.report === "")
+  if (!quietOff || !(reported || (silent && noticed))) {
+    return notTestedResult(
+      !quietOff
+        ? "The terminal sent something at a light or dark switch while mode 2031 was off"
+        : silent
+          ? "No report after a light or dark switch, and the terminal's own answer doesn't show that it saw the switch"
+          : "The reports after a light or dark switch don't match the switches",
+      seen,
+    )
+  }
+  const note = reported
+    ? "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
+    : "Sees the switch between light and dark, but sends no report while mode 2031 is on"
+  return {
+    pass: reported,
+    response,
+    note,
+    observation: { outcome: reported ? "supported" : "unsupported", assertionType: "query_reply", note },
+    assertions: [
+      {
+        assertionType: "query_reply",
+        kind: reported ? "positive" : "negative",
+        expected: "CSI ? 997 ; 2 n after the switch to light and CSI ? 997 ; 1 n after the switch to dark, only with the mode on",
+        observed: response,
+      },
+    ],
+  }
+}
+
 /**
  * DECRPM mode probe. Responsiveness after enabling a mode does not prove that mode,
  * and blindly disabling it could change a mode the user already had enabled.
@@ -3653,6 +3716,9 @@ export function decrpmModeProbe(
       // "Mode not recognized" (Ps 0) never decides alone for the color scheme reporting extension: its own second
       // question decides with it (#44175, @cpo/term 895a76bf, @cto 301a89be).
       if (modeNum === 2031 && ps === 0) return colorSchemeAbsence(ctx, ps, state)
+      if (modeNum === 2031 && snapshot === 2 && ps === 1 && ctx.switchColorScheme && ctx.readInjected) {
+        return colorSchemeSwitch(ctx, state, ctx.switchColorScheme, ctx.readInjected)
+      }
       if (ps === null) {
         return {
           pass: false,

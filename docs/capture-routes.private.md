@@ -300,6 +300,8 @@ These describe workflow and launcher code, not measured results.
   It also sets `PreventEscapeSequenceFromClearingHistory=true`, so the first CSI 3 J raises no in-window
   "clear scrollback history?" strip that would move the grid between capture calibrations. At 3.6.11 the unset
   default and `true` both refuse that clear (PTYSession.m `clearScrollbackAllowed`), so erase readings are unchanged.
+  A run for `erase.screen.scrollback` alone can ask for `setting=iterm2-clear-asks` (nothing written, iTerm2 asks as
+  delivered) or `setting=iterm2-clear-history` (the clear allowed, recorded in the run as a non-default setting).
   Before launch it writes a dynamic profile `terminfo-measure` that sets only `Show Offscreen Command line` false and
   makes it the default (`Default Bookmark Guid`); a copy is kept as `iterm2-dynamic-profile.json`. Otherwise the
   command our OSC 133 rows record is pinned as a bar over the grid's top rows once it scrolls off, and every

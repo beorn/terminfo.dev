@@ -6,6 +6,7 @@
  * and exports the same `Probe[]` interface the CLI expects.
  */
 
+import { renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
   HOSTED_PAGE_ROUTES,
@@ -743,6 +744,7 @@ async function runProbeBatchInRun(
     captureGeometryRefusal?: string
     input?: InputFixture & {
       resizeWindow?(width: number, height: number, featureId?: string): Promise<{ width: number; height: number }>
+      toggleSideBar?(): Promise<void>
     }
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
@@ -1596,6 +1598,7 @@ async function runProbeBatchInRun(
       const unreportedMoves = input.unreportedMoves?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
+      const toggleSideBar = input.toggleSideBar?.bind(input)
       // #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what the test wrote
       // just before it. The terminal answers a position question only after it has read everything written before
       // it, so nothing is pressed until that answer is in; with no answer the row has no result. The question goes
@@ -1681,6 +1684,7 @@ async function runProbeBatchInRun(
           resizeWindow: (width: number, height: number) =>
             withTTYOperation(() => resizeWindow(width, height, probe.id), out, verify),
         }),
+        ...(toggleSideBar && { toggleSideBar: () => press(toggleSideBar) }),
       }
     }
     if (
@@ -1701,6 +1705,16 @@ async function runProbeBatchInRun(
         ...(returnToBottom && { returnToBottom: () => withTTYOperation(returnToBottom, out, verify) }),
         ...(adoptHold && { adoptHold }),
         ...(clearHistory && { clearHistory: () => withTTYOperation(clearHistory, out, verify) }),
+      }
+    }
+    // The launcher names this file only in a container whose own portal reads it (scripts/linux-container-run.sh).
+    const colorSchemeFile = process.env.TERMINFO_COLOR_SCHEME_FILE
+    if (colorSchemeFile && verify && isDirectLinuxApp && probe.id === "modes.color-scheme-reporting") {
+      probeSource.switchColorScheme = async (scheme) => {
+        await verify()
+        // Replaced whole, so the portal never reads half a file.
+        writeFileSync(`${colorSchemeFile}.next`, `[org/gnome/desktop/interface]\ncolor-scheme='prefer-${scheme}'\n`)
+        renameSync(`${colorSchemeFile}.next`, colorSchemeFile)
       }
     }
     const notificationReceiptPath = process.env.TERMINFO_NOTIFICATION_FIXTURE_RECEIPT

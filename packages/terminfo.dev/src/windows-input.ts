@@ -300,7 +300,7 @@ export function toAbsolute(point: { x: number; y: number }, screen: OwnedFrame):
 }
 
 /** Runs a synchronous verb as the port's promise, so a refusal rejects instead of throwing at the call. */
-const later = <T>(action: () => T): Promise<T> => Promise.resolve().then(action)
+const later = <T>(action: () => T | Promise<T>): Promise<T> => Promise.resolve().then(action)
 
 /** HWNDs are significant in their low 32 bits on 64-bit Windows; UIA hands them back as 32-bit ints. */
 const hwnd32 = (hwnd: bigint): bigint => hwnd & 0xffffffffn
@@ -340,13 +340,28 @@ export type WindowsInputOptions = {
   | { readonly readControl?: never; readonly consoleWindow: ConsoleInputWindow }
 )
 
+const FRONT_POLL_MS = 10
+const FRONT_POLLS = 100
+
+/** Windows can name no window at all while one hands the front to the next. That is a moment, not another program. */
+async function windowInFront(os: Win32InputOs): Promise<ReturnType<Win32InputOs["foreground"]>> {
+  let front = os.foreground()
+  for (let poll = 0; front.hwnd === 0n && poll < FRONT_POLLS; poll++) {
+    await sleep(FRONT_POLL_MS)
+    front = os.foreground()
+  }
+  return front
+}
+
 /** Put one of the run's own windows in front, or say which window stayed there. */
-function bringToFront(os: Win32InputOs, hwnd: bigint): void {
-  let foreground = os.foreground()
-  if (hwnd32(foreground.hwnd) === hwnd32(hwnd)) return
+async function bringToFront(os: Win32InputOs, hwnd: bigint): Promise<void> {
+  if (hwnd32(os.foreground().hwnd) === hwnd32(hwnd)) return
   os.setForeground(hwnd)
-  foreground = os.foreground()
+  const foreground = await windowInFront(os)
   if (hwnd32(foreground.hwnd) === hwnd32(hwnd)) return
+  if (foreground.hwnd === 0n) {
+    throw new WindowsInputRefused(`SetForegroundWindow(${hex(hwnd)}) did not take, and no window came to the front`)
+  }
   // One bounded attach, on the desktop proven at creation, to the current foreground thread.
   const self = os.currentThreadId()
   if (!os.attachThreadInput(self, foreground.tid, true)) {
@@ -360,7 +375,7 @@ function bringToFront(os: Win32InputOs, hwnd: bigint): void {
   } finally {
     os.attachThreadInput(self, foreground.tid, false)
   }
-  const after = os.foreground()
+  const after = await windowInFront(os)
   if (hwnd32(after.hwnd) !== hwnd32(hwnd)) {
     throw new WindowsInputRefused(
       `the foreground window is still ${hex(after.hwnd)} of pid ${after.pid} after one attached ` +
@@ -583,13 +598,13 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
 
   const mechanism: InputMechanism = {
     focus: () =>
-      later(() => {
+      later(async () => {
         if (options.consoleWindow) {
           // Never take focus from another application for an interactive console test.
           target(false)
           return
         }
-        bringToFront(os, binding.topLevel)
+        await bringToFront(os, binding.topLevel)
       }),
     geometry: () =>
       later(() => {
@@ -932,7 +947,7 @@ export function consoleWindowInput(
   let second: ReturnType<NonNullable<Win32InputOs["openWindow"]>> | undefined
   /** In front isn't enough: the keyboard focus follows a moment later, and only then has the other window lost it. */
   const giveFocus = async (to: bigint) => {
-    bringToFront(os, to)
+    await bringToFront(os, to)
     for (let poll = 0; poll < RESIZE_POLLS; poll++) {
       if (hwnd32(os.focusedWindow(0)?.hwnd ?? 0n) === hwnd32(to)) return
       await sleep(RESIZE_POLL_MS)
@@ -948,8 +963,8 @@ export function consoleWindowInput(
         own.show()
         const back = async () => {
           try {
+            const front = await windowInFront(os)
             consoleWindow.assertOwned()
-            const front = os.foreground()
             if (![hwnd, own.hwnd].some((window) => hwnd32(window) === hwnd32(front.hwnd))) {
               throw new WindowsInputRefused(
                 `window ${hex(front.hwnd)} of pid ${front.pid} came to the front, so the console doesn't take the focus back`,

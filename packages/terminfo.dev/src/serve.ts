@@ -1232,13 +1232,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         label: string,
         deadline: number,
         role: ObservationFrame["role"] = "control",
+        noOtherWindow?: true,
       ) => {
-        const result = await adapter.captureRaw({ featureId, role, label }, deadline)
+        const result = await adapter.captureRaw({ featureId, role, label, noOtherWindow }, deadline)
         frameRecord?.(result.result)
         return result
       }
-      const captureRawFrame = async (featureId: string, label: string, deadline: number) =>
-        (await captureRawRecorded(featureId, label, deadline)).decoded
+      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
+        (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
       // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
       // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
       const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
@@ -1377,6 +1378,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   checkpoint.featureId,
                   `${checkpoint.label}: pre-paint`,
                   Date.now() + DEFAULT_TIMEOUT_MS,
+                  checkpoint.noOtherWindow,
                 ),
               ),
             capture: (resolve) => adapter.capture(served, resolve),
@@ -2432,14 +2434,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           const start = readConsoleInputMode()
           // Without these effects the console keeps blinking text still, and that would look like a missing feature.
           // It reads the switch when its window opens, so the job turns it on before that and names what it found.
-          let animationEffects: { found: boolean; measured: boolean; caretBlinkMs: number } | undefined
+          let animationEffects: { found?: boolean; measured: boolean; caretBlinkMs: number } | undefined
           let blinkRefusal: string | undefined
           if (options.ids?.includes("sgr.blink")) {
             const os = (await import("./windows-user32.ts")).loadWin32InputOs()
             const measured = os.animationEffects!()
             const before = process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
             const caretBlinkMs = os.caretBlinkMs!()
-            animationEffects = { found: before === undefined ? measured : before === "true", measured, caretBlinkMs }
+            // Without the job's word nothing is known about the state as delivered, and the record names none.
+            animationEffects = { ...(before && { found: before === "true" }), measured, caretBlinkMs }
             // Text goes on and off at half the cursor's rate (ToggleBlinkRendition, microsoft/terminal v1.22.10352.0).
             const period = caretBlinkMs * 4
             if (!measured) {

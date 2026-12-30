@@ -5,12 +5,13 @@
  * @consumer input.alt-scroll-1007 probe arm, as the collector stores its row
  * @testonly none
  */
+import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { altScroll1007 } from "./input.ts"
 import { ALL_PROBES } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
-import type { HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
+import type { CaptureRequest, HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
 
 function wheelResult(bytes: (string | null)[], switches = true, identity?: HeadlessRuntimeIdentity) {
   const base = inertLibProbeSource()
@@ -163,6 +164,49 @@ test("a quiet wheel three times with mode 1049 set is Unsupported, as tmux's own
   const { source } = terminal([report(64) + "a", "a", "a", "a"], { mode: "set" })
   const result = await altScroll1007(source)
   expect(result.observation?.outcome).toBe("unsupported")
+})
+
+/** Terminal.app answers no mode question (Mac run 52835958183), so pictures show whether the second screen came. */
+test.each([
+  ["comes and goes", "works", "unsupported"],
+  ["never comes", "ignored", undefined],
+  ["comes and leaves its text behind", "loses the main screen", undefined],
+] as const)("a quiet wheel with no mode 1049 answer, and a second screen that %s", async (_, screen, outcome) => {
+  const { source, writes } = terminal([report(64) + "a", "a", "a", "a"], { mode: "unknown" })
+  const pictures: string[] = []
+  const shown = () => {
+    const text = writes.join("")
+    const switched = text.lastIndexOf("\x1b[?1049h") > text.lastIndexOf("\x1b[?1049l")
+    const came = text.lastIndexOf("\x1b[?1049h") > text.lastIndexOf("MAIN SCREEN")
+    if (screen === "ignored") return "MAIN SCREEN"
+    if (switched) return "empty"
+    return screen === "loses the main screen" && came ? "empty" : "MAIN SCREEN"
+  }
+  Object.assign(source, {
+    rows: 30,
+    cols: 120,
+    captureGeometry: {
+      geometry: { cellWidth: 7, cellHeight: 15, textWidth: 840, textHeight: 450, originX: 0, originY: 0 },
+    },
+    capture: async (request: CaptureRequest) => {
+      const text = shown()
+      pictures.push(text)
+      const digest = `sha256:${createHash("sha256").update(text).digest("hex")}`
+      return {
+        ref: `artifact:${pictures.length}`,
+        role: request.role,
+        label: request.label,
+        capturedAt: "2026-12-30T21:00:00.000Z",
+        regionDigest: digest,
+        pixelsDigest: digest,
+      }
+    },
+  })
+  const result = await altScroll1007(source)
+  expect(pictures).toHaveLength(3)
+  expect(result.observation?.outcome).toBe(outcome)
+  if (!outcome) expect(result.notTested?.noObservable).toContain("alternate screen")
+  expect(writes.at(-1)).toContain("\x1b[?1049l")
 })
 
 test("a quiet wheel three times with no mode 1049 answer decides nothing", async () => {

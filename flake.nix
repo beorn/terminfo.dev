@@ -401,6 +401,12 @@
                   "GALLIUM_DRIVER=llvmpipe"
                   "XKB_CONFIG_ROOT=${pkgs.xkeyboard_config}/share/X11/xkb"
                   "LP_NUM_THREADS=2"
+                ]
+                # The desktop's light or dark setting for the mode 2031 row (#34529). About 1 GB of dependencies, so
+                # the launcher asks for it only when a run names that row.
+                ++ pkgs.lib.optionals (builtins.getEnv "TERMINFO_LINUX_PORTAL" == "1") [
+                  "TERMINFO_PORTAL=${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal"
+                  "TERMINFO_PORTAL_GTK=${pkgs.xdg-desktop-portal-gtk}"
                 ];
               };
             };

@@ -1,6 +1,50 @@
+import { appendFileSync, chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test, expect } from "vitest"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
 import { readHerdrOutput } from "./herdr-output.ts"
+import { readOwnedPaneMarks } from "./linux-clipboard.ts"
+
+// @failure The pane's text is parsed as JSON, so all four Herdr mark rows end in a parser error (#34529, trial 31).
+// @level l2
+// @consumer OSC 7, 133 C, 633 C and 633 P in a Herdr pane, through the program's own command line.
+test("the visible text of a Herdr pane is read as Herdr 0.9.5 prints it: bare text, and exit 1 for an unknown pane", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "herdr-read-"))
+  try {
+    const [herdr, screen] = [join(dir, "herdr"), join(dir, "screen.txt")]
+    writeFileSync(screen, "")
+    writeFileSync(
+      herdr,
+      `#!/bin/sh
+case "$*" in
+  "--session one pane list") echo '{"result":{"panes":[{"pane_id":"p1","terminal_title":"","cwd":"/nix"}]}}' ;;
+  "--session one pane read p1 --source visible --format text") cat "${screen}" ;;
+  *) echo '{"error":{"code":"pane_not_found"}}' >&2; exit 1 ;;
+esac
+`,
+    )
+    chmodSync(herdr, 0o755)
+    const read = readOwnedPaneMarks(
+      { mux: "herdr", session: "one", launchRunId: "private", executable: { path: herdr, version: "0.9.5" } } as never,
+      { assertOwned: async () => {} } as never,
+      "extensions.osc133-c",
+      (bytes) => appendFileSync(screen, bytes.replaceAll(/\x1b\][^\x07]*\x07|\r/g, "")),
+      async () => {},
+      {
+        readSystemSize: async () => ({ rows: 24, cols: 80 }),
+        input: {
+          resizeWindow: async () => {
+            throw new Error("the earlier line and the prompt were read")
+          },
+        },
+      } as never,
+    )
+    await expect(read).rejects.toThrow("the earlier line and the prompt were read")
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
 
 // @failure A resize loses arbitrary text, or a missing working control looks like a missing output marker.
 // @level l1
