@@ -3008,6 +3008,42 @@
           "assertionIndex": 239
         }
       ]
+    },
+    {
+      "kind": "mux",
+      "id": "tmux",
+      "os": "linux",
+      "featureId": "modes.deccolm",
+      "graded": "unsupported",
+      "reason": "tmux only told us that this mode is always off. We didn’t try to switch the screen to 132 columns; it gets tested again",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (e32b2795, fad1ba94), issue 34529; found by @dev/53 (65518bda)",
+      "evidence": "the only ground was the answer 'permanently reset' (DECRPM 4)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "194fb28a0abb",
+          "2ca71652b194",
+          "3a29b67b1bda",
+          "4b01b0117e18",
+          "806304368dbb",
+          "91038808c439",
+          "a09688a36b13",
+          "a99918053d08",
+          "b9579e53d31b",
+          "e499a03edda0"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "da63b17eade49b908e36e622c21ea372",
+          "assertionIndex": 238
+        },
+        {
+          "runId": "08757da8748d40c2ffdd33992f95dfed",
+          "assertionIndex": 244
+        }
+      ]
     }
   ],
   "unmeasured": [
