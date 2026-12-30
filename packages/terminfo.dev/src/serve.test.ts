@@ -34,6 +34,7 @@ const INPUT_INSTALL_CLAIMS = new Set([
   ...INPUT_INSTALL_REFUSALS,
   "collector.inputInstall refused: keys-only macOS input needs the window its capture install selected, so every key targets the window the run reads (34313)",
   "collector.inputInstall keys only, CGEvent, self-test ok",
+  "collector.inputInstall clicks proved: fixture",
 ])
 
 function stderrWithoutInputInstall(stderr: string): string[] {
@@ -3199,6 +3200,8 @@ describe("private finite daemon startup", () => {
       let captureKind = "absent"
       let reads = 0, drains = 0
       let installCalls = 0, installRoute = "none", installWindow
+      const provedOn = []
+      const clicksArm = arm === "darwinHosted" && inputMode === "installed" && route === "pixels"
       const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
       let calibratedAgainst
@@ -3286,6 +3289,13 @@ describe("private finite daemon startup", () => {
           installWindow = options.windowId
           if (inputMode !== "installed") return realCreateDarwinInput(options)
           options.report?.("keys only, CGEvent, self-test ok")
+          // #30723: only GitHub's Mac is handed the way to open clicks, and gets the grid this run measured.
+          assert.equal(typeof options.pointer, arm === "darwinHosted" ? "function" : "undefined")
+          options.pointer?.(async (terminal, grid) => {
+            assert.equal(typeof terminal.readInjected, "function")
+            provedOn.push(grid)
+            return "clicks proved: fixture"
+          })
           return fixtureInput
         }
       }))
@@ -3330,6 +3340,7 @@ describe("private finite daemon startup", () => {
         calibrateCaptureOrigin: async ({ pixelGeometry }) => {
           calibrations++
           calibratedAgainst = pixelGeometry
+          if (clicksArm) return { pixelGeometry, origin: { x: 1, y: 29 }, basis: "fixture", sentinel: { form: "basic", rgb: [170, 117, 159] } }
           throw Object.assign(new Error("Capture calibration route fixture"), { name: "CaptureCalibrationRefused" })
         }
       }))
@@ -3407,6 +3418,7 @@ describe("private finite daemon startup", () => {
                 source: {
                   rows: 4, cols: 12, queryMode: async () => "unknown",
                   queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+                  readInjected: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
                   // The owned-window baseline clears a wrapped launcher command before its first read (becf6ed5a);
                   // any other write is a paint before the mode state is known.
                   write: (data) => { if (data !== "\\x1b[2J\\x1b[H") throw new Error("Paint before known mode state") }
@@ -3477,6 +3489,8 @@ describe("private finite daemon startup", () => {
       assert.equal(calibrations, route === "pixels" || route === "title" ? 1 : 0)
       // Windows Terminal's answer is its fixed Sixel cell, not the size on screen; every other app's answer is checked.
       if (calibrations) assert.deepEqual(calibratedAgainst, app === "windows-terminal" ? undefined : { cellWidth: 8, cellHeight: 17, textWidth: 640, textHeight: 408 })
+      assert.deepEqual(provedOn, clicksArm ? [{ origin: { x: 1, y: 29 }, cell: { width: 8, height: 17 }, cols: 80, rows: 24 }] : [])
+      if (clicksArm) assert.match(run.rawReplies["collector.inputInstall"], /self-test ok; clicks proved: fixture$/)
       assert.deepEqual(run.textSnapshotRefs ?? [], [])
       assert.equal(run.results.filter(observation => observation.frames?.some(frame => frame.kind === "text-cells")).length, 0)
       // Hosted pixel runs must retain the same qualification refusals without replacing pixels.

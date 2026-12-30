@@ -37,7 +37,6 @@ type TTYOperationLease = {
   /** The run this operation belongs to; a client that leaves aborts every wait and write below (#34941). */
   signal?: AbortSignal
   verify?: () => Promise<void>
-  startResponseTimer?: () => void
 }
 const operationContext = new AsyncLocalStorage<TTYOperationLease>()
 const runAbort = new AsyncLocalStorage<AbortSignal | undefined>()
@@ -329,7 +328,6 @@ export function withTTYOperation<T>(
     operationContext.run(lease, async () => {
       try {
         await withAbort(lease.signal, lease.verify?.() ?? Promise.resolve())
-        lease.startResponseTimer?.()
         return await withAbort(lease.signal, fn())
       } finally {
         lease.active = false
@@ -339,13 +337,12 @@ export function withTTYOperation<T>(
   if (active?.active) {
     if (out && out !== active.out) throw new Error("Nested TTY operation changed output stream")
     const check = verify ?? active.verify
-    return check || active.startResponseTimer
+    return check
       ? execute({
           active: true,
           out: active.out,
           ...(active.signal !== undefined && { signal: active.signal }),
           verify: check,
-          startResponseTimer: active.startResponseTimer,
         })
       : fn()
   }
@@ -559,9 +556,7 @@ export function readInjectedOutcome(
       start = arm
       cancel = release
     })
-    const lease = operationContext.getStore() as TTYOperationLease
-    const previous = lease.startResponseTimer
-    lease.startResponseTimer = start
+    // The reader listens already; its time runs from the last post, however long the platform's posts take (#30723).
     try {
       await inject()
       start()
@@ -569,8 +564,6 @@ export function readInjectedOutcome(
     } catch (error) {
       cancel()
       throw error
-    } finally {
-      lease.startResponseTimer = previous
     }
   })
 }
@@ -587,20 +580,13 @@ export function readResponse(
       start = arm
       cancel = release
     })
-    // withTTYOperation enters its context before invoking this body.
-    const lease = operationContext.getStore() as TTYOperationLease
-    const previous = lease.startResponseTimer
-    // The existing nested injection lease checks custody, then arms this already-listening reader.
-    lease.startResponseTimer = start
     try {
       if (inject) await inject()
-      start() // Direct inject callbacks and read-only waits have no nested lease.
+      start()
       return (await outcome).match
     } catch (error) {
       cancel()
       throw error
-    } finally {
-      lease.startResponseTimer = previous
     }
   })
 }

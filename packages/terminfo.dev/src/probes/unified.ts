@@ -86,6 +86,7 @@ import {
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
+import { POINTER_OVER_OTHER_WINDOW } from "../darwin-input.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
@@ -2377,6 +2378,8 @@ async function runProbeBatchInRun(
       // 34753: cancellation is not this row's finding; it stops the run rather than being graded as
       // one more collector-error while the remaining rows keep writing to a terminal nobody reads.
       if (options.signal?.aborted) throw error
+      // Another window lies over the run's own: whatever comes next would be measured under it (@cto 3acd596a).
+      if (error instanceof Error && error.message.includes(POINTER_OVER_OTHER_WINDOW)) throw error
       const name = error instanceof Error ? error.name : "Error"
       // #34148 fold 2: a restore that cannot be proved leaves state behind. Grading the next cell
       // against it would launder that state into that cell's result, so it stops the RUN here rather

@@ -496,7 +496,7 @@ describe("TTY transaction replies", () => {
     expect(outcome.rawBase64).toBe(Buffer.from([0x85, 0x61]).toString("base64"))
   })
 
-  it("starts the input reply budget after nested custody verification and releases a refused listener", async () => {
+  it("starts the input reply budget after the last post, however slow, and releases a refused listener", async () => {
     const listeners = process.stdin.listenerCount("data")
     vi.useFakeTimers()
     try {
@@ -509,7 +509,8 @@ describe("TTY transaction replies", () => {
             withTTYOperation(
               async () => {
                 expect(process.stdin.listenerCount("data")).toBe(listeners + 1)
-                expect(vi.getTimerCount()).toBe(1)
+                // A click on a Mac takes over a second to post; its answer must not find the window closed (#30723).
+                await vi.advanceTimersByTimeAsync(75)
                 reply("a")
               },
               undefined,

@@ -187,6 +187,10 @@ func focusedWindowFrame(_ pid: pid_t) -> CGRect? {
     var raw: CFTypeRef?
     guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &raw) == .success,
           let window = axElement(raw) else { return nil }
+    return elementFrame(window)
+}
+
+func elementFrame(_ window: AXUIElement) -> CGRect? {
     var positionRaw: CFTypeRef?
     var sizeRaw: CFTypeRef?
     guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionRaw) == .success,
@@ -196,6 +200,20 @@ func focusedWindowFrame(_ pid: pid_t) -> CGRect? {
     var extent = CGSize.zero
     guard AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(size, .cgSize, &extent) else { return nil }
     return CGRect(origin: point, size: extent)
+}
+
+/// The window the accessibility layer finds at `point`, in screen coordinates: its owner and its frame.
+func accessibleWindow(at point: CGPoint) -> (pid: pid_t, frame: CGRect)? {
+    var found: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(
+            AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
+          let found else { return nil }
+    var owner: pid_t = 0
+    guard AXUIElementGetPid(found, &owner) == .success else { return nil }
+    var raw: CFTypeRef?
+    let named = AXUIElementCopyAttributeValue(found, kAXWindowAttribute as CFString, &raw) == .success
+    guard let frame = elementFrame((named ? axElement(raw) : nil) ?? found) else { return nil }
+    return (owner, frame)
 }
 
 func describe(_ rect: CGRect) -> String {
@@ -633,6 +651,12 @@ func coveringWindow(_ rows: [ScreenWindow], _ point: CGPoint) -> ScreenWindow? {
     return nil
 }
 
+/// GitHub's rented Mac, thrown away after the run. Its Dock keeps an invisible window over the whole screen, and
+/// there the window server names no receiver for any point (run 52797559960). Only there the accessibility layer
+/// may name the receiver instead; a Mac that people use keeps the refusal.
+let rentedMac = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" &&
+    ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+
 /// Refuse unless the topmost window at `point` is the run's own. Called in the SAME process call as the
 /// post, immediately before it, so nothing separates the proof from the event. The refusal names the
 /// covering window's owner pid and layer — never its title, which is the app's text.
@@ -645,7 +669,16 @@ func requireTopmost(_ point: CGPoint, _ pid: pid_t, _ target: Int, _ operation: 
         let rect = covering.map {
             ", although window \($0.id) owned by pid \($0.ownerPid) at layer \($0.layer) lists it in its bounds"
         } ?? ", and no listed window contains it"
-        fail("the window server reports no window accepts a mouse event at \(where_)\(rect); refusing the mouse " +
+        if rentedMac, let seen = accessibleWindow(at: point) {
+            guard seen.pid == pid, sameWindow(seen.frame, requireOwnedWindow(pid, target).frame) else {
+                fail("the accessibility layer at \(where_) names window \(describe(seen.frame)) of pid \(seen.pid), " +
+                    "not the run's own window \(target) of pid \(pid)\(rect); refusing the mouse \(operation)")
+            }
+            out("receiver=accessibility window=\(target) pid=\(pid) at \(where_)\(rect)")
+            return
+        }
+        let neither = rentedMac ? ", and the accessibility layer names none either" : ""
+        fail("the window server reports no window accepts a mouse event at \(where_)\(rect)\(neither); refusing the mouse " +
             "\(operation) rather than posting where nothing proved a receiver")
     }
     guard let hitRow = rows.first(where: { $0.id == hit }) else {
@@ -943,6 +976,7 @@ case "mouse":
         }
         requireTopmost(point, pid, target, "move")
         postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: point)
+        Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)")
     case "press", "release", "click":
         guard arguments.count == 6 else {
@@ -980,6 +1014,8 @@ case "mouse":
                 postMouse(.leftMouseUp, at: pointer)
             }
         }
+        // Every pointer post leaves through a helper that exits at once, like a key's. See postSettleSeconds.
+        Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=\(operation) button=\(button) \(owned.proof) point=\(Int(pointer.x - owned.frame.minX))," +
             "\(Int(pointer.y - owned.frame.minY))")
     default:
