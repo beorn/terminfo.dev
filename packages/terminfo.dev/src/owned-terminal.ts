@@ -1072,7 +1072,9 @@ export function requireHostedDarwinAppAncestor(
   const named = rows.findLast((row) =>
     expectedComm === "cmux"
       ? receiptExecutablePath === CMUX_GUI_EXECUTABLE_PATH && row.comm.trim() === receiptExecutablePath
-      : hostedDarwinCommBase(row.comm) === expectedComm,
+      : receiptExecutablePath === undefined
+        ? hostedDarwinCommBase(row.comm) === expectedComm
+        : row.comm.trim() === receiptExecutablePath,
   )
   if (!named) {
     const found = [...rows]
@@ -2092,6 +2094,9 @@ export async function createOwnedTerminal(options: {
     const executablePath = receipt.appLaunch?.executablePath
     if (!executablePath) {
       throw new Error("Hosted Darwin github-hosted-runner receipt names no appLaunch executable")
+    }
+    if (receipt.runId !== expectedLaunchRunId) {
+      throw new Error(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${expectedLaunchRunId}`)
     }
     hostedApp = hostedDarwinAppFromExecutablePath(executablePath)
     hostedAppExecutablePath = executablePath

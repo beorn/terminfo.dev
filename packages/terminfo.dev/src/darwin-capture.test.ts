@@ -13,12 +13,25 @@ import { createDarwinCapture } from "./darwin-capture.ts"
 
 let onScreen = { id: 791, x: 0, y: 25, width: 560, height: 425 }
 let directory = ""
+let refusesImage = false
+let shots: string[][] = []
 
 vi.mock("./capture-core.ts", async (original) => ({
   ...(await original<typeof import("./capture-core.ts")>()),
   converterIdentity: async () => "fixture",
-  command: async (file: string, args: string[]) => {
+  command: async (
+    file: string,
+    args: string[],
+    _input: unknown,
+    _deadline: unknown,
+    stderr?: (out: Buffer) => void,
+  ) => {
     if (file.endsWith("screencapture")) {
+      shots.push(args)
+      if (refusesImage && args.includes("-l")) {
+        stderr?.(Buffer.from("could not create image from window"))
+        throw new Error("exit 1")
+      }
       writeFileSync(args.at(-1)!, "png")
       return Buffer.alloc(0)
     }
@@ -34,6 +47,8 @@ vi.mock("./capture-core.ts", async (original) => ({
 }))
 
 beforeEach(() => {
+  refusesImage = false
+  shots = []
   onScreen = { id: 791, x: 0, y: 25, width: 560, height: 425 }
   directory = mkdtempSync(join(tmpdir(), "terminfo-darwin-capture-"))
 })
@@ -51,6 +66,13 @@ test("a picture after the run's own resize shows the new size, and the old one a
   onScreen = { ...onScreen, width: 560 }
   capture.ownResize({ width: 560, height: 425 })
   expect((await picture(capture)).result).toMatchObject({ trace: { window: { bounds: { width: 560 } } } })
+})
+
+test("a refused window picture stays a named failure, never a piece of the screen", async () => {
+  const capture = await install()
+  refusesImage = true
+  await expect(picture(capture)).rejects.toThrow("no screen region is taken in its place")
+  expect(shots.map((args) => args.includes("-R"))).toEqual([false])
 })
 
 test.each([
