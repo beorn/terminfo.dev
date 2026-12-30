@@ -22,6 +22,7 @@ import {
   type XtermReadAllowedReadback,
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
+import { readZellijMarks } from "./zellij-shell-marks.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -743,6 +744,41 @@ function zellijPane(panes: string): Record<string, unknown> {
     throw new Error(`Owned Zellij session lists ${terminals.length} terminal panes, and a terminfo run keeps one`)
   }
   return terminals[0]
+}
+
+/** Use the very session and executable that the live terminal owner checked for the title and scrollback. */
+export async function readZellijPaneMarks(
+  proof: LinuxMuxAttachmentProof,
+  owner: Pick<LinuxClipboardAdapter, "assertOwned">,
+  featureId: string,
+  write: (text: string) => void,
+): Promise<AppSemanticReading> {
+  if (proof.mux !== "zellij") throw new Error("Zellij mark reader lost its owned session")
+  const env = { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) }
+  const action = async (...args: string[]) => {
+    await owner.assertOwned()
+    const result = await command(
+      proof.executable.path,
+      ["--session", proof.session, "action", ...args],
+      env,
+      16 * 1024 * 1024,
+    )
+    await owner.assertOwned()
+    return result
+  }
+  return readZellijMarks({
+    featureId,
+    write,
+    runId: proof.launchRunId,
+    async pane() {
+      const pane = zellijPane(await action("list-panes", "--json", "--all"))
+      if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
+        throw new Error("Owned Zellij pane has no valid id")
+      }
+      return { id: pane.id, title: paneTitle(pane.title), command_state: pane.command_state }
+    },
+    history: () => action("dump-screen", "--full"),
+  })
 }
 
 export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
