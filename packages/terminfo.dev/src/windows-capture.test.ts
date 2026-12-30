@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   createWindowsCapture,
   selectWindowsCaptureWindow,
@@ -98,6 +98,7 @@ test("asks the window list with the bound console handle at install and twice fo
 
 test("the console reads the visible caption and checks ownership on both sides of the read", async () => {
   const directory = mkdtempSync(join(tmpdir(), "conhost-title-"))
+  const diagnostics = vi.spyOn(process.stderr, "write").mockReturnValue(true)
   try {
     let identity = CONSOLE_HWND
     let changeDuringRead = false
@@ -110,7 +111,7 @@ test("the console reads the visible caption and checks ownership on both sides o
       readConsoleIdentity: () => String(identity),
       readInternalTitle: () => {
         internalReads++
-        return "internal"
+        return "🐚"
       },
       os: {
         ...fakeOs(() => [consoleWindow()], []),
@@ -127,6 +128,9 @@ test("the console reads the visible caption and checks ownership on both sides o
     expect(owned.readTitle()).toBe("visible 🐚")
     expect(owned.readTitle()).toBe("visible 🐚")
     expect(internalReads).toBe(1)
+    const log = diagnostics.mock.calls.map(([line]) => String(line)).join("")
+    expect(log).toContain("prefixLength=8")
+    expect(log).not.toContain("🐚")
     caption = ""
     expect(owned.readTitle()).toBe("")
     caption = "cannot restore\x07"
@@ -137,6 +141,7 @@ test("the console reads the visible caption and checks ownership on both sides o
     expect(() => owned.readTitle()).toThrow(/different console/)
     expect(reads).toBe(5)
   } finally {
+    diagnostics.mockRestore()
     rmSync(directory, { recursive: true, force: true })
   }
 })

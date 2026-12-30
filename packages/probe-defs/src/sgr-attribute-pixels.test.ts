@@ -60,6 +60,14 @@ test("bold can brighten the same strokes, but a colour fringe or a shifted glyph
   expect(read("001100", 242).status).toBe("probe-todo")
 })
 
+test("brighter bold needs the original background even when contrast increases", () => {
+  const plain = sgrPixelsOf(pixelFrame(["011000", "010000"], 204), 1, true)!
+  const target = sgrPixelsOf(pixelFrame(["211222", "212222"], 242, 17), 1, true)!
+  expect(target.contrast).toBeGreaterThan(plain.contrast)
+  const verdict = boldPixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null })
+  expect(verdict.status, verdict.note).toBe("probe-todo")
+})
+
 test("brighter strokes against white are fainter, so they cannot prove bold", () => {
   const onWhite = (ink: number) => sgrPixelsOf(pixelFrame(["122111", "121111"], 255, ink), 1, true)!
   const plain = onWhite(60)

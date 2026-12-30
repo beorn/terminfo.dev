@@ -697,7 +697,11 @@ export async function createWindowsCapture(
             const internal = comparedTitle ? undefined : readInternalTitle()
             assertConsole()
             if (internal !== undefined) {
-              process.stderr.write(`Windows caption hwnd=${windowId} matches console title=${caption === internal}\n`)
+              // Identify a window decoration without copying private title text into the job log.
+              const prefixLength = internal && caption.endsWith(internal) ? caption.length - internal.length : "unknown"
+              process.stderr.write(
+                `Windows caption hwnd=${windowId} matches console title=${caption === internal} prefixLength=${prefixLength}\n`,
+              )
               comparedTitle = true
             }
             // The probes restore the starting caption with OSC 2, so only plain title text can be returned.
