@@ -156,13 +156,7 @@ describe("TTY transaction replies", () => {
           },
         },
       )
-      if (settled) {
-        await expect(attempt).rejects.toBe(failure)
-      } else {
-        await expect(attempt).rejects.toBeInstanceOf(IncompleteReplay)
-        await expect(attempt).rejects.toMatchObject({ cause: failure })
-      }
-      await expect(attempt).rejects.toThrow(/Input injection lost custody/)
+      await expect(attempt).rejects.toBe(failure)
       expect(published).toBe(false)
       if (settled) {
         expect(queries).toEqual([
@@ -1263,6 +1257,31 @@ describe("live TTY trace mark", () => {
     expect(seen.inFlight?.unsettled).toBeGreaterThan(0)
     expect(seen.settled?.unsettled).toBe(0)
     expect(seen.settled?.started).toBeGreaterThan(0)
+  })
+
+  // Run 52797559960: the Mac's helper refused a click inside a read, the caller handled it, and the read that never
+  // ended refused the record of the whole run.
+  it.each([
+    ["readResponse", readResponse],
+    ["readInjectedOutcome", readInjectedOutcome],
+  ])("keeps the record when a press inside %s is refused and the caller goes on", async (_name, read) => {
+    const seen = await withTTYOperation(
+      () =>
+        withTTYQueryTrace([], [], async () => {
+          const refused = await read(/^a/, 200, async () => {
+            throw new Error("the helper refused the click")
+          }).then(
+            () => "no refusal",
+            (error: Error) => error.message,
+          )
+          const next = await readResponse(/^b/, 200, async () => reply("b"))
+          return { refused, next, mark: currentTTYTraceMark() }
+        }),
+      sink(),
+    )
+    expect(seen.refused).toBe("the helper refused the click")
+    expect(seen.next).toEqual(["b"])
+    expect(seen.mark?.unsettled).toBe(0)
   })
 
   it("reports an abandoned scope and is absent outside any trace", async () => {

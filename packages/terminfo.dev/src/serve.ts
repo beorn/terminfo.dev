@@ -109,6 +109,7 @@ import {
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
+import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
   viewportKeyInput,
@@ -2261,6 +2262,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (windowsInput) input = windowsInput
       }
       clipboard = ownedTerminal?.clipboard
+      if (kind === "darwinHosted" && clipboard && input) {
+        const keys = input
+        const pasteRoute = darwinPasteRoute(ownedTerminal?.hostedAppId, (keysym) => keys.injectKey(keysym))
+        // The batch reads the owner's own adapter, so the route goes on that one.
+        if (pasteRoute) Object.assign(clipboard, { pasteRoute })
+      }
       attachment = ownedTerminal?.muxAttachmentProof
       const observers = ownedTerminal?.observers?.length
         ? [...ownedTerminal.observers]

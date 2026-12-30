@@ -900,6 +900,14 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
   if (reset === "a" && enableTime && roundTrip === "\x1b[O\x1b[I") {
     return interactionResult("focus-tracking:roundtrip", expected, observed)
   }
+  // Three round trips, each seen in the window that was really in front, the key after each arrived, and no report.
+  const silent = enabledAttempts.every((arm) => arm.focus && arm.reports === "" && arm.key === "a")
+  // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing. A terminal that
+  // answers that it knows 1004 contradicts its silence, so that decides nothing either.
+  const saysItKnows = decrpm === 1 || decrpm === 2 || decrpm === 3
+  if (silent && enableTimeRaw === "a" && reset === "a" && !ctx.insideMultiplexer && !saysItKnows) {
+    return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
+  }
   return invalidInteraction(
     "Focus roundtrip lacked a complete isolated report/key pair within three attempts, had malformed enable-time input, or reported focus during the reset window",
     observed,
@@ -1003,11 +1011,6 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const click = () =>
-              injected(/^[\s\S]*a$/, 1000, async () => {
-                await input.injectClick(1, { x: 1300, y: 120 })
-                await input.injectKey("a")
-              })
             const ordinary = await sgrClickControl({ x: 400, y: 300 })
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
@@ -1019,7 +1022,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
                 observed,
               )
             }
-            const sensitive = await sgrClickControl({ x: 1300, y: 120 })
+            // GitHub's Mac screen is 1024 wide, so 1300 lies off it. The ordinary click says which column stands at
+            // 400, and the measured cells lead from there to column 96, the first that the two encodings write apart.
+            const textWidth = ctx.captureGeometry?.geometry?.textWidth
+            const far = {
+              x: textWidth ? Math.round(400 + (96.25 - ordinaryX) * (textWidth / before.cols)) : 1300,
+              y: 120,
+            }
+            observed.far = far
+            const click = () =>
+              injected(/^[\s\S]*a$/, 1000, async () => {
+                await input.injectClick(1, far)
+                await input.injectKey("a")
+              })
+            const sensitive = await sgrClickControl(far)
             const control = sensitive.read
             observed.control = control
             observed.controlAttempts = sensitive.attempts
@@ -1518,6 +1534,10 @@ async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResu
         "OS XTEST drag report under 1002 as SGR motion (Pb+32) before the release after 1000+1006 delivery control"
       if (report.endsWith("M") && isButtonEventMotion(report)) {
         return interactionResult("button-event-mouse:1", expected, observed)
+      }
+      const [from, to] = [sgrMouseCoords(control), sgrMouseCoords(report)]
+      if (!from || !to || (from.x === to.x && from.y === to.y)) {
+        return notTestedResult("The release came from the cell of the press, so the drag never moved", observed)
       }
       return unsupportedInteraction("button-event-mouse:1", expected, observed)
     } finally {

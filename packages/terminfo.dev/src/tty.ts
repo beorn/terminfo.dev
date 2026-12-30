@@ -397,7 +397,7 @@ async function matchResponse(
   sentinel = false,
   sequence = "",
   graceMs: number = sentinelGraceMs(),
-  deferTimer?: (start: () => void, cancel: () => void) => void,
+  deferTimer?: (start: () => void, cancel: (refusal: string) => void) => void,
 ): Promise<QueryOutcome> {
   return (await ttyHost().matchResponse(pattern, timeoutMs, write, sentinel, sequence, graceMs, deferTimer)).response
 }
@@ -409,9 +409,9 @@ function matchResponseNative(
   sentinel = false,
   sequence = "",
   graceMs: number = sentinelGraceMs(),
-  deferTimer?: (start: () => void, cancel: () => void) => void,
+  deferTimer?: (start: () => void, cancel: (refusal: string) => void) => void,
 ): Promise<RecordedResponse> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let buf = ""
     let settled = false
@@ -526,9 +526,10 @@ function matchResponseNative(
       deadlineTimer = setTimeout(decideAtDeadline, timeoutMs)
     }
     if (deferTimer) {
-      deferTimer(startTimer, () => {
+      deferTimer(startTimer, (refusal) => {
         settled = true
         cleanup()
+        reject(new Error(refusal))
       })
     } else startTimer()
 
@@ -551,7 +552,7 @@ export function readInjectedOutcome(
 ): Promise<QueryOutcome> {
   return withTTYOperation(async () => {
     let start!: () => void
-    let cancel!: () => void
+    let cancel!: (refusal: string) => void
     const outcome = matchResponse(pattern, timeoutMs, undefined, false, "", undefined, (arm, release) => {
       start = arm
       cancel = release
@@ -562,7 +563,10 @@ export function readInjectedOutcome(
       start()
       return await outcome
     } catch (error) {
-      cancel()
+      // The read ends with the refusal, not with a timeout nobody waited for; left open it would refuse the whole
+      // run's record (#30723).
+      cancel(error instanceof Error ? error.message : String(error))
+      await outcome.catch(() => {})
       throw error
     }
   })
@@ -575,7 +579,7 @@ export function readResponse(
 ): Promise<string[] | null> {
   return withTTYOperation(async () => {
     let start!: () => void
-    let cancel!: () => void
+    let cancel!: (refusal: string) => void
     const outcome = matchResponse(pattern, timeoutMs, undefined, false, "", undefined, (arm, release) => {
       start = arm
       cancel = release
@@ -585,7 +589,10 @@ export function readResponse(
       start()
       return (await outcome).match
     } catch (error) {
-      cancel()
+      // The read ends with the refusal, not with a timeout nobody waited for; left open it would refuse the whole
+      // run's record (#30723).
+      cancel(error instanceof Error ? error.message : String(error))
+      await outcome.catch(() => {})
       throw error
     }
   })

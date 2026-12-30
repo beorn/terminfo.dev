@@ -4,14 +4,18 @@
  * @consumer @hh/tent/tooling/44175-package-m
  * @testonly none: keysOnlyMechanism is production code on every hosted Mac input route
  */
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import {
   createDarwinInput,
   type DarwinInputOptions,
   keysOnlyMechanism,
   parseHelperAccess,
   POINTER_OVER_OTHER_WINDOW,
+  WINDOW_SIZE_LOST,
 } from "./darwin-input.ts"
 import type { InputMechanism } from "./input-fixture.ts"
 
@@ -135,6 +139,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     covered?: string
     movesLost?: boolean
     coveredMove?: string
+    drag?: "whole" | "still" | "release only" | "beside" | "not posted"
   }) => {
     const drawnAt = faults.drawnAt ?? grid.origin
     const { reached, mechanism } = spy()
@@ -144,7 +149,6 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const cellAt = ({ x, y }: { x: number; y: number }) =>
       `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
-    let open = 0
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
     const input = await createDarwinInput({
@@ -178,6 +182,18 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         key: async (keys) => {
           arrived += keys
         },
+        ...(faults.drag && {
+          drag: async (from, to) => {
+            reached.push(`drag:${from.x}-${to.x}`)
+            if (faults.drag === "not posted")
+              throw new Error("the window server reports no window accepts a mouse event")
+            const start = cellAt(from)
+            const end =
+              faults.drag === "still" ? start : cellAt(faults.drag === "beside" ? { ...to, x: to.x + 30 } : to)
+            const held = faults.drag === "release only" ? "" : `\x1b[<32;${end}M`
+            arrived += `\x1b[<0;${start}M${held}\x1b[<0;${end}m`
+          },
+        }),
       },
     })
     if (!prove) throw new Error("the install handed out no proof")
@@ -185,7 +201,6 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     return {
       input,
       reached,
-      open: () => open,
       prove: () =>
         run(
           {
@@ -198,9 +213,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             queryCursorPosition: async () => ({ row: 1, col: 1 }),
             readInjected: async (_pattern, _timeout, inject) => {
               arrived = ""
-              open++
               await inject()
-              open--
               return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
             },
           },
@@ -246,7 +259,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
   it("opens clicks and keeps moves refused when only the moves get lost", async () => {
     const mac = await hosted({ movesLost: true })
     expect(await mac.prove()).toMatch(
-      /^clicks proved: .*moves refused: a move to 137,139 and the key a came back as "a"$/u,
+      /^clicks proved: .*moves refused: a move to 137,139 and the key a came back as "a"; drags refused: /u,
     )
     await mac.input.injectClick(1)
     const posted = mac.reached.length
@@ -254,12 +267,32 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(mac.reached.slice(posted)).toEqual([])
   })
 
-  it("refuses clicks and leaves no read open when the helper finds no receiver", async () => {
+  it("opens a drag in one post once this run saw one arrive", async () => {
+    const mac = await hosted({ drag: "whole" })
+    await expect(mac.input.injectDrag!(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    expect(await mac.prove()).toContain(
+      "drags proved: a press at 400,300 aimed at cell 58,16 arrived in cell 58,16; its release at 450,300 aimed at cell 65,16 arrived in cell 65,16",
+    )
+    await mac.input.injectDrag!(1)
+    expect(mac.reached.filter((verb) => verb.startsWith("drag"))).toEqual(["drag:400-450", "drag:400-450"])
+  })
+
+  it.each([
+    ["still", /drag began and ended in column 58/u],
+    ["release only", /drags refused: a drag from 400,300 to 450,300 came back as /u],
+    ["beside", /drags refused: its release at 450,300/u],
+    ["not posted", /drags refused: the window server reports no window accepts/u],
+  ] as const)("keeps drags refused when the proof shows one that is %s", async (drag, reason) => {
+    const mac = await hosted({ drag })
+    expect(await mac.prove()).toMatch(reason)
+    await expect(mac.input.injectDrag!(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+  })
+
+  it("refuses clicks when the helper finds no receiver", async () => {
     const mac = await hosted({
       covered: "the window server reports no window accepts a mouse event at point 650.0,443.0",
     })
     expect(await mac.prove()).toMatch(/^clicks refused: the window server reports no window accepts/u)
-    expect(mac.open(), "an open read ends the run").toBe(0)
   })
 
   // The four sentences native/darwin-input/main.swift prints when another window would get the click.
@@ -272,5 +305,95 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
   it.each(covered)("ends the run when another window lies over the pointer: %s", async (sentence) => {
     await expect((await hosted({ covered: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
     await expect((await hosted({ coveredMove: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
+  })
+})
+
+describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd874)", () => {
+  const folder = mkdtempSync(join(tmpdir(), "darwin-helper-"))
+  afterEach(() => rmSync(join(folder, "calls"), { force: true }))
+
+  /** A stand-in for the built helper: `resize` and `away` are the shell lines given, every other call answers. */
+  const helped = async (lines: { resize?: string; away?: string }) => {
+    const helperPath = join(folder, "helper")
+    const script = [
+      "#!/bin/sh",
+      `echo "$@" >> "${folder}/calls"`,
+      'case "$1" in',
+      '  windows) echo \'[{"id":77,"x":0,"y":0,"width":560,"height":425}]\' ;;',
+      `  resize) ${lines.resize ?? "exit 1"} ;;`,
+      `  away) ${lines.away ?? "exit 1"} ;;`,
+      "  *) echo ok ;;",
+      "esac",
+    ]
+    writeFileSync(helperPath, script.join("\n"))
+    chmodSync(helperPath, 0o755)
+    return createDarwinInput({
+      appPid: 4242,
+      appName: "iTerm2",
+      helperPath,
+      keysOnly: true,
+      windowId: 77,
+      readAccess: async () => "accessibility=true post=true listen=true",
+      selfTest: async () => "z",
+      pointer: () => {},
+    })
+  }
+  const calls = () => readFileSync(join(folder, "calls"), "utf8")
+  const sizes = (before: string, after: string) => {
+    const size = (text: string) => `{"width":${text.split("x")[0]},"height":${text.split("x")[1]}}`
+    return `echo '{"before":${size(before)},"after":${size(after)}}'`
+  }
+
+  it("answers a new size with the old one and puts exactly that back", async () => {
+    const input = await helped({
+      resize: `if [ "$4" = 1400 ]; then ${sizes("560x425", "1397x595")}; else ${sizes("1397x595", "560x425")}; fi`,
+    })
+    const old = await input.resizeWindow!(1400, 600)
+    expect(old).toEqual({ width: 560, height: 425 })
+    await input.resizeWindow!(old.width, old.height)
+    expect(calls()).toContain("resize 4242 77 1400 600\nresize 4242 77 560 425\n")
+  })
+
+  it.each([
+    ["it settles on another size", sizes("1397x595", "553x425")],
+    ["the helper refuses", "echo the window is gone >&2; exit 1"],
+  ])("ends the run when the old size does not come back: %s", async (_name, back) => {
+    const input = await helped({
+      resize: `if [ "$4" = 1400 ]; then ${sizes("560x425", "1397x595")}; else ${back}; fi`,
+    })
+    const old = await input.resizeWindow!(1400, 600)
+    await expect(input.resizeWindow!(old.width, old.height)).rejects.toThrow(WINDOW_SIZE_LOST)
+  })
+
+  it("leaves a refused new size to the test when the window kept its old one", async () => {
+    const input = await helped({ resize: "echo no such right >&2; exit 1" })
+    const refused = input.resizeWindow!(1400, 600)
+    await expect(refused).rejects.toThrow(/no such right/u)
+    await expect(refused).rejects.not.toThrow(WINDOW_SIZE_LOST)
+  })
+
+  const answering = (front: string, back = "echo back frontmost=true front-window=true key=true pid=4242 window=77") =>
+    `echo front=${front} helper=900; while read -r line; do echo front=${front} helper=900; done; ${back}`
+
+  it("names the three windows that were in front, each as read, and lets work look in between", async () => {
+    const seen: string[] = []
+    const input = await helped({ away: answering("900") })
+    const trip = await input.focusRoundTrip!(async (front) => {
+      seen.push(await front())
+    })
+    expect(seen).toEqual(["900"])
+    expect(trip).toEqual({ ownedWindowId: "77", helperWindowId: "900", focusedWindowIds: ["77", "900", "77"] })
+  })
+
+  it.each([
+    ["the helper's window never came to the front", answering("77"), /window 77 is in front, not the helper's 900/u],
+    [
+      "the run's window did not come back",
+      answering("900", "echo not the key window >&2; exit 1"),
+      /not the key window/u,
+    ],
+    ["the helper refuses at once", "echo Accessibility is missing >&2; exit 1", /Accessibility is missing/u],
+  ])("is no round trip when %s", async (_name, away, reason) => {
+    await expect((await helped({ away })).focusRoundTrip!()).rejects.toThrow(reason)
   })
 })

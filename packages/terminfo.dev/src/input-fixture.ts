@@ -45,6 +45,8 @@ export interface InputMechanism {
   press(button: InputButton): Promise<void>
   release(button: InputButton): Promise<void>
   key(keys: string): Promise<void>
+  /** A primary-button drag in one post; without it a drag is press, move and release. */
+  drag?(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void>
 }
 
 /**
@@ -99,6 +101,7 @@ export function createInjectedInput(mechanism: InputMechanism, label: string): I
       await preparePointer(DEFAULT_POINTER)
       await waitForSingleClickWindow()
       try {
+        if (mechanism.drag) return await mechanism.drag(DEFAULT_POINTER, DRAG_TARGET)
         await mechanism.press(button)
         await mechanism.moveTo(DRAG_TARGET.x, DRAG_TARGET.y, { verifyPointer: false, dragged: true })
         await mechanism.release(button)
@@ -158,23 +161,6 @@ async function applied(terminal: PointerTerminal): Promise<void> {
 }
 
 /**
- * What arrives around one post. A refused post is thrown only after the read has ended: a read left open would end the
- * whole run (run 52797559960).
- */
-async function readAround(terminal: PointerTerminal, pattern: RegExp, post: () => Promise<void>): Promise<string> {
-  const refused: unknown[] = []
-  const { raw } = await terminal.readInjected(pattern, 2000, async () => {
-    try {
-      await post()
-    } catch (error) {
-      refused.push(error)
-    }
-  })
-  if (refused.length > 0) throw refused[0]
-  return raw
-}
-
-/**
  * Prove that this run's clicks arrive where they are aimed (#30723, @cto 3acd596a), in the window the tests use:
  * 1. with mouse reports on, a click at each of two points far apart comes back as a press and a release of button 0,
  *    in the cell that lies at that point, at most one off in each direction;
@@ -194,9 +180,11 @@ export async function provePointer(
       // Only silence is tried again; a report from a wrong place is final.
       for (let attempt = 1; attempt <= 3 && raw === ""; attempt++) {
         await applied(terminal)
-        raw = await readAround(terminal, /^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, () =>
-          input.injectClick(1, { x: target.x, y: target.y }),
-        )
+        raw = (
+          await terminal.readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () =>
+            input.injectClick(1, { x: target.x, y: target.y }),
+          )
+        ).raw
       }
       const report = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
       if (!report) {
@@ -207,12 +195,12 @@ export async function provePointer(
     }
     terminal.write("\x1b[?1006l\x1b[?1000l")
     await applied(terminal)
-    const quiet = await readAround(terminal, /a$/, async () => {
+    const quiet = await terminal.readInjected(/a$/, 2000, async () => {
       await input.injectClick(1, { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y })
       await input.injectKey("a")
     })
-    if (quiet !== "a") {
-      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet)}`)
+    if (quiet.raw !== "a") {
+      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet.raw)}`)
     }
     return `${seen.join("; ")}; with mouse reports off, the same click and the key a brought the key alone`
   } finally {
@@ -236,13 +224,44 @@ export async function proveMove(
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    const raw = await readAround(terminal, /a$/, async () => {
+    const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
       await injectMove(target.x, target.y)
       await input.injectKey("a")
     })
     const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<35;(\d+);(\d+)Ma$/.exec(raw)
     if (!report) throw new Error(`a move to ${target.x},${target.y} and the key a came back as ${JSON.stringify(raw)}`)
     return landed("a move", target, report[1]!, report[2]!)
+  } finally {
+    terminal.write("\x1b[?1006l\x1b[?1003l")
+  }
+}
+
+/**
+ * Prove that a drag arrives as one, after `provePointer`: with every movement reported (1003), it must come back as a
+ * press in the cell the tests click, movement with the button held, and a release in the cell the drag aims at, each at
+ * most one off and the two cells different. Only then can a release without movement mean that 1002 is missing.
+ */
+export async function proveDrag(
+  input: Pick<InputFixture, "injectDrag">,
+  terminal: PointerTerminal,
+  grid: PointerGrid,
+): Promise<string> {
+  const { injectDrag } = input
+  if (!injectDrag) throw new Error("this route has no drag")
+  const from = proofPoints(grid)[0]!
+  const column = Math.floor((DRAG_TARGET.x - grid.origin.x) / grid.cell.width) + 1
+  const to = { ...DRAG_TARGET, column, row: from.row }
+  try {
+    terminal.write("\x1b[?1003h\x1b[?1006h")
+    await applied(terminal)
+    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1))
+    const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<0;(\d+);(\d+)M(?:\x1b\[<32;\d+;\d+M)+\x1b\[<0;(\d+);(\d+)m$/.exec(
+      raw,
+    )
+    if (!report)
+      throw new Error(`a drag from ${from.x},${from.y} to ${to.x},${to.y} came back as ${JSON.stringify(raw)}`)
+    if (report[1] === report[3]) throw new Error(`a drag began and ended in column ${report[1]}`)
+    return `${landed("a press", from, report[1]!, report[2]!)}; ${landed("its release", to, report[3]!, report[4]!)}`
   } finally {
     terminal.write("\x1b[?1006l\x1b[?1003l")
   }

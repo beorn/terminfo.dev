@@ -7,6 +7,7 @@
  * @reach fs-read vendor/terminfo.dev/content/probes-apps/iterm2-3.6.11-macos-baafb08bace3486d4f97bacbae912412.json
  * @reach fs-read vendor/terminfo.dev/content/suites/8533e1c9630b.json
  */
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
 import { WindowsInputNotInserted } from "../windows-input.ts"
 import { createHash, randomUUID } from "node:crypto"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -79,6 +80,7 @@ import { finishCapture } from "../capture-core.ts"
 import { calibrateCaptureOrigin } from "../capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "../text-qualification.ts"
 import { createClipboardTransaction, type ClipboardAdapter } from "../linux-clipboard.ts"
+import { darwinPasteRoute } from "../darwin-clipboard.ts"
 
 // Most cases stub only decode-context measurement; its evidence owner below exercises the real
 // round trip. Every other tty export stays real, so the batch path under test is unchanged.
@@ -1593,6 +1595,35 @@ it("leaves Cursor's other viewport checks open when its Page Up control could no
     expect(row?.reason).toContain("Cursor Page Up")
   }
   expect(pressed).toEqual([])
+})
+
+it("needs a picture of Cursor's own Page Up, not only a Supported, before its other viewport checks", async () => {
+  verifiedBatchFixture()
+  const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
+  const original = { term: first.term, termWrites: first.termWrites, termNeedsGeometry: first.termNeedsGeometry }
+  const secondReason = async (observed: string) => {
+    first.termWrites = "query"
+    delete first.termNeedsGeometry
+    first.term = async () => ({
+      pass: true,
+      tests: [{ id: "criterion", status: "supported", reason: "fixture" }],
+      observation: { outcome: "supported", assertionType: "query_reply" },
+      assertions: [{ assertionType: "query_reply", kind: "positive", expected: "a scroll and return", observed }],
+    })
+    const batch = await runProbeBatch({
+      ids: ["scrollback.accumulate", "scrollback.total-lines"],
+      subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async () => {} },
+    })
+    expect(batch.results.find((row) => row.featureId === "scrollback.accumulate")?.status).toBe("supported")
+    return batch.results.find((row) => row.featureId === "scrollback.total-lines")?.reason
+  }
+  try {
+    expect(await secondReason(JSON.stringify(HOSTED_PAGE_ROUTES.cursor))).toContain("Cursor Page Up did not prove")
+  } finally {
+    Object.assign(first, original)
+  }
 })
 
 describe("held-viewport reader handoff (34693)", () => {
@@ -5040,6 +5071,29 @@ it("does not use a headless-only marker to grade an app callback exception", asy
   }
 })
 
+// A covered window, or one left in another size, would be measured by every row that follows (@cto 3acd596a, 1fefd874).
+it.each([POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST])("ends the batch instead of grading the row: %s", async (state) => {
+  verifiedBatchFixture()
+  const probes = ALL_PROBES.filter((probe) => probe.term && !probe.termNeedsGeometry).slice(0, 2)
+  const originals = probes.map((probe) => ({ probe, term: probe.term }))
+  const after = vi.fn(async () => ({ pass: true, observation: { outcome: "supported", assertionType: "query_reply" } }) as const)
+  try {
+    probes[0]!.term = async () => {
+      throw new Error(`macOS input: ${state}: window 9`)
+    }
+    probes[1]!.term = after
+    const run = runProbeBatch({
+      ids: probes.map((probe) => probe.id),
+      subject: { kind: "term", id: "iterm2", os: "macos" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+    })
+    await expect(run).rejects.toThrow(state)
+    expect(after).not.toHaveBeenCalled()
+  } finally {
+    for (const { probe, term } of originals) probe.term = term
+  }
+})
+
 // A live fixture must bind its independent X11 events to the same feature trace, after pixel checkpoints.
 it.each(["start", "read", "write"])(
   "keeps a transient clipboard %s custody refusal and stops the batch",
@@ -5269,6 +5323,8 @@ const defaultClipboardCases: Array<{
   nullMode2004?: boolean
   pasteboard?: "darwin" | "windows"
   menuPaste?: boolean
+  /** The app's own Command-V on a rented Mac (#34529). */
+  macPaste?: boolean
   /** The app the recorded pasteboard belongs to; defaults to the subject's own id. */
   pasteboardApp?: string
   /** The declined row must name these, instead of claiming the run had no fixture (#31741). */
@@ -5521,6 +5577,28 @@ const defaultClipboardCases: Array<{
     targetless: true,
     eligible: true,
   })),
+  // Terminal.app and Warp answer nothing about mode 2004, so there it is set blind, as for Screen (#34529).
+  ...["iterm2", "terminal-app", "warp", "cmux", "cursor", "com.microsoft.VSCode"].flatMap((id) =>
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].map((featureId) => ({
+      name: `rented Mac, ${id}, Command-V for ${featureId}`,
+      featureId,
+      subject: { kind: "term" as const, id, os: MACOS },
+      pasteboard: "darwin" as const,
+      macPaste: true,
+      nullMode2004: id === "terminal-app" || id === "warp",
+      targetless: true,
+      eligible: true,
+    })),
+  ),
+  {
+    name: "rented Mac, an app whose paste key nobody read",
+    subject: { kind: "term", id: "alacritty", os: MACOS },
+    pasteboard: "darwin",
+    macPaste: true,
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
   {
     name: "hosted console OSC52 write without a paste command",
     featureId: "extensions.osc52-write",
@@ -5713,6 +5791,13 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     const text = bracketedPaste ? `\x1b[200~${clipboardText}\x1b[201~` : clipboardText
     process.stdin.emit("data", Buffer.from(text))
   })
+  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
+  const injectKey = vi.fn(async (keys: string) => {
+    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
+    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
+    process.stdin.emit("data", Buffer.from(text))
+  })
+  const macRoute = scenario.macPaste ? darwinPasteRoute(subject.id, injectKey) : undefined
   const clipboard: ClipboardAdapter = {
     profile: scenario.profile ?? "default",
     config: "fixture",
@@ -5726,6 +5811,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ...(scenario.menuPaste && {
       pasteRoute: { selection: "clipboard" as const, label: "Edit > Paste", press: menuPress, binding: "own menu" },
     }),
+    ...(macRoute && { pasteRoute: macRoute }),
     assertOwned: async () => {},
     readTitle: async () => {
       throw new Error("This clipboard fixture has no title reader")
@@ -5735,12 +5821,6 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ...(!scenario.noPrimary && { withPrimaryFixture }),
     ...(muxAttachmentProof && { muxAttachmentProof }),
   }
-  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
-  const injectKey = vi.fn(async (keys: string) => {
-    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
-    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
-    process.stdin.emit("data", Buffer.from(text))
-  })
   const featureId = scenario.featureId ?? "extensions.clipboard-paste"
   const isOsc52 = featureId.startsWith("extensions.osc52-")
   const isOsc52WriteOrRoundtrip = featureId === "extensions.osc52-write" || featureId === "extensions.osc52-clipboard"
@@ -5793,7 +5873,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         // The row says how it was measured: selection and key are in its evidence (@cto a4ec8fe2 condition 2).
         const route = isXtermPaste
           ? { selection: "primary", key: "shift+Insert" }
-          : { selection: "clipboard", key: scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v" }
+          : { selection: "clipboard", key: macRoute?.label ?? (scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v") }
         if (scenario.menuPaste) {
           expect(batch.assertions.find((assertion) => assertion.featureId === featureId)?.expected).toContain(
             "SendInput",
@@ -5862,7 +5942,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   }
   expect(withClipboardFixture).toHaveBeenCalledTimes(scenario.eligible && !isXtermPaste ? 1 : 0)
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
-  const pasteKey = isXtermPaste ? "shift+Insert" : "ctrl+shift+v"
+  const pasteKey = macRoute?.label ?? (isXtermPaste ? "shift+Insert" : "ctrl+shift+v")
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
     scenario.eligible && !isOsc52 ? (scenario.menuPaste ? ["a"] : ["a", pasteKey, pasteKey, pasteKey]) : [],
   )
