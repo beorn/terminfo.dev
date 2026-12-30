@@ -1271,7 +1271,11 @@ export function explainSentCommand(
     }
     if (code === "21")
       return {
-        words: arg.endsWith("?") ? "Ask for the text color (OSC 21)" : "Set the text color (OSC 21)",
+        words: arg.endsWith("?")
+          ? "Ask for the text color (OSC 21)"
+          : arg.endsWith("=")
+            ? "Clear the text color again (OSC 21)"
+            : "Set the text color (OSC 21)",
         fallback: false,
       }
     if (code === "22")
@@ -4203,8 +4207,9 @@ function sentNumber(model: CardModel, featureId: string): string | undefined {
 /** The OSC or CSI number a stored log line names ("Unknown OSC escape code: 113" -> "OSC 113"). */
 function logCommandName(model: CardModel): string | undefined {
   const text = model.received?.words ?? ""
-  const osc = /\bOSC\b[^0-9]{0,30}(\d+)/i.exec(text)
-  if (osc) return `OSC ${osc[1]}`
+  // A shell mark is one letter of its command: the log of one says nothing about the others.
+  const osc = /\bOSC\b[^0-9]{0,30}(\d+)(?:[; ]([A-Z])(?![A-Za-z]))?/.exec(text)
+  if (osc) return `OSC ${osc[1]}${osc[2] ? `;${osc[2]}` : ""}`
   const csi = /\bCSI\b[^0-9]{0,30}(\d+)/i.exec(text)
   return csi ? `CSI ${csi[1]}` : undefined
 }
@@ -4215,7 +4220,7 @@ const SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "se
 /** The terminal's own log line as the Actual strip, with the number it names marked. */
 function logStrip(line: string, command: string | undefined, name: string): Partial<CardReceivedRow> {
   const code = line.replace(/^\[[A-Z ]+\]\s*/, "")
-  const digits = command?.replace(/^\D+/, "")
+  const digits = /\d+/.exec(command ?? "")?.[0]
   const at = digits ? code.lastIndexOf(digits) : -1
   return {
     code,
@@ -4251,7 +4256,9 @@ function failingFact(
   | undefined {
   const facts = { ...storedFacts(model), read }
   const subject = subjectKind === "lib" ? "lib" : subjectKind === "mux" ? "mux" : "app"
-  const command = logCommandName(model)
+  // The two pages about a whole family of marks speak of the family, though the log names one mark.
+  const family = /^extensions\.(?:semantic-prompts|osc-633-vscode)$/.test(featureId)
+  const command = family ? logCommandName(model)?.replace(/;[A-Z]$/, "") : logCommandName(model)
   const plain = MODE_PLAIN[featureId] ?? MODE_KNOWLEDGE[featureId]
   for (const row of FACT_ROWS) {
     if (row.kinds && (kind === undefined || !row.kinds.includes(kind))) continue
@@ -7277,7 +7284,8 @@ export function notificationNamesItsDelivery(
 ): CardModel {
   if (assertionType !== "notification" || model.verdict?.tone !== "no" || !model.received) return model
   if (!(evidence ?? []).some((line) => NOTIFICATION_NEVER_REACHED.test(line))) return model
-  const did = "No notification arrives"
+  const second = (evidence ?? []).some((line) => /reached the desktop within 1000 ms/.test(line))
+  const did = `No notification arrives${second ? " within one second" : ""}`
   return {
     ...model,
     // The Kitty test asks what is supported first; the notification that never arrived is the one it sends after that.
@@ -8550,11 +8558,11 @@ const PASSED_PICTURE_SAYS: Readonly<
   },
   "reset.sgr": {
     sent: /\x1b\[1;3;4;7;31m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
-    says: "\u201CYY\u201D was bold, italic, underlined and reversed, with the color red, before",
+    says: "Before it, we turned on bold, italic, underline, reverse and red for \u201CYY\u201D",
   },
   "sgr.reset": {
     sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
-    says: "\u201CYY\u201D was bold, italic and reversed before",
+    says: "Before it, we turned on bold, italic and reverse for \u201CYY\u201D",
   },
   "reset.decaln": { sent: /\x1b#8/, says: "We checked columns 1–8 of rows 2 and 3: only E" },
   "scrollback.decstbm": {
@@ -8755,7 +8763,8 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
   }
   if (/^scrollback\.(accumulate|total-lines)$/.test(featureId)) return theLinesCarryTheMark(model)
   if (featureId !== "extensions.osc21-kitty-color") return model
-  if (model.steps[last]?.result !== "pass" || !model.steps[last].words.startsWith("Set the text color")) return model
+  if (model.steps[last]?.result !== "pass" || !/^(?:Set|Clear) the text color/.test(model.steps[last].words))
+    return model
   if (!model.steps[asked]?.words.startsWith("Ask for the text color")) return model
   const { result: _result, ...cleanUp } = model.steps[last]
   // The question only shows what the set command did, so it isn't itself under test: that keeps the box under it.
@@ -9293,7 +9302,10 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
   "text.wide.emoji-zwj": emojiColumns,
   "text.wrap": rows,
   "unicode.east-asian-ambiguous": columns,
-  "unicode.grapheme-cursor": unsaid,
+  "unicode.grapheme-cursor": (s) =>
+    s.withMode
+      ? `Width: ${wide(s.default.cursor.col)} at first, ${wide(s.withMode.cursor.col)} ${WITH_THE_SETTING}`
+      : null,
   "unicode.tab-stops": (s) => {
     const at = s.after.map((one: Stored) => one.char ?? one).lastIndexOf("B")
     return at === 8 ? "After the tab, “B” is in column 9" : undefined
@@ -9611,7 +9623,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
 
 /** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */
 function theWidthIsReadAtTheSample(model: CardModel, featureId: string | undefined): CardModel {
-  if (!featureId?.startsWith("text.wide.")) return model
+  if (
+    !featureId ||
+    !/^(?:text\.wide\.|text\.combining$|unicode\.(?:grapheme-cursor|east-asian-ambiguous)$)/.test(featureId)
+  )
+    return model
   const { steps, expected, received } = model
   const late = steps.findIndex((step) => step.result !== undefined)
   const [asked, letter] = [steps[late - 2], steps[late - 1]]

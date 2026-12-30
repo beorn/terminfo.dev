@@ -750,7 +750,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "extensions.osc176-app-id": { expected: "The app id is set", yes: "The app id was set." },
   "extensions.osc440-audio": { expected: "The sound request is accepted", yes: "The sound request was accepted." },
-  "extensions.osc555-flash": { expected: "The screen flashes", yes: "The screen flashed." },
+  "extensions.osc555-flash": { expected: "The screen flashes", yes: "The screen flashed.", no: "We saw no flash" },
   "extensions.osc666-termprop": { expected: "The property is set", yes: "The property was set." },
   "extensions.osc710-font-normal": { expected: "The normal font is chosen", yes: "The normal font was chosen." },
   "extensions.osc777-notify": {
@@ -1090,7 +1090,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "scrollback.alt-screen": {
     expected: "The second screen’s lines stay out of the history",
     yes: "The history kept only the main screen’s lines.",
-    no: "The lines printed after the switch end up in the history",
+    no: "The lines printed after the switch command end up in the history",
   },
   "scrollback.viewport-hold-output": {
     expected: "The view stays in place",
@@ -1454,8 +1454,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: { expected: "Bold is removed, italic stays", yes: "Bold was turned off.", no: "Bold is still on" },
       lib: {
-        expected: "The text isn’t bold any more, the other styles stay",
-        yes: "Bold was turned off.",
+        expected: "Bold or faint is off again, the other styles stay",
+        yes: "Bold or faint was turned off.",
         no: "Bold is still on",
       },
     },

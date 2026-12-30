@@ -2464,8 +2464,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       'Sent a desktop notification with the text "terminfo-notify-f35d03dd-00ce-48f9-bbec-2d1a5ca66d94". No notification with that text reached the desktop within 1000 ms.',
     ]
     const read = notificationNamesItsDelivery(fail, "notification", proof)
-    expect(read.received?.words).toBe("No notification arrives")
-    expect(read.closing).toBe("No notification arrives.")
+    expect(read.received?.words).toBe("No notification arrives within one second")
+    expect(read.closing).toBe("No notification arrives within one second.")
     // Both sides speak of the notification: "answers with its support" is another question than the one that failed.
     expect(read.expected).toEqual({ words: "A notification arrives" })
     // The mark stands on the notification that was sent, not on the question before it.
@@ -2671,7 +2671,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"blankA":false,"blankB":false,"seedShown":true}',
       '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
-      "The first screen\u2019s text is still there",
+      "The second screen isn\u2019t empty at first",
       0,
     ],
     [
@@ -2679,7 +2679,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"blankA":false,"blankB":false}',
       '{"blankA":true,"blankB":true}',
-      "The first screen\u2019s text is still there",
+      "The second screen isn\u2019t empty",
       1,
     ],
     [
@@ -2716,9 +2716,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const read = runSentence(card, test, kind, own)
     expect(read.received?.words).toBe(said)
     expect(read.expected?.words).toBe(
-      test === "modes.altscreen-1047"
-        ? "The second screen doesn’t show the first screen’s text"
-        : "What the test expects",
+      test === "modes.altscreen-1047" ? "The second screen is empty at first" : "What the test expects",
     )
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
@@ -3620,8 +3618,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     it("app: what we sent is never under Received", () => {
       const { card } = cardFor(XTERM, "extensions.notifications")
       expect(card.expected?.words).toBe("A notification arrives")
-      expect(card.received?.words).toBe("No notification arrives")
-      expect(card.closing).toBe("No notification arrives.")
+      expect(card.received?.words).toBe("No notification arrives within one second")
+      expect(card.closing).toBe("No notification arrives within one second.")
     })
 
     it("app: a mode question has one answer", () => {
@@ -3710,7 +3708,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const pictures = newer("unsupported", [
         { expected: "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's" },
       ])
-      expect(pictures.closing).toBe("The lines printed after the switch end up in the history.")
+      expect(pictures.closing).toBe("The lines printed after the switch command end up in the history.")
     })
 
     it("a library that keeps no history says so, from the test's own result (#44175)", async () => {

@@ -180,6 +180,14 @@ const READ_STEPS: readonly ReadStep[] = [
   },
   {
     feature: "input.x10-mouse",
+    step: "ESC [ ?9 $ p",
+    nth: 2,
+    why:
+      "a library answers the mode question before the command, after it and after switching it off; the second answer is " +
+      "the one the card shows (@cpo/term 29 Dec, second reading by feature, #45888)",
+  },
+  {
+    feature: "input.x10-mouse",
     step: "ESC [ ?9 h",
     why:
       "it is the command under test; in the red app runs a click under ESC [ ?1000 h arrived just before, and none after it " +
@@ -188,11 +196,16 @@ const READ_STEPS: readonly ReadStep[] = [
 ]
 
 const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {
-  const row = READ_STEPS.find(
-    (one) =>
-      one.feature === featureId && (one.subject === undefined || subject === undefined || one.subject === subject),
-  )
-  if (row === undefined) return []
+  for (const row of READ_STEPS) {
+    if (row.feature !== featureId) continue
+    if (row.subject !== undefined && subject !== undefined && row.subject !== subject) continue
+    const at = readStep(row, model)
+    if (at.length > 0) return at
+  }
+  return []
+}
+
+const readStep = (row: ReadStep, model: CardModel): number[] => {
   const from = row.after === undefined ? undefined : stepsShowing(model, row.after)[0]
   if (from !== undefined)
     return stepsShowing(model, row.step)

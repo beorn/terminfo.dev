@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
 import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
+import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 
 interface Stored {
@@ -310,5 +311,52 @@ describe("the complete reading of Dec 29 (#45888): a card claims no more than it
     const decided = width.steps.findIndex((step) => step.result !== undefined)
     expect(width.steps[decided - 1]?.code).toBe("中")
     expect(width.received?.code).toContain("1;3")
+  })
+
+  it.each([
+    ["text.combining", "é", 2],
+    ["unicode.east-asian-ambiguous", "●", 2],
+    ["unicode.grapheme-cursor", "👨‍👩‍👧", 7],
+  ])("reads %s at the sample's own answer too", (id, sample, column) => {
+    const ask = (row: number, col: number) => ({
+      ...{ kind: "query", sequence: "\x1b[6n", reason: "reply" },
+      match: [`\x1b[${row};${col}R`, String(row), String(col)],
+    })
+    const put = (sequence: string) => ({ kind: "write", sequence })
+    const events = [
+      ...[put("\x1b[2;1H"), ask(2, 1), put("\x1b[1;1HA"), ask(1, 2), put("\x1b[1;1H" + sample), ask(1, column)],
+      ...[put("A"), ask(1, column + 1), put("\x1b8")],
+    ]
+    const width = card(
+      id,
+      {
+        ...{ status: column > 3 ? "unsupported" : "supported", assertionType: "query_reply" },
+        ...{ declaredSequence: "", parserState: undefined, writes: [] },
+      },
+      {
+        ...{ subjectKind: "term", declaredSequence: undefined },
+        exchange: { events, evidence: [], assertions: [{ kind: "positive", expected: "" }], withheldReply: false },
+      },
+    )
+    const decided = width.steps.find((step) => step.result !== undefined)
+    expect(decided?.num).toBe(width.steps.findIndex((step) => step.code === "A" && step.num > 6))
+    expect(width.received?.code).toContain(`1;${column} R`)
+  })
+
+  it("puts a library's ✕ for mode 9 on the question after the command", () => {
+    const off = "\x1b[?9;0$y"
+    const built = card("input.x10-mouse", {
+      status: "unsupported",
+      assertionType: "query_reply",
+      declaredSequence: "ESC [ ? 9 h",
+      parserState: { before: off, setReply: off, resetReply: off },
+      writes: ["\x1b[?9l", "\x1b[?9$p", "\x1b[?9h", "\x1b[?9$p", "\x1b[?9l", "\x1b[?9$p"],
+    })
+    const { model } = proveRedCard(built, "input.x10-mouse", {
+      ...{ events: undefined, assertionType: "query_reply", subject: "libvterm", status: "unsupported" },
+    } as never)
+    const crossed = model.steps.findIndex((step) => step.result === "fail")
+    expect(model.steps[crossed]?.words).toMatch(/^Ask: do you know mode 9/)
+    expect(model.steps[crossed - 1]?.words).toMatch(/^Turn on X10/)
   })
 })

@@ -93,15 +93,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "modes.altscreen-1047",
     kind: "lib",
     when: /"blankA":false,"blankB":false/,
-    expected: "The second screen doesn’t show the first screen’s text",
-    no: "The first screen’s text is still there",
+    expected: "The second screen is empty at first",
+    no: "The second screen isn’t empty at first",
     step: /^ESC \[ \?1047 h/,
   },
   {
     test: "modes.alt-screen.enter",
     kind: "lib",
     when: /"blankA":false,"blankB":false/,
-    no: "The first screen’s text is still there",
+    no: "The second screen isn’t empty",
     step: /^ESC \[ \?1049 h/,
   },
   {

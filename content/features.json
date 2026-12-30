@@ -1026,7 +1026,7 @@
     "url": "http://www.leonerd.org.uk/hacks/fixterms/",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Turn it off with <code>CSI &lt; u</code> before your program ends; otherwise it can stay on.",
+    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Before your program ends, <code>CSI &lt; u</code> goes back to the setting from before; otherwise yours can stay on.",
     "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
     "sequence": "ESC [ > 1 u"
   },

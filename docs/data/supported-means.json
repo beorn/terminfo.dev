@@ -220,7 +220,7 @@
       "Bold is removed, italic stays"
     ],
     "lib": [
-      "The text isn’t bold any more, the other styles stay"
+      "Bold or faint is off again, the other styles stay"
     ]
   },
   "sgr.selective-reset.underline": {
