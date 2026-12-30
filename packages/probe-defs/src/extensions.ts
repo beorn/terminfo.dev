@@ -10353,6 +10353,7 @@ const extensionDefinitions: ProbeDefinition[] = [
   // OSC 52 read — query clipboard back (fewer terminals support this)
   {
     ...probe("extensions.osc52-read", headlessClipboardRead, (ctx) => liveClipboardProbe(ctx, "read"), "query_reply"),
+    termNeedsGeometry: true,
     libAssertionType: "query_reply",
     libHostRecipes: [{ recipe: "clipboard-load", query: "\x1b]52;c;?\x07", missing: ["clipboard-read-permission"] }],
   },
@@ -11676,7 +11677,10 @@ const extensionDefinitions: ProbeDefinition[] = [
   ),
 
   // OSC 710 — rxvt-unicode set normal font
-  probe("extensions.osc710-font-normal", noSamePathControl("\x1b]710;monospace\x07"), fontMessageApp),
+  {
+    ...probe("extensions.osc710-font-normal", noSamePathControl("\x1b]710;monospace\x07"), fontMessageApp),
+    termNeedsGeometry: true,
+  },
 
   // OSC 720 — rxvt-unicode scroll view up
   {
