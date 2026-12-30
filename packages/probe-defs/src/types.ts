@@ -2161,6 +2161,8 @@ export interface TermProbeSource {
   withNotificationObserver?: (
     work: (fixture: NotificationFixture) => Promise<ProbeCallbackResult>,
   ) => Promise<ProbeCallbackResult>
+  /** Switches the desktop this run's terminal reads, never a person's own (#34529). Only modes.color-scheme-reporting. */
+  switchColorScheme?: (scheme: "light" | "dark") => Promise<void>
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
   /**

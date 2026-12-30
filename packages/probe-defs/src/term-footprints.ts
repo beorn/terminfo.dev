@@ -10,7 +10,8 @@
  * The split is decided from what the callback does, not the feature's name. Two entries were checked
  * against their bodies because their names suggest wider effects:
  * - `modes.color-scheme-reporting` sets and resets reporting mode 2031 on this surface
- *   (`helpers.ts` decrpmModeProbe); it does not flip the system appearance.
+ *   (`helpers.ts` decrpmModeProbe). It switches light and dark only where the run brought its own desktop portal
+ *   (`switchColorScheme`), never a person's own setting.
  * - `modes.focus-tracking` moves OS focus to a helper window and back, proven by its own focus
  *   witness (`input.ts` focusTracking1004); it writes no preference.
  *
@@ -30,7 +31,7 @@ export type OwnerBasisScope = "process" | "window"
 /** Why a footprint is not `window`, where that is not obvious from the id alone. */
 export const TERM_FOOTPRINT_NOTES: Readonly<Record<string, string>> = {
   "modes.color-scheme-reporting":
-    "sets then resets reporting mode 2031 on this surface only; no system appearance change",
+    "sets then resets reporting mode 2031 on this surface only; switches light and dark only on the run's own portal",
   "modes.focus-tracking": "moves OS focus to a helper window and back, proven by its focus witness",
   "extensions.osc22-pointer":
     "pointer shape per surface; pointer position is a transient global effect with a readback restore",

@@ -1302,6 +1302,8 @@ if [[ "${1:-}" == "--inside" ]]; then
   helper_pid=
   session_bus_pid=
   notify_recorder_pid=
+  portal_pid=
+  portal_gtk_pid=
   primary_helper_pid=
   daemon_pid=
   collector_pid=
@@ -1311,6 +1313,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     trap - EXIT
     record_teardown_witness "$status" "${batch_status:-}" "$daemon_pid" "$xvfb_pid" "$collector_pid" || true
     stop_owned_processes "$daemon_pid" "$focus_helper_pid" "$helper_pid" "$primary_helper_pid" "$notify_recorder_pid" "$xvfb_pid" "$collector_pid"
+    stop_owned_processes "${portal_pid:-}" "${portal_gtk_pid:-}"
     # The bus stops after its recorder, so a recorder stopped by SIGTERM never reads a closed bus as fatal.
     stop_owned_processes "$session_bus_pid"
     exit "$status"
@@ -1480,6 +1483,45 @@ if [[ "${1:-}" == "--inside" ]]; then
         receipt:{path:$receiptPath,sha256:$receiptSha},record:$record},
       nameHeldBeforeTerminal:true,verifiedAt:$verifiedAt}' > /out/session-bus.json
   chmod 600 /out/session-bus.json
+
+  # Mode 2031 reports a switch of the desktop between light and dark, and terminals read that setting from the desktop
+  # portal (#34529, @cpo/term 00cda484). Only a run that names the row starts one, on this run's own bus. The portal
+  # reads the setting from a file in this container's HOME, and the row's test switches it by rewriting that file.
+  if [[ "${selected_ids-null}" == *'"modes.color-scheme-reporting"'* && -n "${TERMINFO_PORTAL_GTK:-}" ]]; then
+    portal_home="$HOME/portal"
+    export TERMINFO_COLOR_SCHEME_FILE="$portal_home/glib-2.0/settings/keyfile"
+    mkdir -p "$portal_home/portals" "${TERMINFO_COLOR_SCHEME_FILE%/*}"
+    cp "$TERMINFO_PORTAL_GTK/share/xdg-desktop-portal/portals/gtk.portal" "$portal_home/portals/"
+    printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.Settings=gtk\n' > "$portal_home/portals/portals.conf"
+    printf "[org/gnome/desktop/interface]\ncolor-scheme='prefer-light'\n" > "$TERMINFO_COLOR_SCHEME_FILE"
+    portal_owner() {
+      dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.GetNameOwner "string:$1" >/dev/null 2>&1
+    }
+    portal_wait() {
+      local name="$1" pid="$2" log="$3"
+      for _ in $(seq 1 100); do
+        portal_owner "$name" && return 0
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      echo "The desktop portal did not take the name $name" >&2; cat "$log" >&2; exit 2
+    }
+    XDG_CONFIG_HOME="$portal_home" GSETTINGS_BACKEND=keyfile \
+      "$TERMINFO_PORTAL_GTK/libexec/xdg-desktop-portal-gtk" --verbose </dev/null >/out/portal-gtk.log 2>&1 &
+    portal_gtk_pid=$!
+    portal_wait org.freedesktop.impl.portal.desktop.gtk "$portal_gtk_pid" /out/portal-gtk.log
+    XDG_CONFIG_HOME="$portal_home" XDG_DESKTOP_PORTAL_DIR="$portal_home/portals" \
+      "$TERMINFO_PORTAL" --verbose </dev/null >/out/portal.log 2>&1 &
+    portal_pid=$!
+    portal_wait org.freedesktop.portal.Desktop "$portal_pid" /out/portal.log
+    dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop \
+      org.freedesktop.portal.Settings.Read string:org.freedesktop.appearance string:color-scheme \
+      > /out/portal-setting.txt 2>&1 || { echo "The desktop portal answers no color scheme" >&2; cat /out/portal-setting.txt /out/portal.log >&2; exit 2; }
+    grep -q 'uint32 2' /out/portal-setting.txt || {
+      echo "The desktop portal does not say light at the start" >&2; cat /out/portal-setting.txt >&2; exit 2;
+    }
+  fi
 
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
   # xterm run also owns a PRIMARY baseline. The route is believed
@@ -2077,6 +2119,9 @@ source_status=clean
 root_revision=$(git -C "$code_root" rev-parse HEAD)
 nix_lock_revision=$(jq -er '.nodes.nixpkgs.locked.rev' "$code_root/flake.lock")
 root_lock_sha=$(sha256sum "$code_root/bun.lock" | cut -d ' ' -f 1)
+# The image build and the image name below read the same value, so both mean the same image.
+export TERMINFO_LINUX_PORTAL=0
+[[ "$probe_ids" != *'"modes.color-scheme-reporting"'* ]] || TERMINFO_LINUX_PORTAL=1
 (
   cd "$code_root"
   TERMINFO_LINUX_RUNNER_DIR="$prep/bundle" TERMINFO_LINUX_RUNNER_SHA256="$bundle_sha" \
