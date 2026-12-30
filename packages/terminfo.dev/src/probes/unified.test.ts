@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type TestContext } fro
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import {
   ALL_PROBES,
+  HOSTED_PAGE_ROUTES,
   TEXT_QUALIFICATION_SPEC,
   initializeRunDraft,
   type ProbeSuiteManifest,
@@ -77,7 +78,7 @@ import { derivedSuiteManifest, sourceSuiteEnvironment } from "../../../admin/ver
 import { finishCapture } from "../capture-core.ts"
 import { calibrateCaptureOrigin } from "../capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "../text-qualification.ts"
-import { createClipboardTransaction, type LinuxClipboardAdapter } from "../linux-clipboard.ts"
+import { createClipboardTransaction, type ClipboardAdapter } from "../linux-clipboard.ts"
 
 // Most cases stub only decode-context measurement; its evidence owner below exercises the real
 // round trip. Every other tty export stays real, so the batch path under test is unchanged.
@@ -1574,6 +1575,26 @@ it("carries the owner's viewport route into every history row ahead of the decla
 //   the calibration. adoptHold is dropped by the row's route wrapper too (@cto 3dd05e18, 34693).
 // @level l1
 // @consumer App batch preparation -> per-row held-viewport reader -> history row callback.
+it("leaves Cursor's other viewport checks open when its Page Up control could not run", async () => {
+  verifiedBatchFixture()
+  const ids = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback", "scrollback.alt-screen",
+    "scrollback.viewport-hold-output", "extensions.osc720-scroll-up"]
+  const pressed: string[] = []
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
+    viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async (key) => { pressed.push(key) } },
+  })
+  for (const id of ids.slice(1)) {
+    const row = batch.results.find((result) => result.featureId === id)
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.attempt?.scope).toBe("none")
+    expect(row?.reason).toContain("Cursor Page Up")
+  }
+  expect(pressed).toEqual([])
+})
+
 describe("held-viewport reader handoff (34693)", () => {
   const id = "scrollback.accumulate"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
@@ -2497,10 +2518,21 @@ it.each([
   { forwarded: true, ownFrame: true, expected: "untestable" },
   { forwarded: false, ownFrame: true, expected: "unsupported" },
   { forwarded: true, ownFrame: false, expected: "probe-todo" },
-] as const)("attributes mux pixel negatives at the existing finalise site: $forwarded/$ownFrame", async (scenario) => {
+  { forwarded: false, ownFrame: true, colour: "38:2:221:221:221", expected: "unsupported" },
+  { forwarded: true, ownFrame: true, colour: "38:2:7:8:53", expected: "untestable" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53", omitHandled: true, expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38;2;7;8;53", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53;7", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:256", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "8", colour: "38:2:221:221:221", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "probe-todo" },
+  { forwarded: true, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "untestable" },
+] as const)("attributes mux pixel negatives at the existing finalise site (case %#)", async (scenario) => {
   verifiedBatchFixture()
   vi.spyOn(process.stdout, "write").mockReturnValue(true)
-  const id = "sgr.underline.curly"
+  const code = "code" in scenario ? scenario.code : "4:3"
+  const id = code === "8" ? "sgr.hidden" : code === "53" ? "sgr.overline" : "sgr.underline.curly"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
   const original = {
     term: definition.term,
@@ -2514,7 +2546,12 @@ it.each([
   const logPath = join(directory, "daemon.log")
   writeFileSync(logPath, "")
   const runId = "a".repeat(32)
+  const target = "select_graphic_rendition 4:3\n"
+  const handled = "select_graphic_rendition 7\n"
+  const colour = "colour" in scenario ? `select_graphic_rendition ${scenario.colour}\n` : ""
   const native = readFileSync(new URL("../fixtures/kitty-mux-sgr.txt", import.meta.url), "utf8")
+    .replace(target, colour + (scenario.forwarded ? target.replace("4:3", code) : ""))
+    .replace(handled, "omitHandled" in scenario ? "" : handled)
   const writes = JSON.parse(readFileSync(new URL("../fixtures/kitty-mux-sgr.trace.json", import.meta.url), "utf8")) as {
     calls: Array<{ args: [string] }>
   }
@@ -2548,8 +2585,8 @@ it.each([
     definition.termWrites = "query"
     delete definition.termNeedsGeometry
     definition.term = async (ctx) => {
-      for (const call of writes.calls) ctx.write(call.args[0])
-      appendFileSync(logPath, scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", ""))
+      for (const call of writes.calls) ctx.write(call.args[0].replace("[4:3m", "[" + code + "m"))
+      appendFileSync(logPath, native)
       const frames = [
         await ctx.capture!({ role: "control", label: "Prequalified plain sample" }),
         await ctx.capture!({ role: "target", label: "Prequalified pixel negative" }),
@@ -2614,11 +2651,19 @@ it.each([
       expect(batch.notTested.find((item) => item.featureId === id)).toBeUndefined()
     }
     if (scenario.expected === "unsupported") expect(result.reason).toMatch(/tmux.*did not forward/i)
-    if (scenario.expected !== "probe-todo") {
+    if ("code" in scenario && !scenario.forwarded) {
+      expect(result.reason).toContain("Kitty's terminal entry")
+      expect(result.tests.find((test) => test.id === "attribute")?.reason).toBe(result.reason)
+    } else if (scenario.expected === "probe-todo" && scenario.ownFrame) {
+      expect(result.reason).toContain(
+        "omitHandled" in scenario ? "handled control was not forwarded" : "Extended-colour",
+      )
+    }
+    if (scenario.expected !== "probe-todo" || "code" in scenario) {
       expect(JSON.parse(batch.rawReplies[`${id}.outerCommands`]!)).toMatchObject({
         status: "measured",
         targetSent: scenario.forwarded,
-        detail: { appended: scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", "") },
+        detail: { appended: native },
       })
       const retained = { ...asRun(batch), subject, intendedSubject: { kind: "mux", id: "tmux" } }
       const decoded = decodeCollectorDraft(
@@ -5213,7 +5258,7 @@ it("#31741 builds a Mac subject from the producer's os word, not the darwin lite
 const defaultClipboardCases: Array<{
   name: string
   featureId?: string
-  profile?: LinuxClipboardAdapter["profile"]
+  profile?: ClipboardAdapter["profile"]
   subject?: { kind: "term" | "lib" | "mux"; id: string; os: string }
   targetless?: boolean
   mismatched?: boolean
@@ -5222,7 +5267,8 @@ const defaultClipboardCases: Array<{
   attachedMux?: "tmux" | "screen"
   refuseWrite?: boolean
   nullMode2004?: boolean
-  pasteboard?: "darwin"
+  pasteboard?: "darwin" | "windows"
+  menuPaste?: boolean
   /** The app the recorded pasteboard belongs to; defaults to the subject's own id. */
   pasteboardApp?: string
   /** The declined row must name these, instead of claiming the run had no fixture (#31741). */
@@ -5466,6 +5512,70 @@ const defaultClipboardCases: Array<{
     expectRefusalNames: ["belongs to", "cmux", "not to the run subject", "iterm2"],
     eligible: false,
   },
+  ...["extensions.clipboard-paste", "modes.bracketed-paste"].map((featureId) => ({
+    name: `hosted console menu for ${featureId}`,
+    featureId,
+    subject: { kind: "term" as const, id: "conhost", os: "windows" },
+    pasteboard: "windows" as const,
+    menuPaste: true,
+    targetless: true,
+    eligible: true,
+  })),
+  {
+    name: "hosted console OSC52 write without a paste command",
+    featureId: "extensions.osc52-write",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    targetless: true,
+    eligible: true,
+  },
+  {
+    name: "hosted console without a reviewed paste command",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
+  {
+    name: "hosted console with a different pasteboard app",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    pasteboardApp: "windows-terminal",
+    menuPaste: true,
+    eligible: false,
+    expectRefusalNames: ["belongs to", "windows-terminal", "conhost"],
+  },
+  {
+    name: "Windows pasteboard with an otherwise eligible Linux subject",
+    subject: { kind: "term", id: "kitty", os: "linux" },
+    pasteboard: "windows",
+    menuPaste: true,
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard with a multiplexer attached",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: true,
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard on a different Windows app even when the app field matches",
+    subject: { kind: "term", id: "windows-terminal", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    eligible: false,
+  },
+  {
+    name: "Darwin pasteboard has no implicit paste key",
+    subject: { kind: "term", id: "iterm2", os: MACOS },
+    pasteboard: "darwin",
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
   { name: "targetless receipt", targetless: true, eligible: false },
   {
     name: "default OSC52 write on targetless receipt",
@@ -5573,7 +5683,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         }),
       trace,
       verify,
-    )) as LinuxClipboardAdapter["withClipboardFixture"])
+    )) as ClipboardAdapter["withClipboardFixture"])
   const processIdentity = { pid: 42, startTicks: "1", ttyRdev: 34816 }
   const muxAttachmentProof = attachedMux
     ? {
@@ -5599,7 +5709,11 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         session: "fixture",
       }
     : undefined
-  const clipboard: LinuxClipboardAdapter = {
+  const menuPress = vi.fn(async () => {
+    const text = bracketedPaste ? `\x1b[200~${clipboardText}\x1b[201~` : clipboardText
+    process.stdin.emit("data", Buffer.from(text))
+  })
+  const clipboard: ClipboardAdapter = {
     profile: scenario.profile ?? "default",
     config: "fixture",
     permissions: "clipboard: read=default,write=default",
@@ -5608,6 +5722,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ...(scenario.pasteboard && {
       pasteboard: scenario.pasteboard,
       pasteboardApp: scenario.pasteboardApp ?? (subject.kind === "term" ? subject.id : "kitty"),
+    }),
+    ...(scenario.menuPaste && {
+      pasteRoute: { selection: "clipboard" as const, label: "Edit > Paste", press: menuPress, binding: "own menu" },
     }),
     assertOwned: async () => {},
     readTitle: async () => {
@@ -5676,7 +5793,12 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         // The row says how it was measured: selection and key are in its evidence (@cto a4ec8fe2 condition 2).
         const route = isXtermPaste
           ? { selection: "primary", key: "shift+Insert" }
-          : { selection: "clipboard", key: "ctrl+shift+v" }
+          : { selection: "clipboard", key: scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v" }
+        if (scenario.menuPaste) {
+          expect(batch.assertions.find((assertion) => assertion.featureId === featureId)?.expected).toContain(
+            "SendInput",
+          )
+        }
         expect(batch.assertions.find((assertion) => assertion.featureId === featureId)).toMatchObject({
           action: `clipboard-paste:${route.selection}:${route.key}`,
         })
@@ -5742,8 +5864,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
   const pasteKey = isXtermPaste ? "shift+Insert" : "ctrl+shift+v"
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
-    scenario.eligible && !isOsc52 ? ["a", pasteKey, pasteKey, pasteKey] : [],
+    scenario.eligible && !isOsc52 ? (scenario.menuPaste ? ["a"] : ["a", pasteKey, pasteKey, pasteKey]) : [],
   )
+  expect(menuPress).toHaveBeenCalledTimes(scenario.menuPaste && scenario.eligible ? 3 : 0)
   expect(clipboardText).toBe(baseline)
   expect(primaryText).toBe(primaryBaseline)
   if (scenario.eligible && isOsc52) {
@@ -9796,6 +9919,70 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     if (end === "breaks off") await expect(result).rejects.toThrow("the capture broke off")
     else expect(await result).toMatchObject({ observation: { outcome: "supported" } })
     expect(cursor).toBe(true)
+  })
+
+  it.each([
+    [0, 100, "normal", "unsupported"],
+    [4, 100, "normal", "unsupported"],
+    [4, 320, "normal", "unsupported"],
+    [4, 100, "changed reply", "probe-todo"],
+    [0, 100, "silent", "unsupported"],
+    [2, 100, "normal", "probe-todo"],
+    [0, 101, "normal", "probe-todo"],
+    [0, 100, "late control", "probe-todo"],
+    [0, 100, "changed reply", "probe-todo"],
+    [0, 100, "changed baseline", "probe-todo"],
+  ] as const)(
+    "only three timely visible paints qualify a missing hold (Ps %s, last picture %s ms, %s)",
+    async (ps, last, behavior, expected) => {
+      const { source, writes } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, ps)
+      const write = source.write
+      const capture = source.capture!
+      let clock = 0
+      let targets = 0
+      source.now = () => clock
+      source.captureDuringSettle = true
+      if (behavior === "silent") source.queryWithSentinel = async () => null
+      if (behavior === "changed reply") {
+        source.queryWithSentinel = async (_, pattern) => pattern.exec(`\x1b[?2026;${targets === 0 ? ps : 2}$y`)
+      }
+      source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+      source.capture = async (request) => {
+        const frame = await capture(request)
+        const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
+        const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
+        const capturedAt = clock + (request.settleMs ?? 150) + delay
+        clock = capturedAt + 130
+        if (behavior === "changed baseline" && targets === 2 && request.label.endsWith(" cleared")) {
+          return { ...frame, capturedAt, pixelsDigest: "sha256:other" }
+        }
+        return { ...frame, capturedAt }
+      }
+      const result = await definition().term!(source)
+      expect(result.observation?.outcome ?? result.tests?.[0]?.status).toBe(expected)
+      if (ps === 4 && expected === "unsupported") expect(result.observation?.assertionType).toBe("query_reply")
+      if (ps === 0) expect(targets).toBe(3)
+      expect(writes.at(-1)).toContain("\x1b[?2026l")
+    },
+  )
+
+  it("keeps a visible hold open when the terminal reports mode 2026 permanently reset", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 4)
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("permanently reset")
+  })
+
+  it("leaves early paint open when the terminal reports mode 2026 available with a flush timeout", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 2)
+    source.syncOutputFlushMs = 10_000
+    const write = source.write
+    source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("reports mode 2026 available")
   })
 
   it("a subject without the hold flag only records the DECRPM reply", async () => {

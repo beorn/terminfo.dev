@@ -28,7 +28,7 @@ import {
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import { kittyAncestor, type LiveExecutable } from "./linux-capture.ts"
-import type { LinuxClipboardAdapter } from "./linux-clipboard.ts"
+import type { ClipboardAdapter } from "./linux-clipboard.ts"
 import { MUX_PROFILE_CONFIG_FILES } from "./disposable-receipt.ts"
 import { readWindowsWezTermRows } from "./windows-wezterm-text.ts"
 import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
@@ -1351,6 +1351,15 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
       const parameters = /^select_graphic_rendition ([0-9;:]+)$/.exec(line)?.[1]
       if (!parameters || !/^(?:\d+(?::\d+)*)(?:;\d+(?::\d+)*)*$/.test(parameters)) {
         error = `Unrecognized outer SGR command report: ${line}`
+      } else if (
+        /^38:2:\d{1,3}:\d{1,3}:\d{1,3}$/.test(parameters) &&
+        parameters
+          .split(":")
+          .slice(2)
+          .every((channel) => Number(channel) <= 255)
+      ) {
+        // tmux repaints its foreground between witnesses. These three operands are colour channels, never attributes.
+        continue
       } else if (parameters.split(";").some((value) => [38, 48, 58].includes(Number(value.split(":")[0])))) {
         error = `Extended-colour outer SGR command report cannot identify attribute forwarding: ${line}`
       } else {
@@ -3676,8 +3685,8 @@ export async function readAppSemanticState(
     write: (text: string) => void
     runId: string
     mux?: "tmux" | "screen" | "herdr" | "zellij"
-    readTitle?: LinuxClipboardAdapter["readTitle"]
-    withIconNameFixture?: LinuxClipboardAdapter["withIconNameFixture"]
+    readTitle?: ClipboardAdapter["readTitle"]
+    withIconNameFixture?: ClipboardAdapter["withIconNameFixture"]
     /** Private port supplied only by the verified owner; the checkpoint fences the same pane writes. */
     readCwd?: (checkpoint?: {
       row: number

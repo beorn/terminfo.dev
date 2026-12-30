@@ -49,6 +49,7 @@ import {
   type OuterColourControl,
   type InputFixture,
   type ViewportScroll,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -101,6 +102,7 @@ import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
   createDarwinInput,
+  type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
   ownedHostHelperPath,
@@ -108,6 +110,7 @@ import {
 } from "./darwin-input.ts"
 import {
   createOwnedTerminal,
+  viewportKeyInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
@@ -1131,6 +1134,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let captureInstallationRefusal: string | undefined
     let input: InputFixture | undefined
     let disposeDarwinInputHelper: (() => void) | undefined
+    /** Set by a hosted Mac's key install; opens clicks once this run's text grid is measured (#30723). */
+    let proveClicks: Parameters<NonNullable<DarwinInputOptions["pointer"]>>[0] | undefined
     let darwinInputBuildEvidence: string | undefined
     let darwinInputGrantEvidence: string | undefined
     /**
@@ -1719,6 +1724,28 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               ...(refusalRenewals.length > 0 && { renewals: refusalRenewals }),
             }
           }
+          const prove = proveClicks
+          if (prove && textOrigin) {
+            proveClicks = undefined
+            const { readInjected } = probeSource
+            if (!readInjected) throw new Error("a hosted Mac run has no reader for its own clicks")
+            const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
+            const fact = await prove(
+              {
+                write: (text) => probeSource.write(text),
+                queryCursorPosition: () => probeSource.queryCursorPosition(),
+                readInjected,
+              },
+              {
+                origin: textOrigin.origin,
+                cell: { width: cellWidth, height: cellHeight },
+                cols: Math.floor(textWidth / cellWidth),
+                rows: Math.floor(textHeight / cellHeight),
+              },
+            )
+            inputInstallFact = `${inputInstallFact ?? "installed"}; ${fact}`
+            process.stderr.write(`collector.inputInstall ${fact}\n`)
+          }
           return heldViewportReaderFor && { heldViewportReaderFor }
         }
       }
@@ -1882,6 +1909,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // The owner assertion names the run's own window and tab; a hosted capture names only its window.
           ...owned,
           ...(route === "ownedHost" ? { ownedHost: true } : { keysOnly: true }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { pointer: (prove) => (proveClicks = prove) }),
           log: (line) => process.stderr.write(`collector.input ${line}\n`),
           // Both self-test probes post a printable key and expect its echo; the pattern covers
           // exactly those two (z, then x by bare keycode), so unrelated traffic cannot satisfy it.
@@ -2065,10 +2093,18 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // XTEST adapter installed above is what it presses. A run whose adapter was not installed keeps the route and
         // names the missing apparatus on every press instead of dropping back to no pane read.
         const viewportKeys = ownedTerminal.viewportKeys
+        if (
+          viewportKeys?.route === LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
+          JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS
+        ) {
+          throw new Error("The hidden-scrollbar Ghostty window can only measure its original history selection")
+        }
         if (viewportKeys) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            input === undefined ? { refusal: "the Linux input adapter was not installed for this run" } : { input },
+            input === undefined
+              ? { refusal: "the Linux input adapter was not installed for this run" }
+              : { input: viewportKeyInput(viewportKeys.route, input) },
           )
         }
       } else if (kind === "terminalApp") {
@@ -2183,7 +2219,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            viewportKeys.input === undefined ? installed : { input: viewportKeys.input },
+            viewportKeys.input !== undefined
+              ? { input: viewportKeys.input }
+              : "input" in installed
+                ? { input: viewportKeyInput(viewportKeys.route, installed.input) }
+                : installed,
           )
         }
       } else if (kind === "windowsHosted") {

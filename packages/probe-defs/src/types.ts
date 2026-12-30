@@ -1669,11 +1669,13 @@ export interface LibMouseEvent {
   alt?: boolean
 }
 
-/** A terminal's default paste action: the X11 selection it reads, the key that triggers it, and where that is defined. */
+/** A terminal's reviewed default paste action, bound to this run's verified window. */
 export interface PasteRoute {
   readonly selection: "clipboard" | "primary"
-  readonly key: string
-  /** The terminal's own source or manual, at the pinned version, that binds `key` to paste `selection`. */
+  /** The key or menu command named in the evidence. */
+  readonly label: string
+  press(): Promise<void>
+  /** The terminal's own source, menu or manual that binds the action to this selection. */
   readonly binding: string
 }
 
@@ -1713,7 +1715,7 @@ export interface ClipboardFixture {
   readonly writePollMs?: number
   /**
    * The App's default paste action, chosen by the collector (#32164, @cto a4ec8fe2): readText/writeText act on
-   * `selection`, and `key` is the keypress that pastes it. Present only on a clipboard-paste fixture.
+   * `selection`, and `press` pastes it. Present only on a paste fixture.
    */
   readonly paste?: PasteRoute
   readText(): Promise<string>

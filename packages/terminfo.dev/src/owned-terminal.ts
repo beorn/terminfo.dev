@@ -58,7 +58,8 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  type LinuxClipboardAdapter,
+  readZellijPaneMarks,
+  type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
@@ -75,11 +76,16 @@ import {
   type CmuxReadFacts,
   readOwnedCmuxHistory,
 } from "./cmux-owned-history.ts"
-import { assertWriteAllowed, wasCollectorOpenedControllingTTY } from "./tty.ts"
+import { assertWriteAllowed, readInjectedOutcome, wasCollectorOpenedControllingTTY } from "./tty.ts"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
+  monitoredViewportKey,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   ScrollbackReadingUnavailable,
   type InputFixture,
@@ -448,7 +454,7 @@ export interface OwnedTerminal {
   readonly captureChromeBand?: CaptureChromeBand
   /** The hosted app's declared wait after launch, before the first probe (37225). Absent: no wait. */
   readonly launchSettle?: LaunchSettle
-  readonly clipboard?: LinuxClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
+  readonly clipboard?: ClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
   /** One verified attachment carrier for both platforms; clipboard is only a Linux adapter. */
   readonly muxAttachmentProof?: MuxAttachmentProof
   /**
@@ -727,6 +733,25 @@ export function hostedViewportKeys(subject: {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
+  const editor =
+    subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+      ? HOSTED_PAGE_ROUTES.vscode
+      : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+        ? HOSTED_PAGE_ROUTES.cursor
+        : undefined
+  if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
+    return {
+      viewportKeys: {
+        route: editor ?? HOSTED_PAGE_ROUTES.iterm2,
+        keys: {
+          pageUp: "Page_Up",
+          pageDown: "Page_Down",
+          top: editor ? "cmd+Home" : "Home",
+          bottom: editor ? "cmd+End" : "End",
+        },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -749,6 +774,36 @@ export function hostedViewportKeys(subject: {
   return undefined
 }
 
+export function viewportRouteApplies(route: string, id: string): boolean {
+  if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
+  if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
+  return [
+    "scrollback.accumulate",
+    "scrollback.alt-screen",
+    "scrollback.total-lines",
+    "extensions.osc720-scroll-up",
+    "erase.screen.scrollback",
+  ].includes(id)
+}
+
+/** A scroll binding must be consumed by the app. Listen before dispatch and collect
+ * even split key sequences for the entire reply window without writing a query. */
+export function viewportKeyInput(
+  route: string,
+  input: Pick<InputFixture, "injectKey">,
+): Pick<InputFixture, "injectKey"> {
+  if (!monitoredViewportKey(route)) return input
+  return {
+    async injectKey(key) {
+      const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectKey(key))
+      if (heard.rawBase64) {
+        const count = Buffer.from(heard.rawBase64, "base64").length
+        throw new Error(`${key} reached the program as ${count} bytes, so the scroll binding was not proven`)
+      }
+    },
+  }
+}
+
 /**
  * Whether the viewport route applies to this qualified Linux subject (#34632): this run's own container launch of
  * xterm at a measured version, no multiplexer between the run and the app. Decided from the subject alone, before any
@@ -756,6 +811,7 @@ export function hostedViewportKeys(subject: {
  * for the arm whose keys the container script declares at launch.
  */
 export function linuxViewportKeys(subject: {
+  readonly launchConfig?: string | null
   readonly appId: string | undefined
   readonly platform: string
   readonly targetVersion: string | undefined
@@ -774,14 +830,42 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
   }
+  if (subject.appId === "kitty" && subject.targetVersion === "0.51.1") {
+    return {
+      viewportKeys: {
+        route: LINUX_KITTY_HOLD_ROUTE,
+        keys: {
+          pageUp: "ctrl+shift+Page_Up",
+          pageDown: "ctrl+shift+Page_Down",
+          top: "ctrl+shift+Home",
+          bottom: "ctrl+shift+End",
+        },
+      },
+    }
+  }
+  if (subject.appId === "wezterm" && subject.targetVersion === "0-unstable-2026-12-10") {
+    // Only reverse the one Page Up. The input adapter refuses an empty top binding.
+    return {
+      viewportKeys: {
+        route: LINUX_WEZTERM_HOLD_ROUTE,
+        keys: { pageUp: "shift+Page_Up", pageDown: "shift+Page_Down", top: "", bottom: "shift+Page_Down" },
+      },
+    }
+  }
   // 34278 (@cto a6ed9b08): Alacritty 0.17.0's own default bindings through XTEST, its own route. The arm's
   // "no pane read" declaration stays for every other subject; this route is checked before it, as on macOS.
   if (subject.appId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
-  // Linux Ghostty has no route (#37276). Pressing its viewport keys left a 1 px x 9-row strip in the window's
-  // bottom-right corner (its overlay scrollbar), so the next calibration renewal refused the grid and every probe
-  // after it (runs 2026-11-21T00-21-49Z and 00-34-20Z). A route returns only once that renewal is proven clean.
+  // The overlay covered nine pixels of the next calibration (#37276). Only the isolated history
+  // launch hides it. This version has the same four default viewport bindings as Alacritty.
+  if (
+    subject.appId === "ghostty" &&
+    subject.targetVersion === "1.4.0" &&
+    subject.launchConfig?.split(" ").includes("--scrollbar=never")
+  ) {
+    return { viewportKeys: { route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
+  }
   return undefined
 }
 
@@ -2727,6 +2811,7 @@ export async function createOwnedTerminal(options: {
       }),
       // 34632: the same question for the Linux arm's own xterm launch, answered from the same subject shape.
       ...linuxViewportKeys({
+        launchConfig: clipboard?.config,
         appId: ownedAppId,
         platform: binding.platform,
         targetVersion: process.env.TERMINFO_TARGET_VERSION,
@@ -3028,6 +3113,16 @@ export async function createOwnedTerminal(options: {
         async readAppSemanticState(featureId: string, write: (text: string) => void) {
           if (!verifiedTerminalOwners.has(owner)) {
             return { status: "invalid" as const, reason: "App semantic read has no live owned terminal" }
+          }
+          if (
+            linux &&
+            clipboard &&
+            muxAttachmentProof?.platform === "linux" &&
+            muxAttachmentProof.mux === "zellij" &&
+            ITERM_PROMPT_FEATURES.has(featureId)
+          ) {
+            await owner.readGeometry()
+            return readZellijPaneMarks(muxAttachmentProof, clipboard, featureId, write)
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {

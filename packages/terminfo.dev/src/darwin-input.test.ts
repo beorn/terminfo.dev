@@ -1,12 +1,18 @@
 /**
- * @failure A hosted Mac's keys-only input answers a pointer verb instead of refusing it, so a click the collector never made is graded as a terminal failure and the older result is lost (34313, #44175 A); or a permission the run does not hold is recorded as the terminal's behaviour (#30723).
+ * @failure A click that lands beside its target, or in a run that never proved one, is graded as the terminal's answer (#30723, @cto 3acd596a); a hosted Mac's keys-only input answers a pointer verb instead of refusing it, so a click the collector never made is graded as a terminal failure and the older result is lost (34313, #44175 A); or a permission the run does not hold is recorded as the terminal's behaviour (#30723).
  * @level l1
  * @consumer @hh/tent/tooling/44175-package-m
  * @testonly none: keysOnlyMechanism is production code on every hosted Mac input route
  */
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
-import { createDarwinInput, keysOnlyMechanism, parseHelperAccess } from "./darwin-input.ts"
+import {
+  createDarwinInput,
+  type DarwinInputOptions,
+  keysOnlyMechanism,
+  parseHelperAccess,
+  POINTER_OVER_OTHER_WINDOW,
+} from "./darwin-input.ts"
 import type { InputMechanism } from "./input-fixture.ts"
 
 const spy = () => {
@@ -113,5 +119,158 @@ describe("the permission the run inherited (#30723, @cpo/term item 2)", () => {
       "accessibility=false post=true listen=true",
     )
     expect(() => parseHelperAccess("Accessibility: disabled")).toThrow(/not "accessibility=<bool>/u)
+  })
+})
+
+describe("clicks on a hosted Mac open only after this run proved one (#30723)", () => {
+  type Prove = Parameters<NonNullable<DarwinInputOptions["pointer"]>>[0]
+  const grid = { origin: { x: 1, y: 29 }, cell: { width: 7, height: 17 }, cols: 80, rows: 25 }
+
+  /** A terminal whose text starts at `drawnAt`, reporting each click the way DECSET 1000 with 1006 does. */
+  const hosted = async (faults: {
+    drawnAt?: { x: number; y: number }
+    deaf?: boolean
+    loseFirst?: boolean
+    alwaysReports?: boolean
+    covered?: string
+    movesLost?: boolean
+    coveredMove?: string
+  }) => {
+    const drawnAt = faults.drawnAt ?? grid.origin
+    const { reached, mechanism } = spy()
+    let pointer = { x: 0, y: 0 }
+    let reports = false
+    let everyMove = false
+    const cellAt = ({ x, y }: { x: number; y: number }) =>
+      `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
+    let arrived = ""
+    let open = 0
+    let lose = faults.loseFirst ?? false
+    let prove: Prove | undefined
+    const input = await createDarwinInput({
+      appPid: 4242,
+      appName: "iTerm2",
+      helperPath: undefined,
+      keysOnly: true,
+      windowId: 77,
+      selfTest: async () => "z",
+      pointer: (given) => (prove = given),
+      mechanism: {
+        ...mechanism,
+        geometry: async () => ({ x: 200, y: 100, width: 562, height: 455 }),
+        moveTo: async (x, y) => {
+          reached.push(`move:${x},${y}`)
+          pointer = { x, y }
+          if (!everyMove) return
+          if (faults.coveredMove) throw new Error(faults.coveredMove)
+          if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer)}M`
+        },
+        click: async (button) => {
+          reached.push(`click:${button}`)
+          if (faults.covered) throw new Error(faults.covered)
+          if (lose) {
+            lose = false
+            return
+          }
+          if (faults.deaf || !(reports || faults.alwaysReports)) return
+          arrived += `\x1b[<0;${cellAt(pointer)}M\x1b[<0;${cellAt(pointer)}m`
+        },
+        key: async (keys) => {
+          arrived += keys
+        },
+      },
+    })
+    if (!prove) throw new Error("the install handed out no proof")
+    const run = prove
+    return {
+      input,
+      reached,
+      open: () => open,
+      prove: () =>
+        run(
+          {
+            write: (text) => {
+              if (text.includes("?1000h")) reports = true
+              if (text.includes("?1000l")) reports = false
+              if (text.includes("?1003h")) everyMove = true
+              if (text.includes("?1003l")) everyMove = false
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+            readInjected: async (_pattern, _timeout, inject) => {
+              arrived = ""
+              open++
+              await inject()
+              open--
+              return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
+            },
+          },
+          grid,
+        ),
+    }
+  }
+
+  it("refuses a click before the proof and posts it after, and a drag stays refused", async () => {
+    const mac = await hosted({})
+    await expect(mac.input.injectClick(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    expect(mac.reached.filter((verb) => verb.startsWith("click"))).toEqual([])
+    const fact = await mac.prove()
+    expect(fact).toContain("a click at 400,300 aimed at cell 58,16 arrived in cell 58,16")
+    expect(fact).toContain("a click at 137,139 aimed at cell 20,7 arrived in cell 20,7")
+    expect(fact).toContain("moves proved: a move at 137,139 aimed at cell 20,7 arrived in cell 20,7")
+    await mac.input.injectMove!(50, 60)
+    expect(mac.reached.at(-1)).toBe("move:50,60")
+    await mac.input.injectClick(1)
+    await mac.input.injectClick(4)
+    expect(mac.reached.filter((verb) => verb.startsWith("click")).slice(-2)).toEqual(["click:1", "click:4"])
+    await expect(mac.input.injectDrag!(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    expect(mac.reached).not.toContain("press")
+  })
+
+  it.each([
+    ["lands two rows below its target", { drawnAt: { x: 1, y: -6 } }, /aimed at cell 58,16 arrived in cell 58,19/u],
+    ["never arrives", { deaf: true }, /came back as nothing/u],
+    ["arrives with mouse reports off", { alwaysReports: true }, /with mouse reports off/u],
+  ])("keeps every click refused when one %s", async (_name, faults, reason) => {
+    const mac = await hosted(faults)
+    expect(await mac.prove()).toMatch(reason)
+    const posted = mac.reached.length
+    await expect(mac.input.injectClick(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    await expect(mac.input.injectClick(1)).rejects.toThrow(reason)
+    expect(mac.reached.slice(posted).filter((verb) => verb.startsWith("click"))).toEqual([])
+  })
+
+  it("tries again when the first click after the start brings nothing", async () => {
+    expect(await (await hosted({ loseFirst: true })).prove()).toMatch(/^clicks proved/u)
+  })
+
+  it("opens clicks and keeps moves refused when only the moves get lost", async () => {
+    const mac = await hosted({ movesLost: true })
+    expect(await mac.prove()).toMatch(
+      /^clicks proved: .*moves refused: a move to 137,139 and the key a came back as "a"$/u,
+    )
+    await mac.input.injectClick(1)
+    const posted = mac.reached.length
+    await expect(mac.input.injectMove!(50, 60)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    expect(mac.reached.slice(posted)).toEqual([])
+  })
+
+  it("refuses clicks and leaves no read open when the helper finds no receiver", async () => {
+    const mac = await hosted({
+      covered: "the window server reports no window accepts a mouse event at point 650.0,443.0",
+    })
+    expect(await mac.prove()).toMatch(/^clicks refused: the window server reports no window accepts/u)
+    expect(mac.open(), "an open read ends the run").toBe(0)
+  })
+
+  // The four sentences native/darwin-input/main.swift prints when another window would get the click.
+  const covered = [
+    "the mouse-down hit test at point 600,400 names window 9, which the on-screen list does not carry, so its owner cannot be proved; refusing the mouse click",
+    "point 600,400 hit-tests to window 9 owned by pid 1 at layer 0, not the run's own window 77 of pid 4242; refusing the mouse click",
+    "the hit test names window 77 while the front-to-back rectangle walk names window 9 owned by pid 1 at layer 25; the two readings disagree at point 600,400, so the receiver is not proved; refusing the mouse click",
+    "the accessibility layer at point 600,400 names window 300,200 420x180 of pid 9, not the run's own window 77 of pid 4242, although window 6 owned by pid 345 at layer 20 lists it in its bounds; refusing the mouse click",
+  ]
+  it.each(covered)("ends the run when another window lies over the pointer: %s", async (sentence) => {
+    await expect((await hosted({ covered: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
+    await expect((await hosted({ coveredMove: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
   })
 })

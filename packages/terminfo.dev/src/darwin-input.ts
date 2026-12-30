@@ -21,7 +21,16 @@ import { homedir } from "node:os"
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
-import { createInjectedInput, type InputButton, type InputMechanism, type OwnedFrame } from "./input-fixture.ts"
+import {
+  createInjectedInput,
+  type InputButton,
+  type InputMechanism,
+  type OwnedFrame,
+  type PointerGrid,
+  type PointerTerminal,
+  proveMove,
+  provePointer,
+} from "./input-fixture.ts"
 import { currentTTYTraceMark } from "./tty.ts"
 
 /** The compiled helper the macOS job builds from native/darwin-input/main.swift; never a committed binary. */
@@ -367,6 +376,12 @@ export interface DarwinInputOptions {
    * owned host, only the fixed self-test keys may be posted until one echoes on the run's own TTY.
    */
   readonly keysOnly?: boolean
+  /**
+   * Only for a GitHub-hosted run on the keys-only route: receives the one way to open the pointer verbs, which runs
+   * `provePointer` once the run has measured its text grid. Until it succeeds, and without this option at all, every
+   * pointer verb refuses by name.
+   */
+  readonly pointer?: (prove: (terminal: PointerTerminal, grid: PointerGrid) => Promise<string>) => void
   /** Test seam: the platform operations, in place of the built helper. */
   readonly mechanism?: InputMechanism
   /**
@@ -472,24 +487,46 @@ export function ownedHostMechanism(mechanism: InputMechanism, delivered: () => b
   }
 }
 
+const KEYS_ONLY = "this hosted install posts keys only (34313)"
+
+/** A pointer post found another window on top. Nothing was posted, and the run stops there (@cto 3acd596a). */
+export const POINTER_OVER_OTHER_WINDOW = "another window lies over the run's own window at the pointer"
+
 /**
  * The keys-only limit over any mechanism (34313): a hosted app's window is proved only for keys, so a
  * pointer verb never reaches the mechanism, and keys keep the owned-host pre-delivery restriction.
+ * `pointerRefusal` returns undefined once this run has proved a click (`provePointer`); clicks and the wheel
+ * then pass, and a move once `proveMove` holds too. A drag stays refused: it is a press and a release in two posts that nothing holds together.
  */
-export function keysOnlyMechanism(mechanism: InputMechanism, delivered: () => boolean): InputMechanism {
+export function keysOnlyMechanism(
+  mechanism: InputMechanism,
+  delivered: () => boolean,
+  pointerRefusal: () => string | undefined = () => KEYS_ONLY,
+): InputMechanism {
   const owned = ownedHostMechanism(mechanism, delivered)
-  const refused = (verb: string): Promise<never> =>
-    Promise.reject(
-      new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; this hosted install posts keys only (34313)`),
-    )
+  const refused = (verb: string, reason: string): Promise<never> =>
+    Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; ${reason}`))
+  const pointer = async <T>(verb: string, post: () => Promise<T>): Promise<T> => {
+    const refusal = pointerRefusal()
+    if (refusal !== undefined) return refused(verb, refusal)
+    try {
+      return await post()
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (!/hit-tests to window|names window/u.test(reason)) throw error
+      throw new Error(`${POINTER_OVER_OTHER_WINDOW}: ${reason}`)
+    }
+  }
+  const drag = (verb: string) => refused(verb, pointerRefusal() ?? "a drag needs its press and release in one post")
   return {
     focus: () => mechanism.focus(),
     // Only pointer placement reads the frame, so the refusal lands before any window read.
-    geometry: () => refused("pointer placement"),
-    moveTo: () => refused("pointer movement"),
-    click: () => refused("a click"),
-    press: () => refused("a button press"),
-    release: () => refused("a button release"),
+    geometry: () => pointer("pointer placement", () => mechanism.geometry()),
+    moveTo: (x, y, options) =>
+      options.dragged ? drag("a drag") : pointer("pointer movement", () => mechanism.moveTo(x, y, options)),
+    click: (button) => pointer("a click", () => mechanism.click(button)),
+    press: () => drag("a button press"),
+    release: () => drag("a button release"),
     key: (keys) => owned.key(keys),
   }
 }
@@ -631,6 +668,9 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
   if (options.keysOnly && options.ownedHost) {
     throw new Error("keys-only and owned-host input are separate routes; a run installs one of them")
   }
+  if (options.pointer && !options.keysOnly) {
+    throw new Error("only the keys-only route opens the pointer by a proof")
+  }
   if (options.keysOnly && options.windowId === undefined) {
     throw new Error(
       "keys-only macOS input needs the window its capture install selected, so every key targets the window " +
@@ -673,7 +713,14 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     )
   }
   if (options.ownedHost) mechanism = ownedHostMechanism(mechanism, () => proven)
-  if (options.keysOnly) mechanism = keysOnlyMechanism(mechanism, () => proven)
+  let pointerRefusal: string | undefined = options.pointer ? "this run has not proved a click yet" : KEYS_ONLY
+  const unlimited = mechanism
+  if (options.keysOnly)
+    mechanism = keysOnlyMechanism(
+      unlimited,
+      () => proven,
+      () => pointerRefusal,
+    )
   const input = createInjectedInput(mechanism, "CGEvent")
   const delivered = (echoed: string | null): boolean =>
     echoed !== null && echoed.includes(DARWIN_INPUT_SELF_TEST_KEYSYM)
@@ -711,7 +758,9 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       options.ownedHost
         ? " (owned host: keys and pointer addressed to the run's own window, one posting at a time)"
         : options.keysOnly
-          ? ` (keys only: the capture's window ${options.windowId}, a key-window proof per post, no pointer)`
+          ? ` (keys only: the capture's window ${options.windowId}, a key-window proof per post, ${
+              options.pointer ? "clicks only after their own proof" : "no pointer"
+            })`
           : ""
     }: ` +
       `pid ${options.appPid}, window ${options.windowId ?? "largest"}, ` +
@@ -724,7 +773,49 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
           " (a rebuilt host must re-create it)"
         : ""),
   )
-  return input
+  // A click has its own control in every test, a move has none, so it needs a proof of its own.
+  let moveRefusal: string | undefined = "this run has not proved a move yet"
+  const openMoves = async (...proving: Parameters<typeof proveMove>): Promise<string> => {
+    try {
+      const seen = await proveMove(...proving)
+      moveRefusal = undefined
+      return `moves proved: ${seen}`
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+      moveRefusal = `this run could not prove a move: ${reason}`
+      return `moves refused: ${reason}`
+    }
+  }
+  options.pointer?.(async (terminal, grid) => {
+    const proving = createInjectedInput(
+      keysOnlyMechanism(
+        unlimited,
+        () => proven,
+        () => undefined,
+      ),
+      "CGEvent",
+    )
+    try {
+      const seen = await provePointer(proving, terminal, grid)
+      pointerRefusal = undefined
+      return `clicks proved: ${seen}; ${await openMoves(proving, terminal, grid)}`
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      pointerRefusal = `this run could not prove a click: ${reason}`
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+      return `clicks refused: ${reason}`
+    }
+  })
+  const { injectMove } = input
+  if (!options.pointer || !injectMove) return input
+  return {
+    ...input,
+    injectMove: (x, y) =>
+      moveRefusal === undefined
+        ? injectMove(x, y)
+        : Promise.reject(new Error(`macOS pointer movement refused: ${POINTER_NOT_QUALIFIED}; ${moveRefusal}`)),
+  }
 }
 
 /**

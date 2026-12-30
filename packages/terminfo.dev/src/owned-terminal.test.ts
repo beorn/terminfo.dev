@@ -5,11 +5,19 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { ALACRITTY_0_17_VIEWPORT_ROUTE, LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE } from "@terminfo/probe-defs"
+import {
+  ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
+} from "@terminfo/probe-defs"
 import {
   createOwnedTerminal,
+  hostedViewportKeys,
   gatedPrivateWrite,
   linuxViewportKeys,
+  viewportKeyInput,
+  viewportRouteApplies,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
 } from "./owned-terminal.ts"
@@ -166,6 +174,79 @@ test("the process owner claim accepts Rex as Rex Server's session plus Rex.app's
   }
 })
 
+test.each([
+  ["kitty", "0.51.1", "ctrl+shift+Page_Up", "ctrl+shift+End"],
+  ["wezterm", "0-unstable-2026-12-10", "shift+Page_Up", "shift+Page_Down"],
+])("limits %s's Linux keys to the held-output test on the owned build", (appId, targetVersion, up, bottom) => {
+  const runId = "e".repeat(32)
+  const subject = { appId, targetVersion, platform: "linux", runId, expectedLaunchRunId: runId, multiplexed: false }
+  const viewport = linuxViewportKeys(subject)?.viewportKeys
+  expect(viewport?.keys.pageUp).toBe(up)
+  expect(viewport?.keys.bottom).toBe(bottom)
+  expect(viewportRouteApplies(viewport!.route, "scrollback.viewport-hold-output")).toBe(true)
+  for (const id of ["scrollback.accumulate", "erase.screen.scrollback", "extensions.osc720-scroll-up"]) {
+    expect(viewportRouteApplies(viewport!.route, id)).toBe(false)
+  }
+  expect(linuxViewportKeys({ ...subject, multiplexed: true })).toBeUndefined()
+  expect(linuxViewportKeys({ ...subject, runId: "another" })).toBeUndefined()
+  expect(linuxViewportKeys({ ...subject, targetVersion: targetVersion + "-other" })).toBeUndefined()
+})
+
+test.each([
+  ["cursor", "3.35.4", "cmd+Home", "cmd+End"],
+  ["com.microsoft.VSCode", "1.151.0", "cmd+Home", "cmd+End"],
+  ["iterm2", "3.7.10", "Home", "End"],
+])("uses %s's own hosted viewport keys only on its measured build", (hostedAppId, targetVersion, top, bottom) => {
+  const runId = "e".repeat(32)
+  const subject = {
+    hostedAppId,
+    targetVersion,
+    platform: "darwin",
+    runId,
+    expectedLaunchRunId: runId,
+    multiplexed: false,
+  }
+  const viewport = hostedViewportKeys(subject)!.viewportKeys
+  expect(viewport.keys).toEqual({ pageUp: "Page_Up", pageDown: "Page_Down", top, bottom })
+  expect(viewport.route).toContain(targetVersion)
+  for (const id of [
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "scrollback.alt-screen",
+    "scrollback.viewport-hold-output",
+    "erase.screen.scrollback",
+    "extensions.osc720-scroll-up",
+  ]) {
+    expect(viewportRouteApplies(viewport.route, id)).toBe(true)
+  }
+  expect(viewportRouteApplies(viewport.route, "sgr.bold")).toBe(false)
+  const fixture = { injectKey: async () => {} }
+  expect(viewportKeyInput(viewport.route, fixture)).not.toBe(fixture)
+  for (const change of [
+    { platform: "linux" },
+    { multiplexed: true },
+    { runId: "other" },
+    { targetVersion: targetVersion + ".1" },
+  ]) {
+    expect(hostedViewportKeys({ ...subject, ...change })).toBeUndefined()
+  }
+})
+
+test("a viewport shortcut delivered to the inner program is drained and rejected", async () => {
+  const before = process.stdin.listenerCount("data")
+  const keys = viewportKeyInput(LINUX_WEZTERM_HOLD_ROUTE, {
+    async injectKey(key) {
+      if (key === "shift+Page_Up") {
+        process.stdin.emit("data", Buffer.from("\x1b["))
+        setTimeout(() => process.stdin.emit("data", Buffer.from("5;2~")), 5)
+      }
+    },
+  })
+  await expect(keys.injectKey("shift+Page_Up")).rejects.toThrow(/6 bytes/)
+  await expect(keys.injectKey("shift+Page_Down")).resolves.toBeUndefined()
+  expect(process.stdin.listenerCount("data")).toBe(before)
+})
+
 // @failure The Linux viewport route is claimed for any xterm run, or for an unreviewed build, or while a multiplexer
 //   sits between the run and the app: the held rows would then press keys whose bindings nobody measured - xterm
 //   binds shift+Home/End to nothing but a short jump unless the container launch declares the two scroll steps
@@ -241,7 +322,7 @@ test("Linux Alacritty 0.17.0 gets its own XTEST route only on its own unmultiple
 //   cells (#37276; runs 2026-11-21T00-21-49Z and 00-34-20Z).
 // @level l1
 // @consumer The Linux owner record that createOwnedTerminal hands the held-viewport reader.
-test("Linux Ghostty 1.4.0 has no viewport route until its calibration renewal survives the keys (#37276)", () => {
+test("Linux Ghostty needs its own 1.4.0 launch with the overlay scrollbar hidden (#37276)", () => {
   const run = "f".repeat(32)
   const qualified = {
     appId: "ghostty",
@@ -252,7 +333,20 @@ test("Linux Ghostty 1.4.0 has no viewport route until its calibration renewal su
     multiplexed: false,
   }
   expect(linuxViewportKeys(qualified)).toBeUndefined()
-  // The routes this removal must not take with it: Linux Alacritty 0.17.0 on the same qualified launch.
+  const hidden = { ...qualified, launchConfig: "ghostty --scrollbar=never -e collector" }
+  expect(linuxViewportKeys(hidden)?.viewportKeys).toEqual({
+    route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+    keys: { pageUp: "shift+Page_Up", pageDown: "shift+Page_Down", top: "shift+Home", bottom: "shift+End" },
+  })
+  for (const mismatch of [
+    { launchConfig: "ghostty --scrollbar=nevermore" },
+    { targetVersion: "1.4.1" },
+    { runId: "a".repeat(32) },
+    { multiplexed: true },
+    { platform: "darwin" },
+  ]) {
+    expect(linuxViewportKeys({ ...hidden, ...mismatch })).toBeUndefined()
+  }
   expect(linuxViewportKeys({ ...qualified, appId: "alacritty", targetVersion: "0.17.0" })?.viewportKeys.route).toBe(
     LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   )

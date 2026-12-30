@@ -124,6 +124,10 @@ pixel calibration, TTY and clipboard controls, mux boundaries, and native qualif
 The [region readback implementation](src/region-readback.ts) owns the frame rules.
 
 - Tie reads and writes to the verified terminal, pane or child in this run.
+- For both paste tests the collector supplies the selection, the reviewed action and
+  its label. An app's own clipboard must match the operating system and app in the run.
+  Require the plain-key control and raw, framed, raw paste reads. Keep a missing
+  action or an incomplete frame open.
 - Keep a measured declaration that an observation is unavailable separate from a failed
   attempt to reach a reader.
 - Retain the reason for a failed control, missing read, unqualified route or
@@ -137,6 +141,11 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
   exactly the second is Unsupported, anything else is no result (`resetPictureResult`). The set must
   show and the made-up OSC must not, and the row must not have set the colour before its first picture.
   Inside a multiplexer these pictures give no result, except OSC 112's Supported from the cursor cell.
+- When OSC 10 gives no reply but its setter changes the text, an app outside a multiplexer
+  can show OSC 30001 and 30101 in pictures. Three colours must differ from one another and
+  from the starting sample. Paint after each change and after each pop. Both fixtures must
+  show the intervening change before `decideStackOperation` can grade the two returns.
+  A failed reset after the test still rules out later pictures.
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or
@@ -257,6 +266,13 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 `POSITION_UNANSWERED`. Inside a multiplexer the multiplexer answers, which shows only that
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
+
+On GitHub's rented Mac a run refuses every click, move and wheel until it has proved one. Once its text grid is
+measured, it clicks at two points far apart with mouse reports on, and each must come back as a press and a release
+in the cell it was aimed at, at most one cell off. Then, with mouse reports off, the same click and a key must bring
+the key alone. Without that proof the click tests stay PROBE TODO with the reason. A move gets a proof of its own
+afterwards: with every movement reported, one move must come back from the cell it was aimed at, or moves alone stay
+refused. A window lying over the run's own stops the run. Drags stay refused.
 
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a

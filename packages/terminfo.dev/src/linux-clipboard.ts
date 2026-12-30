@@ -8,6 +8,7 @@ import type {
   AppSemanticReading,
   ClipboardFixture,
   LinuxMuxAttachmentProof,
+  PasteRoute,
   ProbeCallbackResult,
   TermProbeSource,
 } from "@terminfo/probe-defs"
@@ -22,6 +23,7 @@ import {
   type XtermReadAllowedReadback,
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
+import { readZellijMarks } from "./zellij-shell-marks.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -101,16 +103,15 @@ export interface ClipboardTraceEvent {
   xTimeMs?: [number, number]
 }
 
-export interface LinuxClipboardAdapter {
+export interface ClipboardAdapter {
   readonly getScrollback?: TermProbeSource["getScrollback"]
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
-  /** Set only by the hosted Darwin pasteboard. Linux receipts leave it absent. */
-  readonly pasteboard?: "darwin"
+  /** Hosted apps bind their own clipboard. Linux receipts leave this absent. */
+  readonly pasteboard?: "darwin" | "windows"
+  readonly pasteRoute?: PasteRoute
   /**
-   * The app this pasteboard belongs to, as the receipt's launched executable resolves it
-   * (`HOSTED_DARWIN_EXECUTABLE`). A FIELD, because a gate that binds a fixture to a run must not
-   * read the human sentence in `summary` (#31741, @cto a6f2b5fd: matched by field, never by parsing
-   * that sentence). Set only by the hosted Darwin pasteboard; Linux leaves it absent.
+   * The measured app from the launch receipt. Match this field directly, without
+   * parsing the human-readable `summary`. Linux leaves it absent.
    */
   readonly pasteboardApp?: string
   readonly config: string | null
@@ -129,8 +130,7 @@ export interface LinuxClipboardAdapter {
   readonly readAllowPassthrough?: () => Promise<{ readonly value: string } | { readonly reason: string }>
   assertOwned(): Promise<void>
   /**
-   * The same receipt owns the App window or the mux's own title, never the outer window for a mux. Absent for a mux
-   * with no reviewed title reader (herdr, Zellij: #38759), so its title probes read To do.
+   * The same receipt owns the App window or the mux pane's title. A mux never reads the outer window.
    */
   readTitle?(): Promise<string>
   /**
@@ -149,7 +149,7 @@ export interface LinuxClipboardAdapter {
     verify: () => Promise<void>,
   ): Promise<ProbeCallbackResult>
   /** The same transaction over X11 PRIMARY; present only when the receipt owns a PRIMARY baseline. */
-  withPrimaryFixture?: LinuxClipboardAdapter["withClipboardFixture"]
+  withPrimaryFixture?: ClipboardAdapter["withClipboardFixture"]
   dispose(): Promise<void>
 }
 
@@ -387,7 +387,7 @@ export function createClipboardTransaction(
       restore(before: readonly string[]): Promise<void>
     }
   },
-): LinuxClipboardAdapter["withClipboardFixture"] {
+): ClipboardAdapter["withClipboardFixture"] {
   let busy = false
   const described = (text: string): string => {
     if (options?.foreignReadDigest === "absent") {
@@ -590,14 +590,18 @@ function command(
   })
 }
 
-/**
- * The reviewed command that reads a mux pane's title, or none. tmux and Screen each have one; herdr 0.9.5 and Zellij
- * 0.46.0 have none, so their title probes read To do rather than send another mux's flags (run 9032abd0 sent Zellij
- * Screen's `-S <session> -Q title`, #38759).
- */
+// The title probes restore the original via OSC 2. Never echo a control from a pane list into that write.
+function paneTitle(value: unknown): string {
+  if (typeof value !== "string" || /[\x00-\x1f\x7f-\x9f]/u.test(value)) {
+    throw new Error("Owned pane title is missing, malformed or contains a control")
+  }
+  return value
+}
+
+/** Read only the mux's own title. The JSON readers use the same single pane as the history probes. */
 export function muxTitleCommand(
   target: Pick<MuxReceiptTarget, "mux" | "socketPath" | "session"> & { executable: { path: string } },
-): { file: string; args: string[]; env?: NodeJS.ProcessEnv } | undefined {
+): { file: string; args: string[]; env?: NodeJS.ProcessEnv; fromList?: (raw: string) => string } | undefined {
   switch (target.mux) {
     case "tmux":
       return {
@@ -611,8 +615,29 @@ export function muxTitleCommand(
         env: { SCREENDIR: dirname(target.socketPath) },
       }
     case "herdr":
+      return {
+        file: target.executable.path,
+        args: ["--session", target.session, "pane", "list"],
+        fromList(raw) {
+          const pane = herdrPane(raw)
+          if (typeof pane.pane_id !== "string" || !pane.pane_id) throw new Error("Owned herdr pane has no id")
+          // herdr omits an unset terminal_title. The display name may have been set independently.
+          return pane.terminal_title === undefined ? "" : paneTitle(pane.terminal_title)
+        },
+      }
     case "zellij":
-      return undefined
+      return {
+        file: target.executable.path,
+        args: ["--session", target.session, "action", "list-panes", "--json", "--all"],
+        env: { ZELLIJ_SOCKET_DIR: dirname(dirname(target.socketPath)) },
+        fromList(raw) {
+          const pane = zellijPane(raw)
+          if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
+            throw new Error("Owned Zellij pane has no valid id")
+          }
+          return paneTitle(pane.title)
+        },
+      }
   }
 }
 
@@ -648,11 +673,7 @@ export function muxProgressCommand(
  * refusal as JSON with an `error` object rather than a non-zero exit (measured on 0.9.1: `server_not_running`), so
  * that refuses here too, with the code it gave.
  */
-export function readHerdrPaneScroll(raw: string): {
-  totalLines: number
-  screenLines: number
-  viewportOffset: number
-} {
+function herdrPane(raw: string): Record<string, unknown> {
   let answer: { error?: { code?: unknown }; result?: { panes?: unknown } }
   try {
     answer = JSON.parse(raw)
@@ -670,7 +691,17 @@ export function readHerdrPaneScroll(raw: string): {
   if (panes.length !== 1) {
     throw new Error(`Owned herdr session lists ${panes.length} panes, and a terminfo herdr run keeps one`)
   }
-  const scroll = (panes[0] as { scroll?: Record<string, unknown> })?.scroll
+  const pane = panes[0]
+  if (!pane || typeof pane !== "object" || Array.isArray(pane)) throw new Error("Invalid owned herdr pane")
+  return pane
+}
+
+export function readHerdrPaneScroll(raw: string): {
+  totalLines: number
+  screenLines: number
+  viewportOffset: number
+} {
+  const scroll = herdrPane(raw).scroll as Record<string, unknown> | undefined
   const history = scroll?.max_offset_from_bottom
   const fromBottom = scroll?.offset_from_bottom
   const rows = scroll?.viewport_rows
@@ -697,7 +728,7 @@ export function readHerdrPaneScroll(raw: string): {
  * screen only that screen is dumped, so read before and after it, never during. Zellij names no scroll position, so none
  * is given.
  */
-export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
+function zellijPane(panes: string): Record<string, unknown> {
   let answer: unknown
   try {
     answer = JSON.parse(panes)
@@ -705,13 +736,53 @@ export function readZellijPaneScroll(dump: string, panes: string): { totalLines:
     throw new Error(`Owned Zellij pane list is not JSON: ${JSON.stringify(panes.slice(0, 200))}`)
   }
   if (!Array.isArray(answer)) throw new Error(`Owned Zellij pane list is not a list: ${panes.slice(0, 200)}`)
-  const terminals = (answer as { is_plugin?: unknown; pane_content_rows?: unknown }[]).filter(
-    (pane) => pane?.is_plugin === false,
-  )
+  if (answer.some((pane) => typeof pane?.is_plugin !== "boolean")) {
+    throw new Error("Owned Zellij pane list does not identify terminal and plugin panes")
+  }
+  const terminals = answer.filter((pane) => !pane.is_plugin)
   if (terminals.length !== 1) {
     throw new Error(`Owned Zellij session lists ${terminals.length} terminal panes, and a terminfo run keeps one`)
   }
-  const rows = terminals[0]?.pane_content_rows
+  return terminals[0]
+}
+
+/** Use the very session and executable that the live terminal owner checked for the title and scrollback. */
+export async function readZellijPaneMarks(
+  proof: LinuxMuxAttachmentProof,
+  owner: Pick<ClipboardAdapter, "assertOwned">,
+  featureId: string,
+  write: (text: string) => void,
+): Promise<AppSemanticReading> {
+  if (proof.mux !== "zellij") throw new Error("Zellij mark reader lost its owned session")
+  const env = { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) }
+  const action = async (...args: string[]) => {
+    await owner.assertOwned()
+    const result = await command(
+      proof.executable.path,
+      ["--session", proof.session, "action", ...args],
+      env,
+      16 * 1024 * 1024,
+    )
+    await owner.assertOwned()
+    return result
+  }
+  return readZellijMarks({
+    featureId,
+    write,
+    runId: proof.launchRunId,
+    async pane() {
+      const pane = zellijPane(await action("list-panes", "--json", "--all"))
+      if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
+        throw new Error("Owned Zellij pane has no valid id")
+      }
+      return { id: pane.id, title: paneTitle(pane.title), command_state: pane.command_state }
+    },
+    history: () => action("dump-screen", "--full"),
+  })
+}
+
+export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
+  const rows = zellijPane(panes).pane_content_rows
   if (typeof rows !== "number" || !Number.isSafeInteger(rows) || rows < 1) {
     throw new Error(`Owned Zellij pane rows invalid: ${JSON.stringify(rows)}`)
   }
@@ -1431,7 +1502,7 @@ export async function createLinuxClipboardAdapter(
   executable: LiveExecutable,
   captureRunId?: string,
   rows?: number | (() => Promise<number | undefined>),
-): Promise<LinuxClipboardAdapter> {
+): Promise<ClipboardAdapter> {
   if (process.platform !== "linux") throw new Error("Owned clipboard fixture requires Linux")
   const receiptBytes = readFileSync(ownedReceipt(receiptPath))
   const receipt = parseLinuxClipboardReceipt(JSON.parse(receiptBytes.toString("utf8")) as unknown)
@@ -1486,11 +1557,14 @@ export async function createLinuxClipboardAdapter(
     }
     processExecutable(receipt.terminal.pid)
     assertLiveExecutable(receipt.terminal.pid, executable)
-    assertClipboardProfile(
-      app,
-      receipt.profile,
-      readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean),
-    )
+    const argv = readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean)
+    assertClipboardProfile(app, receipt.profile, argv)
+    if (
+      app === "ghostty" &&
+      receipt.config.split(" ").includes("--scrollbar=never") !== argv.includes("--scrollbar=never")
+    ) {
+      throw new Error("Ghostty scrollbar setting differs from the recorded launch")
+    }
     const owner = (await command("xdotool", ["getwindowpid", receipt.terminal.windowId], env)).trim()
     if (owner !== String(receipt.terminal.pid)) throw new Error("Clipboard window owner differs from receipt")
     if (
@@ -1746,7 +1820,7 @@ export async function createLinuxClipboardAdapter(
       : { file: "xdotool", args: ["getwindowname", receipt.terminal.windowId] }
   const progressCommand = receipt.target?.kind === "mux" ? muxProgressCommand(receipt.target) : undefined
   let screenRead = 0
-  const adapter: LinuxClipboardAdapter = {
+  const adapter: ClipboardAdapter = {
     profile: receipt.profile,
     config: receipt.config,
     ...(readAllowedInForce !== undefined && { readAllowedInForce }),
@@ -1913,6 +1987,7 @@ export async function createLinuxClipboardAdapter(
         await assertOwned()
         const title = await command(titleCommand.file, titleCommand.args, { ...env, ...titleCommand.env })
         await assertOwned()
+        if (titleCommand.fromList) return titleCommand.fromList(title)
         // Preserve title whitespace, stripping only the command's one output line terminator.
         return title.replace(/\n$/u, "")
       },

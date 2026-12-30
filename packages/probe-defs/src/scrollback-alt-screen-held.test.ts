@@ -6,7 +6,16 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { ALACRITTY_0_17_VIEWPORT_ROUTE, heldAltScreen, heldViewportReader } from "./held-viewport-rows.ts"
+import {
+  ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
+  heldAltScreen,
+  heldOsc720,
+  heldViewportHoldOutput,
+  heldViewportReader,
+} from "./held-viewport-rows.ts"
 import type { HeldViewportFrame, TermProbeSource } from "./types.ts"
 
 const ROWS = 13
@@ -31,7 +40,10 @@ type Mode =
   | "no-cursor"
   | "corrupt-main"
 
-function terminal(mode: Mode) {
+function terminal(
+  mode: Mode,
+  osc?: "ignored" | "moving" | "no control" | "failed restore" | "wrong bottom" | "scrolls",
+) {
   let screen: string[] = Array.from({ length: ROWS }, () => "")
   const history: string[] = []
   let row = 0
@@ -80,7 +92,7 @@ function terminal(mode: Mode) {
   const frame = (label: string, content: readonly string[], role: "control" | "target" = "control") => {
     const key = content.join("\u0000")
     captured += 1
-    const ref = `sha256:${hex(`${captured}:${key}`)}`
+    const ref = `sha256:${hex(key)}`
     const built: HeldViewportFrame = {
       ref,
       capturedAt: captured,
@@ -103,6 +115,7 @@ function terminal(mode: Mode) {
     },
     write: (text: string) => {
       writes.push(text)
+      if (text === "\x1b]720;3\x07") return
       const tokens = text.match(/\x1bc|\x1b\[[0-9;?]*[A-Za-z]|\r\n|[^\x1b\r]+/g) ?? []
       for (const token of tokens) {
         if (token === "\x1bc") {
@@ -145,9 +158,21 @@ function terminal(mode: Mode) {
       painted.push([...screen])
       return { status: "reference" as const, frame: frame(label, screen) }
     },
-    readHeldViewport: async (_hold: unknown, label: string) => {
+    readHeldViewport: async (hold: string, label: string, bottom?: HeldViewportFrame) => {
+      if ((hold === "already-held" && osc !== undefined && osc !== "scrolls") || osc === "no control") {
+        const second = osc === "moving" ? screen.slice(1) : screen
+        const frames = [frame(label, screen, "target"), frame(label, second, "target")]
+        if (osc === "wrong bottom") screen[0] = "lost"
+        return {
+          status: "unavailable",
+          reason: "no-unique-shift",
+          detail: "no stable movement",
+          restored: osc === "failed restore" ? "restore-failed" : "bottom-pressed",
+          frames: bottom ? [bottom, ...frames] : frames,
+        }
+      }
       const lines = all()
-      const shift = lines.length - ROWS
+      const shift = osc === "scrolls" ? 3 : lines.length - ROWS
       const held = lines.slice(lines.length - ROWS - shift, lines.length - shift)
       return {
         status: "candidate" as const,
@@ -176,6 +201,7 @@ function terminal(mode: Mode) {
   }
   return {
     source: source as unknown as TermProbeSource,
+    firstPage: (label: string) => frame(label, all().slice(0, ROWS)),
     writes,
     painted,
     /** The main screen's own top lines as the terminal held them when the alternate screen was left. */
@@ -183,6 +209,75 @@ function terminal(mode: Mode) {
     history,
   }
 }
+
+test.each([LINUX_KITTY_HOLD_ROUTE, LINUX_WEZTERM_HOLD_ROUTE])(
+  "holding the first page requires every new line to reach the bottom on %s",
+  async (route) => {
+    for (const lost of ["neither", "ordinary", "synchronized"]) {
+      const { source, firstPage } = terminal("separate")
+      const { write, readHeldViewport, readViewportReference } = source
+      let held = false
+      source.viewportScroll = {
+        route,
+        press: async () => {
+          held = true
+        },
+        adoptHold: () => {
+          held = true
+        },
+        returnToBottom: async () => "not-held",
+      }
+      source.readViewportReference = async (label) =>
+        held ? { status: "reference", frame: firstPage(label) } : readViewportReference!(label)
+      source.readHeldViewport = async (...args) => {
+        // The listener for the Page Up control must have finished before
+        // the trace opens, just like the actual output trigger.
+        expect(held).toBe(true)
+        expect(args[0]).toBe("already-held")
+        expect(args[2]?.ref).toBeTruthy()
+        const reading = await readHeldViewport!(...args)
+        held = false
+        return reading
+      }
+      source.write = (text) => {
+        if (!held) return write(text)
+        const phase = text.includes("\x1b[?2026h") ? "synchronized" : "ordinary"
+        if (phase !== lost) write(text.replace("\x1b[?2026h", "").replace("\x1b[?2026l", ""))
+      }
+      const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+      if (lost === "neither") expect(result.observation?.outcome).toBe("supported")
+      else {
+        expect(result.tests?.[0]?.status).toBe("probe-todo")
+        expect(result.tests?.[0]?.reason).toContain(`${lost}: restored bottom differs`)
+      }
+    }
+  },
+)
+
+test("a Page Up heard as program input returns to the bottom before any held pictures", async () => {
+  const { source } = terminal("separate")
+  let restored = false
+  source.viewportScroll = {
+    route: LINUX_KITTY_HOLD_ROUTE,
+    press: async () => {
+      throw new Error("Page Up reached the program")
+    },
+    adoptHold: () => {
+      throw new Error("no hold to adopt")
+    },
+    returnToBottom: async () => {
+      restored = true
+      return "bottom-pressed"
+    },
+  }
+  source.readHeldViewport = async () => {
+    throw new Error("unexpected pictures")
+  }
+  const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+  expect(restored).toBe(true)
+  expect(result.tests?.[0]?.status).toBe("probe-todo")
+  expect(result.note).toContain("Page Up reached the program")
+})
 
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
 function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {
@@ -199,6 +294,24 @@ async function run(mode: Mode) {
   const result = await heldAltScreen(model.source, reader)
   return { result, model }
 }
+
+test.each(["scrolls", "ignored", "moving", "no control", "failed restore", "wrong bottom"] as const)(
+  "OSC 720 needs two unchanged views and a working Page Up on the same lines (%s)",
+  async (mode) => {
+    const { source, writes } = terminal("separate", mode)
+    const reader = heldViewportReader(source)!
+    const result = await heldOsc720(source, reader)
+    expect(writes).toContain("\x1b]720;3\x07")
+    expect(result.tests?.[0]?.status).toBe(
+      mode === "scrolls" ? "supported" : mode === "ignored" ? "unsupported" : "probe-todo",
+    )
+    if (mode === "ignored") {
+      const { frames, screenshotRef } = result.observation!
+      expect(frames?.filter((frame) => frame.role === "target" && frame.ref === screenshotRef)).toHaveLength(2)
+      expect(citations(result).missing).toEqual([])
+    }
+  },
+)
 
 test("a separate history is Supported, and the references painted are the 6 main-screen lines", async () => {
   const { result, model } = await run("separate")
@@ -258,3 +371,58 @@ test("a missing cursor reply around 1049 decides nothing, and both resets are st
   expect(model.writes.join("")).toContain("\x1b[?1049l")
   expect(model.writes.join("")).toContain("\x1b[?25h")
 })
+
+test.each(["ordinary", "synchronized", "neither", "snap on output"])(
+  "conhost checks for movement without output before attributing a snap to output (%s)",
+  async (drift) => {
+    // "ignored" shows the bottom after the output: the view snapped back.
+    const { source, firstPage } = terminal("separate", drift === "snap on output" ? "ignored" : undefined)
+    const { write, readViewportReference, readHeldViewport } = source
+    let held = false
+    let outputs = 0
+    let restores = 0
+    source.viewportScroll = {
+      route: WINDOWS_CONHOST_VIEWPORT_ROUTE,
+      press: async () => {
+        held = true
+      },
+      adoptHold: () => {
+        held = true
+      },
+      returnToBottom: async () => {
+        restores++
+        held = false
+        return "bottom-pressed"
+      },
+    }
+    source.readViewportReference = async (label) => {
+      if (!held || label === drift + ": held with no output") return readViewportReference!(label)
+      return { status: "reference", frame: firstPage(label) }
+    }
+    source.readHeldViewport = async (step, ...rest) => {
+      const reading = await readHeldViewport!(
+        step === "already-held" && drift !== "snap on output" ? "pageUp" : step,
+        ...rest,
+      )
+      held = false
+      return reading
+    }
+    source.write = (text) => {
+      if (held) outputs++
+      write(text.replace("\x1b[?2026h", "").replace("\x1b[?2026l", ""))
+    }
+    const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+    expect(restores).toBe(1)
+    if (drift === "neither" || drift === "snap on output") {
+      expect(result.observation?.outcome).toBe(drift === "neither" ? "supported" : "unsupported")
+      expect(result.observation?.frames?.filter((frame) => frame.label?.endsWith("held with no output"))).toHaveLength(
+        outputs,
+      )
+      expect(citations(result).missing).toEqual([])
+    } else {
+      expect(result.tests?.[0]?.status).toBe("probe-todo")
+      expect(result.note).toContain("still view without output")
+      expect(outputs).toBe(drift === "ordinary" ? 0 : 1)
+    }
+  },
+)

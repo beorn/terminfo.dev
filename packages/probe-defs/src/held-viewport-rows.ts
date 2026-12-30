@@ -35,9 +35,25 @@ export function isEditorOsc720ObserverGap(
 export const ALACRITTY_0_17_VIEWPORT_ROUTE =
   "hosted alacritty 0.17.0 default bindings (shift+Page_Up/Page_Down/Home/End), keys-only CGEvent"
 
+export const WINDOWS_CONHOST_VIEWPORT_ROUTE = "hosted conhost vertical scrollbar (WM_VSCROLL, owned console window)"
+
 /** The Linux xterm 411/412 route: its launch declares the two steps xterm leaves unbound (34632). */
 export const XTERM_411_VIEWPORT_ROUTE =
   "xterm container launch viewport keys (XTerm*VT100.Translations #override Shift<Key>Home/End)"
+
+export const HOSTED_PAGE_ROUTES = {
+  vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  iterm2: "hosted iTerm2 3.7.10 Page_Up/Page_Down/Home/End, keys-only CGEvent",
+} as const
+
+export function monitoredViewportKey(route: string): boolean {
+  return (
+    route === LINUX_KITTY_HOLD_ROUTE ||
+    route === LINUX_WEZTERM_HOLD_ROUTE ||
+    Object.values(HOSTED_PAGE_ROUTES).some((candidate) => candidate === route)
+  )
+}
 
 /** Linux Alacritty 0.17.0's own default bindings, pressed through the container's XTEST adapter (34278). */
 export const LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE =
@@ -55,13 +71,20 @@ export const GHOSTTY_1_4_VIEWPORT_ROUTE =
 export const LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE =
   "linux ghostty 1.4.0 default bindings (shift+Page_Up/Page_Down/Home/End), XTEST"
 
+// These two routes take one page up and verify the return by its pixels. Neither
+// qualifies an endpoint for the line-count or history-clearing probes.
+export const LINUX_KITTY_HOLD_ROUTE = "linux kitty 0.51.1 Ctrl+Shift+PageUp and Ctrl+Shift+End, XTEST"
+export const LINUX_WEZTERM_HOLD_ROUTE = "linux wezterm 0-unstable-2026-12-10 Shift+PageUp and Shift+PageDown, XTEST"
+
 /**
  * The routes whose endpoint behaviour is bound, by exact identity (@cto 1154; the two Linux routes @cto a6ed9b08,
  * 34278; the two Ghostty routes @cto f584ccea, #37249). An endpoint claim on any other route, including one whose
  * name merely resembles these, stays TODO.
  */
 const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
+  ...Object.values(HOSTED_PAGE_ROUTES),
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
@@ -163,6 +186,19 @@ type Qualified = { readonly candidate: HeldViewportCandidate; readonly reference
 const sameView = (a: HeldViewportFrame, b: HeldViewportFrame) =>
   a.regionDigest === b.regionDigest && JSON.stringify(a.regionRectangle) === JSON.stringify(b.regionRectangle)
 
+// The reader also reports no-unique-shift for a moving view. Only two stable targets can prove no movement.
+function unchangedTargets(reading: HeldViewportReading, bottom: HeldViewportFrame) {
+  if (
+    reading.status !== "unavailable" ||
+    reading.reason !== "no-unique-shift" ||
+    reading.restored !== "bottom-pressed"
+  ) {
+    return undefined
+  }
+  const targets = reading.frames.filter((frame) => frame.recorded.role === "target")
+  return targets.length === 2 && targets.every((frame) => sameView(frame, bottom)) ? targets : undefined
+}
+
 /** The heldViewportReadTodo branch's replacement: the reader, when this source installed one. */
 export function heldViewportReader(ctx: TermProbeSource): Reader | undefined {
   const read = ctx.readHeldViewport
@@ -207,8 +243,9 @@ function decidedFrames(
   target: ObservationFrame | undefined,
   state: object,
 ): ProbeCallbackResult {
-  const byRef = new Map(observedFrames.map((frame) => [frame.ref, frame]))
-  const frames = [...byRef.values()].sort((a, b) => a.capturedAt - b.capturedAt)
+  // Identical pictures can be separate captures, including a control and the target it matches.
+  const byCapture = new Map(observedFrames.map((frame) => [`${frame.ref}:${frame.capturedAt}`, frame]))
+  const frames = [...byCapture.values()].sort((a, b) => a.capturedAt - b.capturedAt)
   // #34632: a decided screenshot has to cite the frame digests it decided on (run-parser's
   // requireCitedFrameDigests). The held crop and the observed reference it was compared against are exactly the two
   // frames this grade rests on, so they travel in the assertion's own evidence; the plain state alone left a
@@ -257,9 +294,39 @@ async function heldRow(
   }
   const fixture = new Fixture(ctx, sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 4))
   try {
+    // Listening for a leaked key is itself a TTY operation. Complete it before
+    // the two raw crops and bind the hold to this reader's original bottom.
+    const read: ReadHeldViewport = async (hold, name, bottom) => {
+      if (hold === "already-held" || !monitoredViewportKey(reader.route)) return reader.read(hold, name, bottom)
+      const route = ctx.viewportScroll
+      if (!route?.returnToBottom || !route.adoptHold) {
+        return {
+          status: "unavailable",
+          reason: "route-missing",
+          detail: "key hold needs owned restoration",
+          frames: [],
+          restored: "not-held",
+        }
+      }
+      const initial = await reader.reference(name + ": bottom before the key")
+      if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" }
+      try {
+        await route.press(hold)
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause)
+        return {
+          status: "unavailable",
+          reason: "route-rejected",
+          detail,
+          frames: [initial.frame],
+          restored: await route.returnToBottom(),
+        }
+      }
+      return reader.read("already-held", name, initial.frame)
+    }
     const bracket = async (name: string, hold: Hold, bottom?: HeldViewportFrame): Promise<Bracket> => ({
       name,
-      reading: await reader.read(hold, `${label}: ${name}`, bottom),
+      reading: await read(hold, `${label}: ${name}`, bottom),
       length: fixture.lines.length,
       history: fixture.history,
     })
@@ -478,11 +545,17 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
   })
 }
 
-/** The qualified Linux output row reuses the same held reader and observed-model qualification. */
+/** The output row reuses the same held reader and observed-model qualification. */
 export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
-  if (reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE && reader.route !== XTERM_411_VIEWPORT_ROUTE) {
+  if (
+    reader.route !== WINDOWS_CONHOST_VIEWPORT_ROUTE &&
+    reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
+    reader.route !== XTERM_411_VIEWPORT_ROUTE &&
+    reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
+    !monitoredViewportKey(reader.route)
+  ) {
     return Promise.resolve(
-      todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
+      todo(`viewport output hold has no qualified route: ${reader.route}`, {
         route: reader.route,
       }),
     )
@@ -527,7 +600,11 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
 
         // Qualification paints a reference: rebuild the exact seed before the actual trigger.
         fixture.rebuild(seed)
-        await route.press("pageUp")
+        try {
+          await route.press("pageUp")
+        } catch (cause) {
+          return missing(`${phase}: Page Up failed: ${cause instanceof Error ? cause.message : String(cause)}`)
+        }
         const before = await reader.reference(`${phase}: actual held view before output`)
         if (before.status !== "reference") {
           return missing(`${phase}: pre-output hold ${before.reason}: ${before.detail}`)
@@ -535,6 +612,19 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
         remember(before.frame)
         if (!sameView(before.frame, positive.candidate.held[0]) || sameView(before.frame, future.frame)) {
           return missing(`${phase}: the actual pre-output hold did not reproduce its positive control`)
+        }
+
+        // Conhost can return to the bottom on its own. Take another picture of the
+        // actual hold with no writes, queries or input in between, in both phases.
+        let quiet: HeldViewportFrame | undefined
+        if (reader.route === WINDOWS_CONHOST_VIEWPORT_ROUTE) {
+          const check = await reader.reference(`${phase}: held with no output`)
+          if (check.status !== "reference") return missing(`${phase}: quiet hold ${check.reason}: ${check.detail}`)
+          quiet = check.frame
+          remember(quiet)
+          if (!(quiet.capturedAt > before.frame.capturedAt) || !sameView(quiet, before.frame)) {
+            return missing(`${phase}: two distinct pictures did not confirm a still view without output`)
+          }
         }
 
         fixture.output(output, synchronized)
@@ -556,21 +646,15 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
           witness,
           controlShift: positive.candidate.shift,
           before: before.frame.ref,
+          ...(quiet ? { quiet: quiet.ref, quietMs: quiet.capturedAt - before.frame.capturedAt } : {}),
           bottom: future.frame.ref,
           restored: restored.frame.ref,
         }
         if (target.reading.status === "unavailable") {
           const reading = target.reading
           remember(...reading.frames)
-          const held = reading.frames.filter((frame) => frame.recorded.role === "target")
-          // no-unique-shift occurs only after the unchanged trace marks closed. A snap needs the two actual
-          // stable target crops AND the independent restored bottom, never an error-message interpretation.
-          if (
-            reading.reason === "no-unique-shift" &&
-            reading.restored === "bottom-pressed" &&
-            held.length === 2 &&
-            held.every((frame) => sameView(frame, future.frame))
-          ) {
+          const held = unchangedTargets(reading, future.frame)
+          if (held) {
             phases.push({ ...state, outcome: "snapped", held: held.map((frame) => frame.ref) })
             return finish(
               decidedFrames(
@@ -726,8 +810,33 @@ export function heldOsc720(ctx: TermProbeSource, reader: Reader): Promise<ProbeC
     ctx.write(OSC720_SCROLL_UP)
     const held = await bracket("after OSC 720", "already-held", bottom.frame)
     return async (qualify) => {
+      const targets = unchangedTargets(held.reading, bottom.frame)
+      if (targets) {
+        // Page Up starts on the restored screen, before any reference painting changes the fixture.
+        const control = await qualify(await bracket("Page Up after OSC 720", "pageUp"))
+        if (typeof control === "string") return todo(control, { held: held.reading })
+        const { b0, held: page, b1, shift } = control.candidate
+        if (!sameView(b0, bottom.frame) || !sameView(b1, bottom.frame) || sameView(page[0], bottom.frame)) {
+          return todo("Page Up did not move and return to the same bottom after OSC 720", { held: held.reading })
+        }
+        return decidedFrames(
+          "unsupported",
+          `OSC 720 left the same lines visible twice. Page Up showed ${shift} earlier lines and returned to the bottom`,
+          "OSC 720 scrolls the viewport up",
+          [bottom.frame, ...targets, b0, ...page, b1, control.reference].map((frame) => frame.recorded),
+          targets[0]?.recorded,
+          {
+            route: reader.route,
+            bottom: bottom.frame.ref,
+            held: targets.map((frame) => frame.ref),
+            pageUp: page[0].ref,
+            shift,
+            reference: control.reference.ref,
+            restored: b1.ref,
+          },
+        )
+      }
       const seen = await qualify(held)
-      // The smaller OSC 720 slice (@cto 1154): Supported from a qualified changed view, otherwise TODO.
       if (typeof seen === "string") return todo(`OSC 720: ${seen}`, { held: held.reading })
       return decided(
         "supported",
