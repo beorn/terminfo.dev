@@ -129,8 +129,7 @@ export interface LinuxClipboardAdapter {
   readonly readAllowPassthrough?: () => Promise<{ readonly value: string } | { readonly reason: string }>
   assertOwned(): Promise<void>
   /**
-   * The same receipt owns the App window or the mux's own title, never the outer window for a mux. Absent for a mux
-   * with no reviewed title reader (herdr, Zellij: #38759), so its title probes read To do.
+   * The same receipt owns the App window or the mux pane's title. A mux never reads the outer window.
    */
   readTitle?(): Promise<string>
   /**
@@ -590,14 +589,18 @@ function command(
   })
 }
 
-/**
- * The reviewed command that reads a mux pane's title, or none. tmux and Screen each have one; herdr 0.9.5 and Zellij
- * 0.46.0 have none, so their title probes read To do rather than send another mux's flags (run 9032abd0 sent Zellij
- * Screen's `-S <session> -Q title`, #38759).
- */
+// The title probes restore the original via OSC 2. Never echo a control from a pane list into that write.
+function paneTitle(value: unknown): string {
+  if (typeof value !== "string" || /[\x00-\x1f\x7f-\x9f]/u.test(value)) {
+    throw new Error("Owned pane title is missing, malformed or contains a control")
+  }
+  return value
+}
+
+/** Read only the mux's own title. The JSON readers use the same single pane as the history probes. */
 export function muxTitleCommand(
   target: Pick<MuxReceiptTarget, "mux" | "socketPath" | "session"> & { executable: { path: string } },
-): { file: string; args: string[]; env?: NodeJS.ProcessEnv } | undefined {
+): { file: string; args: string[]; env?: NodeJS.ProcessEnv; fromList?: (raw: string) => string } | undefined {
   switch (target.mux) {
     case "tmux":
       return {
@@ -611,8 +614,29 @@ export function muxTitleCommand(
         env: { SCREENDIR: dirname(target.socketPath) },
       }
     case "herdr":
+      return {
+        file: target.executable.path,
+        args: ["--session", target.session, "pane", "list"],
+        fromList(raw) {
+          const pane = herdrPane(raw)
+          if (typeof pane.pane_id !== "string" || !pane.pane_id) throw new Error("Owned herdr pane has no id")
+          // herdr omits an unset terminal_title. The display name may have been set independently.
+          return pane.terminal_title === undefined ? "" : paneTitle(pane.terminal_title)
+        },
+      }
     case "zellij":
-      return undefined
+      return {
+        file: target.executable.path,
+        args: ["--session", target.session, "action", "list-panes", "--json", "--all"],
+        env: { ZELLIJ_SOCKET_DIR: dirname(dirname(target.socketPath)) },
+        fromList(raw) {
+          const pane = zellijPane(raw)
+          if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
+            throw new Error("Owned Zellij pane has no valid id")
+          }
+          return paneTitle(pane.title)
+        },
+      }
   }
 }
 
@@ -648,11 +672,7 @@ export function muxProgressCommand(
  * refusal as JSON with an `error` object rather than a non-zero exit (measured on 0.9.1: `server_not_running`), so
  * that refuses here too, with the code it gave.
  */
-export function readHerdrPaneScroll(raw: string): {
-  totalLines: number
-  screenLines: number
-  viewportOffset: number
-} {
+function herdrPane(raw: string): Record<string, unknown> {
   let answer: { error?: { code?: unknown }; result?: { panes?: unknown } }
   try {
     answer = JSON.parse(raw)
@@ -670,7 +690,17 @@ export function readHerdrPaneScroll(raw: string): {
   if (panes.length !== 1) {
     throw new Error(`Owned herdr session lists ${panes.length} panes, and a terminfo herdr run keeps one`)
   }
-  const scroll = (panes[0] as { scroll?: Record<string, unknown> })?.scroll
+  const pane = panes[0]
+  if (!pane || typeof pane !== "object" || Array.isArray(pane)) throw new Error("Invalid owned herdr pane")
+  return pane
+}
+
+export function readHerdrPaneScroll(raw: string): {
+  totalLines: number
+  screenLines: number
+  viewportOffset: number
+} {
+  const scroll = herdrPane(raw).scroll as Record<string, unknown> | undefined
   const history = scroll?.max_offset_from_bottom
   const fromBottom = scroll?.offset_from_bottom
   const rows = scroll?.viewport_rows
@@ -697,7 +727,7 @@ export function readHerdrPaneScroll(raw: string): {
  * screen only that screen is dumped, so read before and after it, never during. Zellij names no scroll position, so none
  * is given.
  */
-export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
+function zellijPane(panes: string): Record<string, unknown> {
   let answer: unknown
   try {
     answer = JSON.parse(panes)
@@ -705,13 +735,18 @@ export function readZellijPaneScroll(dump: string, panes: string): { totalLines:
     throw new Error(`Owned Zellij pane list is not JSON: ${JSON.stringify(panes.slice(0, 200))}`)
   }
   if (!Array.isArray(answer)) throw new Error(`Owned Zellij pane list is not a list: ${panes.slice(0, 200)}`)
-  const terminals = (answer as { is_plugin?: unknown; pane_content_rows?: unknown }[]).filter(
-    (pane) => pane?.is_plugin === false,
-  )
+  if (answer.some((pane) => typeof pane?.is_plugin !== "boolean")) {
+    throw new Error("Owned Zellij pane list does not identify terminal and plugin panes")
+  }
+  const terminals = answer.filter((pane) => !pane.is_plugin)
   if (terminals.length !== 1) {
     throw new Error(`Owned Zellij session lists ${terminals.length} terminal panes, and a terminfo run keeps one`)
   }
-  const rows = terminals[0]?.pane_content_rows
+  return terminals[0]
+}
+
+export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
+  const rows = zellijPane(panes).pane_content_rows
   if (typeof rows !== "number" || !Number.isSafeInteger(rows) || rows < 1) {
     throw new Error(`Owned Zellij pane rows invalid: ${JSON.stringify(rows)}`)
   }
@@ -1913,6 +1948,7 @@ export async function createLinuxClipboardAdapter(
         await assertOwned()
         const title = await command(titleCommand.file, titleCommand.args, { ...env, ...titleCommand.env })
         await assertOwned()
+        if (titleCommand.fromList) return titleCommand.fromList(title)
         // Preserve title whitespace, stripping only the command's one output line terminator.
         return title.replace(/\n$/u, "")
       },
