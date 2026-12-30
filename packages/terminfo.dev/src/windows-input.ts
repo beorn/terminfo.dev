@@ -237,6 +237,13 @@ export function owedReleases(events: readonly Win32InputEvent[], inserted: numbe
   const limit = inserted ?? events.length
   const owed: Win32InputEvent[] = []
   events.forEach((event, index) => {
+    if (event.kind === "mouse" && event.flags === MOUSEEVENTF_LEFTDOWN && index < limit) {
+      // A standalone press belongs to the drag sequence. Only a two-event click owes a release here.
+      const up = events[index + 1]
+      if (up?.kind === "mouse" && up.flags === MOUSEEVENTF_LEFTUP && (inserted === null || index + 1 >= limit)) {
+        owed.unshift(up)
+      }
+    }
     if (event.kind !== "key" || (event.flags & KEYEVENTF_KEYUP) !== 0 || (inserted !== null && index >= limit)) return
     const releasedAt = events.findIndex(
       (later, at) =>
@@ -378,6 +385,7 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   const binding: WindowsInputBinding = { pid, topLevel: bound.topLevel, control: bound.control, evidence }
 
   let buttonHeld = false
+  let destination: { x: number; y: number } | undefined
 
   /** Every check a post needs, read fresh; returns the control's frame in physical screen pixels. */
   const target = (pointer: boolean) => checkedWindow(() => verifiedFrame(pointer))
@@ -437,22 +445,38 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   }
 
   function insert(events: readonly Win32InputEvent[], what: string): void {
+    checkedWindow(() => send(events, what))
+  }
+
+  function send(events: readonly Win32InputEvent[], what: string): void {
     let inserted: number | null = null
+    let failure = ""
     try {
       inserted = os.sendInput(events)
+    } catch (error) {
+      failure = String(error)
     } finally {
+      const code = inserted === events.length ? 0 : os.lastError()
       const owed = owedReleases(events, inserted)
       // The release has its own try: a fault here is reported beside the original outcome, never in place of it.
       let released = "0"
       try {
-        released = String(owed.length > 0 ? os.sendInput(owed) : 0)
+        if (owed.length > 0) {
+          if (options.consoleWindow) {
+            if (owed[0]?.kind === "mouse") pointerInside(target(true), "click release")
+            else target(false)
+          }
+          released = String(os.sendInput(owed))
+        }
       } catch (releaseError) {
         released = `none (the release threw: ${releaseError instanceof Error ? releaseError.message : String(releaseError)})`
       }
-      if (inserted !== null && inserted !== events.length) {
+      if (inserted !== events.length) {
         throw new WindowsInputNotInserted(
-          `SendInput inserted ${inserted} of ${events.length} events for ${what} (GetLastError ${os.lastError()})` +
-            (owed.length > 0 ? `; released ${released} of ${owed.length} owed key presses` : "") +
+          (inserted === null
+            ? `SendInput threw for ${what}: ${failure}`
+            : `SendInput inserted ${inserted} of ${events.length} events for ${what} (GetLastError ${code})`) +
+            (owed.length > 0 ? `; released ${released} of ${owed.length} owed presses` : "") +
             "; insertion is not delivery, and a short insert is harness evidence, never the terminal's answer",
         )
       }
@@ -460,12 +484,22 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   }
 
   function pointerInside(frame: OwnedFrame, verb: string): void {
+    checkedWindow(() => verifyCursor(frame, verb))
+  }
+
+  function verifyCursor(frame: OwnedFrame, verb: string): void {
     const cursor = os.cursor()
     if (!cursor || !inside(frame, cursor)) {
       throw new WindowsInputRefused(
         `${verb} refused: the pointer is at ${cursor ? `${cursor.x},${cursor.y}` : "an unreadable position"}, ` +
           `outside the ${windowKind} input area ${JSON.stringify(frame)}`,
       )
+    }
+    if (
+      options.consoleWindow &&
+      (!destination || Math.abs(cursor.x - destination.x) > 1 || Math.abs(cursor.y - destination.y) > 1)
+    ) {
+      throw new WindowsInputRefused(`${verb} refused: the pointer is no longer at the intended console position`)
     }
     checkWindowAt(cursor)
   }
@@ -555,7 +589,10 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
             ],
             moveOptions.dragged ? "a dragged pointer move" : "a pointer move",
           )
-          if (moveOptions.verifyPointer) {
+          if (options.consoleWindow) {
+            destination = point
+            pointerInside(target(true), "a pointer move")
+          } else if (moveOptions.verifyPointer) {
             const cursor = os.cursor()
             if (!cursor || Math.abs(cursor.x - point.x) > 1 || Math.abs(cursor.y - point.y) > 1) {
               throw new WindowsInputRefused(

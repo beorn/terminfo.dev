@@ -97,6 +97,37 @@ test.each(["foreground", "focus", "ownership", "covered point"])("a console stop
   expect(posted).toHaveLength(0)
 })
 
+test.each(["move", "click", "wheel"])("a wrong cursor position stops the console at %s", async (step) => {
+  const { options, posted, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  const move = () => mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  if (step !== "move") await move()
+  options.os.cursor = () => ({ x: 80, y: 90 })
+  await expect(step === "move" ? move() : mechanism.click(step === "click" ? 1 : 4)).rejects.toThrow(/pointer/)
+  expect(lost.signal.aborted).toBe(true)
+  expect(posted).toHaveLength(1)
+})
+
+test.each(["short", "throw", "covered", "failed release"])("console click stops after a %s insert", async (fault) => {
+  const { options, lost, state } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  const attempts: number[][] = []
+  options.os.sendInput = (events) => {
+    attempts.push(events.map((event) => event.flags))
+    if (attempts.length === 1) {
+      if (fault === "covered") state.atPoint = 456n
+      if (fault === "throw") throw new Error("SendInput threw")
+      return 1
+    }
+    return fault === "failed release" ? 0 : events.length
+  }
+  await expect(mechanism.click(1)).rejects.toThrow(fault === "failed release" ? /released 0 of 1/ : /SendInput|window/)
+  expect(lost.signal.aborted).toBe(true)
+  await expect(mechanism.key("z")).rejects.toThrow()
+  expect(attempts).toEqual(fault === "covered" ? [[2, 4]] : [[2, 4], [4]])
+})
+
 test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, got %j", async (echo) => {
   const { options, posted } = consoleFixture()
   const installed = installWindowsInput({
