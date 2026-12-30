@@ -452,9 +452,18 @@ function publishedDerived(derived: DerivedMarker): PublishedDerived {
  */
 function decidedSummary(summary: PublicContextSummary): PublicContextSummary {
   const featureResults: PublicContextSummary["featureResults"] = {}
+  const noResult = { ...summary.noResult }
+  const noResultDetail = { ...summary.noResultDetail }
   for (const [id, cell] of Object.entries(summary.featureResults)) {
     // An App only cell is published as its label (#38772): it is no grade, so it is neither decided nor undecided.
-    if (!isPublishedStatus(cell.status) && cell.status !== APP_ONLY) continue
+    if (!isPublishedStatus(cell.status) && cell.status !== APP_ONLY) {
+      // Two runs decided the cell differently, or a newer one could not repeat it: "Not tested yet" is untrue (#34529).
+      if (cell.joined && cell.joined.from.filter((grade) => isPublishedStatus(grade.status)).length > 1) {
+        noResult[id] = "disagree"
+        delete noResultDetail[id]
+      } else if (cell.joined && summary.reopened?.[id] === undefined) noResult[id] ??= "fault"
+      continue
+    }
     featureResults[id] = cell.joined
       ? {
           ...cell,
@@ -462,7 +471,13 @@ function decidedSummary(summary: PublicContextSummary): PublicContextSummary {
         }
       : cell
   }
-  return { ...summary, counts: publicCounts(summary.counts), featureResults }
+  return {
+    ...summary,
+    counts: publicCounts(summary.counts),
+    ...(Object.keys(noResult).length > 0 && { noResult }),
+    ...(summary.noResultDetail && { noResultDetail }),
+    featureResults,
+  }
 }
 
 /**
