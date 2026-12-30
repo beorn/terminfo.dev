@@ -1148,6 +1148,21 @@
   "appMust": "The window must not be in full screen."
  },
  {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "modes.application-keypad",
+  "setting": "Settings > Profiles > Keys > \"Allow Application Keypad Mode\" = on",
+  "url": "https://iterm2.com/documentation-preferences-profiles-keys.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Disabling this option causes iTerm2 to never enter application keypad mode."
+ },
+ {
   "page": "ghostty",
   "program": "Ghostty",
   "feature": "modes.application-keypad",
