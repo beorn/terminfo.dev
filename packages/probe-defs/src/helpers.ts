@@ -3500,7 +3500,12 @@ export function headlessDecrpmArm(
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
         if (modeNum === 2026 || modeNum === 1007) {
-          if (modeNum === 2026 && ctx.backendName === "alacritty") return modeStateReadback(ctx, modeNum, key, state)
+          if (
+            modeNum === 2026 &&
+            (ctx.backendName === "alacritty" ||
+              ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2)))
+          )
+            return modeStateReadback(ctx, modeNum, key, state)
           const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
           const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
           return setPs === 1 && resetPs === 2
@@ -3671,7 +3676,7 @@ export function headlessDecrpmArm(
 
 /** The opted-in state criterion applies only after the existing DECRPM reader found no reply. */
 function modeStateReadback(ctx: LibProbeSource, number: number, key: string, prior: object): ProbeCallbackResult {
-  if (number === 2026 && ctx.backendName === "alacritty") {
+  if (number === 2026) {
     const expected = "synchronized output defers X until reset; ordinary and unknown-mode writes appear immediately"
     try {
       ctx.feed("\x1b[?2026l\x1b[1;1H\x1b[2KA")
@@ -3689,12 +3694,14 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
         qualified ? isBlank(during) : null,
         expected,
         { prior, ordinary, initial, during, after, unknown },
-        qualified
-          ? "buffered effect measured; rendered tearing unmeasured"
-          : "ordinary output, reset or unknown-mode control did not qualify",
+        !qualified
+          ? "The ordinary write, release or unknown-mode control failed"
+          : isBlank(during)
+            ? "The library held X until release. This checks its grid only."
+            : "X appeared in the library grid before release. The app may still defer painting.",
       )
     } finally {
-      ctx.feed("\x1b[?2026l")
+      ctx.feed("\x1b[?9999l\x1b[?2026l")
     }
   }
   const otherKey =

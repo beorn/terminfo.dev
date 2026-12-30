@@ -21,6 +21,7 @@ import {
 import { sgrProbes } from "./sgr.ts"
 import { resetProbes } from "./reset.ts"
 import { modesProbes } from "./modes.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { deviceProbes } from "./device.ts"
 import type { TermProbeSource, LibProbeSource, ProbeCallbackResult } from "./types.ts"
 
@@ -40,6 +41,33 @@ function expectNoSamePathTodo(result: ProbeCallbackResult, id?: string, noObserv
   expect(result.observation, id).toBeUndefined()
   expect(result.assertions, id).toBeUndefined()
 }
+
+test.each(["libvterm", "wezterm"])("%s checks when X appears if mode 2026 never reports on", (backendName) => {
+  const read = modesProbes.find((p) => p.id === "modes.synchronized-output")!.lib!
+  const base = inertLibProbeSource()
+  function run(hold: boolean, control: boolean) {
+    const cells = [" ", " ", " "]
+    let pending = false
+    return read({
+      ...base,
+      backendName,
+      feedCapture: () => (backendName === "wezterm" ? "\x1b[?2026;2$y" : "\x1b[?2026;0$y"),
+      feed(text) {
+        if (text.endsWith("A")) cells[0] = "A"
+        if (text.endsWith("X")) {
+          pending = hold
+          if (!hold) cells[1] = "X"
+        }
+        if (pending && text.includes("\x1b[?2026l")) cells[1] = "X"
+        if (control && text.endsWith("Y")) cells[2] = "Y"
+      },
+      getCell: (row, col) => ({ ...base.getCell(row, col), char: cells[col] ?? " " }),
+    }).observation?.outcome
+  }
+  expect(run(false, true)).toBe("unsupported")
+  expect(run(true, true)).toBe("supported")
+  expect(run(false, false)).toBe("inconclusive")
+})
 
 test("a received cursor cannot measure changed cells and retains a named TODO", () => {
   const result = unmeasuredCellResult({ row: 2, col: 3 }, "changed cells")
