@@ -3153,6 +3153,8 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still-off" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink-never" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink-fast" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "scroll" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
@@ -3223,11 +3225,16 @@ describe("private finite daemon startup", () => {
       const detached = process.env.FIXTURE_INPUT === "detached"
       const covered = detached || process.env.FIXTURE_INPUT === "covered"
       const vtOff = process.env.FIXTURE_INPUT === "vt-off"
-      // The blink test with Windows' animation effects on, off until the run switches them on, and off for good.
+      // The blink test with Windows' animation effects on as delivered, switched on by the job, and off; and with a
+      // cursor that doesn't blink, or so fast that the pictures could miss the text.
       const stuck = process.env.FIXTURE_INPUT === "still-off"
       const still = stuck || process.env.FIXTURE_INPUT === "still"
-      const blink = still || process.env.FIXTURE_INPUT === "blink"
-      let effects = !still
+      const caretBlinkMs = { "blink-never": 0xffffffff, "blink-fast": 125 }[process.env.FIXTURE_INPUT] ?? 530
+      const unblinking = stuck || caretBlinkMs !== 530
+      const blink = still || process.env.FIXTURE_INPUT === "blink" || caretBlinkMs !== 530
+      if (still && !stuck) process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = "false"
+      else delete process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
+      const animationEffects = { found: !still, measured: !stuck, caretBlinkMs }
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
@@ -3412,11 +3419,8 @@ describe("private finite daemon startup", () => {
           loadWin32InputOs: () => {
             assert.ok(consoleKeys)
             return {
-              animationEffects: () => (assert.ok(blink, "only the blink test asks for this"), effects),
-              turnOnAnimationEffects: () => {
-                assert.ok(still, "leave the setting alone when it is on")
-                effects = !stuck
-              },
+              animationEffects: () => (assert.ok(blink, "only the blink test asks for this"), !stuck),
+              caretBlinkMs: () => caretBlinkMs,
             }
           },
           loadWin32ClipboardOs: () => {
@@ -3504,8 +3508,8 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
-            assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? { found: !still, measured: !stuck } : undefined)
-            const resizes = covered || vtDrift || consoleClicks || (blink && !stuck)
+            assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? animationEffects : undefined)
+            const resizes = covered || vtDrift || consoleClicks || (blink && !unblinking)
             assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
             if (resizes) assert.equal(announced, 77, "the pictures must be told the new size")
             if (consoleClipboard) {
@@ -3702,7 +3706,7 @@ describe("private finite daemon startup", () => {
         assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 8, end: 8 })
         assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
       }
-      if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects: { found: !still, measured: !stuck } })
+      if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects })
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)
@@ -3753,6 +3757,8 @@ describe("private finite daemon startup", () => {
               "blink",
               "still",
               "still-off",
+              "blink-never",
+              "blink-fast",
               "vt-drift",
               "clicks",
               "scroll",
@@ -3788,7 +3794,8 @@ describe("private finite daemon startup", () => {
         input ?? "",
       )
       const consoleNotice =
-        refusedSelection || ["vt-off", "still-off", "clicks", "scroll", "other-build"].includes(input ?? "")
+        refusedSelection ||
+        ["vt-off", "still-off", "blink-never", "blink-fast", "clicks", "scroll", "other-build"].includes(input ?? "")
       expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
@@ -3815,7 +3822,11 @@ describe("private finite daemon startup", () => {
       } else if (arm === "windowsHosted" && (input === "blink" || input === "still")) {
         expect(result.stderr).not.toContain("collector.inputInstall refused")
       } else if (arm === "windowsHosted" && input === "still-off") {
-        expect(result.stderr).toContain("collector.inputInstall refused: Windows' animation effects stayed off")
+        expect(result.stderr).toContain("collector.inputInstall refused: Windows' animation effects are off")
+      } else if (arm === "windowsHosted" && (input === "blink-never" || input === "blink-fast")) {
+        expect(result.stderr).toContain(
+          `collector.inputInstall refused: the cursor's blink time is ${input === "blink-fast" ? 125 : 0xffffffff} ms`,
+        )
       } else if (arm === "windowsHosted" && input === "vt-off") {
         expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
       } else if (arm === "windowsHosted") {
