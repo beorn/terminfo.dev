@@ -2504,10 +2504,14 @@ it.each([
   { forwarded: false, ownFrame: true, colour: "38:2:7:8", expected: "probe-todo" },
   { forwarded: false, ownFrame: true, colour: "38:2:7:8:53;7", expected: "probe-todo" },
   { forwarded: false, ownFrame: true, colour: "38:2:7:8:256", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "8", colour: "38:2:221:221:221", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "probe-todo" },
+  { forwarded: true, ownFrame: true, code: "53", colour: "38:2:7:8:53", expected: "untestable" },
 ] as const)("attributes mux pixel negatives at the existing finalise site (case %#)", async (scenario) => {
   verifiedBatchFixture()
   vi.spyOn(process.stdout, "write").mockReturnValue(true)
-  const id = "sgr.underline.curly"
+  const code = "code" in scenario ? scenario.code : "4:3"
+  const id = code === "8" ? "sgr.hidden" : code === "53" ? "sgr.overline" : "sgr.underline.curly"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
   const original = {
     term: definition.term,
@@ -2525,7 +2529,7 @@ it.each([
   const handled = "select_graphic_rendition 7\n"
   const colour = "colour" in scenario ? `select_graphic_rendition ${scenario.colour}\n` : ""
   const native = readFileSync(new URL("../fixtures/kitty-mux-sgr.txt", import.meta.url), "utf8")
-    .replace(target, colour + (scenario.forwarded ? target : ""))
+    .replace(target, colour + (scenario.forwarded ? target.replace("4:3", code) : ""))
     .replace(handled, "omitHandled" in scenario ? "" : handled)
   const writes = JSON.parse(readFileSync(new URL("../fixtures/kitty-mux-sgr.trace.json", import.meta.url), "utf8")) as {
     calls: Array<{ args: [string] }>
@@ -2560,7 +2564,7 @@ it.each([
     definition.termWrites = "query"
     delete definition.termNeedsGeometry
     definition.term = async (ctx) => {
-      for (const call of writes.calls) ctx.write(call.args[0])
+      for (const call of writes.calls) ctx.write(call.args[0].replace("[4:3m", "[" + code + "m"))
       appendFileSync(logPath, native)
       const frames = [
         await ctx.capture!({ role: "control", label: "Prequalified plain sample" }),
@@ -2626,12 +2630,15 @@ it.each([
       expect(batch.notTested.find((item) => item.featureId === id)).toBeUndefined()
     }
     if (scenario.expected === "unsupported") expect(result.reason).toMatch(/tmux.*did not forward/i)
-    if (scenario.expected === "probe-todo" && scenario.ownFrame) {
+    if ("code" in scenario && !scenario.forwarded) {
+      expect(result.reason).toContain("Kitty's terminal entry")
+      expect(result.tests.find((test) => test.id === "attribute")?.reason).toBe(result.reason)
+    } else if (scenario.expected === "probe-todo" && scenario.ownFrame) {
       expect(result.reason).toContain(
         "omitHandled" in scenario ? "handled control was not forwarded" : "Extended-colour",
       )
     }
-    if (scenario.expected !== "probe-todo") {
+    if (scenario.expected !== "probe-todo" || "code" in scenario) {
       expect(JSON.parse(batch.rawReplies[`${id}.outerCommands`]!)).toMatchObject({
         status: "measured",
         targetSent: scenario.forwarded,

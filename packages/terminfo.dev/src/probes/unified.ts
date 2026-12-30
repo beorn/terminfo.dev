@@ -2506,7 +2506,7 @@ async function runProbeBatchInRun(
         ...(wallFired ? { harnessOutcome: "probe-exceeded" as const } : {}),
       }
       const recorded = recordExecutedProbe(recordInput)
-      const commands =
+      const read =
         recorded.status === "unsupported" &&
         recorded.criterionBranch === "sgr-attribute-same-run" &&
         subject?.kind === "mux"
@@ -2517,9 +2517,20 @@ async function runProbeBatchInRun(
                 reason: "Outer command read not attempted: no verified owned mux terminal",
               })
           : undefined
-      if (commands) batch.rawReplies[`${probe.id}.outerCommands`] = JSON.stringify(commands)
-      // Completed command evidence resolves the mux ambiguity, while the existing
-      // visual finalizer must still validate this probe's own captured frame first.
+      if (read) batch.rawReplies[`${probe.id}.outerCommands`] = JSON.stringify(read)
+      // tmux emits these attributes through invis and Smol. Seeing reverse video reach
+      // Kitty proves the command log works, but its entry offers neither of these two.
+      const commands =
+        read?.status === "measured" &&
+        !read.targetSent &&
+        subject?.id === "tmux" &&
+        subject.outerTerminal === "kitty" &&
+        (read.target === "8" || read.target === "53")
+          ? {
+              status: "unavailable" as const,
+              reason: "Kitty's terminal entry does not offer this attribute, so tmux had no command to send",
+            }
+          : read
       const visualInput =
         commands?.status === "measured" ? { ...recorded, criterionBranch: "sgr-attribute-outer-command" } : recorded
       // 34675 (@cto go-r2-1341 amendment 2): a pixel run hands the finalizer this row's recorded refusal; its
