@@ -261,6 +261,39 @@ export async function proveMove(
 }
 
 /**
+ * The other way a failed `proveMove` can end: the app knows mode 1003 and reports a drag with it alone, but nothing
+ * when the pointer moves without a button. The drag is seen before and after the silent moves, so the window was
+ * listening all the while; the helper refuses a move after which the system has the pointer anywhere else.
+ */
+export async function proveUnreportedMoves(
+  input: Pick<InputFixture, "injectKey" | "injectMove" | "injectDrag">,
+  terminal: PointerTerminal,
+  grid: PointerGrid,
+): Promise<string> {
+  const { injectMove } = input
+  if (!injectMove) throw new Error("this route has no move")
+  await proveDrag(input, terminal, grid)
+  try {
+    terminal.write("\x1b[?1003h\x1b[?1006h")
+    await applied(terminal)
+    for (const { x, y } of [DEFAULT_POINTER, DRAG_TARGET]) {
+      const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
+        await injectMove(x, y)
+        await input.injectKey("a")
+      })
+      if (raw !== "a") throw new Error(`a move to ${x},${y} and the key a came back as ${JSON.stringify(raw)}`)
+    }
+  } finally {
+    terminal.write("\x1b[?1006l\x1b[?1003l")
+  }
+  const again = await proveDrag(input, terminal, grid)
+  return (
+    `with mode 1003 alone, the pointer reached ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y} and ` +
+    `${DRAG_TARGET.x},${DRAG_TARGET.y} and only the key a came back; a drag between the two was reported before and after: ${again}`
+  )
+}
+
+/**
  * Prove that a drag arrives as one, after `provePointer`: with every movement reported (1003), it must come back as a
  * press in the cell the tests click, movement with the button held, and a release in the cell the drag aims at, each at
  * most one off and the two cells different. Only then can a release without movement mean that 1002 is missing.

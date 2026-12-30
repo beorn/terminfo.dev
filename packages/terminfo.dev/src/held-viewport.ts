@@ -45,12 +45,6 @@ export interface HeldViewportReaderOptions {
   readonly now?: () => number
   /** Conhost only. Its own buffer must agree with each of the independently recorded pictures. */
   readonly readConsoleWindow?: () => Promise<ConsolePosition>
-  /**
-   * How long an app's own passing hint can lie over the grid. A held view that matches no shift is then read once
-   * more after this wait: Cursor shows "Some keybindings don't go to the terminal by default" the first time a key
-   * goes to the editor, and takes it away by itself after ten seconds.
-   */
-  readonly passingHintMs?: number
 }
 
 interface Cropped {
@@ -247,7 +241,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       return { status: "unavailable", reason: error.reason, detail: error.message }
     }
   }
-  const readOnce: ReadHeldViewport = async (hold, label, bottom) => {
+  const read: ReadHeldViewport = async (hold, label, bottom) => {
     const frames: HeldViewportFrame[] = []
     let restored: "not-held" | "bottom-pressed" | "restore-failed" | "left-to-wall" = "not-held"
     let owesBottom = false
@@ -419,20 +413,6 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         cause: error,
       })
     }
-  }
-  let waited = false
-  const read: ReadHeldViewport = async (hold, label, bottom) => {
-    const first = await readOnce(hold, label, bottom)
-    if (options.passingHintMs === undefined || waited || hold === "already-held") return first
-    if (first.status !== "unavailable" || first.reason !== "no-unique-shift") return first
-    if (first.restored !== "bottom-pressed") return first
-    waited = true
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, options.passingHintMs)
-    })
-    const second = await readOnce(hold, label, bottom)
-    if (second.status !== "unavailable") return second
-    return { ...second, frames: [...first.frames, ...second.frames], detail: `${second.detail}; read twice` }
   }
   return { read, reference }
 }

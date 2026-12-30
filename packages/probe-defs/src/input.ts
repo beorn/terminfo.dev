@@ -1348,7 +1348,8 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
 
 export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const { input, readInput } = ctx
-  const injectMove = input?.injectMove
+  const silent = input?.unreportedMoves?.()
+  const injectMove = silent?.move ?? input?.injectMove
   if (!input || !readInput || !injectMove) {
     return methodUnavailable("All-motion effect needs owned buttonless movement and input readback")
   }
@@ -1391,7 +1392,7 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     const reset = await readMotion(false)
     const set = await readMotion(true)
     const resetAgain = await readMotion(false)
-    const observed = { control, points, y, reset, set, resetAgain }
+    const observed = { control, points, y, reset, set, resetAgain, ...(silent && { unreported: silent.evidence }) }
     const response = JSON.stringify(observed)
     if (!reset || !set || !resetAgain) {
       return {

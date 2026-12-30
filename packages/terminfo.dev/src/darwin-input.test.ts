@@ -138,6 +138,9 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     alwaysReports?: boolean
     covered?: string
     movesLost?: boolean
+    appName?: string
+    dragStops?: boolean
+    pointerElsewhere?: boolean
     coveredMove?: string
     drag?: "whole" | "still" | "release only" | "beside" | "not posted"
   }) => {
@@ -153,7 +156,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     let prove: Prove | undefined
     const input = await createDarwinInput({
       appPid: 4242,
-      appName: "iTerm2",
+      appName: faults.appName ?? "iTerm2",
       helperPath: undefined,
       keysOnly: true,
       windowId: 77,
@@ -167,6 +170,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
           pointer = { x, y }
           if (!everyMove) return
           if (faults.coveredMove) throw new Error(faults.coveredMove)
+          if (faults.pointerElsewhere) throw new Error("the pointer stands at 1,1 after a move to 400,300")
           if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer)}M`
         },
         click: async (button) => {
@@ -185,6 +189,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         ...(faults.drag && {
           drag: async (from, to) => {
             reached.push(`drag:${from.x}-${to.x}`)
+            if (faults.dragStops && reached.filter((verb) => verb.startsWith("drag")).length > 2) return
             if (faults.drag === "not posted")
               throw new Error("the window server reports no window accepts a mouse event")
             const start = cellAt(from)
@@ -265,6 +270,33 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const posted = mac.reached.length
     await expect(mac.input.injectMove!(50, 60)).rejects.toThrow(POINTER_NOT_QUALIFIED)
     expect(mac.reached.slice(posted)).toEqual([])
+  })
+
+  it("lets Warp's silence decide mode 1003 only between two drags that arrive", async () => {
+    const warp = { appName: "warp", movesLost: true, drag: "whole" } as const
+    const mac = await hosted(warp)
+    expect(mac.input.unreportedMoves!()).toBeUndefined()
+    expect(await mac.prove()).toContain(
+      "moves unreported: with mode 1003 alone, the pointer reached 400,300 and 450,300",
+    )
+    const from = mac.reached.length
+    await mac.input.unreportedMoves!()!.move(60, 70)
+    expect(mac.reached.slice(from)).toEqual(["focus", "move:60,70"])
+    await expect(mac.input.injectMove!(60, 70)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+  })
+
+  it.each([
+    ["of another app", { appName: "iTerm2" }],
+    ["followed by a lost drag", { dragStops: true }],
+    ["with the pointer elsewhere", { pointerElsewhere: true }],
+    ["without a drag", { drag: undefined }],
+    ["that isn't silence", { movesLost: false }],
+  ])("leaves mode 1003 open after a silence %s", async (_, faults) => {
+    const run = await hosted({ appName: "warp", movesLost: true, drag: "whole", ...faults } as Parameters<
+      typeof hosted
+    >[0])
+    await run.prove()
+    expect(run.input.unreportedMoves!()).toBeUndefined()
   })
 
   it("opens a drag in one post once this run saw one arrive", async () => {

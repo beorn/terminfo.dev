@@ -5,12 +5,14 @@
  * @consumer The held-viewport arm of scrollback.alt-screen, as the collector runs it on a picture route.
  * @testonly none
  */
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
+  heldAccumulate,
   heldAltScreen,
   heldEraseScrollback,
   heldOsc720,
@@ -279,6 +281,48 @@ test("a Page Up heard as program input returns to the bottom before any held pic
   expect(restored).toBe(true)
   expect(result.tests?.[0]?.status).toBe("probe-todo")
   expect(result.note).toContain("Page Up reached the program")
+})
+
+/** Cursor lays a hint over the view the first time a key scrolls it, and takes it away after ten seconds. */
+test.each([
+  ["cursor", 1, "supported", 2],
+  ["cursor", 9, "probe-todo", 2],
+  ["vscode", 1, "probe-todo", 1],
+] as const)("a hint over %s's view for %i presses ends %s after %i presses", async (app, hints, status, presses) => {
+  vi.useFakeTimers()
+  try {
+    const { source } = terminal("separate")
+    const read = source.readHeldViewport!
+    let pressed = 0
+    source.viewportScroll = {
+      route: HOSTED_PAGE_ROUTES[app],
+      press: async () => {
+        pressed += 1
+      },
+      adoptHold: () => {},
+      returnToBottom: async () => "bottom-pressed",
+    }
+    source.readHeldViewport = async (hold, label, bottom) =>
+      pressed > hints
+        ? read("top", label)
+        : {
+            status: "unavailable",
+            reason: "no-unique-shift",
+            detail: "covered",
+            restored: "bottom-pressed",
+            frames: [bottom!],
+          }
+    const ended = heldAccumulate(source, heldViewportReader(source)!)
+    await vi.advanceTimersByTimeAsync(10_900)
+    expect(pressed).toBe(1)
+    await vi.advanceTimersByTimeAsync(200)
+    const result = await ended
+    expect(result.tests?.[0]?.status).toBe(status)
+    expect(pressed).toBe(presses)
+    if (app === "cursor" && status === "probe-todo") expect(result.note).toContain("read twice")
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */

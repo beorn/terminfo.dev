@@ -45,8 +45,15 @@ export const XTERM_411_VIEWPORT_ROUTE =
 export const HOSTED_PAGE_ROUTES = {
   vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
   cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
-  iterm2: "hosted iTerm2 3.7.10 Page_Up/Page_Down/Home/End, keys-only CGEvent",
+  iterm2: "hosted iTerm2 3.7.10 shift+Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
 } as const
+
+/**
+ * How long an app's own passing hint can lie over the grid. A held view that matches no shift is then pressed and read
+ * once more after this wait: Cursor shows "Some keybindings don't go to the terminal by default" the first time a key
+ * goes to the editor, and takes it away by itself after ten seconds.
+ */
+const PASSING_HINT_MS: Readonly<Record<string, number>> = { [HOSTED_PAGE_ROUTES.cursor]: 11_000 }
 
 export function monitoredViewportKey(route: string): boolean {
   return (
@@ -294,6 +301,7 @@ async function heldRow(
     return todo(`held-viewport fixture needs at least ${HELD_ROWS_MIN}x12, measured ${ctx.rows}x${ctx.cols}`, {})
   }
   const fixture = new Fixture(ctx, sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 4))
+  let hintMs = PASSING_HINT_MS[reader.route]
   try {
     // Listening for a leaked key is itself a TTY operation. Complete it before
     // the two raw crops and bind the hold to this reader's original bottom.
@@ -311,22 +319,36 @@ async function heldRow(
           restored: "not-held" as const,
         }
       }
-      const initial = await reader.reference(name + ": bottom before the key")
-      if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" as const }
-      try {
-        await route.press(hold)
-        await ask?.()
-      } catch (cause) {
-        const detail = cause instanceof Error ? cause.message : String(cause)
-        return {
-          status: "unavailable" as const,
-          reason: "route-rejected" as const,
-          detail,
-          frames: [initial.frame],
-          restored: await route.returnToBottom(),
+      const { press, returnToBottom } = route
+      const pressed = async () => {
+        const initial = await reader.reference(name + ": bottom before the key")
+        if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" as const }
+        try {
+          await press.call(route, hold)
+          await ask?.()
+        } catch (cause) {
+          const detail = cause instanceof Error ? cause.message : String(cause)
+          return {
+            status: "unavailable" as const,
+            reason: "route-rejected" as const,
+            detail,
+            frames: [initial.frame],
+            restored: await returnToBottom.call(route),
+          }
         }
+        return reader.read("already-held", name, initial.frame)
       }
-      return reader.read("already-held", name, initial.frame)
+      const first = await pressed()
+      if (hintMs === undefined || first.status !== "unavailable" || first.reason !== "no-unique-shift") return first
+      if (first.restored !== "bottom-pressed") return first
+      const wait = hintMs
+      hintMs = undefined
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, wait)
+      })
+      const second = await pressed()
+      if (second.status !== "unavailable") return second
+      return { ...second, frames: [...first.frames, ...second.frames], detail: second.detail + "; read twice" }
     }
     const bracket = async (
       name: string,

@@ -67,7 +67,16 @@ function app(answer: Answer, more: Partial<TermProbeSource> = {}, fixture: objec
     },
     ...more,
   } as unknown as TermProbeSource
-  const read = ALL_PROBES.find((entry) => entry.id === "extensions.osc52-read")!.term!
+  const definition = ALL_PROBES.find((entry) => entry.id === "extensions.osc52-read")!
+  // The collector refuses the grid to a test that doesn't declare it.
+  if (!definition.termNeedsGeometry) {
+    Object.defineProperty(source, "rows", {
+      get: () => {
+        throw new Error("undeclared terminal geometry")
+      },
+    })
+  }
+  const read = definition.term!
   return { read: () => read(source), writes, taken: () => taken }
 }
 

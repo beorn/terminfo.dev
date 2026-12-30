@@ -14,6 +14,7 @@ import {
   assertOwnedTerminalWindow,
   closeOwnedTerminalWindow,
   createTerminalAppTabTitleReader,
+  dismissTerminalAppCloseSheet,
   parseKittyIdentity,
   readTerminalAppTabTitle,
   recordedOwnerTty,
@@ -1005,7 +1006,6 @@ describe("37257 Terminal.app close sheet", () => {
               candidates: 0,
               sheets: 0,
               pressed: 0,
-              matchedBy: null,
               windows: [{ title: "codi — -zsh — 120×30", sheets: 0 }],
             }),
           )
@@ -1056,6 +1056,120 @@ describe("37257 Terminal.app close sheet", () => {
       /closing and dismissing its sheets left the window id listed/,
     )
   })
+
+  test.each([
+    [
+      "the owned window alone",
+      [
+        ["mine", true],
+        ["other", false],
+      ],
+      "pressed",
+      [0],
+    ],
+    [
+      "only another window",
+      [
+        ["mine", false],
+        ["other", true],
+      ],
+      "no-terminate",
+      [],
+    ],
+    ["only a window with another title", [["other", true]], "no-terminate", []],
+    [
+      "one of two windows with the owned title",
+      [
+        ["mine", false],
+        ["mine", true],
+      ],
+      "no-terminate",
+      [],
+    ],
+    [
+      "a second window with the owned title, the owned one missing from the accessibility list,",
+      [["mine", true]],
+      "no-terminate",
+      [],
+      ["mine", "mine"],
+    ],
+    [
+      "the owned window beside one whose name cannot be read",
+      [["mine", true]],
+      "no-terminate",
+      [],
+      ["mine", undefined],
+    ],
+  ] as [string, [string, boolean][], string, number[], (string | undefined)[]?][])(
+    "Terminate is pressed for the owned window only (%s asks)",
+    (_, windows, status, expected, own = ["mine", "other"]) => {
+      type Element = { [name: string]: unknown }
+      const pressed: number[] = []
+      const array = (items: unknown[]) => ({ count: items.length, objectAtIndex: (at: number) => items[at] })
+      const nsString = (value: string) => ({ value, isKindOfClass: () => true })
+      const application: Element = {
+        AXWindows: array(
+          windows.map(([title, asks], at) => ({
+            AXTitle: nsString(title),
+            AXChildren: array(
+              asks
+                ? [
+                    {
+                      AXRole: nsString("AXSheet"),
+                      AXChildren: array([{ AXRole: nsString("AXButton"), AXTitle: nsString("Terminate"), at }]),
+                    },
+                  ]
+                : [],
+            ),
+          })),
+        ),
+      }
+      const $ = Object.assign((text: string) => text, {
+        NSString: {},
+        AXIsProcessTrusted: () => true,
+        AXUIElementCreateApplication: () => application,
+        AXUIElementCopyAttributeValue: (element: Element, name: string, ref: unknown[]) => {
+          ref[0] = element[name]
+          return ref[0] === undefined ? -25212 : 0
+        },
+        AXUIElementPerformAction: (button: { at: number }) => {
+          pressed.push(button.at)
+          return 0
+        },
+        NSRunningApplication: {
+          runningApplicationsWithBundleIdentifier: () => array([{ processIdentifier: 7 }]),
+        },
+      })
+      const reply = dismissTerminalAppCloseSheet(1380, (script, argv) => ({
+        status: 0,
+        stderr: "",
+        stdout: String(
+          runInNewContext(`${script}\nrun(argv)`, {
+            argv,
+            $,
+            Ref: () => [],
+            ObjC: {
+              import: () => {},
+              castRefToObject: (value: unknown) => value,
+              unwrap: (text: { value: string }) => text.value,
+            },
+            Application: () => ({
+              running: () => true,
+              windows: own.map((title, at) => ({
+                id: () => 1380 + at,
+                name: () => {
+                  if (title === undefined) throw new Error("no name")
+                  return title
+                },
+              })),
+            }),
+          }),
+        ),
+      }))
+      expect(reply.status).toBe(status)
+      expect(pressed).toEqual(expected)
+    },
+  )
 
   test("an untrusted Accessibility process refuses the dismissal by name", () => {
     const state = { windows: 1, processes: 2, sheet: false, trusted: false }
