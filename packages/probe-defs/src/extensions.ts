@@ -100,6 +100,7 @@ import {
   unhandledSequenceVerdict,
   UNHANDLED_OSC_CONTROL_TITLE,
   UNHANDLED_REPORT_THROWS,
+  reportBeforeTarget,
   type StackReading,
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
@@ -426,7 +427,9 @@ export function hasAuditedOscInterfaceAbsence(
           // The 0.15.1 adapter's addon; the rows were measured on these bytes.
           (identity.loadedBinary.sha256 === "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995" ||
             // Termless 3dcc6dce, with asShipped (#48916).
-            identity.loadedBinary.sha256 === "476f881e715618c4680261d57eedd0778685d3563a6cbb2af97201bd6a076cd5")))
+            identity.loadedBinary.sha256 === "476f881e715618c4680261d57eedd0778685d3563a6cbb2af97201bd6a076cd5" ||
+            // Termless 7c45fcd1 names refused control sequences too, and lists the events the library sends.
+            identity.loadedBinary.sha256 === "df7757bdec8aaabdb83de607624cb56dfc6108e2238a3bf258c9c791f7151ca1")))
     )
   }
   if (
@@ -4059,18 +4062,6 @@ function promptMarkResult(
 ): ProbeCallbackResult {
   const before = reportBeforeTarget(ctx)
   return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
-}
-
-// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
-// Take the baseline before the probe itself can send the target.
-function reportBeforeTarget(ctx: LibProbeSource) {
-  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
-    return undefined
-  try {
-    return ctx.getUnhandledSequences()
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
-  }
 }
 
 /**
@@ -12616,7 +12607,9 @@ function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): b
       // Termless 3dcc6dce, with asShipped (#48916).
       identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6" ||
       // The additional key-up call writes through the same encoder and leaves OSC reports alone.
-      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2") &&
+      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2" ||
+      // Termless 7c45fcd1 names refused control sequences and OSC 5 too.
+      identity.loadedBinary.sha256 === "7c527114d33169aab46db936af80bc8495d1c35c9b279bee1dfc87da3f0c3658") &&
     auditedAdapterSources(identity, "wezterm0150")
   )
 }
@@ -12717,6 +12710,90 @@ const LIBVTERM_R1_NEGATIVES: Readonly<Record<string, { readonly feed: string; re
     feed: imageTransferRequest(1, "extensions.kitty-graphics.transmit"),
     code: { kind: "apc", code: "G" },
   },
+}
+
+/** The library sets the title from OSC 0 and, in the same run, reports the icon name's own command as unknown. */
+function alacrittyIconTitleResult(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "alacritty" || !ctx.getUnhandledSequences || ctx.getIconLabel) return undefined
+  const before = ctx.getTitle()
+  const sequence = `\x1b]0;${OSC0_PAYLOAD}\x07`
+  ctx.feed(sequence)
+  const title = ctx.getTitle()
+  if (before === OSC0_PAYLOAD || title !== OSC0_PAYLOAD) return undefined
+  const osc1 = `\x1b]1;${OSC0_PAYLOAD}\x07`
+  const icon = unhandledOscReportResult(ctx, osc1, notTestedResult(NO_SAME_PATH_CONTROL, { osc1 }))
+  if (icon.observation?.outcome !== "unsupported") return undefined
+  return decidedOn(
+    { sent: sequence, read: { title, unknown: "OSC 1" } },
+    parserStateResult(
+      false,
+      "OSC 0 sets the icon name and the window title",
+      { sequence, title, iconName: icon.response },
+      "The library sets the title from this command and reports the icon name's own command (OSC 1) as unknown.",
+    ),
+  )
+}
+
+/** The library takes OSC 22 and tells its app nothing, while switching mouse reporting on does send an event. */
+function alacrittyPointerResult(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "alacritty" || !ctx.getEngineEvents || !ctx.getUnhandledSequences) return undefined
+  const read = () => ({ events: ctx.getEngineEvents!(), unknown: ctx.getUnhandledSequences!() })
+  const count = (events: ReturnType<typeof read>["events"], name?: string) =>
+    events.reduce((sum, event) => sum + (name === undefined || event.name === name ? event.count : 0), 0)
+  const sequence = "\x1b]22;pointer\x07"
+  try {
+    const before = read()
+    ctx.feed(sequence)
+    const after = read()
+    ctx.feed("\x1b[?1000h")
+    const mouse = read()
+    ctx.feed("\x1b[?1000l\x1b]1234567;control\x07")
+    const madeUp = read().unknown.slice(mouse.unknown.length)
+    if (
+      count(after.events) !== count(before.events) ||
+      after.unknown.length !== before.unknown.length ||
+      count(mouse.events, "MouseCursorDirty") !== count(after.events, "MouseCursorDirty") + 1 ||
+      madeUp.length !== 1 ||
+      madeUp[0]?.code !== "1234567"
+    ) {
+      return undefined
+    }
+    return decidedOn(
+      { sent: sequence, read: after.events },
+      parserStateResult(
+        false,
+        "OSC 22 gives the app a pointer shape",
+        { sequence, before, after, mouseReporting: mouse, madeUp },
+        "The library reads this command but passes nothing on to the app.",
+      ),
+    )
+  } catch (error) {
+    return notTestedResult(UNHANDLED_REPORT_THROWS, { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/** Alacritty and WezTerm name a control sequence they refuse in their log, in vt100 (Rust)'s notation. */
+function loggedCsiResult(
+  ctx: LibProbeSource,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+  id: string,
+): ProbeCallbackResult | undefined {
+  if (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id)) return undefined
+  // Before the row's own body: that sends other commands these two refuse as well.
+  const cursor = ctx.getCursor()
+  const report = unhandledSequenceVerdict(
+    ctx,
+    VT100_RUST_D2_NEGATIVES[id]!,
+    {
+      feed: "\x1b[0m\x1b[1mC",
+      applied: () => ctx.getCell(cursor.y, cursor.x).bold === true,
+      cleanup: "\x1b[0m",
+    },
+    { featureId: id },
+  )
+  if (report?.observation?.outcome !== "unsupported") return undefined
+  const result = lib(ctx)
+  return reportsDecidedOutcome(result) ? result : report
 }
 
 /** One registry consumer; other subjects and decided results retain their existing path. */
@@ -12932,6 +13009,13 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           }
         }
       }
+      const measured =
+        definition.id === "extensions.osc0-icon-title"
+          ? alacrittyIconTitleResult(ctx)
+          : definition.id === "extensions.osc22-pointer"
+            ? alacrittyPointerResult(ctx)
+            : loggedCsiResult(ctx, lib, definition.id)
+      if (measured) return measured
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
@@ -13091,9 +13175,12 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (vt100Audited && vt100Reason) {
         return declaredUntestableResult(vt100Reason, { backend: ctx.backendName, runtimeIdentity: ctx.runtimeIdentity })
       }
-      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p.
-      const vt100Report =
-        vt100Audited && (!vt100Rust0181 || definition.id !== "modes.decsscls") ? vt100Target : undefined
+      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p; a made-up command beside it loses its own.
+      const vt100Report = !vt100Audited
+        ? undefined
+        : vt100Rust0181 && definition.id === "modes.decsscls" && vt100Target
+          ? { ...vt100Target, code: { kind: "csi" as const, code: "9p" } }
+          : vt100Target
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&

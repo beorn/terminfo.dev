@@ -410,6 +410,8 @@ export function createLibProbeSource(
   const readToasts = typeof metadata?.getToasts === "function" ? metadata.getToasts.bind(metadata) : undefined
   const readUnhandledSequences =
     typeof metadata?.getUnhandledSequences === "function" ? metadata.getUnhandledSequences.bind(metadata) : undefined
+  const readEngineEvents =
+    typeof metadata?.getEngineEvents === "function" ? metadata.getEngineEvents.bind(metadata) : undefined
   const readSemanticMarks =
     (hasExtension<SemanticMarkExtension>(backend, "semantic-marks") ||
       hasExtension<SemanticMarkExtension>(backend, "semantic-command-end")) &&
@@ -493,6 +495,7 @@ export function createLibProbeSource(
     getProgress: readProgress,
     getToasts: readToasts,
     getUnhandledSequences: readUnhandledSequences,
+    getEngineEvents: readEngineEvents,
     getSemanticMarks: readSemanticMarks,
     getCellSemanticType: readCellSemanticType,
     getCellImageCount: readCellImageCount,
