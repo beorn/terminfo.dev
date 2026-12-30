@@ -3038,7 +3038,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSCLM.html",
     "tags": ["vt510", "dec-private-modes"],
     "body": "<code>CSI ? 4 h</code> makes text scroll smoothly, line by line. <code>CSI ? 4 l</code> makes it jump.",
-    "probe": "We turn on smooth scrolling (mode 4) and ask for the mode's state. In an app, only the answer 'permanently off' is Unsupported; any other answer gives no result, because we don't watch the scrolling. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+    "probe": "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
     "baseline": "legacy",
     "sequence": "ESC [ ? 4 h"
   },

@@ -1039,7 +1039,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
     }
     if (featureId.includes("osc52") || r.includes("clipboard")) {
       // Only xterm.js's write and read carry this reason (probe-defs appJobHandoff, library-app-rows.ts).
-      return r.includes("@xterm/headless 6.0.0 has no clipboard") ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
+      return /@xterm\/headless (6\.0\.0 )?has no clipboard/u.test(r) ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
     }
     if (r.includes("no way to tell")) return "lib-no-sign"
     if (

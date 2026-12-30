@@ -655,7 +655,7 @@ test.runIf(OWNED_LAYOUT && process.env.KITTY_BINARY !== undefined && isKittyAvai
         }
         if (result.featureId === "extensions.osc3008-context") {
           expect(result.reason).toBe(
-            "Kitty 0.49.2 hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
+            "Kitty hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
           )
         }
       }
@@ -6382,9 +6382,9 @@ test("records qualified SGR readback when the cell attribute is unreported", asy
 
 // The three actual factory names are the approved subjects, not user-facing selectors.
 test.each([
-  ["xterm", "xtermjs", createXtermBackend, "@xterm/headless 6.0.0"],
-  ["alacritty", "alacritty", createAlacrittyBackend, "alacritty_terminal 0.26.0"],
-  ["vt100-rust", "vt100-rust", createVt100RustBackend, "vt100 0.16.2"],
+  ["xterm", "xtermjs", createXtermBackend, "@xterm/headless exports"],
+  ["alacritty", "alacritty", createAlacrittyBackend, "alacritty_terminal exports"],
+  ["vt100-rust", "vt100-rust", createVt100RustBackend, "The vt100 crate exports"],
 ] as const)(
   "real %s factory paste absence records the approved Untestable result",
   async (name, selector, create, library) => {
