@@ -247,6 +247,11 @@ A reason prepared for one App version in
 names a review: the date and the exact build examined. Without one, a test that ends with no
 result, cut off at its time limit or without a reader, stays PROBE TODO with its own reason.
 
+An App's own log decides a row in the same file (`reader: "report"`): a line that names the exact
+command as unhandled is Unsupported, if the same run's log also named a made-up command and the App
+applied a title. Silence about the command decides nothing. On Linux, WezTerm and Alacritty are
+launched with that log turned on.
+
 On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
