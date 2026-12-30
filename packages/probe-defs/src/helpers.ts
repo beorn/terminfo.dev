@@ -3212,7 +3212,13 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
     // The observation keeps this row's sentence (the card's words) while the assertion keeps the sentinel's own measured
     // text, so a reader can see both what was decided and when the answer came.
     const marked = silent.observation
-    return { ...silent, response, note, ...(marked === undefined ? {} : { observation: { ...marked, note } }) }
+    // The mode's 0 and this silence decide together, so the check names neither question as the deciding one (#48558).
+    return decidedOn(undefined, {
+      ...silent,
+      response,
+      note,
+      ...(marked === undefined ? {} : { observation: { ...marked, note } }),
+    })
   }
   return notTestedResult(
     scheme.match

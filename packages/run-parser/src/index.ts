@@ -1961,8 +1961,9 @@ export function parseRun(
     if (log === undefined) return undefined
     const known = callIdsByLog.get(key)
     if (known) return known
-    const { calls } = parseJsonStrict(`${path}: ${key}`, log) as { calls: { id: number }[] }
-    const ids = new Set(calls.map(({ id }) => id))
+    const { calls } = Object(parseJsonStrict(`${path}: ${key}`, log)) as { calls?: unknown }
+    if (!Array.isArray(calls)) fail(path, `${key} holds no list of calls`)
+    const ids = new Set(calls.map((call) => (Object(call) as { id: number }).id))
     callIdsByLog.set(key, ids)
     return ids
   }

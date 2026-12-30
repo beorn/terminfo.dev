@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "node:fs"
 import { expect, test } from "vitest"
+import { withDecidingCalls } from "./deciding-calls.ts"
 import { decrpmModeProbe, decrpmReplyPattern, isFencedSilence, recordExecutedProbe } from "./helpers.ts"
 import type { Observation, ProbeAssertion, ProbeCallbackResult, SilenceDeclaration, TermProbeSource, TerminalQueryOutcome } from "./types.ts"
 
@@ -82,6 +83,13 @@ test("answer 0, then CSI ? 996 n silent with the device attributes answered: Uns
   const recorded = record(result, declared())
   expect(recorded.status, "the recorder grades the marked silence by the row's rule").toBe("unsupported")
   expect(recorded.reason).toContain("Doesn't know mode 2031")
+})
+
+test("that No rests on both answers, so its check names neither question as the one that decided", async () => {
+  // This stand-in for the call log places every reading it is handed: a field here means one was handed over.
+  const kept = withDecidingCalls(await run([decrpm(0)], silent), () => ({ sent: 1, read: 1 }))
+  expect(kept.assertions?.map(({ kind }) => kind)).toEqual(["negative"])
+  expect(kept.assertions?.[0]).not.toHaveProperty("decidingCalls")
 })
 
 test("answer 0, then CSI ? 996 n answered with 1 or 2: no result, and the note says it answers the scheme question", async () => {

@@ -9,8 +9,11 @@ type Locate = (read: object | string, sent?: string) => DecidingCalls | undefine
  */
 export const DECIDED_ON: unique symbol = Symbol("what the check was decided on")
 
-/** Say what a result's one check compared. An undecided result has no check and stays as it is. */
-export function decidedOn<Result extends ProbeCallbackResult>(reading: DecidedOn, result: Result): Result {
+/**
+ * Say what a result's one check compared. `undefined` when several answers decided it together: it also takes off what
+ * a shared grader handed over for one of them. An undecided result has no check and stays as it is.
+ */
+export function decidedOn<Result extends ProbeCallbackResult>(reading: DecidedOn | undefined, result: Result): Result {
   if (!result.assertions) return result
   if (result.assertions.length !== 1) throw new Error("One reading decides one check; name it on each check instead")
   return { ...result, assertions: result.assertions.map((assertion) => ({ ...assertion, [DECIDED_ON]: reading })) }

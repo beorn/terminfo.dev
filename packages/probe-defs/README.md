@@ -112,7 +112,8 @@ context call returned to it. Leave `sent` out when the reading call asked its ow
 The collector finds both calls in the replayed log, an object by identity and never by its
 contents. What the verdict compared stands under the symbol `DECIDED_ON`, so no JSON text of
 a result holds it. A grid is many calls, and its last one stands for it. A check decided on
-several separate readings hands nothing over.
+several separate readings hands nothing over; `decidedOn(undefined, result)` takes off what a
+shared grader handed over for one of them.
 
 When the log does not settle which calls decided, the check has no `decidingCalls` and a
 reader names no step. Runs collected before the field stay without it, and so does an

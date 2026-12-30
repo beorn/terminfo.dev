@@ -94,6 +94,16 @@ test.each([
   )
 })
 
+test.each([
+  ["without a list of calls", "{}", "sgr.bold.callLog holds no list of calls"],
+  ["that is no object", "null", "sgr.bold.callLog holds no list of calls"],
+  ["with an empty call", '{"calls":[null]}', "name call 0, which sgr.bold.callLog does not have"],
+])("names the file when it stops the build on a log %s", (_case, callLog, message) => {
+  const decided = { rawReplyRef: id, decidingCalls: { sent: 0, read: 0 } }
+  expect(() => load(decided, { [id]: "{}", [`${id}.callLog`]: callLog })).toThrow(/^stored\.json: /)
+  expect(() => load(decided, { [id]: "{}", [`${id}.callLog`]: callLog })).toThrow(message)
+})
+
 test("stops the build when the run keeps no log for the named calls", () => {
   expect(() => load({ rawReplyRef: id, decidingCalls: { sent: 0, read: 1 } }, { [id]: "{}" })).toThrow(
     "point into sgr.bold.callLog, which this run does not keep",
