@@ -2544,6 +2544,36 @@ it.each([
   )
 })
 
+// #34529: a Windows window has one title and no icon name, and only an owned run is graded from the console's trace.
+it.each([
+  { os: "windows", owned: true, icon: "unsupported", mark: "unsupported" },
+  { os: "linux", owned: true, icon: "probe-todo", mark: "unsupported" },
+  { os: "windows", owned: false, icon: "probe-todo", mark: "probe-todo" },
+] as const)("grades OSC 1 and OSC 3008 from what a $os run owns: $owned", async ({ os, owned, icon, mark }) => {
+  verifiedBatchFixture()
+  vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(owned)
+  let title = "incoming App title"
+  process.stdout.write = ((bytes: string) => {
+    const match = /^\x1b\][12];([^\x07]*)\x07$/.exec(bytes)
+    if (match) title = match[1]!
+    return true
+  }) as typeof process.stdout.write
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  const ids = ["extensions.osc1-icon", "extensions.osc3008-context"]
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "conhost", os },
+    ownedTerminal: { ...geometryOwner(noGeometry), readTitle: async () => title, titleRereads: 2 },
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, body.startsWith("3008") ? "FAIL" : "OK")),
+    }),
+  })
+  expect(ids.map((id) => batch.results.find((row) => row.featureId === id)?.status)).toEqual([icon, mark])
+  expect(title).toBe("incoming App title")
+})
+
 // #32573: direct callback cases cannot detect a collector that drops or exposes a foreign title reader.
 it.each([false, true])("binds the title reader and its raw readings only to the owned run: %s", async (owned) => {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(owned)

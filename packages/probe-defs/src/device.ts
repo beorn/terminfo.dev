@@ -5,7 +5,8 @@ import type {
   ProbeCallbackResult,
   TerminalQueryOutcome,
 } from "./types.ts"
-import { hasAuditedOscInterfaceAbsence, settledTitle } from "./extensions.ts"
+import { hasAuditedOscInterfaceAbsence } from "./extensions.ts"
+import { settledTitle } from "./title-settle.ts"
 import {
   REPLY_AFTER_SENTINEL_NOTE,
   probe,

@@ -3249,7 +3249,9 @@ describe("private finite daemon startup", () => {
           lookAtConsoleTrace: async ({ send, readTitle, ...look }) => {
             traceLooks.push(look)
             await send("traced-output")
-            return { note: "fixture", title: await readTitle() }
+            const verdicts = [["2;t", true], ["7779;n", false], ["133;A", false]]
+            return { steps: {}, note: "fixture", known: { nonce: "n", sent: "t", title: "t" }, shown: await readTitle(),
+              sequences: verdicts.flatMap(([body, handled]) => ["\x07", "\x1b\\\\"].map((end) => ({ pid: 1, handled, text: "]" + body + end }))) }
           },
         }))
       }
@@ -3529,6 +3531,11 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
+            // The batch gets the look's verdicts, or the reason why there are none.
+            assert.deepEqual(await options.readParserTrace?.(["133;A"]), !traced ? undefined
+              : traceSilent ? { unavailable: "no trace of the console's parser: Error: the console did not answer after the traced commands" }
+              : { known: { body: "2;t", bel: "OK", st: "OK", effect: true }, unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+                  commands: [{ body: "133;A", bel: "FAIL", st: "FAIL" }] })
             assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? animationEffects : undefined)
             const resizes = covered || vtDrift || consoleClicks || (blink && !unblinking)
             assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
@@ -3730,7 +3737,7 @@ describe("private finite daemon startup", () => {
       if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects })
       if (traced && app === "conhost") {
         assert.equal(traceLooks.length, 1)
-        assert.deepEqual(traceLooks[0].ids, ["extensions.osc133-a"])
+        assert.deepEqual(traceLooks[0].commands, ["133;A"])
         assert.equal(traceLooks[0].nonce, run.runId)
         assert.equal(JSON.parse(run.rawReplies["collector.consoleTrace"]).note, traceSilent ? "Error: the console did not answer after the traced commands" : "fixture")
       } else {

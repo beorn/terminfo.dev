@@ -9,6 +9,7 @@
 import { renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
+  ONE_WINDOW_TITLE,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -749,6 +750,8 @@ async function runProbeBatchInRun(
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     ownedTerminal?: OwnedTerminal
+    /** The classic console's own trace, read before the batch (#34529). */
+    readParserTrace?: TermProbeSource["readParserTrace"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1332,6 +1335,7 @@ async function runProbeBatchInRun(
           )
         }
       }
+      if (options.readParserTrace) probeSource.readParserTrace = options.readParserTrace
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
       const readLinks = options.ownedTerminal?.readLinks
@@ -1432,6 +1436,7 @@ async function runProbeBatchInRun(
           throw error
         }
       }
+      if (options.subject?.os === "windows") probeSource.oneWindowTitle = ONE_WINDOW_TITLE
       if (probe.id === "extensions.osc7-cwd" && titleAbsenceDecides(options.subject)) {
         probeSource.readTitleAbsenceDecides = true
       }

@@ -7,7 +7,7 @@
  */
 import { existsSync, writeFileSync } from "node:fs"
 import { expect, test } from "vitest"
-import { consoleSequences, lookAtConsoleTrace, type TraceTool } from "./windows-console-trace.ts"
+import { consoleSequences, lookAtConsoleTrace, parserTraceReading, type TraceTool } from "./windows-console-trace.ts"
 
 const event = (pid: number, name: string, text: string) =>
   `<Event xmlns="x"><System><Execution ProcessID="${pid}" ThreadID="7"/></System>` +
@@ -33,13 +33,14 @@ function look(overrides: Partial<Parameters<typeof lookAtConsoleTrace>[0]> = {},
   }
   const result = lookAtConsoleTrace({
     nonce: "n0nce",
-    ids: ["extensions.osc133-a", "extensions.osc8"],
+    commands: ["133;A", "22;pointer"],
     send: async (output) => {
       sent.push(output)
       title = [...output.matchAll(/\x1b\]2;([^\x07\x1b]*)/g)].at(-1)?.[1] ?? title
     },
     readTitle: async () => title,
     readXml: () =>
+      '<Event><EventData><Data Name="EventsLost">       3</Data></EventData></Event>' +
       event(40, "StateMachine_Sequence_FAIL", "]7779;n0nce") +
       event(41, "StateMachine_Sequence_OK", "somebody else's") +
       event(40, "StateMachine_Action", "OscDispatch") +
@@ -54,7 +55,8 @@ test("keeps the verdicts of the console that showed this run's made-up command, 
   const { result, calls, sent, files, title } = look()
   expect(await result).toEqual({
     steps: { start: "0", stop: "0", read: "0" },
-    known: { sent: "terminfo-trace-n0nce", title: "terminfo-trace-n0nce" },
+    known: { nonce: "n0nce", sent: "terminfo-trace-n0nce", title: "terminfo-trace-n0nce" },
+    lost: 3,
     pid: 40,
     sequences: [
       { pid: 40, handled: false, text: "]7779;n0nce" },
@@ -68,8 +70,12 @@ test("keeps the verdicts of the console that showed this run's made-up command, 
     ["etl", false],
     ["xml", false],
   ])
-  // Each command once with either ending, and only those that were chosen and have no other reading.
-  expect(sent[1]).toBe("\x1b]7779;n0nce\x07\x1b]7779;n0nce\x1b\\\x1b]133;A\x07\x1b]133;A\x1b\\")
+  // Each command once with either ending, and the console has answered before the next one is sent.
+  expect(sent.slice(1, 4)).toEqual([
+    "\x1b]7779;n0nce\x07\x1b]7779;n0nce\x1b\\",
+    "\x1b]133;A\x07\x1b]133;A\x1b\\",
+    "\x1b]22;pointer\x07\x1b]22;pointer\x1b\\",
+  ])
   expect(title()).toBe("before")
 })
 
@@ -107,7 +113,33 @@ test("stops the trace even when the console doesn't answer", async () => {
 
 test("records the title Windows shows when the known command had no effect", async () => {
   const { result } = look({ readTitle: async () => "before" })
-  expect((await result).known).toEqual({ sent: "terminfo-trace-n0nce", title: "before" })
+  const seen = await result
+  expect(seen.known).toEqual({ nonce: "n0nce", sent: "terminfo-trace-n0nce", title: "before" })
+  expect(parserTraceReading(seen, [])).toMatchObject({ known: { effect: false } })
+})
+
+test("reads each command's verdict for either ending, as the first run wrote them", () => {
+  // Run 52855124589: tracerpt writes BEL and ESC as &#191;, so ESC \\ is &#191; and a backslash.
+  const xml =
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;") +
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;\\") +
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;") +
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;\\") +
+    event(40, "StateMachine_Sequence_FAIL", "]133;A&#191;") +
+    event(40, "StateMachine_Sequence_OK", "]9;a&amp;b&#191;") +
+    event(40, "StateMachine_Sequence_FAIL", "]9;a&amp;b&#191;") +
+    event(40, "StateMachine_Sequence_FAIL", "]1111&#191;")
+  const known = { nonce: "n", sent: "t", title: "t" }
+  const reading = parserTraceReading({ steps: {}, known, sequences: consoleSequences(xml) }, ["133;A", "9;a&b", "111"])
+  expect(reading).toEqual({
+    known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+    unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+    // One ending only, two verdicts for the same command, and another command that begins alike.
+    commands: [{ body: "133;A", bel: "FAIL" }, { body: "9;a&b" }, { body: "111" }],
+  })
+  expect(parserTraceReading({ steps: {}, note: "why" }, [])).toEqual({
+    unavailable: "no trace of the console's parser: why",
+  })
 })
 
 test("reads no verdict from an event without a process", () => {
